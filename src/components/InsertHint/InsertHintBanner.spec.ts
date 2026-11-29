@@ -204,6 +204,20 @@ describe('InsertHintBanner', () => {
     expect(selectedTitle(wrapper)).toBe('draw.io');
   });
 
+  it('Replay and a tab click play at once while the pointer is still on the banner', async () => {
+    const wrapper = mount(InsertHintBanner, { props: { autoRotate: false }, attachTo: document.body });
+    // The pointer has to be on the banner to click Replay or a tab.
+    await wrapper.find('.ih-banner').trigger('mouseenter');
+    await wrapper.find('.ih-replay').trigger('click');
+    await advance(320);
+    expect(typed(wrapper)).toBe('/');
+    await advance(1600);
+    expect(chip(wrapper)).toBe('Mermaid');
+    await wrapper.findAll('[role="tab"]')[1].trigger('click');
+    await advance(320);
+    expect(typed(wrapper)).toBe('/');
+  });
+
   it('a click plays that tab once, then no further rotation, source "click"', async () => {
     const wrapper = mount(InsertHintBanner, { props: { reducedMotion: false }, attachTo: document.body });
     await wrapper.findAll('[role="tab"]')[2].trigger('click');

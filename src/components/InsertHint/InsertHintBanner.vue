@@ -291,7 +291,9 @@ function tick() {
   // Read the clock here rather than trusting the rAF timestamp, whose origin
   // can differ from performance.now().
   const now = performance.now();
-  if (!hovered.value) t.value = Math.min(ROTATE_STEP_MS, t.value + Math.min(MAX_FRAME_MS, now - lastTick));
+  // Hover holds only the automatic pass. A pass the person started (Replay or
+  // a tab click) always runs: the pointer is on the banner when they click.
+  if (!(auto && hovered.value)) t.value = Math.min(ROTATE_STEP_MS, t.value + Math.min(MAX_FRAME_MS, now - lastTick));
   lastTick = now;
   if (t.value >= ROTATE_STEP_MS) {
     if (!auto) {

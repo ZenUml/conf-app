@@ -5,6 +5,7 @@ import {
   INSERT_HINT_MAX_IMPRESSIONS,
   INSERT_HINT_STATE_KEY,
   isInsertHintPendingNow,
+  markInsertHintCreator,
   markInsertHintDismissed,
   recordInsertHintImpression,
 } from './insertHint'
@@ -80,5 +81,13 @@ describe('insertHint gating', () => {
     markInsertHintDismissed('acct-1')
     expect(isInsertHintPendingNow('acct-1')).toBe(false)
     expect(isInsertHintPendingNow('acct-2')).toBe(true)
+  })
+
+  it('stops for good once the account is known to have created a diagram', () => {
+    markInsertHintCreator()
+    expect(isInsertHintPendingNow()).toBe(false)
+    expect(isInsertHintPendingNow('acct-2')).toBe(true)
+    const state = getLocalState(INSERT_HINT_STATE_KEY, null)
+    expect(state.users['acct-1'].creator).toBe(true)
   })
 })

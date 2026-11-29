@@ -1,5 +1,6 @@
 <template>
   <InsertHintBanner
+    v-if="eligible"
     @shown="onShown"
     @tab-change="onTabChange"
     @replay="onReplay"
@@ -8,9 +9,11 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, ref } from 'vue';
 import { view } from '@forge/bridge';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { markInsertHintDismissed, recordInsertHintImpression } from '@/utils/insertHint';
+import { resolveInsertHintEligibility } from '@/utils/insertHintEligibility';
 import InsertHintBanner from './InsertHintBanner.vue';
 import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
 
@@ -18,7 +21,27 @@ import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
  * Host of the insert hint in the page-banner slot: records the impression,
  * tracks the person's actions and closes the frame on dismiss. The strip
  * component itself stays free of analytics and Forge calls.
+ *
+ * The cascade picked this banner from the synchronous gate only. Before the
+ * strip mounts, the rollout flag and the "never created a diagram" search must
+ * pass; until then nothing renders, so the frame stays 0 px high. Any other
+ * outcome closes the frame without a word and counts no view.
  */
+const eligible = ref(false);
+
+onMounted(async () => {
+  const result = await resolveInsertHintEligibility();
+  if (result === 'eligible') {
+    eligible.value = true;
+    return;
+  }
+  try {
+    await view.close();
+  } catch (e) {
+    console.debug('[insert-hint] view close failed', e);
+  }
+});
+
 let tab: InsertHintTabId = 'mermaid';
 let shownAt = 0;
 let impression = 0;

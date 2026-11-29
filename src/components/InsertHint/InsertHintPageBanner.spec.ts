@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 const track = vi.hoisted(() => vi.fn())
 const close = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: track }))
 vi.mock('@forge/bridge', () => ({ view: { close } }))
+const eligibility = vi.hoisted(() => vi.fn())
+vi.mock('@/utils/insertHintEligibility', () => ({ resolveInsertHintEligibility: eligibility }))
 
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import InsertHintPageBanner from './InsertHintPageBanner.vue'
@@ -19,6 +21,8 @@ describe('InsertHintPageBanner', () => {
     track.mockReset()
     close.mockReset()
     close.mockResolvedValue(undefined)
+    eligibility.mockReset()
+    eligibility.mockResolvedValue('eligible')
     localStorage.clear()
     localStorage.setItem('mockClientDomain', 'example-tenant')
     vi.stubEnv('PRODUCT_TYPE', 'lite')
@@ -33,15 +37,17 @@ describe('InsertHintPageBanner', () => {
     localStorage.clear()
   })
 
-  function mountBanner() {
-    return mount(InsertHintPageBanner, {
+  async function mountBanner() {
+    const w = mount(InsertHintPageBanner, {
       global: { stubs: {} },
       attachTo: document.body,
     })
+    await flushPromises()
+    return w
   }
 
-  it('records the impression and tracks insert_hint_shown on mount', () => {
-    mountBanner()
+  it('records the impression and tracks insert_hint_shown once eligible', async () => {
+    await mountBanner()
     expect(track).toHaveBeenCalledWith(
       'insert_hint_shown',
       expect.objectContaining({ feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: 'mermaid', insert_hint_impression: 1 }),
@@ -49,16 +55,16 @@ describe('InsertHintPageBanner', () => {
   })
 
   it('sends insert_hint_shown only on the first impression; dismiss carries the count', async () => {
-    mountBanner().unmount()
+    (await mountBanner()).unmount()
     track.mockClear()
-    const w = mountBanner()
+    const w = await mountBanner()
     expect(track).not.toHaveBeenCalledWith('insert_hint_shown', expect.anything())
     await w.find('.ih-close').trigger('click')
     expect(track).toHaveBeenCalledWith('insert_hint_dismissed', expect.objectContaining({ insert_hint_impression: 2 }))
   })
 
   it('tracks user tab changes but not auto rotation', async () => {
-    const w = mountBanner()
+    const w = await mountBanner()
     track.mockClear()
     await w.findAll('[role="tab"]')[1].trigger('click')
     expect(track).toHaveBeenCalledWith(
@@ -68,7 +74,7 @@ describe('InsertHintPageBanner', () => {
   })
 
   it('tracks Replay with the current tab', async () => {
-    const w = mountBanner()
+    const w = await mountBanner()
     await w.findAll('[role="tab"]')[2].trigger('click')
     track.mockClear()
     await w.find('.ih-replay').trigger('click')
@@ -76,7 +82,7 @@ describe('InsertHintPageBanner', () => {
   })
 
   it('dismiss tracks visible_ms, marks dismissed and closes the frame', async () => {
-    const w = mountBanner()
+    const w = await mountBanner()
     track.mockClear()
     await w.find('.ih-close').trigger('click')
     expect(track).toHaveBeenCalledWith(
@@ -85,5 +91,26 @@ describe('InsertHintPageBanner', () => {
     )
     expect(close).toHaveBeenCalledOnce()
     expect(isInsertHintPendingNow()).toBe(false)
+  })
+
+  it('keeps the frame empty while the eligibility check runs', async () => {
+    let resolve!: (v: string) => void
+    eligibility.mockReturnValue(new Promise((r) => { resolve = r }))
+    const w = mount(InsertHintPageBanner, { attachTo: document.body })
+    await flushPromises()
+    expect(w.find('.ih-banner').exists()).toBe(false)
+    expect(track).not.toHaveBeenCalled()
+    resolve('eligible')
+    await flushPromises()
+    expect(w.find('.ih-banner').exists()).toBe(true)
+  })
+
+  it.each(['flag-off', 'has-created', 'unknown'])('%s: shows nothing, counts no view, closes the frame', async (result) => {
+    eligibility.mockResolvedValue(result)
+    const w = await mountBanner()
+    expect(w.find('.ih-banner').exists()).toBe(false)
+    expect(track).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledOnce()
+    if (result !== 'has-created') expect(isInsertHintPendingNow()).toBe(true)
   })
 })

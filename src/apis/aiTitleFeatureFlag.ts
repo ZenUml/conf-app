@@ -8,6 +8,7 @@ const ARCHITECTURE_TOKENS_FLAG_ID = 'architecture-tokens-enabled'
 const CREATE_GUIDE_FLAG_ID = 'create-guide-enabled'
 const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
+const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -175,6 +176,30 @@ export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
     return await client.checkFlag(NO_LICENSE_NOTICE_FLAG_ID, false)
   } catch (error) {
     console.error('Failed to load no-license notice feature flag:', error)
+    return false
+  }
+}
+
+/**
+ * Rollout gate of the editor "insert a diagram" page banner. Production
+ * targets a site whitelist. Fail-closed: a missing flag or a lookup error means
+ * no banner on this load. Outside Forge it is off unless
+ * localStorage.mockInsertHintEnabled is "true".
+ */
+export async function isInsertHintEnabled(): Promise<boolean> {
+  if (!forgeGlobal.isForge) {
+    try {
+      return localStorage.getItem('mockInsertHintEnabled') === 'true'
+    } catch {
+      return false
+    }
+  }
+
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(INSERT_HINT_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load insert hint feature flag:', error)
     return false
   }
 }

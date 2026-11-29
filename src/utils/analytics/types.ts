@@ -841,6 +841,14 @@ export type AnalyticsProperties = {
   copy_method?: 'clipboard_api' | 'exec_command' | 'manual_fallback';
   // team_share_dismissed.
   dismiss_kind?: 'not_now';
+  // insert_hint_* events. The macro tab on show: 'mermaid' | 'drawio' | 'swagger'.
+  insert_hint_tab?: 'mermaid' | 'drawio' | 'swagger';
+  // insert_hint_tab_changed: what moved the tab. Auto rotation is not tracked.
+  insert_hint_source?: 'click' | 'keyboard';
+  // insert_hint_shown: which impression of this account's three this is.
+  insert_hint_impression?: number;
+  // insert_hint_dismissed: how long the strip was on screen.
+  insert_hint_visible_ms?: number;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from
   // src/utils/whatsNew/releases.ts (e.g. '2026-10'), never its copy.
   whats_new_release_id?: string;

@@ -7,7 +7,11 @@
  * - `content: false` masks all text and images, so diagram source, titles and
  *   rendered labels never leave the browser.
  * - `track: false` sets no Clarity cookies and denies ad/analytics storage.
- * - No `clarity.identify`: no Atlassian account id or site goes to Microsoft.
+ * - `clarity.identify(accountId)` names the session by the viewer's Atlassian
+ *   account id (an opaque id, not a name or email). The Clarity SDK hashes it
+ *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
+ *   the raw account id and hashes it to match. No friendly name and no site URL
+ *   is sent. Anonymous viewers (no account id) stay unidentified.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
  *   and any failure to get a yes means no recording.
@@ -63,6 +67,7 @@ interface FlagClient {
 interface ClarityLike {
   start(config: Record<string, unknown>): void;
   set(key: string, value: string): void;
+  identify(customId: string): unknown;
   metadata(cb: (data: { sessionId?: string }) => void, wait?: boolean): void;
 }
 
@@ -227,6 +232,15 @@ export function _resetClarityReplayForTests(): void {
   startedWithSurface = false;
 }
 
+// Same sentinel trackAnalyticsEvent uses before the Forge context resolves; it
+// belongs to no one, so it must never name a recording.
+const UNKNOWN_USER_ACCOUNT_ID = "unknown_user_account_id";
+
+function identifiableAccountId(context: ForgeContextLike): string | undefined {
+  const id = context.accountId;
+  return id && id !== UNKNOWN_USER_ACCOUNT_ID ? id : undefined;
+}
+
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   let context: ForgeContextLike | undefined;
   try {
@@ -258,6 +272,10 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     const siteType = replaySiteType(context);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
+    const accountId = identifiableAccountId(context);
+    // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
+    // failure there must not stop the recording or surface as unhandled.
+    if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});
     const sessionId = await readSessionId(clarity);
     return { outcome: "started", sessionId };
   } catch {

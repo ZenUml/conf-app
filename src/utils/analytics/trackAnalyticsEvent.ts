@@ -659,12 +659,16 @@ export async function _awaitableTrackAnalyticsEvent(
   }
 }
 
-function _registerClarityOutcome({ outcome, sessionId }: ClarityReplayResult): void {
-  mixpanel.register(
-    sessionId
-      ? { clarity_replay_outcome: outcome, clarity_session_id: sessionId }
-      : { clarity_replay_outcome: outcome },
-  );
+function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityReplayResult): void {
+  // Super-properties persist per origin, so ids from another iframe's
+  // recording would otherwise ride on this iframe's events.
+  if (!sessionId) mixpanel.unregister("clarity_session_id");
+  if (!replayUrl) mixpanel.unregister("clarity_replay_url");
+  mixpanel.register({
+    clarity_replay_outcome: outcome,
+    ...(sessionId ? { clarity_session_id: sessionId } : {}),
+    ...(replayUrl ? { clarity_replay_url: replayUrl } : {}),
+  });
 }
 
 /**

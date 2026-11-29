@@ -23,12 +23,12 @@ function flagClient(on: boolean) {
   };
 }
 
-function fakeClarity(sessionId = "sess-1") {
+function fakeClarity(sessionId = "sess-1", userId?: string) {
   return {
     start: vi.fn(),
     set: vi.fn(),
     identify: vi.fn(),
-    metadata: vi.fn((cb: (d: { sessionId?: string }) => void) => cb({ sessionId })),
+    metadata: vi.fn((cb: (d: { sessionId?: string; userId?: string }) => void) => cb({ sessionId, userId })),
   };
 }
 
@@ -266,5 +266,20 @@ describe("startClarityReplay", () => {
     });
     expect(result.outcome).toBe("skipped_flag");
     expect(clarity.start).not.toHaveBeenCalled();
+  });
+
+  it("returns the recording's player link when Clarity reports the visitor id", async () => {
+    const result = await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      createFlagClient: async () => flagClient(true),
+      fetchGeo: async () => true,
+      loadClarity: async () => fakeClarity("rlthf3", "u9x2k1"),
+      storage: memoryStorage(),
+    });
+    expect(result).toEqual({
+      outcome: "started",
+      sessionId: "rlthf3",
+      replayUrl: `https://clarity.microsoft.com/player/${CLARITY_PROJECT_ID}/u9x2k1/rlthf3/`,
+    });
   });
 });

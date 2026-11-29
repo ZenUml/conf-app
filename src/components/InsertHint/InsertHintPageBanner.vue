@@ -21,6 +21,7 @@ import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
  */
 let tab: InsertHintTabId = 'mermaid';
 let shownAt = 0;
+let impression = 0;
 
 function track(
   name: 'insert_hint_shown' | 'insert_hint_tab_changed' | 'insert_hint_replayed' | 'insert_hint_dismissed',
@@ -32,8 +33,11 @@ function track(
 
 function onShown() {
   shownAt = Date.now();
-  const impression = recordInsertHintImpression();
-  track('insert_hint_shown', { insert_hint_impression: impression });
+  impression = recordInsertHintImpression();
+  // Volume: one `shown` per account per browser (the first impression). The
+  // reach is what we need; the later impressions are counted on the dismiss
+  // event instead. 0 means the count could not be stored: still report it.
+  if (impression <= 1) track('insert_hint_shown', { insert_hint_impression: impression });
 }
 
 function onTabChange(p: { tab: InsertHintTabId; source: InsertHintSwitchSource }) {
@@ -51,7 +55,10 @@ function onReplay(p: { tab: InsertHintTabId }) {
 async function onDismiss() {
   // Persist and report before closing: view.close() tears the iframe down.
   markInsertHintDismissed();
-  track('insert_hint_dismissed', { insert_hint_visible_ms: Math.max(0, Date.now() - shownAt) });
+  track('insert_hint_dismissed', {
+    insert_hint_visible_ms: Math.max(0, Date.now() - shownAt),
+    insert_hint_impression: impression,
+  });
   try {
     await view.close();
   } catch (e) {

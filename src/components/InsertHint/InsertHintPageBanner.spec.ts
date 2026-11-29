@@ -48,6 +48,15 @@ describe('InsertHintPageBanner', () => {
     )
   })
 
+  it('sends insert_hint_shown only on the first impression; dismiss carries the count', async () => {
+    mountBanner().unmount()
+    track.mockClear()
+    const w = mountBanner()
+    expect(track).not.toHaveBeenCalledWith('insert_hint_shown', expect.anything())
+    await w.find('.ih-close').trigger('click')
+    expect(track).toHaveBeenCalledWith('insert_hint_dismissed', expect.objectContaining({ insert_hint_impression: 2 }))
+  })
+
   it('tracks user tab changes but not auto rotation', async () => {
     const w = mountBanner()
     track.mockClear()

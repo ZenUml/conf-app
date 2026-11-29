@@ -5,7 +5,7 @@ Windows (Australia/Sydney calendar days, today included): this = today-6 .. toda
 A site is NEW in a window when it has an install of an app (site + app pair) that it never had before: the
 first ever ForgeInstallation row of that pair (backfill rows count as earlier history) is an install made inside
 the window. A reinstall of the same app is not new; a different app on a known site is (a Lite site starting a
-Full trial counts). A site is counted once, with the app of its earliest such install. Sites
+Full trial counts as an install of the Full app). A site is counted once, with the app of its earliest such install. Sites
 whose key contains an internal marker (zenuml, whimet, *-stg, diagramly, ...) are dropped.
 Site key = clientDomain without ".atlassian.net", which is Mixpanel's client_domain. Install rows with a null
 clientDomain are named through their cloudId in the licence export; if that fails too, the cloudId is the key
@@ -18,6 +18,12 @@ window end; the "before" cohort is cut at the end of its own window):
   Created     >= 1 macro_create_succeeded
   Active 3d+  macro_viewed / macro_create_succeeded / macro_save_succeeded on >= 3 distinct Sydney days
   Paid        an active COMMERCIAL licence (Marketplace export)
+Licence entries (rows only, never the funnel): a trial or first purchase on an app the site already has makes no
+install row, so the Marketplace export is read too. A trial is an EVALUATION record whose latestEvaluationStartDate
+is inside the row window; a purchase is a COMMERCIAL record whose maintenanceStartDate (first term start, a renewal
+only moves latestMaintenanceStartDate) is inside it. Dates are Sydney calendar days. A site shows one row, with its
+newest event, install or licence; a licence row is named "<site> trial" or "<site> paid". The funnel (funnel.now
+and funnel.before) counts installs only, so a trial on an installed app never moves it.
 rows: the newest new sites of the last 60 days, newest first install first, max 7 (the funnel still uses only
   the two 7-day windows). recent = the site is new in this window (the board draws a dashed line where recent rows end).
   steps = the five funnel steps above, each True when the site reached it, counted from the site's first
@@ -52,6 +58,7 @@ EVENTS = ("macro_viewed", "macro_create_succeeded", "macro_save_succeeded")
 PRODUCT_BY_APP = {
     "ZenUML Diagrams and Open API Lite": "LITE",
     "ZenUML Diagrams for Confluence": "FULL",
+    "ZenUML Mermaid, Sequence Diagram & Flowchart": "FULL",
     "Diagramly For Confluence": "DIAGRAMLY",
     "AsyncAPI & OpenAPI (Swagger)": "ASYNCAPI",
 }
@@ -156,26 +163,62 @@ def jql(domains: list[str], first_day: dt.date, last_day: dt.date) -> str:
             f'function(e){{return Math.floor(e.time/3600000);}}],mixpanel.reducer.count());}}')
 
 
-def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today: dt.date, clouds: dict | None = None) -> dict:
+def _date(value) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def licence_starts(records: list[dict], first_day: dt.date, last_day: dt.date) -> dict:
+    """{site_key: {"date", "product", "kind": "trial"|"paid"}}: each site's newest trial or first purchase
+    started inside [first_day, last_day]. A renewal moves only latestMaintenanceStartDate, so it never counts."""
+    out = {}
+    for rec in records:
+        product = marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))
+        key = marketplace.site_key(rec.get("cloudSiteHostname"))
+        if not product or not key or _internal(key):
+            continue
+        kind, field = {"EVALUATION": ("trial", "latestEvaluationStartDate"),
+                       "COMMERCIAL": ("paid", "maintenanceStartDate")}.get(rec.get("licenseType"), (None, None))
+        day = _date(rec.get(field)) if field and rec.get(field) else None
+        if not day or not first_day <= day <= last_day:
+            continue
+        best = out.get(key)
+        if not best or (day, kind == "paid") > (best["date"], best["kind"] == "paid"):
+            out[key] = {"date": day, "product": product, "kind": kind}
+    return out
+
+
+def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today: dt.date, clouds: dict | None = None,
+          starts: dict | None = None) -> dict:
     windows = {"now": (today - dt.timedelta(days=6), today), "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7))}
     cohorts = new_sites(installs, prior, windows, clouds)
     first = first_installs(installs, prior, clouds)
-    newest = sorted(first, key=lambda k: (first[k]["createdAt"], k), reverse=True)[:MAX_ROWS]
+    # one candidate per site: its newest event, install or licence start (sort key = Sydney datetime)
+    events = {}
+    for key, r in first.items():
+        at = dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).astimezone(SYDNEY)
+        events[key] = (at, at.date(), r.get("app", ""), None)
+    for key, st in (starts or {}).items():
+        at = dt.datetime.combine(st["date"], dt.time(), tzinfo=SYDNEY)
+        if key not in events or at > events[key][0]:
+            events[key] = (at, st["date"], st["product"], st)
+    newest = sorted(events, key=lambda k: (events[k][0], k), reverse=True)[:MAX_ROWS]
     domains = sorted(set(cohorts["now"]) | set(cohorts["before"]) | set(newest))
     act = activity(mp_rows_for(domains)) if domains else {}
     result = {name: funnel(cohorts[name], act, lic, *windows[name]) for name in windows}
     rows = []
     for key in newest:
-        app = first[key].get("app", "")
+        _, day, app, st = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
-        installed = dt.datetime.fromisoformat(first[key]["createdAt"].replace("Z", "+00:00")).astimezone(SYDNEY).date()
-        rows.append((first[key]["createdAt"], key, {
-            "product": info.product or PRODUCT_BY_APP.get(app, ""), "name": key,
+        rows.append({
+            "product": st["product"] if st else info.product or PRODUCT_BY_APP.get(app, ""),
+            "name": f"{key} {st['kind']}" if st else key,
             "place": info.place, "seats": marketplace.fmt_seats(info.seats),
-            "steps": steps(key, act, lic, installed, today),
-            "recent": key in cohorts["now"]}))
-    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
-    return {"funnel": {"now": result["now"], "before": result["before"]}, "rows": [r[2] for r in rows[:MAX_ROWS]]}
+            "steps": steps(key, act, lic, day, today),
+            "recent": windows["now"][0] <= day <= today})
+    return {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows}
 
 
 def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None) -> dict:
@@ -191,4 +234,5 @@ def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None)
                 f"JOIN ForgeApp a ON a.appId=i.appId WHERE i.createdAt < '{since}'")}
     lic = marketplace.index(records)
     first_day, last_day = today - dt.timedelta(days=ROW_DAYS - 1), today
-    return build(installs, prior, lambda domains: mixpanel(jql(domains, first_day, last_day)), lic, today, clouds)
+    starts = licence_starts(records, first_day, last_day)
+    return build(installs, prior, lambda domains: mixpanel(jql(domains, first_day, last_day)), lic, today, clouds, starts)

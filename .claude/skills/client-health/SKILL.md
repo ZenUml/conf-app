@@ -10,6 +10,9 @@ description: >
   active tenants only (macro_viewed > 0 in the scoring window). For a
   SINGLE named tenant's paid status/profile use the `tenant` skill
   instead; for lifetime revenue/renewals/overdue payers use `marketplace`.
+  Also covers "editor share": how embedded the app is among a site's page
+  editors. Triggers: "editor share", "how embedded", "convertibility",
+  "编辑者占比", "可转化性".
 ---
 
 # Client Health Scoring
@@ -71,6 +74,42 @@ on Opportunity if they also have a leftover Lite install with real
 usage. Sanity-check a top-ranked domain against the `tenant` skill
 before treating it as a genuine upsell candidate.
 
+## Editor share (embeddedness by page editors)
+
+`scripts/editor_share.py` measures, per site, how many of the people who
+edit pages (D1 `page_updated`, distinct accounts in the window) use the app
+(Mixpanel, same account id, ever since 2025-06-01).
+
+| Number | Meaning |
+|---|---|
+| adoption | editors who ever created or saved a diagram / editors |
+| exposure | editors who created, saved or viewed / editors |
+| active_share | editors who created or saved inside the window / editors |
+| gap | loaded minus adopters: readers who could become authors |
+
+| Segment | Rule | Action |
+|---|---|---|
+| A | adoption >= 20% and exposure >= 60% | Free site: first for upgrade talks. Paid: expansion |
+| B | exposure >= 50% | Turn readers into authors; do not charge yet |
+| C | adoption >= 10% | Push sharing |
+| D | otherwise | Product-led only |
+
+```bash
+E=.claude/skills/client-health/scripts/editor_share.py
+python3 $E site example-tenant --days 7 --licence          # one site
+python3 $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
+# worktree without node_modules: add --repo <checkout with node_modules>
+```
+
+Limits:
+
+- Adoption is "ever" (since 2025-06-01) measured against a short editor window.
+- D1 page edits start 2026-10-14; earlier windows are empty (the tool fails).
+- `d1_flag` (D1 misses over 30% of the site's window savers, 5 or more) marks
+  a range, not a point: the true editor count is higher.
+- Only full `*.atlassian.net` hostnames count; internal sites are dropped.
+- It measures embeddedness. It is not yet shown to predict conversion.
+
 ## Related
 
 - `marketplace` — lifetime revenue, renewals, overdue payers, pricing
@@ -88,3 +127,10 @@ before treating it as a genuine upsell candidate.
 ## Customer follow-up boundary
 
 This score ranks active Lite sites within its cohort. It does not verify whether the same site already has Full or whether a person can buy. Before an upgrade decision, use `tenant` for cross-product licenses/payments and verify the contact role. Return unknown if that check was not made. For the cross-product check over the whole ranking, pass `--json` output to `customer-followup/scripts/behaviour_targets.py`: it marks sites that pay for another app as `skip` and adds contact and partner fields. Known placeholder accounts are excluded from creator counts; activity window, anonymity and prior-window-zero caveats still apply. Use `customer-followup` for the final decision and authorised action.
+
+Weekly snapshot: `scripts/weekly_snapshot.sh [--dry-run]` syncs the Marketplace
+snapshot, runs `rank --licence`, and pushes
+`research/editor-share-snapshots/<date>.json` to the private repo's `main`
+(through a temporary worktree, so the `private/` checkout is not touched). A
+launchd job on the owner's machine (`com.pengxiao.editor-share-weekly`) runs it
+on Mondays. The stored weeks are what a later conversion back-test needs.

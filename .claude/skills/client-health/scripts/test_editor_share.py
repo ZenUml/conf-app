@@ -1,0 +1,92 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import editor_share as es  # noqa: E402
+
+
+class SegmentTest(unittest.TestCase):
+    def test_boundaries(self):
+        self.assertEqual(es.segment(0.20, 0.60), "A")
+        self.assertEqual(es.segment(0.199, 0.60), "B")
+        self.assertEqual(es.segment(0.20, 0.599), "B")
+        self.assertEqual(es.segment(0.0, 0.50), "B")
+        self.assertEqual(es.segment(0.10, 0.499), "C")
+        self.assertEqual(es.segment(0.099, 0.499), "D")
+
+
+class AggregateTest(unittest.TestCase):
+    def test_site(self):
+        flags = {
+            "u1": {"created", "saved", "created_w"},
+            "u2": {"saved"},
+            "u3": {"viewed"},
+            "u4": {"other"},
+            "x": {"created"},  # not an editor of this site
+        }
+        o = es.aggregate_site("example-tenant", {"u1", "u2", "u3", "u4", "u5"}, flags)
+        self.assertEqual((o["editors"], o["created"], o["adopters"], o["loaded"]), (5, 1, 2, 3))
+        self.assertEqual((o["any"], o["none"], o["active"], o["gap"]), (4, 1, 1, 1))
+        self.assertAlmostEqual(o["adoption"], 0.4)
+        self.assertAlmostEqual(o["exposure"], 0.6)
+        self.assertEqual(o["segment"], "A")
+
+    def test_fold_rows(self):
+        rows = [{"key": ["u1", "create", 1], "value": 2}, {"key": ["u1", "view", 0], "value": 1},
+                {"key": ["u2", "save", 0], "value": 1}, {"key": ["u3", "weird", 1], "value": 1}]
+        f = es.fold_rows(rows)
+        self.assertEqual(f["u1"], {"created", "created_w", "viewed"})
+        self.assertEqual(f["u2"], {"saved"})
+        self.assertEqual(f["u3"], {"other"})
+
+    def test_d1_quality(self):
+        flags = {}
+        o = es.aggregate_site("s", {"a", "b"}, flags, {"a", "m1", "m2", "m3", "m4"})
+        self.assertEqual((o["win_savers"], o["win_missing"]), (5, 4))
+        self.assertTrue(o["d1_flag"])
+
+
+class FlagTest(unittest.TestCase):
+    def test_rule(self):
+        self.assertFalse(es.d1_flag(4, 4))      # fewer than 5 savers
+        self.assertTrue(es.d1_flag(5, 2))       # 0.4 > 0.3
+        self.assertFalse(es.d1_flag(10, 3))     # exactly 0.3 is not over
+        self.assertTrue(es.d1_flag(10, 4))
+
+
+class InternalTest(unittest.TestCase):
+    def test_filter(self):
+        for s in ("zenuml", "lite-stg", "whimet6", "whimet-x.atlassian.net", "diagramly.atlassian.net"):
+            self.assertTrue(es.is_internal(s), s)
+        for s in ("example-tenant", "zenuml-customer", "example-tenant.atlassian.net"):
+            self.assertFalse(es.is_internal(s), s)
+
+
+class LicenceTest(unittest.TestCase):
+    def app(self, n, state="PAID", users=10):
+        return {"app": n, "state": state, "users": users, "status": "active"}
+
+    def test_normal(self):
+        w = {"apps": [self.app("Lite", "FREE", 5), self.app("Full", "PAID", 50),
+                      {"app": "Old", "state": "PAID", "users": 999, "status": "cancelled"}]}
+        self.assertEqual(es.licence_summary(w), (50, "Full:PAID;Lite:FREE"))
+
+    def test_none(self):
+        self.assertEqual(es.licence_summary({"apps": []}), (None, "none"))
+
+    def test_unmatched(self):
+        w = {"apps": [self.app(f"A{i}") for i in range(7)]}
+        self.assertEqual(es.licence_summary(w), (None, "unmatched"))
+
+
+class SortTest(unittest.TestCase):
+    def test_segment_then_adopters(self):
+        s = [{"segment": "B", "adopters": 9, "gap": 0, "adoption": 0, "editors": 0},
+             {"segment": "A", "adopters": 1, "gap": 0, "adoption": 0, "editors": 0},
+             {"segment": "A", "adopters": 5, "gap": 0, "adoption": 0, "editors": 0}]
+        self.assertEqual([o["adopters"] for o in es.sort_sites(s, "adopters")], [5, 1, 9])
+
+
+if __name__ == "__main__":
+    unittest.main()

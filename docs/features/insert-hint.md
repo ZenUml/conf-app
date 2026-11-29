@@ -12,7 +12,7 @@ All conditions must hold:
 |---|---|---|
 | Page is in edit mode | `isEditLocation` (`/edit-v2/` or `/edit/` in the location) | Viewing `/pages/123` shows nothing; `/pages/edit-v2/123` can show it |
 | Variant is Lite, Full or Diagramly | `insertHint.ts` | AsyncAPI never shows it |
-| Forge flag `insert-hint-enabled` is on for the site | `isInsertHintEnabled` (fail closed) | Production: site whitelist, 2 internal + 12 Lite customer sites (2026-11-29; list in the Console) |
+| Forge flag `insert-hint-enabled` is on for the site | `isInsertHintEnabled` (fail closed) | Production: site whitelist, 2 internal + 13 Lite customer sites (2026-11-29; list in the Console) |
 | The viewer has created no diagram **of this app** on this site | CQL `type in (<this app's types>) and creator = currentUser()` | See below |
 | Not dismissed, fewer than 3 impressions, not known as a creator | `localStorage` key `insert_hint_state-<site>`, per account | Third view is the last one |
 

@@ -145,6 +145,108 @@ class Funnel(unittest.TestCase):
         self.assertEqual(out, {"funnel": {"now": [0] * 5, "before": [0] * 5}, "rows": []})
 
 
+def eval_rec(host, start, key=FULL, kind="EVALUATION", **extra):
+    rec = lic(host, key, kind=kind)
+    rec.update({"latestEvaluationStartDate": start, "maintenanceStartDate": "2025-04-10", "maintenanceEndDate": "2026-12-24"})
+    rec.update(extra)
+    return rec
+
+
+class LicenceStarts(unittest.TestCase):
+    """A trial or first purchase on an app the site already has makes no install row; the licence record shows it."""
+    FIRST, LAST = TODAY - dt.timedelta(days=59), TODAY  # 2026-09-08 .. 2026-11-06
+    ALREADY = [inst("examplecorp.atlassian.net", "2026-04-10T00:00:00.000Z", FULL_APP)]
+    PRIOR = [("examplecorp", FULL_APP)]
+
+    def starts(self, records):
+        return sites.licence_starts(records, self.FIRST, self.LAST)
+
+    def test_trial_on_installed_app_appears_first_and_recent(self):
+        newer = inst("fresh.atlassian.net", "2026-11-02T00:00:00.000Z")
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
+        out = sites.build([newer], set(self.PRIOR), lambda d: [], marketplace.index(recs), TODAY, {},
+                          starts=self.starts(recs))
+        self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]],
+                         [("examplecorp trial", "FULL", True), ("fresh", "LITE", True)])
+
+    def test_licence_row_has_place_seats_and_steps(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-03", tier="50 Users")]
+        mp = events("examplecorp", macro_viewed=["2026-11-04T01:00"]) + events("examplecorp", macro_viewed=["2026-11-02T01:00"])
+        out = sites.build([], set(self.PRIOR), lambda d: mp, marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        row = out["rows"][0]
+        self.assertEqual((row["seats"], row["steps"]), ("50", [True, True, False, False, False]))  # the 2 Nov view is before the trial
+
+    def test_licence_site_is_sent_to_mixpanel(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
+        seen = []
+        sites.build([], set(), lambda d: seen.append(d) or [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        self.assertEqual(seen, [["examplecorp"]])
+
+    def test_renewal_does_not_appear(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2025-05-01", kind="COMMERCIAL", latestMaintenanceStartDate="2026-11-05")]
+        self.assertEqual(self.starts(recs), {})
+
+    def test_first_commercial_term_in_window_is_paid(self):
+        recs = [lic("examplecorp.atlassian.net", FULL, kind="COMMERCIAL") | {"maintenanceStartDate": "2026-11-04"}]
+        self.assertEqual(self.starts(recs), {"examplecorp": {"date": dt.date(2026, 11, 4), "product": "FULL", "kind": "paid"}})
+
+    def test_evaluation_started_61_days_ago_does_not_appear(self):
+        old = TODAY - dt.timedelta(days=61)
+        self.assertEqual(self.starts([eval_rec("examplecorp.atlassian.net", old.isoformat())]), {})
+        edge = TODAY - dt.timedelta(days=59)
+        self.assertIn("examplecorp", self.starts([eval_rec("examplecorp.atlassian.net", edge.isoformat())]))
+
+    def test_internal_sites_missing_hosts_and_unknown_apps_are_skipped(self):
+        recs = [eval_rec("zenuml-test.atlassian.net", "2026-11-05"), eval_rec("", "2026-11-05"),
+                eval_rec("other.atlassian.net", "2026-11-05", key="some.other.app"),
+                eval_rec("badtype.atlassian.net", "2026-11-05", kind="ACADEMIC"),
+                eval_rec("nodate.atlassian.net", None)]
+        self.assertEqual(self.starts(recs), {})
+
+    def test_newest_start_wins_and_paid_beats_trial_on_a_tie(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-10-01"),
+                eval_rec("examplecorp.atlassian.net", "2026-11-02", key=LITE),
+                lic("examplecorp.atlassian.net", kind="COMMERCIAL") | {"maintenanceStartDate": "2026-11-02"}]
+        got = self.starts(recs)["examplecorp"]
+        self.assertEqual((got["date"], got["kind"]), (dt.date(2026, 11, 2), "paid"))
+
+    def test_install_and_newer_trial_on_one_site_make_one_row(self):
+        installs = [inst("examplecorp.atlassian.net", "2026-10-20T00:00:00.000Z")]
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
+        out = sites.build(installs, set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp trial"])
+
+    def test_install_newer_than_the_trial_keeps_the_install_row(self):
+        installs = [inst("examplecorp.atlassian.net", "2026-11-05T00:00:00.000Z")]
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-01")]
+        out = sites.build(installs, set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp"])
+
+    def test_old_trial_row_is_not_recent(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-10-10")]
+        out = sites.build([], set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        self.assertEqual([(r["name"], r["recent"]) for r in out["rows"]], [("examplecorp trial", False)])
+
+    def test_funnel_ignores_licence_starts(self):
+        installs = [inst("fresh.atlassian.net", "2026-11-02T00:00:00.000Z")]
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
+        plain = sites.build(installs, set(), lambda d: [], {}, TODAY)
+        with_trial = sites.build(installs, set(self.PRIOR), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        self.assertEqual(with_trial["funnel"], plain["funnel"])
+
+    def test_fetch_shows_a_trial_on_an_installed_app(self):
+        def d1(sql):
+            return [] if "NOT LIKE 'backfill%'" in sql else [{"clientDomain": "examplecorp.atlassian.net", "cloudId": "c", "app": FULL_APP}]
+        out = sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: [eval_rec("examplecorp.atlassian.net", "2026-11-05")], now=NOW)
+        self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]], [("examplecorp trial", "FULL", True)])
+        self.assertEqual(out["funnel"]["now"], [0] * 5)
+
+
+class ProductNames(unittest.TestCase):
+    def test_current_full_app_name_maps_to_full(self):
+        self.assertEqual(sites.PRODUCT_BY_APP["ZenUML Mermaid, Sequence Diagram & Flowchart"], "FULL")
+
+
 class Fetch(unittest.TestCase):
     def d1(self, installs, prior):
         calls = []

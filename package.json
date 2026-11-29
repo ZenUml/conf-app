@@ -81,7 +81,7 @@
     "forge:upgrade:diagramly:dev": "pnpm forge:use dia && pnpm build:diagramly && rm -fr dist/drawio && pnpm forge:deploy:dev && pnpm forge:upgrade:dev"
   },
   "dependencies": {
-    "@asyncapi/react-component": "^1.4.10",
+    "@asyncapi/react-component": "^3.2.3",
     "@atlaskit/button": "23.9.3",
     "@atlaskit/form": "12.7.0",
     "@atlaskit/icon": "22.28.0",

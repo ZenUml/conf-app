@@ -43,6 +43,7 @@ import {
   isAiChatRepairEnabled,
   isAiRepairEnabled,
   isArchitectureTokensEnabled,
+  isInsertHintEnabled,
   isNoLicenseNoticeEnabled,
   resetFeatureFlagsForTests,
 } from './aiTitleFeatureFlag'
@@ -255,5 +256,49 @@ describe('isNoLicenseNoticeEnabled', () => {
     localStorage.setItem('mockNoLicenseNoticeEnabled', 'true')
     await expect(isNoLicenseNoticeEnabled()).resolves.toBe(true)
     expect(featureFlagsState.instances).toHaveLength(0)
+  })
+})
+
+describe('isInsertHintEnabled', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = {
+      cloudId: 'cloud-1',
+      accountId: 'account-1',
+      environmentType: 'PRODUCTION',
+    }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    localStorage.clear()
+  })
+
+  it('checks the Forge insert-hint-enabled flag with a false default', async () => {
+    await expect(isInsertHintEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('insert-hint-enabled', false)
+  })
+
+  it('is off when the flag is off', async () => {
+    featureFlagsState.nextValue = false
+    await expect(isInsertHintEnabled()).resolves.toBe(false)
+  })
+
+  it('fails closed when the flag client cannot initialize', async () => {
+    featureFlagsState.initializeError = new Error('config download failed')
+    await expect(isInsertHintEnabled()).resolves.toBe(false)
+  })
+
+  it('fails closed when the flag check throws', async () => {
+    featureFlagsState.checkError = new Error('boom')
+    await expect(isInsertHintEnabled()).resolves.toBe(false)
+  })
+
+  it('outside Forge is off unless the local override opts in', async () => {
+    forgeState.isForge = false
+    await expect(isInsertHintEnabled()).resolves.toBe(false)
+    localStorage.setItem('mockInsertHintEnabled', 'true')
+    await expect(isInsertHintEnabled()).resolves.toBe(true)
   })
 })

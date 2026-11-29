@@ -107,7 +107,7 @@ export function clearTeamSharePending(): void {
 }
 
 /** The page banner is in the editor, not the view-mode page. */
-function isEditLocation(location: string | undefined): boolean {
+export function isEditLocation(location: string | undefined): boolean {
   return !!location && (location.includes('/edit-v2/') || location.includes('/edit/'));
 }
 

@@ -138,6 +138,13 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "team_share_prompt_shown",
   "team_share_copied",
   "team_share_dismissed",
+  // "Insert a diagram" hint strip (2026-11-29), rate 1. Edit mode only, at most
+  // 3 shown per account per browser; tab_changed, replayed and dismissed follow
+  // user clicks. Estimate: see PR (well under 1% of the 1M cap).
+  "insert_hint_shown",
+  "insert_hint_tab_changed",
+  "insert_hint_replayed",
+  "insert_hint_dismissed",
   // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
   // step was a sample while agent_link_oauth_authorized is sent in full: a
   // 30-day funnel showed 2 of 25 openers signing in when 35 users did. One

@@ -38,7 +38,10 @@ export type FeatureArea =
   // The "share it with your team" strip shown once after a person's first
   // diagram on a small site. Its own area: it measures a sharing prompt on a
   // page banner, not a macro lifecycle step.
-  | "team_share";
+  | "team_share"
+  // The "insert a diagram with the slash menu" hint strip, shown in the page
+  // editor. Its own area: it measures a how-to prompt on a page banner.
+  | "insert_hint";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -1001,6 +1004,14 @@ export type AnalyticsEventName =
   | "team_share_prompt_shown"
   | "team_share_copied"
   | "team_share_dismissed"
+  // "Insert a diagram" hint strip (page banner), edit mode, Lite/Full/Diagramly,
+  // at most 3 impressions per account per browser. shown = one impression;
+  // tab_changed = a person switched tab (auto rotation is never tracked);
+  // replayed = the Replay button; dismissed = the close button.
+  | "insert_hint_shown"
+  | "insert_hint_tab_changed"
+  | "insert_hint_replayed"
+  | "insert_hint_dismissed"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.

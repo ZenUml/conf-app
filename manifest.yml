@@ -214,7 +214,7 @@ modules:
         function: exportMacro
       resolver:
         endpoint: remote-connect
-      icon: resource:main;image/diagram_macro_icon.png
+      icon: resource:main;image/macro_icon_mermaid.png
       # Paste-to-create (byline type picker). Pasting one of these URLs into the
       # editor converts it into this macro at the cursor; the macro reads
       # `autoConvertLink` and starts in the named type. There is no API to
@@ -251,7 +251,7 @@ modules:
         function: exportMacro
       resolver:
         endpoint: remote-connect
-      icon: resource:main;image/openapi_macro_icon.png
+      icon: resource:main;image/macro_icon_swagger.png
       autoConvert:
         matchers:
           - pattern: https://confluence.zenuml.com/new/openapi
@@ -270,7 +270,7 @@ modules:
         function: exportMacro
       resolver:
         endpoint: remote-connect
-      icon: resource:main;image/graph_macro_icon.png
+      icon: resource:main;image/macro_icon_drawio.png
       autoConvert:
         matchers:
           - pattern: https://confluence.zenuml.com/new/graph

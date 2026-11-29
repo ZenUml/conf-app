@@ -3,6 +3,7 @@ import globals from '@/model/globals';
 import { deriveUnplacedIdentity, isUnplacedBannerCandidate } from '@/utils/byline/unplacedMarker';
 import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
+import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
 
 /**
@@ -18,7 +19,8 @@ import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
  * a recent macro author or by a space admin of that space) outranks the
  * "share it with your team" strip (first diagram on a small Lite/Full site,
  * once per account), which outranks the CSAT survey, which outranks the unplaced-diagram notice, which outranks the
- * "What's new" strip. The targeted survey is the asynchronous fallback
+ * "insert a diagram" hint (editor only, at most three impressions per account),
+ * which outranks the "What's new" strip. The targeted survey is the asynchronous fallback
  * when all synchronous banners decline. `none` means they declined.
  *
  * "What's new" is last for the same reason `unplaced` is below the first two,
@@ -53,6 +55,8 @@ export type PageBannerChoice =
    * `paywall` / `paywall-admin` name which gate admitted them.
    */
   | 'unplaced-property'
+  /** Editor only: how to insert a diagram with the slash menu. */
+  | 'insert-hint'
   | 'whats-new'
   | 'none';
 
@@ -72,6 +76,10 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
   // (utils/byline/unplacedMarker.ts). The component pays for the page ADF read
   // that confirms it, and closes without a word if it cannot.
   if (isUnplacedBannerCandidate(deriveUnplacedIdentity(), now)) return 'unplaced';
+  // Edit mode only; the other banners above are about work on this page or
+  // time-limited, so a load where one of them wins costs this hint nothing: it
+  // counts impressions, not loads.
+  if (isInsertHintPendingNow()) return 'insert-hint';
   if (whatsNewCandidate(now)) return 'whats-new';
   return 'none';
 }
@@ -116,6 +124,9 @@ export async function handlePageBannerRoute(
     'unplaced-property': async () => ({
       component: (await import('@/components/Byline/UnplacedDiagramsBanner.vue')).default,
       props: { source: 'property' },
+    }),
+    'insert-hint': async () => ({
+      component: (await import('@/components/InsertHint/InsertHintPageBanner.vue')).default,
     }),
     'whats-new': async () => ({
       component: (await import('@/components/WhatsNew/WhatsNewBanner.vue')).default,

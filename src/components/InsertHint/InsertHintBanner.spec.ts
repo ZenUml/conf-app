@@ -132,6 +132,17 @@ describe('InsertHintBanner', () => {
     expect(wrapper.find('[data-testid="insert-hint-skeleton"]').exists()).toBe(true);
   });
 
+  it('draws the left card as a page body: title and text lines stay above the typed line', async () => {
+    const wrapper = mount(InsertHintBanner, { props: { reducedMotion: false }, attachTo: document.body });
+    const pageLines = () => wrapper.findAll('[data-testid="insert-hint-page-line"]').length;
+    expect(pageLines()).toBe(2);
+    await advance(820); // menu open
+    expect(pageLines()).toBe(2);
+    await advance(1000); // chip
+    expect(chip(wrapper)).toBe('Mermaid');
+    expect(pageLines()).toBe(2);
+  });
+
   it('types per character between the keyframes', async () => {
     const wrapper = mount(InsertHintBanner, { props: { reducedMotion: false }, attachTo: document.body });
     await advance(500);

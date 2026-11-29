@@ -18,6 +18,8 @@
       <span class="ih-sr">
         Type <kbd data-testid="insert-hint-command">{{ current.command }}</kbd> in the page, then press Enter.
       </span>
+      <span class="ih-page ih-page-title" data-testid="insert-hint-page-line" aria-hidden="true" />
+      <span class="ih-page ih-page-text" data-testid="insert-hint-page-line" aria-hidden="true" />
       <div class="ih-line" aria-hidden="true">
         <span v-if="left.chip" class="ih-chip" data-testid="insert-hint-chip">
           <img class="ih-chip-logo" :src="logos[current.id]" width="20" height="20" alt="" />
@@ -467,18 +469,25 @@ onBeforeUnmount(() => {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+/* Left card reads as a page body (agreed 2026-11-29, left card A): a title
+   and a text line, then the line where the command is typed. No fill on that
+   line, so it does not read as an input box. */
+.ih-page {
+  position: absolute;
+  left: 15px;
+  border-radius: 5px;
+}
+.ih-page-title { top: 16px; width: 150px; height: 10px; background: #dfe1e6; }
+.ih-page-text { top: 36px; width: 230px; height: 6px; border-radius: 3px; background: #ebecf0; }
 .ih-line {
   position: absolute;
   left: 15px;
-  top: 15px;
+  top: 46px;
   right: 15px;
-  height: 44px;
+  height: 28px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 12px;
-  border-radius: 6px;
-  background: #f4f5f7;
   font-size: 14px;
   line-height: 20px;
   color: #172b4d;
@@ -495,7 +504,6 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   height: 28px;
   min-width: 124px;
-  margin-left: -4px;
   padding: 0 12px 0 8px;
   gap: 8px;
   border: 1px solid rgba(9, 30, 66, 0.14);
@@ -507,17 +515,17 @@ onBeforeUnmount(() => {
 .ih-skel {
   position: absolute;
   left: 15px;
-  height: 8px;
-  border-radius: 4px;
-  background: #f1f2f4;
+  height: 6px;
+  border-radius: 3px;
+  background: #ebecf0;
 }
-.ih-skel-1 { top: 76px; width: 150px; }
-.ih-skel-2 { top: 92px; width: 110px; }
+.ih-skel-1 { top: 86px; width: 260px; }
+.ih-skel-2 { top: 100px; width: 200px; }
 
 .ih-menu {
   position: absolute;
   left: 15px;
-  top: 63px;
+  top: 76px;
   width: 197px;
   box-sizing: border-box;
   padding: 3px;

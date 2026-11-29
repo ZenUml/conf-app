@@ -12,23 +12,23 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "fastify": "^5.8.5",
-    "@fastify/cors": "^11.2.0",
+    "fastify": "^5.12.8",
+    "@fastify/cors": "^11.4.3",
     "@fastify/static": "^8.0.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@tailwindcss/postcss": "^4.3.4",
     "@vitejs/plugin-vue": "^6.0.10",
-    "autoprefixer": "^10.6.2",
+    "autoprefixer": "^10.7.0",
     "concurrently": "^8.2.2",
     "pinia": "^3.0.4",
-    "postcss": "^8.5.32",
+    "postcss": "^8.5.33",
     "tailwindcss": "^4.3.0",
     "tsx": "^4.23.15",
     "typescript": "^5.2.2",
     "vite": "^8.0.10",
     "vitest": "^2.1.9",
-    "vue": "^3.5.45"
+    "vue": "^3.5.46"
   }
 }

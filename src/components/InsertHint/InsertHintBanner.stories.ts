@@ -13,11 +13,12 @@ const meta: Meta<typeof InsertHintBanner> = {
     docs: {
       description: {
         component:
-          'H.1 insert hint v2. A mock editor types the slash command, picks the macro and shows ' +
-          'the chip; then the preview builds. Each tab plays 4 s (typing 0 to 1.8 s, build 1.8 to ' +
-          '4 s). Tabs rotate once: Mermaid, draw.io, Swagger, back to Mermaid at rest. Hover over the ' +
-          'banner pauses; a click plays that tab once and stops the rotation; Arrow keys show the ' +
-          'rest state. With reduced motion the rest state shows at once. The component emits shown, ' +
+          'H.1 insert hint v2, design "A · Soft" with layout C. A mock editor types the slash command, ' +
+          'picks the macro and shows the chip; the preview fades in. Each tab plays 6 s. Tabs rotate once: ' +
+          'Mermaid, draw.io, Swagger, back to Mermaid at rest. Hover pauses only the automatic rotation; a ' +
+          'click or Replay plays that tab once. Arrow keys show the rest state. With reduced motion the rest ' +
+          'state shows at once. Layout: full-width #f7f8f9 tint, row centred; below a 1112 px frame the tab ' +
+          'list shows icon + name only; below 996 px the preview card shrinks. The component emits shown, ' +
           'tab-change (source auto, click or keyboard), replay and dismiss; it sends no analytics itself.',
       },
     },
@@ -90,12 +91,24 @@ export const KeyboardFocus: Story = {
   },
 }
 
-/** prefers-reduced-motion: rest state (chip, full preview), no rotation, full bar. */
+/** prefers-reduced-motion: rest state (chip, full preview), no rotation. */
 export const ReducedMotion: Story = {
   args: { reducedMotion: true },
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByRole('tab', { name: /Mermaid/ })).toHaveAttribute('aria-selected', 'true')
-    await expect(canvas.getByTestId('insert-hint-progress')).toHaveStyle({ width: '100%' })
+    await expect(canvas.getByTestId('insert-hint-chip')).toHaveTextContent('Mermaid')
   },
+}
+
+/** Frame 1000 wide (content area 996 to 1111): tab list shows icon + name only. */
+export const Narrow1000: Story = {
+  args: { autoRotate: false, initialTab: 'mermaid' },
+  decorators: [() => ({ template: '<div style="width: 1000px"><story /></div>' })],
+}
+
+/** Frame 900 wide (below 996): the preview card shrinks; editor card and tabs keep their widths. */
+export const Narrow900: Story = {
+  args: { autoRotate: false, initialTab: 'mermaid' },
+  decorators: [() => ({ template: '<div style="width: 900px"><story /></div>' })],
 }

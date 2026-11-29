@@ -110,6 +110,7 @@ describe('decidePageBanner — insert hint', () => {
   })
 
   it('mounts its host component', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
     createdWith = undefined
     expect(await handlePageBannerRoute('insert-hint')).toBe('insert-hint')
     expect(mountSpy).toHaveBeenCalled()

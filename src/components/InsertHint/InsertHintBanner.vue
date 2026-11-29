@@ -12,6 +12,7 @@
       </svg>
     </button>
 
+    <div class="ih-inner">
     <div class="ih-row">
     <div class="ih-editor" data-testid="insert-hint-editor">
       <span class="ih-sr">
@@ -168,6 +169,7 @@
         </svg>
         Replay
       </button>
+    </div>
     </div>
   </section>
 </template>
@@ -393,25 +395,36 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Full-width tint, no border, no divider; the row is centred. Agreed design C
+   (2026-11-29): content area >= 1112 shows the full 1080 row; below that the
+   tab list shows icon + name only (row 964); below 996 the preview card
+   shrinks. Container queries read the content box, i.e. width - 32. */
 .ih-banner {
   position: relative;
   display: flex;
   flex-direction: column;
+  align-items: center;
   box-sizing: border-box;
-  width: 1120px;
+  width: 100%;
   height: 192px;
-  padding: 16px 20px 12px;
-  background: #ffffff;
-  border: 1px solid rgba(9, 30, 66, 0.14);
-  border-radius: 8px;
+  padding: 16px 16px 12px;
+  background: #f7f8f9;
+  container: ih-banner / inline-size;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   color: #172b4d;
 }
 
+.ih-inner {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .ih-close {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 6px;
+  right: 6px;
   width: 16px;
   height: 16px;
   display: grid;
@@ -431,6 +444,7 @@ onBeforeUnmount(() => {
   align-items: stretch;
   height: 144px;
   flex: none;
+  min-width: 0;
 }
 
 /* Left column: a mock editor card, 330 x 144. */
@@ -575,11 +589,19 @@ onBeforeUnmount(() => {
 .ih-tab-selected .ih-tab-title { font-weight: 600; color: #0c66e4; }
 .ih-tab-desc { font-size: 12px; line-height: 16px; color: #44546f; }
 
+@container ih-banner (max-width: 1079.98px) {
+  .ih-tabs { width: 120px; }
+  .ih-tab-desc { display: none; }
+  .ih-tab-selected,
+  .ih-tab-selected:hover { height: 40px; }
+}
+
 .ih-card {
   position: relative;
   width: 466px;
   height: 144px;
-  flex: none;
+  flex: 0 1 466px;
+  min-width: 0;
   box-sizing: border-box;
   border: 1px solid rgba(9, 30, 66, 0.14);
   border-radius: 8px;
@@ -589,6 +611,8 @@ onBeforeUnmount(() => {
 .ih-preview {
   position: absolute;
   inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
   font-family: inherit;
 }
 .ih-preview text {

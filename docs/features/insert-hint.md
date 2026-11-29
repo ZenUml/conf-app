@@ -36,3 +36,19 @@ Do not simply add the other apps' types to the CQL: a type that is not registere
 
 - Reset the impression count in the banner iframe: `localStorage.setItem('insert_hint_state-<site>', JSON.stringify({users: {'<accountId>': {impressions: 0}}}))`.
 - The iframe height tells the state from the parent page: 192 px shown, 0 px closed.
+
+## Target (set 2026-11-30)
+
+Measure: of the people who saw the banner, the share who start a diagram (`macro_create_started`) within 24 hours of their first `insert_hint_shown`. Counted per person, not per impression.
+
+| Level | Share | Meaning |
+|---|---|---|
+| Floor | 2% | Below it, change the banner; do not widen the rollout |
+| Target | 5% | Reach it, then widen the rollout |
+| Stretch | 8% | |
+
+How 5% was set: the result target is 6% of viewers creating a diagram within 7 days. 64% of people who start a diagram finish it (49 of 77, measured November 2026), so about 9.4% must start within 7 days. Assuming 55% of those start on the first day gives about 5%. The 55% is an assumption; replace it with the measured share after one week of data.
+
+Read the number together with the dismiss rate. The rate at which the same people start a diagram without a banner is not measured yet, so the target is not yet net of it.
+
+Report: Mixpanel board `11677832`, first row.

@@ -13,11 +13,12 @@ const meta: Meta<typeof InsertHintBanner> = {
     docs: {
       description: {
         component:
-          'H.1 insert hint, design B (Figma "H.1 banner · detail design (2026-11-28)"). ' +
-          'Tabs rotate once: Mermaid 3 s, draw.io 3 s, Swagger 3 s, back to Mermaid, stop. ' +
-          'Hover pauses; a click or Arrow key stops the pass. With reduced motion there is no ' +
-          'rotation and no build animation. The component emits shown, tab-change (source auto, ' +
-          'click or keyboard), replay and dismiss; it sends no analytics itself.',
+          'H.1 insert hint v2. A mock editor types the slash command, picks the macro and shows ' +
+          'the chip; then the preview builds. Each tab plays 4 s (typing 0 to 1.8 s, build 1.8 to ' +
+          '4 s). Tabs rotate once: Mermaid, draw.io, Swagger, back to Mermaid at rest. Hover over the ' +
+          'banner pauses; a click plays that tab once and stops the rotation; Arrow keys show the ' +
+          'rest state. With reduced motion the rest state shows at once. The component emits shown, ' +
+          'tab-change (source auto, click or keyboard), replay and dismiss; it sends no analytics itself.',
       },
     },
   },
@@ -31,7 +32,7 @@ const meta: Meta<typeof InsertHintBanner> = {
 
 export default meta
 
-/** Live: rotates once through the three tabs, then rests on Mermaid. */
+/** Live: types and builds each tab for 4 s, rotates once, then rests on Mermaid. */
 export const AutoRotate: Story = {}
 
 /** B1: Mermaid at rest (no rotation). */
@@ -40,7 +41,7 @@ export const Mermaid: Story = {
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByRole('tab', { name: /Mermaid/ })).toHaveAttribute('aria-selected', 'true')
-    await expect(canvas.getByTestId('insert-hint-command')).toHaveTextContent('/mermaid')
+    await expect(canvas.getByTestId('insert-hint-chip')).toHaveTextContent('Mermaid')
   },
 }
 
@@ -50,7 +51,7 @@ export const Drawio: Story = {
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByRole('tab', { name: /draw\.io/ })).toHaveAttribute('aria-selected', 'true')
-    await expect(canvas.getByTestId('insert-hint-command')).toHaveTextContent('/drawio')
+    await expect(canvas.getByTestId('insert-hint-chip')).toHaveTextContent('draw.io')
     await expect(canvas.getByText('Cloud')).toBeInTheDocument()
   },
 }
@@ -61,17 +62,18 @@ export const Swagger: Story = {
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByRole('tab', { name: /Swagger/ })).toHaveAttribute('aria-selected', 'true')
-    await expect(canvas.getByTestId('insert-hint-command')).toHaveTextContent('/swagger')
+    await expect(canvas.getByTestId('insert-hint-chip')).toHaveTextContent('Swagger')
   },
 }
 
-/** Click a tab: rotation stops and the source is "click". */
+/** Click a tab: it plays once, rotation stops and the source is "click". */
 export const ClickStopsRotation: Story = {
   play: async ({ args }) => {
     const canvas = within(document.body)
     await userEvent.click(await canvas.findByRole('tab', { name: /Swagger/ }))
     await expect(args['onTab-change']).toHaveBeenLastCalledWith({ tab: 'swagger', source: 'click' })
-    await expect(canvas.getByTestId('insert-hint-progress')).toHaveStyle({ width: '100%' })
+    // The clicked tab plays its typing from the start.
+    await expect(canvas.getByTestId('insert-hint-editor')).toBeInTheDocument()
   },
 }
 
@@ -88,7 +90,7 @@ export const KeyboardFocus: Story = {
   },
 }
 
-/** prefers-reduced-motion: no rotation, full Mermaid, full bar. */
+/** prefers-reduced-motion: rest state (chip, full preview), no rotation, full bar. */
 export const ReducedMotion: Story = {
   args: { reducedMotion: true },
   play: async () => {

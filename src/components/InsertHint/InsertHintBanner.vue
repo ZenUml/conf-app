@@ -1,25 +1,56 @@
 <template>
-  <section ref="root" class="ih-banner" aria-label="Add a diagram or API spec to this page">
+  <section
+    ref="root"
+    class="ih-banner"
+    aria-label="Add a diagram or API spec to this page"
+    @mouseenter="hovered = true"
+    @mouseleave="hovered = false"
+  >
     <button class="ih-close" type="button" aria-label="Dismiss" @click="emit('dismiss')">
       <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
         <path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
       </svg>
     </button>
 
-    <div class="ih-howto">
-      <h2 class="ih-headline">
-        Add a <span class="ih-headline-accent">diagram or API spec</span><br />to this page.
-      </h2>
-      <ol class="ih-steps">
-        <li class="ih-step">
-          <span class="ih-step-num">1</span>
-          <span>Type <kbd class="ih-key" data-testid="insert-hint-command">{{ current.command }}</kbd> in the page</span>
-        </li>
-        <li class="ih-step">
-          <span class="ih-step-num">2</span>
-          <span>Press <kbd class="ih-key">Enter ↵</kbd></span>
-        </li>
-      </ol>
+    <div class="ih-editor" data-testid="insert-hint-editor">
+      <span class="ih-sr">
+        Type <kbd data-testid="insert-hint-command">{{ current.command }}</kbd> in the page, then press Enter.
+      </span>
+      <div class="ih-line" aria-hidden="true">
+        <span v-if="left.chip" class="ih-chip" data-testid="insert-hint-chip">
+          <img class="ih-chip-logo" :src="logos[current.id]" width="20" height="20" alt="" />
+          {{ current.chipLabel }}
+        </span>
+        <template v-else>
+          <span data-testid="insert-hint-typed">{{ left.text }}</span><span class="ih-caret" />
+        </template>
+      </div>
+      <template v-if="!left.menuOpen">
+        <span class="ih-skel ih-skel-1" data-testid="insert-hint-skeleton" aria-hidden="true" />
+        <span class="ih-skel ih-skel-2" aria-hidden="true" />
+      </template>
+      <div v-if="left.menuOpen" class="ih-menu" data-testid="insert-hint-menu" aria-hidden="true">
+        <div
+          v-for="row in current.menuRows"
+          :key="row.title"
+          class="ih-menu-row"
+          :class="{
+            'ih-menu-row-hl': row.ours && left.highlighted,
+            'ih-menu-row-pressed': row.ours && left.pressed,
+          }"
+        >
+          <img v-if="row.ours" class="ih-menu-icon" :src="logos[current.id]" width="20" height="20" alt="" />
+          <span v-else class="ih-menu-icon ih-menu-icon-gray" />
+          <span class="ih-menu-title">{{ row.title }}</span>
+        </div>
+      </div>
+      <kbd
+        v-if="left.key"
+        class="ih-keycap"
+        :class="{ 'ih-keycap-wide': left.key.length > 1 }"
+        data-testid="insert-hint-key"
+        aria-hidden="true"
+      >{{ left.key }}</kbd>
     </div>
 
     <div class="ih-divider" aria-hidden="true" />
@@ -29,8 +60,6 @@
       role="tablist"
       aria-orientation="vertical"
       aria-label="Diagram type"
-      @mouseenter="hovered = true"
-      @mouseleave="hovered = false"
       @keydown="onKeydown"
     >
       <button
@@ -52,6 +81,7 @@
           <span class="ih-tab-title">{{ tab.title }}</span>
           <span v-if="i === selected" class="ih-tab-desc">{{ tab.description }}</span>
         </span>
+        <span v-if="i === selected && hovered && playing" class="ih-paused" data-testid="insert-hint-paused">Paused</span>
         <span
           v-if="i === selected"
           class="ih-progress"
@@ -70,9 +100,9 @@
       :aria-labelledby="`ih-tab-${current.id}`"
     >
       <svg
-        :key="`${current.id}-${buildKey}`"
+        :key="current.id"
         class="ih-preview"
-        :class="{ 'ih-animate': animate }"
+        :style="{ '--bt': buildT, '--st': stagger }"
         viewBox="0 0 466 144"
         width="466"
         height="144"
@@ -159,6 +189,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   INSERT_HINT_TABS,
   ROTATE_STEP_MS,
+  TYPING_TIMELINE,
+  buildStaggerMs,
+  leftStateAt,
   nextAutoIndex,
   type InsertHintSwitchSource,
   type InsertHintTabId,
@@ -168,9 +201,10 @@ import drawioLogo from './logos/drawio.svg';
 import swaggerLogo from './logos/swagger.svg';
 
 /**
- * H.1 insert hint: tells a person how to add a diagram or API spec to the page
- * and shows what each kind looks like. The tabs rotate once on their own
- * (Mermaid, draw.io, Swagger, back to Mermaid) and then stop.
+ * H.1 insert hint (v2): a mock Confluence editor types the slash command, picks
+ * the macro and shows the chip, then the preview of that diagram kind builds.
+ * Each tab plays for ROTATE_STEP_MS. The tabs rotate once on their own
+ * (Mermaid, draw.io, Swagger, back to Mermaid at rest) and then stop.
  *
  * This component only renders and reports. It sends no analytics and makes no
  * Forge calls; the host wires `shown`, `tab-change`, `replay` and `dismiss`.
@@ -221,75 +255,98 @@ const prefersReduced = (() => {
     return false;
   }
 })();
-const animate = !prefersReduced;
 
-/** Bumped to restart the preview build animation. */
-const buildKey = ref(0);
-
-// Rotation state. `progress` is the share of the current step that has run.
-const rotating = ref(false);
+/**
+ * `t` is the time into the selected tab's pass. At ROTATE_STEP_MS the pass is
+ * over, which is also the rest state (chip and full preview), so one number
+ * drives the typing, the build and the progress bar.
+ */
+const t = ref(props.autoRotate && !prefersReduced ? 0 : ROTATE_STEP_MS);
+const playing = ref(false);
 const hovered = ref(false);
-// Empty while a pass is pending; full at rest.
-const progress = ref(props.autoRotate && !prefersReduced ? 0 : 1);
+/** True while the one automatic pass through the tabs is still going. */
+let auto = false;
 let stepsDone = 0;
-let elapsedMs = 0;
 let lastTick = 0;
 let frame = 0;
 let observer: IntersectionObserver | null = null;
+/** A frame longer than this (tab in the background) does not skip the pass. */
+const MAX_FRAME_MS = 100;
 
+const left = computed(() => leftStateAt(current.value.command, t.value));
+const progress = computed(() => Math.min(1, t.value / ROTATE_STEP_MS));
+const buildT = computed(() => Math.max(0, t.value - TYPING_TIMELINE.chip));
+const stagger = computed(() => buildStaggerMs(current.value.previewElements));
 const previewLabel = computed(() => `${current.value.title} preview`);
 
+function cancelFrame() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+}
+
+function startPass(isAuto: boolean) {
+  auto = isAuto;
+  t.value = 0;
+  playing.value = true;
+  lastTick = performance.now();
+  cancelFrame();
+  frame = requestAnimationFrame(tick);
+}
+
+/** Show the selected tab at rest and stop all motion. */
+function rest() {
+  auto = false;
+  playing.value = false;
+  cancelFrame();
+  t.value = ROTATE_STEP_MS;
+}
+
 function tick() {
-  if (!rotating.value) return;
+  if (!playing.value) return;
   // Read the clock here rather than trusting the rAF timestamp, whose origin
   // can differ from performance.now().
   const now = performance.now();
-  if (!hovered.value) elapsedMs += now - lastTick;
+  if (!hovered.value) t.value = Math.min(ROTATE_STEP_MS, t.value + Math.min(MAX_FRAME_MS, now - lastTick));
   lastTick = now;
-  progress.value = Math.min(1, elapsedMs / ROTATE_STEP_MS);
-  if (elapsedMs >= ROTATE_STEP_MS) {
+  if (t.value >= ROTATE_STEP_MS) {
+    if (!auto) {
+      rest();
+      return;
+    }
     stepsDone += 1;
     const next = nextAutoIndex(selected.value, stepsDone);
     if (next === null) {
-      stopRotation();
+      rest();
       return;
     }
     selected.value = next;
-    buildKey.value += 1;
     emit('tab-change', { tab: tabs[next].id, source: 'auto' });
-    elapsedMs = 0;
-    progress.value = 0;
     if (stepsDone >= tabs.length) {
-      // Back on the first tab: the pass is over.
-      stopRotation();
+      // Back on the first tab: the pass is over and it rests there.
+      rest();
       return;
     }
+    startPass(true);
+    return;
   }
   frame = requestAnimationFrame(tick);
 }
 
-function startRotation() {
-  if (rotating.value || !props.autoRotate || prefersReduced || stepsDone > 0) return;
-  rotating.value = true;
-  elapsedMs = 0;
-  progress.value = 0;
-  lastTick = performance.now();
-  frame = requestAnimationFrame(tick);
-}
-
-function stopRotation() {
-  rotating.value = false;
-  cancelAnimationFrame(frame);
-  progress.value = 1;
-  stepsDone = tabs.length;
+function startAutoRotation() {
+  if (playing.value || !props.autoRotate || prefersReduced || stepsDone > 0) return;
+  startPass(true);
 }
 
 function select(i: number, source: InsertHintSwitchSource) {
-  stopRotation();
+  // Any person-driven change ends the automatic pass.
+  auto = false;
+  stepsDone = tabs.length;
   if (i === selected.value) return;
   selected.value = i;
-  buildKey.value += 1;
   emit('tab-change', { tab: tabs[i].id, source });
+  // A click plays the tab's typing once; the keyboard shows the rest state.
+  if (source === 'click' && !prefersReduced) startPass(false);
+  else rest();
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -306,7 +363,10 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 function replay() {
-  buildKey.value += 1;
+  auto = false;
+  stepsDone = tabs.length;
+  if (prefersReduced) rest();
+  else startPass(false);
   emit('replay', { tab: current.value.id });
 }
 
@@ -316,12 +376,12 @@ const root = ref<HTMLElement | null>(null);
 onMounted(() => {
   emit('shown');
   if (typeof IntersectionObserver === 'undefined' || !root.value) {
-    startRotation();
+    startAutoRotation();
     return;
   }
   observer = new IntersectionObserver((entries) => {
     if (entries.some((en) => en.isIntersecting)) {
-      startRotation();
+      startAutoRotation();
       observer?.disconnect();
       observer = null;
     }
@@ -332,12 +392,15 @@ onMounted(() => {
 watch(
   () => props.autoRotate,
   (on) => {
-    if (!on) stopRotation();
+    if (!on && auto) {
+      stepsDone = tabs.length;
+      rest();
+    }
   },
 );
 
 onBeforeUnmount(() => {
-  cancelAnimationFrame(frame);
+  cancelFrame();
   observer?.disconnect();
 });
 </script>
@@ -375,78 +438,121 @@ onBeforeUnmount(() => {
 }
 .ih-close:hover { background: rgba(9, 30, 66, 0.06); }
 
-/* Left column: headline 48 + gap 14 + steps 58 = 120, centred in 144. */
-.ih-howto {
-  width: 330px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 14px;
-}
-.ih-headline {
-  margin: 0;
-  font-size: 20px;
-  line-height: 24px;
-  font-weight: 600;
-  color: #172b4d;
-}
-.ih-headline-accent { color: #5e4db2; }
-
-.ih-steps {
+/* Left column: a mock editor card, 330 x 144. */
+.ih-editor {
   position: relative;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  box-sizing: border-box;
+  width: 330px;
+  height: 144px;
+  flex: none;
+  border: 1px solid rgba(9, 30, 66, 0.14);
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
 }
-/* Connector between the two numbers: 2 x 16. */
-.ih-steps::before {
-  content: '';
+.ih-sr {
   position: absolute;
-  left: 9px;
-  top: 21px;
-  width: 2px;
-  height: 16px;
-  background: rgba(9, 30, 66, 0.14);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
-.ih-step {
+.ih-line {
+  position: absolute;
+  left: 15px;
+  top: 15px;
+  right: 15px;
+  height: 44px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 21px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: #f4f5f7;
   font-size: 14px;
   line-height: 20px;
-}
-.ih-step-num {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #f1f2f4;
-  color: #44546f;
-  font-size: 11px;
-  font-weight: 600;
-}
-.ih-key {
-  display: inline-block;
-  box-sizing: border-box;
-  height: 22px;
-  margin: 0 4px;
-  padding: 0 6px;
-  border: 1px solid rgba(9, 30, 66, 0.14);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: #ffffff;
-  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 19px;
   color: #172b4d;
 }
+.ih-caret {
+  width: 1.5px;
+  height: 18px;
+  margin-left: 1px;
+  background: #172b4d;
+}
+.ih-chip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 28px;
+  min-width: 124px;
+  margin-left: -4px;
+  padding: 0 12px 0 8px;
+  gap: 8px;
+  border: 1px solid rgba(9, 30, 66, 0.14);
+  border-radius: 6px;
+  background: #ffffff;
+  font-weight: 600;
+}
+.ih-chip-logo { width: 20px; height: 20px; border-radius: 4px; display: block; }
+.ih-skel {
+  position: absolute;
+  left: 15px;
+  height: 8px;
+  border-radius: 4px;
+  background: #f1f2f4;
+}
+.ih-skel-1 { top: 76px; width: 150px; }
+.ih-skel-2 { top: 92px; width: 110px; }
+
+.ih-menu {
+  position: absolute;
+  left: 15px;
+  top: 63px;
+  width: 197px;
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid rgba(9, 30, 66, 0.14);
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(9, 30, 66, 0.12);
+}
+.ih-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: #172b4d;
+}
+.ih-menu-row-hl { background: #cce0ff; color: #0c66e4; font-weight: 600; }
+.ih-menu-row-pressed { background: #b3d0fa; }
+.ih-menu-icon { width: 20px; height: 20px; flex: none; border-radius: 4px; display: block; }
+.ih-menu-icon-gray { background: #dfe1e6; }
+.ih-menu-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Screencast-style key overlay, bottom right. */
+.ih-keycap {
+  position: absolute;
+  right: 15px;
+  bottom: 11px;
+  box-sizing: border-box;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #3b4a68;
+  color: #ffffff;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 600;
+}
+.ih-keycap-wide { min-width: 96px; font-size: 18px; }
 
 .ih-divider {
   width: 24px;
@@ -464,9 +570,6 @@ onBeforeUnmount(() => {
   gap: 4px;
   border-radius: 8px;
   outline: none;
-}
-.ih-tabs:focus-within {
-  box-shadow: 0 0 0 2px #388bff;
 }
 .ih-tab {
   position: relative;
@@ -486,7 +589,7 @@ onBeforeUnmount(() => {
   transition: height 150ms ease-out, background-color 150ms ease-out;
 }
 .ih-tab:hover { background: rgba(9, 30, 66, 0.06); }
-.ih-tab:focus-visible { outline: none; }
+.ih-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px #388bff; }
 .ih-tab-selected,
 .ih-tab-selected:hover {
   height: 56px;
@@ -497,6 +600,19 @@ onBeforeUnmount(() => {
 .ih-tab-title { font-size: 14px; line-height: 20px; font-weight: 500; }
 .ih-tab-selected .ih-tab-title { font-weight: 600; color: #0c66e4; }
 .ih-tab-desc { font-size: 12px; line-height: 16px; color: #44546f; }
+
+.ih-paused {
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+  padding: 0 8px;
+  border: 1px solid rgba(9, 30, 66, 0.14);
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 12px;
+  line-height: 16px;
+  color: #44546f;
+}
 
 /* 2 px bar, inset 8, on a 220 px track. */
 .ih-progress {
@@ -589,15 +705,12 @@ onBeforeUnmount(() => {
 .ih-op-delete .ih-op-row { fill: #feebeb; stroke: #f93e3e; }
 .ih-op-delete .ih-op-badge { fill: #f93e3e; }
 
-/* Build animation: each element fades in after the previous one. */
-.ih-animate .ih-el {
-  opacity: 0;
-  animation: ih-build 260ms ease-out forwards;
-  animation-delay: calc(var(--i) * 280ms);
-}
-@keyframes ih-build {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
+/* Build: each element fades in after the previous one. --bt is the time since
+   the chip, --st the stagger, so hover (which stops the clock) pauses it. */
+.ih-el {
+  --p: clamp(0, calc((var(--bt) - var(--i) * var(--st)) / 260), 1);
+  opacity: var(--p);
+  transform: translateY(calc((1 - var(--p)) * 3px));
 }
 
 .ih-replay {

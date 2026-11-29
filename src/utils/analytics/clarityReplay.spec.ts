@@ -201,4 +201,39 @@ describe("startClarityReplay", () => {
     await Promise.all([startClarityReplay(deps), startClarityReplay(deps)]);
     expect(clarity.start).toHaveBeenCalledTimes(1);
   });
+
+  it("records the insert-hint page banner when the banner asks for it", async () => {
+    const clarity = fakeClarity();
+    const bannerContext = { ...editorContext, moduleKey: "zenuml-page-banner", extension: {} };
+    const deps = {
+      getForgeContext: async () => bannerContext,
+      createFlagClient: async () => flagClient(true),
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    };
+    // Mixpanel init in the banner iframe asks first, with no surface: skipped.
+    expect((await startClarityReplay(deps)).outcome).toBe("skipped_surface");
+    const result = await startClarityReplay({ ...deps, surface: "insert_hint" });
+    expect(result.outcome).toBe("started");
+    expect(clarity.set).toHaveBeenCalledWith("surface", "insert_hint");
+    // Later callers without a surface get the same recording, not a second start.
+    expect((await startClarityReplay(deps)).outcome).toBe("started");
+    expect(clarity.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the banner flag and geo gates", async () => {
+    const clarity = fakeClarity();
+    const bannerContext = { ...editorContext, moduleKey: "zenuml-page-banner", extension: {} };
+    const result = await startClarityReplay({
+      surface: "insert_hint",
+      getForgeContext: async () => bannerContext,
+      createFlagClient: async () => flagClient(false),
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result.outcome).toBe("skipped_flag");
+    expect(clarity.start).not.toHaveBeenCalled();
+  });
 });

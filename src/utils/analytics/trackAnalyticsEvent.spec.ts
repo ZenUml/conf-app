@@ -9,6 +9,7 @@ import {
   getSessionReplayId,
   registerAnalyticsSuperProperties,
   _resetForTesting,
+  startClarityReplayFor,
   SESSION_REPLAY_CONFIG_TIMEOUT_MS,
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
@@ -2025,8 +2026,30 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
     [{ outcome: "started", sessionId: "s1" }, { clarity_replay_outcome: "started", clarity_session_id: "s1" }],
     [{ outcome: "skipped_geo" }, { clarity_replay_outcome: "skipped_geo" }],
   ])("registers %j as %j", async (result, expected) => {
-    vi.mocked(startClarityReplay).mockResolvedValueOnce(result as any);
+    vi.mocked(startClarityReplay).mockResolvedValue(result as any);
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
     await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected));
+  });
+
+  it("reports the run a host asked for, not the earlier skipped_surface answer", async () => {
+    // First call (init) resolves skipped_surface; by the time it settles the
+    // banner has asked for its surface, so the re-read returns that run.
+    vi.mocked(startClarityReplay)
+      .mockResolvedValueOnce({ outcome: "skipped_surface" } as any)
+      .mockResolvedValue({ outcome: "started", sessionId: "s2" } as any);
+    await _awaitableTrackAnalyticsEvent("insert_hint_shown", { feature_area: "insert_hint", surface: "page_banner" } as any);
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }),
+    );
+    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" });
+  });
+
+  it("startClarityReplayFor asks for the surface and registers its outcome", async () => {
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s3" } as any);
+    startClarityReplayFor("insert_hint");
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }),
+    );
+    expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
   });
 });

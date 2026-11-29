@@ -1,5 +1,7 @@
 /**
- * Microsoft Clarity session replay for the editor and fullscreen iframes.
+ * Microsoft Clarity session replay for the editor and fullscreen iframes, and
+ * for the page-banner iframe while it shows the insert hint (the banner asks
+ * for it with `surface: "insert_hint"`; other banners are never recorded).
  *
  * Privacy contract (stated on the Marketplace Privacy & Security tab):
  * - `content: false` masks all text and images, so diagram source, titles and
@@ -66,7 +68,11 @@ interface ClarityLike {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
+export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint";
+
 export interface ClarityReplayDeps {
+  /** Set by a host that knows it should be recorded (the insert-hint banner). */
+  surface?: ClarityReplaySurface;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
   createFlagClient?: () => Promise<FlagClient>;
   fetchGeo?: () => Promise<boolean>;
@@ -199,16 +205,26 @@ function readSessionId(clarity: ClarityLike): Promise<string | undefined> {
 }
 
 let started: Promise<ClarityReplayResult> | null = null;
+let startedWithSurface = false;
 
-/** Starts Clarity at most once per iframe. Never rejects. */
+/**
+ * Starts Clarity at most once per iframe. Never rejects.
+ * A call without a surface (Mixpanel init) that ran first in a banner iframe
+ * only ever resolves to `skipped_surface`, so a later call that names a
+ * surface runs again instead of reusing that answer.
+ */
 export function startClarityReplay(deps: ClarityReplayDeps = {}): Promise<ClarityReplayResult> {
-  if (!started) started = run(deps);
+  if (!started || (deps.surface && !startedWithSurface)) {
+    started = run(deps);
+    startedWithSurface = Boolean(deps.surface);
+  }
   return started;
 }
 
 /** Test hook. */
 export function _resetClarityReplayForTests(): void {
   started = null;
+  startedWithSurface = false;
 }
 
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
@@ -218,7 +234,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   } catch {
     context = undefined;
   }
-  const surface = clarityReplaySurface(context);
+  const surface = deps.surface ?? clarityReplaySurface(context);
   if (!context || !surface) return { outcome: "skipped_surface" };
 
   if (!(await isFlagOn(context, deps.createFlagClient ?? defaultCreateFlagClient))) {

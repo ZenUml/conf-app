@@ -3,7 +3,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 const track = vi.hoisted(() => vi.fn())
 const close = vi.hoisted(() => vi.fn())
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: track }))
+const startReplay = vi.hoisted(() => vi.fn())
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: track, startClarityReplayFor: startReplay }))
 vi.mock('@forge/bridge', () => ({ view: { close } }))
 const eligibility = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/insertHintEligibility', () => ({ resolveInsertHintEligibility: eligibility }))
@@ -19,6 +20,7 @@ const original = (forgeGlobal as any).forgeContext
 describe('InsertHintPageBanner', () => {
   beforeEach(() => {
     track.mockReset()
+    startReplay.mockReset()
     close.mockReset()
     close.mockResolvedValue(undefined)
     eligibility.mockReset()
@@ -52,6 +54,19 @@ describe('InsertHintPageBanner', () => {
       'insert_hint_shown',
       expect.objectContaining({ feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: 'mermaid', insert_hint_impression: 1 }),
     )
+  })
+
+  it('asks for a Clarity recording of the banner on every shown impression', async () => {
+    (await mountBanner()).unmount()
+    await mountBanner()
+    expect(startReplay).toHaveBeenCalledTimes(2)
+    expect(startReplay).toHaveBeenCalledWith('insert_hint')
+  })
+
+  it('asks for no recording when the banner is not shown', async () => {
+    eligibility.mockResolvedValue('has-created')
+    await mountBanner()
+    expect(startReplay).not.toHaveBeenCalled()
   })
 
   it('sends insert_hint_shown only on the first impression; dismiss carries the count', async () => {

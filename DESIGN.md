@@ -307,6 +307,11 @@ Pre-rendered 32×32 PNGs per diagram type — **use as-is, never redraw:**
 | `assets/graph_macro_icon.png`    | DrawIO / Graph     |
 | `assets/openapi_macro_icon.png`  | OpenAPI / Swagger  |
 | `assets/embed_macro_icon.png`    | Embed references   |
+| `assets/macro_icon_mermaid.png`  | Insert-menu icon of the main diagram macro (official Mermaid mark, 400×400) |
+| `assets/macro_icon_drawio.png`   | Insert-menu icon of the Graph macro (official draw.io mark, 400×400) |
+| `assets/macro_icon_swagger.png`  | Insert-menu icon of the OpenAPI macro (official Swagger mark, 400×400) |
+
+The three `macro_icon_*.png` files are rasterised verbatim from the SVGs in `src/components/InsertHint/logos/` and are used only by `${SEQUENCE_MACRO_KEY}`, `zenuml-graph-macro` and `zenuml-openapi-macro`. The Embed and AsyncAPI macros keep the older `*_macro_icon.png` files.
 
 ### 7.4 Rules
 
@@ -479,9 +484,9 @@ All assets live in `assets/` (copied from `conf-app/public/image/` and `conf-app
 | File                          | Description                                              |
 |-------------------------------|----------------------------------------------------------|
 | `assets/zenuml_brand.png`     | **Primary logo.** White "H–H" glyph on Atlassian-blue square. Use this. |
-| `assets/diagram_macro_icon.png` | Sequence / ZenUML macro icon (32×32 PNG)               |
-| `assets/graph_macro_icon.png`   | DrawIO / Graph macro icon (32×32 PNG)                  |
-| `assets/openapi_macro_icon.png` | OpenAPI / Swagger macro icon (32×32 PNG)               |
+| `assets/diagram_macro_icon.png` | Sequence / ZenUML macro icon (32×32 PNG); now only used by Embed. Main macro uses `macro_icon_mermaid.png` |
+| `assets/graph_macro_icon.png`   | DrawIO / Graph macro icon (32×32 PNG); Graph macro now uses `macro_icon_drawio.png` |
+| `assets/openapi_macro_icon.png` | OpenAPI / Swagger macro icon (32×32 PNG); now only used by the AsyncAPI macros. OpenAPI macro uses `macro_icon_swagger.png` |
 | `assets/embed_macro_icon.png`   | Embed reference macro icon (32×32 PNG)                 |
 | `assets/diagram-example.webp`   | Example diagram screenshot                             |
 | `assets/default_avatar.png`     | Default user avatar                                    |

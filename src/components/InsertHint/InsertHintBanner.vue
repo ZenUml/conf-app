@@ -12,6 +12,7 @@
       </svg>
     </button>
 
+    <div class="ih-row">
     <div class="ih-editor" data-testid="insert-hint-editor">
       <span class="ih-sr">
         Type <kbd data-testid="insert-hint-command">{{ current.command }}</kbd> in the page, then press Enter.
@@ -34,23 +35,13 @@
           v-for="row in current.menuRows"
           :key="row.title"
           class="ih-menu-row"
-          :class="{
-            'ih-menu-row-hl': row.ours && left.highlighted,
-            'ih-menu-row-pressed': row.ours && left.pressed,
-          }"
+          :class="{ 'ih-menu-row-hl': row.ours && left.highlighted }"
         >
           <img v-if="row.ours" class="ih-menu-icon" :src="logos[current.id]" width="20" height="20" alt="" />
           <span v-else class="ih-menu-icon ih-menu-icon-gray" />
           <span class="ih-menu-title">{{ row.title }}</span>
         </div>
       </div>
-      <kbd
-        v-if="left.key"
-        class="ih-keycap"
-        :class="{ 'ih-keycap-wide': left.key.length > 1 }"
-        data-testid="insert-hint-key"
-        aria-hidden="true"
-      >{{ left.key }}</kbd>
     </div>
 
     <div class="ih-divider" aria-hidden="true" />
@@ -81,13 +72,6 @@
           <span class="ih-tab-title">{{ tab.title }}</span>
           <span v-if="i === selected" class="ih-tab-desc">{{ tab.description }}</span>
         </span>
-        <span v-if="i === selected && hovered && playing" class="ih-paused" data-testid="insert-hint-paused">Paused</span>
-        <span
-          v-if="i === selected"
-          class="ih-progress"
-          data-testid="insert-hint-progress"
-          :style="{ width: `${Math.round(progress * 100)}%` }"
-        />
       </button>
     </div>
 
@@ -102,7 +86,7 @@
       <svg
         :key="current.id"
         class="ih-preview"
-        :style="{ '--bt': buildT, '--st': stagger }"
+        :style="{ opacity: previewOpacity }"
         viewBox="0 0 466 144"
         width="466"
         height="144"
@@ -116,13 +100,13 @@
         </defs>
 
         <g v-if="current.id === 'mermaid'" class="ih-mermaid">
-          <g class="ih-el" style="--i: 0"><rect x="22" y="55" width="80" height="34" rx="4" /><text x="62" y="76">Request</text></g>
-          <path class="ih-el ih-edge" style="--i: 1" d="M102 72H132" marker-end="url(#ih-arrow)" />
-          <g class="ih-el" style="--i: 2"><rect x="134" y="55" width="80" height="34" rx="4" /><text x="174" y="76">Review</text></g>
-          <path class="ih-el ih-edge" style="--i: 3" d="M214 72H244" marker-end="url(#ih-arrow)" />
-          <g class="ih-el" style="--i: 4"><path d="M290 40L336 72 290 104 244 72z" /><text x="290" y="76">Approved?</text></g>
-          <path class="ih-el ih-edge" style="--i: 5" d="M336 72H372" marker-end="url(#ih-arrow)" />
-          <g class="ih-el" style="--i: 6"><rect x="374" y="55" width="72" height="34" rx="4" /><text x="410" y="76">Publish</text></g>
+          <g class="ih-el"><rect x="22" y="55" width="80" height="34" rx="4" /><text x="62" y="76">Request</text></g>
+          <path class="ih-el ih-edge" d="M102 72H132" marker-end="url(#ih-arrow)" />
+          <g class="ih-el"><rect x="134" y="55" width="80" height="34" rx="4" /><text x="174" y="76">Review</text></g>
+          <path class="ih-el ih-edge" d="M214 72H244" marker-end="url(#ih-arrow)" />
+          <g class="ih-el"><path d="M290 40L336 72 290 104 244 72z" /><text x="290" y="76">Approved?</text></g>
+          <path class="ih-el ih-edge" d="M336 72H372" marker-end="url(#ih-arrow)" />
+          <g class="ih-el"><rect x="374" y="55" width="72" height="34" rx="4" /><text x="410" y="76">Publish</text></g>
         </g>
 
         <g v-else-if="current.id === 'drawio'" class="ih-drawio">
@@ -139,32 +123,32 @@
             </marker>
           </defs>
           <rect class="ih-grid" x="1" y="1" width="464" height="142" fill="url(#ih-grid-major)" />
-          <g class="ih-el" style="--i: 0"><rect class="ih-dio-blue" x="15" y="56" width="80" height="34" rx="6" /><text x="55" y="77">Browser</text></g>
-          <path class="ih-el ih-dio-edge" style="--i: 1" d="M95 73H122" marker-end="url(#ih-classic)" />
-          <g class="ih-el" style="--i: 2"><rect class="ih-dio-green" x="123" y="56" width="100" height="34" rx="6" /><text x="173" y="77">API Gateway</text></g>
-          <g class="ih-el ih-cloud" style="--i: 3">
+          <g class="ih-el"><rect class="ih-dio-blue" x="15" y="56" width="80" height="34" rx="6" /><text x="55" y="77">Browser</text></g>
+          <path class="ih-el ih-dio-edge" d="M95 73H122" marker-end="url(#ih-classic)" />
+          <g class="ih-el"><rect class="ih-dio-green" x="123" y="56" width="100" height="34" rx="6" /><text x="173" y="77">API Gateway</text></g>
+          <g class="ih-el ih-cloud">
             <rect x="251" y="31" width="194" height="80" />
             <text x="259" y="43">Cloud</text>
           </g>
-          <path class="ih-el ih-dio-edge" style="--i: 4" d="M223 73H262" marker-end="url(#ih-classic)" />
-          <g class="ih-el" style="--i: 5"><rect class="ih-dio-orange" x="263" y="56" width="70" height="34" rx="6" /><text x="298" y="77">Service</text></g>
-          <path class="ih-el ih-dio-edge" style="--i: 6" d="M333 73H360" marker-end="url(#ih-classic)" />
-          <g class="ih-el ih-db" style="--i: 7">
+          <path class="ih-el ih-dio-edge" d="M223 73H262" marker-end="url(#ih-classic)" />
+          <g class="ih-el"><rect class="ih-dio-orange" x="263" y="56" width="70" height="34" rx="6" /><text x="298" y="77">Service</text></g>
+          <path class="ih-el ih-dio-edge" d="M333 73H360" marker-end="url(#ih-classic)" />
+          <g class="ih-el ih-db">
             <path d="M361 59c0-4.4 16.1-8 36-8s36 3.6 36 8v28c0 4.4-16.1 8-36 8s-36-3.6-36-8V59z" />
             <path d="M361 59c0 4.4 16.1 8 36 8s36-3.6 36-8" fill="none" />
             <text x="397" y="83">Database</text>
           </g>
-          <g class="ih-el ih-select" style="--i: 8">
+          <g class="ih-el ih-select">
             <rect class="ih-select-outline" x="121" y="54" width="104" height="38" />
             <rect v-for="(h, n) in handles" :key="n" class="ih-handle" :x="h[0]" :y="h[1]" width="6" height="6" />
           </g>
         </g>
 
         <g v-else class="ih-openapi">
-          <g class="ih-el" style="--i: 0">
+          <g class="ih-el">
             <text class="ih-api-title" x="22" y="20">Pet Store API <tspan class="ih-api-version">v1.0</tspan></text>
           </g>
-          <g v-for="(op, k) in operations" :key="op.method" class="ih-el ih-op" :class="`ih-op-${op.method.toLowerCase()}`" :style="{ '--i': k + 1 }">
+          <g v-for="(op, k) in operations" :key="op.method" class="ih-el ih-op" :class="`ih-op-${op.method.toLowerCase()}`">
             <rect class="ih-op-row" x="22" :y="30 + k * 30" width="422" height="24" rx="4" />
             <rect class="ih-op-badge" x="27" :y="33 + k * 30" width="58" height="18" rx="3" />
             <text class="ih-op-method" x="56" :y="46 + k * 30">{{ op.method }}</text>
@@ -173,8 +157,12 @@
           </g>
         </g>
       </svg>
+    </div>
+    </div>
 
-      <button class="ih-replay" type="button" @click="replay">
+    <div class="ih-footer">
+      <p class="ih-trademark">Logos are trademarks of their owners. Not affiliated with ZenUML.</p>
+      <button class="ih-replay" type="button" aria-label="Replay the demo" @click="replay">
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
           <path d="M10 6a4 4 0 1 1-1.2-2.85M10 1.5v2.5H7.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -189,9 +177,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   INSERT_HINT_TABS,
   ROTATE_STEP_MS,
-  TYPING_TIMELINE,
-  buildStaggerMs,
   leftStateAt,
+  previewOpacityAt,
   nextAutoIndex,
   type InsertHintSwitchSource,
   type InsertHintTabId,
@@ -259,7 +246,7 @@ const prefersReduced = (() => {
 /**
  * `t` is the time into the selected tab's pass. At ROTATE_STEP_MS the pass is
  * over, which is also the rest state (chip and full preview), so one number
- * drives the typing, the build and the progress bar.
+ * drives the typing and the preview fade.
  */
 const t = ref(props.autoRotate && !prefersReduced ? 0 : ROTATE_STEP_MS);
 const playing = ref(false);
@@ -274,9 +261,7 @@ let observer: IntersectionObserver | null = null;
 const MAX_FRAME_MS = 100;
 
 const left = computed(() => leftStateAt(current.value.command, t.value));
-const progress = computed(() => Math.min(1, t.value / ROTATE_STEP_MS));
-const buildT = computed(() => Math.max(0, t.value - TYPING_TIMELINE.chip));
-const stagger = computed(() => buildStaggerMs(current.value.previewElements));
+const previewOpacity = computed(() => previewOpacityAt(t.value));
 const previewLabel = computed(() => `${current.value.title} preview`);
 
 function cancelFrame() {
@@ -409,11 +394,11 @@ onBeforeUnmount(() => {
 .ih-banner {
   position: relative;
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   box-sizing: border-box;
   width: 1120px;
-  height: 176px;
-  padding: 16px 20px;
+  height: 192px;
+  padding: 16px 20px 12px;
   background: #ffffff;
   border: 1px solid rgba(9, 30, 66, 0.14);
   border-radius: 8px;
@@ -437,6 +422,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .ih-close:hover { background: rgba(9, 30, 66, 0.06); }
+
+/* Row: editor card, divider, tabs, gap, preview card; 144 high. */
+.ih-row {
+  display: flex;
+  align-items: stretch;
+  height: 144px;
+  flex: none;
+}
 
 /* Left column: a mock editor card, 330 x 144. */
 .ih-editor {
@@ -529,30 +522,9 @@ onBeforeUnmount(() => {
   color: #172b4d;
 }
 .ih-menu-row-hl { background: #cce0ff; color: #0c66e4; font-weight: 600; }
-.ih-menu-row-pressed { background: #b3d0fa; }
 .ih-menu-icon { width: 20px; height: 20px; flex: none; border-radius: 4px; display: block; }
 .ih-menu-icon-gray { background: #dfe1e6; }
 .ih-menu-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-/* Screencast-style key overlay, bottom right. */
-.ih-keycap {
-  position: absolute;
-  right: 15px;
-  bottom: 11px;
-  box-sizing: border-box;
-  min-width: 46px;
-  height: 46px;
-  padding: 0 14px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: #3b4a68;
-  color: #ffffff;
-  font: inherit;
-  font-size: 22px;
-  font-weight: 600;
-}
-.ih-keycap-wide { min-width: 96px; font-size: 18px; }
 
 .ih-divider {
   width: 24px;
@@ -600,30 +572,6 @@ onBeforeUnmount(() => {
 .ih-tab-title { font-size: 14px; line-height: 20px; font-weight: 500; }
 .ih-tab-selected .ih-tab-title { font-weight: 600; color: #0c66e4; }
 .ih-tab-desc { font-size: 12px; line-height: 16px; color: #44546f; }
-
-.ih-paused {
-  position: absolute;
-  right: 4px;
-  bottom: 6px;
-  padding: 0 8px;
-  border: 1px solid rgba(9, 30, 66, 0.14);
-  border-radius: 10px;
-  background: #ffffff;
-  font-size: 12px;
-  line-height: 16px;
-  color: #44546f;
-}
-
-/* 2 px bar, inset 8, on a 220 px track. */
-.ih-progress {
-  position: absolute;
-  left: 8px;
-  bottom: 0;
-  max-width: 220px;
-  height: 2px;
-  border-radius: 1px;
-  background: #0c66e4;
-}
 
 .ih-card {
   position: relative;
@@ -705,20 +653,29 @@ onBeforeUnmount(() => {
 .ih-op-delete .ih-op-row { fill: #feebeb; stroke: #f93e3e; }
 .ih-op-delete .ih-op-badge { fill: #f93e3e; }
 
-/* Build: each element fades in after the previous one. --bt is the time since
-   the chip, --st the stagger, so hover (which stops the clock) pauses it. */
-.ih-el {
-  --p: clamp(0, calc((var(--bt) - var(--i) * var(--st)) / 260), 1);
-  opacity: var(--p);
-  transform: translateY(calc((1 - var(--p)) * 3px));
+/* Footer: trademark note left, Replay right. 12 high; the 16 high Replay box
+   may extend 4 px into the bottom padding. */
+.ih-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: 12px;
+  margin-top: 8px;
+  flex: none;
+}
+.ih-trademark {
+  margin: 0;
+  padding-left: 2px;
+  font-size: 10px;
+  line-height: 12px;
+  color: #6b778c;
+  white-space: nowrap;
 }
 
 .ih-replay {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   padding: 0;
   border: 0;

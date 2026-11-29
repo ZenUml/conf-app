@@ -20,8 +20,6 @@ export interface InsertHintTab {
   chipLabel: string;
   /** Rows of the mock slash menu, our macro first. */
   menuRows: readonly InsertHintMenuRow[];
-  /** Number of `.ih-el` elements in the preview; sets the build stagger. */
-  previewElements: number;
 }
 
 export const INSERT_HINT_TABS: readonly InsertHintTab[] = [
@@ -35,7 +33,6 @@ export const INSERT_HINT_TABS: readonly InsertHintTab[] = [
       { title: 'Diagram (Mermaid, PlantUML & ZenUML)', ours: true },
       { title: 'Embed a Diagram, Graph or API Spec', ours: false },
     ],
-    previewElements: 7,
   },
   {
     id: 'drawio',
@@ -44,7 +41,6 @@ export const INSERT_HINT_TABS: readonly InsertHintTab[] = [
     command: '/drawio',
     chipLabel: 'draw.io',
     menuRows: [{ title: 'Graph (DrawIO)', ours: true }],
-    previewElements: 9,
   },
   {
     id: 'swagger',
@@ -53,12 +49,11 @@ export const INSERT_HINT_TABS: readonly InsertHintTab[] = [
     command: '/swagger',
     chipLabel: 'Swagger',
     menuRows: [{ title: 'OpenAPI / Swagger', ours: true }],
-    previewElements: 4,
   },
 ];
 
 /** Time each tab stays selected: typing, then the preview builds. */
-export const ROTATE_STEP_MS = 4000;
+export const ROTATE_STEP_MS = 6000;
 
 /** Moments inside one tab's pass, in ms. */
 export const TYPING_TIMELINE = {
@@ -68,37 +63,26 @@ export const TYPING_TIMELINE = {
   filter: 800,
   /** The whole command is typed. */
   full: 1200,
-  /** Enter is pressed; our row is pressed. */
+  /** Enter is pressed; the row stays highlighted until the chip. */
   enter: 1500,
   /** The macro chip replaces the line; the preview starts to build. */
   chip: 1800,
 } as const;
 
-/** Per-element fade-in of the preview build. */
-export const BUILD_FADE_MS = 260;
-const BUILD_STAGGER_MS = 280;
+/** The whole preview fades in as one piece, starting at the chip. */
+export const BUILD_FADE_MS = 600;
 
-/**
- * Stagger between preview elements. The build runs from the chip (1.8 s) to the
- * end of the pass, so a preview with many elements gets a tighter stagger than
- * the default and still finishes by the end.
- */
-export function buildStaggerMs(elementCount: number): number {
-  if (elementCount <= 1) return BUILD_STAGGER_MS;
-  const window = ROTATE_STEP_MS - TYPING_TIMELINE.chip - BUILD_FADE_MS;
-  return Math.min(BUILD_STAGGER_MS, Math.floor(window / (elementCount - 1)));
+/** Preview opacity `t` ms into a tab's pass: 0 before the chip, 1 BUILD_FADE_MS later. */
+export function previewOpacityAt(t: number): number {
+  return Math.min(1, Math.max(0, (t - TYPING_TIMELINE.chip) / BUILD_FADE_MS));
 }
 
 export interface InsertHintLeftState {
   /** The typed text, e.g. "/mer". Empty before the slash. */
   text: string;
-  /** Screencast key overlay: one letter, or "Enter ↵"; null when none. */
-  key: string | null;
   menuOpen: boolean;
   /** Our row is highlighted (the menu is filtered). */
   highlighted: boolean;
-  /** Our row is pressed (Enter). */
-  pressed: boolean;
   /** The macro chip has replaced the line. */
   chip: boolean;
 }
@@ -124,17 +108,10 @@ export function leftStateAt(command: string, t: number): InsertHintLeftState {
     }
   }
   const chip = t >= L.chip;
-  let key: string | null = null;
-  if (!chip) {
-    if (t >= L.enter) key = 'Enter ↵';
-    else if (typed > 0) key = command[typed - 1].toUpperCase();
-  }
   return {
     text: chip ? '' : command.slice(0, typed),
-    key,
     menuOpen: t >= L.slash && !chip,
     highlighted: t >= L.filter && !chip,
-    pressed: t >= L.enter && !chip,
     chip,
   };
 }

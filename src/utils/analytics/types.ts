@@ -286,6 +286,8 @@ export type AnalyticsProperties = {
   // event to its Clarity recording; set only when the outcome is 'started'.
   clarity_replay_outcome?: ClarityReplayOutcome;
   clarity_session_id?: string;
+  // Clarity player link of that recording (project / visitor id / session id).
+  clarity_replay_url?: string;
   // Milliseconds from the first retained track call to Mixpanel init completion.
   // Registered once per iframe as a super-property (#707).
   analytics_init_ms?: number;

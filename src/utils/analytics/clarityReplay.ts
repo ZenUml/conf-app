@@ -38,6 +38,8 @@ const SESSION_ID_TIMEOUT_MS = 5000;
 export interface ClarityReplayResult {
   outcome: ClarityReplayOutcome;
   sessionId?: string;
+  /** Player link of this recording (needs Clarity's visitor id as well). */
+  replayUrl?: string;
 }
 
 interface ForgeContextLike {
@@ -68,7 +70,7 @@ interface ClarityLike {
   start(config: Record<string, unknown>): void;
   set(key: string, value: string): void;
   identify(customId: string): unknown;
-  metadata(cb: (data: { sessionId?: string }) => void, wait?: boolean): void;
+  metadata(cb: (data: { sessionId?: string; userId?: string }) => void, wait?: boolean): void;
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
@@ -194,19 +196,29 @@ async function isGeoAllowed(fetchGeo: () => Promise<boolean>, storage: StorageLi
   return allow;
 }
 
-function readSessionId(clarity: ClarityLike): Promise<string | undefined> {
+interface ClarityIds {
+  sessionId?: string;
+  userId?: string;
+}
+
+function readIds(clarity: ClarityLike): Promise<ClarityIds> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), SESSION_ID_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve({}), SESSION_ID_TIMEOUT_MS);
     try {
       clarity.metadata((data) => {
         clearTimeout(timer);
-        resolve(data?.sessionId || undefined);
+        resolve({ sessionId: data?.sessionId || undefined, userId: data?.userId || undefined });
       }, true);
     } catch {
       clearTimeout(timer);
-      resolve(undefined);
+      resolve({});
     }
   });
+}
+
+/** The Clarity player URL for one recording: project, visitor id, session id. */
+export function clarityReplayUrl(userId: string, sessionId: string): string {
+  return `https://clarity.microsoft.com/player/${CLARITY_PROJECT_ID}/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}/`;
 }
 
 let started: Promise<ClarityReplayResult> | null = null;
@@ -276,8 +288,11 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
     // failure there must not stop the recording or surface as unhandled.
     if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});
-    const sessionId = await readSessionId(clarity);
-    return { outcome: "started", sessionId };
+    const { sessionId, userId } = await readIds(clarity);
+    if (!sessionId) return { outcome: "started" };
+    return userId
+      ? { outcome: "started", sessionId, replayUrl: clarityReplayUrl(userId, sessionId) }
+      : { outcome: "started", sessionId };
   } catch {
     return { outcome: "failed" };
   }

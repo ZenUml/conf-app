@@ -27,6 +27,7 @@ vi.mock("./mixpanelClient", () => ({
     identify: vi.fn(),
     track: vi.fn(),
     register: vi.fn(),
+    unregister: vi.fn(),
     start_session_recording: vi.fn(),
     stop_session_recording: vi.fn(),
     get_session_recording_properties: vi.fn(),
@@ -2011,6 +2012,11 @@ describe("trackAnalyticsEvent", () => {
 });
 
 describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
+  // Tests here set a resolved value; restore the never-settling default so it
+  // cannot reach later tests (clearAllMocks keeps implementations).
+  afterEach(() => {
+    vi.mocked(startClarityReplay).mockReset().mockImplementation(() => new Promise(() => {}));
+  });
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
@@ -2042,6 +2048,28 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
       expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }),
     );
     expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" });
+  });
+
+  it("registers the player link of a started recording", async () => {
+    const url = "https://clarity.microsoft.com/player/zg2ym7yzjh/u1/s9/";
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s9", replayUrl: url } as any);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({
+        clarity_replay_outcome: "started",
+        clarity_session_id: "s9",
+        clarity_replay_url: url,
+      }),
+    );
+  });
+
+  it("drops a recording id left by another iframe when this one does not record", async () => {
+    // Super-properties persist per origin, so a skipped iframe would otherwise
+    // carry the editor's earlier session id.
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "skipped_surface" } as any);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
+    await vi.waitFor(() => expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_session_id"));
+    expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_url");
   });
 
   it("startClarityReplayFor asks for the surface and registers its outcome", async () => {

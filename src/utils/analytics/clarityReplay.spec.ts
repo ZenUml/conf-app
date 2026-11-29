@@ -59,7 +59,7 @@ describe("clarityReplaySurface", () => {
 });
 
 describe("startClarityReplay", () => {
-  it("starts masked, cookie-less, unidentified recording through the proxy", async () => {
+  it("starts masked, cookie-less recording through the proxy, identified by account id", async () => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
@@ -75,8 +75,39 @@ describe("startClarityReplay", () => {
       track: false,
       content: false,
     });
-    expect(clarity.identify).not.toHaveBeenCalled();
+    expect(clarity.identify).toHaveBeenCalledTimes(1);
+    expect(clarity.identify).toHaveBeenCalledWith("acc-1");
     expect(clarity.set).toHaveBeenCalledWith("surface", "editor");
+  });
+
+  it("keeps recording when identify rejects", async () => {
+    const clarity = fakeClarity();
+    clarity.identify.mockRejectedValue(new Error("no crypto.subtle"));
+    const result = await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      createFlagClient: async () => flagClient(true),
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result).toEqual({ outcome: "started", sessionId: "sess-1" });
+  });
+
+  it.each([
+    ["no account id", undefined],
+    ["an empty account id", ""],
+    ["the unknown-user sentinel", "unknown_user_account_id"],
+  ])("records without identify when the context has %s", async (_label, accountId) => {
+    const clarity = fakeClarity();
+    const result = await startClarityReplay({
+      getForgeContext: async () => ({ ...editorContext, accountId }),
+      createFlagClient: async () => flagClient(true),
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result.outcome).toBe("started");
+    expect(clarity.identify).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -108,7 +139,7 @@ describe("startClarityReplay", () => {
       ...(siteType ? [["site_type", siteType]] : []),
       ["moduleKey", editorContext.moduleKey],
     ]);
-    expect(clarity.identify).not.toHaveBeenCalled();
+    expect(clarity.identify).toHaveBeenCalledWith(editorContext.accountId);
   });
 
   it("skips an inline viewer without checking the flag", async () => {

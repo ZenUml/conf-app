@@ -39,7 +39,7 @@ function host(): Window | null {
 }
 
 import { detectDiagramType } from '../functions/agent-link/detectDiagramType';
-import { createGestureGate, createWheelStepper } from '@/utils/viewport/wheelZoom';
+import { bindSafariPinch, classifyWheel, createGestureGate } from '@/utils/viewport/wheelZoom';
 
 type Json = Record<string, unknown>;
 
@@ -93,6 +93,8 @@ interface HostContext {
   displayMode?: string;
   availableDisplayModes?: string[];
   containerDimensions?: { width?: number; maxWidth?: number; height?: number; maxHeight?: number };
+  /** The tool call this view shows (ext-apps `McpUiHostContext.toolInfo`). */
+  toolInfo?: { tool?: { name?: unknown } };
 }
 
 let hostContext: HostContext = {};
@@ -105,15 +107,22 @@ let hostContext: HostContext = {};
  */
 let hostCapabilities: Record<string, unknown> = {};
 
+/** The last result is a render that nothing has saved yet (isUnsavedRender). */
+let resultSaveable = false;
+
 /** Reset between tests: the state above lives as long as the frame. */
 export function resetViewState(): void {
   hostContext = {};
   hostCapabilities = {};
+  resultSaveable = false;
   drawnType = null;
   drawnPayload = null;
   drawnImage = null;
   userZoom = 1;
   pendingRequests.clear();
+  // A wheel gesture from before the reset must not swallow the next one's report.
+  wheelGestureStarts = createGestureGate();
+  drag = null;
 }
 
 function isFullscreen(): boolean {
@@ -579,20 +588,47 @@ export function currentUserZoom(): number {
  */
 export function zoom(action: ZoomAction): boolean {
   if (!zoomable()) return false;
-  const next =
-    action === 'fit' ? 1
-      : Math.min(MAX_USER_ZOOM, Math.max(MIN_USER_ZOOM, userZoom * (action === 'zoom_in' ? ZOOM_STEP : 1 / ZOOM_STEP)));
+  const next = action === 'fit' ? 1 : clampUserZoom(userZoom * (action === 'zoom_in' ? ZOOM_STEP : 1 / ZOOM_STEP));
+  return setUserZoom(next);
+}
+
+function clampUserZoom(value: number): number {
+  return Math.min(MAX_USER_ZOOM, Math.max(MIN_USER_ZOOM, value));
+}
+
+/**
+ * What scrolls up and down: in fullscreen #app itself, below the toolbar's
+ * strip (view.html), so the drawing never slides under the toolbar; inline,
+ * the page, which the host grows to fit and so rarely scrolls.
+ */
+function verticalScroller(app: HTMLElement | null): Element {
+  const page = document.scrollingElement ?? document.documentElement;
+  return isFullscreen() && app ? app : page;
+}
+
+/**
+ * Set the reader's zoom, keeping one point of the drawing where it is on
+ * screen: the pointer for a wheel or pinch (as the Confluence viewer zooms at
+ * the pointer), else the middle of the view. `anchor` is in client pixels.
+ */
+function setUserZoom(next: number, anchor?: { x: number; y: number }): boolean {
   if (next === userZoom) return false;
   const app = document.getElementById('app');
-  const page = document.scrollingElement ?? document.documentElement;
-  // Where the middle of the view sits, as a fraction of what can be scrolled.
-  const middleX = app && app.scrollWidth ? (app.scrollLeft + app.clientWidth / 2) / app.scrollWidth : 0.5;
-  const middleY = page.scrollHeight ? (page.scrollTop + window.innerHeight / 2) / page.scrollHeight : 0.5;
+  const vertical = verticalScroller(app);
+  const pageScrolls = vertical !== app;
+  const appRect = app?.getBoundingClientRect();
+  // The anchor, as an offset into what each scroller shows.
+  const ax = app ? (anchor && appRect ? anchor.x - appRect.left : app.clientWidth / 2) : 0;
+  const viewHeight = pageScrolls ? window.innerHeight : vertical.clientHeight;
+  const ay = anchor ? (pageScrolls || !appRect ? anchor.y : anchor.y - appRect.top) : viewHeight / 2;
+  // ...and as a fraction of what can be scrolled.
+  const fx = app && app.scrollWidth ? (app.scrollLeft + ax) / app.scrollWidth : 0.5;
+  const fy = vertical.scrollHeight ? (vertical.scrollTop + ay) / vertical.scrollHeight : 0.5;
   userZoom = next;
   fitDiagram();
   reportSize();
-  if (app) app.scrollLeft = middleX * app.scrollWidth - app.clientWidth / 2;
-  page.scrollTop = middleY * page.scrollHeight - window.innerHeight / 2;
+  if (app) app.scrollLeft = fx * app.scrollWidth - ax;
+  vertical.scrollTop = fy * vertical.scrollHeight - ay;
   return true;
 }
 
@@ -710,7 +746,7 @@ function updateToolbar(): void {
   }
 }
 
-const TOOLBAR_ORDER = ['zen-mcp-copy', 'zen-mcp-download', 'zen-mcp-zoom-out', 'zen-mcp-zoom-fit', 'zen-mcp-zoom-in', 'zen-mcp-fullscreen'];
+const TOOLBAR_ORDER = ['zen-mcp-copy', 'zen-mcp-download', 'zen-mcp-save', 'zen-mcp-diagramly', 'zen-mcp-zoom-out', 'zen-mcp-zoom-fit', 'zen-mcp-zoom-in', 'zen-mcp-fullscreen'];
 
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 3.5v-1h-8v8h1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
 const DOWNLOAD_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
@@ -722,8 +758,139 @@ function downloadLabel(): string {
   return drawnImage ? 'Download SVG' : 'Download source';
 }
 
-/** Copy and Download: present while a diagram is on screen. */
+const SAVE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 12.5h-.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.8-.8A3.2 3.2 0 0 1 12 12.5h-.5M8 14V8M5.8 10.2 8 8l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+
+/**
+ * Whether a tool result is a render that is not stored anywhere yet:
+ * `render_diagram`, not a Confluence tool (read/create/update_diagram), whose
+ * diagram already lives in Confluence. The host's `toolInfo` names the tool
+ * where it sends one; otherwise the result's shape tells: a render result
+ * carries `valid` and no `contentId`. A source that did not parse is not
+ * offered for saving.
+ */
+export function isUnsavedRender(result: unknown): boolean {
+  const content = (result as { structuredContent?: unknown } | undefined)?.structuredContent as
+    | Record<string, unknown>
+    | undefined;
+  if (!content || typeof content !== 'object' || content.valid === false || 'contentId' in content) return false;
+  const name = hostContext.toolInfo?.tool?.name;
+  if (typeof name === 'string') return name === 'render_diagram';
+  return typeof content.valid === 'boolean';
+}
+
+/** The host takes text messages for the chat (`ui/message`). */
+function hostTakesTextMessages(): boolean {
+  const modalities = hostCapabilities.message;
+  if (!modalities || typeof modalities !== 'object') return false;
+  // An empty object predates the modality list; read it as text.
+  return Object.keys(modalities).length === 0 || 'text' in modalities;
+}
+
+/**
+ * The ZenUML Confluence connector (the headless MCP server) that pairs with
+ * this view: production for a production view, staging for everything else.
+ * The production address is the one docs/features/ai-plugin-distribution.md
+ * gives users.
+ */
+export function confluenceConnectorUrl(viewUrl: string): string {
+  const host = new URL(viewUrl).hostname;
+  return host === 'zenuml.com' || host === 'www.zenuml.com' || host === 'conf-lite.zenuml.com'
+    ? 'https://conf-lite.zenuml.com/agent-link/mcp'
+    : 'https://conf-stg-lite.zenuml.com/agent-link/mcp';
+}
+
+/**
+ * What Save to Confluence sends to the agent. claude.ai shows a `ui/message`
+ * as the app's words, not the user's, and the agent would not act on text
+ * posing as the user (#1305 test, 2026-11-23). So it says what the user did,
+ * asks the agent to confirm the page with them, and gives the connector's
+ * address for when it is not connected. It names the diagram rather than
+ * repeating its source, which the agent has from its own render_diagram call.
+ */
+export function saveRequestText(payload: DiagramPayload, connectorUrl: string): string {
+  const title = payload.title?.trim();
+  return (
+    `The user pressed "Save to Confluence" in the ZenUML diagram view for the ${payload.diagramType} diagram` +
+    `${title ? ` "${title}"` : ''} that render_diagram drew above. ` +
+    'Ask the user which Confluence page it should go on, then save it there with the ZenUML Confluence connector\'s create_diagram tool. ' +
+    `If that connector is not connected, tell the user to add it as a custom connector with this URL: ${connectorUrl}`
+  );
+}
+
+const DIAGRAMLY_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+
+/** This view's diagram types under Diagramly.ai's engine names. Documents have none. */
+const DIAGRAMLY_TYPES: Record<string, 'zenuml' | 'mermaid' | 'plantuml' | 'drawio'> = {
+  sequence: 'zenuml',
+  mermaid: 'mermaid',
+  plantuml: 'plantuml',
+  graph: 'drawio',
+};
+
+/**
+ * The longest import link we hand the host. The diagram travels in the URL
+ * fragment, which the host shows in its confirmation dialog and browsers cap;
+ * a larger diagram is better downloaded.
+ */
+export const MAX_DIAGRAMLY_FRAGMENT = 100_000;
+
+/** Production Diagramly.ai for a production view, staging for everything else. */
+export function diagramlyOrigin(viewUrl: string): string {
+  const host = new URL(viewUrl).hostname;
+  return host === 'zenuml.com' || host === 'www.zenuml.com' || host === 'conf-lite.zenuml.com'
+    ? 'https://diagramly.ai'
+    : 'https://staging.diagramly.ai';
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The Diagramly.ai import link for a diagram, or null when Diagramly.ai has no
+ * engine for its type or the link would be too long. The contract, shared with
+ * Diagramly.ai's /import page: `<origin>/import#v1.<base64url(deflateRaw(JSON))>`
+ * with `{v: 1, type, source, title?, ref: 'render_mcp'}`. The fragment never
+ * reaches a server; the page reads it, removes it, and makes a private diagram.
+ */
+export async function diagramlyImportUrl(payload: DiagramPayload, origin: string): Promise<string | null> {
+  const type = DIAGRAMLY_TYPES[payload.diagramType.toLowerCase()];
+  if (!type) return null;
+  let source = payload.dsl;
+  // Legacy Graph records keep the XML LZUTF8-compressed (renderGraph).
+  if (type === 'drawio' && !source.trimStart().startsWith('<')) {
+    const { decompress } = await import('@/utils/compress');
+    source = String(decompress(source) ?? '');
+  }
+  const title = payload.title?.trim();
+  const json = JSON.stringify({ v: 1, type, source, ...(title ? { title } : {}), ref: 'render_mcp' });
+  const { deflateRaw } = await import('pako');
+  const fragment = `v1.${base64Url(deflateRaw(new TextEncoder().encode(json)))}`;
+  if (fragment.length > MAX_DIAGRAMLY_FRAGMENT) return null;
+  return `${origin}/import#${fragment}`;
+}
+
+/** Copy and Download: present while a diagram is on screen. Save to Confluence where it can work. */
 function updateKeepButtons(bar: HTMLElement, wanted: boolean): void {
+  const wantsDiagramly =
+    wanted && drawnType !== null && drawnType in DIAGRAMLY_TYPES && 'openLinks' in hostCapabilities;
+  let diagramly = document.getElementById('zen-mcp-diagramly');
+  if (!wantsDiagramly) diagramly?.remove();
+  else if (!diagramly) {
+    diagramly = toolButton('zen-mcp-diagramly', 'Open in Diagramly.ai', () => void openInDiagramly());
+    diagramly.innerHTML = DIAGRAMLY_ICON;
+    bar.appendChild(diagramly);
+  }
+  const wantsSave = wanted && resultSaveable && hostTakesTextMessages();
+  let save = document.getElementById('zen-mcp-save');
+  if (!wantsSave) save?.remove();
+  else if (!save) {
+    save = toolButton('zen-mcp-save', 'Save to Confluence', () => void saveToConfluence());
+    save.innerHTML = SAVE_ICON;
+    bar.appendChild(save);
+  }
   const ids = ['zen-mcp-copy', 'zen-mcp-download'];
   if (!wanted) {
     for (const id of ids) document.getElementById(id)?.remove();
@@ -745,12 +912,19 @@ function updateKeepButtons(bar: HTMLElement, wanted: boolean): void {
   download.setAttribute('aria-label', downloadLabel());
 }
 
+const DONE_TITLES: Record<string, string> = {
+  'zen-mcp-copy': 'Copied',
+  'zen-mcp-download': 'Downloaded',
+  'zen-mcp-save': 'Sent to the chat',
+  'zen-mcp-diagramly': 'Opened in Diagramly.ai',
+};
+
 /** Show the outcome on the button for a moment, then put it back. */
-function flash(id: string, ok: boolean, label: string, icon: string): void {
+function flash(id: string, ok: boolean, label: string, icon: string, failedTitle?: string): void {
   const button = document.getElementById(id);
   if (!button) return;
   button.innerHTML = ok ? DONE_ICON : FAILED_ICON;
-  button.title = ok ? (id === 'zen-mcp-copy' ? 'Copied' : 'Downloaded') : `${label} failed`;
+  button.title = ok ? DONE_TITLES[id] ?? label : failedTitle ?? `${label} failed`;
   setTimeout(() => {
     const again = document.getElementById(id);
     if (!again) return;
@@ -928,6 +1102,56 @@ async function downloadDiagram(): Promise<void> {
   reportAction(type, { view_action: 'download', download_format: format, action_outcome: ok ? 'done' : 'failed' });
 }
 
+/**
+ * Ask the agent, through the chat, to save the diagram to Confluence. The
+ * view cannot save it: the Confluence tools sit on another MCP server, under
+ * the user's own sign-in. The host may ask the user to confirm first.
+ */
+async function saveToConfluence(): Promise<void> {
+  const payload = drawnPayload;
+  const type = drawnType;
+  if (!payload || !type) return;
+  let ok = false;
+  try {
+    const { result, error } = await ask(
+      'ui/message',
+      { role: 'user', content: [{ type: 'text', text: saveRequestText(payload, confluenceConnectorUrl(viewOrigin())) }] },
+      HOST_DIALOG_TIMEOUT_MS,
+    );
+    ok = !error && (result as { isError?: unknown } | undefined)?.isError !== true;
+  } catch (e) {
+    console.error('[zenuml] save request failed', e);
+  }
+  flash('zen-mcp-save', ok, 'Save to Confluence', SAVE_ICON);
+  reportAction(type, { view_action: 'save_confluence', action_outcome: ok ? 'done' : 'failed' });
+}
+
+/**
+ * Open the diagram in Diagramly.ai. Through the host (`ui/open-link`): claude.ai
+ * opens nothing the frame navigates to itself, and asks the user to confirm.
+ */
+async function openInDiagramly(): Promise<void> {
+  const payload = drawnPayload;
+  const type = drawnType;
+  if (!payload || !type) return;
+  const label = 'Open in Diagramly.ai';
+  let ok = false;
+  let failedTitle: string | undefined;
+  try {
+    const url = await diagramlyImportUrl(payload, diagramlyOrigin(viewOrigin()));
+    if (!url) {
+      failedTitle = 'Too large to open in Diagramly.ai. Download it instead.';
+    } else {
+      const { result, error } = await ask('ui/open-link', { url }, HOST_DIALOG_TIMEOUT_MS);
+      ok = !error && (result as { isError?: unknown } | undefined)?.isError !== true;
+    }
+  } catch (e) {
+    console.error('[zenuml] open in Diagramly.ai failed', e);
+  }
+  flash('zen-mcp-diagramly', ok, label, DIAGRAMLY_ICON, failedTitle);
+  reportAction(type, { view_action: 'open_diagramly', action_outcome: ok ? 'done' : 'failed' });
+}
+
 function reportAction(type: string, fields: Record<string, string>): void {
   try {
     navigator.sendBeacon?.(
@@ -956,24 +1180,88 @@ export function onKeyDown(e: KeyboardEvent): void {
   zoomAndReport(action, 'keyboard');
 }
 
-/** One report per wheel gesture, as in the Confluence viewer. */
-const wheelGestureStarts = createGestureGate();
-const wheelStep = createWheelStepper((direction) => {
-  const action: ZoomAction = direction > 0 ? 'zoom_in' : 'zoom_out';
-  if (zoom(action) && wheelGestureStarts()) reportZoom(action, 'wheel');
-});
+/** One report per wheel or pinch gesture, as in the Confluence viewer. */
+let wheelGestureStarts = createGestureGate();
+
+/** Zoom by a continuous factor at a point (wheel, pinch), reporting once per gesture. */
+function zoomAtPointer(factor: number, x: number, y: number): void {
+  if (!zoomable()) return;
+  const before = userZoom;
+  if (!setUserZoom(clampUserZoom(userZoom * factor), { x, y })) return;
+  if (wheelGestureStarts()) reportZoom(userZoom > before ? 'zoom_in' : 'zoom_out', 'wheel');
+}
 
 /**
- * The wheel zooms a drawing, with or without Ctrl/Cmd; a trackpad pinch
- * arrives as a Ctrl + wheel and zooms the same way. Unlike the Confluence page
- * viewer, which keeps a plain wheel for scrolling the page, here the drawing
- * is the whole frame, so the wheel goes to it. Over a document the wheel
- * scrolls as usual.
+ * The wheel, read the same way as the Confluence viewer (`classifyWheel`):
+ *
+ * | Mode       | Plain vertical      | Shift / sideways | Ctrl/Cmd, pinch |
+ * |------------|---------------------|------------------|-----------------|
+ * | Fullscreen | zoom at the pointer | pan              | zoom            |
+ * | Inline     | the host scrolls    | the host scrolls | zoom            |
+ *
+ * Inline, the frame is one message among many, and taking the plain wheel
+ * zoomed a diagram out to 20% while the reader scrolled past it (claude.ai,
+ * 2026-11-27). In fullscreen the drawing is the whole view; a zoomed one is
+ * moved with Shift or a sideways swipe, or by dragging it. Over a document
+ * the wheel always scrolls.
  */
 export function onWheel(e: WheelEvent): void {
   if (!zoomable()) return;
+  const action = classifyWheel(e, {
+    plainWheelZooms: isFullscreen(),
+    pageHeight: window.innerHeight,
+    pageWidth: window.innerWidth,
+  });
+  if (action.kind === 'pass') return;
   e.preventDefault();
-  wheelStep(e, window.innerHeight);
+  if (action.kind === 'pan') {
+    panBy(action.dx, action.dy);
+    return;
+  }
+  zoomAtPointer(action.factor, e.clientX, e.clientY);
+}
+
+/** Move the drawing by (dx, dy): scroll the other way. */
+function panBy(dx: number, dy: number): void {
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.scrollLeft -= dx;
+  verticalScroller(app).scrollTop -= dy;
+}
+
+/** Below this a press is a click, not a drag, as in the Confluence viewer. */
+const DRAG_TOLERANCE_PX = 4;
+let drag: { pointerId: number; x: number; y: number; dragging: boolean } | null = null;
+
+/** Drag a zoomed drawing to pan it, in fullscreen only: inline the host scrolls. */
+export function onPointerDown(e: PointerEvent): void {
+  if (e.button !== 0 || !isFullscreen() || !zoomable()) return;
+  if (!(e.target instanceof Node) || !document.getElementById('app')?.contains(e.target)) return;
+  drag = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
+}
+
+export function onPointerMove(e: PointerEvent): void {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (!drag.dragging) {
+    if (Math.abs(dx) < DRAG_TOLERANCE_PX && Math.abs(dy) < DRAG_TOLERANCE_PX) return;
+    drag.dragging = true;
+    document.getElementById('app')?.setPointerCapture?.(e.pointerId);
+    document.documentElement.dataset.dragging = 'true';
+    window.getSelection?.()?.removeAllRanges();
+  }
+  e.preventDefault();
+  panBy(dx, dy);
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+}
+
+export function onPointerUp(e: PointerEvent): void {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  if (drag.dragging) document.getElementById('app')?.releasePointerCapture?.(e.pointerId);
+  delete document.documentElement.dataset.dragging;
+  drag = null;
 }
 
 /** Ask the host for the other display mode, and follow its answer. */
@@ -1140,6 +1428,7 @@ export function onHostMessage(event: MessageEvent): void {
 
   if (msg.method === 'ui/notifications/tool-result') {
     resultMode = mcpModeOf(msg.params);
+    resultSaveable = isUnsavedRender(msg.params);
     const payload = extractDiagram(msg.params);
     if (payload) void render(payload);
     else status('No diagram in this result.');
@@ -1183,6 +1472,12 @@ export function start(): void {
   // key handling cannot see it.
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('wheel', onWheel, { passive: false });
+  window.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  // Safari reports a trackpad pinch as gesture events, not Ctrl + wheel.
+  bindSafariPinch(document.documentElement, (factor, x, y) => zoomAtPointer(factor, x, y));
   // swagger-ui and the DrawIO viewer keep laying out after render() returns
   // (sections expand, fonts and stencils arrive), so follow the content's own
   // size rather than measuring once.

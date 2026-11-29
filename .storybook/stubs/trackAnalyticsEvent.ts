@@ -35,3 +35,5 @@ export async function getSessionReplayId(
 export async function registerAnalyticsSuperProperties(
   _properties: Pick<AnalyticsProperties, 'feedback_token' | 'viewer_replay_id'>,
 ): Promise<void> {}
+
+export function startClarityReplayFor(_surface: 'editor' | 'fullscreen' | 'insert_hint'): void {}

@@ -3,12 +3,20 @@ import {
   applyHostContext,
   currentUserZoom,
   downloadName,
+  diagramlyImportUrl,
+  diagramlyOrigin,
   extractDiagram,
   fitScale,
+  confluenceConnectorUrl,
+  isUnsavedRender,
+  saveRequestText,
   mcpModeOf,
   fullscreenAvailable,
   onHostMessage,
   onKeyDown,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
   onWheel,
   resetViewState,
   start,
@@ -17,6 +25,7 @@ import {
   zoom,
 } from './mcp-app-view';
 import { compress } from '@/utils/compress';
+import { inflateRaw } from 'pako';
 
 const drawio = vi.hoisted(() => ({
   ensureDrawioViewerLoaded: vi.fn(async (_base?: string) => {}),
@@ -888,21 +897,103 @@ describe('zooming a drawing', () => {
     expect(zoomReports().map((r) => r.viewport_input)).toEqual(['keyboard', 'keyboard']);
   });
 
-  it('zooms on the wheel without a modifier, and on a pinch, reporting one gesture once', async () => {
+  const wheel = (init: WheelEventInit) => {
+    const e = new WheelEvent('wheel', { cancelable: true, ...init });
+    onWheel(e);
+    return e;
+  };
+
+  it('leaves a plain wheel to scroll the conversation when inline', async () => {
     await drawMermaid();
-    const wheel = (init: WheelEventInit) => {
-      const e = new WheelEvent('wheel', { cancelable: true, ...init });
-      onWheel(e);
-      return e;
-    };
-    expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(true);
-    expect(currentUserZoom()).toBeCloseTo(1.2, 5);
-    wheel({ deltaY: -100, ctrlKey: true }); // a trackpad pinch
-    expect(currentUserZoom()).toBeCloseTo(1.44, 5);
-    wheel({ deltaY: 100 });
-    expect(currentUserZoom()).toBeCloseTo(1.2, 5);
+    const e = wheel({ deltaY: 1000 }); // ten ticks down, as when scrolling past the diagram
+    expect(e.defaultPrevented).toBe(false);
+    expect(currentUserZoom()).toBe(1);
+    expect(zoomReports()).toHaveLength(0);
+  });
+
+  // One Ctrl/Cmd + mouse-wheel notch, capped at 50px, zooms exp(50 * 0.002): the
+  // Confluence viewer's continuous curve (classifyWheel).
+  const NOTCH = Math.exp(0.1);
+
+  it('zooms inline on Ctrl/Cmd + wheel and on a pinch, reporting one gesture once', async () => {
+    await drawMermaid();
+    expect(wheel({ deltaY: -100, ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(currentUserZoom()).toBeCloseTo(NOTCH, 5);
+    wheel({ deltaY: -100, metaKey: true });
+    expect(currentUserZoom()).toBeCloseTo(NOTCH * NOTCH, 5);
+    wheel({ deltaY: -10, ctrlKey: true }); // a trackpad pinch frame: small delta, steeper curve
+    expect(currentUserZoom()).toBeCloseTo(NOTCH * NOTCH * Math.exp(0.1), 5);
     expect(zoomReports()).toHaveLength(1);
     expect(zoomReports()[0]).toMatchObject({ viewport_action: 'zoom_in', viewport_input: 'wheel' });
+  });
+
+  it('leaves Shift and sideways scrolling to the host when inline', async () => {
+    await drawMermaid();
+    expect(wheel({ deltaY: 100, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(wheel({ deltaX: 80, deltaY: 5 }).defaultPrevented).toBe(false);
+    expect(currentUserZoom()).toBe(1);
+  });
+
+  it('zooms on a plain vertical wheel in fullscreen, as the Confluence fullscreen viewer does', async () => {
+    await drawMermaid();
+    applyHostContext({ displayMode: 'fullscreen' });
+    expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(true);
+    expect(currentUserZoom()).toBeCloseTo(NOTCH, 5);
+  });
+
+  it('pans in fullscreen on Shift + wheel and on a sideways swipe, without zooming', async () => {
+    await drawMermaid();
+    applyHostContext({ displayMode: 'fullscreen' });
+    const app = document.getElementById('app')!;
+    app.scrollLeft = 0;
+    app.scrollTop = 0;
+    expect(wheel({ deltaY: 100, shiftKey: true }).defaultPrevented).toBe(true);
+    expect(app.scrollLeft).toBe(100);
+    expect(wheel({ deltaX: 40, deltaY: 5 }).defaultPrevented).toBe(true);
+    expect(app.scrollLeft).toBe(140);
+    expect(app.scrollTop).toBe(5);
+    expect(currentUserZoom()).toBe(1);
+    expect(zoomReports()).toHaveLength(0);
+  });
+
+  describe('dragging', () => {
+    const pointer = (type: 'down' | 'move' | 'up', x: number, y: number, target: Element) => {
+      const e = { button: 0, pointerId: 7, clientX: x, clientY: y, target, preventDefault: vi.fn() } as unknown as PointerEvent;
+      if (type === 'down') onPointerDown(e);
+      else if (type === 'move') onPointerMove(e);
+      else onPointerUp(e);
+      return e;
+    };
+
+    it('pans a fullscreen drawing past a 4px tolerance, and ends on release', async () => {
+      await drawMermaid();
+      applyHostContext({ displayMode: 'fullscreen' });
+      const app = document.getElementById('app')!;
+      app.scrollLeft = 200;
+      app.scrollTop = 100;
+      const target = box();
+      pointer('down', 50, 50, target);
+      pointer('move', 52, 51, target); // within the tolerance: still a click
+      expect(app.scrollLeft).toBe(200);
+      pointer('move', 60, 55, target);
+      expect(app.scrollLeft).toBe(190);
+      expect(app.scrollTop).toBe(95);
+      expect(document.documentElement.dataset.dragging).toBe('true');
+      pointer('up', 60, 55, target);
+      expect(document.documentElement.dataset.dragging).toBeUndefined();
+      pointer('move', 90, 90, target); // released: no more panning
+      expect(app.scrollLeft).toBe(190);
+    });
+
+    it('does not drag inline, where the host scrolls', async () => {
+      await drawMermaid();
+      const app = document.getElementById('app')!;
+      app.scrollLeft = 200;
+      const target = box();
+      pointer('down', 50, 50, target);
+      pointer('move', 90, 90, target);
+      expect(app.scrollLeft).toBe(200);
+    });
   });
 
   it('leaves the wheel to scroll a document', async () => {
@@ -911,6 +1002,26 @@ describe('zooming a drawing', () => {
     const e = new WheelEvent('wheel', { cancelable: true, deltaY: -100 });
     onWheel(e);
     expect(e.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the middle in place by scrolling #app, not the page, in fullscreen', async () => {
+    await drawMermaid();
+    applyHostContext({ displayMode: 'fullscreen' });
+    const app = document.getElementById('app')!;
+    const page = document.scrollingElement ?? document.documentElement;
+    restore.push(() => {
+      delete (app as unknown as Record<string, unknown>).scrollHeight;
+      delete (app as unknown as Record<string, unknown>).clientHeight;
+    });
+    // #app's content grows with the zoom; it shows 500px of it.
+    Object.defineProperty(app, 'scrollHeight', { configurable: true, get: () => 1000 * currentUserZoom() });
+    Object.defineProperty(app, 'clientHeight', { configurable: true, get: () => 500 });
+    app.scrollTop = 0; // the middle of the view is a quarter of the way down
+    page.scrollTop = 0;
+    expect(zoom('zoom_in')).toBe(true);
+    // Same quarter-way middle at 1.2x: 0.25 * 1200 - 250 = 50.
+    expect(app.scrollTop).toBeCloseTo(50, 5);
+    expect(page.scrollTop).toBe(0);
   });
 
   it('starts a new diagram, and a change of display mode, fitted', async () => {
@@ -939,10 +1050,23 @@ describe('Copy and Download', () => {
   let saved: Array<{ name: string; blob: Blob }> = [];
   const blobs = new Map<string, Blob>();
   const button = (id: string) => document.getElementById(id) as HTMLButtonElement | null;
+  // Every tooltip a button showed. A result flashes for 1.5 s and then reverts,
+  // and a slow CI runner can read the title after that (#1306), so record them.
+  let titles: Array<{ id: string; title: string }> = [];
+  let titleWatch: MutationObserver | null = null;
+  const titlesShown = (id: string) => titles.filter((t) => t.id === id).map((t) => t.title);
 
   beforeEach(() => {
     resetViewState();
     document.body.innerHTML = '<div id="app"></div>';
+    titles = [];
+    titleWatch = new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (el.id) titles.push({ id: el.id, title: el.getAttribute('title') ?? '' });
+      }
+    });
+    titleWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['title'] });
     beacon.mockClear();
     writeText.mockReset();
     writeText.mockResolvedValue(undefined);
@@ -960,6 +1084,7 @@ describe('Copy and Download', () => {
   });
 
   afterEach(() => {
+    titleWatch?.disconnect();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -980,7 +1105,7 @@ describe('Copy and Download', () => {
     await vi.waitFor(() => expect(actions()).toHaveLength(1));
     expect(writeText).toHaveBeenCalledWith(dsl);
     expect(actions()[0]).toEqual({ kind: 'action', macro_type: 'mermaid', view_action: 'copy_source', action_outcome: 'done' });
-    expect(button('zen-mcp-copy')?.title).toBe('Copied');
+    await vi.waitFor(() => expect(titlesShown('zen-mcp-copy')).toContain('Copied'));
   });
 
   it('reports a refused copy as failed when the copy command fails too', async () => {
@@ -992,7 +1117,7 @@ describe('Copy and Download', () => {
     await vi.waitFor(() => expect(actions()).toHaveLength(1));
     expect(document.execCommand).toHaveBeenCalledWith('copy');
     expect(actions()[0].action_outcome).toBe('failed');
-    expect(button('zen-mcp-copy')?.title).toBe('Copy source failed');
+    await vi.waitFor(() => expect(titlesShown('zen-mcp-copy')).toContain('Copy source failed'));
   });
 
   it('downloads a Mermaid drawing as the SVG it drew, named after the title', async () => {
@@ -1085,7 +1210,118 @@ describe('Copy and Download', () => {
       onHostMessage({ data: { jsonrpc: '2.0', id: request.id, result: { isError: true } } } as MessageEvent);
       await vi.waitFor(() => expect(actions()).toHaveLength(1));
       expect(actions()[0].action_outcome).toBe('failed');
-      expect(button('zen-mcp-download')?.title).toBe('Download SVG failed');
+      await vi.waitFor(() => expect(titlesShown('zen-mcp-download')).toContain('Download SVG failed'));
+    });
+  });
+
+  describe('Save to Confluence', () => {
+    let posted: Array<Record<string, unknown>>;
+    const render = { diagramType: 'mermaid', source: 'graph TD;A-->B;', title: 'Login flow', valid: true };
+
+    function connect(hostCapabilities: Record<string, unknown>, hostContext: Record<string, unknown> = {}): void {
+      posted = [];
+      vi.spyOn(window, 'postMessage').mockImplementation(((msg: unknown) => {
+        posted.push(msg as Record<string, unknown>);
+      }) as typeof window.postMessage);
+      start();
+      const id = posted.find((m) => m.method === 'ui/initialize')!.id;
+      onHostMessage({ data: { jsonrpc: '2.0', id, result: { protocolVersion: UI_PROTOCOL_VERSION, hostCapabilities, hostContext } } } as MessageEvent);
+    }
+
+    async function drawn(result: Record<string, unknown>): Promise<void> {
+      deliver(result);
+      await vi.waitFor(() => expect(button('zen-mcp-download')).not.toBeNull());
+    }
+
+    it('asks the agent, in the chat, to save a fresh render', async () => {
+      connect({ message: { text: {} } });
+      await drawn(render);
+      const ids = [...document.querySelectorAll('#zen-mcp-toolbar button')].map((b) => b.id);
+      expect(ids.slice(0, 3)).toEqual(['zen-mcp-copy', 'zen-mcp-download', 'zen-mcp-save']);
+      button('zen-mcp-save')!.click();
+      await vi.waitFor(() => expect(posted.find((m) => m.method === 'ui/message')).toBeDefined());
+      const request = posted.find((m) => m.method === 'ui/message')!;
+      expect(request.params).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: expect.stringContaining('for the mermaid diagram "Login flow"') }],
+      });
+      onHostMessage({ data: { jsonrpc: '2.0', id: request.id, result: { isError: false } } } as MessageEvent);
+      await vi.waitFor(() => expect(actions()).toHaveLength(1));
+      expect(actions()[0]).toEqual({ kind: 'action', macro_type: 'mermaid', view_action: 'save_confluence', action_outcome: 'done' });
+      await vi.waitFor(() => expect(titlesShown('zen-mcp-save')).toContain('Sent to the chat'));
+    });
+
+    it('reports a message the host refused as failed', async () => {
+      connect({ message: {} });
+      await drawn(render);
+      button('zen-mcp-save')!.click();
+      await vi.waitFor(() => expect(posted.find((m) => m.method === 'ui/message')).toBeDefined());
+      onHostMessage({ data: { jsonrpc: '2.0', id: posted.find((m) => m.method === 'ui/message')!.id, result: { isError: true } } } as MessageEvent);
+      await vi.waitFor(() => expect(actions()).toHaveLength(1));
+      expect(actions()[0].action_outcome).toBe('failed');
+    });
+
+    it.each([
+      ['the host takes no messages', {}, {}, render],
+      ['the host takes no text', { message: { image: {} } }, {}, render],
+      ['the diagram is already in Confluence', { message: { text: {} } }, {}, { diagramType: 'mermaid', source: 'graph TD;A-->B;', contentId: '42' }],
+      ['the source did not parse', { message: { text: {} } }, {}, { ...render, valid: false }],
+      ['the host names another tool', { message: { text: {} } }, { toolInfo: { tool: { name: 'read_diagram' } } }, render],
+    ])('offers no save when %s', async (_label, caps, context, result) => {
+      connect(caps, context);
+      await drawn(result);
+      expect(button('zen-mcp-save')).toBeNull();
+    });
+  });
+
+  describe('Open in Diagramly.ai', () => {
+    let posted: Array<Record<string, unknown>>;
+
+    function connect(hostCapabilities: Record<string, unknown>): void {
+      posted = [];
+      vi.spyOn(window, 'postMessage').mockImplementation(((msg: unknown) => {
+        posted.push(msg as Record<string, unknown>);
+      }) as typeof window.postMessage);
+      start();
+      const id = posted.find((m) => m.method === 'ui/initialize')!.id;
+      onHostMessage({ data: { jsonrpc: '2.0', id, result: { protocolVersion: UI_PROTOCOL_VERSION, hostCapabilities } } } as MessageEvent);
+    }
+
+    async function drawn(result: Record<string, unknown>): Promise<void> {
+      deliver(result);
+      await vi.waitFor(() => expect(button('zen-mcp-download')).not.toBeNull());
+    }
+
+    it('opens the import link through the host', async () => {
+      connect({ openLinks: {} });
+      await drawn({ diagramType: 'mermaid', dsl: 'graph TD;A-->B;', title: 'Login flow' });
+      button('zen-mcp-diagramly')!.click();
+      await vi.waitFor(() => expect(posted.find((m) => m.method === 'ui/open-link')).toBeDefined());
+      const request = posted.find((m) => m.method === 'ui/open-link')!;
+      const url = (request.params as { url: string }).url;
+      expect(url).toMatch(/^https:\/\/[a-z.]*diagramly\.ai\/import#v1\./);
+      onHostMessage({ data: { jsonrpc: '2.0', id: request.id, result: { isError: false } } } as MessageEvent);
+      await vi.waitFor(() => expect(actions()).toHaveLength(1));
+      expect(actions()[0]).toEqual({ kind: 'action', macro_type: 'mermaid', view_action: 'open_diagramly', action_outcome: 'done' });
+    });
+
+    it('reports a cancelled or refused link as failed', async () => {
+      connect({ openLinks: {} });
+      await drawn({ diagramType: 'sequence', dsl: 'A.b()' });
+      button('zen-mcp-diagramly')!.click();
+      await vi.waitFor(() => expect(posted.find((m) => m.method === 'ui/open-link')).toBeDefined());
+      onHostMessage({ data: { jsonrpc: '2.0', id: posted.find((m) => m.method === 'ui/open-link')!.id, error: { code: -32000, message: 'Link opening denied by user' } } } as MessageEvent);
+      await vi.waitFor(() => expect(actions()).toHaveLength(1));
+      expect(actions()[0].action_outcome).toBe('failed');
+    });
+
+    it.each([
+      ['the host cannot open links', {}, { diagramType: 'mermaid', dsl: 'graph TD;A-->B;' }],
+      ['Diagramly.ai has no engine for the type', { openLinks: {} }, { diagramType: 'OpenAPI', source: 'openapi: 3.0.0\ninfo: {title: x, version: "1"}\npaths: {}\n' }],
+    ])('offers no button when %s', async (_label, caps, result) => {
+      connect(caps);
+      await drawn(result);
+      expect(button('zen-mcp-diagramly')).toBeNull();
     });
   });
 
@@ -1102,5 +1338,94 @@ describe('downloadName', () => {
   it('keeps a title readable and safe as a file name', () => {
     expect(downloadName({ diagramType: 'Mermaid', dsl: '', title: ' a/b: c*d ' }, 'svg')).toBe('ab-cd.svg');
     expect(downloadName({ diagramType: 'Mermaid', dsl: '', title: '///' }, 'svg')).toBe('mermaid-diagram.svg');
+  });
+});
+
+describe('isUnsavedRender', () => {
+  beforeEach(() => resetViewState());
+
+  it('knows a render result by its shape when the host names no tool', () => {
+    expect(isUnsavedRender({ structuredContent: { diagramType: 'mermaid', source: 'x', valid: true } })).toBe(true);
+    expect(isUnsavedRender({ structuredContent: { diagramType: 'mermaid', source: 'x' } })).toBe(false);
+    expect(isUnsavedRender({ content: [] })).toBe(false);
+  });
+
+  it('trusts the tool name the host gives', () => {
+    applyHostContext({ toolInfo: { tool: { name: 'render_diagram' } } });
+    expect(isUnsavedRender({ structuredContent: { diagramType: 'mermaid', source: 'x' } })).toBe(true);
+  });
+});
+
+describe('saveRequestText', () => {
+  const url = 'https://conf-lite.zenuml.com/agent-link/mcp';
+
+  it('reports what the user did, in the app\'s voice, without the source', () => {
+    const text = saveRequestText({ diagramType: 'mermaid', dsl: 'graph TD;SECRET-->B;', title: 'Login flow' }, url);
+    expect(text).toMatch(/^The user pressed "Save to Confluence"/);
+    expect(text).toContain('mermaid diagram "Login flow"');
+    expect(text).toContain('Ask the user which Confluence page');
+    expect(text).toContain('create_diagram');
+    expect(text).not.toContain('SECRET');
+    // Not phrased as if the user typed it: claude.ai labels it as the app's.
+    expect(text).not.toMatch(/\b(me|my|I)\b/);
+  });
+
+  it('gives the connector address for when it is not connected', () => {
+    expect(saveRequestText({ diagramType: 'sequence', dsl: 'A.b()' }, url)).toContain(`custom connector with this URL: ${url}`);
+  });
+});
+
+describe('confluenceConnectorUrl', () => {
+  it('pairs a production view with the production connector and the rest with staging', () => {
+    expect(confluenceConnectorUrl('https://zenuml.com/mcp-app/assets/view.js')).toBe('https://conf-lite.zenuml.com/agent-link/mcp');
+    expect(confluenceConnectorUrl('https://conf-lite.zenuml.com/mcp-app/assets/view.js')).toBe('https://conf-lite.zenuml.com/agent-link/mcp');
+    expect(confluenceConnectorUrl('https://conf-stg-lite.zenuml.com/mcp-app/assets/view.js')).toBe('https://conf-stg-lite.zenuml.com/agent-link/mcp');
+  });
+});
+
+describe('diagramlyImportUrl', () => {
+  function decode(url: string): Record<string, unknown> {
+    const fragment = url.split('#')[1];
+    expect(fragment.startsWith('v1.')).toBe(true);
+    const b64 = fragment.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(inflateRaw(bytes)));
+  }
+
+  it('carries the source, type and title in the fragment, under Diagramly.ai names', async () => {
+    const url = await diagramlyImportUrl({ diagramType: 'Sequence', dsl: 'A.b() // é ✓', title: ' Login ' }, 'https://diagramly.ai');
+    expect(url!.startsWith('https://diagramly.ai/import#v1.')).toBe(true);
+    expect(url).not.toContain('A.b()');
+    expect(decode(url!)).toEqual({ v: 1, type: 'zenuml', source: 'A.b() // é ✓', title: 'Login', ref: 'render_mcp' });
+  });
+
+  it('maps Graph to drawio and unpacks legacy compressed XML', async () => {
+    const xml = '<mxfile><diagram>x</diagram></mxfile>';
+    const url = await diagramlyImportUrl({ diagramType: 'graph', dsl: compress(xml) }, 'https://diagramly.ai');
+    expect(decode(url!)).toMatchObject({ type: 'drawio', source: xml });
+  });
+
+  it('gives no link for a document type, or one too large', async () => {
+    expect(await diagramlyImportUrl({ diagramType: 'openapi', dsl: 'x' }, 'https://diagramly.ai')).toBeNull();
+    // Pseudo-random text, which deflate cannot shrink much.
+    let noisy = '';
+    let seed = 1;
+    for (let i = 0; i < 200_000; i++) {
+      // xorshift32: stays in 32-bit integers, unlike an LCG product in a double.
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      noisy += String.fromCharCode(33 + ((seed >>> 0) % 90));
+    }
+    expect(await diagramlyImportUrl({ diagramType: 'mermaid', dsl: noisy }, 'https://diagramly.ai')).toBeNull();
+  });
+});
+
+describe('diagramlyOrigin', () => {
+  it('sends production views to diagramly.ai and the rest to staging', () => {
+    expect(diagramlyOrigin('https://zenuml.com/mcp-app/assets/view.js')).toBe('https://diagramly.ai');
+    expect(diagramlyOrigin('https://conf-lite.zenuml.com/mcp-app/assets/view.js')).toBe('https://diagramly.ai');
+    expect(diagramlyOrigin('https://conf-stg-lite.zenuml.com/mcp-app/assets/view.js')).toBe('https://staging.diagramly.ai');
+    expect(diagramlyOrigin('http://localhost:5173/x.js')).toBe('https://staging.diagramly.ai');
   });
 });

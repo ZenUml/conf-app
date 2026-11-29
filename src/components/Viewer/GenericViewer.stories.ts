@@ -24,6 +24,7 @@ import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadM
 import { __resetEditGateCache } from '@/utils/guardEditClick'
 import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
 import { PI_MAGIC_SYNTHETIC_ARTIFACT, PI_MAGIC_SYNTHETIC_SOURCE } from './fixtures/piMagicSynthetic'
+import { MCP_BUTTON_LABEL, MCP_BUTTON_VARIANT_OVERRIDE_KEY, type McpButtonVariant } from '@/composables/agentLink/mcpButtonExperiment'
 
 // Header.stories.ts's `{ template: '<story/>', app: (app) => app.use(store) }`
 // decorator idiom does NOT install the plugin on @storybook/vue3-vite 10.4's
@@ -302,6 +303,8 @@ function configureStory(options: {
   accountId?: string
 } = {}) {
   resetStubResponses()
+  // Each story picks its own Connect MCP button-test arm (or the hashed default).
+  try { localStorage.removeItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY) } catch { /* storage blocked */ }
   stubFeatureFlags(Boolean(options.architectureTokensEnabled))
   stubForge(options.moduleKey, Boolean(options.architectureTokensEnabled), options.customContentId, options.accountId)
   if (options.architectureTokensEnabled) {
@@ -813,6 +816,58 @@ export const MermaidFullscreenPanZoom: Story = {
   },
 }
 
+/** Scale of the svg-pan-zoom viewport group, read from its transform attribute. */
+function panZoomScale(): number | null {
+  const group = document.querySelector('.diagram-viewport .svg-pan-zoom_viewport')
+  const match = /matrix\(\s*([-\d.e]+)/.exec(group?.getAttribute('transform') ?? '')
+  return match ? Number(match[1]) : null
+}
+
+/**
+ * The Fullscreen dialog can lose its width for a moment while Confluence resizes
+ * it. svg-pan-zoom then fits the diagram at scale 0, and every later zoom inverts
+ * that singular matrix: "Failed to execute 'inverse' on 'SVGMatrix'", and the
+ * canvas stays blank after the width comes back. The diagram must come back.
+ */
+export const MermaidFullscreenZeroWidthResize: Story = {
+  name: 'Fullscreen — Mermaid survives a zero-width resize',
+  parameters: { layout: 'fullscreen' },
+  loaders: MermaidFullscreenPanZoom.loaders,
+  decorators: MermaidFullscreenPanZoom.decorators,
+  render: (args: Args) => renderMermaidViewer(args),
+  play: async () => {
+    const canvas = within(document.body)
+    await canvas.findByRole('toolbar', { name: 'Mermaid zoom controls' })
+    await waitFor(() => expect(panZoomScale()).toBeGreaterThan(0))
+
+    const errors: string[] = []
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.message)
+      event.preventDefault()
+    }
+    window.addEventListener('error', onError)
+    const nextFrames = () => new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    })
+    try {
+      const viewport = document.querySelector<HTMLElement>('.diagram-viewport')
+      if (!viewport) throw new Error('diagram viewport not rendered')
+      viewport.style.width = '0px'
+      await nextFrames()
+      await nextFrames()
+      // A zoom while the box has no width (wheel, toolbar) must not throw either.
+      await userEvent.click(canvas.getByRole('button', { name: 'Zoom in' }))
+      viewport.style.removeProperty('width')
+      await nextFrames()
+      await nextFrames()
+      await expect(errors).toEqual([])
+      await waitFor(() => expect(panZoomScale()).toBeGreaterThan(0))
+    } finally {
+      window.removeEventListener('error', onError)
+    }
+  },
+}
+
 /**
  * Fullscreen while the Lite site-policy notice applies (the server said the
  * watermark applies). Fullscreen shows the watermark only: the notice strip
@@ -1126,6 +1181,44 @@ export const ConnectMcpGraph = connectMcpStory(DiagramType.Graph, 'Deployment to
 export const ConnectMcpOpenApi = connectMcpStory(DiagramType.OpenApi, 'Payments API', 'OpenAPI spec')
 export const ConnectMcpAsyncApi = connectMcpStory(DiagramType.AsyncApi, 'Order events', 'AsyncAPI spec')
 export const ConnectMcpMarkdown = connectMcpStory(DiagramType.Markdown, 'Release notes', 'Markdown document')
+
+/**
+ * The Connect MCP button test (mcpButtonExperiment.ts), seen at rest — no
+ * hover. Control: labelled "MCP" and hidden until hover, like before. The
+ * outcome_label arm: labelled "Use with AI", and visible at rest for someone
+ * who can edit the diagram; a reader still gets the hover header.
+ */
+function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: string): Story {
+  return {
+    name,
+    decorators: [
+      () => {
+        configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', mermaidCode: SAMPLE_MERMAID })
+        try {
+          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, variant)
+          // The pin's permission answer is cached per page and account; start fresh.
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+        } catch { /* storage blocked */ }
+        // The treatment arm asks Confluence whether this person can edit the page.
+        stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
+        return { template: '<story />' }
+      },
+    ],
+    render: (args: Args) => renderViewer(args, 'Mermaid diagram preview'),
+    play: async () => {
+      const canvas = within(document.body)
+      const btn = await canvas.findByTestId('connect-mcp-btn')
+      await expect(btn).toHaveAttribute('data-mcp-variant', variant)
+      await expect(btn).toHaveTextContent(MCP_BUTTON_LABEL[variant])
+      const pinned = variant === 'outcome_label' && canEdit
+      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(pinned ? '1' : '0'))
+    },
+  }
+}
+
+export const ConnectMcpTestControl = connectMcpTestStory('control', true, 'Connect MCP test — control, at rest')
+export const ConnectMcpTestOutcomeEditor = connectMcpTestStory('outcome_label', true, 'Connect MCP test — "Use with AI", editor at rest')
+export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', false, 'Connect MCP test — "Use with AI", reader at rest')
 
 // ---------------------------------------------------------------------------
 // 5. RecoveredReadOnly — orphan-recovered diagram

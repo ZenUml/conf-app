@@ -13,6 +13,7 @@ import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEna
 import { openCreateGuide } from '@/features/createGuide/openCreateGuide'
 import globals from '@/model/globals'
 import forgeRuntime, { openUrl } from '@/model/globals/forgeGlobal'
+import { canEditPage } from '@/features/titleDraft/canEdit'
 import { persistSession } from '@/composables/agentLink/sessionHandoff'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import ExportModal from '@/components/ExportModal/ExportModal.vue'
@@ -76,6 +77,7 @@ vi.mock('@/composables/agentLink/connectInstructions', async (importOriginal) =>
   return { ...actual, get RELAY_SESSIONS_ENABLED() { return relaySwitch.on } }
 })
 
+vi.mock('@/features/titleDraft/canEdit', () => ({ canEditPage: vi.fn(() => Promise.resolve(false)) }))
 vi.mock('@/features/createGuide/openCreateGuide', () => ({ openCreateGuide: vi.fn(() => Promise.resolve()) }))
 
 vi.mock('@/model/globals', () => ({
@@ -518,6 +520,31 @@ describe('GenericViewer (chrome-less)', () => {
           await strip.findAll('button').find(b => b.text() === 'Original')!.trigger('click');
           expect(wrapper.find('[data-testid="magic-layout-feedback"]').text()).toContain('Thanks for sharing');
           expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_layout_feedback_submitted', expect.objectContaining({ surface: 'viewer', magic_layout_preference: 'original' }));
+
+          await vi.advanceTimersByTimeAsync(4100);
+          expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // The feedback is loaded twice: once when the artifact proves available,
+      // again after the Magic view attaches. This viewer has no accountId, so
+      // the vote has no storage key and lives only in the component. When the
+      // second load landed after the click it re-read storage, found nothing,
+      // and the survey came back after the thanks — the race that made the test
+      // above fail about one run in ten under load. Forced here in that order.
+      it('keeps a vote it could not store when the feedback reloads after the click', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+          const wrapper = await mountMagic();
+          await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(true));
+
+          await wrapper.find('[data-testid="magic-layout-feedback"]').findAll('button').find(b => b.text() === 'Original')!.trigger('click');
+          // The store's own (reactive) artifact: loadMagicFeedback ignores any other.
+          await (wrapper.vm as any).loadMagicFeedback(store.state.diagram.magic, store.state.diagram.mermaidCode);
+          expect((wrapper.vm as any).magicPreviousFeedback).toBe('original');
 
           await vi.advanceTimersByTimeAsync(4100);
           expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(false);
@@ -2825,6 +2852,87 @@ describe('GenericViewer (chrome-less)', () => {
       expect(btn.find('svg path').attributes('d')).toMatch(/^M2\.05 11\.25/)
       expect(btn.attributes('aria-label')).toBe('Connect MCP')
       expect(wrapper.find('[data-testid="agent-link-live-badge"]').exists()).toBe(false)
+    })
+
+    describe('button test (mcp_button_variant)', () => {
+      // The treatment arm asks Confluence whether this person can edit the
+      // page; give it an account and a page, and answer per test.
+      let previousContext: any
+      beforeEach(() => {
+        previousContext = forgeRuntime.forgeContext
+        forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'acct-1' }
+        ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId: 'acct-1', extension: { content: { id: '42' } } } }
+        vi.mocked(canEditPage).mockReset()
+        vi.mocked(canEditPage).mockResolvedValue(false)
+      })
+      afterEach(() => {
+        forgeRuntime.forgeContext = previousContext
+      })
+
+      it('keeps the control arm as it was, reports it, and never asks about permissions', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'control')
+        const wrapper = mountViewer()
+        await settleLayout()
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.attributes('data-mcp-variant')).toBe('control')
+        expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'control', mcp_button_reveal: 'hover' })
+        expect(canEditPage).not.toHaveBeenCalled()
+        await btn.trigger('click')
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+          'agent_link_mcp_dialog_opened', expect.objectContaining({ mcp_button_variant: 'control' }))
+      })
+
+      it('labels the outcome and keeps the button visible at rest for someone Confluence says can edit the page', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        vi.mocked(canEditPage).mockResolvedValue(true)
+        const wrapper = mountViewer()
+        await settleLayout()
+        expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn.attributes('title')).toBe('Connect an AI agent (MCP)')
+        expect(btn.attributes('aria-label')).toBe('Connect MCP')
+        expect(btn.classes()).toContain('viewer-act-connect-mcp--pinned')
+        // At the right end of the row, after Fullscreen, not between Source and More.
+        const row = [...wrapper.find('.viewer-top-actions').element.children]
+        expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
+        expect(wrapper.findAll('[data-testid="connect-mcp-btn"]')).toHaveLength(1)
+        expect(shownCalls()).toHaveLength(1)
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'always' })
+        await btn.trigger('click')
+        await wrapper.find('[data-testid="connect-mcp-tab-cursor"]').trigger('click')
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
+      })
+
+      it('does not pin the button for a reader in the treatment arm', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        vi.mocked(canEditPage).mockResolvedValue(false)
+        const wrapper = mountViewer()
+        await settleLayout()
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        // In its usual place, before More.
+        const row = [...wrapper.find('.viewer-top-actions').element.children]
+        expect(row.indexOf(btn.element)).toBeLessThan(row.indexOf(wrapper.find('.viewer-act-more').element))
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
+      })
+
+      it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        let answer!: (v: boolean) => void
+        vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+        mountViewer()
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(0)
+        answer(true)
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(1)
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })
+      })
     })
 
     it.each([

@@ -11,7 +11,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { view } from '@forge/bridge';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { startClarityReplayFor, trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { markInsertHintDismissed, recordInsertHintImpression } from '@/utils/insertHint';
 import { resolveInsertHintEligibility } from '@/utils/insertHintEligibility';
 import InsertHintBanner from './InsertHintBanner.vue';
@@ -57,6 +57,10 @@ function track(
 function onShown() {
   shownAt = Date.now();
   impression = recordInsertHintImpression();
+  // Masked Clarity recording of the banner (flag- and geo-gated, as in the
+  // editor). Every impression, not just the first: the replay is what shows
+  // how people use the strip.
+  startClarityReplayFor('insert_hint');
   // Volume: one `shown` per account per browser (the first impression). The
   // reach is what we need; the later impressions are counted on the dismiss
   // event instead. 0 means the count could not be stored: still report it.

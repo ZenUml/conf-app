@@ -1,22 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { onRequest, MAX_ROWS_PER_DAY, parseUserAgent } from './[name]';
+import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent } from './[name]';
+import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import { AUTHENTICATED_PATHS } from '../_middleware';
+
+vi.mock('../service/mixpanelService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../service/mixpanelService')>()),
+  mixpanelImportServiceEvents: vi.fn(),
+}));
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-let run: ReturnType<typeof vi.fn>;
+let insertFirst: ReturnType<typeof vi.fn>;
+let countFirst: ReturnType<typeof vi.fn>;
 let bind: ReturnType<typeof vi.fn>;
 let prepare: ReturnType<typeof vi.fn>;
 let assetsFetch: ReturnType<typeof vi.fn>;
 let waitUntil: ReturnType<typeof vi.fn>;
 
-function call(path: string, opts: { headers?: Record<string, string>; method?: string; cf?: any; db?: any } = {}) {
+function call(path: string, opts: { headers?: Record<string, string>; method?: string; cf?: any; db?: any; env?: Record<string, unknown> } = {}) {
   const request = new Request(`https://backend.example${path}`, { method: opts.method ?? 'GET', headers: opts.headers });
   if (opts.cf) (request as any).cf = opts.cf;
-  const env: any = { ASSETS: { fetch: assetsFetch } };
+  const env: any = { ASSETS: { fetch: assetsFetch }, MIXPANEL_TOKEN: 'tok', ...(opts.env ?? {}) };
   if (opts.db !== null) env.DB = opts.db ?? { prepare };
   return onRequest({ request, env, waitUntil } as any);
 }
@@ -24,9 +31,16 @@ const flush = () => Promise.all(waitUntil.mock.calls.map((c) => c[0]));
 const ref = { referer: 'https://Example.atlassian.net/', 'user-agent': CHROME_MAC };
 
 beforeEach(() => {
-  run = vi.fn().mockReset().mockResolvedValue({});
-  bind = vi.fn().mockReset().mockImplementation(() => ({ run }));
-  prepare = vi.fn().mockReset().mockImplementation(() => ({ bind }));
+  insertFirst = vi.fn().mockReset().mockResolvedValue({ id: 42 });
+  countFirst = vi.fn().mockReset().mockResolvedValue({ n: 1 });
+  bind = vi.fn().mockReset();
+  prepare = vi.fn().mockReset().mockImplementation((sql: string) => ({
+    bind: (...args: unknown[]) => {
+      bind(...args);
+      return { first: () => (/^\s*INSERT/.test(sql) ? insertFirst() : countFirst()) };
+    },
+  }));
+  vi.mocked(mixpanelImportServiceEvents).mockReset().mockResolvedValue(undefined);
   assetsFetch = vi.fn().mockReset().mockImplementation(async () => new Response(PNG, { status: 200, headers: { 'content-type': 'application/octet-stream' } }));
   waitUntil = vi.fn().mockReset();
 });
@@ -101,7 +115,7 @@ describe('macro icon endpoint', () => {
   });
 
   it('still returns the image when the insert throws', async () => {
-    run.mockRejectedValue(new Error('D1 down'));
+    insertFirst.mockRejectedValue(new Error('D1 down'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await call('/macro-icon/mermaid.png', { headers: ref });
     await expect(flush()).resolves.toBeDefined();
@@ -119,6 +133,103 @@ describe('macro icon endpoint', () => {
     await flush();
     expect(none.status).toBe(200);
     expect(none.headers.get('content-type')).toBe('image/png');
+    err.mockRestore();
+  });
+});
+
+describe('macro_icon_requested (Mixpanel)', () => {
+  const sent = () => vi.mocked(mixpanelImportServiceEvents).mock.calls;
+
+  it('sends one service event after a successful insert, with site-scoped identity and coarse properties', async () => {
+    const res = await call('/macro-icon/drawio.png?v=lite', {
+      headers: { ...ref, 'cf-connecting-ip': '203.0.113.9' },
+      cf: { city: 'Melbourne', region: 'Victoria', country: 'AU' },
+    });
+    expect(res.status).toBe(200);
+    await flush();
+    expect(sent()).toHaveLength(1);
+    const [events, token, options] = sent()[0];
+    expect(token).toBe('tok');
+    expect(options).toMatchObject({ runtime: expect.objectContaining({ MIXPANEL_TOKEN: 'tok' }) });
+    expect(events).toHaveLength(1);
+    const e = events[0];
+    expect(e.event).toBe('macro_icon_requested');
+    expect(e.distinctId).toBe('site:example.atlassian.net');
+    expect(e.insertId).toBe('macro-icon-42');
+    expect(e.time).toBe(Math.floor(Date.parse(bind.mock.calls[0][0]) / 1000));
+    expect(e.properties).toEqual({
+      feature_area: 'insert_hint',
+      surface: 'macro_icon',
+      client_domain: 'example',
+      icon: 'drawio',
+      product_type: 'lite',
+      event_source: 'backend',
+      $browser: 'Chrome',
+      $browser_version: 131,
+      $os: 'macOS',
+      $city: 'Melbourne',
+      $region: 'Victoria',
+      mp_country_code: 'AU',
+    });
+    const all = JSON.stringify(events);
+    expect(all).not.toContain('Mozilla');
+    expect(all).not.toContain('203.0.113.9');
+    expect(e.properties).not.toHaveProperty('ip');
+    expect(e.properties).not.toHaveProperty('user_account_id');
+  });
+
+  it('omits product_type for an invalid variant', async () => {
+    await call('/macro-icon/swagger.png?v=enterprise', { headers: ref });
+    await flush();
+    expect(sent()[0][0][0].properties).not.toHaveProperty('product_type');
+  });
+
+  it('does not send when the D1 cap refused the insert (no row id)', async () => {
+    insertFirst.mockResolvedValue(null);
+    await call('/macro-icon/mermaid.png', { headers: ref });
+    await flush();
+    expect(sent()).toHaveLength(0);
+    expect(countFirst).not.toHaveBeenCalled();
+  });
+
+  it('sends at the Mixpanel cap and stops above it', async () => {
+    countFirst.mockResolvedValue({ n: MIXPANEL_MAX_PER_DAY });
+    await call('/macro-icon/mermaid.png', { headers: ref });
+    await flush();
+    expect(sent()).toHaveLength(1);
+    expect(MIXPANEL_MAX_PER_DAY).toBe(1000);
+
+    vi.mocked(mixpanelImportServiceEvents).mockClear();
+    countFirst.mockResolvedValue({ n: MIXPANEL_MAX_PER_DAY + 1 });
+    await call('/macro-icon/mermaid.png', { headers: ref });
+    await flush();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('does not send without an atlassian.net Referer', async () => {
+    await call('/macro-icon/mermaid.png', { headers: { referer: 'https://evil.example/' } });
+    await flush();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('does not send without a token or when Mixpanel is disabled on staging', async () => {
+    await call('/macro-icon/mermaid.png', { headers: ref, env: { MIXPANEL_TOKEN: '' } });
+    await call('/macro-icon/mermaid.png', {
+      headers: ref,
+      env: { MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING' },
+    });
+    await flush();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('still returns the image, and keeps the D1 row, when Mixpanel throws', async () => {
+    vi.mocked(mixpanelImportServiceEvents).mockRejectedValue(new Error('mixpanel down'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await call('/macro-icon/mermaid.png', { headers: ref });
+    await expect(flush()).resolves.toBeDefined();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(insertFirst).toHaveBeenCalledTimes(1);
     err.mockRestore();
   });
 });

@@ -277,4 +277,10 @@ jobs:
         with:
           node-version: "24"
       - name: Probe production macro icons
-        run: node scripts/ci/macro-icon-probe.mjs https://conf-lite.zenuml.com
+        # A tag older than the probe (a rollback release) has no script: skip, do not fail.
+        run: |
+          if [ ! -f scripts/ci/macro-icon-probe.mjs ]; then
+            echo "This tag predates the probe; skipped."
+            exit 0
+          fi
+          node scripts/ci/macro-icon-probe.mjs https://conf-lite.zenuml.com

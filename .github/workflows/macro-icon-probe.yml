@@ -46,13 +46,32 @@ jobs:
           # setup-node v5 turns on the pnpm cache from package.json's packageManager field and
           # then fails because pnpm is not installed. This job needs no dependencies.
           package-manager-cache: false
+      # Production serves the icon files of the last release, not of main. Compare with
+      # those, so an icon change merged to main does not raise an alarm before it ships.
+      - name: Use the icon files of the latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh release list --limit 30 --json tagName,isDraft,publishedAt --jq '[.[] | select(.isDraft | not) | select(.tagName | test("-(lite|diagramly)$"))] | sort_by(.publishedAt) | last | .tagName // empty')
+          if [ -z "$tag" ]; then
+            echo "No published Lite or Diagramly release found; comparing with main."
+            exit 0
+          fi
+          git fetch --depth 1 origin "refs/tags/$tag"
+          for name in mermaid swagger drawio; do
+            if git cat-file -e "FETCH_HEAD:public/image/macro_icon_$name.png" 2>/dev/null; then
+              git show "FETCH_HEAD:public/image/macro_icon_$name.png" > "public/image/macro_icon_$name.png"
+            fi
+          done
+          echo "Comparing with the icon files of $tag."
       - name: Probe macro icons
         id: probe
         env:
           MACRO_ICON_PROBE_BASES: ${{ inputs.bases }}
         run: node scripts/ci/macro-icon-probe.mjs
       - name: Open or update the failure issue
-        if: failure() && steps.probe.conclusion == 'failure'
+        # Any failed step, not only the probe: a broken setup step also stops the probe.
+        if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

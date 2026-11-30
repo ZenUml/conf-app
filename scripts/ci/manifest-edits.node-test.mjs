@@ -42,6 +42,29 @@ test('applying the script equals applying each forge-wizard edit', { skip: !hasY
   }
 })
 
+// The macro icons load from GET /macro-icon/<name>.png only where that variant's
+// production backend serves the endpoint. Diagramly is the canary; Full and
+// AsyncAPI production backends do not serve it yet, so a URL there is a broken
+// icon in the insert menu.
+test('only Diagramly loads the macro icons from the backend endpoint', { skip: !hasYq && 'yq not installed' }, () => {
+  const base = fs.readFileSync(path.join(root, 'manifest.yml'), 'utf8')
+  const icons = {}
+  for (const variant of VARIANTS) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `manifest-icons-${variant}-`))
+    fs.writeFileSync(path.join(dir, 'manifest.yml'), base)
+    fs.writeFileSync(path.join(dir, 'manifest-edits.sh'), manifestEditsScript(variant))
+    execFileSync('sh', ['manifest-edits.sh'], { cwd: dir, stdio: 'ignore' })
+    const manifest = yaml.load(fs.readFileSync(path.join(dir, 'manifest.yml'), 'utf8'))
+    icons[variant] = manifest.modules.macro.map((macro) => macro.icon).filter((icon) => icon.includes('/macro-icon/'))
+  }
+  assert.deepEqual(icons.diagramly, [
+    '${BACKEND_API_BASE_URL}/macro-icon/mermaid.png?v=diagramly',
+    '${BACKEND_API_BASE_URL}/macro-icon/swagger.png?v=diagramly',
+    '${BACKEND_API_BASE_URL}/macro-icon/drawio.png?v=diagramly',
+  ])
+  for (const variant of ['lite', 'full', 'asyncapi']) assert.deepEqual(icons[variant], [], variant)
+})
+
 // Staging, production and the personal whimet4 deploy used to carry hand
 // copies of these edits; they drifted (#383/#460, the Diagramly admin page,
 // whimet4's byline). Each workflow now writes the script from forge-wizard.mjs

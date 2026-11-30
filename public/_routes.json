@@ -49,6 +49,7 @@
     "/magic-writeback",
     "/api/title-draft",
     "/graph-icon-proxy",
+    "/macro-icon/*",
     "/conversion/*",
     "/api/fullscreen-recovery",
     "/api/support/fullscreen-recovery",

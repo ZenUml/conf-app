@@ -51,6 +51,12 @@ How 5% was set: the result target is 6% of viewers creating a diagram within 7 d
 
 Read the number together with the dismiss rate. The rate at which the same people start a diagram without a banner is not measured yet, so the target is not yet net of it.
 
+First reading (2026-11-30, Lite customer sites, 2026-11-29..30): 2 of 334 viewers started a diagram within 24 hours (0.6%), below the floor; the last day's 24-hour windows were still open. Dismissals: 143, none under 1 s, 64 after 30 s or more (`insert_hint_visible_ms` is time since shown, not attention time), 127 on the first impression. Manual tab switches 11 people, replays 4.
+
+Decision (owner, 2026-11-30): release the lapsed-creator audience anyway and treat lapsed creators as a separate test group with its own floor. The floor and target above apply to never-creators only. The lapsed group's floor is set once its no-banner 24-hour start rate is measured on the same sites (its 7-day create rate without the banner is 7.0%, see below). Split every reading by `insert_hint_audience`.
+
+Interaction events (tab switch, replay, dismiss timing) diagnose whether the banner is noticed; they do not measure effect, because control sites have no banner. A hover event was considered and not added: the strip sits between the top bar and the editor toolbar, so the pointer crosses it on the way elsewhere. Use Clarity `insert_hint` replays to see attention.
+
 ## Baseline without the banner (measured 2026-11-30)
 
 The owner's effect metric: the same person creates their first diagram within 7 days of their first `insert_hint_shown`. The banner is a slow reminder, so a create the next day counts.

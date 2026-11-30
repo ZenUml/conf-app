@@ -66,7 +66,7 @@ Baseline A: the same 21 whitelisted customer sites, before the banner. Index = a
 - By week of the index for never-creators: 0.91%, 0.49%, 0.41%. Over 30 days: 64 of 4,620 (1.4%).
 - Half of the 34 first creates happen within 2 days of the index; the slowest took 6.9 days.
 - Limits: baseline people *saved* an edit; banner viewers only *opened* the editor. Mixpanel create history is complete only from 2026-08 for the lapsed/active split.
-- Exposure before the pause: 208 customer viewers, 1 first create within 7 days so far (window closes 2026-12-07 03:08 UTC). Expected without the banner: about 1.5. Detecting a doubling (0.74% to 1.5%) needs about 3,000 viewers per group.
+- Exposure before the pause (production resumed 2026-11-30 09:34 UTC): 208 customer viewers, 1 first create within 7 days so far (window closes 2026-12-07 03:08 UTC). Expected without the banner: about 1.5. Detecting a doubling (0.74% to 1.5%) needs about 3,000 viewers per group.
 - Baseline B (same week 2026-11-29 to 12-06, non-whitelisted Lite sites in the same editor-share segments) is computed after 2026-12-07.
 
 ## Proposal: widen the audience to lapsed creators (not agreed, 2026-11-30)
@@ -80,7 +80,8 @@ Idea (owner): people who used the product before are reminded by the banner and 
 | Active creator (created in the last 30 days) | No | — | — |
 
 - Frequency: at most 3 impressions per 30 days; a dismiss hides it for 30 days; the counter resets every 30 days (today: 3 impressions ever, dismiss is permanent).
-- Holdout: 50% of eligible people by account hash see nothing. Required, because lapsed creators already create at 7% without the banner, so a raw count cannot be attributed. Detecting 7% to 10% needs about 1,350 people per group.
+- Control (owner, 2026-11-30): no per-person holdout. The whitelisted sites are the test group and the other Lite sites in the same editor-share segments are the control. Effect = (whitelisted after − whitelisted before) − (control after − control before), per group (never-creator, lapsed creator). Report per site as well, because one large site can move the total. A raw count alone cannot be attributed: lapsed creators already create at 7% without the banner. Detecting 7% to 10% needs about 1,350 exposed people.
+- If the site comparison is too noisy, a rule's Pass/Fail percentage in the Forge flag can split the audience. Whether it splits per person or per site depends on the flag's ID type (`accountId` or `installContext`), not yet checked for `insert-hint-enabled`.
 - Gate change: the CQL only answers "ever created". Telling lapsed from active needs the last create date (CQL `created` order or our own data); design decision open.
 - Event volume (estimate): on the 21 sites about 7,000 eligible people a month, at most about 4 `insert_hint_*` events each, so about 28,000 events a month (under 3% of the 1M cap). `insert_hint_*` is not a forced Mixpanel session-replay source.
 - UX: the reminder variant is a user-experience change, so it is agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App) (Explore page) before any code.

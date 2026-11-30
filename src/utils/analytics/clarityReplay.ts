@@ -14,7 +14,8 @@
  *   is sent. Anonymous viewers (no account id) stay unidentified.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
- *   and any failure to get a yes means no recording.
+ *   and anything but a clear yes means no recording (a "no", a timeout and an
+ *   unreachable host are told apart in the outcome, not in the behaviour).
  *
  * Network: the SDK is bundled from npm and uploads to stats.zenuml.com, which
  * forwards to s.clarity.ms. The manifest already allows https://*.zenuml.com,
@@ -34,6 +35,9 @@ export const CLARITY_PROXY = "https://stats.zenuml.com";
 const GEO_CACHE_KEY = "zenuml.clarityGeoAllow";
 const GEO_TIMEOUT_MS = 2000;
 const SESSION_ID_TIMEOUT_MS = 5000;
+
+/** What the geo check learned: the Worker's answer, or why there was none. */
+export type GeoAnswer = "allow" | "deny" | "timeout" | "unreachable";
 
 export interface ClarityReplayResult {
   outcome: ClarityReplayOutcome;
@@ -82,7 +86,8 @@ export interface ClarityReplayDeps {
   surface?: ClarityReplaySurface;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
   createFlagClient?: () => Promise<FlagClient>;
-  fetchGeo?: () => Promise<boolean>;
+  /** A boolean is accepted as allow/deny; a rejection counts as unreachable. */
+  fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
   storage?: StorageLike | null;
 }
@@ -124,14 +129,16 @@ async function defaultCreateFlagClient(): Promise<FlagClient> {
   return new FeatureFlags() as unknown as FlagClient;
 }
 
-async function defaultFetchGeo(): Promise<boolean> {
+async function defaultFetchGeo(): Promise<GeoAnswer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
   try {
     const res = await fetch(`${CLARITY_PROXY}/clarity/allow`, { signal: controller.signal });
-    if (!res.ok) return false;
+    if (!res.ok) return "deny";
     const body = (await res.json()) as { allow?: unknown };
-    return body.allow === true;
+    return body.allow === true ? "allow" : "deny";
+  } catch {
+    return controller.signal.aborted ? "timeout" : "unreachable";
   } finally {
     clearTimeout(timer);
   }
@@ -174,26 +181,34 @@ async function isFlagOn(context: ForgeContextLike, createClient: () => Promise<F
   }
 }
 
-async function isGeoAllowed(fetchGeo: () => Promise<boolean>, storage: StorageLike | null): Promise<boolean> {
+const GEO_CACHE_VALUES: Record<string, GeoAnswer> = { "1": "allow", "0": "deny", t: "timeout", u: "unreachable" };
+const GEO_CACHE_CODES: Record<GeoAnswer, string> = { allow: "1", deny: "0", timeout: "t", unreachable: "u" };
+
+async function getGeoAnswer(
+  fetchGeo: () => Promise<GeoAnswer | boolean>,
+  storage: StorageLike | null,
+): Promise<GeoAnswer> {
   try {
     const cached = storage?.getItem(GEO_CACHE_KEY);
-    if (cached === "1") return true;
-    if (cached === "0") return false;
+    if (cached === "1" || cached === "0" || cached === "t" || cached === "u") return GEO_CACHE_VALUES[cached];
   } catch {
     // storage unavailable: ask the Worker
   }
-  let allow = false;
+  let answer: GeoAnswer;
   try {
-    allow = await fetchGeo();
+    const raw = await fetchGeo();
+    answer = raw === true ? "allow" : raw === false ? "deny" : raw;
   } catch {
-    allow = false;
+    answer = "unreachable";
   }
+  // An injected fetchGeo may return something outside the union: not a yes.
+  if (answer !== "allow" && answer !== "timeout" && answer !== "unreachable") answer = "deny";
   try {
-    storage?.setItem(GEO_CACHE_KEY, allow ? "1" : "0");
+    storage?.setItem(GEO_CACHE_KEY, GEO_CACHE_CODES[answer]);
   } catch {
     // caching is optional
   }
-  return allow;
+  return answer;
 }
 
 interface ClarityIds {
@@ -268,9 +283,10 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   }
 
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
-  if (!(await isGeoAllowed(deps.fetchGeo ?? defaultFetchGeo, storage))) {
-    return { outcome: "skipped_geo" };
-  }
+  const geo = await getGeoAnswer(deps.fetchGeo ?? defaultFetchGeo, storage);
+  if (geo === "timeout") return { outcome: "skipped_timeout" };
+  if (geo === "unreachable") return { outcome: "skipped_unreachable" };
+  if (geo !== "allow") return { outcome: "skipped_geo" };
 
   try {
     const clarity = await (deps.loadClarity ?? defaultLoadClarity)();

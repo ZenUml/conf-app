@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLARITY_FLAG,
   CLARITY_PROJECT_ID,
@@ -44,6 +44,10 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 beforeEach(() => _resetClarityReplayForTests());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("clarityReplaySurface", () => {
   it.each([
@@ -174,9 +178,9 @@ describe("startClarityReplay", () => {
   });
 
   it.each([
-    ["refused", async () => false],
-    ["unreachable", async () => Promise.reject(new Error("offline"))],
-  ])("skips when the geo check is %s and caches the no", async (_label, fetchGeo) => {
+    ["refused", async () => false, "skipped_geo", "0"],
+    ["unreachable", async () => Promise.reject(new Error("offline")), "skipped_unreachable", "u"],
+  ])("skips when the geo check is %s and caches the no", async (_label, fetchGeo, outcome, cached) => {
     const clarity = fakeClarity();
     const storage = memoryStorage();
     const result = await startClarityReplay({
@@ -186,9 +190,9 @@ describe("startClarityReplay", () => {
       loadClarity: async () => clarity,
       storage,
     });
-    expect(result.outcome).toBe("skipped_geo");
+    expect(result.outcome).toBe(outcome);
     expect(clarity.start).not.toHaveBeenCalled();
-    expect(storage.data["zenuml.clarityGeoAllow"]).toBe("0");
+    expect(storage.data["zenuml.clarityGeoAllow"]).toBe(cached);
   });
 
   it("uses a cached geo answer without a request", async () => {
@@ -281,5 +285,150 @@ describe("startClarityReplay", () => {
       sessionId: "rlthf3",
       replayUrl: `https://clarity.microsoft.com/player/${CLARITY_PROJECT_ID}/u9x2k1/rlthf3/`,
     });
+  });
+});
+
+describe("geo check outcomes (default fetch path)", () => {
+  const CACHE = "zenuml.clarityGeoAllow";
+
+  function run(storage: ReturnType<typeof memoryStorage> | null, clarity = fakeClarity()) {
+    return startClarityReplay({
+      getForgeContext: async () => editorContext,
+      createFlagClient: async () => flagClient(true),
+      loadClarity: async () => clarity,
+      storage,
+    });
+  }
+
+  function jsonResponse(body: unknown, ok = true) {
+    return { ok, json: async () => body };
+  }
+
+  it("starts and caches 1 when the Worker says allow", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ allow: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const storage = memoryStorage();
+    const clarity = fakeClarity();
+    expect((await run(storage, clarity)).outcome).toBe("started");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storage.data[CACHE]).toBe("1");
+  });
+
+  it.each([
+    ["allow false", { allow: false }],
+    ["allow missing", {}],
+  ])("skips_geo and caches 0 for 200 with %s", async (_label, body) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(body)));
+    const storage = memoryStorage();
+    const clarity = fakeClarity();
+    expect((await run(storage, clarity)).outcome).toBe("skipped_geo");
+    expect(clarity.start).not.toHaveBeenCalled();
+    expect(storage.data[CACHE]).toBe("0");
+  });
+
+  it("skips_geo and caches 0 when the response is not ok", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ allow: true }, false)));
+    const storage = memoryStorage();
+    expect((await run(storage)).outcome).toBe("skipped_geo");
+    expect(storage.data[CACHE]).toBe("0");
+  });
+
+  it("skipped_timeout and caches t when the 2 s timer aborts the request", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        })),
+    );
+    const storage = memoryStorage();
+    const clarity = fakeClarity();
+    const pending = run(storage, clarity);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await pending).outcome).toBe("skipped_timeout");
+    expect(clarity.start).not.toHaveBeenCalled();
+    expect(storage.data[CACHE]).toBe("t");
+  });
+
+  it("skipped_unreachable and caches u when fetch rejects for another reason", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const storage = memoryStorage();
+    const clarity = fakeClarity();
+    expect((await run(storage, clarity)).outcome).toBe("skipped_unreachable");
+    expect(clarity.start).not.toHaveBeenCalled();
+    expect(storage.data[CACHE]).toBe("u");
+  });
+
+  it("skipped_unreachable and caches u when the body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError("Unexpected token <");
+        },
+      }),
+    );
+    const storage = memoryStorage();
+    expect((await run(storage)).outcome).toBe("skipped_unreachable");
+    expect(storage.data[CACHE]).toBe("u");
+  });
+
+  it.each([
+    ["0", "skipped_geo"],
+    ["t", "skipped_timeout"],
+    ["u", "skipped_unreachable"],
+    ["1", "started"],
+  ])("answers a cached %s as %s without a request", async (cached, outcome) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const storage = memoryStorage({ [CACHE]: cached });
+    expect((await run(storage)).outcome).toBe(outcome);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storage.data[CACHE]).toBe(cached);
+  });
+
+  it("asks the Worker when the cache holds another value", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ allow: false }));
+    vi.stubGlobal("fetch", fetchMock);
+    const storage = memoryStorage({ [CACHE]: "garbage" });
+    expect((await run(storage)).outcome).toBe("skipped_geo");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storage.data[CACHE]).toBe("0");
+  });
+
+  it("asks the Worker when storage throws", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ allow: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const throwing = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    };
+    expect((await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      createFlagClient: async () => flagClient(true),
+      loadClarity: async () => fakeClarity(),
+      storage: throwing,
+    })).outcome).toBe("started");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps an injected fetchGeo answer of timeout or unreachable", async () => {
+    for (const [answer, outcome] of [["timeout", "skipped_timeout"], ["unreachable", "skipped_unreachable"]] as const) {
+      _resetClarityReplayForTests();
+      const result = await startClarityReplay({
+        getForgeContext: async () => editorContext,
+        createFlagClient: async () => flagClient(true),
+        fetchGeo: async () => answer,
+        loadClarity: async () => fakeClarity(),
+        storage: memoryStorage(),
+      });
+      expect(result.outcome).toBe(outcome);
+    }
   });
 });

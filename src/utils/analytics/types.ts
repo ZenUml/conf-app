@@ -861,6 +861,10 @@ export type AnalyticsProperties = {
   insert_hint_impression?: number;
   // insert_hint_dismissed: how long the strip was on screen.
   insert_hint_visible_ms?: number;
+  // All four insert_hint_* events: who the banner is for. 'never_creator' has
+  // created no diagram of this app on this site; 'lapsed_creator' last created
+  // more than 30 days ago. Active creators are not shown the banner.
+  insert_hint_audience?: 'never_creator' | 'lapsed_creator';
   // whats_new_* events. `whats_new_release_id` is the release's stable id from
   // src/utils/whatsNew/releases.ts (e.g. '2026-10'), never its copy.
   whats_new_release_id?: string;

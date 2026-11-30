@@ -1016,6 +1016,9 @@ export type AnalyticsEventName =
   // at most 3 impressions per account per browser. shown = one impression;
   // tab_changed = a person switched tab (auto rotation is never tracked);
   // replayed = the Replay button; dismissed = the close button.
+  // Insert-hint page banner. All four events carry insert_hint_audience
+  // ('never_creator' | 'lapsed_creator'). `shown` is sent once per 30-day
+  // cycle (first impression of the cycle); volume decision: full rate.
   | "insert_hint_shown"
   | "insert_hint_tab_changed"
   | "insert_hint_replayed"

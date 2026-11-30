@@ -13,8 +13,8 @@ All conditions must hold:
 | Page is in edit mode | `isEditLocation` (`/edit-v2/` or `/edit/` in the location) | Viewing `/pages/123` shows nothing; `/pages/edit-v2/123` can show it |
 | Variant is Lite, Full or Diagramly | `insertHint.ts` | AsyncAPI never shows it |
 | Forge flag `insert-hint-enabled` is on for the site | `isInsertHintEnabled` (fail closed) | Production: **paused 2026-11-30 03:08 UTC** (Rule 2 has no environment selected; about 200 people saw the banner and 1 started a create). The whitelist of 2 internal + 19 Lite customer sites is kept in the Console; select production on Rule 2 to resume. Sites are picked to give each editor-share segment about 400 non-author editors a week and to keep any one site under a fifth of the exposure. The daily add-new-installs job is stopped while paused |
-| The viewer has created no diagram **of this app** on this site | CQL `type in (<this app's types>) and creator = currentUser()` | See below |
-| Not dismissed, fewer than 3 impressions, not known as a creator | `localStorage` key `insert_hint_state-<site>`, per account | Third view is the last one |
+| The viewer has created no diagram **of this app** on this site, or their newest one is more than 30 days old (lapsed creator) | One CQL search `type in (<this app's types>) and creator = currentUser() order by created desc`, `limit=1&expand=content.history`; `results[0].content.history.createdDate` | No result = `never_creator`; older than 30 days = `lapsed_creator`; newer = active, not shown. A missing date or an error envelope = unknown, not shown. See below |
+| Not in a 30-day dismissal window, fewer than 3 impressions in this 30-day cycle, not inside `activeUntil` | `localStorage` key `insert_hint_state-<site>`, per account: `cycleStart`, `impressions`, `dismissedAt`, `activeUntil` | Third view in a cycle is the last one; a dismissal hides it 30 days; a new cycle then starts. `activeUntil` = newest diagram date + 30 days: no search until then. A legacy `creator: true` without a date is ignored |
 
 When a condition fails, the frame closes at 0 px and no impression is counted.
 
@@ -69,7 +69,9 @@ Baseline A: the same 21 whitelisted customer sites, before the banner. Index = a
 - Exposure before the pause (production resumed 2026-11-30 09:34 UTC): 208 customer viewers, 1 first create within 7 days so far (window closes 2026-12-07 03:08 UTC). Expected without the banner: about 1.5. Detecting a doubling (0.74% to 1.5%) needs about 3,000 viewers per group.
 - Baseline B (same week 2026-11-29 to 12-06, non-whitelisted Lite sites in the same editor-share segments) is computed after 2026-12-07.
 
-## Proposal: widen the audience to lapsed creators (not agreed, 2026-11-30)
+## Agreed 2026-11-30: widen the audience to lapsed creators
+
+Agreed by the owner on 2026-11-30 ([Figma H.4](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=729-6939)); lapsed creators see the same banner. Plan: `docs/superpowers/plans/2026-11-30-insert-hint-lapsed-creators.md`. All four `insert_hint_*` events carry `insert_hint_audience` (`never_creator` or `lapsed_creator`); `insert_hint_shown` is sent once per 30-day cycle.
 
 Idea (owner): people who used the product before are reminded by the banner and come back. That adds creators too, by a different path.
 
@@ -82,7 +84,7 @@ Idea (owner): people who used the product before are reminded by the banner and 
 - Frequency: at most 3 impressions per 30 days; a dismiss hides it for 30 days; the counter resets every 30 days (today: 3 impressions ever, dismiss is permanent).
 - Control (owner, 2026-11-30): no per-person holdout. The whitelisted sites are the test group and the other Lite sites in the same editor-share segments are the control. Effect = (whitelisted after − whitelisted before) − (control after − control before), per group (never-creator, lapsed creator). Report per site as well, because one large site can move the total. A raw count alone cannot be attributed: lapsed creators already create at 7% without the banner. Detecting 7% to 10% needs about 1,350 exposed people.
 - If the site comparison is too noisy, a rule's Pass/Fail percentage in the Forge flag can split the audience. Whether it splits per person or per site depends on the flag's ID type (`accountId` or `installContext`), not yet checked for `insert-hint-enabled`.
-- Gate change: the CQL only answers "ever created". Telling lapsed from active needs the last create date (CQL `created` order or our own data); design decision open.
+- Gate change (decided): the CQL orders by `created desc` and expands `content.history`, so one request returns the newest diagram's `createdDate`.
 - Event volume (estimate): on the 21 sites about 7,000 eligible people a month, at most about 4 `insert_hint_*` events each, so about 28,000 events a month (under 3% of the 1M cap). `insert_hint_*` is not a forced Mixpanel session-replay source.
 - Same banner for every shown group (owner, 2026-11-30): a different design would lose familiarity, and the "how to insert" animation does not confuse people who already created diagrams. The audience and frequency rules are agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=729-6939) (Explore page, H.4) before any code.
 

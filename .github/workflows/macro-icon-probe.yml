@@ -1,6 +1,6 @@
 name: Macro icon probe
 
-# Every 15 minutes: GET each macro icon from the production backend and compare it with the repo
+# Once a day: GET each macro icon from the production backend and compare it with the released
 # file (scripts/ci/macro-icon-probe.mjs). The Forge manifest points the macro icons at
 # /macro-icon/<name>.png, so a broken endpoint breaks the insert menu for every customer.
 # The probe sends no Referer, so it writes no D1 row and no Mixpanel event.
@@ -8,15 +8,20 @@ name: Macro icon probe
 # Notification: a failed run opens a GitHub issue titled "Macro icon endpoint probe failing", or
 # comments on the open one. This is the same mechanism as mermaid-seq-loc-sync.yml (issues: write,
 # gh issue). error-radar.yml posts to Slack with a webhook secret made for that job; this probe is
-# not wired to it because a 15-minute cadence would post every 15 minutes during an outage.
-# Scheduled runs can start late; the check is stateless, so a late run is harmless.
+# not wired to it.
+#
+# Why daily and not every 15 minutes: GitHub starts this repository's scheduled runs 8 to 19 hours
+# late (measured 2026-11-30: 02:23 UTC ran at 10:38, 03:00 UTC ran at 22:25), and a '*/15' schedule
+# did not start once in three hours. So this is a daily backstop, not an outage alarm. The release
+# smoke job (release.yml, "Smoke Test (Prod icons)") checks the same endpoint at every Lite and
+# Diagramly release. A faster alarm needs a scheduler outside GitHub.
 #
 # Base URLs: default is Lite and Diagramly production. Add Full (https://conf-full.zenuml.com) to
 # DEFAULT_BASES in the script, or pass it in the dispatch input, once Full serves the endpoint.
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '41 5 * * *'
   workflow_dispatch:
     inputs:
       bases:

@@ -51,4 +51,38 @@ How 5% was set: the result target is 6% of viewers creating a diagram within 7 d
 
 Read the number together with the dismiss rate. The rate at which the same people start a diagram without a banner is not measured yet, so the target is not yet net of it.
 
+## Baseline without the banner (measured 2026-11-30)
+
+The owner's effect metric: the same person creates their first diagram within 7 days of their first `insert_hint_shown`. The banner is a slow reminder, so a create the next day counts.
+
+Baseline A: the same 21 whitelisted customer sites, before the banner. Index = a person's first `page_updated` (D1 `AnalyticsEventFact`) between 2026-11-01 and 2026-11-21. Creator history = Mixpanel `macro_create_succeeded` / `create_macro_end` on that site.
+
+| Editor group | People | Created a diagram within 7 days | Rate |
+|---|---|---|---|
+| Never created a diagram (today's banner audience) | 4,620 | 34 | 0.74% |
+| Lapsed creator: created before, none in the 30 days before the index | 430 | 30 | 7.0% |
+| Active creator: created in the 30 days before the index | 279 | 85 | 30.5% |
+
+- By week of the index for never-creators: 0.91%, 0.49%, 0.41%. Over 30 days: 64 of 4,620 (1.4%).
+- Half of the 34 first creates happen within 2 days of the index; the slowest took 6.9 days.
+- Limits: baseline people *saved* an edit; banner viewers only *opened* the editor. Mixpanel create history is complete only from 2026-08 for the lapsed/active split.
+- Exposure before the pause: 208 customer viewers, 1 first create within 7 days so far (window closes 2026-12-07 03:08 UTC). Expected without the banner: about 1.5. Detecting a doubling (0.74% to 1.5%) needs about 3,000 viewers per group.
+- Baseline B (same week 2026-11-29 to 12-06, non-whitelisted Lite sites in the same editor-share segments) is computed after 2026-12-07.
+
+## Proposal: widen the audience to lapsed creators (not agreed, 2026-11-30)
+
+Idea (owner): people who used the product before are reminded by the banner and come back. That adds creators too, by a different path.
+
+| Group | Show the banner? | Content | Metric |
+|---|---|---|---|
+| Never-creator | Yes | Current "how to insert" animation | First diagram within 7 days |
+| Lapsed creator (last create more than 30 days ago) | Yes | Reminder variant (copy to agree in Figma) | Any diagram within 7 days |
+| Active creator (created in the last 30 days) | No | — | — |
+
+- Frequency: at most 3 impressions per 30 days; a dismiss hides it for 30 days; the counter resets every 30 days (today: 3 impressions ever, dismiss is permanent).
+- Holdout: 50% of eligible people by account hash see nothing. Required, because lapsed creators already create at 7% without the banner, so a raw count cannot be attributed. Detecting 7% to 10% needs about 1,350 people per group.
+- Gate change: the CQL only answers "ever created". Telling lapsed from active needs the last create date (CQL `created` order or our own data); design decision open.
+- Event volume (estimate): on the 21 sites about 7,000 eligible people a month, at most about 4 `insert_hint_*` events each, so about 28,000 events a month (under 3% of the 1M cap). `insert_hint_*` is not a forced Mixpanel session-replay source.
+- UX: the reminder variant is a user-experience change, so it is agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App) (Explore page) before any code.
+
 Report: Mixpanel board `11677832`, first row.

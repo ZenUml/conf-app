@@ -215,6 +215,18 @@ export const APPS = {
     // apply these same edits (scripts/ci/manifest-edits.mjs).
     manifestEdits: [
       {
+        // Canary for the insert-menu icon counter: Diagramly loads the three macro
+        // icons from GET /macro-icon/<name>.png on its own backend, so each load
+        // is one request we can count (functions/macro-icon/[name].ts). The other
+        // variants keep the bundled resource until this one has run in production.
+        // ${BACKEND_API_BASE_URL} is the Forge environment variable, so staging
+        // counts in staging and production in production. An image URL in `icon`
+        // is not an egress entry, so this is not a major version.
+        description: 'Load the Mermaid, OpenAPI and Graph macro icons from the backend icon endpoint',
+        yqEvalExpr:
+          '(.modules.macro[] | select(.icon == "resource:main;image/macro_icon_mermaid.png")).icon = "${BACKEND_API_BASE_URL}/macro-icon/mermaid.png?v=diagramly" | (.modules.macro[] | select(.icon == "resource:main;image/macro_icon_swagger.png")).icon = "${BACKEND_API_BASE_URL}/macro-icon/swagger.png?v=diagramly" | (.modules.macro[] | select(.icon == "resource:main;image/macro_icon_drawio.png")).icon = "${BACKEND_API_BASE_URL}/macro-icon/drawio.png?v=diagramly"',
+      },
+      {
         // Diagramly keeps its own admin page (diagramly-admin-create-demo-page).
         description: 'Remove ZenUML-only globalSettings entry, globalPage and spacePage',
         yqEvalExpr:

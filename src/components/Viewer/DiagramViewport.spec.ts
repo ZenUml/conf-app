@@ -388,7 +388,7 @@ describe('DiagramViewport while the SVG has no box', () => {
   // test and pin the sampling roll to "not sampled" rather than leave it to chance.
   // (enableAutoUnmount can be registered only once per file, and the first
   // describe already did.)
-  let wrapper: ReturnType<typeof mountViewport> | undefined;
+  let mounted: ReturnType<typeof mountViewport> | undefined;
   let rect: DOMRect;
   let fireResize: () => void;
 
@@ -408,8 +408,8 @@ describe('DiagramViewport while the SVG has no box', () => {
   });
 
   afterEach(() => {
-    wrapper?.unmount();
-    wrapper = undefined;
+    mounted?.unmount();
+    mounted = undefined;
     vi.restoreAllMocks();
     delete (window as { forgeGlobal?: unknown }).forgeGlobal;
   });
@@ -418,6 +418,7 @@ describe('DiagramViewport while the SVG has no box', () => {
   // matrix: "Failed to execute 'inverse' on 'SVGMatrix'" and a blank Fullscreen.
   it('neither refits nor zooms while the SVG is 0 wide, and refits when it returns', async () => {
     const wrapper = mountViewport(true);
+    mounted = wrapper;
     await wrapper.vm.attach();
     vi.clearAllMocks();
 

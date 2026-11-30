@@ -43,10 +43,10 @@ test('applying the script equals applying each forge-wizard edit', { skip: !hasY
 })
 
 // The macro icons load from GET /macro-icon/<name>.png only where that variant's
-// production backend serves the endpoint. Diagramly is the canary; Full and
+// production backend serves the endpoint: Lite and Diagramly (conf-lite). Full and
 // AsyncAPI production backends do not serve it yet, so a URL there is a broken
 // icon in the insert menu.
-test('only Diagramly loads the macro icons from the backend endpoint', { skip: !hasYq && 'yq not installed' }, () => {
+test('only Lite and Diagramly load the macro icons from the backend endpoint', { skip: !hasYq && 'yq not installed' }, () => {
   const base = fs.readFileSync(path.join(root, 'manifest.yml'), 'utf8')
   const icons = {}
   for (const variant of VARIANTS) {
@@ -57,12 +57,14 @@ test('only Diagramly loads the macro icons from the backend endpoint', { skip: !
     const manifest = yaml.load(fs.readFileSync(path.join(dir, 'manifest.yml'), 'utf8'))
     icons[variant] = manifest.modules.macro.map((macro) => macro.icon).filter((icon) => icon.includes('/macro-icon/'))
   }
-  assert.deepEqual(icons.diagramly, [
-    '${BACKEND_API_BASE_URL}/macro-icon/mermaid.png?v=diagramly',
-    '${BACKEND_API_BASE_URL}/macro-icon/swagger.png?v=diagramly',
-    '${BACKEND_API_BASE_URL}/macro-icon/drawio.png?v=diagramly',
-  ])
-  for (const variant of ['lite', 'full', 'asyncapi']) assert.deepEqual(icons[variant], [], variant)
+  for (const variant of ['lite', 'diagramly']) {
+    assert.deepEqual(
+      icons[variant],
+      ['mermaid', 'swagger', 'drawio'].map((name) => `\${BACKEND_API_BASE_URL}/macro-icon/${name}.png?v=${variant}`),
+      variant,
+    )
+  }
+  for (const variant of ['full', 'asyncapi']) assert.deepEqual(icons[variant], [], variant)
 })
 
 // Staging, production and the personal whimet4 deploy used to carry hand

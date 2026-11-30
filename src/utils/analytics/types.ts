@@ -843,6 +843,16 @@ export type AnalyticsProperties = {
   copy_method?: 'clipboard_api' | 'exec_command' | 'manual_fallback';
   // team_share_dismissed.
   dismiss_kind?: 'not_now';
+  // macro_icon_requested (backend). Which icon Confluence loaded, and the
+  // request's coarse client facts; no raw User-Agent or IP.
+  icon?: 'mermaid' | 'swagger' | 'drawio';
+  event_source?: 'backend';
+  $browser?: string;
+  $browser_version?: number;
+  $os?: string;
+  $city?: string;
+  $region?: string;
+  mp_country_code?: string;
   // insert_hint_* events. The macro tab on show: 'mermaid' | 'drawio' | 'swagger'.
   insert_hint_tab?: 'mermaid' | 'drawio' | 'swagger';
   // insert_hint_tab_changed: what moved the tab. Auto rotation is not tracked.

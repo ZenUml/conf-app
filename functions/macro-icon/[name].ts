@@ -1,4 +1,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import {
+  isMixpanelDisabled,
+  mixpanelImportServiceEvents,
+  type MixpanelServiceEvent,
+} from "../service/mixpanelService";
 
 /**
  * GET /macro-icon/<mermaid|swagger|drawio>.png
@@ -18,6 +23,13 @@ import type { D1Database } from "@cloudflare/workers-types";
 /** Daily insert cap, bounds abuse of this unauthenticated endpoint. */
 export const MAX_ROWS_PER_DAY = 20000;
 
+/**
+ * Daily cap on macro_icon_requested events sent to Mixpanel, separate from the D1
+ * cap. An event is sent only while today's row count is <= this number (about
+ * 30,000 events a month, 3% of the 1M plan allowance).
+ */
+export const MIXPANEL_MAX_PER_DAY = 1000;
+
 const ICON_ASSETS: Record<string, string> = {
   mermaid: "/image/macro_icon_mermaid.png",
   swagger: "/image/macro_icon_swagger.png",
@@ -28,6 +40,9 @@ const VARIANTS = new Set(["lite", "full", "diagramly", "asyncapi"]);
 interface Env {
   ASSETS: { fetch(input: Request | string): Promise<Response> };
   DB?: D1Database;
+  MIXPANEL_TOKEN?: string;
+  MIXPANEL_DISABLED?: string;
+  EXPECTED_FORGE_ENVIRONMENT_TYPE?: string;
 }
 
 export function parseUserAgent(ua: string): { browser: string; browserMajor: number | null; os: string } {
@@ -64,7 +79,7 @@ function atlassianHost(referer: string | null): string | null {
 
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
-async function logRequest(db: D1Database, request: Request, icon: string): Promise<void> {
+async function logRequest(env: Env, db: D1Database, request: Request, icon: string): Promise<void> {
   const clientDomain = atlassianHost(request.headers.get("referer"));
   if (!clientDomain) return;
 
@@ -75,19 +90,56 @@ async function logRequest(db: D1Database, request: Request, icon: string): Promi
   const requestedAt = new Date().toISOString();
   const requestedDate = requestedAt.slice(0, 10);
 
-  await db
+  const inserted = await db
     .prepare(
       `INSERT INTO MacroIconRequest
          (requestedAt, requestedDate, icon, variant, clientDomain, browser, browserMajor, os, city, region, country)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM MacroIconRequest WHERE requestedDate = ?) < ?`,
+       WHERE (SELECT COUNT(*) FROM MacroIconRequest WHERE requestedDate = ?) < ?
+       RETURNING id`,
     )
     .bind(
       requestedAt, requestedDate, icon, variant, clientDomain, browser, browserMajor, os,
       str(cf.city), str(cf.region), str(cf.country),
       requestedDate, MAX_ROWS_PER_DAY,
     )
-    .run();
+    .first<{ id: number }>();
+  // No row: the D1 cap refused it. Nothing was logged, so nothing goes to Mixpanel.
+  if (!inserted || typeof inserted.id !== "number") return;
+
+  const token = env.MIXPANEL_TOKEN;
+  if (!token || isMixpanelDisabled(env)) return;
+  const today = await db
+    .prepare("SELECT COUNT(*) AS n FROM MacroIconRequest WHERE requestedDate = ?")
+    .bind(requestedDate)
+    .first<{ n: number }>();
+  if (!today || typeof today.n !== "number" || today.n > MIXPANEL_MAX_PER_DAY) return;
+
+  const event: MixpanelServiceEvent = {
+    event: "macro_icon_requested",
+    // No user on this request: the site is the only identity. Never a made-up user id.
+    distinctId: `site:${clientDomain}`,
+    insertId: `macro-icon-${inserted.id}`,
+    time: Math.floor(Date.parse(requestedAt) / 1000),
+    properties: {
+      feature_area: "insert_hint",
+      surface: "macro_icon",
+      // Bare subdomain, as the frontend's getClientDomain() sends it; the
+      // computed property is_internal_client_domain reads this.
+      client_domain: clientDomain.slice(0, -".atlassian.net".length),
+      icon,
+      ...(variant ? { product_type: variant } : {}),
+      event_source: "backend",
+      $browser: browser,
+      ...(browserMajor !== null ? { $browser_version: browserMajor } : {}),
+      $os: os,
+      $city: str(cf.city),
+      $region: str(cf.region),
+      mp_country_code: str(cf.country),
+    },
+  };
+  // The Import API does not geolocate by request IP when no `ip` property is sent.
+  await mixpanelImportServiceEvents([event], token, { runtime: env });
 }
 
 export const onRequest: PagesFunction<Env, "name"> = async ({ request, env, waitUntil }) => {
@@ -106,7 +158,7 @@ export const onRequest: PagesFunction<Env, "name"> = async ({ request, env, wait
     (async () => {
       try {
         if (!env.DB) return;
-        await logRequest(env.DB, request, icon);
+        await logRequest(env, env.DB, request, icon);
       } catch (e) {
         console.error("macro-icon log failed", e instanceof Error ? e.message : e);
       }

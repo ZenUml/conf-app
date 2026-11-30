@@ -193,6 +193,8 @@ export type Surface =
   // #368 misclassification (see MEMORY project_368_surface_misclassification).
   | "byline"
   | "forge_trigger"
+  // Public /macro-icon/<name>.png beacon (backend, no UI).
+  | "macro_icon"
   | "scheduled_job"
   // Vendor-operated actions launched from the ZenUML JSM agent view. This is
   // deliberately separate from `route`: it measures a support workflow, not
@@ -1675,6 +1677,15 @@ export type AnalyticsEventName =
   // cloud_id, installation_id, app_version, client_domain (only when D1
   // already knows the site's domain — often absent on a brand-new install).
   | "app_installed"
+  // Confluence loaded one of our macro icons (slash menu / macro browser), from
+  // functions/macro-icon/[name].ts. Backend-only, one per row inserted into D1
+  // MacroIconRequest on a *.atlassian.net Referer, capped at MIXPANEL_MAX_PER_DAY
+  // (1,000) a day in the function. distinct_id is `site:<client_domain>`: the
+  // request carries no user. Properties: feature_area 'insert_hint', surface
+  // 'macro_icon', client_domain (bare subdomain), icon, product_type (when ?v=
+  // is valid), event_source 'backend', $browser, $browser_version, $os, $city,
+  // $region, mp_country_code.
+  | "macro_icon_requested"
   | "close_guard_rejected"
   // Close-guard draft-restore banner (utils/restoreDraftBanner.ts). Shipped
   // 2026-05-10 without instrumentation, so 2.5 months of usage are dark —

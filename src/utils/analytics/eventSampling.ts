@@ -145,6 +145,10 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "insert_hint_tab_changed",
   "insert_hint_replayed",
   "insert_hint_dismissed",
+  // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
+  // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
+  // functions/macro-icon/[name].ts; no sampling happens here.
+  "macro_icon_requested",
   // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
   // step was a sample while agent_link_oauth_authorized is sent in full: a
   // 30-day funnel showed 2 of 25 openers signing in when 35 users did. One

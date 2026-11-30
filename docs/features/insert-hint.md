@@ -76,7 +76,7 @@ Idea (owner): people who used the product before are reminded by the banner and 
 | Group | Show the banner? | Content | Metric |
 |---|---|---|---|
 | Never-creator | Yes | Current "how to insert" animation | First diagram within 7 days |
-| Lapsed creator (last create more than 30 days ago) | Yes | Reminder variant (copy to agree in Figma) | Any diagram within 7 days |
+| Lapsed creator (last create more than 30 days ago) | Yes | Same banner as never-creators | Any diagram within 7 days |
 | Active creator (created in the last 30 days) | No | — | — |
 
 - Frequency: at most 3 impressions per 30 days; a dismiss hides it for 30 days; the counter resets every 30 days (today: 3 impressions ever, dismiss is permanent).
@@ -84,6 +84,6 @@ Idea (owner): people who used the product before are reminded by the banner and 
 - If the site comparison is too noisy, a rule's Pass/Fail percentage in the Forge flag can split the audience. Whether it splits per person or per site depends on the flag's ID type (`accountId` or `installContext`), not yet checked for `insert-hint-enabled`.
 - Gate change: the CQL only answers "ever created". Telling lapsed from active needs the last create date (CQL `created` order or our own data); design decision open.
 - Event volume (estimate): on the 21 sites about 7,000 eligible people a month, at most about 4 `insert_hint_*` events each, so about 28,000 events a month (under 3% of the 1M cap). `insert_hint_*` is not a forced Mixpanel session-replay source.
-- UX: the reminder variant is a user-experience change, so it is agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App) (Explore page) before any code.
+- Same banner for every shown group (owner, 2026-11-30): a different design would lose familiarity, and the "how to insert" animation does not confuse people who already created diagrams. The audience and frequency rules are agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=729-6939) (Explore page, H.4) before any code.
 
 Report: Mixpanel board `11677832`, first row.

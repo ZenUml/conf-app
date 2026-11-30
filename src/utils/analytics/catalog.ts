@@ -533,8 +533,12 @@ export type SessionReplayStartCallOutcome =
  *                     no cookies, no account id).
  * `skipped_surface` — not an editor or fullscreen iframe.
  * `skipped_flag`    — `clarity-replay-enabled` is off for this user/site.
- * `skipped_geo`     — stats.zenuml.com/clarity/allow refused (EEA/UK/CH
- *                     visitor) or could not be reached.
+ * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
+ *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
+ * `skipped_timeout` — no answer from the Worker within 2 s.
+ * `skipped_unreachable` — the browser could not get an answer from
+ *                     stats.zenuml.com (network error, blocked host,
+ *                     unreadable body).
  * `failed`          — the SDK threw while starting.
  */
 export type ClarityReplayOutcome =
@@ -542,6 +546,8 @@ export type ClarityReplayOutcome =
   | "skipped_surface"
   | "skipped_flag"
   | "skipped_geo"
+  | "skipped_timeout"
+  | "skipped_unreachable"
   | "failed";
 
 /**

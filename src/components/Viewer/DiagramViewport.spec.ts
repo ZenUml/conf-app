@@ -382,11 +382,19 @@ describe('DiagramViewport Fullscreen zoom summary', () => {
 });
 
 describe('DiagramViewport while the SVG has no box', () => {
+  // This describe runs in Fullscreen, where attach() starts a zoom summary for a
+  // sampled view. That session is module state: left mounted, it makes the next
+  // summary test's startFullscreenZoomSession() a no-op. So unmount after each
+  // test and pin the sampling roll to "not sampled" rather than leave it to chance.
+  // (enableAutoUnmount can be registered only once per file, and the first
+  // describe already did.)
+  let wrapper: ReturnType<typeof mountViewport> | undefined;
   let rect: DOMRect;
   let fireResize: () => void;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
     panZoom.getSizes.mockReturnValue({ realZoom: 1 });
     panZoom.getZoom.mockReturnValue(1);
     rect = { width: 322, height: 243, left: 0, top: 0 } as DOMRect;
@@ -400,6 +408,8 @@ describe('DiagramViewport while the SVG has no box', () => {
   });
 
   afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
     vi.restoreAllMocks();
     delete (window as { forgeGlobal?: unknown }).forgeGlobal;
   });

@@ -1,7 +1,7 @@
 import globals from '@/model/globals';
 import { isInsertHintEnabled } from '@/apis/aiTitleFeatureFlag';
 import { forgeRequest } from '@/utils/requestUtil';
-import { markInsertHintCreator } from '@/utils/insertHint';
+import { INSERT_HINT_CYCLE_DAYS, markInsertHintActiveUntil } from '@/utils/insertHint';
 
 /**
  * The asynchronous half of the insert-hint gate. The synchronous half
@@ -10,35 +10,51 @@ import { markInsertHintCreator } from '@/utils/insertHint';
  * `eligible`.
  *
  * - `flag-off`: the site is not on the `insert-hint-enabled` rollout list.
- * - `has-created`: this person has created a diagram of this app here; the
- *   strip teaches inserting one, so it is not for them. Remembered locally.
- * - `unknown`: the search failed or answered with an error; do not show.
+ * - `eligible`: never created a diagram of this app here (`never_creator`), or
+ *   the newest one is more than INSERT_HINT_CYCLE_DAYS days old (`lapsed_creator`).
+ * - `active-creator`: created a diagram within the cycle; not shown. Remembered
+ *   until that diagram turns the cycle old (`activeUntil`).
+ * - `unknown`: the search failed, answered with an error or lacked a creation
+ *   date; do not show.
  */
-export type InsertHintEligibility = 'eligible' | 'flag-off' | 'has-created' | 'unknown';
+export type InsertHintAudience = 'never_creator' | 'lapsed_creator';
+export type InsertHintEligibility =
+  | { status: 'eligible'; audience: InsertHintAudience }
+  | { status: 'active-creator' }
+  | { status: 'flag-off' }
+  | { status: 'unknown' };
 
-/** CQL for diagrams of this variant's custom-content types created by the viewer. */
+const CYCLE_MS = INSERT_HINT_CYCLE_DAYS * 24 * 60 * 60 * 1000;
+
+/** CQL for the viewer's diagrams of this variant's custom-content types, newest first. */
 export function buildInsertHintCreatorCql(types: string[]): string {
-  return `(${types.map((t) => `type="${t}"`).join(' or ')}) and creator = currentUser()`;
+  return `(${types.map((t) => `type="${t}"`).join(' or ')}) and creator = currentUser() order by created desc`;
 }
 
 export async function resolveInsertHintEligibility(): Promise<InsertHintEligibility> {
-  if (!(await isInsertHintEnabled())) return 'flag-off';
+  if (!(await isInsertHintEnabled())) return { status: 'flag-off' };
   try {
     const types = globals.apWrapper.getMacroContentTypes();
-    if (!types.length) return 'unknown';
+    if (!types.length) return { status: 'unknown' };
     const cql = buildInsertHintCreatorCql(types);
-    // Runs as the viewer, so it only sees content the viewer can see. One hit
-    // is enough. forgeRequest returns a 4xx JSON envelope as data, so a body
-    // without a results array is an error, never "created nothing".
-    const search: any = await forgeRequest(`/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=1`);
-    if (!Array.isArray(search?.results)) return 'unknown';
-    if (search.results.length > 0) {
-      markInsertHintCreator();
-      return 'has-created';
+    // Runs as the viewer, so it only sees content the viewer can see. The
+    // newest hit is enough. forgeRequest returns a 4xx JSON envelope as data,
+    // so a body without a results array is an error, never "created nothing".
+    const search: any = await forgeRequest(
+      `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=1&expand=content.history`,
+    );
+    if (!Array.isArray(search?.results)) return { status: 'unknown' };
+    if (search.results.length === 0) return { status: 'eligible', audience: 'never_creator' };
+    const created = Date.parse(search.results[0]?.content?.history?.createdDate);
+    if (!Number.isFinite(created)) return { status: 'unknown' };
+    const activeUntil = created + CYCLE_MS;
+    if (Date.now() < activeUntil) {
+      markInsertHintActiveUntil(activeUntil);
+      return { status: 'active-creator' };
     }
-    return 'eligible';
+    return { status: 'eligible', audience: 'lapsed_creator' };
   } catch (e) {
     console.warn('[insert-hint] creator search failed', e);
-    return 'unknown';
+    return { status: 'unknown' };
   }
 }

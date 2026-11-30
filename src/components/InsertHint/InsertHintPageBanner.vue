@@ -13,7 +13,7 @@ import { onMounted, ref } from 'vue';
 import { view } from '@forge/bridge';
 import { startClarityReplayFor, trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { markInsertHintDismissed, recordInsertHintImpression } from '@/utils/insertHint';
-import { resolveInsertHintEligibility } from '@/utils/insertHintEligibility';
+import { resolveInsertHintEligibility, type InsertHintAudience } from '@/utils/insertHintEligibility';
 import InsertHintBanner from './InsertHintBanner.vue';
 import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
 
@@ -23,7 +23,7 @@ import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
  * component itself stays free of analytics and Forge calls.
  *
  * The cascade picked this banner from the synchronous gate only. Before the
- * strip mounts, the rollout flag and the "never created a diagram" search must
+ * strip mounts, the rollout flag and the newest-diagram search must
  * pass; until then nothing renders, so the frame stays 0 px high. Any other
  * outcome closes the frame without a word and counts no view.
  */
@@ -31,7 +31,8 @@ const eligible = ref(false);
 
 onMounted(async () => {
   const result = await resolveInsertHintEligibility();
-  if (result === 'eligible') {
+  if (result.status === 'eligible') {
+    audience = result.audience;
     eligible.value = true;
     return;
   }
@@ -43,6 +44,7 @@ onMounted(async () => {
 });
 
 let tab: InsertHintTabId = 'mermaid';
+let audience: InsertHintAudience | undefined;
 let shownAt = 0;
 let impression = 0;
 
@@ -51,7 +53,7 @@ function track(
   extra: Record<string, unknown> = {},
 ) {
   // Counts and kinds only: no page, title or account in the properties.
-  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, ...extra } as never);
+  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, insert_hint_audience: audience, ...extra } as never);
 }
 
 function onShown() {
@@ -61,7 +63,7 @@ function onShown() {
   // editor). Every impression, not just the first: the replay is what shows
   // how people use the strip.
   startClarityReplayFor('insert_hint');
-  // Volume: one `shown` per account per browser (the first impression). The
+  // Volume: one `shown` per account per browser per 30-day cycle (the first impression of the cycle). The
   // reach is what we need; the later impressions are counted on the dismiss
   // event instead. 0 means the count could not be stored: still report it.
   if (impression <= 1) track('insert_hint_shown', { insert_hint_impression: impression });

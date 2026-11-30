@@ -276,6 +276,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
+          # setup-node v5 turns on the pnpm cache from package.json's packageManager field and
+          # then fails because pnpm is not installed. This job needs no dependencies.
+          package-manager-cache: false
       - name: Probe production macro icons
         # A tag older than the probe (a rollback release) has no script: skip, do not fail.
         run: |

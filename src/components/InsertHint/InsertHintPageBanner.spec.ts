@@ -24,7 +24,7 @@ describe('InsertHintPageBanner', () => {
     close.mockReset()
     close.mockResolvedValue(undefined)
     eligibility.mockReset()
-    eligibility.mockResolvedValue('eligible')
+    eligibility.mockResolvedValue({ status: 'eligible', audience: 'never_creator' })
     localStorage.clear()
     localStorage.setItem('mockClientDomain', 'example-tenant')
     vi.stubEnv('PRODUCT_TYPE', 'lite')
@@ -64,7 +64,7 @@ describe('InsertHintPageBanner', () => {
   })
 
   it('asks for no recording when the banner is not shown', async () => {
-    eligibility.mockResolvedValue('has-created')
+    eligibility.mockResolvedValue({ status: 'active-creator' })
     await mountBanner()
     expect(startReplay).not.toHaveBeenCalled()
   })
@@ -109,23 +109,50 @@ describe('InsertHintPageBanner', () => {
   })
 
   it('keeps the frame empty while the eligibility check runs', async () => {
-    let resolve!: (v: string) => void
+    let resolve!: (v: unknown) => void
     eligibility.mockReturnValue(new Promise((r) => { resolve = r }))
     const w = mount(InsertHintPageBanner, { attachTo: document.body })
     await flushPromises()
     expect(w.find('.ih-banner').exists()).toBe(false)
     expect(track).not.toHaveBeenCalled()
-    resolve('eligible')
+    resolve({ status: 'eligible', audience: 'never_creator' })
     await flushPromises()
     expect(w.find('.ih-banner').exists()).toBe(true)
   })
 
-  it.each(['flag-off', 'has-created', 'unknown'])('%s: shows nothing, counts no view, closes the frame', async (result) => {
-    eligibility.mockResolvedValue(result)
+  it.each(['flag-off', 'active-creator', 'unknown'])('%s: shows nothing, counts no view, closes the frame', async (status) => {
+    eligibility.mockResolvedValue({ status })
     const w = await mountBanner()
     expect(w.find('.ih-banner').exists()).toBe(false)
     expect(track).not.toHaveBeenCalled()
     expect(close).toHaveBeenCalledOnce()
-    if (result !== 'has-created') expect(isInsertHintPendingNow()).toBe(true)
+    if (status !== 'active-creator') expect(isInsertHintPendingNow()).toBe(true)
+  })
+
+  it.each(['never_creator', 'lapsed_creator'] as const)('%s: insert_hint_audience is on all four events', async (audience) => {
+    eligibility.mockResolvedValue({ status: 'eligible', audience })
+    const w = await mountBanner()
+    await w.findAll('[role="tab"]')[1].trigger('click')
+    await w.find('.ih-replay').trigger('click')
+    await w.find('.ih-close').trigger('click')
+    const names = track.mock.calls.map((c) => c[0])
+    expect(names).toEqual(['insert_hint_shown', 'insert_hint_tab_changed', 'insert_hint_replayed', 'insert_hint_dismissed'])
+    for (const call of track.mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ insert_hint_audience: audience }))
+    }
+  })
+
+  it('sends insert_hint_shown again in a new 30-day cycle', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-01T00:00:00.000Z'))
+      ;(await mountBanner()).unmount()
+      vi.setSystemTime(new Date('2027-01-05T00:00:00.000Z'))
+      track.mockClear()
+      await mountBanner()
+      expect(track).toHaveBeenCalledWith('insert_hint_shown', expect.objectContaining({ insert_hint_impression: 1 }))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

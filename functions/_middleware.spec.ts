@@ -21,6 +21,10 @@ describe("_middleware", () => {
     expect(AUTHENTICATED_PATHS.some((p) => p === "/d" || p === "/i")).toBe(false);
   });
 
+  it("keeps /macro-icon public: Confluence loads it as an <img> with no Forge token", () => {
+    expect(AUTHENTICATED_PATHS.some((p) => "/macro-icon/mermaid.png".startsWith(p))).toBe(false);
+  });
+
   it("authenticates both diagram impact endpoints", async () => {
     for (const path of ["/api/diagram-impact", "/api/diagram-impact/view"]) {
       const next = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));

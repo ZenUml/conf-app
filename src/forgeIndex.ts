@@ -30,6 +30,7 @@ import { isPageBannerHost } from './routes/pageBannerHost';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
+import { maybeSendPageEditorOpened } from '@/utils/pageEditorOpened';
 import { refreshUserCohortsIfStale } from '@/utils/cohorts/userCohorts';
 import { markWhatsNewAudience } from '@/utils/whatsNew/state';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
@@ -257,6 +258,13 @@ async function initializeCriticalPath() {
     // Awaited for the same reason as the probe: view.close() aborts
     // in-flight requests. Never throws.
     await maybeSendFirstSeenPing();
+
+    // `page_editor_opened` (Lite, edit mode, signed in; once per account per
+    // site per 30 days): the experiment's common starting point, so it runs
+    // before decidePageBanner() and before any feature-flag check, and banner
+    // and control sites both send it. Awaited, with a 1.5 s deadline, because
+    // view.close() aborts in-flight requests. Never throws.
+    await maybeSendPageEditorOpened();
 
     const choice = decidePageBanner();
     if (choice === 'none') {

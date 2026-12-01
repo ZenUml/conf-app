@@ -460,6 +460,110 @@ def cmd_radar(args, auth):
     _print_table(evals_expired, ["expires", "days_ago", "app", "tier", "converted", "company", "host", "entitlement"])
 
 
+ARR_PENDING_DAYS = 7                                 # a renewal this late is settlement lag, not churn
+APP_LABELS = {APPS["full"]: "Full", APPS["lite"]: "Lite", APPS["diagramly"]: "Diagramly",
+              APPS["asyncapi"]: "AsyncAPI"}
+
+
+def _daily_rate(txs, day):
+    """Sum of each charge's per-day price over the charges whose service period covers `day`.
+    Refunds are negative charges, so a refunded duplicate cancels itself. A monthly line of a
+    normal cycle length counts as amount*12/365 a day, so 30- and 31-day months agree."""
+    lp = vd = 0.0
+    for t in txs:
+        p = t.get("purchaseDetails", {})
+        s, e = pdate(p.get("maintenanceStartDate")), pdate(p.get("maintenanceEndDate"))
+        if not (s and e) or not (s <= day < e): continue
+        days = (e - s).days
+        if days <= 0: continue
+        if p.get("billingPeriod") == "Monthly" and 27 <= days <= 31:
+            per = 12 / 365
+        else:
+            per = 1 / days
+        lp += float(p.get("purchasePrice", 0) or 0) * per
+        vd += float(p.get("vendorAmount", 0) or 0) * per
+    return lp, vd
+
+
+def subscription_arr(txs, asof):
+    """Run-rate ARR of ONE (cloudId, addonKey) subscription on `asof`.
+
+    Uses every charge that covers the date, not "the latest transaction": a cycle often posts a
+    same-day true-up next to the real renewal, an annual order can be split into several lines,
+    and a duplicate order can be refunded. All three broke a latest-line ARR on 2026-12-01.
+    A subscription whose paid coverage ended within ARR_PENDING_DAYS keeps its last rate and is
+    flagged `pending` (the renewal is usually posted a day or two late)."""
+    lp, vd = _daily_rate(txs, asof)
+    pending = False
+    if lp <= 0:
+        ends = [pdate(t.get("purchaseDetails", {}).get("maintenanceEndDate")) for t in txs
+                if float(t.get("purchaseDetails", {}).get("purchasePrice", 0) or 0) > 0]
+        ends = [e for e in ends if e and e <= asof]
+        if ends and (asof - max(ends)).days <= ARR_PENDING_DAYS:
+            lp, vd = _daily_rate(txs, max(ends) - datetime.timedelta(days=1))
+            pending = lp > 0
+    billing = "-"
+    covering = [t for t in txs if (t.get("purchaseDetails", {}).get("purchasePrice", 0) or 0) > 0]
+    if covering:
+        last = max(covering, key=lambda t: (t["purchaseDetails"].get("maintenanceEndDate", ""),
+                                            t["purchaseDetails"].get("purchasePrice", 0)))
+        billing = last["purchaseDetails"].get("billingPeriod", "-")
+    if lp <= 0.005:
+        return {"list": 0, "vendor": 0, "pending": False, "billing": billing}
+    return {"list": round(lp * 365, 2), "vendor": round(vd * 365, 2), "pending": pending, "billing": billing}
+
+
+def cmd_arr(args, auth):
+    """Run-rate ARR across the revenue apps: one row per active (tenant, app) subscription,
+    valued from the charges covering the as-of date (see subscription_arr). List price and
+    vendor amount are separate because Atlassian's cut changes over time. Internal sites are
+    excluded. `--app` narrows the apps (default here: all)."""
+    asof = pdate(args.asof) or datetime.date.today()
+    # The global --app default is 'full', but ARR means the whole business: use all apps
+    # unless --app was actually passed.
+    app = args.app if any(a == "--app" or a.startswith("--app=") for a in sys.argv[1:]) else "all"
+    lic = [r for r in export("licenses", auth, addon=None) if keep_addon(r, app)]
+    txs = [t for t in export("sales/transactions", auth, addon=None) if keep_addon(t, app)]
+    groups = defaultdict(list)
+    for t in txs:
+        groups[(t.get("cloudId"), t.get("addonKey"))].append(t)
+    rows, seen = [], set()
+    for r in lic:
+        host = r.get("cloudSiteHostname") or ""
+        key = (r.get("cloudId"), r.get("addonKey"))
+        if r.get("status") != "active" or host.split(".")[0] in INTERNAL_HOSTS or key in seen: continue
+        seen.add(key)
+        v = subscription_arr(groups.get(key, []), asof)
+        if v["list"] <= 0: continue
+        rows.append({"arr_list": v["list"], "arr_vendor": v["vendor"], "billing": v["billing"],
+                     "pending": "yes" if v["pending"] else "", "app": APP_LABELS.get(r.get("addonKey"), r.get("addonKey")),
+                     "tier": r.get("tier", ""), "company": company_of(r), "host": host})
+    rows.sort(key=lambda x: -x["arr_list"])
+    total_l = sum(x["arr_list"] for x in rows); total_v = sum(x["arr_vendor"] for x in rows)
+    by_app = defaultdict(lambda: {"count": 0, "list": 0.0, "vendor": 0.0})
+    for x in rows:
+        b = by_app[x["app"]]; b["count"] += 1; b["list"] += x["arr_list"]; b["vendor"] += x["arr_vendor"]
+    share = lambda xs: round(sum(x["arr_list"] for x in xs) / total_l, 3) if total_l else 0
+    out = {"asof": str(asof), "count": len(rows), "total_list": round(total_l, 2), "total_vendor": round(total_v, 2),
+           "by_app": {k: {"count": b["count"], "list": round(b["list"], 2), "vendor": round(b["vendor"], 2)}
+                      for k, b in by_app.items()},
+           "top5_share": share(rows[:5]), "top10_share": share(rows[:10]),
+           "monthly_share": share([x for x in rows if x["billing"] == "Monthly"]),
+           "pending": [x["host"] for x in rows if x["pending"]], "rows": rows}
+    if args.json:
+        print(json.dumps(out, indent=2, default=str)); return
+    print(f"=== run-rate ARR  asof={asof}  {len(rows)} paying subscriptions ===\n")
+    print(f"  total   list ${total_l:,.0f}   vendor ${total_v:,.0f}")
+    for k, b in sorted(out["by_app"].items(), key=lambda kv: -kv[1]["list"]):
+        print(f"  {k:10s} n={b['count']:3d}   list ${b['list']:,.0f}   vendor ${b['vendor']:,.0f}")
+    print(f"\n  top 5 {out['top5_share']:.0%}   top 10 {out['top10_share']:.0%}   "
+          f"monthly-billed {out['monthly_share']:.0%}   renewal pending (<= {ARR_PENDING_DAYS}d late): "
+          f"{len(out['pending'])}\n")
+    _print_table(rows[:args.top], ["arr_list", "arr_vendor", "billing", "pending", "app", "tier", "host"])
+    print("\nnote: run rate from charges covering the as-of date, net of refunds; not booked revenue "
+          "and not Atlassian's payout schedule. Lite Stripe space licences are not included.")
+
+
 def cmd_client(args, auth):
     lics = export("licenses", auth, text=args.name)
     lics = [r for r in lics if keep_addon(r, args.app)] if args.app != "all" else lics
@@ -896,6 +1000,12 @@ def main():
     p.add_argument("--days", type=int, default=7, help="window each direction in days (default 7)")
     p.add_argument("--asof", default=None, help="YYYY-MM-DD (default: today)")
     p.set_defaults(func=cmd_radar)
+
+    p = sub.add_parser("arr", parents=[common],
+                       help="run-rate ARR per paying subscription, net of refunds (all revenue apps)")
+    p.add_argument("--asof", default=None, help="YYYY-MM-DD (default: today)")
+    p.add_argument("--top", type=int, default=15, help="rows to print in text mode (default 15)")
+    p.set_defaults(func=cmd_arr)
 
     p = sub.add_parser("client", parents=[common], help="full license + transaction history for one client")
     p.add_argument("name", help="company / site slug (text search)")

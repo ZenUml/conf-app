@@ -313,5 +313,96 @@ def subprocess_result(code, stdout, stderr):
     return type("R", (), {"returncode": code, "stdout": stdout, "stderr": stderr})()
 
 
+def arr_tx(start, end, price, billing="Annual", vendor=None, sale_type="Renewal", cid="c1", key=FULL):
+    return {"cloudId": cid, "addonKey": key, "customerDetails": {"company": cid},
+            "paymentStatus": "Fully paid",
+            "purchaseDetails": {"purchasePrice": price, "vendorAmount": price if vendor is None else vendor,
+                                "billingPeriod": billing, "saleType": sale_type, "saleDate": start,
+                                "maintenanceStartDate": start, "maintenanceEndDate": end}}
+
+
+class SubscriptionArr(unittest.TestCase):
+    """Regression (2026-12-01): a hand-rolled ARR took each subscription's "latest" transaction
+    and annualised it. A same-day true-up ($1.56 over 0 days) stood in for a $1,852 annual
+    renewal, and a split annual invoice (three lines + a refunded duplicate) was counted as one
+    43-day line. Run-rate ARR must use every charge that covers the as-of date, net of refunds."""
+    ASOF = "2026-12-01"
+
+    def rate(self, txs, asof=None):
+        return mp_report.subscription_arr(txs, mp_report.pdate(asof or self.ASOF))
+
+    def test_same_day_true_up_does_not_replace_the_renewal(self):
+        r = self.rate([arr_tx("2026-07-15", "2026-07-15", 1.56),
+                       arr_tx("2026-07-15", "2027-07-15", 1852.44)])
+        self.assertAlmostEqual(r["list"], 1852.44, delta=1)
+
+    def test_monthly_charge_is_times_twelve(self):
+        r = self.rate([arr_tx("2026-11-05", "2026-12-05", 109.01, billing="Monthly"),
+                       arr_tx("2026-11-04", "2026-11-05", 0.70, billing="Monthly")])
+        self.assertAlmostEqual(r["list"], 1308.12, places=2)
+        self.assertEqual(r["billing"], "Monthly")
+
+    def test_split_annual_invoice_with_refunded_duplicate(self):
+        lines = [("2026-08-18", "2026-09-30", 332.49), ("2026-09-30", "2027-08-18", 2475.51),
+                 ("2027-08-18", "2027-09-30", 372.16)]
+        txs = [arr_tx(s, e, p) for s, e, p in lines] * 2
+        txs.append(arr_tx("2026-08-18", "2027-09-30", -3180.16, sale_type="Refund"))
+        r = self.rate(txs)
+        # true annual rate of the covering line is 2475.51 / 322 days * 365 = 2806
+        self.assertAlmostEqual(r["list"], 2806, delta=0.03 * 2806)
+
+    def test_vendor_amount_tracks_separately(self):
+        r = self.rate([arr_tx("2026-11-05", "2026-12-05", 116.20, billing="Monthly", vendor=87.15)])
+        self.assertAlmostEqual(r["vendor"], 87.15 * 12, places=2)
+
+    def test_renewal_due_today_not_yet_posted_counts_as_pending(self):
+        r = self.rate([arr_tx("2026-11-01", "2026-12-01", 35.99, billing="Monthly")])
+        self.assertAlmostEqual(r["list"], 35.99 * 12, places=2)
+        self.assertTrue(r["pending"])
+
+    def test_lapsed_beyond_grace_window_is_zero(self):
+        r = self.rate([arr_tx("2026-07-15", "2026-08-15", 50.0, billing="Monthly")])
+        self.assertEqual(r["list"], 0)
+
+    def test_zero_dollar_free_tier_is_zero(self):
+        r = self.rate([arr_tx("2026-11-26", "2026-12-26", 0.0, billing="Monthly")])
+        self.assertEqual(r["list"], 0)
+
+
+class ArrCommand(unittest.TestCase):
+    def run_arr(self, lics, txs, asof="2026-12-01"):
+        data = {"licenses": lics, "sales/transactions": txs}
+        orig = mp_report.export
+        mp_report.export = lambda kind, *_, **__: data[kind]
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                mp_report.cmd_arr(argparse.Namespace(asof=asof, json=True, app="all", top=10), None)
+        finally:
+            mp_report.export = orig
+        import json
+        return json.loads(out.getvalue())
+
+    def lic(self, cid, key=FULL, status="active", host=None):
+        return {"cloudId": cid, "addonKey": key, "status": status, "licenseType": "COMMERCIAL",
+                "cloudSiteHostname": host or f"{cid}.atlassian.net", "tier": "100 Users"}
+
+    def test_totals_by_app_and_exclusions(self):
+        lics = [self.lic("a"), self.lic("b", key=DIA), self.lic("gone", status="inactive"),
+                self.lic("z", host="zenuml.atlassian.net"),
+                # free Lite listing on the same site as a paying Full: no double count
+                self.lic("a", key=LITE)]
+        txs = [arr_tx("2026-11-10", "2026-12-10", 10.0, billing="Monthly", cid="a"),
+               arr_tx("2026-06-01", "2027-06-01", 365.0, cid="b", key=DIA),
+               arr_tx("2026-11-10", "2026-12-10", 99.0, billing="Monthly", cid="gone"),
+               arr_tx("2026-11-10", "2026-12-10", 99.0, billing="Monthly", cid="z")]
+        r = self.run_arr(lics, txs)
+        self.assertEqual(r["count"], 2)
+        self.assertAlmostEqual(r["total_list"], 120 + 365, places=0)
+        self.assertAlmostEqual(r["by_app"]["Full"]["list"], 120, places=2)
+        self.assertAlmostEqual(r["by_app"]["Diagramly"]["list"], 365, places=0)
+        self.assertEqual(r["rows"][0]["host"], "b.atlassian.net")
+
+
 if __name__ == "__main__":
     unittest.main()

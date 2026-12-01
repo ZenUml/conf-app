@@ -118,6 +118,7 @@ python3 $S --app full renewals --from 2026-07-01 --to 2026-07-31   # renewals du
 python3 $S --app full renewals --from 2026-07-01 --to 2026-07-15 --billing annual --paid-only
 python3 $S --app full overdue --paid-only                          # real payers past-due / lapsing
 python3 $S --app full revenue --period annual --top 20             # biggest annual customers
+python3 $S arr [--asof YYYY-MM-DD] [--app diagramly]               # run-rate ARR, all revenue apps by default
 python3 $S --app all client example-tenant-g                       # one client's full history
 python3 $S --app lite tier example-tenant-a                        # tier / license for a tenant
 python3 $S whois example-tenant-a                                  # domain -> cloudId, users, paying?, lifetime $ (one card)
@@ -143,6 +144,7 @@ Unit check (no network, no credentials): `python3 .claude/skills/marketplace/scr
 | `overdue [--asof D]` | Clients whose paid coverage has lapsed, who are in grace, or who have no payment method. `--paid-only` restricts to real payers (lifetime vendor $ > 0). Sorted by lifetime value so the customers worth an email float to the top. |
 | `client <name>` | Full license + transaction history for one tenant (text search on company/slug). Use for "did they ever pay / how much / what plan". |
 | `revenue [--period] [--top N]` | Top paying clients by lifetime vendor $, with billing period and paid-through. `--period annual\|monthly`. |
+| `arr [--asof D] [--top N]` | Run-rate ARR: one row per active (tenant, app) subscription, list and vendor amounts, totals by app, top-5/10 and monthly-billed share. All revenue apps unless `--app` is passed. Do not hand-roll ARR from "the latest transaction": a same-day true-up, a split annual invoice or a refunded duplicate each gave a wrong figure on 2026-12-01. The command values every charge covering the as-of date, net of refunds; a renewal up to 7 days late keeps its rate and is marked `pending`. Rows follow the active licence, so a site whose licence row lags (still `EVALUATION` after a purchase) is counted from its charges. |
 | `tier <domain>` | Quick tier + license-type + status for a tenant (the number that drives Full-plan pricing). |
 | `whois <domain \| E-number>` | One card across installed apps (an entitlement number, host or app, as in a licence link, is resolved to its site first): identity, users, license state and transaction-based summaries. Joins cloudId + product; verify entitlement, raw status and source IDs from exports before payment conclusions (see helper limitation above). Lite automatically checks remote Stripe/KV space licenses; `--no-kv` / `--local` leave that check undone. On 401 the card prints `FIX: npx wrangler login`. On a slug miss, suggests near-match hosts; cloudId can fall back to `_edge/tenant_info`. |
 | `sync` | Snapshot **all** apps' licenses + transactions into a local SQLite DB (`scripts/marketplace.db`, ~1.7k licenses + ~5k tx, ~14s). Then add `--local` to ANY command to run against the snapshot (sub-100ms, offline, no creds). |

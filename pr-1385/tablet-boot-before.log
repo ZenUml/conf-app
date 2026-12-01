@@ -1,0 +1,7 @@
+# /tmp/remarkable-dashboard/board.log on the tablet, 2026-12-02, script = main (SHA-256 e1800a0e...)
+2026-12-02 10:12:25 started, interval 300s, night interval 3600s, full refresh interval 21600s, TZ AEST-10AEDT,M10.1.0,M4.1.0/3, sleep 1
+2026-12-02 10:12:26 fetch failed (wget exit 1), retry 1
+2026-12-02 10:12:31 fetch failed (wget exit 1), retry 2
+2026-12-02 10:12:36 fetch failed (wget exit 1), keeping the picture
+2026-12-02 10:12:36 next poll in 300s
+# uptime read over ssh at 10:13:21 was 66 s, so the service started about 10 s after boot.

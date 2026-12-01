@@ -80,7 +80,7 @@ export async function maybeSendPageEditorOpened(): Promise<void> {
           feature_area: 'insert_hint',
           surface: 'page_banner',
           editor_cycle_start: cycleStart,
-        } as never),
+        }),
         deadline,
       ])
     } finally {

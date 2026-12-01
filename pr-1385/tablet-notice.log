@@ -1,0 +1,7 @@
+# On the tablet, 2026-12-02 10:50 AEDT, display server running, battery 22% (charging). Run by hand over ssh,
+# with the same environment and arguments as low_notice() in board_pull.sh at the PR head:
+#   fbink -q -h -m -M -t regular=/usr/share/fonts/ttf/noto/NotoSans-Bold.ttf,px=64,top=840,bottom=840,padding=BOTH "BATTERY 12% - PLEASE CHARGE"
+fbink exit: 0
+# tablet-notice-band.png is rows 840 to 1032 of the tablet's framebuffer (/dev/shm/swtfb.01, 1404x1872 RGB565) read right after.
+# The rest of the screen is left out because it shows customer names.
+# The builtin-font form (-q -m -M -p -h -S 4) was tried first: exit 0, a 32 px bar in a pixel font. It is kept only as the fallback.

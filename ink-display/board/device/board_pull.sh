@@ -25,6 +25,7 @@ LOG_MAX="${BOARD_LOG_MAX:-100000}"
 TICK="${BOARD_TICK:-60}"
 BATTERY="${BOARD_BATTERY:-/sys/class/power_supply/max77818_battery/capacity}"
 OLD_LIB="$SOURCE/old-display-3.3.2.1666/usr/lib"
+NOTICE_FONT="${BOARD_NOTICE_FONT:-/usr/share/fonts/ttf/noto/NotoSans-Bold.ttf}"
 NEW="$B/board.new"
 SHOWN="$B/board.png"
 LAST_FULL="$B/board.lastfull"
@@ -200,7 +201,14 @@ low_notice() {
 		return 1
 	fi
 	touch "$B/heartbeat"
-	if LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" -q -m -M -p -h -S 4 "BATTERY ${level}% - PLEASE CHARGE"; then
+	# A black band 192 px high across the middle of the page, white text in the tablet's own Noto Sans Bold.
+	# Without that font file: one inverted line in fbink's builtin font.
+	if [ -f "$NOTICE_FONT" ]; then
+		set -- -q -h -m -M -t "regular=$NOTICE_FONT,px=64,top=840,bottom=840,padding=BOTH"
+	else
+		set -- -q -m -M -p -h -S 4
+	fi
+	if LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@" "BATTERY ${level}% - PLEASE CHARGE"; then
 		log "low-battery notice drawn"
 	else
 		log "low-battery notice not drawn (fbink failed)"

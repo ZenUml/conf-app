@@ -265,7 +265,9 @@ class DeepSleepTest(BoardPullTest):
         self.state.write_text("")
         wake = self.sysfs / "sys/class/rtc/rtc0/wakealarm"
         os.mkfifo(wake)
-        reader = subprocess.Popen(["sh", "-c", f'while :; do cat "{wake}" >> "{self.wakelog}"; done'],
+        # The reader holds the FIFO open read-write for the whole test. A reader that reopened it after each
+        # write left a moment with no reader, and the script's next write then died of SIGPIPE (about 1 run in 13).
+        reader = subprocess.Popen(["sh", "-c", f'exec 3<>"{wake}"; exec cat <&3 >> "{self.wakelog}"'],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   start_new_session=True)
         self.addCleanup(reader.wait)

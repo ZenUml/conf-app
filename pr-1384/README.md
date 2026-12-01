@@ -9,6 +9,7 @@
 | `before-unit.log` | The new tests fail on `main`: 8 + 3 + 1 errors. |
 | `after-unit.log` | The same suites pass on the PR head: 12 + 5 + 15 tests. |
 | `before-live.log` | A live JQL call with the API secret ends in a bare `HTTP Error 401: Unauthorized`. |
+| `after-live-service-account.log` | The same call with a service account in `.env.mixpanel` returns HTTP 200 and a one-element array (2026-12-02 09:27 AEDT, head `a07e46a4c`). |
 | `after-live.log` | The same call reports Mixpanel's `api_secret_auth_blocked` body and names the two variables to set. |
 
 Commands, run from each tree:
@@ -20,4 +21,4 @@ cd .claude/skills/error-radar/scripts && python3 -m unittest test_radar
 python3 .claude/skills/mixpanel/scripts/mp_query.py --script '<count of macro_create_succeeded on 2026-12-01>' --pace 0
 ```
 
-Limit: no call that succeeds with a service account was made from this machine. Absolute paths are replaced by `<repo>`.
+The count in `after-live-service-account.log` is withheld. Absolute paths are replaced by `<repo>`.

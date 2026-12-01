@@ -1,0 +1,19 @@
+### mixpanel/scripts: python3 -m unittest test_mp_query test_mp_quota
+............
+----------------------------------------------------------------------
+Ran 12 tests in 0.005s
+
+OK
+### paywall/scripts: python3 test_paywall_queries.py
+test_segmentation_uses_the_service_account_and_project_id (__main__.ServiceAccountAuthTest.test_segmentation_uses_the_service_account_and_project_id) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK
+### error-radar/scripts: python3 -m unittest test_radar
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 0.006s
+
+OK

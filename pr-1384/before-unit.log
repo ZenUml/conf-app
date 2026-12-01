@@ -1,0 +1,21 @@
+### mixpanel/scripts: python3 -m unittest test_mp_query test_mp_quota
+AttributeError: <module 'mp_query' from '<repo>/.claude/skills/mixpanel/scripts/mp_query.py'> does not have the attribute 'env_file_paths'
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.007s
+
+FAILED (errors=8)
+### paywall/scripts: python3 test_paywall_queries.py
+AttributeError: module 'paywall_queries' has no attribute 'mp_query'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+FAILED (errors=3)
+### error-radar/scripts: python3 -m unittest test_radar
+AttributeError: <module 'mp_query' from '<repo>/.claude/skills/mixpanel/scripts/mp_query.py'> does not have the attribute 'env_file_paths'
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.006s
+
+FAILED (errors=1)

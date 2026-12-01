@@ -1,0 +1,3 @@
+### 2026-12-02 09:04:20 AEDT same command
+    raise RuntimeError(f"Mixpanel JQL HTTP 401: {body}{hint}") from None
+RuntimeError: Mixpanel JQL HTTP 401: {"request": "/api/2.0/jql", "status": "error", "error": "API secret authentication is disabled. Authenticate with a service account instead: https://developer.mixpanel.com/reference/service-accounts", "error_code": "query_api.request.api_secret_auth_blocked"} Set MIXPANEL_SA_USER and MIXPANEL_SA_SECRET (environment or .env.mixpanel).

@@ -1,0 +1,3 @@
+### 2026-12-02 09:04:20 AEDT python3 mp_query.py --script <count of one event on 2026-12-01> --pace 0  (API secret only, no service account configured)
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 401: Unauthorized

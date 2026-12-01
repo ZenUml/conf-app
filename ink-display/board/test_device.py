@@ -29,7 +29,7 @@ class BoardPullTest(unittest.TestCase):
         self.set_time(1000, "2026-11-06", "10")
         self.hook = self.tmp / "hook.sh"
         self.hook.write_text("")
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=0\nNIGHT_INTERVAL=0\n")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=0\nNIGHT_INTERVAL=0\nSTART_NET_WAIT=0\n")
         (self.tmp / "battery").write_text("83\n")
         self.stub("wget", 'echo "wget $*" >> "$CALLS"; [ -f "$FAIL" ] && exit 4; '
                           'case "$*" in *.full*) if [ -f "$FORCE_FLAG" ]; then rm -f "$FORCE_FLAG"; echo 1; else echo 0; fi; exit 0;; esac; '
@@ -204,13 +204,13 @@ class BoardPullTest(unittest.TestCase):
         self.assertNotIn("date TZ=\n", self.calls.read_text())
 
     def test_tz_comes_from_board_conf(self):
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=0\nTZ=UTC0\n")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=0\nTZ=UTC0\nSTART_NET_WAIT=0\n")
         self.run_script()
         self.assertIn("date TZ=UTC0", self.calls.read_text())
         self.assertNotIn(f"date TZ={self.SYDNEY}", self.calls.read_text())
 
     def wait_logged(self, hour, conf_extra=""):
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\n{conf_extra}")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\nSTART_NET_WAIT=0\n{conf_extra}")
         self.set_time(1000, "2026-11-06", hour)
         self.run_script()
         return self.log()
@@ -229,7 +229,7 @@ class BoardPullTest(unittest.TestCase):
         self.assertIn("next poll in 1800s", self.wait_logged("02", "NIGHT_INTERVAL=1800\n"))
 
     def test_first_poll_after_seven_returns_to_the_day_interval(self):
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\n")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\nSTART_NET_WAIT=0\n")
         self.set_time(1000, "2026-11-07", "06")
         self.between_iterations('printf "4600\\n2026-11-07 07\\n" > "$NOW"')
         self.run_script(loops=2)
@@ -237,7 +237,7 @@ class BoardPullTest(unittest.TestCase):
         self.assertEqual(waits, ["3600s", "300s"])
 
     def test_missing_url_does_not_crash_or_draw(self):
-        (self.src / "board.conf").write_text("INTERVAL=0\n")
+        (self.src / "board.conf").write_text("INTERVAL=0\nSTART_NET_WAIT=0\n")
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.fbinks(), [])
         self.assertIn("no URL", self.log())
@@ -270,7 +270,7 @@ class DeepSleepTest(BoardPullTest):
                                   start_new_session=True)
         self.addCleanup(reader.wait)
         self.addCleanup(os.killpg, reader.pid, signal.SIGKILL)
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\nNIGHT_INTERVAL=3600\nSLEEP=1\n")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\nNIGHT_INTERVAL=3600\nSLEEP=1\nSTART_NET_WAIT=0\n")
         logline = 'echo "%s $* wake=$(wc -l < "$WAKELOG" | tr -d " ") state=$(cat "$STATE_FILE")" >> "$CALLS"'
         self.stub("rmmod", logline % "rmmod")
         self.stub("modprobe", logline % "modprobe")
@@ -349,7 +349,7 @@ class DeepSleepTest(BoardPullTest):
         self.assertNotIn("woke after", self.log())
 
     def test_sleep_unset_keeps_the_old_behaviour(self):
-        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\n")
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\nSTART_NET_WAIT=0\n")
         self.run_sleep()
         self.assertEqual(self.names(), ["wget"] if "touch" not in self.names() else self.names())
         self.assertNotIn("rmmod", self.names())
@@ -406,6 +406,144 @@ class FindMacTest(BoardPullTest):
     def test_working_url_does_not_scan(self):
         self.run_script()
         self.assertFalse(any("board-id" in w for w in self.wgets()))
+
+
+class StartNetWaitTest(DeepSleepTest):
+    """After boot the service waits for Wi-Fi before the first fetch (START_NET_WAIT, default 90 s)."""
+
+    def setUp(self):
+        super().setUp()
+        self.operstate = self.sysfs / "sys/class/net/wlan0/operstate"
+        self.operstate.write_text("down\n")
+
+    def write_conf(self, extra=""):
+        (self.src / "board.conf").write_text(f"URL={URL}\nINTERVAL=300\n{extra}")
+
+    def lines(self):
+        return self.log().splitlines()
+
+    def index_of(self, needle):
+        return next(i for i, line in enumerate(self.lines()) if needle in line)
+
+    def test_network_that_comes_up_after_one_step_is_awaited_before_the_first_fetch(self):
+        self.write_conf("START_NET_WAIT=90\n")
+        self.between_iterations(f'echo up > "{self.operstate}"')
+        self.assertEqual(self.run_sleep().returncode, 0)
+        self.assertIn("network ready in", self.log())
+        self.assertLess(self.index_of("network ready in"), self.index_of("drawn full"))
+        self.assertNotIn("fetch failed", self.log())
+        self.assertEqual(len(self.fbinks()), 1)
+
+    def test_network_that_never_comes_up_is_logged_and_the_fetch_is_still_attempted(self):
+        self.write_conf("START_NET_WAIT=3\n")
+        self.run_sleep()
+        self.assertIn("network not ready after 3s", self.log())
+        self.assertIn(".png", self.calls_text())
+
+    def test_zero_skips_the_wait_and_logs_nothing(self):
+        self.write_conf("START_NET_WAIT=0\n")
+        self.run_sleep()
+        self.assertIn("drawn full", self.log())
+        self.assertNotIn("network", "\n".join(self.lines()[: self.index_of("drawn full")]))
+
+    def test_default_wait_is_90_seconds(self):
+        self.write_conf()
+        self.run_sleep()
+        self.assertIn("network not ready after 90s", self.log())
+
+
+class LowBatteryTest(DeepSleepTest):
+    """Below LOW_BATTERY on battery: no polls, one notice, back to normal once charging."""
+
+    def setUp(self):
+        super().setUp()
+        self.battery = self.tmp / "battery"
+        (self.base / "display_compat_311.sh").write_text('echo "compat $*" >> "$CALLS"\n')
+
+    def write_conf(self, extra="", sleep=True):
+        (self.src / "board.conf").write_text(
+            f"URL={URL}\nINTERVAL=300\nNIGHT_INTERVAL=3600\nSTART_NET_WAIT=0\n{'SLEEP=1' + chr(10) if sleep else ''}{extra}")
+
+    def pngs(self):
+        return [l for l in self.calls_text().splitlines() if l.startswith("wget") and ".png" in l]
+
+    def go_low(self, level="12", status="Discharging"):
+        self.battery.write_text(level + "\n")
+        self.status.write_text(status + "\n")
+
+    def test_low_on_battery_skips_the_fetch_draws_one_notice_and_suspends_for_an_hour(self):
+        self.go_low()
+        self.assertEqual(self.run_sleep().returncode, 0)
+        self.assertEqual(self.pngs(), [])
+        draws = self.fbinks()
+        self.assertEqual(len(draws), 1)
+        self.assertIn("BATTERY 12% - PLEASE CHARGE", draws[0])
+        self.assertIn("-h", draws[0].split())
+        self.assertIn("polling paused", self.log())
+        self.assertIn("low-battery notice drawn", self.log())
+        self.assertEqual(self.wakes(), ["0", "+3600"])
+        self.assertIn("sleeping 3600s", self.log())
+
+    def test_notice_is_drawn_once_over_several_iterations_and_nothing_is_fetched(self):
+        self.go_low()
+        self.run_sleep(loops=4)
+        self.assertEqual(len(self.fbinks()), 1)
+        self.assertEqual(self.pngs(), [])
+        self.assertEqual(self.log().count("polling paused"), 1)
+        self.assertEqual(self.log().count("sleeping 3600s"), 4)
+
+    def test_display_server_down_draws_no_notice_and_does_not_start_it(self):
+        self.go_low()
+        (self.tmp / "livedown").write_text("x")
+        self.run_sleep()
+        self.assertEqual(self.fbinks(), [])
+        self.assertNotIn("compat", self.calls_text())
+        self.assertIn("not drawn (display server down)", self.log())
+        self.assertEqual(self.pngs(), [])
+
+    def test_low_level_while_charging_polls_normally(self):
+        self.go_low(status="Charging")
+        self.run_sleep()
+        self.assertEqual(len(self.pngs()), 1)
+        self.assertNotIn("polling paused", self.log())
+        self.assertFalse(any("BATTERY" in d for d in self.fbinks()))
+
+    def test_low_battery_zero_disables_the_feature(self):
+        self.write_conf("LOW_BATTERY=0\n")
+        self.go_low(level="5")
+        self.run_sleep()
+        self.assertEqual(len(self.pngs()), 1)
+        self.assertNotIn("polling paused", self.log())
+
+    def test_non_numeric_battery_value_is_never_low(self):
+        self.go_low(level="unknown")
+        self.run_sleep()
+        self.assertEqual(len(self.pngs()), 1)
+        self.assertNotIn("polling paused", self.log())
+
+    def test_charging_again_resumes_polling_with_a_full_refresh_of_the_unchanged_picture(self):
+        self.write_conf(sleep=False)
+        battery, status = self.battery, self.status
+        self.between_iterations(
+            'case "$(sed -n 1p "$NOW")" in '
+            f'1000) printf "1300\\n2026-11-06 10\\n" > "$NOW"; echo 12 > "{battery}"; echo Discharging > "{status}";; '
+            f'1300) printf "4900\\n2026-11-06 11\\n" > "$NOW"; echo 83 > "{battery}"; echo Charging > "{status}";; esac')
+        self.run_script(loops=3, extra=self.sleep_env)
+        log = self.log()
+        self.assertIn("polling paused", log)
+        self.assertIn("next battery check in 3600s", log)
+        self.assertIn("polling resumed", log)
+        resumed = log.index("polling resumed")
+        self.assertIn("drawn full (forced)", log[resumed:])
+        self.assertEqual(len(self.pngs()), 2)
+        self.assertEqual(len(self.fbinks()), 3)
+
+
+for _cls in (StartNetWaitTest, LowBatteryTest):  # do not re-run the inherited tests
+    for _name in dir(DeepSleepTest):
+        if _name.startswith("test_") and _name not in vars(_cls):
+            setattr(_cls, _name, None)
+del _cls, _name  # a leftover class alias would be collected twice
 
 
 if __name__ == "__main__":

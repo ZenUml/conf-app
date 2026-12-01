@@ -1023,6 +1023,16 @@ export type AnalyticsEventName =
   | "insert_hint_tab_changed"
   | "insert_hint_replayed"
   | "insert_hint_dismissed"
+  // The person opened the Confluence page editor (page-banner host, Lite only).
+  // Sent before any banner or feature-flag decision, so banner sites and control
+  // sites share one starting point for the insert-hint experiment. Trigger: a
+  // page-banner load in edit mode with an accountId. Dedupe: once per account per
+  // site per browser per 30-day cycle (localStorage `page_editor_opened-<site>`).
+  // Properties: feature_area 'insert_hint', surface 'page_banner',
+  // editor_cycle_start (ISO start of this cycle). Volume: full rate, about
+  // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
+  // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
+  | "page_editor_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.

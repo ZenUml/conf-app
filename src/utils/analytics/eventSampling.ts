@@ -145,6 +145,11 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "insert_hint_tab_changed",
   "insert_hint_replayed",
   "insert_hint_dismissed",
+  // Page editor opened (2026-12-01), rate 1, Lite only. One per account per site
+  // per browser per 30-day cycle. Estimate: 34,938 Lite person x site publishers
+  // in 30 days x 1.2-1.5 openers per publisher = 42,000-52,000 events a month
+  // (4-5% of the 1M cap). Owner accepted the overage cost.
+  "page_editor_opened",
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
   // functions/macro-icon/[name].ts; no sampling happens here.

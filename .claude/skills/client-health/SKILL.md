@@ -46,7 +46,8 @@ python3 $S --json                       # machine-readable output
 
 Credentials: same as the `marketplace` and `mixpanel` skills —
 `FORGE_EMAIL`/`FORGE_API_TOKEN` (auto-discovered from `.env.forge.local`,
-override with `--env`) and `.env.mixpanel`'s `API_Secret`.
+override with `--env`) and the Mixpanel service account in `.env.mixpanel`
+(`MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET`; see the `mixpanel` skill).
 
 Unit tests (no network, no credentials):
 

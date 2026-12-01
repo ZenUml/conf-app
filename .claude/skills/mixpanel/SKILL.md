@@ -61,7 +61,7 @@ sampling in #1095).
 ## Immutable facts (don't re-derive)
 
 - **Project:** `3373228` (conf-app + Diagramly + other apps are co-resident — always filter by domain/URL). The claude.ai MCP resolves it via `project_id=3373228`.
-- **JQL auth:** `.env.mixpanel` → `API_Secret`; Basic auth = `base64("{API_Secret}:")`. `mp_query.py` loads it from cwd first, then the conf-app root. **Never echo or commit the secret value.**
+- **JQL auth:** a Mixpanel service account, `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET`, from the environment or from `.env.mixpanel`; Basic auth = `base64("{user}:{secret}")` plus `project_id=3373228` on every request. `mp_query.py` (`request_auth`) reads the environment first, then `.env.mixpanel` in cwd, the repo root and the conf-app root. The project `API_Secret` is a fallback only: since 2026-12-02 Mixpanel answers it with `401 query_api.request.api_secret_auth_blocked`. **Never echo or commit a secret value.**
 - **Tracking starts 2026-04-18.** Any window starting earlier is empty/partial — never trust a 30/90d window blindly; check the earliest event date first.
 - **`isForge` / `isLite` are dead** — effectively always `false`, even on events fired from Forge. Filtering `isForge=true` returns ~**zero**. Use **`product_type`** (`lite`/`full`/`diagramly`) for the *variant*. `product_type` does **not** encode Connect-vs-Forge runtime (see below).
 - **`client_domain` = bare subdomain**, no `.atlassian.net` (e.g. `example-tenant`). D1's `clientDomain` is the full hostname — convert before joining the two stores.

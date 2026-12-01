@@ -486,6 +486,27 @@ class LowBatteryTest(DeepSleepTest):
         self.assertEqual(self.wakes(), ["0", "+3600"])
         self.assertIn("sleeping 3600s", self.log())
 
+    def test_notice_uses_the_tablet_font_as_a_band_across_the_middle_when_the_font_exists(self):
+        font = self.tmp / "NotoSans-Bold.ttf"
+        font.write_bytes(b"font")
+        self.go_low()
+        self.run_script(extra=dict(self.sleep_env, BOARD_NOTICE_FONT=str(font)))
+        draws = self.fbinks()
+        self.assertEqual(len(draws), 1)
+        self.assertIn(f"-t regular={font},px=64,top=840,bottom=840,padding=BOTH", draws[0])
+        self.assertIn("-h", draws[0].split())
+        self.assertIn("BATTERY 12% - PLEASE CHARGE", draws[0])
+        self.assertNotIn("-S", draws[0].split())
+
+    def test_notice_falls_back_to_the_builtin_font_when_the_font_file_is_missing(self):
+        self.go_low()
+        self.run_script(extra=dict(self.sleep_env, BOARD_NOTICE_FONT=str(self.tmp / "missing.ttf")))
+        draws = self.fbinks()
+        self.assertEqual(len(draws), 1)
+        self.assertIn("-S 4", draws[0])
+        self.assertNotIn("-t", draws[0].split())
+        self.assertIn("BATTERY 12% - PLEASE CHARGE", draws[0])
+
     def test_notice_is_drawn_once_over_several_iterations_and_nothing_is_fetched(self):
         self.go_low()
         self.run_sleep(loops=4)

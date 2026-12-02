@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).parent / "device/board_pull.sh"
+INSTALL = Path(__file__).parent / "device/install.sh"
 URL = "http://192.168.0.110:8766/r/SECRETTOKEN123.png"
 PNG_A = b"\x89PNG\r\n\x1a\n" + b"A" * 32
 PNG_B = b"\x89PNG\r\n\x1a\n" + b"B" * 32
@@ -655,6 +656,28 @@ for _name in dir(LowBatteryTest):  # System329Test inherits LowBatteryTest's tes
     if _name.startswith("test_") and _name not in vars(System329Test):
         setattr(System329Test, _name, None)
 del _cls, _name  # a leftover class alias would be collected twice
+
+class InstallScriptTest(unittest.TestCase):
+    """install.sh --uninstall: the command it sends to the tablet (ssh is a stub, nothing leaves the Mac)."""
+
+    def test_uninstall_stops_the_display_with_the_script_that_every_mode_copies(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        stubs = tmp / "bin"
+        stubs.mkdir()
+        sent = tmp / "ssh.log"
+        ssh = stubs / "ssh"
+        ssh.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SSH_LOG"\n')
+        ssh.chmod(0o755)
+        env = dict(os.environ, PATH=f"{stubs}:/usr/bin:/bin", SSH_LOG=str(sent), HOME=str(tmp))
+        result = subprocess.run(["sh", str(INSTALL), "--uninstall", "10.11.99.1"], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # On system 3.29.1.0 the board copies display_compat_329.sh, not display_compat_311.sh, to /tmp.
+        # device_display.sh is copied in every mode, and its "stop" is what both compat scripts call.
+        self.assertIn("sh /tmp/remarkable-dashboard/device_display.sh stop", sent.read_text())
+        self.assertNotIn("display_compat_311.sh stop", sent.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

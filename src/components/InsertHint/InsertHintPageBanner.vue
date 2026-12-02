@@ -1,8 +1,9 @@
 <template>
-  <InsertHintBanner
+  <InsertHintStrip
     v-if="eligible"
     @shown="onShown"
     @tab-change="onTabChange"
+    @expand="onExpand"
     @replay="onReplay"
     @dismiss="onDismiss"
   />
@@ -14,13 +15,13 @@ import { view } from '@forge/bridge';
 import { startClarityReplayFor, trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { markInsertHintDismissed, recordInsertHintImpression } from '@/utils/insertHint';
 import { resolveInsertHintEligibility, type InsertHintAudience } from '@/utils/insertHintEligibility';
-import InsertHintBanner from './InsertHintBanner.vue';
+import InsertHintStrip from './InsertHintStrip.vue';
 import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
 
 /**
  * Host of the insert hint in the page-banner slot: records the impression,
  * tracks the person's actions and closes the frame on dismiss. The strip
- * component itself stays free of analytics and Forge calls.
+ * components themselves stay free of analytics and Forge calls.
  *
  * The cascade picked this banner from the synchronous gate only. Before the
  * strip mounts, the rollout flag and the newest-diagram search must
@@ -49,11 +50,11 @@ let shownAt = 0;
 let impression = 0;
 
 function track(
-  name: 'insert_hint_shown' | 'insert_hint_tab_changed' | 'insert_hint_replayed' | 'insert_hint_dismissed',
+  name: 'insert_hint_shown' | 'insert_hint_tab_changed' | 'insert_hint_expanded' | 'insert_hint_replayed' | 'insert_hint_dismissed',
   extra: Record<string, unknown> = {},
 ) {
   // Counts and kinds only: no page, title or account in the properties.
-  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, insert_hint_audience: audience, ...extra } as never);
+  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, insert_hint_audience: audience, insert_hint_design: 'strip', ...extra } as never);
 }
 
 function onShown() {
@@ -74,6 +75,11 @@ function onTabChange(p: { tab: InsertHintTabId; source: InsertHintSwitchSource }
   // Automatic rotation is not a decision by the person; it is not tracked.
   if (p.source === 'auto') return;
   track('insert_hint_tab_changed', { insert_hint_source: p.source });
+}
+
+function onExpand(p: { tab: InsertHintTabId }) {
+  tab = p.tab;
+  track('insert_hint_expanded');
 }
 
 function onReplay(p: { tab: InsertHintTabId }) {

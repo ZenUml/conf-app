@@ -66,6 +66,12 @@ describe('InsertHintBanner', () => {
     vi.useRealTimers();
   });
 
+  it('showClose=false renders no dismiss button', () => {
+    const wrapper = mount(InsertHintBanner, { props: { showClose: false, autoRotate: false } });
+    expect(wrapper.find('.ih-close').exists()).toBe(false);
+    expect(mount(InsertHintBanner, { props: { autoRotate: false } }).find('.ih-close').exists()).toBe(true);
+  });
+
   it('rotates once with 6 s per tab: Mermaid, draw.io, Swagger, back to Mermaid at rest', async () => {
     const wrapper = mount(InsertHintBanner, { props: { reducedMotion: false }, attachTo: document.body });
     expect(selectedTitle(wrapper)).toBe('Mermaid');

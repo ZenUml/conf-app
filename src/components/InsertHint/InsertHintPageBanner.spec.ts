@@ -52,7 +52,7 @@ describe('InsertHintPageBanner', () => {
     await mountBanner()
     expect(track).toHaveBeenCalledWith(
       'insert_hint_shown',
-      expect.objectContaining({ feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: 'mermaid', insert_hint_impression: 1 }),
+      expect.objectContaining({ feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: 'mermaid', insert_hint_impression: 1, insert_hint_design: 'strip' }),
     )
   })
 
@@ -74,35 +74,89 @@ describe('InsertHintPageBanner', () => {
     track.mockClear()
     const w = await mountBanner()
     expect(track).not.toHaveBeenCalledWith('insert_hint_shown', expect.anything())
-    await w.find('.ih-close').trigger('click')
+    await w.find('[aria-label="Dismiss"]').trigger('click')
     expect(track).toHaveBeenCalledWith('insert_hint_dismissed', expect.objectContaining({ insert_hint_impression: 2 }))
   })
 
-  it('tracks user tab changes but not auto rotation', async () => {
+  const link = (w: Awaited<ReturnType<typeof mountBanner>>, name: string) =>
+    w.findAll('[data-testid="insert-hint-strip-link"]').find((l) => l.text() === name)!
+  const toggle = (w: Awaited<ReturnType<typeof mountBanner>>) => w.find('[data-testid="insert-hint-strip-toggle"]')
+
+  it('mounts the strip, not the full banner, until Show me', async () => {
     const w = await mountBanner()
+    expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(true)
+    expect(w.find('.ih-banner').exists()).toBe(false)
+  })
+
+  it('a word link tracks insert_hint_tab_changed with the strip design', async () => {
+    const w = await mountBanner()
+    track.mockClear()
+    await link(w, 'draw.io').trigger('click')
+    expect(track).toHaveBeenCalledTimes(1)
+    expect(track).toHaveBeenCalledWith(
+      'insert_hint_tab_changed',
+      expect.objectContaining({ insert_hint_tab: 'drawio', insert_hint_source: 'click', insert_hint_design: 'strip' }),
+    )
+  })
+
+  it('Show me tracks insert_hint_expanded once per click with the current tab; Hide tracks nothing', async () => {
+    const w = await mountBanner()
+    await link(w, 'Swagger').trigger('click')
+    track.mockClear()
+    await toggle(w).trigger('click')
+    expect(track).toHaveBeenCalledTimes(1)
+    expect(track).toHaveBeenCalledWith(
+      'insert_hint_expanded',
+      expect.objectContaining({
+        feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: 'swagger',
+        insert_hint_design: 'strip', insert_hint_audience: 'never_creator',
+      }),
+    )
+    expect(w.find('.ih-banner').exists()).toBe(true)
+    track.mockClear()
+    await toggle(w).trigger('click')
+    expect(track).not.toHaveBeenCalled()
+    await toggle(w).trigger('click')
+    expect(track).toHaveBeenCalledTimes(1)
+    expect(track.mock.calls[0][0]).toBe('insert_hint_expanded')
+  })
+
+  it('expanding does not count a second impression or recording', async () => {
+    const w = await mountBanner()
+    track.mockClear()
+    startReplay.mockClear()
+    await toggle(w).trigger('click')
+    expect(startReplay).not.toHaveBeenCalled()
+    expect(track).not.toHaveBeenCalledWith('insert_hint_shown', expect.anything())
+  })
+
+  it('tracks user tab changes in the expanded view but not auto rotation', async () => {
+    const w = await mountBanner()
+    await toggle(w).trigger('click')
     track.mockClear()
     await w.findAll('[role="tab"]')[1].trigger('click')
     expect(track).toHaveBeenCalledWith(
       'insert_hint_tab_changed',
-      expect.objectContaining({ insert_hint_tab: 'drawio', insert_hint_source: 'click' }),
+      expect.objectContaining({ insert_hint_tab: 'drawio', insert_hint_source: 'click', insert_hint_design: 'strip' }),
     )
   })
 
   it('tracks Replay with the current tab', async () => {
     const w = await mountBanner()
+    await toggle(w).trigger('click')
     await w.findAll('[role="tab"]')[2].trigger('click')
     track.mockClear()
     await w.find('.ih-replay').trigger('click')
-    expect(track).toHaveBeenCalledWith('insert_hint_replayed', expect.objectContaining({ insert_hint_tab: 'swagger' }))
+    expect(track).toHaveBeenCalledWith('insert_hint_replayed', expect.objectContaining({ insert_hint_tab: 'swagger', insert_hint_design: 'strip' }))
   })
 
   it('dismiss tracks visible_ms, marks dismissed and closes the frame', async () => {
     const w = await mountBanner()
     track.mockClear()
-    await w.find('.ih-close').trigger('click')
+    await w.find('[aria-label="Dismiss"]').trigger('click')
     expect(track).toHaveBeenCalledWith(
       'insert_hint_dismissed',
-      expect.objectContaining({ insert_hint_tab: 'mermaid', insert_hint_visible_ms: expect.any(Number) }),
+      expect.objectContaining({ insert_hint_tab: 'mermaid', insert_hint_visible_ms: expect.any(Number), insert_hint_design: 'strip' }),
     )
     expect(close).toHaveBeenCalledOnce()
     expect(isInsertHintPendingNow()).toBe(false)
@@ -113,32 +167,33 @@ describe('InsertHintPageBanner', () => {
     eligibility.mockReturnValue(new Promise((r) => { resolve = r }))
     const w = mount(InsertHintPageBanner, { attachTo: document.body })
     await flushPromises()
-    expect(w.find('.ih-banner').exists()).toBe(false)
+    expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(false)
     expect(track).not.toHaveBeenCalled()
     resolve({ status: 'eligible', audience: 'never_creator' })
     await flushPromises()
-    expect(w.find('.ih-banner').exists()).toBe(true)
+    expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(true)
   })
 
   it.each(['flag-off', 'active-creator', 'unknown'])('%s: shows nothing, counts no view, closes the frame', async (status) => {
     eligibility.mockResolvedValue({ status })
     const w = await mountBanner()
-    expect(w.find('.ih-banner').exists()).toBe(false)
+    expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(false)
     expect(track).not.toHaveBeenCalled()
     expect(close).toHaveBeenCalledOnce()
     if (status !== 'active-creator') expect(isInsertHintPendingNow()).toBe(true)
   })
 
-  it.each(['never_creator', 'lapsed_creator'] as const)('%s: insert_hint_audience is on all four events', async (audience) => {
+  it.each(['never_creator', 'lapsed_creator'] as const)('%s: insert_hint_audience and insert_hint_design are on all five events', async (audience) => {
     eligibility.mockResolvedValue({ status: 'eligible', audience })
     const w = await mountBanner()
-    await w.findAll('[role="tab"]')[1].trigger('click')
+    await link(w, 'draw.io').trigger('click')
+    await toggle(w).trigger('click')
     await w.find('.ih-replay').trigger('click')
-    await w.find('.ih-close').trigger('click')
+    await w.find('[aria-label="Dismiss"]').trigger('click')
     const names = track.mock.calls.map((c) => c[0])
-    expect(names).toEqual(['insert_hint_shown', 'insert_hint_tab_changed', 'insert_hint_replayed', 'insert_hint_dismissed'])
+    expect(names).toEqual(['insert_hint_shown', 'insert_hint_tab_changed', 'insert_hint_expanded', 'insert_hint_replayed', 'insert_hint_dismissed'])
     for (const call of track.mock.calls) {
-      expect(call[1]).toEqual(expect.objectContaining({ insert_hint_audience: audience }))
+      expect(call[1]).toEqual(expect.objectContaining({ insert_hint_audience: audience, insert_hint_design: 'strip' }))
     }
   })
 

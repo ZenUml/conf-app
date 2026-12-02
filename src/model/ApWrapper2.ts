@@ -154,6 +154,79 @@ function classifyCustomContentErrors(errors: any[]): {
   };
 }
 
+
+/** Records per `/wiki/api/v2/custom-content` call (the endpoint's maximum). */
+export const SEARCH_CUSTOM_CONTENT_PAGE_SIZE = 250;
+/**
+ * Most records `searchCustomContent` reads (8 calls). Results are sorted
+ * newest-modified first, so anything past the cap is the least recently
+ * edited content, not the newest.
+ */
+export const SEARCH_CUSTOM_CONTENT_MAX_ITEMS = 2000;
+
+/** Turn a v2 `_links.next` value into a path `requestConfluence` accepts. */
+export function customContentNextUrl(next: unknown): string | undefined {
+  if (typeof next !== 'string' || !next) return undefined;
+  let path = next;
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const u = new URL(path);
+      path = `${u.pathname}${u.search}`;
+    } catch {
+      return undefined;
+    }
+  }
+  if (path.startsWith('/wiki/')) return path;
+  if (path.startsWith('/api/v2/')) return `/wiki${path}`;
+  return undefined;
+}
+
+/**
+ * Follow `_links.next` from `firstUrl` until there is no next page or
+ * `maxItems` records are collected. A failed first call throws; a failed
+ * later call keeps the records already read (`partial: true`). Records are
+ * de-duplicated by id, since cursor paging can repeat a row edited between
+ * calls.
+ */
+export async function collectCustomContentPages(
+  firstUrl: string,
+  maxItems: number,
+): Promise<{ records: any[]; truncated: boolean; partial: boolean; pages: number }> {
+  const records: any[] = [];
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  let url: string | undefined = firstUrl;
+  let pages = 0;
+  let partial = false;
+  while (url && records.length < maxItems && !seenUrls.has(url)) {
+    seenUrls.add(url);
+    let response: any;
+    try {
+      response = await forgeRequest(url);
+    } catch (e) {
+      if (pages === 0) throw e;
+      partial = true;
+      break;
+    }
+    pages += 1;
+    if (!response || !Array.isArray(response.results)) {
+      if (pages > 1) partial = true;
+      break;
+    }
+    for (const item of response.results) {
+      const id = item?.id != null ? String(item.id) : undefined;
+      if (id) {
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+      }
+      records.push(item);
+      if (records.length >= maxItems) break;
+    }
+    url = customContentNextUrl(response._links?.next);
+  }
+  return { records, truncated: !!url && records.length >= maxItems, partial, pages };
+}
+
 export default class ApWrapper2 {
   versionType: VersionType;
   _page: AtlasPage;
@@ -1166,31 +1239,28 @@ export default class ApWrapper2 {
     return typesClause(customContentTypesForVariant());
   }
 
-  async searchCustomContent(maxItems: number = 250): Promise<Array<ICustomContent>> {
+  async searchCustomContent(maxItems: number = SEARCH_CUSTOM_CONTENT_MAX_ITEMS): Promise<Array<ICustomContent>> {
     try {
       // Use the new Forge API to search custom content. Scope by the
       // variant's registered types — otherwise the v2 endpoint returns
-      // the first `maxItems` of ALL custom content visible to the user
-      // (across every installed app), which can push the variant's own
-      // recently-created docs off the page once an instance has more
-      // than ~250 total. Symptom: dashboard never picks up a new doc on
-      // a site with lots of other custom content.
+      // ALL custom content visible to the user (across every installed app).
+      //
+      // The endpoint returns at most 250 records per call and pages with a
+      // cursor in `_links.next`. Follow it, newest-modified first, up to
+      // `maxItems`: on a site with more than 250 docs a single call returned
+      // only the oldest 250 (default order is ascending id), so a new doc
+      // never reached the AsyncAPI dashboard or the embed picker.
       const params = new URLSearchParams();
       customContentTypesForVariant().forEach(t => {
         params.append('type', this.customContentType(t));
       });
-      params.append('limit', String(maxItems));
+      params.append('sort', '-modified-date');
+      params.append('limit', String(Math.min(SEARCH_CUSTOM_CONTENT_PAGE_SIZE, Math.max(1, maxItems))));
       params.append('body-format', 'raw');
-      const searchUrl = `/wiki/api/v2/custom-content?${params.toString()}`;
-      const response = await forgeRequest(searchUrl);
-      
-      if (!response || !response.results) {
-        console.warn('No search results from Forge API');
-        return [];
-      }
-
+      const firstUrl = `/wiki/api/v2/custom-content?${params.toString()}`;
+      const { records, truncated, pages, partial } = await collectCustomContentPages(firstUrl, maxItems);
       // Parse the results similar to how getCustomContentByIdV2 works
-      const results = response.results.map((customContent: any) => {
+      const results = records.map((customContent: any) => {
         let diagram;
         try {
           diagram = JSON.parse(customContent.body.raw.value);
@@ -1213,7 +1283,13 @@ export default class ApWrapper2 {
       // macro. Bulk-check parent-page liveness and keep only the live ones.
       const live = await this.filterOrphanedByParentPage(results);
 
-      trackEvent(`found ${live.length} content in Forge mode`, 'searchCustomContent', 'info');
+      // Paging facts ride on the existing event (no new event name, same volume).
+      trackEvent(`found ${live.length} content in Forge mode`, 'searchCustomContent', 'info', {
+        records_read: records.length,
+        pages_read: pages,
+        truncated,
+        partial,
+      });
       return live;
     } catch (e) {
       console.error('searchCustomContent', e);

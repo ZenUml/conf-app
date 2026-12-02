@@ -60,11 +60,12 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 scp -q -o "ControlPath=$SOCKET" "$HERE/board_pull.sh" "$HOST:$RT/board_pull.sh"
+scp -q -o "ControlPath=$SOCKET" "$HERE/display_compat_329.sh" "$HOST:$RT/display_compat_329.sh"
 scp -q -o "ControlPath=$SOCKET" "$HERE/remarkable-board.service" "$HOST:/etc/systemd/system/remarkable-board.service"
 scp -q -o "ControlPath=$SOCKET" "$TMPCONF" "$HOST:$RT/board.conf"
 ssh -S "$SOCKET" "$HOST" "
 	set -eu
-	chmod 700 $RT/board_pull.sh; chmod 600 $RT/board.conf
+	chmod 700 $RT/board_pull.sh $RT/display_compat_329.sh; chmod 600 $RT/board.conf
 	systemctl daemon-reload
 	# The board brings up the display server itself, so the old boot helper must not race it.
 	systemctl disable remarkable-dashboard-boot.service 2>/dev/null || true

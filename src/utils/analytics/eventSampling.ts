@@ -145,6 +145,10 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "insert_hint_tab_changed",
   "insert_hint_replayed",
   "insert_hint_dismissed",
+  // Strip "Show me" (2026-12-02), rate 1: one per click, an estimated 30-100 a
+  // day (1,000-3,000 a month, 0.1-0.3% of the 1M cap); the insert_hint family
+  // was about 990 a day on 21 sites on 2026-12-01.
+  "insert_hint_expanded",
   // Page editor opened (2026-12-01), rate 1, Lite only. One per account per site
   // per browser per 30-day cycle. Estimate: 34,938 Lite person x site publishers
   // in 30 days x 1.2-1.5 openers per publisher = 42,000-52,000 events a month

@@ -39,6 +39,36 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
 
+## Saved reports and custom events: what the MCP does not give you
+
+```bash
+python3 .claude/skills/mixpanel/scripts/mp_saved.py report 94360308       # stored query of a saved report
+python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id | name | member events
+```
+
+`Get-Report` returns a saved report's metadata and results, never its query. Before you add a
+report to a board, read a sibling's definition with `report` and mirror its filters, conversion
+window and date range. Read-only; same credentials as `mp_query.py`.
+
+**A funnel step takes one event.** `$all_events` is refused there. For "A, then any of X, Y, Z",
+make X, Y and Z one Mixpanel custom event and use that as the step.
+
+- `Run-Query` accepts a custom event as `eventName`, as `$custom_event:<id>` or by its name.
+  Checked 2026-12-02: `$custom_event:1768492` returned 120,504, the same as its one live member event.
+- No MCP tool creates a custom event. Create it in the UI: Lexicon > Custom Events > Create Custom
+  Event. Use the **mixpanel-agent-browser** skill. When its profile is signed out, the Claude in
+  Chrome extension in the signed-in Chrome does the same clicks.
+- The create dialog says "This will be private until you share with others". Before a report on a
+  shared board uses the custom event, open its share dialog and set "Give access to everyone in
+  the project" to Viewer.
+- An unrecognised event name returns zeros, not an error, so a number alone does not prove that
+  the step resolved. Check the bound: the union step's unique count is at least the largest
+  member's and at most the sum of the members', and step 1 equals a sibling funnel's step 1.
+
+Worked case (2026-12-02): `insert_hint_any_action` (id 2080381) is `insert_hint_tab_changed` OR
+`insert_hint_replayed` OR `insert_hint_dismissed`. The funnel `insert_hint_shown` to it gave
+1,197 to 553, inside the bound 534 to 571.
+
 ## Quota: will the month stay under the event allowance
 
 ```bash

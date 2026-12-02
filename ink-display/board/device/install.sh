@@ -51,7 +51,8 @@ if [ "$UNINSTALL" = 1 ]; then
 		systemctl daemon-reload
 		# Back to the subscription dashboard: stop the display server the board left running,
 		# then let the old boot helper start the direct dashboard again.
-		sh /tmp/remarkable-dashboard/display_compat_311.sh stop || true
+		# device_display.sh is in /tmp in every mode; the compat script of the other system version is not.
+		sh /tmp/remarkable-dashboard/device_display.sh stop || true
 		systemctl enable remarkable-dashboard-boot.service
 		sh $RT/tablet_boot.sh
 		systemctl is-active remarkable-dashboard-live remarkable-dashboard-direct || true"

@@ -53,6 +53,19 @@ Read the number together with the dismiss rate. The rate at which the same peopl
 
 First reading (2026-11-30, Lite customer sites, 2026-11-29..30): 2 of 334 viewers started a diagram within 24 hours (0.6%), below the floor; the last day's 24-hour windows were still open. Dismissals: 143, none under 1 s, 64 after 30 s or more (`insert_hint_visible_ms` is time since shown, not attention time), 127 on the first impression. Manual tab switches 11 people, replays 4.
 
+Second reading (2026-12-02 06:08 UTC, Lite customer sites, since production resumed 2026-11-30 09:34 UTC): 1,036 viewers (729 never-creators, 176 lapsed creators, 131 without an audience value).
+
+| Group | 24-hour start, people with a full 24 hours | Started at any time | Saved at any time |
+|---|---|---|---|
+| Never-creator | 4 / 322 = 1.2% | 8 / 729 | 5 / 729 = 0.69% |
+| Lapsed creator | 0 / 83 | 1 / 176 | 1 / 176 |
+
+- Still below the 2% floor. By the rule above: change the banner before widening the rollout; keep the current sites running.
+- 5 of the 8 never-creator starters began within 3 minutes of the banner.
+- 4 of the 8 are on one site, so one site can move the total.
+- The 0.69% saved is not comparable with baseline A's 0.74%: baseline A indexes people who published a page, the banner indexes people who opened the editor, and the banner sites already created at 4× the rate of other Lite sites before the banner.
+- No-banner control on the same index: `page_editor_opened` (released 2026-12-01, both arms) supplies it. A slash-menu signal per person does not exist: the macro-icon log has no account, and matching it to people by site, browser, OS and city gave the same lift for banner viewers and control editors (1.6× at 2 minutes), so it cannot show whether viewers tried the slash menu without opening the editor.
+
 Decision (owner, 2026-11-30): release the lapsed-creator audience anyway and treat lapsed creators as a separate test group with its own floor. The floor and target above apply to never-creators only. The lapsed group's floor is set once its no-banner 24-hour start rate is measured on the same sites (its 7-day create rate without the banner is 7.0%, see below). Split every reading by `insert_hint_audience`.
 
 Interaction events (tab switch, replay, dismiss timing) diagnose whether the banner is noticed; they do not measure effect, because control sites have no banner. A hover event was considered and not added: the strip sits between the top bar and the editor toolbar, so the pointer crosses it on the way elsewhere. Use Clarity `insert_hint` replays to see attention.

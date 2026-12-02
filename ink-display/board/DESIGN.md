@@ -159,3 +159,17 @@ contains only actual observed history: the first snapshot produces a single poin
 - While low, the service does not fetch and does not wake Wi-Fi more than once per `LOW_INTERVAL`: with `SLEEP=1` it suspends for that time, otherwise it waits awake.
 - On entering low mode it draws one notice, `BATTERY n% - PLEASE CHARGE`, with `fbink`: a black band 192 px high across the middle of the page (y 840 to 1032), white text 64 px in the tablet's own `NotoSans-Bold.ttf`. If that font file is missing it is one inverted line in `fbink`'s builtin font. It draws only when the display server is already running and never starts it, because the display server itself needs 20% battery to start. After a reboot below 20% the screen shows nothing new until the tablet has charged.
 - When the tablet is charging or above the level again, polling resumes and the next good draw is a full refresh, even if the picture is unchanged. That removes the notice.
+
+## System 3.29.1.0
+
+The display server is the xochitl binary of system 3.3.2.1666 with the rm2fb server library loaded into it; `fbink` draws through the rm2fb client library. Both were proven on system 3.11.2.5. On 3.29.1.0 (C library 2.43, against 2.35 on 3.11.2.5) both end with a segmentation fault (measured 2026-12-02). Inside a chroot of a 3.11.2.5 root file system they work on the 3.29 kernel.
+
+| System (`REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`) | Display server start | `fbink` |
+|---|---|---|
+| `3.29.1.0` | `display_compat_329.sh start`: display server inside the chroot | through `chroot` |
+| any other value, or no file | `display_compat_311.sh start`, as before | direct, as before |
+
+- The 3.11.2.5 root file system is one image file on the tablet, `/home/root/.local/share/remarkable-dashboard-root311/root311.img` (283,115,520 bytes). It is a bit-for-bit copy of the tablet's 3.11.2.5 system slot, made with `dd` and checked by SHA-256; the hash is in `SHA256SUMS` beside it. It is not in this repository. Without that image or a system slot that still holds 3.11.2.5, this mode cannot be rebuilt.
+- `display_compat_329.sh` mounts the image read-only through a loop device at `/tmp/remarkable-root311` and binds `/dev`, `/proc`, `/sys`, `/tmp`, `/home`, `/run` and `/dev/shm` into it. Every mount is private. The mounts stay until the next reboot; never remove the mount point with `rm -r` while it is mounted, because `/home` is bound inside it.
+- The low-battery notice font is opened inside the chroot, so `board_pull.sh` checks for the font file under the chroot root.
+- A system update removes the board's unit from `/etc/systemd/system`, makes a new SSH host key, turns SSH over Wi-Fi off and overwrites the other system slot. On the tablet the update units (`update-engine.service`, `swupdate.service`, `swupdate.socket`) are masked. To allow updates again: `systemctl unmask` those three, then `systemctl start swupdate.socket swupdate.service update-engine.service`.

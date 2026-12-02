@@ -58,7 +58,7 @@ import "@/components/DrawIoExtension/graphEditor.css";
 import { getView, getContext as initForgeContext, isInserting } from '@/model/globals/forgeGlobal';
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { notifyAiTitleSaved } from "@/composables/useAutoTitle";
@@ -151,7 +151,7 @@ export default {
     },
     draftScopeBase() {
       const diagramId = this.$store?.state?.diagram?.id;
-      return diagramId ? `edit:${diagramId}` : 'new:graph';
+      return diagramId ? `edit:${diagramId}` : newDraftScope('graph');
     },
     draftScopeForMode(mode) {
       return `${this.draftScopeBase()}:${normalizeGraphEditorMode(mode)}`;

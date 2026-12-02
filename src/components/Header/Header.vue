@@ -65,7 +65,7 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, saveDraft, isDraftNewerThanSaved, clearDraftSync } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope } from "@/utils/draftStore";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
@@ -233,18 +233,21 @@ export default {
   },
   methods: {
     draftDiffers(draft) {
-      return draft.code !== this.currentCode
-        || draft.title !== this.$store.state.diagram.title
+      // Content only: a title alone (the AI auto-title sets one on open) or a
+      // trailing newline the editor adds is not an unsaved change.
+      return !sameDraftText(draft.code, this.currentCode)
         || (draft.diagramType && draft.diagramType !== this.diagramType)
         || (typeof draft.buffers?.markdown === 'string' && this.$store.state.diagram.markdownCode === undefined)
         || this.diagramOptions.some(option => typeof draft.buffers?.[option.value] === 'string'
-          && draft.buffers[option.value] !== getCodeFromDiagram(this.$store.state.diagram, option.value));
+          && !sameDraftText(draft.buffers[option.value], getCodeFromDiagram(this.$store.state.diagram, option.value)));
     },
-    // A draft worth keeping: differs from what was loaded and from what was
-    // just published, and no Publish is mid-commit.
-    isUnsavedDraft(draftJson) {
+    // A draft worth keeping: its content differs from what was loaded and
+    // from what was just published, and no Publish is mid-commit. Content
+    // only — see draftContentSignature.
+    isUnsavedDraft(draft) {
       if (this._publishCommitting) return false;
-      return draftJson !== this._originalDraft && draftJson !== this._savedDraft;
+      const content = draftContentSignature(draft);
+      return content !== this._originalContent && content !== this._savedContent;
     },
     currentDraft() {
       const buffers = {};
@@ -405,6 +408,7 @@ export default {
     // Store original code for change detection on exit
     this.originalCode = this.currentCode;
     this._originalDraft = JSON.stringify(this.currentDraft());
+    this._originalContent = draftContentSignature(this.currentDraft());
 
     // Pre-resolve cloudId so the synchronous onClose path has it.
     await primeCloudId();
@@ -433,23 +437,19 @@ export default {
       }
     }
 
-    // New diagrams share a scope so changing the preferred tab cannot hide
-    // an unsaved document; existing content remains scoped by its id.
+    // New diagrams share one scope per page (not per type) so changing the
+    // preferred tab cannot hide an unsaved document; existing content remains
+    // scoped by its id.
     this._draftScope = this.$store.state.diagram.id
       ? `edit:${this.$store.state.diagram.id}`
-      : 'new:diagram';
+      : newDraftScope('diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
 
     // Restore if a newer draft exists than the loaded diagram.
-    let draft = await loadDraft(this._draftScope);
-    if (!draft && !this.$store.state.diagram.id) {
-      const legacyScope = `new:${this.diagramType}`;
-      draft = await loadDraft(legacyScope);
-      if (draft) {
-        await saveDraft(this._draftScope, draft);
-        await clearDraft(legacyScope);
-      }
-    }
+    // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not
+    // read: they cannot tell which page wrote them. They expire after
+    // DRAFT_MAX_AGE_MS.
+    const draft = await loadDraft(this._draftScope);
     if (draft) {
       const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
       if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
@@ -467,7 +467,7 @@ export default {
     this._unwatchDraft = this.$watch(
       () => this.currentDraft(),
       (val) => {
-        if (this.isUnsavedDraft(JSON.stringify(val))) {
+        if (this.isUnsavedDraft(val)) {
           this._draftSaver?.save(val);
         }
       },
@@ -489,7 +489,7 @@ export default {
     // sometimes destroyed before view.onClose finishes, so we keep the body
     // synchronous: flush the pending debounced write directly to localStorage.
     this._closeGuardOff = setupCloseGuard(() => {
-      if (!this.isUnsavedDraft(JSON.stringify(this.currentDraft()))) return;
+      if (!this.isUnsavedDraft(this.currentDraft())) return;
       const cloudId = getCachedCloudId();
       if (cloudId) {
         saveDraftSync(this._draftScope, cloudId, this.currentDraft());
@@ -502,7 +502,7 @@ export default {
     this._onPublished = () => {
       this.stopSaving();
       this._draftSaver?.cancel();
-      if (!this._savedDraft) this._savedDraft = JSON.stringify(this.currentDraft());
+      if (!this._savedContent) this._savedContent = draftContentSignature(this.currentDraft());
       this._publishCommitting = false;
       clearDraft(this._draftScope);
     };
@@ -515,7 +515,7 @@ export default {
     // a late auto-title change.
     this._onPublishCommitting = () => {
       this._publishCommitting = true;
-      this._savedDraft = JSON.stringify(this.currentDraft());
+      this._savedContent = draftContentSignature(this.currentDraft());
       this._draftSaver?.cancel();
       clearDraftSync(this._draftScope);
     };
@@ -526,10 +526,10 @@ export default {
     this._onPublishCommitFailed = () => {
       if (!this._publishCommitting) return;
       this._publishCommitting = false;
-      this._savedDraft = null;
+      this._savedContent = null;
       const draft = this.currentDraft();
       const cloudId = getCachedCloudId();
-      if (cloudId && JSON.stringify(draft) !== this._originalDraft) {
+      if (cloudId && draftContentSignature(draft) !== this._originalContent) {
         saveDraftSync(this._draftScope, cloudId, draft);
       }
     };

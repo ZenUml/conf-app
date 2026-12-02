@@ -79,7 +79,7 @@ function configureStory() {
 }
 
 const meta: Meta<typeof AsyncApiDashboard> = {
-  title: 'AsyncAPI/Dashboard',
+  title: 'Dashboard/AsyncApiDashboard',
   component: AsyncApiDashboard,
   parameters: { layout: 'fullscreen' },
 }

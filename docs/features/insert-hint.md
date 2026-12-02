@@ -110,3 +110,12 @@ Idea (owner): people who used the product before are reminded by the banner and 
 - Same banner for every shown group (owner, 2026-11-30): a different design would lose familiarity, and the "how to insert" animation does not confuse people who already created diagrams. The audience and frequency rules are agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=729-6939) (Explore page, H.4) before any code.
 
 Report: Mixpanel board `11677832`, first row.
+
+## Strip redesign (direction A), released 2026-12-02
+
+Released in `v2026.12.021938-lite` (PR #1387, owner chose direction A in [Figma H.5](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=778-7055)). The banner is now a 64 px strip: `Type [/] [mermaid] in your page. Press Enter.`, with draw.io and Swagger links that swap the word, `Show me` (expands the earlier animation, 256 px) and `×`. No auto-play.
+
+- Events: new `insert_hint_expanded` ("Show me"); every insert-hint event from the strip has `insert_hint_design: strip`. Events without the property come from the animated banner. Hide sends nothing; link swaps send `insert_hint_tab_changed`.
+- Same audience, frequency and flag. The iframe height in the "Checking it" section is now 64 px (strip) or 256 px (expanded), not 192 px.
+- Read the effect by `insert_hint_design`: 24-hour start of never-creators, strip against the animated banner's 0.9%, with `page_editor_opened` as the no-banner control.
+- First production events: 3 `insert_hint_shown` with `design=strip` from customer sites within 5 minutes of the release (2026-12-02 10:13-10:15 UTC).

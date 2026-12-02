@@ -11,6 +11,10 @@
 # After a good fetch it asks the server (.full instead of .png) whether a full refresh was requested on the Mac.
 # Otherwise it does a full refresh on the first good pull at least six hours after the last full draw.
 # A failed fetch is retried FETCH_RETRIES times (default 2), FETCH_RETRY_WAIT seconds apart (default 5), in the same poll.
+# START_NET_WAIT= (seconds, default 90; 0 skips) is how long the service waits for Wi-Fi before the first fetch after boot.
+# LOW_BATTERY= (percent, default 15; 0 turns it off): at or below that level on battery the tablet stops polling,
+# draws one "BATTERY n% - PLEASE CHARGE" notice (only when the display server is already running) and checks the
+# battery every LOW_INTERVAL= seconds (default 3600) until it charges. Polling then resumes with a full refresh.
 # BOARD_ONCE=1 runs a single iteration, BOARD_LOOPS=n runs n (tests).
 umask 077
 SOURCE="${BOARD_DIR:-/home/root/.local/share/remarkable-dashboard-runtime}"
@@ -21,6 +25,7 @@ LOG_MAX="${BOARD_LOG_MAX:-100000}"
 TICK="${BOARD_TICK:-60}"
 BATTERY="${BOARD_BATTERY:-/sys/class/power_supply/max77818_battery/capacity}"
 OLD_LIB="$SOURCE/old-display-3.3.2.1666/usr/lib"
+NOTICE_FONT="${BOARD_NOTICE_FONT:-/usr/share/fonts/ttf/noto/NotoSans-Bold.ttf}"
 NEW="$B/board.new"
 SHOWN="$B/board.png"
 LAST_FULL="$B/board.lastfull"
@@ -63,7 +68,7 @@ ensure_display() {
 		FIRST=1
 		return 0
 	fi
-	log "display server failed to start"
+	log "display server failed to start (battery ${level:-unknown}%)"
 	return 1
 }
 
@@ -189,10 +194,43 @@ poll() {
 	fi
 }
 
-# wait_network: up to 30 s for wlan0 to be up with a default route. Sets NET_MSG for the log.
+# low_notice: draw the low-battery notice once. Never starts the display server: it needs 20% battery itself.
+low_notice() {
+	if ! systemctl is-active --quiet remarkable-dashboard-live.service; then
+		log "low-battery notice not drawn (display server down)"
+		return 1
+	fi
+	touch "$B/heartbeat"
+	# A black band 192 px high across the middle of the page, white text in the tablet's own Noto Sans Bold.
+	# Without that font file: one inverted line in fbink's builtin font.
+	if [ -f "$NOTICE_FONT" ]; then
+		set -- -q -h -m -M -t "regular=$NOTICE_FONT,px=64,top=840,bottom=840,padding=BOTH"
+	else
+		set -- -q -m -M -p -h -S 4
+	fi
+	if LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@" "BATTERY ${level}% - PLEASE CHARGE"; then
+		log "low-battery notice drawn"
+	else
+		log "low-battery notice not drawn (fbink failed)"
+		return 1
+	fi
+}
+
+# battery_low: sets level; returns 0 when LOW_BATTERY is on, the level is a number at or below it and the tablet is not charging.
+battery_low() {
+	level="$(cat "$BATTERY" 2>/dev/null)"
+	[ "$low_battery" -gt 0 ] || return 1
+	case "$level" in "" | *[!0-9]*) return 1 ;; esac
+	[ "$level" -le "$low_battery" ] || return 1
+	case "$(cat "$CHARGE_STATUS" 2>/dev/null)" in Charging | Full) return 1 ;; esac
+	return 0
+}
+
+# wait_network [seconds]: up to that long (default 30) for wlan0 to be up with a default route. Sets NET_MSG for the log.
 wait_network() {
+	limit="${1:-30}"
 	waited=0
-	while [ "$waited" -lt 30 ]; do
+	while [ "$waited" -lt "$limit" ]; do
 		if [ "$(cat "$OPERSTATE" 2>/dev/null)" = up ] && busybox ip route 2>/dev/null | grep -q default; then
 			NET_MSG="network ready in ${waited}s"
 			return 0
@@ -200,7 +238,7 @@ wait_network() {
 		sleep 1
 		waited=$((waited + 1))
 	done
-	NET_MSG="network not ready after 30s"
+	NET_MSG="network not ready after ${limit}s"
 	return 1
 }
 
@@ -233,7 +271,18 @@ interval="$(conf_value INTERVAL)"
 case "$interval" in "" | *[!0-9]*) interval=300 ;; esac
 night_interval="$(conf_value NIGHT_INTERVAL)"
 case "$night_interval" in "" | *[!0-9]*) night_interval=3600 ;; esac
+start_wait="$(conf_value START_NET_WAIT)"
+case "$start_wait" in "" | *[!0-9]*) start_wait=90 ;; esac
+low_battery="$(conf_value LOW_BATTERY)"
+case "$low_battery" in "" | *[!0-9]*) low_battery=15 ;; esac
+low_interval="$(conf_value LOW_INTERVAL)"
+case "$low_interval" in "" | *[!0-9]*) low_interval=3600 ;; esac
+low_mode=0
 log "started, interval ${interval}s, night interval ${night_interval}s, full refresh interval ${FULL_REFRESH_INTERVAL}s, TZ $TZ, sleep ${sleep_mode:-0}"
+if [ "$start_wait" -gt 0 ]; then
+	wait_network "$start_wait"
+	log "$NET_MSG"
+fi
 next=0
 loops=0
 while :; do
@@ -241,18 +290,34 @@ while :; do
 	slept=0
 	now_s="$(date +%s)"
 	if [ "$now_s" -ge "$next" ]; then
-		poll
+		pause_msg="next poll in"
+		if battery_low; then
+			if [ "$low_mode" != 1 ]; then
+				log "battery ${level}%: polling paused until the tablet is charging"
+				low_notice
+				low_mode=1
+			fi
+			pause_msg="next battery check in"
+		else
+			if [ "$low_mode" = 1 ]; then
+				log "battery ${level}%: polling resumed"
+				low_mode=0
+				FORCE=1
+			fi
+			poll
+		fi
 		hour="$(date '+%Y-%m-%d %H')"
 		hour="${hour#* }"
 		hour="${hour#0}"
 		wait=$interval
 		if [ "${hour:-0}" -lt 7 ]; then wait=$night_interval; fi
+		if [ "$low_mode" = 1 ]; then wait=$low_interval; fi
 		case "$(cat "$CHARGE_STATUS" 2>/dev/null)" in Charging | Full) on_power=1 ;; *) on_power=0 ;; esac
 		if [ "$sleep_mode" = 1 ] && [ "$on_power" = 0 ] && deep_sleep "$wait"; then
 			slept=1
 			next=0
 		else
-			log "next poll in ${wait}s"
+			log "$pause_msg ${wait}s"
 			next=$((now_s + wait))
 		fi
 	fi

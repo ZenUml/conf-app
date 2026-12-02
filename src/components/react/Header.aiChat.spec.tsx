@@ -40,6 +40,7 @@ vi.mock("@/utils/draftStore", () => ({
   saveDraftSync: vi.fn(),
   clearDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  newDraftScope: vi.fn((kind: string) => `new:${kind}`),
 }));
 
 describe("React Header AI Chat feature flag", () => {

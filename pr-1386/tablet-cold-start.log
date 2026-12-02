@@ -1,0 +1,35 @@
+# reMarkable 2 on system 3.29.1.0, 2026-12-02 (AEDT). Files on the tablet: board_pull.sh and display_compat_329.sh
+# of the PR head (SHA-256 compared with the checkout after the copy), remarkable-board.service enabled.
+# Cold start, as after a boot: display units stopped, native xochitl running, the 3.11.2.5 root not mounted,
+# /tmp/remarkable-dashboard removed. Then: systemctl start remarkable-board.service
+after stop: xochitl=active live=inactive watch=inactive
+mounted under /tmp/remarkable-root311: 0
+base dir exists: no
+== first result after 10s
+2026-12-02 17:28:42 started, interval 300s, night interval 3600s, full refresh interval 21600s, TZ AEST-10AEDT,M10.1.0,M4.1.0/3, sleep 1
+2026-12-02 17:28:42 network ready in 0s
+2026-12-02 17:28:43 display server is down, starting it
+2026-12-02 17:28:51 drawn full (first draw), battery 99
+2026-12-02 17:28:51 next poll in 300s
+== units: board=active live=active watch=active xochitl=inactive
+== mounts under /tmp/remarkable-root311: 8; shared ones: 0
+== /dev/shm mounts: 2
+tablet time 17:30:40; heartbeat age 49s; keeper=inactive
+units: board=active live=active watch=active restarts=0
+2026-12-02 17:28:42 started, interval 300s, night interval 3600s, full refresh interval 21600s, TZ AEST-10AEDT,M10.1.0,M4.1.0/3, sleep 1
+2026-12-02 17:28:42 network ready in 0s
+2026-12-02 17:28:43 display server is down, starting it
+2026-12-02 17:28:51 drawn full (first draw), battery 99
+2026-12-02 17:28:51 next poll in 300s
+battery 99% Full
+tablet time 17:32:17; heartbeat age 26s; keeper=inactive
+units: board=active live=active watch=active xochitl=inactive restarts=0
+2026-12-02 17:28:42 network ready in 0s
+2026-12-02 17:28:43 display server is down, starting it
+2026-12-02 17:28:51 drawn full (first draw), battery 99
+2026-12-02 17:28:51 next poll in 300s
+# "keeper" is a helper unit that touched the heartbeat during the earlier manual trial. It is inactive here, so the
+# heartbeat age comes from board_pull.sh alone. The watchdog restores the native UI when that age passes 180 s.
+# The Mac board server logged the tablet's requests after the start: GET /r/<token>.png 200 and GET /r/<token>.full 200.
+# tablet-after-cold-start-tokens.png: rows 0 to 204 of the tablet's screen buffer (/dev/shm/swtfb.01, 1404x1872 RGB565)
+# read after the first draw. The rest of the screen is left out because it shows customer names.

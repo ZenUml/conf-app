@@ -1,0 +1,9 @@
+# reMarkable 2 on system 3.29.1.0, 2026-12-02 (times AEDT; the journal line is UTC).
+# board_pull.sh from main (the file installed by PR #1385), one run by hand with BOARD_ONCE=1.
+# The display server had been started by hand inside the 3.11.2.5 userspace, so only fbink ran on 3.29's own libraries.
+2026-12-02 17:11:04 started, interval 300s, night interval 3600s, full refresh interval 21600s, TZ AEST-10AEDT,M10.1.0,M4.1.0/3, sleep 1
+2026-12-02 17:11:04 network ready in 0s
+2026-12-02 17:11:05 fbink failed, will retry
+2026-12-02 17:11:05 next poll in 300s
+# Earlier the same day: the 3.3 display server started directly on 3.29 (display_compat_311.sh with its version pin relaxed).
+Dec 02 06:08:14 reMarkable systemd[1]: remarkable-dashboard-live.service: Main process exited, code=dumped, status=11/SEGV

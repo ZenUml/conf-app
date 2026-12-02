@@ -26,6 +26,7 @@ vi.mock("@/utils/draftStore", () => ({
   getCachedSavedVersionUpdatedAt: vi.fn(),
   saveDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  newDraftScope: vi.fn((kind: string) => `new:${kind}:page:P1`),
 }));
 
 const ORIGINAL = "openapi: 3.0.0\ninfo: { title: A }";
@@ -74,7 +75,7 @@ describe("React Header — draft at Publish commit", () => {
     EventBus.$emit("publish-committing", "42");
 
     expect(saver.cancel).toHaveBeenCalled();
-    expect(clearDraftSync).toHaveBeenCalledWith("new:openapi");
+    expect(clearDraftSync).toHaveBeenCalledWith("new:openapi:page:P1");
   });
 
   it("does not re-create the draft from the saver or the close guard after commit", async () => {
@@ -100,7 +101,7 @@ describe("React Header — draft at Publish commit", () => {
     EventBus.$emit("publish-committing", "42");
     EventBus.$emit("publish-commit-failed", new Error("MACRO_NOT_FOUND"));
 
-    expect(saveDraftSync).toHaveBeenCalledWith("new:openapi", "cloud", expect.objectContaining({ code: EDITED }));
+    expect(saveDraftSync).toHaveBeenCalledWith("new:openapi:page:P1", "cloud", expect.objectContaining({ code: EDITED }));
   });
 
   it("does not re-save published content when the editor closes after a successful save", async () => {

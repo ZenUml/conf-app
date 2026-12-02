@@ -50,11 +50,14 @@ python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id |
 report to a board, read a sibling's definition with `report` and mirror its filters, conversion
 window and date range. Read-only; same credentials as `mp_query.py`.
 
-**A funnel step takes one event.** `$all_events` is refused there. For "A, then any of X, Y, Z",
-make X, Y and Z one Mixpanel custom event and use that as the step.
+**A funnel step takes one event.** The funnel schema says no all-events value is accepted there
+(read from the schema, not tested). For "A, then any of X, Y, Z", make X, Y and Z one Mixpanel
+custom event and use that as the step.
 
-- `Run-Query` accepts a custom event as `eventName`, as `$custom_event:<id>` or by its name.
-  Checked 2026-12-02: `$custom_event:1768492` returned 120,504, the same as its one live member event.
+- `Run-Query` accepts a custom event as `eventName` in the form `$custom_event:<id>`. Checked
+  2026-12-02 in a funnel step (`$custom_event:2080381`) and in an Insights metric
+  (`$custom_event:1768492` returned 120,504, the same as its one live member event). The custom
+  event's name also resolved in Insights; the by-name form is untested in a funnel.
 - No MCP tool creates a custom event. Create it in the UI: Lexicon > Custom Events > Create Custom
   Event. Use the **mixpanel-agent-browser** skill. When its profile is signed out, the Claude in
   Chrome extension in the signed-in Chrome does the same clicks.

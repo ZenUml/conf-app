@@ -111,6 +111,17 @@ class LicenceTest(unittest.TestCase):
         self.assertEqual(es.licence_summary(w, today="2026-12-03"),
                          (669, "Full:EXPIRED 2026-10-14;Lite:FREE"))
 
+    def test_rows_of_other_hosts_dropped(self):
+        # whois matches the slug as text, so example-tenant also returns
+        # example-tenant-sandbox rows. Only the exact host counts.
+        w = {"apps": [
+            {"app": "Lite", "status": "active", "licenseType": "FREE", "users": 50,
+             "cloudId": "c1", "host": "example-tenant.atlassian.net"},
+            {"app": "Full", "status": "active", "licenseType": "EVALUATION", "users": 10,
+             "cloudId": "c2", "host": "example-tenant-sandbox.atlassian.net", "mEnd": "2026-12-31"}]}
+        self.assertEqual(es.licence_summary(w, today="2026-12-03", site="example-tenant"), (50, "Lite:FREE"))
+        self.assertEqual(es.licence_summary(w, today="2026-12-03"), (None, "ambiguous"))
+
     def test_evaluation_past_end(self):
         w = {"apps": [{"app": "Full", "status": "active", "licenseType": "EVALUATION",
                        "state": "TRIAL", "users": 10, "mEnd": "2026-11-01"}]}

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).parent / "device/board_pull.sh"
+INSTALL = Path(__file__).parent / "device/install.sh"
 URL = "http://192.168.0.110:8766/r/SECRETTOKEN123.png"
 PNG_A = b"\x89PNG\r\n\x1a\n" + b"A" * 32
 PNG_B = b"\x89PNG\r\n\x1a\n" + b"B" * 32
@@ -57,7 +58,7 @@ class BoardPullTest(unittest.TestCase):
                    BOARD_BATTERY=str(self.tmp / "battery"), BOARD_LOOPS=str(loops), BOARD_TICK="60",
                    CALLS=str(self.calls), PAYLOAD=str(self.payload), NOW=str(self.now), HOOK=str(self.hook),
                    FAIL=str(self.failflag), LIVE_DOWN=str(self.tmp / "livedown"), MAC_AT="192.168.0.110",
-                   FORCE_FLAG=str(self.tmp / "force"))
+                   FORCE_FLAG=str(self.tmp / "force"), BOARD_RELEASE_CONF=str(self.tmp / "update.conf"))
         env.update(extra or {})
         return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
 
@@ -573,11 +574,120 @@ class LowBatteryTest(DeepSleepTest):
         self.assertEqual(len(self.fbinks()), 3)
 
 
-for _cls in (StartNetWaitTest, LowBatteryTest):  # do not re-run the inherited tests
+class System329Test(LowBatteryTest):
+    """System 3.29.1.0: fbink and the display server run inside a chroot of the 3.11.2.5 root file system."""
+
+    def setUp(self):
+        super().setUp()
+        self.release = self.tmp / "update.conf"
+        self.root = self.tmp / "root311"
+        (self.root / "fonts").mkdir(parents=True)
+        self.set_release("3.29.1.0")
+        self.stub("chroot", 'echo "chroot $*" >> "$CALLS"; shift; exec "$@"')
+        (self.src / "display_compat_329.sh").write_text('echo "compat329 $* ROOT311=${ROOT311-unset}" >> "$CALLS"\n')
+        (self.src / "display_compat_311.sh").write_text('echo "compat311 $* ROOT311=${ROOT311-unset}" >> "$CALLS"\n')
+        (self.base / "display_compat_311.sh").unlink()  # the board copies it from the persistent directory
+        self.draw_args = f"-q -c -f -W GC16 -i {self.base}/board.new"
+
+    def set_release(self, version):
+        self.release.write_text(f"[General]\nREMARKABLE_RELEASE_VERSION={version}\nREMARKABLE_RELEASE_APPID={{98b7}}\n")
+
+    def run_script(self, loops=1, extra=None):
+        return super().run_script(loops=loops, extra=dict({"BOARD_ROOT311": str(self.root)}, **(extra or {})))
+
+    def chroots(self):
+        return [l for l in self.calls_text().splitlines() if l.startswith("chroot")]
+
+    def compats(self):
+        return [l for l in self.calls_text().splitlines() if l.startswith("compat")]
+
+    def test_a_draw_goes_through_chroot_with_the_old_library_and_the_same_fbink_arguments(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.chroots(), [
+            f"chroot {self.root} /usr/bin/env LD_LIBRARY_PATH={self.src}/old-display-3.3.2.1666/usr/lib "
+            f"LD_PRELOAD={self.base}/librm2fb_client.so.1.0.1 {self.base}/fbink {self.draw_args}"])
+        self.assertEqual(self.fbinks(), [f"fbink {self.draw_args}"])
+        self.assertIn("drawn full", self.log())
+
+    def test_display_server_down_starts_the_329_script_with_root311_set(self):
+        (self.tmp / "livedown").write_text("x")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.compats(), [f"compat329 start ROOT311={self.root}"])
+        self.assertEqual(len(self.fbinks()), 1)
+
+    def test_system_3_11_2_5_draws_directly_and_starts_the_311_script(self):
+        self.set_release("3.11.2.5")
+        (self.tmp / "livedown").write_text("x")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.chroots(), [])
+        self.assertEqual(self.compats(), ["compat311 start ROOT311=unset"])
+        self.assertEqual(self.fbinks(), [f"fbink {self.draw_args}"])
+
+    def test_missing_release_file_means_direct_mode(self):
+        self.release.unlink()
+        (self.tmp / "livedown").write_text("x")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.chroots(), [])
+        self.assertEqual(self.compats(), ["compat311 start ROOT311=unset"])
+        self.assertEqual(len(self.fbinks()), 1)
+
+    def test_a_version_that_only_starts_like_329_is_not_329(self):
+        self.set_release("3.29.1.05")
+        self.run_script()
+        self.assertEqual(self.chroots(), [])
+
+    def test_notice_uses_the_band_when_the_font_exists_under_the_chroot_root(self):
+        font = "/fonts/NotoSans-Bold.ttf"
+        (self.root / "fonts/NotoSans-Bold.ttf").write_bytes(b"font")
+        self.go_low()
+        self.run_script(extra=dict(self.sleep_env, BOARD_NOTICE_FONT=font))
+        draws = self.fbinks()
+        self.assertEqual(len(draws), 1)
+        self.assertIn(f"-t regular={font},px=64,top=840,bottom=840,padding=BOTH", draws[0])
+        self.assertEqual(len(self.chroots()), 1)
+        self.assertTrue(self.chroots()[0].startswith(f"chroot {self.root} /usr/bin/env "))
+
+    def test_notice_falls_back_to_the_builtin_font_when_the_font_exists_only_outside_the_chroot_root(self):
+        font = self.tmp / "NotoSans-Bold.ttf"
+        font.write_bytes(b"font")
+        self.go_low()
+        self.run_script(extra=dict(self.sleep_env, BOARD_NOTICE_FONT=str(font)))
+        draws = self.fbinks()
+        self.assertEqual(len(draws), 1)
+        self.assertIn("-S 4", draws[0])
+        self.assertNotIn("-t", draws[0].split())
+        self.assertEqual(len(self.chroots()), 1)
+
+
+for _cls in (StartNetWaitTest, LowBatteryTest, System329Test):  # do not re-run the inherited tests
     for _name in dir(DeepSleepTest):
         if _name.startswith("test_") and _name not in vars(_cls):
             setattr(_cls, _name, None)
+for _name in dir(LowBatteryTest):  # System329Test inherits LowBatteryTest's tests too
+    if _name.startswith("test_") and _name not in vars(System329Test):
+        setattr(System329Test, _name, None)
 del _cls, _name  # a leftover class alias would be collected twice
+
+class InstallScriptTest(unittest.TestCase):
+    """install.sh --uninstall: the command it sends to the tablet (ssh is a stub, nothing leaves the Mac)."""
+
+    def test_uninstall_stops_the_display_with_the_script_that_every_mode_copies(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        stubs = tmp / "bin"
+        stubs.mkdir()
+        sent = tmp / "ssh.log"
+        ssh = stubs / "ssh"
+        ssh.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SSH_LOG"\n')
+        ssh.chmod(0o755)
+        env = dict(os.environ, PATH=f"{stubs}:/usr/bin:/bin", SSH_LOG=str(sent), HOME=str(tmp))
+        result = subprocess.run(["sh", str(INSTALL), "--uninstall", "10.11.99.1"], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # On system 3.29.1.0 the board copies display_compat_329.sh, not display_compat_311.sh, to /tmp.
+        # device_display.sh is copied in every mode, and its "stop" is what both compat scripts call.
+        self.assertIn("sh /tmp/remarkable-dashboard/device_display.sh stop", sent.read_text())
+        self.assertNotIn("display_compat_311.sh stop", sent.read_text())
 
 
 if __name__ == "__main__":

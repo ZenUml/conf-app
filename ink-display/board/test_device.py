@@ -462,10 +462,12 @@ class LowBatteryTest(DeepSleepTest):
         super().setUp()
         self.battery = self.tmp / "battery"
         (self.base / "display_compat_311.sh").write_text('echo "compat $*" >> "$CALLS"\n')
+        self.write_conf()  # the pause is opt-in: these tests turn it on at 15%
 
-    def write_conf(self, extra="", sleep=True):
+    def write_conf(self, extra="", sleep=True, low="15"):
+        low_line = f"LOW_BATTERY={low}\n" if low is not None else ""
         (self.src / "board.conf").write_text(
-            f"URL={URL}\nINTERVAL=300\nNIGHT_INTERVAL=3600\nSTART_NET_WAIT=0\n{'SLEEP=1' + chr(10) if sleep else ''}{extra}")
+            f"URL={URL}\nINTERVAL=300\nNIGHT_INTERVAL=3600\nSTART_NET_WAIT=0\n{'SLEEP=1' + chr(10) if sleep else ''}{low_line}{extra}")
 
     def pngs(self):
         return [l for l in self.calls_text().splitlines() if l.startswith("wget") and ".png" in l]
@@ -533,11 +535,20 @@ class LowBatteryTest(DeepSleepTest):
         self.assertFalse(any("BATTERY" in d for d in self.fbinks()))
 
     def test_low_battery_zero_disables_the_feature(self):
-        self.write_conf("LOW_BATTERY=0\n")
+        self.write_conf(low="0")
         self.go_low(level="5")
         self.run_sleep()
         self.assertEqual(len(self.pngs()), 1)
         self.assertNotIn("polling paused", self.log())
+
+    def test_default_keeps_pulling_at_the_normal_interval_on_low_battery(self):
+        self.write_conf(low=None)
+        self.go_low(level="3")
+        self.run_sleep(loops=3)
+        self.assertEqual(len(self.pngs()), 3)
+        self.assertNotIn("polling paused", self.log())
+        self.assertFalse(any("BATTERY" in d for d in self.fbinks()))
+        self.assertEqual(self.log().count("sleeping 300s"), 3)
 
     def test_non_numeric_battery_value_is_never_low(self):
         self.go_low(level="unknown")
@@ -656,6 +667,28 @@ for _name in dir(LowBatteryTest):  # System329Test inherits LowBatteryTest's tes
     if _name.startswith("test_") and _name not in vars(System329Test):
         setattr(System329Test, _name, None)
 del _cls, _name  # a leftover class alias would be collected twice
+
+class DisplayStartBatteryTest(unittest.TestCase):
+    """display_compat_329.sh starts the display server down to 5% battery (it was 20%)."""
+
+    def battery_ok(self, level):
+        with tempfile.TemporaryDirectory() as d:
+            cap = Path(d) / "capacity"
+            cap.write_text(f"{level}\n")
+            env = dict(os.environ, DISPLAY_BATTERY=str(cap))
+            return subprocess.run(["sh", str(SCRIPT.parent / "display_compat_329.sh"), "battery-ok"], env=env,
+                                  capture_output=True, text=True, timeout=10).returncode
+
+    def test_starts_at_19_and_at_5_percent(self):
+        self.assertEqual(self.battery_ok(19), 0)
+        self.assertEqual(self.battery_ok(5), 0)
+
+    def test_refuses_below_5_percent(self):
+        self.assertNotEqual(self.battery_ok(4), 0)
+
+    def test_refuses_an_unreadable_level(self):
+        self.assertNotEqual(self.battery_ok("unknown"), 0)
+
 
 class InstallScriptTest(unittest.TestCase):
     """install.sh --uninstall: the command it sends to the tablet (ssh is a stub, nothing leaves the Mac)."""

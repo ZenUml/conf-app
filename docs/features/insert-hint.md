@@ -119,3 +119,10 @@ Released in `v2026.12.021938-lite` (PR #1387, owner chose direction A in [Figma 
 - Same audience, frequency and flag. The iframe height in the "Checking it" section is now 64 px (strip) or 256 px (expanded), not 192 px.
 - Read the effect by `insert_hint_design`: 24-hour start of never-creators, strip against the animated banner's 0.9%, with `page_editor_opened` as the no-banner control.
 - First production events: 3 `insert_hint_shown` with `design=strip` from customer sites within 5 minutes of the release (2026-12-02 10:13-10:15 UTC).
+
+## 2026-12-03: two large sites added, and a regional split
+
+- Whitelist: Rule 2 went from 21 to 23 sites at 02:25 UTC. Selection rule (owner): large sites with a high switching cost (a large diagram inventory spread over many spaces), which lowers the uninstall risk. The two added sites hold about 4,000 and 1,900 diagrams and have about 1,170 and 1,590 page editors in 30 days. Large sites with under about 800 diagrams were left out.
+- Reading at 2026-12-03 01:48 UTC, Lite customer sites: animated banner, never-creators with a full 24 hours: 6 / 910 = 0.66% started. Strip, first 15.6 hours: 191 viewers, 0 started, 19 dismissed (10%), 3 clicked "Show me", 1 link swap. At a 6-hour horizon the animated banner had 8 / 1,117, so about 1 start was expected from the strip's 138; zero is not yet evidence.
+- By region, for the large whitelisted sites (both designs, starts at any time after the first view): four European and US sites 471 viewers, 2 started, 0 saved; four Asian sites 903 viewers, 9 started, 5 saved. The Asian sites also have a higher share of creators among editors, so region and penetration cannot be separated. Report later readings with this split.
+

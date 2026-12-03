@@ -2936,6 +2936,25 @@ export default {
   width: max-content;
   min-width: 100%;
 }
+/* Fullscreen ZenUML pans and zooms inside the 1000px column above, but the reader
+   looks through the whole canvas. Clipping at the column cut a zoomed diagram off
+   at the column's edges while the canvas beside it stayed empty (Clarity replay,
+   2026-12-03). The column still sets the opening size and the pan limits; only
+   the side clip moves out to the canvas. `.zenuml`'s own overflow is the next
+   clipper inside the viewport, so it goes too. Top and bottom still clip at the
+   viewport box (the inset's 0), so a tall zoomed diagram never paints over the
+   header or the byline row under it. The export-entry host has no interactive
+   viewport and keeps the scroll rule above. */
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive),
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive .zenuml) {
+  overflow: visible;
+}
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive) {
+  clip-path: inset(0 -100vw);
+}
+.viewer-frame--fullscreen .viewer-canvas:has(.transform-viewport--interactive) {
+  overflow: hidden;
+}
 /* PlantUML gets the same treatment as .zenuml above, for the same reason
    (conf-app#626). Normalising the server SVG makes it scale proportionally, but a
    6228px diagram fitted into the column is a correct picture nobody can read. The

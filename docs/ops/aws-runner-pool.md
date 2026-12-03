@@ -8,8 +8,10 @@ The pool was built on 2026-11-24 to spend the AWS Activate credit (AWS account `
 job queued (runs-on: aws-conf)
    │ workflow_job webhook (HMAC)
    ▼
-Lambda conf-ci-waker (function URL, ap-southeast-2) ── start + tag gha-last-queued ──►  3 × m6i.8xlarge Spot
-   ▲                                                                                      us-east-1, us-west-2, ap-southeast-2
+Lambda conf-ci-waker (function URL, ap-southeast-2) ── start once per burst + tag ──►  3 × m6i.8xlarge Spot (primary)
+   │                                                                                      us-east-1, us-west-2, ap-southeast-2
+   │  a primary start fails with a Spot capacity error ──────────────────────────────►  1 × m6a.8xlarge Spot (standby), us-east-2
+   ▲
 EventBridge Scheduler conf-ci-waker-sweep (5 min): starts an instance                     ├ 16 runner services each (user gha)
 if a job was queued < 15 min ago                                                          │   each shard = Playwright container
                                                                                           └ e2e-idle-stop.timer: power off (= stop) after 10 idle min
@@ -17,12 +19,13 @@ if a job was queued < 15 min ago                                                
 
 | Piece | Value |
 |---|---|
-| Instances | one `m6i.8xlarge` (32 vCPU, 128 GB) per region in `scripts/aws-runner/pool.sh`, persistent Spot with `InstanceInterruptionBehavior=stop`, shutdown behaviour `stop`, Ubuntu 24.04, 200 GB gp3, tag `conf-ci-pool=aws-conf` |
+| Instances | `scripts/aws-runner/pool.sh`: three primaries, one `m6i.8xlarge` (32 vCPU, 128 GB) each in us-east-1, us-west-2 and ap-southeast-2, and one standby `m6a.8xlarge` in us-east-2 (tag `pool-role=standby`); each persistent Spot with `InstanceInterruptionBehavior=stop`, shutdown behaviour `stop`, Ubuntu 24.04, 200 GB gp3, tag `conf-ci-pool=aws-conf` |
 | Why three regions | the account's standard Spot quota is 32 vCPU per region (On-Demand 16), so one 32-vCPU instance per region is the most a region allows; three regions give the 48 runners the daily regression uses, when all three get Spot capacity (see [Measured runs](#measured-runs)) |
-| Runners | `/opt/gha/runner-1..16` per instance, names `conf-aws-use1-<n>`, `conf-aws-usw2-<n>`, `conf-aws-apse2-<n>`, label `aws-conf` only |
+| Runners | `/opt/gha/runner-1..16` per instance, names `conf-aws-use1-<n>`, `conf-aws-usw2-<n>`, `conf-aws-apse2-<n>`, `conf-aws-use2-<n>` (standby), label `aws-conf` only |
+| Standby | A Spot instance cannot change type (`UnsupportedOperation`, tried 2026-12-03), so the capacity fallback is a separate instance, in a region with no primary (one 32-vCPU instance fills a region's Spot quota) and of another family (its own capacity pool). The waker starts it only when a primary start fails with `InsufficientInstanceCapacity`, `InsufficientCapacity`, `MaxSpotInstanceCountExceeded` or `SpotMaxPriceTooLow`; it then runs and idles off like the others. Spot placement scores on 2026-12-03: 1–3 of 10 for any single 8xlarge type in these regions |
 | Access | no SSH and no inbound rules; scripts go over SSM Run Command (instance role `conf-ci-runner`: SSM core + read of `/conf-ci/runner-token`) |
 | Metadata | IMDSv2 only, hop limit 1, instance tags in metadata; iptables drops 169.254.169.254 for job containers (`DOCKER-USER`) and for the `gha` user on the host (`OUTPUT`) |
-| Waker | Lambda `conf-ci-waker` (`ap-southeast-2`, role `conf-ci-waker`: describe, start and tag only instances with the pool tag), secret `/conf-ci/gha-webhook-secret` (SSM SecureString) |
+| Waker | Lambda `conf-ci-waker` (`ap-southeast-2`, role `conf-ci-waker`: describe, start and tag only instances with the pool tag), secret `/conf-ci/gha-webhook-secret` (SSM SecureString). Logic in `waker/core.mjs`, tested by `scripts/ci/aws-runner-waker.node-test.mjs`: each webhook call waits a random 0–1.5 s and then reads the pool once, so in a burst of 48 queued jobs the first call starts a stopped instance and the rest see it `pending`; `RequestLimitExceeded` and other throttling are retried with exponential backoff and full jitter |
 | Scripts | `scripts/aws-runner/` (`pool.sh`, `provision.sh`, `install.sh`, `setup.sh`, `idle-stop.sh`, `waker-deploy.sh`, `waker/`); the job hook is shared with `scripts/gcp-runner/runner-job-hook.sh` |
 
 ## Which jobs use it

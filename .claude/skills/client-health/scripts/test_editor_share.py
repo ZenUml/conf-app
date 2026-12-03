@@ -122,6 +122,13 @@ class LicenceTest(unittest.TestCase):
         self.assertEqual(es.licence_summary(w, today="2026-12-03", site="example-tenant"), (50, "Lite:FREE"))
         self.assertEqual(es.licence_summary(w, today="2026-12-03"), (None, "ambiguous"))
 
+    def test_legacy_free_is_lapsed_not_free_or_paid(self):
+        # docs/marketplace/legacy-free.md: an ended paid subscription whose app
+        # stayed installed. whois may call it PAID from old transactions.
+        w = {"apps": [{"app": "Full", "status": "active", "licenseType": "LEGACY_FREE",
+                       "state": "PAID", "users": 662, "mEnd": None}]}
+        self.assertEqual(es.licence_summary(w, today="2026-12-03"), (662, "Full:LAPSED-LEGACY_FREE"))
+
     def test_evaluation_past_end(self):
         w = {"apps": [{"app": "Full", "status": "active", "licenseType": "EVALUATION",
                        "state": "TRIAL", "users": 10, "mEnd": "2026-11-01"}]}

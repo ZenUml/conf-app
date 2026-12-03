@@ -102,6 +102,21 @@ class LayoutTest(unittest.TestCase):
         self.assertNotEqual(image(battery=10).crop((1290, 30, 1360, 60)).tobytes(),
                             image(battery=100).crop((1290, 30, 1360, 60)).tobytes())
 
+    def test_battery_fill_spans_the_whole_inside_of_the_outline(self):
+        # Outline: x 1293..1348, 3 px wide, so the inside is x 1296..1345. The fill keeps a 2 px gap on both sides.
+        def fill_columns(level):
+            img = image(battery=level).convert("L")
+            return [x for x in range(1296, 1346) if img.getpixel((x, 45)) < 128]
+
+        self.assertEqual(fill_columns(0), [])
+        full = fill_columns(100)
+        self.assertEqual((full[0], full[-1]), (1298, 1343))
+        self.assertEqual(len(fill_columns(50)), 23)
+        widths = [len(fill_columns(level)) for level in range(0, 101, 5)]
+        self.assertEqual(widths, sorted(widths))
+        # Charging from 90% to 100% must be visible: at least four columns more.
+        self.assertGreaterEqual(len(fill_columns(100)) - len(fill_columns(90)), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

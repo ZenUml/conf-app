@@ -5,7 +5,7 @@
 #   registration-token parameter. Nothing else, so a job that escaped its container still
 #   holds no useful AWS permission (and the gha user cannot reach IMDS anyway, setup.sh).
 # - per region in pool.sh: security group conf-ci-runner (no inbound rules; SSM needs none),
-#   and one persistent Spot instance, Ubuntu 24.04, 200 GB gp3, IMDSv2 only with hop limit 1
+#   and one On-Demand instance, Ubuntu 24.04, 200 GB gp3, IMDSv2 only with hop limit 1
 #   and instance tags in metadata, shutdown behaviour `stop`.
 # Then run install.sh (runners) and waker-deploy.sh (start on demand).
 # Docs: docs/ops/aws-runner-pool.md
@@ -50,7 +50,8 @@ for entry in "${POOL_INSTANCES[@]}"; do
 	ami=$(aws ssm get-parameter --region "$region" \
 		--name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
 		--query Parameter.Value --output text)
-	# Try each subnet (one per AZ), cheapest Spot AZ first: a zone can be out of Spot capacity.
+	# Try each subnet (one per AZ that offers the type; the Spot price list is only the AZ list,
+	# cheapest first): a zone can be out of capacity.
 	subnets=$(aws ec2 describe-spot-price-history --region "$region" --instance-types "$type" \
 		--product-descriptions Linux/UNIX --start-time "$(date -u +%Y-%m-%dT%H:%M:%S)" \
 		--query 'SpotPriceHistory[].[SpotPrice,AvailabilityZone]' --output text | sort -n | awk '!seen[$2]++' |
@@ -63,7 +64,6 @@ for entry in "${POOL_INSTANCES[@]}"; do
 		if id=$(aws ec2 run-instances --region "$region" --image-id "$ami" --instance-type "$type" \
 			--subnet-id "$subnet" --security-group-ids "$sg" --associate-public-ip-address \
 			--iam-instance-profile "Name=$INSTANCE_ROLE" \
-			--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=persistent,InstanceInterruptionBehavior=stop}' \
 			--instance-initiated-shutdown-behavior stop \
 			--metadata-options HttpTokens=required,HttpPutResponseHopLimit=1,InstanceMetadataTags=enabled \
 			--block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=200,VolumeType=gp3,DeleteOnTermination=true}' \

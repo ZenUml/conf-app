@@ -117,17 +117,21 @@ test('error classifiers', async () => {
   assert.equal(n, 1, 'only throttling is retried');
 });
 
-test('pool.sh: one standby, of another family, in a region with no primary; deploy ships core.mjs', async () => {
+test('pool.sh: three On-Demand primaries and one On-Demand standby in another region; deploy ships core.mjs', async () => {
+  // Spot was unreliable on this account (2026-12-03: no capacity in ap-southeast-2 in 2 of 2
+  // runs, two instances reclaimed mid-run); On-Demand quota is 256 vCPU per region.
   const { readFileSync } = await import('node:fs');
   const root = new URL('../../', import.meta.url);
-  const pool = readFileSync(new URL('scripts/aws-runner/pool.sh', root), 'utf8');
-  const entries = [...pool.matchAll(/^\t"(\S+) (\S+) (\S+) (primary|standby)"$/gm)].map(([, region, type, prefix, role]) => ({ region, type, prefix, role }));
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const entries = [...read('scripts/aws-runner/pool.sh').matchAll(/^\t"(\S+) (\S+) (\S+) (primary|standby)"$/gm)]
+    .map(([, region, type, prefix, role]) => ({ region, type, prefix, role }));
   const primaries = entries.filter(e => e.role === 'primary');
   const standbys = entries.filter(e => e.role === 'standby');
-  assert.equal(primaries.length, 3);
-  assert.equal(standbys.length, 1);
-  assert.ok(!primaries.some(p => p.region === standbys[0].region), 'a region holds one 32-vCPU Spot instance');
-  assert.ok(!primaries.some(p => p.type.split('.')[0] === standbys[0].type.split('.')[0]), 'standby uses another instance family');
-  assert.match(readFileSync(new URL('scripts/aws-runner/provision.sh', root), 'utf8'), /Key=pool-role,Value=\$\{role:-primary\}/);
-  assert.match(readFileSync(new URL('scripts/aws-runner/waker-deploy.sh', root), 'utf8'), /zip -q -j "\$tmp\/waker\.zip" index\.mjs core\.mjs/);
+  assert.deepEqual(primaries.map(e => e.prefix), ['conf-aws-use1', 'conf-aws-usw2', 'conf-aws-use2']);
+  assert.deepEqual(standbys.map(e => e.prefix), ['conf-aws-apse2']);
+  assert.equal(new Set(entries.map(e => e.region)).size, entries.length, 'one instance per region');
+  const provision = read('scripts/aws-runner/provision.sh');
+  assert.doesNotMatch(provision, /MarketType=spot/, 'pool instances are On-Demand');
+  assert.match(provision, /Key=pool-role,Value=\$\{role:-primary\}/);
+  assert.match(read('scripts/aws-runner/waker-deploy.sh'), /zip -q -j "\$tmp\/waker\.zip" index\.mjs core\.mjs/);
 });

@@ -1964,9 +1964,24 @@ Customer->Gateway.placeOrder(request) {
   Gateway->AuditLog.record("request done")
 }`
 
-function sequenceFullscreenDecorator(code: string) {
+function sequenceFullscreenDecorator(code: string, extras: { byline?: boolean; watermark?: boolean } = {}) {
   return () => {
     configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
+    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899' })
+    if (extras.watermark) {
+      ;(useCustomerSuccessService as any).__resetForTests()
+      stubResponses.remote.push({
+        match: '/api/space-status',
+        body: {
+          isPaid: false,
+          decisionKnown: true,
+          enforcement: {
+            stage: 'watermark', count: 59228, limit: 100,
+            effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+          },
+        },
+      })
+    }
     return { template: '<div style="height: 560px; display: flex; flex-direction: column;"><story /></div>' }
   }
 }
@@ -1987,13 +2002,26 @@ export const SequenceFullscreenWideTallAtRest: Story = {
   render: () => renderZenUmlFullscreenViewer(),
 }
 
-/** Fullscreen ZenUML at rest, about 3000px wide: both ends must stay reachable by panning. */
+const SAMPLE_SEQUENCE_VERY_WIDE =
+  Array.from({ length: 22 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`).join('\n') + '\n' +
+  Array.from({ length: 21 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}->Service${String(i + 2).padStart(2, '0')}: step ${i + 1}`).join('\n')
+
+/** Fullscreen ZenUML at rest, about 2200px wide: both ends must stay reachable by panning. */
 export const SequenceFullscreenVeryWideAtRest: Story = {
   name: 'Fullscreen — ZenUML very wide diagram at rest',
   parameters: { layout: 'fullscreen' },
-  decorators: [sequenceFullscreenDecorator(
-    Array.from({ length: 22 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`).join('\n') + '\n' +
-    Array.from({ length: 21 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}->Service${String(i + 2).padStart(2, '0')}: step ${i + 1}`).join('\n'),
-  )],
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_VERY_WIDE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/**
+ * Fullscreen ZenUML with the byline under it and the Lite license watermark:
+ * a zoomed diagram that reaches past the column must stay under the watermark
+ * and must not paint over the byline row.
+ */
+export const SequenceFullscreenBylineAndWatermark: Story = {
+  name: 'Fullscreen — ZenUML with byline and license watermark',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL, { byline: true, watermark: true })],
   render: () => renderZenUmlFullscreenViewer(),
 }

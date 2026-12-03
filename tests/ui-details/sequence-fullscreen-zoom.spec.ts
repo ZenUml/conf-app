@@ -5,7 +5,8 @@ import { evidence, openStory } from './story';
 // diagram column is capped at 1000px, and the pan/zoom viewport inside it
 // clipped the zoomed diagram to that column, so on a wide window the diagram
 // was cut off at the column's edges while the canvas beside it stayed empty.
-const STORY = 'viewer-genericviewer--sequence-fullscreen-wide-tall-at-rest';
+// About 2200px wide at natural size, so it passes the column by a margin no font change erases.
+const STORY = 'viewer-genericviewer--sequence-fullscreen-very-wide-at-rest';
 const WINDOW = { width: 1600, height: 600 };
 
 /** Rect of the 1000px column and of the zoomed diagram, in window pixels. */
@@ -45,12 +46,12 @@ test('zoomed-in ZenUML diagram is shown beyond the 1000px column', async ({ page
   const zoomed = await geometry(page);
   await evidence(page, 'sequence-fullscreen-zoomed');
 
-  // The zoomed diagram is wider than the column, so it reaches past at least one edge.
+  // Zoomed about the centre, the diagram reaches past both edges of the column.
   // A row inside the window where the diagram has lifelines and messages.
   const y = Math.min(zoomed.column.top + 250, WINDOW.height - 50);
   const pastRight = zoomed.diagram.right > zoomed.column.right + 40;
   const pastLeft = zoomed.diagram.left < zoomed.column.left - 40;
-  expect(pastRight || pastLeft).toBe(true);
+  expect(pastRight && pastLeft).toBe(true);
   if (pastRight) expect(await diagramShownAt(page, zoomed.column.right + 30, y)).toBe(true);
   if (pastLeft) expect(await diagramShownAt(page, zoomed.column.left - 30, y)).toBe(true);
 });

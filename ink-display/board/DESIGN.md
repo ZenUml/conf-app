@@ -2,6 +2,51 @@
 
 A 1404×1872 grayscale page for the reMarkable 2. The Mac renders it; the tablet pulls it over Wi-Fi.
 
+## Current layout (25 November 2026)
+
+Source: [Conf App Figma, frame 673:3608](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=673-3608).
+This layout supersedes the historical CUSTOMERS/card descriptions below; those readers and
+standalone drawing helpers remain available to existing billing tools, not on the screen.
+
+| Screen section | Top | Height | Rows |
+|---|---:|---:|---:|
+| TOKENS | 0 | 210 | three providers |
+| NEW CUSTOMERS | 210 | 420 | up to seven latest actual sites in the last 60 Sydney days |
+| REVENUE | 630 | 436 | up to ten transactions, two columns of five |
+| GCP | 1066 | 403 | up to five VMs |
+| AWS | 1469 | 403 | up to five VMs |
+
+The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
+numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)
+and two-line rows (name, then place/seats); the independent list can fill from older installs.
+The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
+including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
+table and source timestamps. Missing cost days are null, never manufactured zeroes; absent billing
+shows COST DATA UNAVAILABLE rather than a chart.
+
+AWS polls read-only EC2 inventory, EBS sizes and current AZ Spot quotes with profile `amp-runner`
+every five minutes. All enabled regions are queried, running instances sort first, and the footer
+states how many instances are shown. Query failures retain the last good cache and eventually mark
+the rail stale. USD/H is a VM price quote, not total cost including disks/network.
+
+Private inputs in `~/.local/share/remarkable-board/` (not in Git):
+
+- `aws-billing.json`: aware ISO `checked_at`, `credits: [{name, remaining, total}]` from the AWS
+  console. Sum **all** credit types. Amount is an estimate; after 24 hours label CREDIT STALE and
+  retain the actual observation date. Missing/undated observations show unknown. No available
+  Cost Explorer access means TODAY/YESTERDAY/month/trend remain unknown, not zero.
+- `aws-prices.json`: aware ISO `checked_at`, `rates: {"region/instance-type": USD-per-hour}` from
+  official Linux On-Demand pricing. Quotes expire after 24 hours, then show unknown.
+- `gcp-prices.json`: same timestamp rule, keys `region/machine/provisioning-model` (STANDARD/SPOT).
+  This prevents applying On-Demand rates to Spot machines. Quotes are official catalog observations,
+  not Figma snapshot values. Missing/expired quotes show unknown.
+
+GCP spend stays on the BigQuery billing export, before credits. Credit still comes from the
+existing Kindle-owned `gcp_cost.json`; its observation time is preserved and stale credit is labelled.
+Mixpanel billing capture and its observed-only cache/history continue independently even though
+the panel is no longer displayed. No Confluence UI is changed, so Storybook/tunnel/staging are not
+applicable; validation is Python tests, full-resolution rendering, and the tablet pull/draw path.
+
 ```
 Mac (launchd, port 8766)                          reMarkable 2
  sources/*.py  -> store (one JSON per section)

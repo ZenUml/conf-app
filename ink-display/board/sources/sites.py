@@ -51,7 +51,7 @@ CONF_APP = marketplace.CONF_APP
 D1_SCRIPT = os.path.expanduser("~/.claude/skills/conf-app/scripts/d1_query.sh")
 MP_QUERY = os.path.join(CONF_APP, ".claude/skills/mixpanel/scripts/mp_query.py")
 MAX_ROWS = 7
-ROW_DAYS = 60  # rows look back this far so the list stays full; the funnel keeps its two 7-day windows
+ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
 INTERNAL = ("zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg",
             "diagramly", "danshuitaihejie", "async-prd", "unknown_atlassian_domain")
 EVENTS = ("macro_viewed", "macro_create_succeeded", "macro_save_succeeded")
@@ -218,7 +218,8 @@ def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today
             "place": info.place, "seats": marketplace.fmt_seats(info.seats),
             "steps": steps(key, act, lic, day, today),
             "recent": windows["now"][0] <= day <= today})
-    return {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows}
+    return {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows,
+            "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
 
 
 def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None) -> dict:

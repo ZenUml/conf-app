@@ -30,7 +30,9 @@ def bq_rows(**days):
 
 class GcpTest(unittest.TestCase):
     def cost_file(self, content):
-        path = Path(tempfile.mkdtemp()) / "gcp_cost.json"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "gcp_cost.json"
         if content is not None:
             path.write_text(json.dumps(content))
         return path
@@ -39,16 +41,19 @@ class GcpTest(unittest.TestCase):
         rows = rows or json.dumps([])
         credit = {"credit_left": 1768.06, "credit_total": 2000} if credit is None else credit
         return gcp.fetch(gcloud=lambda: json.dumps(INSTANCES), bq=lambda sql: rows,
-                         cost_file=self.cost_file(credit), now=NOW)
+                         cost_file=self.cost_file(credit), now=NOW,
+                         price_file=self.cost_file({"checked_at": NOW.isoformat(), "rates": {
+                             "us-central1/c4d-highcpu-8/STANDARD": 0.31406167,
+                             "us-central1/c4n-standard-48/SPOT": 1.44228}}))
 
     def test_servers_up_first_then_latest_stop(self):
         servers = self.fetch()["servers"]
         self.assertEqual([s["name"] for s in servers], ["up-box", "ci-c4n48-central", "e2e-dev", "other"])
         self.assertEqual(servers[0], {"name": "up-box", "machine": "c4d-highcpu-8", "disk": "100 GB",
-                                      "status": "up 12h", "rate": "0.31", "up": True})
+                                      "status": "up 12h", "rate": "0.3141", "up": True})
         self.assertEqual(servers[1]["status"], "off 11m, spot")
         self.assertEqual(servers[1]["disk"], "500 GB")
-        self.assertEqual(servers[1]["rate"], "3.80")
+        self.assertEqual(servers[1]["rate"], "1.4423")
         self.assertEqual(servers[3]["rate"], "--")
         self.assertEqual(servers[3]["status"], "off")
 
@@ -64,7 +69,14 @@ class GcpTest(unittest.TestCase):
         self.assertEqual(len(data["daily"]), 14)
         self.assertEqual(data["daily"][-1], {"day": "6", "cost": 21.4})
         self.assertEqual(data["daily"][0]["day"], "24")
-        self.assertEqual(data["daily"][2], {"day": "26", "cost": 0.0})
+        self.assertEqual(data["daily"][2], {"day": "26", "cost": None})
+
+    def test_missing_prices_and_billing_are_unknown_not_zero(self):
+        data = gcp.fetch(gcloud=lambda: json.dumps(INSTANCES), bq=lambda s: "[]",
+                         cost_file=Path("/nonexistent/x.json"), price_file=Path("/nonexistent/p.json"), now=NOW)
+        self.assertEqual(data["daily"], [])
+        self.assertEqual((data["today"], data["month"]), ("--", "--"))
+        self.assertTrue(all(s["rate"] == "--" for s in data["servers"]))
 
     def test_credit_formats(self):
         data = self.fetch(credit={"credit_left": 1772.4, "credit_total": 2000})

@@ -1,0 +1,168 @@
+import json
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from sources import aws
+
+NOW = datetime.fromisoformat("2026-11-25T21:30:00+11:00")
+
+
+class AwsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.write("aws-billing.json", {"credits": [
+            {"name": "Activate", "remaining": 1200, "total": 2000},
+            {"name": "Free Tier", "remaining": 75, "total": 100},
+            {"name": "Explore", "remaining": 30, "total": 60}]})
+        self.cost_days = None
+        self.cost_hours = None
+        self.write("aws-prices.json", {"rates": {"region-a/large": 0.2898}})
+
+    def write(self, name, data, stamp=NOW):
+        (self.home / name).write_text(json.dumps({"checked_at": stamp.isoformat(), **data}))
+
+    def runner(self, *args):
+        operation = args[1]
+        if operation == "describe-regions":
+            return {"Regions": [{"RegionName": "region-a"}, {"RegionName": "region-empty"}]}
+        if operation == "describe-instances":
+            if "region-empty" in args:
+                return {"Reservations": []}
+            return {"Reservations": [{"Instances": [
+                {"InstanceId": "i-stopped", "State": {"Name": "stopped"}, "InstanceType": "large",
+                 "BlockDeviceMappings": [{"Ebs": {"VolumeId": "vol-1"}}, {"Ebs": {"VolumeId": "vol-2"}}]},
+                {"InstanceId": "i-running", "State": {"Name": "running"}, "InstanceType": "small",
+                 "InstanceLifecycle": "spot", "Placement": {"AvailabilityZone": "region-a-1"}}]}]}
+        if operation == "describe-volumes":
+            return {"Volumes": [{"VolumeId": "vol-1", "Size": 30}, {"VolumeId": "vol-2", "Size": 45}]}
+        if operation == "describe-spot-price-history":
+            return {"SpotPriceHistory": [
+                {"Timestamp": "2026-11-25T08:00:00Z", "SpotPrice": "0.095"},
+                {"Timestamp": "2026-11-25T10:00:00Z", "SpotPrice": "0.0347"}]}
+        if operation == "get-cost-and-usage":
+            if "HOURLY" in args:
+                if self.cost_hours is None:
+                    raise subprocess.CalledProcessError(254, "aws")  # hourly granularity not enabled
+                start = datetime.fromisoformat(args[args.index("--time-period") + 1][6:].split(",")[0])
+                self.assertGreaterEqual(start, self.now - timedelta(days=14))  # Cost Explorer keeps 14 days
+                return {"ResultsByTime": [{"TimePeriod": {"Start": t}, "Total": {"UnblendedCost": {"Amount": str(v)}}}
+                                          for t, v in self.cost_hours.items()]}
+            if self.cost_days is None:
+                raise subprocess.CalledProcessError(254, "aws")  # AccessDenied: keep the dated snapshot
+            return {"ResultsByTime": [{"TimePeriod": {"Start": d}, "Total": {"UnblendedCost": {"Amount": str(v)}}}
+                                      for d, v in self.cost_days.items()]}
+        self.fail(operation)
+
+    def fetch(self, runner=None, now=NOW):
+        self.now = now
+        return aws.fetch(runner or self.runner, self.home, now)
+
+    def test_live_inventory_latest_spot_quote_and_aggregate_credits(self):
+        data = self.fetch()
+        self.assertEqual((data["credit"], data["credit_total"]), ("$1,305", "$2.16K"))
+        self.assertEqual([s["name"] for s in data["servers"]], ["i-running", "i-stopped"])
+        self.assertEqual([s["rate"] for s in data["servers"]], ["0.0347", "0.2898"])
+        self.assertEqual(data["servers"][1]["disk"], "75 GB")
+        self.assertEqual((data["today"], data["yesterday"], data["month"], data["daily"]), ("--", "--", "--", []))
+
+    def test_expired_quotes_unknown_and_old_credit_keeps_its_observation(self):
+        data = self.fetch(now=NOW + timedelta(days=2))
+        self.assertEqual(data["servers"][1]["rate"], "—")
+        self.assertEqual(data["credit"], "$1,305")
+        self.assertEqual(data["credit_label"], "CREDIT STALE")
+        self.assertIn("credit est 25 Nov 21:30", data["footer"])
+
+    def test_cost_snapshot_fills_utc_days_and_keeps_unobserved_days_unknown(self):
+        self.write("aws-billing.json", {"credits": [{"name": "Activate", "remaining": 900, "total": 1000}],
+                                         "costs": {"checked_at": NOW.isoformat(), "daily": {
+                                             "2026-11-23": 1.0, "2026-11-24": 5.35, "2026-11-25": 157.28}}})
+        data = self.fetch(now=datetime.fromisoformat("2026-11-26T23:05:00+11:00"))
+        # 23:05 AEDT on 26 Nov is 12:05 UTC on 26 Nov: today has no data and stays unknown, not zero.
+        self.assertEqual((data["today"], data["yesterday"], data["month"]), ("--", "$157", "$164"))
+        self.assertEqual([d["cost"] for d in data["daily"]][-4:], [None, 1.0, 5.35, 157.28])
+        self.assertEqual(len(data["daily"]), 14)
+        self.assertIn("cost read 25 Nov 21:30 / UTC days / before credits", data["footer"])
+
+    def test_live_cost_read_supersedes_snapshot_and_keeps_unposted_today_unknown(self):
+        self.write("aws-billing.json", {"costs": {"checked_at": NOW.isoformat(), "daily": {"2026-11-25": 1.0}}})
+        self.cost_days = {"2026-11-24": 5.3522, "2026-11-25": 165.6558}
+        now = datetime.fromisoformat("2026-11-26T09:00:00+11:00")  # 22:00 UTC on 25 Nov
+        data = self.fetch(now=now)
+        self.assertEqual((data["today"], data["yesterday"], data["month"]), ("$166", "$5", "$171"))
+        self.assertEqual([d["cost"] for d in data["daily"]][-2:], [None, 5.35])
+        self.cost_days = {}
+        (self.home / "cache/aws-costs.json").unlink()
+        data = self.fetch(now=now)  # an empty read must not erase the snapshot
+        self.assertEqual(data["today"], "$1")
+
+    def test_hourly_data_counts_melbourne_days_not_utc_days(self):
+        now = datetime.fromisoformat("2026-11-26T09:00:00+11:00")  # 22:00 UTC on 25 Nov
+        self.cost_hours = {
+            "2026-11-12T05:00:00Z": 100.0,  # Melbourne 12 Nov began before the 14-day window: not a whole day
+            "2026-11-24T14:00:00Z": 4.0,    # 25 Nov 01:00 Melbourne
+            "2026-11-25T12:00:00Z": 3.0,    # 25 Nov 23:00 Melbourne
+            "2026-11-25T13:00:00Z": 7.0,    # 26 Nov 00:00 Melbourne, still 25 Nov in UTC
+            "2026-11-25T21:00:00Z": 2.0}
+        # The month began before the hourly window: UTC days up to 13 Nov, hourly data after.
+        self.cost_days = {"2026-11-01": 10.0, "2026-11-12": 20.0, "2026-11-24": 4.0, "2026-11-25": 12.0}
+        data = self.fetch(now=now)
+        self.assertEqual((data["today"], data["yesterday"], data["month"]), ("$9", "$7", "$46"))
+        self.assertNotIn(100.0, [d["cost"] for d in data["daily"]])
+        self.assertIn("Melbourne days, month start UTC / before credits", data["footer"])
+
+    def test_hourly_month_starts_at_melbourne_midnight(self):
+        self.cost_hours = {"2026-11-30T12:00:00Z": 50.0,  # 30 Nov 23:00 Melbourne: November
+                           "2026-11-30T13:00:00Z": 5.0}   # 1 Dec 00:00 Melbourne
+        self.cost_days = {"2026-11-30": 55.0}
+        data = self.fetch(now=datetime.fromisoformat("2026-12-05T09:00:00+11:00"))
+        self.assertEqual((data["month"], data["month_label"]), ("$5", "DEC"))
+        self.assertEqual(data["daily"][-5:][0]["cost"], 50.0)  # 30 Nov bar
+        self.assertIn("Melbourne days / before credits", data["footer"])
+
+    def test_unpopulated_hourly_data_falls_back_to_utc_days(self):
+        # Right after the opt-in Cost Explorer answers every hour with 0 while daily data shows spend.
+        self.cost_hours = {"2026-11-24T14:00:00Z": 0.0, "2026-11-25T13:00:00Z": 0.0}
+        self.cost_days = {"2026-11-24": 5.3522, "2026-11-25": 165.6558}
+        data = self.fetch(now=datetime.fromisoformat("2026-11-26T09:00:00+11:00"))
+        self.assertEqual((data["today"], data["yesterday"]), ("$166", "$5"))
+        self.assertIn("/ UTC days / before credits", data["footer"])
+
+    def test_live_costs_are_read_at_most_hourly(self):
+        calls = []
+        def counting(*args):
+            calls.extend(a for a in args if a == "get-cost-and-usage")
+            return self.runner(*args)
+        self.cost_days = {"2026-11-25": 1.0}
+        self.fetch(counting)
+        self.fetch(counting, now=NOW + timedelta(minutes=55))
+        self.assertEqual(len(calls), 2)  # one DAILY read, one denied HOURLY read
+        self.cost_days = {"2026-11-25": 2.0}
+        self.assertEqual(self.fetch(counting, now=NOW + timedelta(minutes=61))["today"], "$2")
+
+    def test_stale_cost_snapshot_is_marked(self):
+        self.write("aws-billing.json", {"costs": {"checked_at": NOW.isoformat(), "daily": {"2026-11-24": 2.0}}})
+        data = self.fetch(now=NOW + timedelta(days=2))
+        self.assertTrue(data["footer"].startswith("STALE cost"))
+
+    def test_missing_invalid_or_future_snapshots_do_not_invent_credit(self):
+        for stamp in (None, "bad", "2026-11-25T21:30:00", (NOW + timedelta(days=1)).isoformat()):
+            (self.home / "aws-billing.json").write_text(json.dumps({"checked_at": stamp}))
+            self.assertEqual(self.fetch()["credit"], "--")
+        (self.home / "aws-billing.json").unlink()
+        self.assertEqual(self.fetch()["credit"], "--")
+
+    def test_quote_failure_keeps_inventory_but_inventory_failure_raises(self):
+        def no_quote(*args):
+            if args[1] == "describe-spot-price-history":
+                raise subprocess.CalledProcessError(1, "aws")
+            return self.runner(*args)
+        self.assertEqual(self.fetch(no_quote)["servers"][0]["rate"], "—")
+        def broken(*args):
+            raise subprocess.CalledProcessError(1, "aws")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.fetch(broken)

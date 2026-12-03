@@ -18,6 +18,7 @@
 !/board/sources/*.py
 /board/device/*
 !/board/device/board_pull.sh
+!/board/device/display_compat_329.sh
 !/board/device/install.sh
 !/board/device/remarkable-board.service
 /board/fixtures/*

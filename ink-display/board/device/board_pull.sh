@@ -217,7 +217,7 @@ poll() {
 	fi
 }
 
-# low_notice: draw the low-battery notice once. Never starts the display server: it needs 20% battery itself.
+# low_notice: draw the low-battery notice once. Never starts the display server: on 3.29 it needs 5% battery itself (20% on 3.11).
 low_notice() {
 	if ! systemctl is-active --quiet remarkable-dashboard-live.service; then
 		log "low-battery notice not drawn (display server down)"

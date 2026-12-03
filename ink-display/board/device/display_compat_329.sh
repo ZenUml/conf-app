@@ -11,7 +11,7 @@
 # mounted or unmounted inside the chroot tree reaches the real /dev, /tmp, /home or /run.
 # Do not delete the mount point with rm -r while it is mounted: /home is bound inside it.
 #
-# Usage: display_compat_329.sh preflight|start|stop|status
+# Usage: display_compat_329.sh preflight|start|stop|status|battery-ok
 set -eu
 
 BASE=/tmp/remarkable-dashboard
@@ -24,6 +24,17 @@ WATCH=remarkable-dashboard-watch.service
 DIRECT=remarkable-dashboard-direct.service
 ROOT311=${ROOT311:-/tmp/remarkable-root311}
 ROOT311_IMG=${ROOT311_IMG:-/home/root/.local/share/remarkable-dashboard-root311/root311.img}
+BATTERY_FILE=${DISPLAY_BATTERY:-/sys/class/power_supply/max77818_battery/capacity}
+# Lowest battery level (percent) at which the display server may start. 20 until 2026-12-03: the owner
+# wants the board to keep drawing as long as possible, and a tablet that dies mid-draw keeps its last picture.
+MIN_BATTERY=5
+
+# battery_ok: 0 when the battery level is a number at or above MIN_BATTERY.
+battery_ok() {
+    level=$(cat "$BATTERY_FILE" 2>/dev/null) || return 1
+    case "$level" in "" | *[!0-9]*) return 1 ;; esac
+    [ "$level" -ge "$MIN_BATTERY" ]
+}
 
 # Mount the 3.11.2.5 root read-only and bind the live directories the display server and fbink need.
 mount_root311() {
@@ -53,7 +64,7 @@ preflight() {
     grep -qx '20261028104944' /etc/version
     [ -f "$ROOT311_IMG" ]
     mount_root311
-    [ "$(cat /sys/class/power_supply/max77818_battery/capacity)" -ge 20 ]
+    battery_ok
     [ -f "$OLD_ROOT/SHA256SUMS" ]
     (cd "$OLD_ROOT" && sha256sum -c SHA256SUMS >/dev/null)
     grep -qx 'REMARKABLE_RELEASE_VERSION=3.3.2.1666' "$OLD_ROOT/usr/share/remarkable/update.conf"
@@ -112,11 +123,12 @@ EOF
 
 case "${1:-}" in
     preflight) preflight ;;
+    battery-ok) battery_ok ;;
     start) start ;;
     stop) restore ;;
     status)
         systemctl is-active xochitl.service "$LIVE" "$WATCH" 2>/dev/null || true
         mountpoint -q "$ROOT311" && echo "3.11.2.5 root mounted at $ROOT311" || echo "3.11.2.5 root not mounted"
         ;;
-    *) echo 'Usage: display_compat_329.sh preflight|start|stop|status' >&2; exit 2 ;;
+    *) echo 'Usage: display_compat_329.sh preflight|start|stop|status|battery-ok' >&2; exit 2 ;;
 esac

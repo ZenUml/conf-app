@@ -668,6 +668,28 @@ for _name in dir(LowBatteryTest):  # System329Test inherits LowBatteryTest's tes
         setattr(System329Test, _name, None)
 del _cls, _name  # a leftover class alias would be collected twice
 
+class DisplayStartBatteryTest(unittest.TestCase):
+    """display_compat_329.sh starts the display server down to 5% battery (it was 20%)."""
+
+    def battery_ok(self, level):
+        with tempfile.TemporaryDirectory() as d:
+            cap = Path(d) / "capacity"
+            cap.write_text(f"{level}\n")
+            env = dict(os.environ, DISPLAY_BATTERY=str(cap))
+            return subprocess.run(["sh", str(SCRIPT.parent / "display_compat_329.sh"), "battery-ok"], env=env,
+                                  capture_output=True, text=True, timeout=10).returncode
+
+    def test_starts_at_19_and_at_5_percent(self):
+        self.assertEqual(self.battery_ok(19), 0)
+        self.assertEqual(self.battery_ok(5), 0)
+
+    def test_refuses_below_5_percent(self):
+        self.assertNotEqual(self.battery_ok(4), 0)
+
+    def test_refuses_an_unreadable_level(self):
+        self.assertNotEqual(self.battery_ok("unknown"), 0)
+
+
 class InstallScriptTest(unittest.TestCase):
     """install.sh --uninstall: the command it sends to the tablet (ssh is a stub, nothing leaves the Mac)."""
 

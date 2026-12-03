@@ -18,7 +18,7 @@ if a job was queued < 15 min ago                                                
 | Piece | Value |
 |---|---|
 | Instances | one `m6i.8xlarge` (32 vCPU, 128 GB) per region in `scripts/aws-runner/pool.sh`, persistent Spot with `InstanceInterruptionBehavior=stop`, shutdown behaviour `stop`, Ubuntu 24.04, 200 GB gp3, tag `conf-ci-pool=aws-conf` |
-| Why three regions | the account's standard Spot quota is 32 vCPU per region (On-Demand 16), so one 32-vCPU instance per region is the most a region allows; three regions give the 48 runners the daily regression uses |
+| Why three regions | the account's standard Spot quota is 32 vCPU per region (On-Demand 16), so one 32-vCPU instance per region is the most a region allows; three regions give the 48 runners the daily regression uses, when all three get Spot capacity (see [Measured runs](#measured-runs)) |
 | Runners | `/opt/gha/runner-1..16` per instance, names `conf-aws-use1-<n>`, `conf-aws-usw2-<n>`, `conf-aws-apse2-<n>`, label `aws-conf` only |
 | Access | no SSH and no inbound rules; scripts go over SSM Run Command (instance role `conf-ci-runner`: SSM core + read of `/conf-ci/runner-token`) |
 | Metadata | IMDSv2 only, hop limit 1, instance tags in metadata; iptables drops 169.254.169.254 for job containers (`DOCKER-USER`) and for the `gha` user on the host (`OUTPUT`) |
@@ -44,9 +44,20 @@ gh variable delete E2E_POOL_RUNNER -R ZenUml/conf-app             # AWS pool (de
 
 No value selects the GCP pool any more. To go back to it, revert the PR that retired it.
 
+## Measured runs
+
+| Run | Runners that came up | Pool shards | Queue median / max | Shard median / max | First shard queued → last done |
+|---|---|---|---|---|---|
+| GCP, 4 scheduled runs 2026-11-28..12-02 | 48 | 48 green | 16–35 s / 39–43 s | 329–363 s / 449–526 s | 506–566 s |
+| [47052520346](https://github.com/ZenUml/conf-app/actions/runs/47052520346) (2026-12-03, first AWS run since 2026-11-24) | 32: use1 16, usw2 16, apse2 0 | 48 green | 28 s / 401 s | 393 s / 535 s | 869 s |
+
+In run 47052520346 the waker could not start the `ap-southeast-2` instance: its log shows 47 `InsufficientInstanceCapacity` (no `m6i.8xlarge` Spot capacity in `ap-southeast-2c`) and 4 `MaxSpotInstanceCountExceeded`. `us-east-1` took 13 `RequestLimitExceeded` (the waker calls `StartInstances` for each queued job) and 3 capacity misses, and came up about 50 s after `us-west-2`. So 16 of the 48 shards waited for a second wave. One sample (n=1): whether `ap-southeast-2` misses capacity often is not known.
+
+Failure mode when no region starts: a job's `timeout-minutes` counts only time on a runner, so queued shards wait (up to GitHub's 24 h queue limit) and the daily run keeps the `conf-app-staging` lock, which holds back main validation. The sweep only retries jobs queued less than 15 minutes ago. Cancel the run, or set `E2E_POOL_RUNNER=hosted`, and dispatch it again.
+
 ## Setup (idempotent)
 
-Needs AWS credentials for the account and `gh` as a repo admin. `pool.sh` defaults to profile `diagramly-bedrock` (`aws login --profile diagramly-bedrock`); set `AWS_PROFILE` to use another. Profile `amp-runner` (IAM user `amp-runner-admin`, same account `137748620667`) can read the instances but not list or change the Lambda (2026-12-03).
+Needs AWS credentials for the account and `gh` as a repo admin. `pool.sh` defaults to profile `diagramly-bedrock` (`aws login --profile diagramly-bedrock`); set `AWS_PROFILE` to use another. Profile `amp-runner` (IAM user `amp-runner-admin`, same account `137748620667`) can describe the instances and read the waker's CloudWatch logs; `lambda:ListFunctions` and `servicequotas:ListServiceQuotas` are denied (2026-12-03).
 
 ```bash
 bash scripts/aws-runner/provision.sh    # IAM, security groups, instances

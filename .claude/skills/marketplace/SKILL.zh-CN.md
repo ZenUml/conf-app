@@ -101,12 +101,12 @@ python3 $S whois example-tenant-a                                  # 域名 -> c
 
 | command | 回答的问题 |
 |---|---|
-| `renewals --from D --to D` | `maintenanceEndDate` 落在时间窗口内的许可证，并关联累计收入、计费周期和已付款至日期。可用 `--billing annual\|monthly` 和 `--paid-only` 筛选。这是“谁会在 X 到 Y 之间续费/到期”的查询。 |
-| `overdue [--asof D]` | 付费覆盖期已过、仍在宽限期或没有付款方式的客户。`--paid-only` 只保留真实付款客户（累计供应商收入 > 0）。按累计价值排序，让值得联系的客户排在前面。 |
+| `renewals --from D --to D` | `maintenanceEndDate` 落在时间窗口内的许可证，并关联累计收入、计费周期和已付款至日期。可用 `--billing annual\|monthly` 和 `--paid-only` 筛选。这是“谁会在 X 到 Y 之间续费/到期”的查询。累计金额按许可证行计算：每笔交易归入带有同一权益编号的行，没有则归入同一（站点，应用）的一行，因此一个站点同时有已结束的付费行和新的试用或 `LEGACY_FREE` 行时，金额只计一次。 |
+| `overdue [--asof D]` | 付费覆盖期已过、仍在宽限期或没有付款方式的客户。`--paid-only` 只保留真实付款客户（累计供应商收入 > 0）。按累计价值排序，让值得联系的客户排在前面。累计金额按许可证行计算，与 `renewals` 相同。 |
 | `client <name>` | 单个租户的完整许可证和交易历史（按公司名/slug 文本搜索）。用于查询“他们以前付过款吗 / 付了多少 / 用什么套餐”。 |
 | `revenue [--period] [--top N]` | 按累计供应商收入排序的头部付款客户，并显示计费周期和已付款至日期。`--period annual\|monthly`。 |
 | `tier <domain>` | 快速查询租户的档位、许可证类型和状态（决定 Full 套餐价格的数字）。 |
-| `whois <domain>` | 跨已安装应用的一张信息卡：身份、用户数、许可证状态和基于交易的汇总。按 cloudId + 产品关联；付款结论前，应从导出数据核实权益、原始状态和来源 ID（见上文的辅助脚本局限）。Lite 会自动检查远程 Stripe/KV 空间许可证；`--no-kv` / `--local` 会跳过这项检查。遇到 401 时，信息卡打印 `FIX: npx wrangler login`。未匹配 slug 时会建议相似主机名；cloudId 可回退到 `_edge/tenant_info`。 |
+| `whois <domain>` | 跨已安装应用的一张信息卡：身份、用户数、许可证状态和基于交易的汇总。每笔交易只归入一条许可证行（按权益编号，没有则归入同一 cloudId + 产品的一行），因此 `total_lifetime_vendor` 只计一次；付款结论前，应从导出数据核实权益、原始状态和来源 ID（见上文的辅助脚本局限）。Lite 会自动检查远程 Stripe/KV 空间许可证；`--no-kv` / `--local` 会跳过这项检查。遇到 401 时，信息卡打印 `FIX: npx wrangler login`。未匹配 slug 时会建议相似主机名；cloudId 可回退到 `_edge/tenant_info`。 |
 | `sync` | 将所有应用的许可证和交易快照保存到本地 SQLite DB（`scripts/marketplace.db`，约 1.7k 条许可证 + 约 5k 笔交易，约 14 秒）。之后给任何命令加 `--local`，即可针对快照运行（不到 100 毫秒、离线、无需凭据）。 |
 
 ### 本地快照（`sync` + `--local`）——用于批量和跨来源关联

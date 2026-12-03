@@ -536,6 +536,25 @@ class DuplicateLicenseRows(unittest.TestCase):
         self.assertEqual(rows[0]["lifetime_vendor"], 50.12)
         self.assertEqual(rows[0]["status"], "inactive")
 
+    def test_rows_without_cloud_id_get_no_transactions(self):
+        # Server / Data Center licences carry no cloudId and no entitlement number. They are
+        # not one site, so a transaction without a cloudId cannot be tied to any of them; the
+        # old join gave every such row the same $740.95 bucket (67 rows in the 2026-12-03 snapshot).
+        server = [dict(self.lic(None, "COMMERCIAL", "inactive", "2022-01-01"), cloudId=None),
+                  dict(self.lic(None, "EVALUATION", "inactive", "2021-01-01"), cloudId=None)]
+        tx = dict(self.tx(None, "2021-06-01", 99.0), cloudId=None)
+        aggs = mp_report.aggregate_tx_by_license(server, [tx])
+        self.assertEqual(aggs, [{}, {}])
+
+    def test_renewals_and_overdue_ignore_cloudless_rows_money(self):
+        self.licenses = [dict(self.lic(None, "COMMERCIAL", "inactive", "2022-01-01"), cloudId=None),
+                         dict(self.lic(None, "EVALUATION", "inactive", "2021-01-01"), cloudId=None)]
+        self.transactions = [dict(self.tx(None, "2021-06-01", 99.0), cloudId=None)]
+        rows = self.call(mp_report.cmd_renewals, frm="2000-01-01", to="2099-12-31",
+                         billing="any", paid_only=True)
+        self.assertEqual(rows, [])
+        self.assertEqual(self.call(mp_report.cmd_overdue, asof="2026-12-03", paid_only=True), [])
+
     # ----- revenue / client already count transactions, not licence rows -----
     def test_revenue_counts_once(self):
         out = self.call(mp_report.cmd_revenue, period="any", top=10)

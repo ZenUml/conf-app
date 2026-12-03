@@ -172,6 +172,57 @@ def aggregate_tx_by_app(txs):
     return out
 
 
+def _designated_row(rows):
+    """Index (into `rows`, a list of (index, licence)) of the row that takes a subscription's
+    transactions that match no row's entitlement: active first, then the latest maintenance
+    end, then the first row in export order."""
+    best = None
+    for pos, (i, r) in enumerate(rows):
+        k = (r.get("status") == "active", r.get("maintenanceEndDate") or "", -pos)
+        if best is None or k > best[0]:
+            best = (k, i)
+    return best[1]
+
+
+def aggregate_tx_by_license(lics, txs):
+    """One transaction aggregate per licence row, aligned with `lics` ({} for a row with none).
+
+    A site can hold two licence rows of one app: an ended COMMERCIAL entitlement and a new
+    LEGACY_FREE one after a reinstall. Joining the (cloudId, addonKey) aggregate onto each row
+    gave both rows the site's whole history, so `whois` reported $100.24 for a site that paid
+    $50.12 and the free row read "LAPSED — was paying" (2026-12-03). Each transaction goes to
+    the row that carries its appEntitlementNumber; one that matches no row (no number, or a
+    number no licence row carries) goes to one designated row of its (cloudId, addonKey). Every
+    transaction of a licensed subscription is counted exactly once.
+
+    A row without a cloudId (Server / Data Center) is not a cloud site and carries no entitlement
+    number either, so no transaction can be tied to it: it gets {}. The old cloudId join gave all
+    67 such rows the same null-cloudId bucket in the 2026-12-03 snapshot."""
+    rows_by_key = defaultdict(list)
+    for i, r in enumerate(lics):
+        if not r.get("cloudId"):
+            continue
+        rows_by_key[(r.get("cloudId"), r.get("addonKey"))].append((i, r))
+    ent_row, fallback = {}, {}
+    for key, rows in rows_by_key.items():
+        fallback[key] = _designated_row(rows)
+        for i, r in rows:
+            ent = r.get("appEntitlementNumber")
+            if ent and (key, ent) not in ent_row:     # same number on two rows -> first row only
+                ent_row[(key, ent)] = i
+    per_row = defaultdict(list)
+    for t in txs:
+        key = (t.get("cloudId"), t.get("addonKey"))
+        if key not in fallback:
+            continue                                  # no licence row for this subscription
+        i = ent_row.get((key, t.get("appEntitlementNumber")), fallback[key])
+        per_row[i].append(t)
+    out = [{} for _ in lics]
+    for i, group in per_row.items():
+        out[i] = next(iter(aggregate_tx(group).values()))   # one cloudId per group
+    return out
+
+
 def billing_of(a):
     # The CURRENT cycle, not the lifetime majority: maymobility ran 28 monthly cycles before
     # switching to Annual in 2024-07, so a count-based vote called its $841.50/yr renewal
@@ -290,15 +341,21 @@ def load(app, auth, with_tx=True):
     return lic, agg
 
 
+def load_per_license(app, auth):
+    """Licences plus one transaction aggregate per licence row (see aggregate_tx_by_license)."""
+    lic = [r for r in export("licenses", auth, addon=addon_filter(app)) if keep_addon(r, app)]
+    txs = [t for t in export("sales/transactions", auth, addon=addon_filter(app)) if keep_addon(t, app)]
+    return lic, aggregate_tx_by_license(lic, txs)
+
+
 # ----- subcommands -------------------------------------------------------------
 def cmd_renewals(args, auth):
-    lic, agg = load(args.app, auth)
+    lic, aggs = load_per_license(args.app, auth)
     f0, f1 = pdate(args.frm), pdate(args.to)
     rows = []
-    for r in lic:
+    for r, a in zip(lic, aggs):
         me = pdate(r.get("maintenanceEndDate"))
         if not (me and f0 <= me <= f1): continue
-        cid = r.get("cloudId"); a = agg.get(cid, {})
         bill = billing_of(a) if a else "-"
         vendor = a.get("vendor", 0) if a else 0
         if args.billing != "any" and bill.lower() != args.billing: continue
@@ -319,10 +376,9 @@ def cmd_renewals(args, auth):
 
 def cmd_overdue(args, auth):
     today = pdate(args.asof) or datetime.date.today()
-    lic, agg = load(args.app, auth)
+    lic, aggs = load_per_license(args.app, auth)
     rows = []
-    for r in lic:
-        cid = r.get("cloudId"); a = agg.get(cid, {})
+    for r, a in zip(lic, aggs):
         me = pdate(r.get("maintenanceEndDate"))
         paid_thru = a.get("paid_thru") if a else None
         flags = []
@@ -829,20 +885,21 @@ def cmd_whois(args, auth):
     for cid in cloud_ids:
         for t in export("sales/transactions", auth, text=cid):
             by_key[json.dumps(t, sort_keys=True, default=str)] = t
-    # Per (cloudId, addonKey), not per cloudId: maymobility holds a paid Full license AND a
+    # Per licence row, never per cloudId: maymobility holds a paid Full license AND a
     # zero-transaction Lite listing on one cloudId, so a cloudId-keyed aggregate gave BOTH rows
     # $3,996.30 and summed the verdict to $7,992.60 — double its real lifetime (2026-07-25).
-    agg = aggregate_tx_by_app(list(by_key.values()))
+    # Per (cloudId, addonKey) still doubled a site with two rows of ONE app (an ended paid
+    # entitlement + a new LEGACY_FREE one, 2026-12-03), so each transaction goes to one row.
+    aggs = aggregate_tx_by_license(lics, list(by_key.values()))
 
     LITE = APPS["lite"]
     has_lite = False
     apps = []
-    for r in lics:
+    for r, a in zip(lics, aggs):
         key = r.get("addonKey", "")
         if key == LITE:
             has_lite = True
         app = "Full" if key == APPS["full"] else ("Lite" if key == LITE else key)
-        a = agg.get((r.get("cloudId"), key), {})
         tag, desc, vendor = _license_state(r, a, today)
         apps.append({
             "app": app, "cloudId": r.get("cloudId"), "host": r.get("cloudSiteHostname"),

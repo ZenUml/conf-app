@@ -93,12 +93,18 @@ def licence_label(a, today):
     return f"{app}:{a.get('state') or lt or '?'}"
 
 
-def licence_summary(whois, max_apps=6, today=None):
+def licence_summary(whois, max_apps=6, today=None, site=None):
     """Reduce a `whois --json` result to (seats, licence). More than
     max_apps active apps means an unknown slug matched the whole table.
-    seats: largest user tier among active licences (None if unknown)."""
+    seats: largest user tier among active licences (None if unknown).
+    site: keep only rows whose `host` is exactly <site>.atlassian.net (whois
+    matches the slug as text, so it also returns <site>-sandbox rows)."""
     today = today or dt.date.today().isoformat()
     rows = (whois or {}).get("apps", [])
+    if site:
+        host = site.split(".")[0] + ".atlassian.net"
+        rows = [a for a in rows if (a.get("host") or host).lower() == host]
+        whois = {**whois, "apps": rows}
     if sum(a.get("status") == "active" for a in rows) > max_apps:
         return None, "unmatched"
     if len({a.get("cloudId") for a in rows if a.get("cloudId")}) > 1:
@@ -306,12 +312,27 @@ def window_savers(repo, workdir, since, until, site=None):
     return out
 
 
+MP_REPORT = os.path.abspath(os.path.join(HERE, "..", "..", "marketplace", "scripts", "mp_report.py"))
+
+
+def whois_for(repo, site):
+    """Raw `mp_report whois --local --json --no-kv` from the mp_report beside this
+    script, on the snapshot in `repo` when it has one. Raises ToolError."""
+    cmd = ["python3", MP_REPORT, "whois", site, "--local", "--json", "--no-kv"]
+    db = os.path.join(repo, ".claude", "skills", "marketplace", "scripts", "marketplace.db")
+    if os.path.exists(db):
+        cmd += ["--db", db]
+    out = run(cmd, repo)
+    try:
+        return json.loads(out[out.index("{"):])
+    except (ValueError, json.JSONDecodeError) as e:
+        raise ToolError(f"cannot parse whois output ({e}):\n{out[:300]}")
+
+
 def licence_for(repo, site):
     try:
-        out = run(["python3", ".claude/skills/marketplace/scripts/mp_report.py", "whois", site,
-                   "--local", "--json", "--no-kv"], repo)
-        return licence_summary(json.loads(out))
-    except (ToolError, json.JSONDecodeError):
+        return licence_summary(whois_for(repo, site), site=site)
+    except ToolError:
         return None, "unmatched"
 
 
@@ -359,16 +380,6 @@ def site_activity_rows(repo, workdir, site, prev_since, since, until):
     return jql(repo, workdir, "activity", script)
 
 
-def whois_for(repo, site):
-    """Raw `mp_report whois --local --json --no-kv`; raises ToolError on failure."""
-    out = run(["python3", ".claude/skills/marketplace/scripts/mp_report.py", "whois", site,
-               "--local", "--json", "--no-kv"], repo)
-    try:
-        return json.loads(out[out.index("{"):])
-    except (ValueError, json.JSONDecodeError) as e:
-        raise ToolError(f"cannot parse whois output ({e}):\n{out[:300]}")
-
-
 def activity(args):
     site = args.subdomain.split(".")[0]
     if is_internal(site):
@@ -384,9 +395,10 @@ def activity(args):
     out.update(fold_activity(rows, prev_since, since, until))
     try:
         w = whois_for(args.repo, site)
-        out["licences"] = [{k: a.get(k) for k in ("app", "status", "licenseType", "users", "mEnd", "cloudId")}
-                           for a in w.get("apps", [])]
-        out["seats"], out["licence"] = licence_summary(w)
+        host = site + ".atlassian.net"
+        out["licences"] = [{k: a.get(k) for k in ("app", "status", "licenseType", "users", "mEnd", "cloudId", "host")}
+                           for a in w.get("apps", []) if (a.get("host") or host).lower() == host]
+        out["seats"], out["licence"] = licence_summary(w, site=site)
         out["licence_snapshot"] = (w.get("_snapshot") or {}).get("synced_at")
     except ToolError as e:
         out["licence_error"] = str(e).strip().splitlines()[-1]

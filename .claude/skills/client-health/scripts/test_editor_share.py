@@ -136,5 +136,44 @@ class SortTest(unittest.TestCase):
         self.assertEqual([o["adopters"] for o in es.sort_sites(s, "adopters")], [5, 1, 9])
 
 
+class ActivityTest(unittest.TestCase):
+    def test_windows(self):
+        self.assertEqual(es.activity_windows("2026-12-03", 30), ("2026-10-05", "2026-11-04", "2026-12-03"))
+
+    def test_week_start(self):
+        self.assertEqual(es.week_start("2026-12-03"), "2026-11-30")   # Wednesday
+        self.assertEqual(es.week_start("2026-11-30"), "2026-11-30")   # Monday
+
+    def test_trend(self):
+        self.assertEqual(es.trend(13, 8), "+62%")
+        self.assertEqual(es.trend(1, 0), "new")
+        self.assertEqual(es.trend(0, 0), "-")
+
+    def test_fold(self):
+        rows = [
+            {"key": ["macro_viewed", "full", "cur", "2026-11-30", "u1"], "value": [3, 12.0]},
+            {"key": ["macro_viewed", "lite", "cur", "2026-11-30", "u1"], "value": [1, 1.0]},
+            {"key": ["macro_viewed", "lite", "cur", "2026-11-23", "u2"], "value": [2, 2.0]},
+            {"key": ["macro_viewed", "full", "prev", "2026-10-19", "u3"], "value": [1, 1.0]},
+            {"key": ["macro_save_succeeded", "full", "cur", "2026-11-30", "unknown_user_account_id"],
+             "value": [5, 5.0]},
+            {"key": ["some_other_event", "full", "cur", "2026-11-30", "u1"], "value": [1, 1.0]},
+        ]
+        o = es.fold_activity(rows, "2026-10-14", "2026-11-13", "2026-12-03")
+        cur = o["periods"]["cur"]
+        self.assertEqual(cur["viewers"]["full"], {"users": 1, "events": 3, "est": 12})
+        self.assertEqual(cur["viewers"]["lite"], {"users": 2, "events": 3, "est": 3})
+        # "all" is the union of users, not the sum over products
+        self.assertEqual(cur["viewers"]["all"], {"users": 2, "events": 6, "est": 15})
+        self.assertEqual(o["periods"]["prev"]["viewers"]["all"]["users"], 1)
+        self.assertNotIn("savers", cur)                       # placeholder dropped
+        weeks = {w["week"]: w for w in o["weeks"]}
+        self.assertEqual(o["weeks"][0]["week"], "2026-10-12")
+        self.assertTrue(weeks["2026-10-12"]["partial"])       # starts before prev_since
+        self.assertFalse(weeks["2026-11-23"]["partial"])
+        self.assertTrue(weeks["2026-11-30"]["partial"])       # ends after until
+        self.assertEqual(weeks["2026-11-30"]["viewers"], {"users": 1, "est": 13})
+
+
 if __name__ == "__main__":
     unittest.main()

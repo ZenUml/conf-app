@@ -25,8 +25,11 @@ table and source timestamps. Missing cost days are null, never manufactured zero
 shows COST DATA UNAVAILABLE rather than a chart.
 
 AWS polls read-only EC2 inventory, EBS sizes and current AZ Spot quotes with profile `amp-runner`
-every five minutes. All enabled regions are queried, running instances sort first, and the footer
-states how many instances are shown. Query failures retain the last good cache and eventually mark
+every five minutes. All enabled regions are queried. Only CI runners are listed: instances with a
+`conf-ci-pool` or `diagramly-ci-pool` tag key (so `amp-runner` stays off). Running instances sort first
+and read `running 3h` (uptime from LaunchTime); stopped ones read `stopped`. The footer states how many
+instances are shown. A runner that starts just after a poll shows as running on the next poll, up to
+5 minutes later, then on the tablet's next pull. Query failures retain the last good cache and eventually mark
 the rail stale. USD/H is a VM price quote, not total cost including disks/network.
 
 Private inputs in `~/.local/share/remarkable-board/` (not in Git):

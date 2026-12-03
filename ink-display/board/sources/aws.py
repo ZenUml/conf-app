@@ -3,6 +3,7 @@
 The amp-runner profile owns this board's AWS account and may read Cost Explorer
 (ce:GetCostAndUsage only). Absent billing observations are unknown, never zero. Console credits and
 official On-Demand quotes live outside Git, with their original observation timestamps.
+Only CI runners (a conf-ci-pool or diagramly-ci-pool tag key) are listed; running ones show uptime from LaunchTime.
 """
 from __future__ import annotations
 
@@ -14,12 +15,13 @@ import shutil
 import subprocess
 from zoneinfo import ZoneInfo
 
-from .gcp import money, money_total
+from .gcp import duration, money, money_total
 
 HOME = Path.home() / ".local/share/remarkable-board"
 PROFILE = "amp-runner"
 MELBOURNE = ZoneInfo("Australia/Melbourne")
 COST_SECONDS = 3600
+POOL_TAGS = {"conf-ci-pool", "diagramly-ci-pool"}  # CI runners; other instances stay off the board
 
 
 def run(*args):
@@ -131,7 +133,8 @@ def fetch(runner=run, home=HOME, now=None):
         region = region["RegionName"]
         result = runner("ec2", "describe-instances", "--region", region,
                         "--filters", "Name=instance-state-name,Values=pending,running,stopping,stopped")
-        instances = [i for r in result["Reservations"] for i in r["Instances"]]
+        instances = [i for r in result["Reservations"] for i in r["Instances"]
+                     if POOL_TAGS & {t["Key"] for t in i.get("Tags", [])}]
         if not instances:
             return []
         volumes = runner("ec2", "describe-volumes", "--region", region)["Volumes"]
@@ -157,8 +160,11 @@ def fetch(runner=run, home=HOME, now=None):
             disks = [m["Ebs"]["VolumeId"] for m in item.get("BlockDeviceMappings", []) if "Ebs" in m]
             disk = f"{sum(sizes[v] for v in disks)} GB" if disks and all(v in sizes for v in disks) else "—"
             name = next((t["Value"] for t in item.get("Tags", []) if t["Key"] == "Name"), item["InstanceId"])
+            status = state
+            if state == "running" and item.get("LaunchTime"):
+                status += " " + duration(datetime.fromisoformat(item["LaunchTime"]), now)  # uptime
             rows.append({"name": name, "machine": item["InstanceType"], "disk": disk,
-                         "status": state + (", spot" if spot else ""), "up": state == "running",
+                         "status": status + (", spot" if spot else ""), "up": state == "running",
                          "rate": f"{rate:.4f}" if rate is not None else "—"})
         return rows
 

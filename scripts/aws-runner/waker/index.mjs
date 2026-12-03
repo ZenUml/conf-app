@@ -3,12 +3,13 @@
 // scripts/gcp-runner/waker/index.js. Docs: docs/ops/aws-runner-pool.md
 //
 //   Function URL   GitHub `workflow_job` webhook (HMAC-verified). On `queued` with the
-//                  runner label: start every stopped pool instance and tag it
-//                  `gha-last-queued` = now.
+//                  runner label: start every stopped primary pool instance once per burst,
+//                  start the standby instance if a primary has no Spot capacity, and tag
+//                  each instance `gha-last-queued` = now (core.mjs).
 //   {"sweep":true} EventBridge Scheduler, every 5 minutes (direct invoke, not the URL).
-//                  Starts a stopped instance whose `gha-last-queued` is inside the window.
-//                  Covers the race the webhook cannot: an instance powering off just after
-//                  the webhook found it running.
+//                  Starts a stopped instance whose `gha-last-queued` is inside the window
+//                  (the standby only on a primary capacity miss). Covers the race the webhook
+//                  cannot: an instance powering off just after the webhook found it running.
 //
 // idle-stop.sh on each instance reads the same tag through IMDS and does not power off
 // inside the window, so a queued job always finds the pool up or coming up.
@@ -20,6 +21,7 @@ import {
 	StartInstancesCommand,
 } from "@aws-sdk/client-ec2";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import { wakePool } from "./core.mjs";
 
 const LABEL = process.env.RUNNER_LABEL ?? "aws-conf";
 const POOL_TAG = process.env.POOL_TAG ?? "conf-ci-pool";
@@ -27,7 +29,9 @@ const REGIONS = (process.env.POOL_REGIONS ?? "").split(",").filter(Boolean);
 const SECRET_PARAM = process.env.WEBHOOK_SECRET_PARAM;
 const QUEUED_WINDOW_SECONDS = Number(process.env.QUEUED_WINDOW_SECONDS ?? 900);
 
-const ec2 = new Map(REGIONS.map((r) => [r, new EC2Client({ region: r })]));
+// core.mjs retries throttling itself, with jitter, inside GitHub's 10 s delivery timeout.
+const ec2 = new Map(REGIONS.map((r) => [r, new EC2Client({ region: r, maxAttempts: 1 })]));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let secret;
 
 async function webhookSecret() {
@@ -52,6 +56,7 @@ async function poolInstances(region) {
 		region,
 		id: i.InstanceId,
 		state: i.State.Name,
+		role: i.Tags?.find((t) => t.Key === "pool-role")?.Value === "standby" ? "standby" : "primary",
 		lastQueued: Number(i.Tags?.find((t) => t.Key === "gha-last-queued")?.Value ?? 0),
 	}));
 }
@@ -60,28 +65,14 @@ async function allInstances() {
 	return (await Promise.all(REGIONS.map(poolInstances))).flat();
 }
 
-// `stopping`: start is refused until the stop finishes; the next sweep starts it.
-async function startIfStopped(vm) {
-	if (vm.state !== "stopped") return `${vm.id} ${vm.state}`;
-	try {
-		await ec2.get(vm.region).send(new StartInstancesCommand({ InstanceIds: [vm.id] }));
-		return `${vm.id} stopped -> start`;
-	} catch (err) {
-		// Spot capacity can be short in one zone; the sweep retries every 5 minutes.
-		console.error(vm.id, err.name, err.message);
-		return `${vm.id} start failed (${err.name})`;
-	}
-}
-
-async function stamp(vm, now) {
-	if (now - vm.lastQueued <= 60) return;
-	await ec2.get(vm.region).send(
-		new CreateTagsCommand({
-			Resources: [vm.id],
-			Tags: [{ Key: "gha-last-queued", Value: String(now) }],
-		}),
-	);
-}
+const api = {
+	list: allInstances,
+	start: (vm) => ec2.get(vm.region).send(new StartInstancesCommand({ InstanceIds: [vm.id] })),
+	tag: (vm, now) =>
+		ec2.get(vm.region).send(
+			new CreateTagsCommand({ Resources: [vm.id], Tags: [{ Key: "gha-last-queued", Value: String(now) }] }),
+		),
+};
 
 function header(headers, name) {
 	const key = Object.keys(headers ?? {}).find((k) => k.toLowerCase() === name);
@@ -102,16 +93,9 @@ export async function handler(event) {
 	const now = Math.floor(Date.now() / 1000);
 	try {
 		if (event?.sweep === true) {
-			const vms = await allInstances();
-			const res = await Promise.all(
-				vms.map((vm) =>
-					now - vm.lastQueued <= QUEUED_WINDOW_SECONDS
-						? startIfStopped(vm)
-						: `${vm.id} ${vm.state}, last queued ${now - vm.lastQueued}s ago`,
-				),
-			);
-			console.log("sweep:", res.join("; "));
-			return res;
+			const res = await wakePool(api, { now, mode: "sweep", windowSeconds: QUEUED_WINDOW_SECONDS, sleep });
+			console.log("sweep:", res.summary);
+			return res.summary;
 		}
 
 		if (event?.requestContext?.http?.method !== "POST") return reply(405, "POST only");
@@ -125,16 +109,9 @@ export async function handler(event) {
 		if (kind !== "workflow_job" || body.action !== "queued" || !job?.labels?.includes(LABEL))
 			return reply(200, "ignored");
 
-		// Start first: it is what the job waits for. The tag only guards idle power-off and
-		// feeds the sweep, so it is best effort, inside GitHub's 10 s delivery timeout.
-		const vms = await allInstances();
-		const started = await Promise.all(vms.map(startIfStopped));
-		const tagged = await Promise.allSettled(vms.map((vm) => stamp(vm, now)));
-		const tagFailures = tagged.filter((t) => t.status === "rejected").length;
-		for (const t of tagged) if (t.status === "rejected") console.error(t.reason);
-		const msg = `job ${job.id} (${job.name}) queued; ${started.join("; ")}; tag failures ${tagFailures}`;
-		console.log(msg);
-		return reply(200, `${started.length} instances; tag failures ${tagFailures}`);
+		const res = await wakePool(api, { now, mode: "webhook", sleep });
+		console.log(`job ${job.id} (${job.name}) queued; ${res.summary}; tag failures ${res.tagFailures}`);
+		return reply(200, `${res.started} instances; tag failures ${res.tagFailures}`);
 	} catch (err) {
 		// Details go to CloudWatch only; the function URL is public.
 		console.error(err);

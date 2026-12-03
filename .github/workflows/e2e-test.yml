@@ -107,11 +107,11 @@ on:
         default: ubuntu-24.04
         required: false
         description: >-
-          Runner label for the test shards. `gcp-conf` is the self-hosted pool on
-          the GCP VM conf-ci-c4n48 (docs/ops/gcp-runner-pool.md): it is not bound
+          Runner label for the test shards. `aws-conf` is the self-hosted pool on
+          three EC2 Spot instances (docs/ops/aws-runner-pool.md): it is not bound
           by the free plan's 20 concurrent hosted jobs. On the pool each shard
           runs in the Playwright container. Pass it only from trusted callers
-          (schedule, main): PR code must never run on the persistent VM.
+          (schedule, main): PR code must never run on the persistent instances.
       shard-matrix:
         type: string
         default: '[1, 2, 3, 4, 5]'

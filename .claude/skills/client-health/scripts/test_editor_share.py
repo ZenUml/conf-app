@@ -79,6 +79,31 @@ class LicenceTest(unittest.TestCase):
         w = {"apps": [self.app(f"A{i}") for i in range(7)]}
         self.assertEqual(es.licence_summary(w), (None, "unmatched"))
 
+    def test_active_evaluation_beats_legacy_paid_history(self):
+        # Two Full rows on one cloudId: an active evaluation and an expired legacy
+        # commercial licence. whois gives both state LAPSED (they share one
+        # transaction aggregate), so the label must come from the raw fields.
+        w = {"apps": [
+            {"app": "Full", "status": "active", "licenseType": "EVALUATION", "state": "LAPSED",
+             "users": None, "mEnd": "2026-12-24"},
+            {"app": "Full", "status": "inactive", "licenseType": "COMMERCIAL", "state": "LAPSED",
+             "users": 1000, "mEnd": "2023-11-23"}]}
+        self.assertEqual(es.licence_summary(w, today="2026-12-03"), (None, "Full:EVAL→2026-12-24"))
+
+    def test_expired_full_and_active_lite_both_shown(self):
+        w = {"apps": [
+            {"app": "Lite", "status": "active", "licenseType": "FREE", "state": "FREE",
+             "users": 669, "mEnd": None},
+            {"app": "Full", "status": "inactive", "licenseType": "COMMERCIAL", "state": "COMMERCIAL_$0",
+             "users": 800, "mEnd": "2026-10-14"}]}
+        self.assertEqual(es.licence_summary(w, today="2026-12-03"),
+                         (669, "Full:EXPIRED 2026-10-14;Lite:FREE"))
+
+    def test_evaluation_past_end(self):
+        w = {"apps": [{"app": "Full", "status": "active", "licenseType": "EVALUATION",
+                       "state": "TRIAL", "users": 10, "mEnd": "2026-11-01"}]}
+        self.assertEqual(es.licence_summary(w, today="2026-12-03"), (10, "Full:EVAL-ENDED 2026-11-01"))
+
 
 class SortTest(unittest.TestCase):
     def test_segment_then_adopters(self):

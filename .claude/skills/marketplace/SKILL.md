@@ -175,6 +175,10 @@ A refresh writes a separate database and replaces the current snapshot only afte
 
 An overdue-payment candidate needs historical reported settlement plus a dated coverage/payment-risk signal. A newer order may already complete the buying process while settlement remains unconfirmed. Keep that case separate from an absent renewal, and never infer missing purchase or failed payment from Open alone.
 
+### `LEGACY_FREE` is a lapsed subscription
+
+A `LEGACY_FREE` licence is an ended paid subscription whose app was not uninstalled; its `status` can still be `active`. Never read it as a paying customer or a valid free licence. Definition, cases and observed numbers: [docs/marketplace/legacy-free.md](../../../docs/marketplace/legacy-free.md).
+
 ### cloudId ≠ customer — the site-migration false-churn trap
 
 All revenue joins key on `cloudId`, but a customer that **migrates Confluence sites gets a new

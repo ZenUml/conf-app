@@ -1,21 +1,27 @@
 ---
 name: client-health
 description: >
-  Rank active ZenUML Lite tenants on two independent 0-100 scores —
-  Opportunity (upsell candidate) and Risk (disengagement) — to decide
-  which clients to focus on. Use whenever the user asks "which clients
-  should we focus on", "who's a good upsell candidate", "which tenants
-  are at risk of churning", "health score", or wants a ranked list of
-  Lite tenants by engagement strength or fragility. Scope: Lite only,
-  active tenants only (macro_viewed > 0 in the scoring window). For a
-  SINGLE named tenant's paid status/profile use the `tenant` skill
-  instead; for lifetime revenue/renewals/overdue payers use `marketplace`.
-  Also covers "editor share": how embedded the app is among a site's page
-  editors. Triggers: "editor share", "how embedded", "convertibility",
-  "编辑者占比", "可转化性".
+  Client health for ZenUML Confluence sites. (1) health_score.py ranks
+  active Lite tenants on two independent 0-100 scores, Opportunity
+  (upsell candidate) and Risk (disengagement): "which clients should we
+  focus on", "upsell candidate", "at risk of churning", "health score".
+  health_score is Lite only. (2) editor_share.py measures, for any product
+  (Full, Lite), how embedded the app is among a site's page editors, and
+  `editor_share.py activity <site>` reports how active ONE named site is:
+  creators, savers, publishers, viewers, weekly trend, licences. Triggers:
+  "editor share", "how embedded", "how active is <site>", "site activity",
+  "convertibility", "编辑者占比", "可转化性", "这个客户活跃吗". For one
+  tenant's paid status, seats or contacts use `tenant`; for revenue,
+  renewals and overdue payers use `marketplace`.
 ---
 
-# Client Health Scoring
+# Client Health
+
+Two tools. `health_score.py` (Lite only) ranks Lite tenants. `editor_share.py`
+works for every product: editor share per site or ranked, and `activity` for
+one named site.
+
+## Health score (Lite only)
 
 Two independent percentile scores per active Lite tenant:
 
@@ -75,11 +81,47 @@ on Opportunity if they also have a leftover Lite install with real
 usage. Sanity-check a top-ranked domain against the `tenant` skill
 before treating it as a genuine upsell candidate.
 
+## Site activity (one site, any product)
+
+```bash
+E=.claude/skills/client-health/scripts/editor_share.py
+python3 $E activity example-tenant --repo <checkout with node_modules + marketplace.db>
+python3 $E activity example-tenant --days 30 --until 2026-12-03 --json
+```
+
+For one site, over the window (default 30 days, `--until` inclusive) and the
+prior window of the same length:
+
+| Row | Mixpanel event |
+|---|---|
+| creators | `macro_create_succeeded` |
+| savers | `macro_save_succeeded` |
+| publishers | `macro_publish_completed` |
+| viewers | `macro_viewed` |
+| notice_shown | `license_notice_shown` |
+| upgrade_clicked | `license_notice_upgrade_clicked` |
+
+- Distinct users (`distinct_id` = Atlassian account id) and events per
+  `product_type`, with trend against the prior window. Placeholder ids
+  (`unknown_user_account_id`, ...) are dropped. Internal sites are refused.
+- `events(est)` weights sampled repeats (`macro_viewed`,
+  `license_notice_shown`) by `1/sample_rate`; user counts are not weighted.
+- Weekly distinct users per row (weeks start Monday; `*` = partial week).
+- Editor share of the site for the same `--days` (see below).
+- Licences from the local Marketplace snapshot (`mp_report.py whois --local`,
+  snapshot time printed): one effective licence per app, for example
+  `Full:EVAL→2026-12-24`, `Full:EXPIRED 2026-10-14;Lite:FREE`. Run
+  `mp_report.py sync` in the `--repo` checkout first if the snapshot is old.
+  A failure prints `licences: unavailable (<reason>)`, never a guess.
+
 ## Editor share (embeddedness by page editors)
 
 `scripts/editor_share.py` measures, per site, how many of the people who
-edit pages (D1 `page_updated`, distinct accounts in the window) use the app
-(Mixpanel, same account id, ever since 2025-06-01).
+edit pages use the app (Mixpanel, same account id, ever since 2025-06-01).
+Page editors = distinct accounts with D1 `page_updated` in the window, plus
+the accounts that created or saved a diagram on the site in the window
+(Mixpanel). D1 can miss authors: on 2026-12-03 every one of a Full site's 17
+window authors had no `page_updated` row, which showed `active 0%`.
 
 | Number | Meaning |
 |---|---|
@@ -97,7 +139,7 @@ edit pages (D1 `page_updated`, distinct accounts in the window) use the app
 
 ```bash
 E=.claude/skills/client-health/scripts/editor_share.py
-python3 $E site example-tenant --days 7 --licence          # one site
+python3 $E site example-tenant --days 7 --licence          # one site, one table row
 python3 $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
 # worktree without node_modules: add --repo <checkout with node_modules>
 ```
@@ -106,8 +148,15 @@ Limits:
 
 - Adoption is "ever" (since 2025-06-01) measured against a short editor window.
 - D1 page edits start 2026-10-14; earlier windows are empty (the tool fails).
-- `d1_flag` (D1 misses over 30% of the site's window savers, 5 or more) marks
-  a range, not a point: the true editor count is higher.
+- `d1_flag` (D1 misses over 30% of the site's window savers, 5 or more): the
+  missed authors are now added to the editors, but D1 probably also misses
+  page editors who are not authors, so the true editor count is still higher.
+- Licence column: one effective licence per app (active first, then latest
+  maintenance end), built from `licenseType`, `status` and
+  `maintenanceEndDate`: `Full:PAID`, `Full:EVAL→<end>`, `Full:EVAL-ENDED <end>`,
+  `Full:EXPIRED <end>`, `Lite:FREE`, `Full:LAPSED-LEGACY_FREE` (an ended paid subscription with the app still installed, never paying or a valid free licence: [docs/marketplace/legacy-free.md](../../../docs/marketplace/legacy-free.md)); `ambiguous` when the slug matches more
+  than one cloudId. whois `state` is not used: rows of one app on one cloudId
+  share one transaction aggregate, so an active evaluation showed `LAPSED`.
 - Only full `*.atlassian.net` hostnames count; internal sites are dropped.
 - It measures embeddedness. It is not yet shown to predict conversion.
 

@@ -2,7 +2,7 @@
 
 The `no-license-notice-enabled` Forge flag controls rollout. A Full viewer shows the notice only for an explicitly inactive Forge license, an explicit Forge `license.type === 'LEGACY_FREE'`, or fresh Marketplace evidence for its own installation. A currently active Forge license wins. Missing/malformed license fields by themselves mean unknown and do not show a notice.
 
-Marketplace `LEGACY_FREE` means an expired/cancelled paid subscription whose app was not uninstalled; its report status can still be `active`. Sources: [license definitions](https://developer.atlassian.com/platform/marketplace/licenses/) and [MP-556](https://jira.atlassian.com/browse/MP-556). Do not classify it as a valid free entitlement merely from that status.
+Marketplace `LEGACY_FREE` means an expired/cancelled paid subscription whose app was not uninstalled; its report status can still be `active`. Sources: [license definitions](https://developer.atlassian.com/platform/marketplace/licenses/) and [MP-556](https://jira.atlassian.com/browse/MP-556). Do not classify it as a valid free entitlement merely from that status. Full definition, cases and observed numbers: [Marketplace `LEGACY_FREE` licence](../marketplace/legacy-free.md).
 
 ## When Forge omits the license
 

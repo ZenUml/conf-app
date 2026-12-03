@@ -845,7 +845,7 @@ def cmd_whois(args, auth):
         a = agg.get((r.get("cloudId"), key), {})
         tag, desc, vendor = _license_state(r, a, today)
         apps.append({
-            "app": app, "cloudId": r.get("cloudId"),
+            "app": app, "cloudId": r.get("cloudId"), "host": r.get("cloudSiteHostname"),
             "users": _tier_users(r.get("tier")), "tier": r.get("tier"),
             "status": r.get("status"), "licenseType": r.get("licenseType"),
             "state": tag, "state_desc": desc,

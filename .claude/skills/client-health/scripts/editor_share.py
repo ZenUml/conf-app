@@ -90,6 +90,8 @@ def licence_label(a, today):
         return f"{app}:EVAL→{end}" if end else f"{app}:EVAL"
     if lt == "FREE":
         return f"{app}:FREE"
+    if lt == "LEGACY_FREE":  # ended paid subscription, app still installed (docs/marketplace/legacy-free.md)
+        return f"{app}:LAPSED-LEGACY_FREE"
     return f"{app}:{a.get('state') or lt or '?'}"
 
 

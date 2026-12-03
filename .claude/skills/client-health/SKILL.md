@@ -154,7 +154,7 @@ Limits:
 - Licence column: one effective licence per app (active first, then latest
   maintenance end), built from `licenseType`, `status` and
   `maintenanceEndDate`: `Full:PAID`, `Full:EVAL→<end>`, `Full:EVAL-ENDED <end>`,
-  `Full:EXPIRED <end>`, `Lite:FREE`; `ambiguous` when the slug matches more
+  `Full:EXPIRED <end>`, `Lite:FREE`, `Full:LAPSED-LEGACY_FREE` (an ended paid subscription with the app still installed, never paying or a valid free licence: [docs/marketplace/legacy-free.md](../../../docs/marketplace/legacy-free.md)); `ambiguous` when the slug matches more
   than one cloudId. whois `state` is not used: rows of one app on one cloudId
   share one transaction aggregate, so an active evaluation showed `LAPSED`.
 - Only full `*.atlassian.net` hostnames count; internal sites are dropped.

@@ -47,6 +47,18 @@ class AggregateTest(unittest.TestCase):
         self.assertTrue(o["d1_flag"])
 
 
+    def test_window_authors_missing_from_d1_count_as_active_editors(self):
+        # D1 page_updated can miss every author of a site (2026-12-03: all 17
+        # window savers of one Full site had no page_updated row). They edited
+        # pages in the window, so they are editors and active.
+        flags = {"a": {"viewed"}, "m1": {"saved", "saved_w"}}
+        o = es.aggregate_site("s", {"a", "b"}, flags, {"m1", "m2"})
+        self.assertEqual((o["editors"], o["d1_editors"]), (4, 2))
+        self.assertEqual((o["active"], o["adopters"]), (2, 2))
+        self.assertAlmostEqual(o["active_share"], 0.5)
+        self.assertEqual((o["win_savers"], o["win_missing"]), (2, 2))
+
+
 class FlagTest(unittest.TestCase):
     def test_rule(self):
         self.assertFalse(es.d1_flag(4, 4))      # fewer than 5 savers

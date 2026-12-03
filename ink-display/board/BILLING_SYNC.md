@@ -1,5 +1,11 @@
 # Mixpanel billing snapshot sync
 
+**Current five-section screen:** the Mixpanel panel was removed on 25 November 2026. Capture,
+cache consumption and real observation history continue. Verification returns
+`display_applicable: false`, `served_crop_verified: false`; `verified` then means the exact
+snapshot reached the cache, **not** that it appeared on the tablet. The served-crop description
+below applies only to the previous CUSTOMERS layout.
+
 Capture the visible, fully loaded Data Usage page from the signed-in browser. The only accepted source URL is `https://mixpanel.com/project/3373228/app/settings/org/plan/data-usage`; the accepted organization is `Diagramly.Ai`. Pass a JSON envelope containing `source_url`, `text` (visible page body), and `observed_at` (timezone-aware ISO timestamp of the capture):
 
 ```sh

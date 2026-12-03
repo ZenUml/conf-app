@@ -9,7 +9,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300}
+INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300}
 STALE_FACTOR = 3
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"

@@ -70,13 +70,13 @@ class MixpanelTest(unittest.TestCase):
             with patch.object(layout.Canvas,'text',lambda s,x,y,v,*a,**k:values.append(str(v))):
                 layout.draw_mixpanel(layout.Canvas(),data,210,NOW+timedelta(seconds=seconds))
             self.assertEqual(any(v.startswith('STALE ') for v in values),expected)
-    def test_customers_rail_staleness_follows_mixpanel_only(self):
+    def test_retired_panel_staleness_does_not_change_new_customers(self):
         fresh=Image.open(io.BytesIO(layout.render_page({},None,NOW,set())))
         old_customers=Image.open(io.BytesIO(layout.render_page({},None,NOW,{'customers'})))
         old_mixpanel=Image.open(io.BytesIO(layout.render_page({},None,NOW,{'mixpanel'})))
         box=(0,210,40,686)
         self.assertEqual(fresh.crop(box).tobytes(),old_customers.crop(box).tobytes())
-        self.assertNotEqual(fresh.crop(box).tobytes(),old_mixpanel.crop(box).tobytes())
+        self.assertEqual(fresh.crop(box).tobytes(),old_mixpanel.crop(box).tobytes())
     def test_bounds_diagonal_initial_point_and_right_unchanged(self):
         data=self.fetch();c=layout.Canvas();layout.draw_mixpanel(c,data,210,NOW)
         ink=Image.eval(c.image,lambda p:255-p).getbbox()

@@ -131,7 +131,7 @@ class Funnel(unittest.TestCase):
         out = run(installs, mp=events("s8", macro_viewed=days))
         self.assertEqual([r["name"] for r in out["rows"]], ["s8", "s7", "s6", "s5", "s4", "s3", "s2"])
 
-    def test_rows_reach_back_past_the_two_weeks_but_the_funnel_does_not(self):
+    def test_list_can_fill_with_older_sites_without_changing_weekly_funnel(self):
         installs = [inst("new.atlassian.net", "2026-11-03T00:00:00.000Z"),
                     inst("old1.atlassian.net", "2026-10-10T00:00:00.000Z"),
                     inst("old2.atlassian.net", "2026-09-20T00:00:00.000Z")]
@@ -142,7 +142,9 @@ class Funnel(unittest.TestCase):
 
     def test_no_installs_gives_zero_funnel_and_skips_mixpanel(self):
         out = sites.build([], set(), mock.Mock(side_effect=AssertionError("must not query")), {}, TODAY)
-        self.assertEqual(out, {"funnel": {"now": [0] * 5, "before": [0] * 5}, "rows": []})
+        self.assertEqual(out["funnel"], {"now": [0] * 5, "before": [0] * 5})
+        self.assertEqual(out["rows"], [])
+        self.assertEqual(out["window_labels"], ["31 OCT–06 NOV", "24 OCT–30 OCT"])
 
 
 def eval_rec(host, start, key=FULL, kind="EVALUATION", **extra):
@@ -263,7 +265,7 @@ class Fetch(unittest.TestCase):
                           licenses=lambda: [lic("new.atlassian.net", tier="12 Users")], now=NOW)
         self.assertEqual(out["funnel"]["now"], [1, 1, 0, 0, 0])
         self.assertEqual(out["rows"], [{"product": "LITE", "name": "new", "place": "", "seats": "12", "steps": [True, True, False, False, False], "recent": True}])
-        self.assertIn("createdAt >= '2026-09-07T14:00:00.000Z'", calls[0])  # 8 Sep 00:00 Sydney (AEST, UTC+10): 60 days of rows
+        self.assertIn("createdAt >= '2026-09-07T14:00:00.000Z'", calls[0])  # 8 Sep 00:00 Sydney
         self.assertIn("createdAt < '2026-09-07T14:00:00.000Z'", calls[1])
         self.assertEqual(len(scripts), 1)
         self.assertIn('{"new": 1}', scripts[0])

@@ -124,14 +124,14 @@ class BillingTest(unittest.TestCase):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 flags = sync.verify(data, self.home, timeout=0)
-        self.assertEqual(flags, {'cache_verified': True, 'served_crop_verified': False})
+        self.assertEqual(flags, {'cache_verified': True, 'served_crop_verified': False, 'display_applicable': False})
         self.assertNotIn('SECRET_TOKEN', output.getvalue())
 
     def test_verify_command_is_read_only_for_pending_and_success(self):
         self.save()
         before = self.path.read_bytes()
         for success in (False, True):
-            flags = {'cache_verified': success, 'served_crop_verified': success}
+            flags = {'cache_verified': success, 'served_crop_verified': success, 'display_applicable': False}
             out = io.StringIO()
             with patch('billing_sync.verify', return_value=flags) as verify, contextlib.redirect_stdout(out):
                 code = sync.main(['verify', '--home', str(self.home), '--timeout', '45'])
@@ -153,7 +153,7 @@ class BillingTest(unittest.TestCase):
         self.assertNotIn('SECRET_TOKEN', out.getvalue())
         self.assertEqual(self.path.read_text(), 'SECRET_TOKEN')
 
-    def test_served_image_crop_verification_positive(self):
+    def test_retired_panel_verifies_cache_without_claiming_display_delivery(self):
         from layout import Canvas, draw_mixpanel
         data, _ = self.save()
         cached = {**data, 'history': []}
@@ -169,7 +169,7 @@ class BillingTest(unittest.TestCase):
         canvas.image.save(image_bytes, format='PNG')
         with patch('billing_sync.urlopen', return_value=io.BytesIO(image_bytes.getvalue())):
             self.assertEqual(sync.verify(data, self.home, timeout=0),
-                             {'cache_verified': True, 'served_crop_verified': True})
+                             {'cache_verified': True, 'served_crop_verified': False, 'display_applicable': False})
 
     def test_browser_capture_checks_profile_and_closes_only_owned_resources(self):
         import subprocess

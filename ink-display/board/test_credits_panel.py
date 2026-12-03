@@ -19,7 +19,7 @@ class CreditsPanelTest(unittest.TestCase):
         calls = []
         rows = [{'name': f'Customer {i}'} for i in range(10)]
         with mock.patch.object(layout.Canvas, 'text', lambda s, x, y, value, *a, **k: calls.append((x, y, str(value), a, k))):
-            layout.render_page({'customers': {'rows': rows}, 'credits': SNAPSHOT}, None, datetime.now(), set())
+            layout.draw_credits(layout.Canvas(), SNAPSHOT, 210)
         text = [v for _, _, v, _, _ in calls]
         for i in range(10):
             self.assertNotIn(f'Customer {i}', text)
@@ -36,7 +36,7 @@ class CreditsPanelTest(unittest.TestCase):
     def test_missing_snapshot_shows_unavailable_even_without_customers(self):
         values = []
         with mock.patch.object(layout.Canvas, 'text', lambda s, x, y, v, *a, **k: values.append(str(v))):
-            layout.render_page({}, None, datetime.now(), set())
+            layout.draw_credits(layout.Canvas(), {}, 210)
         self.assertIn('UNAVAILABLE', values)
         self.assertNotIn('PENDING', values)
 
@@ -57,4 +57,5 @@ class CreditsPanelTest(unittest.TestCase):
             now += timedelta(seconds=300)
             state.refresh()
             self.assertEqual(store.load('credits')['status'], 'UNAVAILABLE')
-            self.assertNotEqual(state.png, first)
+            # The retired card remains readable by standalone tools, but is not on the new screen.
+            self.assertEqual(state.png, first)

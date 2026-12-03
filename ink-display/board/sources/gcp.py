@@ -18,16 +18,11 @@ from zoneinfo import ZoneInfo
 PROJECT = "staging-zenuml-27954"
 TABLE = f"{PROJECT}.billing_export.gcp_billing_export_v1_013CED_7C01D9_E7C0B6"
 COST_FILE = Path.home() / ".local/share/kindle-quota/gcp_cost.json"
+PRICE_FILE = Path.home() / ".local/share/remarkable-board/gcp-prices.json"
 SYDNEY = ZoneInfo("Australia/Sydney")
 UNKNOWN = "--"
 MAX_SERVERS = 5
 DAYS = 14
-
-# On-demand USD per hour, us-central1, VM only (no disk). Read 2026-11-06 from the Cloud Billing Catalog
-# API (Compute Engine SKUs): c4n-standard-48 = 48 vCPU x 0.05544 + 180 GB x 0.006301 = 3.795;
-# c4d-highcpu-8 = 8 vCPU x 0.0327035 + 15 GB x 0.003495578 = 0.314.
-RATES = {"c4n-standard-48": 3.80, "c4d-highcpu-8": 0.31}
-
 
 def _tool(name: str) -> str:
     return shutil.which(name) or f"/opt/homebrew/bin/{name}"
@@ -50,9 +45,9 @@ def money(value) -> str:
 
 
 def money_total(value) -> str:
-    if not value:
+    if value is None:
         return UNKNOWN
-    return f"${value / 1000:g}K" if value >= 1000 else f"${value:,.0f}"
+    return f"${value / 1000:.3g}K" if value >= 1000 else f"${value:,.0f}"
 
 
 def duration(since: datetime, now: datetime) -> str:
@@ -64,7 +59,7 @@ def duration(since: datetime, now: datetime) -> str:
     return f"{minutes // 1440}d"
 
 
-def servers(raw: str, now: datetime) -> list:
+def servers(raw: str, now: datetime, rates=None) -> list:
     rows = []
     for item in json.loads(raw):
         up = item.get("status") == "RUNNING"
@@ -72,16 +67,19 @@ def servers(raw: str, now: datetime) -> list:
         when = datetime.fromisoformat(stamp) if stamp else None
         word = "up" if up else "off"
         status = f"{word} {duration(when, now)}" if when else word
-        if (item.get("scheduling") or {}).get("provisioningModel") == "SPOT":
+        model = (item.get("scheduling") or {}).get("provisioningModel", "STANDARD")
+        if model == "SPOT":
             status += ", spot"
         machine = item["machineType"].rsplit("/", 1)[-1]
-        rate = RATES.get(machine)
+        zone = item["machineType"].split("/zones/")[-1].split("/")[0]
+        region = zone.rsplit("-", 1)[0]
+        rate = (rates or {}).get(f"{region}/{machine}/{model}")
         rows.append((up, when, {
             "name": item["name"].removeprefix("diagramly-"),
             "machine": machine,
             "disk": f"{sum(int(d.get('diskSizeGb', 0)) for d in item.get('disks', []))} GB",
             "status": status,
-            "rate": f"{rate:.2f}" if rate else UNKNOWN,
+            "rate": f"{rate:.4f}" if rate is not None else UNKNOWN,
             "up": up,
         }))
     epoch = datetime.fromtimestamp(0, SYDNEY)
@@ -92,7 +90,8 @@ def servers(raw: str, now: datetime) -> list:
 def spend_sql(today) -> str:
     first = today - timedelta(days=DAYS - 1)
     return (f"SELECT FORMAT_DATE('%Y-%m-%d', DATE(usage_start_time, 'Australia/Sydney')) AS day, "
-            f"invoice.month AS invoice_month, SUM(cost) AS cost FROM `{TABLE}` "
+            f"invoice.month AS invoice_month, SUM(cost) AS cost, CAST(MAX(usage_start_time) AS STRING) AS usage_at, "
+            f"CAST(MAX(export_time) AS STRING) AS export_at FROM `{TABLE}` "
             f"WHERE DATE(usage_start_time, 'Australia/Sydney') >= DATE '{first.replace(day=1).isoformat()}' "
             f"GROUP BY day, invoice_month")
 
@@ -105,23 +104,44 @@ def read_credit(path: Path) -> tuple:
         return None, None
 
 
-def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: datetime | None = None) -> dict:
+def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: datetime | None = None,
+          price_file: Path = PRICE_FILE) -> dict:
     now = (now or datetime.now(SYDNEY)).astimezone(SYDNEY)
     today = now.date()
     by_day, by_invoice = {}, {}
-    for row in json.loads(bq(spend_sql(today))):
+    billing = json.loads(bq(spend_sql(today)))
+    for row in billing:
         cost = float(row["cost"] or 0)
         by_day[row["day"]] = by_day.get(row["day"], 0.0) + cost
         by_invoice[row["invoice_month"]] = by_invoice.get(row["invoice_month"], 0.0) + cost
     days = [today - timedelta(days=DAYS - 1 - i) for i in range(DAYS)]
     credit_left, credit_total = read_credit(cost_file)
+    try:
+        credit_data = json.loads(cost_file.read_text())
+        observed = datetime.fromisoformat(credit_data["read_at"]).astimezone(SYDNEY)
+        credit_stamp = observed.strftime("%d %b %H:%M")
+        credit_stale = (now - observed).total_seconds() > 86400
+    except (OSError, ValueError, KeyError, TypeError):
+        credit_stamp, credit_stale = "—", True
+    try:
+        prices = json.loads(price_file.read_text())
+        checked = datetime.fromisoformat(prices["checked_at"])
+        rates = prices["rates"] if checked.tzinfo and 0 <= (now - checked).total_seconds() <= 86400 else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        rates = {}
+    raw_servers = gcloud()
+    rows = servers(raw_servers, now, rates)
+    usage = max((r.get("usage_at", "") for r in billing), default="")
+    usage_label = usage[:16] + " UTC" if usage else "—"
     return {
-        "today": money(by_day.get(today.isoformat(), 0.0)),
-        "yesterday": money(by_day.get((today - timedelta(days=1)).isoformat(), 0.0)),
+        "today": money(by_day.get(today.isoformat())),
+        "yesterday": money(by_day.get((today - timedelta(days=1)).isoformat())),
         "month_label": now.strftime("%b").upper(),
-        "month": money(by_invoice.get(now.strftime("%Y%m"), 0.0)),
+        "month": money(by_invoice.get(now.strftime("%Y%m"))),
         "credit": money(credit_left),
+        "credit_label": "CREDIT STALE" if credit_stale else "CREDIT LEFT",
         "credit_total": money_total(credit_total),
-        "daily": [{"day": f"{d.day}", "cost": round(by_day.get(d.isoformat(), 0.0), 2)} for d in days],
-        "servers": servers(gcloud(), now),
+        "daily": [{"day": f"{d.day}", "cost": round(by_day[d.isoformat()], 2) if d.isoformat() in by_day else None} for d in days] if billing else [],
+        "servers": rows,
+        "footer": f"VMs {now:%d %b %H:%M} / usage {usage_label} / credit {credit_stamp} / {len(rows)} of {len(json.loads(raw_servers))} / USD before credits",
     }

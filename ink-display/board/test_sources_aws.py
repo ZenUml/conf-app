@@ -22,6 +22,14 @@ class AwsTest(unittest.TestCase):
         self.cost_days = None
         self.cost_hours = None
         self.write("aws-prices.json", {"rates": {"region-a/large": 0.2898}})
+        self.instances = [
+            {"InstanceId": "i-stopped", "State": {"Name": "stopped"}, "InstanceType": "large",
+             "LaunchTime": "2026-11-20T00:00:00+00:00", "Tags": [{"Key": "conf-ci-pool", "Value": "x"}],
+             "BlockDeviceMappings": [{"Ebs": {"VolumeId": "vol-1"}}, {"Ebs": {"VolumeId": "vol-2"}}]},
+            {"InstanceId": "i-running", "State": {"Name": "running"}, "InstanceType": "small",
+             "LaunchTime": "2026-11-25T07:30:00+00:00",  # 3 h before NOW (10:30 UTC)
+             "Tags": [{"Key": "diagramly-ci-pool", "Value": "x"}],
+             "InstanceLifecycle": "spot", "Placement": {"AvailabilityZone": "region-a-1"}}]
 
     def write(self, name, data, stamp=NOW):
         (self.home / name).write_text(json.dumps({"checked_at": stamp.isoformat(), **data}))
@@ -33,11 +41,7 @@ class AwsTest(unittest.TestCase):
         if operation == "describe-instances":
             if "region-empty" in args:
                 return {"Reservations": []}
-            return {"Reservations": [{"Instances": [
-                {"InstanceId": "i-stopped", "State": {"Name": "stopped"}, "InstanceType": "large",
-                 "BlockDeviceMappings": [{"Ebs": {"VolumeId": "vol-1"}}, {"Ebs": {"VolumeId": "vol-2"}}]},
-                {"InstanceId": "i-running", "State": {"Name": "running"}, "InstanceType": "small",
-                 "InstanceLifecycle": "spot", "Placement": {"AvailabilityZone": "region-a-1"}}]}]}
+            return {"Reservations": [{"Instances": self.instances}]}
         if operation == "describe-volumes":
             return {"Volumes": [{"VolumeId": "vol-1", "Size": 30}, {"VolumeId": "vol-2", "Size": 45}]}
         if operation == "describe-spot-price-history":
@@ -69,6 +73,38 @@ class AwsTest(unittest.TestCase):
         self.assertEqual([s["rate"] for s in data["servers"]], ["0.0347", "0.2898"])
         self.assertEqual(data["servers"][1]["disk"], "75 GB")
         self.assertEqual((data["today"], data["yesterday"], data["month"], data["daily"]), ("--", "--", "--", []))
+
+    def test_running_runner_shows_uptime_from_launch_time_and_stopped_shows_state_only(self):
+        servers = {s["name"]: s for s in self.fetch()["servers"]}
+        self.assertEqual(servers["i-running"]["status"], "running 3h, spot")
+        self.assertTrue(servers["i-running"]["up"])
+        self.assertEqual(servers["i-stopped"]["status"], "stopped")
+        self.assertFalse(servers["i-stopped"]["up"])
+
+    def test_only_ci_pool_instances_are_listed(self):
+        self.instances.append({"InstanceId": "i-untagged", "State": {"Name": "running"}, "InstanceType": "small",
+                               "LaunchTime": "2026-11-25T10:00:00+00:00",
+                               "Tags": [{"Key": "Name", "Value": "amp-runner"}, {"Key": "purpose", "Value": "x"}]})
+        data = self.fetch()
+        self.assertEqual([s["name"] for s in data["servers"]], ["i-running", "i-stopped"])
+        self.assertIn("2 of 2 VMs", data["footer"])
+
+    def test_all_five_pool_runners_fit_ahead_of_untagged_instances(self):
+        def runner(name, state, pool):
+            return {"InstanceId": f"i-{name}", "State": {"Name": state}, "InstanceType": "small",
+                    "LaunchTime": "2026-11-25T10:00:00+00:00",
+                    "Tags": [{"Key": "Name", "Value": name}, {"Key": pool, "Value": "x"}]}
+        self.instances = [
+            {"InstanceId": "i-amp", "State": {"Name": "stopped"}, "InstanceType": "small",
+             "Tags": [{"Key": "Name", "Value": "amp-runner"}]},
+            runner("conf-aws-use1", "running", "conf-ci-pool"),
+            runner("conf-aws-usw2", "running", "conf-ci-pool"),
+            runner("conf-aws-apse2", "stopped", "conf-ci-pool"),
+            runner("diagramly-ci-use1-a", "stopped", "diagramly-ci-pool"),
+            runner("diagramly-ci-use1-b", "stopped", "diagramly-ci-pool")]
+        names = [s["name"] for s in self.fetch()["servers"]]
+        self.assertEqual(names, ["conf-aws-use1", "conf-aws-usw2", "conf-aws-apse2", "diagramly-ci-use1-a",
+                                 "diagramly-ci-use1-b"])
 
     def test_expired_quotes_unknown_and_old_credit_keeps_its_observation(self):
         data = self.fetch(now=NOW + timedelta(days=2))

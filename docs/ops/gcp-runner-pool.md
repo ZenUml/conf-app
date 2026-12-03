@@ -1,5 +1,7 @@
 # GCP runner pool for E2E shards
 
+> **Retired 2026-12-03.** The daily regression's shards run on the [AWS pool](aws-runner-pool.md) (`aws-conf`); no workflow selects `gcp-conf` and `E2E_POOL_RUNNER` has no GCP value. Nothing has been deleted yet: the two VMs (`conf-ci-c4n48`, `conf-ci-c4n48-b`, stopped: `TERMINATED` on 2026-12-03), their disks, the Cloud Run wakers `conf-e2e-waker(-b)`, their two repo `workflow_job` webhooks, the Cloud Scheduler sweep jobs and the 48 `gcp-conf` runner registrations remain, and the GCP disks keep costing money until they are removed. With no `gcp-conf` job queued, the wakers and sweeps have nothing to start. `scripts/aws-runner` still uses `scripts/gcp-runner/runner-job-hook.sh`, so `scripts/gcp-runner/` stays until that hook moves. The rest of this page describes the pool as it ran, and its density and security findings still apply to the AWS pool.
+
 The org is on GitHub's free plan, which runs at most 20 GitHub-hosted jobs at once ([limits](https://docs.github.com/en/actions/reference/limits)). The daily regression needs more than that. Daily run 45072127650 (2026-11-22) had 91 jobs and spent 361 s at the cap. Some shards waited up to 536 s for a runner. Adding hosted shards only moves that wait to another variant. Self-hosted runners are outside that table, so the pool adds capacity beyond the 20 hosted jobs. GitHub's docs do not say this outright: it is inferred from the limits page.
 
 The pool is the conf-app copy of the design diagramly.ai has run since 2026-10-30 (`diagramly.ai` `docs/testing/self-hosted-runner.md`).
@@ -47,12 +49,7 @@ Never route PR code to the pool. A PR's E2E checks out the PR head, and the VM i
 
 ## Switch back to hosted runners
 
-```bash
-gh variable set E2E_POOL_RUNNER --body hosted -R ZenUml/conf-app
-gh variable delete E2E_POOL_RUNNER -R ZenUml/conf-app
-```
-
-The first command sends the daily regression back to 8 hosted shards per variant. The second returns it to the pool. `E2E_POOL_RUNNER=aws` sends it to the AWS copy of this pool instead ([aws-runner-pool.md](aws-runner-pool.md)).
+Retired with the pool: see [Switch pools](aws-runner-pool.md#switch-pools) on the AWS page.
 
 ## Setup (idempotent)
 

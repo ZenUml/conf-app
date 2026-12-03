@@ -1,6 +1,8 @@
 # AWS runner pool for E2E shards
 
-The AWS copy of the [GCP runner pool](gcp-runner-pool.md), built on 2026-11-24 to spend the AWS Activate credit (AWS account `Diagramly`, $9,000, valid to 2028-11-30; EC2 is an eligible service). It serves the same jobs as the GCP pool: the `test` shards of `e2e-test.yml` in the daily regression. PR jobs never use it (see the GCP doc for why).
+**This is the default pool** for the daily regression's E2E shards since 2026-12-03. The [GCP pool](gcp-runner-pool.md) it was copied from is retired: no workflow selects `gcp-conf` any more, but its VMs, wakers, webhooks and runner registrations still exist (see that page).
+
+The pool was built on 2026-11-24 to spend the AWS Activate credit (AWS account `Diagramly`, $9,000, valid to 2028-11-30; EC2 is an eligible service). It serves only the `test` shards of `e2e-test.yml` in the daily regression (`staging-transaction.yml`): Lite, Full and Diagramly run 16 shards each on the pool; AsyncAPI keeps 8 hosted shards. PR jobs never use it (see [Which jobs use it](#which-jobs-use-it)).
 
 ```
 job queued (runs-on: aws-conf)
@@ -23,17 +25,28 @@ if a job was queued < 15 min ago                                                
 | Waker | Lambda `conf-ci-waker` (`ap-southeast-2`, role `conf-ci-waker`: describe, start and tag only instances with the pool tag), secret `/conf-ci/gha-webhook-secret` (SSM SecureString) |
 | Scripts | `scripts/aws-runner/` (`pool.sh`, `provision.sh`, `install.sh`, `setup.sh`, `idle-stop.sh`, `waker-deploy.sh`, `waker/`); the job hook is shared with `scripts/gcp-runner/runner-job-hook.sh` |
 
+## Which jobs use it
+
+Only the `test` (shard) job of `e2e-test.yml`, and only when the caller passes `runner: aws-conf`. Today only `staging-transaction.yml` does, and only `daily-regression.yml` (schedule and `workflow_dispatch`) calls it. `scripts/ci/daily-regression.node-test.mjs` fails if another workflow routes a job to the pool or calls the transaction.
+
+Never route PR code to the pool. A PR's E2E checks out the PR head, and the instances are persistent. conf-app is public, and fork PR workflows need approval only from first-time contributors (the owner kept that setting on 2026-11-23). So a returning outside contributor could change a workflow to `runs-on: aws-conf` and run code on an instance without review. The defences are:
+
+- the `aws-conf` label is not used by any `pull_request` job;
+- job containers and the `gha` user cannot reach the instance metadata service, so they cannot get the instance role's credentials;
+- the instances hold no repo secrets on disk.
+
 ## Switch pools
 
 ```bash
-gh variable set E2E_POOL_RUNNER --body aws -R ZenUml/conf-app     # AWS pool
-gh variable delete E2E_POOL_RUNNER -R ZenUml/conf-app             # GCP pool (default)
 gh variable set E2E_POOL_RUNNER --body hosted -R ZenUml/conf-app  # 8 hosted shards per variant
+gh variable delete E2E_POOL_RUNNER -R ZenUml/conf-app             # AWS pool (default)
 ```
+
+No value selects the GCP pool any more. To go back to it, revert the PR that retired it.
 
 ## Setup (idempotent)
 
-Needs AWS credentials for the account (`aws login --profile diagramly-bedrock`) and `gh` as a repo admin.
+Needs AWS credentials for the account and `gh` as a repo admin. `pool.sh` defaults to profile `diagramly-bedrock` (`aws login --profile diagramly-bedrock`); set `AWS_PROFILE` to use another. Profile `amp-runner` (IAM user `amp-runner-admin`, same account `137748620667`) can read the instances but not list or change the Lambda (2026-12-03).
 
 ```bash
 bash scripts/aws-runner/provision.sh    # IAM, security groups, instances

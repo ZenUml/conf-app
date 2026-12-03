@@ -12,7 +12,8 @@
 # Otherwise it does a full refresh on the first good pull at least six hours after the last full draw.
 # A failed fetch is retried FETCH_RETRIES times (default 2), FETCH_RETRY_WAIT seconds apart (default 5), in the same poll.
 # START_NET_WAIT= (seconds, default 90; 0 skips) is how long the service waits for Wi-Fi before the first fetch after boot.
-# LOW_BATTERY= (percent, default 15; 0 turns it off): at or below that level on battery the tablet stops polling,
+# LOW_BATTERY= (percent, default 0 = off: the board keeps pulling at its normal interval at any battery level and the
+# battery icon on the board shows the level). Opt-in: at or below that level on battery the tablet stops polling,
 # draws one "BATTERY n% - PLEASE CHARGE" notice (only when the display server is already running) and checks the
 # battery every LOW_INTERVAL= seconds (default 3600) until it charges. Polling then resumes with a full refresh.
 # BOARD_ONCE=1 runs a single iteration, BOARD_LOOPS=n runs n (tests).
@@ -274,7 +275,7 @@ case "$night_interval" in "" | *[!0-9]*) night_interval=3600 ;; esac
 start_wait="$(conf_value START_NET_WAIT)"
 case "$start_wait" in "" | *[!0-9]*) start_wait=90 ;; esac
 low_battery="$(conf_value LOW_BATTERY)"
-case "$low_battery" in "" | *[!0-9]*) low_battery=15 ;; esac
+case "$low_battery" in "" | *[!0-9]*) low_battery=0 ;; esac
 low_interval="$(conf_value LOW_INTERVAL)"
 case "$low_interval" in "" | *[!0-9]*) low_interval=3600 ;; esac
 low_mode=0

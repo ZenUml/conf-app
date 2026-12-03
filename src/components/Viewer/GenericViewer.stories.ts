@@ -1931,3 +1931,69 @@ export const McpPromoFullscreenCard: Story = {
     await expect(canvas.getByTestId('connect-mcp-btn')).toBeInTheDocument()
   },
 }
+
+// Eight participants and enough messages to open fitted by height, narrower
+// than the Fullscreen pane: the shape of the diagram in the 2026-12-03 Clarity
+// replay, written from scratch (the real one belongs to a customer).
+const SAMPLE_SEQUENCE_WIDE_TALL = `@Actor Customer
+Gateway
+AuthService
+OrderService
+PaymentService
+LedgerService
+NotificationService
+AuditLog
+Customer->Gateway.placeOrder(request) {
+  Gateway->AuthService.verifyToken(token)
+  Gateway->OrderService.createOrder(request) {
+    OrderService->PaymentService.authorise(amount) {
+      PaymentService->LedgerService.reserve(amount)
+      PaymentService->AuditLog.record("authorised")
+    }
+    if(authorised) {
+      OrderService->LedgerService.commit(orderId)
+      OrderService->NotificationService.sendConfirmation(orderId)
+    } else {
+      OrderService->NotificationService.sendFailure(orderId)
+    }
+    OrderService->AuditLog.record("order created")
+  }
+  loop(retry) {
+    Gateway->NotificationService.poll(orderId)
+  }
+  Gateway->AuditLog.record("request done")
+}`
+
+function sequenceFullscreenDecorator(code: string) {
+  return () => {
+    configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
+    return { template: '<div style="height: 560px; display: flex; flex-direction: column;"><story /></div>' }
+  }
+}
+
+/** Fullscreen ZenUML at rest, two participants: the fitted layout zoom starts from. */
+export const SequenceFullscreenSmallAtRest: Story = {
+  name: 'Fullscreen — ZenUML small diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/** Fullscreen ZenUML at rest, a tall eight-participant diagram fitted by height. */
+export const SequenceFullscreenWideTallAtRest: Story = {
+  name: 'Fullscreen — ZenUML tall diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/** Fullscreen ZenUML at rest, about 3000px wide: both ends must stay reachable by panning. */
+export const SequenceFullscreenVeryWideAtRest: Story = {
+  name: 'Fullscreen — ZenUML very wide diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(
+    Array.from({ length: 22 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`).join('\n') + '\n' +
+    Array.from({ length: 21 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}->Service${String(i + 2).padStart(2, '0')}: step ${i + 1}`).join('\n'),
+  )],
+  render: () => renderZenUmlFullscreenViewer(),
+}

@@ -54,14 +54,52 @@ def d1_flag(win_savers, win_missing):
     return win_savers >= 5 and win_missing / win_savers > 0.3
 
 
-def licence_summary(whois, max_apps=6):
+def _mend(a):
+    return str(a.get("mEnd") or "")[:10]
+
+
+def effective_licences(whois):
+    """One row per app: active beats inactive, then the latest maintenance end.
+    whois `state` is not trusted: rows of one app on one cloudId share a
+    transaction aggregate, so an active evaluation inherits a legacy licence's
+    LAPSED state."""
+    best = {}
+    for a in (whois or {}).get("apps", []):
+        k = (a.get("status") == "active", _mend(a))
+        if a["app"] not in best or k > best[a["app"]][0]:
+            best[a["app"]] = (k, a)
+    return [best[n][1] for n in sorted(best)]
+
+
+def licence_label(a, today):
+    """Label from raw fields: Full:EVAL→2026-12-24, Full:EXPIRED 2026-10-14, Lite:FREE.
+    None for an inactive licence without an end date (nothing to report)."""
+    app, end = a["app"], _mend(a)
+    lt = (a.get("licenseType") or "").upper()
+    if a.get("status") != "active":
+        return f"{app}:EXPIRED {end}" if end else None
+    if lt == "EVALUATION":
+        if end and end < today:
+            return f"{app}:EVAL-ENDED {end}"
+        return f"{app}:EVAL→{end}" if end else f"{app}:EVAL"
+    if lt == "FREE":
+        return f"{app}:FREE"
+    return f"{app}:{a.get('state') or lt or '?'}"
+
+
+def licence_summary(whois, max_apps=6, today=None):
     """Reduce a `whois --json` result to (seats, licence). More than
-    max_apps active apps means an unknown slug matched the whole table."""
-    apps = [a for a in (whois or {}).get("apps", []) if a.get("status") == "active"]
-    if len(apps) > max_apps:
+    max_apps active apps means an unknown slug matched the whole table.
+    seats: largest user tier among active licences (None if unknown)."""
+    today = today or dt.date.today().isoformat()
+    rows = (whois or {}).get("apps", [])
+    if sum(a.get("status") == "active" for a in rows) > max_apps:
         return None, "unmatched"
-    seats = max([a.get("users") or 0 for a in apps], default=None)
-    lic = ";".join(sorted(f"{a['app']}:{a['state']}" for a in apps)) or "none"
+    if len({a.get("cloudId") for a in rows if a.get("cloudId")}) > 1:
+        return None, "ambiguous"
+    eff = effective_licences(whois)
+    seats = max([a["users"] for a in eff if a.get("status") == "active" and a.get("users")], default=None)
+    lic = ";".join(sorted(filter(None, (licence_label(a, today) for a in eff)))) or "none"
     return seats, lic
 
 

@@ -120,15 +120,17 @@ def ingest(envelope, home=HOME, period_start=None, now=None):
         return candidate, changed
 
 def verify(snapshot, home=HOME, timeout=60):
-    """Wait for both cache consumption and the actual served panel; never expose URL."""
+    """Verify cache consumption; compare a served crop only when that panel is displayed."""
+    from layout import SECTIONS
+    displayed = 'customers' in SECTIONS
     deadline = time.monotonic() + min(60, max(0, timeout))
-    flags = {'cache_verified': False, 'served_crop_verified': False}
+    flags = {'cache_verified': False, 'served_crop_verified': False, 'display_applicable': displayed}
     while True:
         try:
             cached = json.loads((Path(home) / 'cache/mixpanel.json').read_text())['data']
             flags['cache_verified'] = all(cached.get(k) == snapshot[k] for k in ('checked_at', 'period_start', 'period_end')) and all(
                 all(cached[k].get(field) == snapshot[k][field] for field in ('used', 'limit')) for k in ('events', 'session_replay'))
-            if flags['cache_verified']:
+            if flags['cache_verified'] and displayed:
                 from PIL import Image, ImageChops
                 from layout import Canvas, draw_mixpanel
                 config = json.loads((Path(home) / 'config.json').read_text())
@@ -141,7 +143,7 @@ def verify(snapshot, home=HOME, timeout=60):
                 flags['served_crop_verified'] = ImageChops.difference(served.crop(crop), canvas.image.crop(crop)).getbbox() is None
         except Exception:
             pass  # private paths, config and token must never enter diagnostics
-        if flags['served_crop_verified'] or time.monotonic() >= deadline:
+        if flags['served_crop_verified'] or (flags['cache_verified'] and not displayed) or time.monotonic() >= deadline:
             return flags
         time.sleep(min(1, max(0, deadline - time.monotonic())))
 
@@ -216,7 +218,7 @@ def main(argv=None):
         if args.command == 'verify':
             snapshot = read_snapshot(args.home)
             flags = verify(snapshot, args.home, args.timeout)
-            print(json.dumps({'status': 'verified' if flags['served_crop_verified'] else 'pending', 'changed': False, **snapshot, 'observed_at': snapshot['checked_at'], **flags}, separators=(',', ':')))
+            print(json.dumps({'status': 'verified' if flags['cache_verified'] and (flags['served_crop_verified'] or not flags['display_applicable']) else 'pending', 'changed': False, **snapshot, 'observed_at': snapshot['checked_at'], **flags}, separators=(',', ':')))
             return 0
         if args.command == 'sync':
             envelope = browser_capture()
@@ -227,7 +229,7 @@ def main(argv=None):
             envelope = json.loads(raw)
         snapshot, changed = ingest(envelope, args.home, args.period_start)
         flags = verify(snapshot, args.home, args.timeout) if args.verify else {'cache_verified': False, 'served_crop_verified': False}
-        print(json.dumps({'status': ('verified' if flags['served_crop_verified'] else 'pending') if args.verify else 'saved', 'changed': changed, **snapshot, 'observed_at': snapshot['checked_at'], **flags}, separators=(',', ':')))
+        print(json.dumps({'status': ('verified' if flags['cache_verified'] and (flags['served_crop_verified'] or not flags['display_applicable']) else 'pending') if args.verify else 'saved', 'changed': changed, **snapshot, 'observed_at': snapshot['checked_at'], **flags}, separators=(',', ':')))
         return 0
     except Invalid as error:
         if str(error) == 'needs_browser':

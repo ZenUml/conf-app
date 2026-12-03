@@ -398,3 +398,68 @@ describe('Test 6 — publish-committing clears the draft before the editor close
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Test 7 — changes the user did not make are not drafts
+// ---------------------------------------------------------------------------
+// Staging repro (2026-12-02): opening an untitled diagram let the AI
+// auto-title set the title, and the editor stored the code with a trailing
+// newline. Both made the editor write a draft with no user input, so every
+// later open showed "Unsaved changes" for content equal to the saved diagram,
+// and the auto-title write overwrote a real draft the user had kept with
+// "Not now".
+describe('Test 7 — only content changes create a draft', () => {
+  it('writes no draft when only the title changes (AI auto-title)', async () => {
+    const store = makeStore({ title: '' });
+    await mountHeader(store);
+    vi.useFakeTimers();
+
+    store.commit('updateTitle', 'Generated Title');
+    await vi.runAllTimersAsync();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('writes no draft when the code differs only by trailing whitespace', async () => {
+    const store = makeStore();
+    await mountHeader(store);
+    vi.useFakeTimers();
+
+    store.commit('updateCode2', 'A->B: hello\n');
+    await vi.runAllTimersAsync();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('keeps the edited title in a draft when the content also changed', async () => {
+    const store = makeStore();
+    await mountHeader(store);
+
+    store.commit('updateCode2', 'A->B: edited');
+    store.commit('updateTitle', 'Edited Title');
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY)!);
+    expect(draft.code).toBe('A->B: edited');
+    expect(draft.title).toBe('Edited Title');
+  });
+
+  it('offers no banner for a stored draft whose content equals the saved diagram, and clears it', async () => {
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ code: 'A->B: hello\n', title: 'Generated Title', savedAt: Date.now() + 5000 }),
+    );
+    const emitted: any[] = [];
+    EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
+
+    await mountHeader(makeStore());
+
+    EventBus.$off('draft-available');
+    expect(emitted).toHaveLength(0);
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+});

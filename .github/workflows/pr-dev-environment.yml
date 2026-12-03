@@ -29,7 +29,9 @@
 #   - Alongside PR validation, not instead of it: E2E still runs on the shared
 #     `pr` slot (pr-validation.yml). This workflow takes no staging or PR-slot lock.
 #   - Same-repository PRs only: fork PRs get no secrets.
-#   - On close (merged or not) the environment is uninstalled and deleted.
+#   - On close (merged or not) the environment is uninstalled and deleted
+#     (scripts/ci/pr-dev-env-sweep.mjs). If that run fails or never runs,
+#     pr-dev-environment-sweeper.yml removes the leftover on its daily run.
 name: PR dev environment
 
 on:
@@ -44,6 +46,8 @@ concurrency:
 
 permissions:
   contents: read
+  # The cleanup job re-reads the PR state before removing anything.
+  pull-requests: read
 
 env:
   FORGE_EMAIL: "${{ vars.FORGE_EMAIL }}"
@@ -178,20 +182,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # Both steps tolerate "nothing to remove": a PR whose deploy never ran
-      # (or was already cleaned up) has no install and no environment.
-      - name: Uninstall from every site
+      # Tolerates "nothing to remove" (a PR whose deploy never ran has no install
+      # and no environment), but fails when a Forge call fails or its output does
+      # not parse. A failure here is retried by pr-dev-environment-sweeper.yml.
+      - name: Uninstall from every site and delete the Forge environment
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           pnpm forge:deploy:disable-analytics
-          for site in $(pnpm exec forge install list -e "$FORGE_ENV" --json 2>/dev/null \
-              | jq -r '.[] | select(.environment == env.FORGE_ENV) | .site' | sort -u); do
-            pnpm exec forge uninstall --site "$site" --product confluence -e "$FORGE_ENV" </dev/null
-          done
-
-      - name: Delete the Forge environment
-        run: |
-          if pnpm exec forge environments list 2>/dev/null | grep -qE "[[:space:]]${FORGE_ENV}[[:space:]]"; then
-            pnpm exec forge environments delete -e "$FORGE_ENV" --non-interactive
-          else
-            echo "Forge environment ${FORGE_ENV} does not exist"
-          fi
+          node scripts/ci/pr-dev-env-sweep.mjs cleanup "${{ github.event.pull_request.number }}"

@@ -1931,3 +1931,97 @@ export const McpPromoFullscreenCard: Story = {
     await expect(canvas.getByTestId('connect-mcp-btn')).toBeInTheDocument()
   },
 }
+
+// Eight participants and enough messages to open fitted by height, narrower
+// than the Fullscreen pane: the shape of the diagram in the 2026-12-03 Clarity
+// replay, written from scratch (the real one belongs to a customer).
+const SAMPLE_SEQUENCE_WIDE_TALL = `@Actor Customer
+Gateway
+AuthService
+OrderService
+PaymentService
+LedgerService
+NotificationService
+AuditLog
+Customer->Gateway.placeOrder(request) {
+  Gateway->AuthService.verifyToken(token)
+  Gateway->OrderService.createOrder(request) {
+    OrderService->PaymentService.authorise(amount) {
+      PaymentService->LedgerService.reserve(amount)
+      PaymentService->AuditLog.record("authorised")
+    }
+    if(authorised) {
+      OrderService->LedgerService.commit(orderId)
+      OrderService->NotificationService.sendConfirmation(orderId)
+    } else {
+      OrderService->NotificationService.sendFailure(orderId)
+    }
+    OrderService->AuditLog.record("order created")
+  }
+  loop(retry) {
+    Gateway->NotificationService.poll(orderId)
+  }
+  Gateway->AuditLog.record("request done")
+}`
+
+function sequenceFullscreenDecorator(code: string, extras: { byline?: boolean; watermark?: boolean } = {}) {
+  return () => {
+    configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
+    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899' })
+    if (extras.watermark) {
+      ;(useCustomerSuccessService as any).__resetForTests()
+      stubResponses.remote.push({
+        match: '/api/space-status',
+        body: {
+          isPaid: false,
+          decisionKnown: true,
+          enforcement: {
+            stage: 'watermark', count: 59228, limit: 100,
+            effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+          },
+        },
+      })
+    }
+    return { template: '<div style="height: 560px; display: flex; flex-direction: column;"><story /></div>' }
+  }
+}
+
+/** Fullscreen ZenUML at rest, two participants: the fitted layout zoom starts from. */
+export const SequenceFullscreenSmallAtRest: Story = {
+  name: 'Fullscreen — ZenUML small diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/** Fullscreen ZenUML at rest, a tall eight-participant diagram fitted by height. */
+export const SequenceFullscreenWideTallAtRest: Story = {
+  name: 'Fullscreen — ZenUML tall diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+const SAMPLE_SEQUENCE_VERY_WIDE =
+  Array.from({ length: 22 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`).join('\n') + '\n' +
+  Array.from({ length: 21 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}->Service${String(i + 2).padStart(2, '0')}: step ${i + 1}`).join('\n')
+
+/** Fullscreen ZenUML at rest, about 2200px wide: both ends must stay reachable by panning. */
+export const SequenceFullscreenVeryWideAtRest: Story = {
+  name: 'Fullscreen — ZenUML very wide diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_VERY_WIDE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/**
+ * Fullscreen ZenUML with the byline under it and the Lite license watermark:
+ * a zoomed diagram that reaches past the column must stay under the watermark
+ * and must not paint over the byline row.
+ */
+export const SequenceFullscreenBylineAndWatermark: Story = {
+  name: 'Fullscreen — ZenUML with byline and license watermark',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL, { byline: true, watermark: true })],
+  render: () => renderZenUmlFullscreenViewer(),
+}

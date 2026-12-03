@@ -32,7 +32,7 @@ if ! aws iam get-instance-profile --instance-profile-name "$INSTANCE_ROLE" >/dev
 fi
 
 for entry in "${POOL_INSTANCES[@]}"; do
-	read -r region type prefix <<<"$entry"
+	read -r region type prefix role <<<"$entry"
 	id=$(pool_instance_id "$region")
 	if [ -n "$id" ]; then
 		echo "$region: $id already exists"
@@ -67,7 +67,7 @@ for entry in "${POOL_INSTANCES[@]}"; do
 			--instance-initiated-shutdown-behavior stop \
 			--metadata-options HttpTokens=required,HttpPutResponseHopLimit=1,InstanceMetadataTags=enabled \
 			--block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=200,VolumeType=gp3,DeleteOnTermination=true}' \
-			--tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$prefix},{Key=$POOL_TAG,Value=$POOL_LABEL},{Key=runner-prefix,Value=$prefix}]" \
+			--tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$prefix},{Key=$POOL_TAG,Value=$POOL_LABEL},{Key=runner-prefix,Value=$prefix},{Key=pool-role,Value=${role:-primary}}]" \
 			"ResourceType=volume,Tags=[{Key=Name,Value=$prefix},{Key=$POOL_TAG,Value=$POOL_LABEL}]" \
 			--query 'Instances[0].InstanceId' --output text 2>"${TMPDIR:-/tmp}/run-$region.err"); then
 			echo "$region: launched $id ($type, $subnet)"

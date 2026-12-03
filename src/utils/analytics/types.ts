@@ -866,6 +866,9 @@ export type AnalyticsProperties = {
   // created no diagram of this app on this site; 'lapsed_creator' last created
   // more than 30 days ago. Active creators are not shown the banner.
   insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
+  // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
+  insert_hint_design?: 'strip' | 'animation';
   // page_editor_opened: ISO start of this account's 30-day cycle on this site.
   editor_cycle_start?: string;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from

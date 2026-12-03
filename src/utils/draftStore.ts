@@ -46,8 +46,30 @@ export function isDraftNewerThanSaved(draft: Draft, updatedAt: unknown): boolean
   return draft.savedAt > savedVersionTimestamp(updatedAt);
 }
 
+/** Draft text equality that ignores trailing whitespace the editor adds. */
+export function sameDraftText(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+$/, '') : v);
+  return norm(a) === norm(b);
+}
+
+/**
+ * The part of a draft that makes it worth keeping: the code, the per-type
+ * buffers and the diagram type. The title is left out on purpose — the AI
+ * auto-title sets one when an untitled diagram opens, and a title on its own
+ * must not create a draft (staging repro 2026-12-02: every open of an untitled
+ * diagram wrote a draft, so every reopen showed the banner). Trailing
+ * whitespace is ignored for the same reason.
+ */
+export function draftContentSignature(draft: Partial<Pick<Draft, 'code' | 'diagramType' | 'buffers'>>): string {
+  const trim = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+$/, '') : v);
+  const buffers: Record<string, unknown> = {};
+  for (const key of Object.keys(draft.buffers ?? {}).sort()) buffers[key] = trim(draft.buffers![key]);
+  return JSON.stringify({ code: trim(draft.code), diagramType: draft.diagramType ?? null, buffers });
+}
+
 let _cloudId: string | null = null;
 let _savedVersionUpdatedAt: unknown = null;
+let _pageId: string | null = null;
 
 async function getCloudId(): Promise<string> {
   if (_cloudId) return _cloudId;
@@ -55,9 +77,12 @@ async function getCloudId(): Promise<string> {
     const ctx = await view.getContext();
     _cloudId = (ctx as any)?.cloudId || 'unknown-cloud';
     _savedVersionUpdatedAt = (ctx as any)?.extension?.config?.updatedAt ?? null;
+    const pageId = (ctx as any)?.extension?.content?.id;
+    _pageId = pageId ? String(pageId) : null;
   } catch {
     _cloudId = 'unknown-cloud';
     _savedVersionUpdatedAt = null;
+    _pageId = null;
   }
   return _cloudId!;
 }
@@ -135,6 +160,19 @@ export function clearDraftSync(scope: string): void {
 // Pre-warm the cloudId cache so saveDraftSync has it available.
 export async function primeCloudId(): Promise<string> {
   return getCloudId();
+}
+
+/**
+ * Draft scope for a macro that has no custom content yet. A new macro has no
+ * id of its own that survives closing it unsaved, so scope by the page: a
+ * user who closes a new macro by mistake and inserts one again on the same
+ * page gets the text back, and a new macro on another page never sees it
+ * (staging repro 2026-12-02: the site-wide `new:diagram` key restored text
+ * typed on one page into a new macro on another). Call after primeCloudId.
+ * Without a page in the context, falls back to the site-wide scope.
+ */
+export function newDraftScope(kind: string): string {
+  return _pageId ? `new:${kind}:page:${_pageId}` : `new:${kind}`;
 }
 
 // Cached for callers that need the synchronous path.

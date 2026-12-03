@@ -23,11 +23,11 @@ LETTER = {"LITE": "L", "FULL": "F", "BOTH": "B", "DIAGRAMLY": "D", "ASYNCAPI": "
 
 # name -> (label, top, height)
 SECTIONS = {
-    "tokens": ("TOKENS", 0, 209),
-    "customers": ("CUSTOMERS", 210, 476),
-    "sites": ("NEW CUSTOMERS", 686, 336),
-    "revenue": ("REVENUE", 1022, 468),
-    "gcp": ("GCP", 1490, 382),
+    "tokens": ("TOKENS", 0, 210),
+    "sites": ("NEW CUSTOMERS", 210, 420),
+    "revenue": ("REVENUE", 630, 436),
+    "gcp": ("GCP", 1066, 403),
+    "aws": ("AWS", 1469, 403),
 }
 
 _fonts: dict = {}
@@ -354,45 +354,48 @@ def draw_fullscreen(c: Canvas, data, top, stale=False):
 def draw_sites(c: Canvas, data, top):
     data = data or {}
     lb = top + 46
+    current, previous = data.get("window_labels", ("THIS WEEK", "WEEK BEFORE"))
     c.rect(L, lb - 15, 32, 14)
-    c.text(L + 42, lb, "this week", 24)
-    lx = L + 42 + tlen("this week", 24) + 32
-    c.rect(lx, lb - 10, 32, 5)
-    c.text(lx + 42, lb, "week before", 24)
+    c.text(L + 42, lb, current, 24)
+    lx = L + 66 + tlen(current, 24)
+    c.rect(lx, lb - 8, 32, 5, fill=0x77)
+    c.text(lx + 42, lb, previous, 24)
     funnel = data.get("funnel") or {}
     now, before = list(funnel.get("now") or []), list(funnel.get("before") or [])
-    steps = ["Installed", "Opened", "Created", "Active 3d+", "Paid"]
-    x0 = 210
+    steps = ["1 Installed", "2 Opened", "3 Created", "4 Active 3d+", "5 Commercial"]
+    x0 = 230
     peak = max([1] + now + before)
-    unit = min(38, 330 / peak)
+    unit = 270 / peak
     for j, label in enumerate(steps):
-        b = top + 106 + j * 52
+        b = top + 106 + j * 64
         n = now[j] if j < len(now) else 0
         p = before[j] if j < len(before) else 0
         c.text(L, b, label, 24)
         if n:
             c.rect(x0, b - 19, n * unit, 16)
         if p:
-            c.rect(x0, b + 1, p * unit, 5)
-        end = x0 + max(n, p) * unit + 14
+            c.rect(x0, b + 1, p * unit, 5, fill=0x77)
         if j == 0:
             text = str(n)
         elif n and now and now[0]:
             text = f"{n} ({round(100 * n / now[0])}%)"
         else:
             text = str(n)
-        c.text(end, b, text, 24, bool(n), fill=0 if n else GRAY)
+        c.text(550, b, fit(text, 24, bool(n), 140), 24, bool(n), fill=0 if n else GRAY)
     box, gap = 24, 8
     bx0 = R - 5 * box - 4 * gap
     rows = list(data.get("rows") or [])[:7]
+    c.text(COL2, top + 32, f"60 DAYS / {len(rows)} LATEST SITES", 20, True)
+    for j in range(5):
+        c.text(bx0 + j * 32 + 12, top + 32, str(j + 1), 20, True, anchor="ms")
     for i, row in enumerate(rows):
-        b = top + 46 + i * 44
-        if not row.get("recent", True) and (i == 0 or rows[i - 1].get("recent", True)):
-            _dashed(c, COL2, R, b - 33)  # the last 7 days end here
+        b = top + 68 + i * 52
         c.badge(COL2, b, row.get("product", ""))
         nx = COL2 + BADGE + 14
-        draw_name_place_seats(c, nx, b, bx0 - 24 - nx, row.get("name", ""),
-                              row.get("place", ""), row.get("seats") or "")
+        c.text(nx, b, fit(row.get("name", ""), 24, True, bx0 - 24 - nx), 24, True)
+        seats = f"{row['seats']} seats" if row.get("seats") else "seats —"
+        detail = " · ".join(v for v in (row.get("place"), seats) if v)
+        c.text(nx, b + 24, fit(detail, 20, False, bx0 - 24 - nx), 20)
         reached = list(row.get("steps") or [])
         for j in range(5):
             x = bx0 + j * (box + gap)
@@ -400,7 +403,7 @@ def draw_sites(c: Canvas, data, top):
                 c.rect(x, b - 22, box, box)
             else:
                 c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
-    c.vline(DIV, top + 22, top + 336 - 22)
+    c.vline(DIV, top + 22, top + 420 - 22)
 
 
 def _dashed(c: Canvas, x0, x1, y):
@@ -413,50 +416,63 @@ def draw_revenue(c: Canvas, data, top):
     third = (R - L) // 3
     for x, key, label in ((L, "d30", "LAST 30 DAYS"), (L + third, "d90", "LAST 90 DAYS"),
                           (L + 2 * third, "ytd", "YEAR TO DATE")):
-        value = str(data.get(key, ""))
-        c.text(x, top + 60, value, 44, True)
-        c.text(x + tlen(value, 44, True) + 14, top + 60, label, 24, fill=GRAY)
+        value = str(data.get(key, "—"))
+        size = 44
+        while size > 24 and tlen(value, size, True) + tlen(label, 24) + 28 > third:
+            size -= 2
+        c.text(x, top + 60, value, size, True)
+        c.text(x + tlen(value, size, True) + 14, top + 60, label, 24, fill=GRAY)
     c.hline(L, R, top + 86)
     rows = list(data.get("rows") or [])[:10]
     for col in range(2):
         x = L if col == 0 else COL2
         right = DIV - 24 if col == 0 else R
         for i, row in enumerate(rows[col * 5:col * 5 + 5]):
-            b = top + 128 + i * 68
+            b = top + 126 + i * 64
             c.badge(x, b, row.get("product", ""))
             nx = x + BADGE + 14
             amount = str(row.get("amount", ""))
             c.text(right, b, amount, 30, True, anchor="rs")
-            c.text(nx, b, fit(row.get("name", ""), 30, True, right - nx - tlen(amount, 30, True) - 20), 30, True)
-            detail = "   ".join(str(row[k]) for k in ("date", "type", "seats") if row.get(k))
-            c.text(nx, b + 32, fit(detail, 24, False, right - nx), 24, fill=GRAY)
-    c.vline(DIV, top + 104, top + 468 - 22)
+            c.text(nx, b, fit(row.get("name", ""), 28, True, right - nx - tlen(amount, 30, True) - 20), 28, True)
+            detail = " · ".join(str(row[k]) for k in ("date", "type", "seats") if row.get(k))
+            c.text(nx, b + 29, fit(detail, 22, False, right - nx), 22, fill=GRAY)
+    c.vline(DIV, top + 104, top + 436 - 22)
 
 
-def draw_gcp(c: Canvas, data, top):
+def draw_cloud(c: Canvas, data, top):
     data = data or {}
-    stats = [("TODAY", data.get("today", "")), ("YESTERDAY", data.get("yesterday", "")),
-             (data.get("month_label", "MONTH"), data.get("month", "")), ("CREDIT LEFT", data.get("credit", ""))]
+    stats = [("TODAY", data.get("today", "—")), ("YESTERDAY", data.get("yesterday", "—")),
+             (data.get("month_label", "MONTH"), data.get("month", "—")),
+             (data.get("credit_label", "CREDIT LEFT"), data.get("credit", "—"))]
     for (label, value), x in zip(stats, (L, 250, 440, 630)):
         c.text(x, top + 40, label, 24, fill=GRAY)
         c.text(x, top + 92, value, 44, True)
-        if label == "CREDIT LEFT" and data.get("credit_total"):
-            c.text(x + tlen(str(value), 44, True) + 10, top + 92, f"of {data['credit_total']}", 24, fill=GRAY)
+        if x == 630 and data.get("credit_total"):
+            c.text(x + tlen(str(value), 44, True) + 10, top + 92, f"of {data['credit_total']}", 20, fill=GRAY)
     daily = list(data.get("daily") or [])[-14:]
     base = top + 92
     cx0 = 900
     if daily:
+        c.text(cx0, top + 22, "USD / DAY", 20, fill=GRAY)
         cw = (R - cx0) / 14
-        peak = max([0.01] + [float(d.get("cost") or 0) for d in daily])
+        peak = max([0.01] + [float(d["cost"]) for d in daily if d.get("cost") is not None])
         for i, d in enumerate(daily):
-            h = max(2, float(d.get("cost") or 0) * 64 / peak)
-            c.rect(cx0 + i * cw + 3, base - h, cw - 6, h)
+            if d.get("cost") is None:
+                continue
+            h = max(0, float(d["cost"]) * 64 / peak)
+            if h:
+                h = max(1, round(h))
+                c.rect(cx0 + i * cw + 3, base - h, cw - 6, h)
             if i % 2:
-                c.text(cx0 + i * cw + cw / 2, base + 30, d.get("day", ""), 24, fill=GRAY, anchor="ms")
+                c.text(cx0 + i * cw + cw / 2, base + 30, d.get("day", ""), 20, fill=GRAY, anchor="ms")
         c.hline(cx0, R, base + 1)
+    else:
+        c.text(cx0, top + 46, data.get("billing_status", "COST DATA UNAVAILABLE"), 20, fill=GRAY)
+        if data.get("billing_detail"):
+            c.text(cx0, top + 78, fit(data["billing_detail"], 20, False, R - cx0), 20)
     cols = [("SERVER", L + 12, "ls"), ("MACHINE", 520, "ls"), ("DISK", 760, "ls"), ("STATUS", 950, "ls"),
-            ("$/H", R - 12, "rs")]
-    widths = [520 - 16 - (L + 12), 760 - 16 - 520, 950 - 16 - 760, R - 12 - 70 - 950, 70]
+            ("USD/H", R - 12, "rs")]
+    widths = [520 - 16 - (L + 12), 760 - 16 - 520, 950 - 16 - 760, 1244 - 950, 90]
     hb = top + 164
     for label, x, a in cols:
         c.text(x, hb, label, 24, True, anchor=a)
@@ -469,27 +485,24 @@ def draw_gcp(c: Canvas, data, top):
             c.rect(L, b - 26, R - L, 34)
         for (label, x, a), key, w in zip(cols, keys, widths):
             c.text(x, b, fit(s.get(key, ""), 24, up, w), 24, up, 255 if up else 0, a)
+    c.text(L + 12, top + 384, fit(data.get("footer", "Source unavailable"), 20, False, R - L - 12), 20, fill=GRAY)
 
 
-DRAWERS = {"customers": draw_customers, "sites": draw_sites, "revenue": draw_revenue, "gcp": draw_gcp}
+DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "gcp": draw_cloud, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
                 disk_free_gb: int | None = None) -> bytes:
     c = Canvas()
     for name, (label, top, height) in SECTIONS.items():
-        section_stale = "mixpanel" in stale if name == "customers" else name in stale
+        section_stale = name in stale
         c.tab(top, height, f"{label} STALE" if section_stale else label)
         if name == "tokens":
             draw_header(c, sections.get("tokens"), battery, now, disk_free_gb)
-        elif name == "customers":
-            draw_mixpanel(c, sections.get("mixpanel"), top, now, "mixpanel" in stale)
-            draw_credits(c, sections.get("credits"), top, "credits" in stale)
-            draw_fullscreen(c, sections.get("fullscreen"), top, "fullscreen" in stale)
-        elif sections.get(name):
-            DRAWERS[name](c, sections[name], top)
-    for y in (209, 686, 1022, 1490):
-        c.hline(0, WIDTH, y)
+        else:
+            DRAWERS[name](c, sections.get(name), top)
+    for _, top, height in SECTIONS.values():
+        c.rect(0, top + height - 2, WIDTH, 2)
     out = io.BytesIO()
     c.image.save(out, format="PNG", optimize=True)
     return out.getvalue()

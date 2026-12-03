@@ -4,7 +4,7 @@ vi.mock('@forge/bridge', () => ({
   view: {
     getContext: vi.fn(async () => ({
       cloudId: 'cloud-A',
-      extension: { config: { updatedAt: '2026-08-18T02:33:07.199Z' } },
+      extension: { config: { updatedAt: '2026-08-18T02:33:07.199Z' }, content: { id: 'page-7' } },
     })),
   },
 }));
@@ -18,6 +18,8 @@ import {
   getCachedCloudId,
   getCachedSavedVersionUpdatedAt,
   makeDebouncedDraftSaver,
+  newDraftScope,
+  draftContentSignature,
 } from './draftStore';
 
 beforeEach(() => {
@@ -74,6 +76,17 @@ describe('draftStore', () => {
   it('caches the saved-version timestamp from the Forge macro context', async () => {
     await primeCloudId();
     expect(getCachedSavedVersionUpdatedAt()).toBe('2026-08-18T02:33:07.199Z');
+  });
+
+  it('scopes a new-macro draft to the page from the Forge context', async () => {
+    await primeCloudId();
+    expect(newDraftScope('diagram')).toBe('new:diagram:page:page-7');
+  });
+
+  it('draftContentSignature ignores the title and trailing whitespace', () => {
+    expect(draftContentSignature({ code: 'A.m()\n', buffers: { mermaid: 'x \n' } }))
+      .toBe(draftContentSignature({ code: 'A.m()', buffers: { mermaid: 'x' } }));
+    expect(draftContentSignature({ code: 'A.m()' })).not.toBe(draftContentSignature({ code: 'A.n()' }));
   });
 
   describe('makeDebouncedDraftSaver', () => {

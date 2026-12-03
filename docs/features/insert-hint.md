@@ -53,18 +53,20 @@ Read the number together with the dismiss rate. The rate at which the same peopl
 
 First reading (2026-11-30, Lite customer sites, 2026-11-29..30): 2 of 334 viewers started a diagram within 24 hours (0.6%), below the floor; the last day's 24-hour windows were still open. Dismissals: 143, none under 1 s, 64 after 30 s or more (`insert_hint_visible_ms` is time since shown, not attention time), 127 on the first impression. Manual tab switches 11 people, replays 4.
 
-Second reading (2026-12-02 06:08 UTC, Lite customer sites, since production resumed 2026-11-30 09:34 UTC): 1,036 viewers (729 never-creators, 176 lapsed creators, 131 without an audience value).
+Second reading (2026-12-02 06:08 UTC; corrected the same day: first published as 4 / 322 = 1.2% without the 131 unlabelled viewers, Lite customer sites, since production resumed 2026-11-30 09:34 UTC): 1,036 viewers (729 never-creators, 176 lapsed creators, 131 without an audience value). The 131 were all first shown between 11-30 09:34 and 12-01 03:02 by the previous release, which had no `insert_hint_audience` property and showed the banner to never-creators only, so they count as never-creators below.
 
 | Group | 24-hour start, people with a full 24 hours | Started at any time | Saved at any time |
 |---|---|---|---|
-| Never-creator | 4 / 322 = 1.2% | 8 / 729 | 5 / 729 = 0.69% |
+| Never-creator (incl. the 131) | 4 / 453 = 0.9% | 8 / 860 | 5 / 860 = 0.58% |
 | Lapsed creator | 0 / 83 | 1 / 176 | 1 / 176 |
 
 - Still below the 2% floor. By the rule above: change the banner before widening the rollout; keep the current sites running.
-- 5 of the 8 never-creator starters began within 3 minutes of the banner.
+- 4 of the 8 never-creator starters began within 3 minutes of the banner (a fifth within 8 minutes).
+- 0.9% is not a clear rise from the first reading (0.6%): the counts are 4 and 2.
 - 4 of the 8 are on one site, so one site can move the total.
-- The 0.69% saved is not comparable with baseline A's 0.74%: baseline A indexes people who published a page, the banner indexes people who opened the editor, and the banner sites already created at 4× the rate of other Lite sites before the banner.
+- The 0.58% saved is not comparable with baseline A's 0.74%: baseline A indexes people who published a page, the banner indexes people who opened the editor, and the banner sites already created at 4× the rate of other Lite sites before the banner.
 - No-banner control on the same index: `page_editor_opened` (released 2026-12-01, both arms) supplies it. A slash-menu signal per person does not exist: the macro-icon log has no account, and matching it to people by site, browser, OS and city gave the same lift for banner viewers and control editors (1.6× at 2 minutes), so it cannot show whether viewers tried the slash menu without opening the editor.
+- Why the icon log cannot answer it (spike, 2026-12-02, lite-stg plus a read-only production tail): a macro-icon request means one of our rows was drawn in an insert list (slash menu, "+" search, "View more" search). It fires while typing unrelated commands (`/sta` on the way to `/status` lists our Graph and OpenAPI rows), repeats after a gap of about 30 s, and is not sent when the macro is chosen (the editor reuses the loaded icon). The request comes straight from the browser, with only the site origin as Referer, no cookie, and no account. A per-person link would need a new beacon from the page-banner iframe plus a hashed IP, which needs a privacy ruling; it was not built.
 
 Decision (owner, 2026-11-30): release the lapsed-creator audience anyway and treat lapsed creators as a separate test group with its own floor. The floor and target above apply to never-creators only. The lapsed group's floor is set once its no-banner 24-hour start rate is measured on the same sites (its 7-day create rate without the banner is 7.0%, see below). Split every reading by `insert_hint_audience`.
 
@@ -108,3 +110,19 @@ Idea (owner): people who used the product before are reminded by the banner and 
 - Same banner for every shown group (owner, 2026-11-30): a different design would lose familiarity, and the "how to insert" animation does not confuse people who already created diagrams. The audience and frequency rules are agreed in the [Conf App Figma file](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=729-6939) (Explore page, H.4) before any code.
 
 Report: Mixpanel board `11677832`, first row.
+
+## Strip redesign (direction A), released 2026-12-02
+
+Released in `v2026.12.021938-lite` (PR #1387, owner chose direction A in [Figma H.5](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=778-7055)). The banner is now a 64 px strip: `Type [/] [mermaid] in your page. Press Enter.`, with draw.io and Swagger links that swap the word, `Show me` (expands the earlier animation, 256 px) and `×`. No auto-play.
+
+- Events: new `insert_hint_expanded` ("Show me"); every insert-hint event from the strip has `insert_hint_design: strip`. Events without the property come from the animated banner. Hide sends nothing; link swaps send `insert_hint_tab_changed`.
+- Same audience, frequency and flag. The iframe height in the "Checking it" section is now 64 px (strip) or 256 px (expanded), not 192 px.
+- Read the effect by `insert_hint_design`: 24-hour start of never-creators, strip against the animated banner's 0.9%, with `page_editor_opened` as the no-banner control.
+- First production events: 3 `insert_hint_shown` with `design=strip` from customer sites within 5 minutes of the release (2026-12-02 10:13-10:15 UTC).
+
+## 2026-12-03: two large sites added, and a regional split
+
+- Whitelist: Rule 2 went from 21 to 23 sites at 02:25 UTC. Selection rule (owner): large sites with a high switching cost (a large diagram inventory spread over many spaces), which lowers the uninstall risk. The two added sites hold about 4,000 and 1,900 diagrams and have about 1,170 and 1,590 page editors in 30 days. Large sites with under about 800 diagrams were left out.
+- Reading at 2026-12-03 01:48 UTC, Lite customer sites: animated banner, never-creators with a full 24 hours: 6 / 910 = 0.66% started. Strip, first 15.6 hours: 191 viewers, 0 started, 19 dismissed (10%), 3 clicked "Show me", 1 link swap. At a 6-hour horizon the animated banner had 8 / 1,117, so about 1 start was expected from the strip's 138; zero is not yet evidence.
+- By region, for the large whitelisted sites (both designs, starts at any time after the first view): four European and US sites 471 viewers, 2 started, 0 saved; four Asian sites 903 viewers, 9 started, 5 saved. The Asian sites also have a higher share of creators among editors, so region and penetration cannot be separated. Report later readings with this split.
+

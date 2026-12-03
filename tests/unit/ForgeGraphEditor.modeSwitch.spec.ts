@@ -29,6 +29,8 @@ vi.mock('@/utils/draftStore', () => ({
   saveDraftSync: vi.fn(),
   clearDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  // No page in this context: the site-wide fallback scope.
+  newDraftScope: vi.fn((kind: string) => `new:${kind}`),
 }))
 vi.mock('@/EventBus', () => ({
   default: { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() },

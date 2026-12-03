@@ -1023,6 +1023,16 @@ export type AnalyticsEventName =
   | "insert_hint_tab_changed"
   | "insert_hint_replayed"
   | "insert_hint_dismissed"
+  // Insert-hint strip (2026-12-02): "Show me" clicked in the one-line strip,
+  // which opens the animated banner below it. Trigger: one per click (Hide and
+  // a second Show me each count; Hide fires nothing). Properties: feature_area
+  // 'insert_hint', surface 'page_banner', insert_hint_tab (the word in the
+  // chip), insert_hint_design 'strip', insert_hint_audience. Volume: full rate;
+  // estimated 30-100 a day (5-15% of impressions, a guess), 1,000-3,000 a
+  // month. The whole insert_hint family measured about 990 events a day on 21
+  // sites on 2026-12-01 (~30,000 a month, 3% of the 1M plan). Not a forced
+  // session-replay source.
+  | "insert_hint_expanded"
   // The person opened the Confluence page editor (page-banner host, Lite only).
   // Sent before any banner or feature-flag decision, so banner sites and control
   // sites share one starting point for the insert-hint experiment. Trigger: a

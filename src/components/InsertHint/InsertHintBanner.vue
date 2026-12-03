@@ -6,7 +6,7 @@
     @mouseenter="hovered = true"
     @mouseleave="hovered = false"
   >
-    <button class="ih-close" type="button" aria-label="Dismiss" @click="emit('dismiss')">
+    <button v-if="showClose" class="ih-close" type="button" aria-label="Dismiss" @click="emit('dismiss')">
       <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
         <path d="M1 1l6 6M7 1L1 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
       </svg>
@@ -208,8 +208,10 @@ const props = withDefaults(
     reducedMotion?: boolean;
     /** Tab shown first. */
     initialTab?: InsertHintTabId;
+    /** Show the dismiss X. The strip host turns it off: it has its own. */
+    showClose?: boolean;
   }>(),
-  { autoRotate: true, reducedMotion: undefined, initialTab: 'mermaid' },
+  { autoRotate: true, reducedMotion: undefined, initialTab: 'mermaid', showClose: true },
 );
 
 const emit = defineEmits<{

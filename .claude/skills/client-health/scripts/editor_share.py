@@ -112,21 +112,25 @@ def licence_summary(whois, max_apps=6, today=None):
 def aggregate_site(site, editors, flags, win_savers=frozenset()):
     """editors: set of accountIds (D1). flags: {accountId: set of tags} where tags are
     created/saved/viewed/other/created_w/saved_w. win_savers: accountIds that saved or
-    created in the window per Mixpanel client_domain."""
-    ed = set(editors)
+    created in the window per Mixpanel client_domain. Editors = D1 editors plus window
+    savers, since D1 page_updated can miss authors; win_missing counts those added."""
+    d1 = set(editors)
+    ws = set(win_savers)
+    miss = len(ws - d1)
+    # A window author edited a page even when D1 page_updated missed them.
+    ed = d1 | ws
     n = len(ed)
-    f = {u: flags[u] for u in ed if u in flags}
+    f = {u: set(flags.get(u, ())) | ({"saved", "saved_w"} if u in ws else set())
+         for u in ed if u in flags or u in ws}
     created = sum("created" in t for t in f.values())
     adopters = sum(bool(t & {"created", "saved"}) for t in f.values())
     loaded = sum(bool(t & {"created", "saved", "viewed"}) for t in f.values())
     anyc = len(f)
     active = sum(bool(t & {"created_w", "saved_w"}) for t in f.values())
-    ws = set(win_savers)
-    miss = len(ws - ed)
     adoption = adopters / n if n else 0.0
     exposure = loaded / n if n else 0.0
     return {
-        "site": site, "editors": n, "created": created, "adopters": adopters,
+        "site": site, "editors": n, "d1_editors": len(d1), "created": created, "adopters": adopters,
         "loaded": loaded, "any": anyc, "none": n - anyc, "active": active,
         "gap": loaded - adopters,
         "adoption": round(adoption, 4), "exposure": round(exposure, 4),
@@ -327,9 +331,9 @@ def compute(args, site=None):
             raise ToolError(f"no page editors found for {site} since {since}")
     else:
         ed = {k: v for k, v in ed.items() if len(v) >= args.min_editors}
-    ids = set().union(*ed.values())
-    flags = user_flags(args.repo, workdir, ids, args.ever_since, since, until)
     ws = window_savers(args.repo, workdir, since, until, site)
+    ids = set().union(*ed.values(), *(ws.get(s, set()) for s in ed))
+    flags = user_flags(args.repo, workdir, ids, args.ever_since, since, until)
     sites = []
     for s, us in ed.items():
         o = aggregate_site(s, us, flags, ws.get(s, set()))
@@ -427,6 +431,8 @@ def print_activity(o):
               f"adoption {pct(e['adoption']).strip()}%  exposure {pct(e['exposure']).strip()}%  "
               f"active {pct(e['active_share']).strip()}%  gap {e['gap']}  none {e['none']}  "
               f"segment {e['segment']}{'  D1?' if e['d1_flag'] else ''}")
+        print(f"  editors = {e['d1_editors']} D1 page editors + {e['win_missing']} window authors "
+              f"missing from D1 (Mixpanel window authors: {e['win_savers']})")
     else:
         print(f"\neditor share: unavailable ({o['editor_share_error']})")
     print("events(est): sampled repeats weighted by 1/sample_rate. Users: Atlassian account ids, "

@@ -125,7 +125,7 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,
   y 36..152: dotted guides at 100% (y 36) and 50% (y 94), 2 px black dashed diagonal top-left to bottom-right (even use),
   solid baseline y 155, curve 4 px. Dividers x 482 and 932, y 30..178. Cursor's 100% guide stops at x 1281 for the
-  battery: outline 56×26 at (1293, 32), tip 5×12 at (1351, 39), fill width = 30 × level/100 at (1298, 37).
+  battery: outline 56×26 at (1293, 32), tip 5×12 at (1351, 39), fill width = 46 × level/100 at (1298, 37), so 100% fills the inside of the outline with a 2 px gap on each side.
   Available space on the Mac's data volume appears below the battery as a number followed by GB.
 - Per-provider update time: local HH:MM, 24 bold black (same size as the reset text, bold so it reads on e-ink),
   right-aligned to the chart's right edge (x0+400) on the reset row (baseline 177). Over 30 minutes old:

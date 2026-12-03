@@ -156,6 +156,10 @@ def updated_label(sampled_at, now: datetime) -> tuple[str, bool]:
     return f"{when:%H:%M}", False
 
 
+# Inside of the battery outline (x 1296..1345) less a 2 px gap on each side: 100% fills it all.
+BATTERY_FILL_MAX = 46
+
+
 def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | None = None):
     cells = list((data or {}).get("cells") or [])
     for i, x0 in enumerate((56, 506, 956)):
@@ -176,7 +180,7 @@ def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | Non
     if battery is not None:
         c.rect(1293, 32, 56, 26, fill=255, outline=0, width=3)
         c.rect(1351, 39, 5, 12, fill=0)
-        fill = round(30 * max(0, min(100, battery)) / 100)
+        fill = round(BATTERY_FILL_MAX * max(0, min(100, battery)) / 100)
         if fill:
             c.rect(1298, 37, fill, 16, fill=0)
     if disk_free_gb is not None:

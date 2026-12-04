@@ -534,16 +534,22 @@ export default {
       this.saveRetry = null;
       const xml = this.xmlForMode(this.editorMode) || this.diagramXml || '';
       const title = this.$store?.state?.diagram?.title || this.doc?.title || '';
-      const draftKept = flushDraftForSaveFailure(this.draftScope, {
-        code: xml,
-        title,
+      const draft = () => ({
+        code: this.xmlForMode(this.editorMode) || this.diagramXml || '',
+        title: this.$store?.state?.diagram?.title || this.doc?.title || '',
         graphEditorMode: this.editorMode,
       });
+      const draftKept = flushDraftForSaveFailure(this.draftScope, draft());
       showTransientSaveFailureNotice({
         draftKept,
         isNew: String(this.draftScope || '').startsWith('new:'),
         kind: 'graph',
         attempts: AUTO_RETRY_DELAYS_MS.length,
+        saveDraftAndClose: () => {
+          if (!flushDraftForSaveFailure(this.draftScope, draft())) return false;
+          void getView().then((view) => view?.close?.()).catch(() => {});
+          return true;
+        },
         action: {
           label: 'Download .drawio',
           doneLabel: 'Downloaded',

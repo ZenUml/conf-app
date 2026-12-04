@@ -20,6 +20,7 @@ vi.mock('@/utils/draftStore', async (importOriginal) => {
 })
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
 import {flushDraftForSaveFailure} from '@/utils/draftStore'
+import * as forgeGlobalModule from '@/model/globals/forgeGlobal'
 import {dismissTransientSaveFailureNotice} from '@/utils/saveFailureNotice'
 import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
 import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
@@ -695,9 +696,9 @@ describe('Header — transient save failure notice', () => {
     expect(draft.title).toBe('Order flow')
 
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Next time you add a diagram on this page, choose Restore.')
+    expect(notice.textContent).toContain('Adding a diagram on this page again offers Restore.')
     const labels = [...notice.querySelectorAll('button')].map((b) => b.textContent)
-    expect(labels).toEqual(['Copy code', 'Dismiss'])
+    expect(labels).toEqual(['Save draft and close', 'Copy code', 'Dismiss'])
     // The Publish button is released: it is the manual retry.
     expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
   })
@@ -708,7 +709,7 @@ describe('Header — transient save failure notice', () => {
     EventBus.$emit('save-failed-transient')
     await wrapper.vm.$nextTick()
     expect(document.querySelector('[data-testid="save-failure-notice"]')!.textContent)
-      .toContain('Next time you open this diagram, choose Restore.')
+      .toContain('Opening this diagram again offers Restore.')
     store.state.diagram.id = ''
   })
 
@@ -720,6 +721,45 @@ describe('Header — transient save failure notice', () => {
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
     expect(notice.textContent).not.toMatch(/kept|restore/i)
     expect(notice.textContent).toContain('Copy your code before you close this editor.')
+  })
+
+  it('Save draft and close writes the draft again, then closes the editor', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const close = vi.fn()
+    const spy = vi.spyOn(forgeGlobalModule, 'getView').mockResolvedValue({ close } as any)
+    try {
+      const wrapper = await mountWithCode('graph TD; A-->B; B-->C')
+      EventBus.$emit('save-failed-transient')
+      await wrapper.vm.$nextTick()
+      const btn = [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
+        .find((b) => b.textContent === 'Save draft and close') as HTMLButtonElement
+      btn.click()
+      await flushPromises()
+      expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(2)
+      expect((vi.mocked(flushDraftForSaveFailure).mock.calls[1] as any[])[1].code).toBe('graph TD; A-->B; B-->C')
+      expect(close).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('Save draft and close does not close when the draft write fails', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    const close = vi.fn()
+    const spy = vi.spyOn(forgeGlobalModule, 'getView').mockResolvedValue({ close } as any)
+    try {
+      const wrapper = await mountWithCode('graph TD; A-->B')
+      EventBus.$emit('save-failed-transient')
+      await wrapper.vm.$nextTick()
+      const btn = [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
+        .find((b) => b.textContent === 'Save draft and close') as HTMLButtonElement
+      btn.click()
+      await flushPromises()
+      expect(close).not.toHaveBeenCalled()
+      expect(document.querySelector('[data-testid="save-failure-notice"]')).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('repeated failures keep one notice; Publish starts one save and closes the notice', async () => {

@@ -8,7 +8,8 @@ import { dismissTransientSaveFailureNotice } from '@/utils/saveFailureNotice'
 vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({
   default: { name: 'DrawIoExtension', template: '<div />' },
 }))
-vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(), getContext: vi.fn(), isInserting: vi.fn() }))
+const close = vi.fn()
+vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(async () => ({ close })), getContext: vi.fn(), isInserting: vi.fn() }))
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))
 vi.mock('@/utils/draftStore', () => ({
   makeDebouncedDraftSaver: vi.fn(() => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() })),
@@ -70,11 +71,11 @@ describe('ForgeGraphEditor — transient save failure', () => {
     expect(draft.graphEditorMode).toBe('diagram')
 
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Next time you add a diagram on this page, choose Restore.')
+    expect(notice.textContent).toContain('Adding a diagram on this page again offers Restore.')
     const buttons = [...notice.querySelectorAll('button')]
-    expect(buttons.map((b) => b.textContent)).toEqual(['Download .drawio', 'Dismiss'])
+    expect(buttons.map((b) => b.textContent)).toEqual(['Save draft and close', 'Download .drawio', 'Dismiss'])
 
-    buttons[0].click()
+    buttons[1].click()
     await flushPromises()
     expect(saveAs).toHaveBeenCalledTimes(1)
     const [blob, name] = vi.mocked(saveAs).mock.calls[0] as any[]
@@ -85,6 +86,11 @@ describe('ForgeGraphEditor — transient save failure', () => {
       reader.readAsText(blob as Blob)
     })
     expect(text).toContain('value="Kept"')
+
+    buttons[0].click()
+    await flushPromises()
+    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(2)
+    expect(close).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })

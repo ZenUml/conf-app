@@ -75,7 +75,7 @@ import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { getEditJourneyId, getOrCreateSession } from "@/utils/journeyTracking";
-import { openUrl } from "@/model/globals/forgeGlobal";
+import { openUrl, getView } from "@/model/globals/forgeGlobal";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
@@ -294,6 +294,11 @@ export default {
         isNew: String(this._draftScope || '').startsWith('new:'),
         kind: 'code',
         attempts: AUTO_RETRY_DELAYS_MS.length,
+        saveDraftAndClose: () => {
+          if (!flushDraftForSaveFailure(this._draftScope, this.currentDraft())) return false;
+          void getView().then((view) => view?.close?.()).catch(() => {});
+          return true;
+        },
         action: copyCodeAction(() => this.currentCode),
       });
     },

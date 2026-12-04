@@ -8,11 +8,13 @@
 // - One notice at a time: raising it again replaces the content in place.
 // - "kept as a draft" appears only when the caller proved the draft write
 //   (draftStore.flushDraftForSaveFailure).
-// - "the page is not changed" and the Restore path were verified on staging
-//   for new/edit x code/graph (PR evidence) before this copy shipped.
+// - The Restore line was verified on staging for new/edit x code/graph
+//   (PR evidence) before this copy shipped.
 // - It never tells the user to publish the page (drafts are supported).
 // - No "Try again" button: the editor already retried; Publish stays the
 //   manual retry (Header.vue keeps one save in flight at a time).
+// - Save draft and close is the way out: it writes the draft, verifies it,
+//   then closes the editor (view.close); if the write fails it stays open.
 // - Copy code only where the source can be pasted back (text editors);
 //   the graph editor offers Download .drawio (File > Import from > Device
 //   brings it back).
@@ -37,19 +39,22 @@ export interface TransientSaveFailureCopyInput {
 export function transientSaveFailureCopy(input: TransientSaveFailureCopyInput): TransientSaveFailureCopy {
   const headline = 'Not saved to this page yet.';
   const body = `We tried ${input.attempts} times, but Confluence did not confirm your access to this page. `
-    + 'Click Publish to try again in a minute, or close this editor: the page is not changed.';
+    + 'Click Publish to try again in a minute.';
   let note: string;
   if (input.draftKept) {
     note = input.isNew
-      ? 'Your diagram is kept in this browser only, for this page. Next time you add a diagram on this page, choose Restore.'
-      : 'Your changes are kept in this browser only. Next time you open this diagram, choose Restore.';
+      ? 'Adding a diagram on this page again offers Restore.'
+      : 'Opening this diagram again offers Restore.';
   } else {
     note = input.kind === 'graph'
-      ? 'Download the diagram before you close this editor.'
-      : 'Copy your code before you close this editor.';
+      ? 'This browser could not keep a draft. Download the diagram before you close this editor.'
+      : 'This browser could not keep a draft. Copy your code before you close this editor.';
   }
   return { headline, body, note };
 }
+
+export const SAVE_DRAFT_AND_CLOSE_TOOLTIP =
+  'The draft is saved in this browser only, not in Confluence. It is available only from this browser.';
 
 export interface NoticeAction {
   label: string;
@@ -60,6 +65,12 @@ export interface NoticeAction {
 }
 
 export interface TransientSaveFailureNoticeOptions extends TransientSaveFailureCopyInput {
+  /**
+   * Save draft and close: write the draft synchronously, verify it, and close
+   * the editor. Returns false (and must not close) when the write failed;
+   * the notice then says the draft could not be kept.
+   */
+  saveDraftAndClose: () => boolean;
   /** Copy code (text editors) or Download .drawio (graph editor). */
   action?: NoticeAction;
 }
@@ -154,6 +165,7 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
   body.textContent = copy.body;
   body.style.color = '#E5E8ED';
   const note = document.createElement('div');
+  note.setAttribute('data-testid', 'save-failure-notice-note');
   note.textContent = copy.note;
   note.style.color = '#E5E8ED';
   note.style.marginTop = '6px';
@@ -164,9 +176,29 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
   actions.style.gap = '20px';
   actions.style.marginTop = '12px';
 
+  const saveAndClose = makeButton('Save draft and close', true);
+  saveAndClose.title = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
+  saveAndClose.setAttribute('aria-describedby', 'save-failure-notice-tooltip');
+  const tooltip = document.createElement('span');
+  tooltip.id = 'save-failure-notice-tooltip';
+  tooltip.textContent = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
+  tooltip.style.position = 'absolute';
+  tooltip.style.width = '1px';
+  tooltip.style.height = '1px';
+  tooltip.style.overflow = 'hidden';
+  tooltip.style.clip = 'rect(0 0 0 0)';
+  saveAndClose.addEventListener('click', () => {
+    let kept = false;
+    try { kept = options.saveDraftAndClose(); } catch { kept = false; }
+    if (!kept) {
+      note.textContent = transientSaveFailureCopy({ ...options, draftKept: false }).note;
+    }
+  });
+  actions.append(saveAndClose);
+
   if (options.action) {
     const action = options.action;
-    const button = makeButton(action.label, true);
+    const button = makeButton(action.label, false);
     button.addEventListener('click', async () => {
       let ok = false;
       try { ok = await action.run(); } catch { ok = false; }
@@ -175,10 +207,10 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
     actions.append(button);
   }
 
-  const dismiss = makeButton('Dismiss', !options.action);
+  const dismiss = makeButton('Dismiss', false);
   dismiss.addEventListener('click', () => dismissTransientSaveFailureNotice());
   actions.append(dismiss);
 
-  root.append(actions);
+  root.append(actions, tooltip);
   return root;
 }

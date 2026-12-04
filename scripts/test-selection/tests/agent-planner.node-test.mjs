@@ -205,3 +205,16 @@ test('registered runnable scenario missing from actual discovery blocks instead 
 test('partial scenario inventory loss blocks when another file still matches the same pair', () => {
   assert.throws(()=>plan(selection(),{scenarioInventory:[...fixtureCoverage,{file:'fullscreen/missing.spec.ts',variants:['lite'],scenarios:[pair]}]}),/scenario absent from inventory.*missing/);
 });
+
+test('a selected decision survives a prose-only map change through the trusted structure fingerprint', async () => {
+  const { PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } = await import('../../../tests/e2e-tests/config/product-impact.mjs');
+  // The trusted controller hashed a map whose text differs from the candidate's.
+  const prose = selection({ product_impact_fingerprint: 'e'.repeat(64), product_impact_structure_fingerprint: PRODUCT_IMPACT_STRUCTURE_FINGERPRINT });
+  assert.equal(decisionError({ selection: prose, head, tree }), null);
+  assert.equal(plan(prose).tests.some(t => t.id === 'chosen'), true);
+  // Any structural difference, or no trusted structure at all, still fails closed.
+  for (const product_impact_structure_fingerprint of ['f'.repeat(64), undefined, 'bad']) {
+    const raw = selection({ product_impact_fingerprint: 'e'.repeat(64), product_impact_structure_fingerprint });
+    assert.equal(decisionError({ selection: raw, head, tree }), 'invalid-agent-decision');
+  }
+});

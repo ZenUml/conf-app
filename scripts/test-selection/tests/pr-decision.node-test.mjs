@@ -550,6 +550,22 @@ test('a selected decision is rejected when the candidate changes API lanes or ca
   assert.match(categories.error ?? '', /invalid-agent-decision/);
 });
 
+const F59_EVIDENCE = /(\*\*代码证据\*\*：\[src\/forgeIndex\.ts:1204\])/;
+test('a selected decision stays valid when the candidate map changes only prose and evidence', async () => {
+  const result = await runCandidate(temp => {
+    editFile(temp, 'IMPACT-MAP.md', F59_EVIDENCE, '$1(placement note)');
+    editFile(temp, 'IMPACT-MAP.md', '\n## 阅读方式\n', '\nA reworded paragraph.\n\n## 阅读方式\n');
+  }, SEQUENCE);
+  assert.equal(result.error, undefined);
+  assert.equal(result.selection.product_impact_structure_fingerprint.length, 64);
+  assert.equal(result.resolved.grep, result.controller.grep);
+});
+
+test('a selected decision is rejected when the candidate map changes a pair mark', async () => {
+  const result = await runCandidate(temp => editFile(temp, 'IMPACT-MAP.md', '`admin-demo` G', '`admin-demo` ●'), SEQUENCE);
+  assert.match(result.error ?? '', /invalid-agent-decision/);
+});
+
 test('an embedded trusted catalog must hash to the approved fingerprint', async () => {
   const { selection } = await authorizeAdditive();
   const { trustedScenarioCoverage } = await import('../resolve.mjs');

@@ -71,9 +71,9 @@ describe('ForgeGraphEditor — transient save failure', () => {
     expect(draft.graphEditorMode).toBe('diagram')
 
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Adding a diagram on this page again offers Restore.')
+    expect(notice.textContent).toContain('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Draw.io diagram on this page. We will offer to restore it.')
     const buttons = [...notice.querySelectorAll('button')]
-    expect(buttons.map((b) => b.textContent)).toEqual(['Save draft and close', 'Download .drawio', 'Dismiss'])
+    expect(buttons.map((b) => b.textContent)).toEqual(['Save draft and close', 'Download .drawio', 'Keep editing'])
 
     buttons[1].click()
     await flushPromises()

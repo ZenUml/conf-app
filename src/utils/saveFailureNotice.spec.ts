@@ -9,41 +9,43 @@ import {
 } from './saveFailureNotice';
 
 // Final copy and behaviour: Conf App Figma, frame 03.07 (node 803-349), B.
-const base = { attempts: 3, kind: 'code' as const };
+const base = { kind: 'code' as const };
 
 describe('transientSaveFailureCopy', () => {
-  it('says the retries ran and the safe way out', () => {
+  it('answers what happened, then that a new diagram is safe and how to get it back', () => {
     const c = transientSaveFailureCopy({ ...base, draftKept: true, isNew: true });
-    expect(c.headline).toBe('Not saved to this page yet.');
-    expect(c.body).toBe('We tried 3 times, but Confluence did not confirm your access to this page. Click Publish to try again in a minute.');
+    expect(c.headline).toBe("Couldn't save to this page");
+    expect(c.body).toBe('Confluence is not accepting saves to this page right now. This is usually temporary.');
+    expect(c.note).toBe('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Mermaid, PlantUML or ZenUML diagram on this page. We will offer to restore it.');
   });
 
-  it('tells a new diagram that adding a diagram on this page again offers Restore', () => {
-    expect(transientSaveFailureCopy({ ...base, draftKept: true, isNew: true }).note)
-      .toBe('Adding a diagram on this page again offers Restore.');
+  it('names the Draw.io editor for a new graph, whose draft slot is separate', () => {
+    expect(transientSaveFailureCopy({ kind: 'graph', draftKept: true, isNew: true }).note)
+      .toBe('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Draw.io diagram on this page. We will offer to restore it.');
   });
 
-  it('tells an edit that opening the diagram again offers Restore', () => {
+  it('uses the edit wording for an existing diagram', () => {
     expect(transientSaveFailureCopy({ ...base, draftKept: true, isNew: false }).note)
-      .toBe('Opening this diagram again offers Restore.');
+      .toBe('Your changes are not lost. Choose "Save draft and close", then come back later and open this diagram. We will offer to restore them.');
   });
 
   it('explains the draft tooltip', () => {
-    expect(SAVE_DRAFT_AND_CLOSE_TOOLTIP).toBe('The draft is saved in this browser only, not in Confluence. It is available only from this browser.');
+    expect(SAVE_DRAFT_AND_CLOSE_TOOLTIP).toBe('Saved in this browser only, not in Confluence. You can restore it only from this browser.');
   });
 
   it('never claims a draft it could not write, and names the take-away per editor', () => {
     const code = transientSaveFailureCopy({ ...base, draftKept: false, isNew: true });
-    expect(`${code.body} ${code.note}`).not.toMatch(/kept|restore/i);
+    expect(code.headline).toBe("Couldn't save to this page");
     expect(code.note).toBe('This browser could not keep a draft. Copy your code before you close this editor.');
     expect(transientSaveFailureCopy({ ...base, kind: 'graph', draftKept: false, isNew: false }).note)
       .toBe('This browser could not keep a draft. Download the diagram before you close this editor.');
   });
 
-  it('never tells the user to publish the page', () => {
+  it('drops the retry count, the Publish hint, "yet" and publish-the-page wording', () => {
     for (const draftKept of [true, false]) for (const isNew of [true, false]) {
       const c = transientSaveFailureCopy({ ...base, draftKept, isNew });
-      expect(`${c.headline} ${c.body} ${c.note}`).not.toMatch(/publish (it|the page)/i);
+      const all = `${c.headline} ${c.body} ${c.note}`;
+      expect(all).not.toMatch(/tried|Publish|\byet\b|confirm your access/);
     }
   });
 });
@@ -74,18 +76,18 @@ describe('showTransientSaveFailureNotice', () => {
     expect(notice()).toHaveLength(1);
   });
 
-  it('has no Try again button; Dismiss closes it', () => {
+  it('has no Try again button; Keep editing closes it', () => {
     showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true, saveDraftAndClose: () => true });
-    expect(labels()).toEqual(['Save draft and close', 'Dismiss']);
-    button('Dismiss')!.click();
+    expect(labels()).toEqual(['Save draft and close', 'Keep editing']);
+    button('Keep editing')!.click();
     expect(isTransientSaveFailureNoticeShowing()).toBe(false);
   });
 
   it('Copy code copies the current source and keeps the notice open', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    showTransientSaveFailureNotice({ ...base, draftKept: false, isNew: true, saveDraftAndClose: () => true, action: copyCodeAction(() => 'sequenceDiagram\nA->>B: hi') });
-    expect(labels()).toEqual(['Save draft and close', 'Copy code', 'Dismiss']);
+    showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true, saveDraftAndClose: () => true, action: copyCodeAction(() => 'sequenceDiagram\nA->>B: hi') });
+    expect(labels()).toEqual(['Save draft and close', 'Copy code', 'Keep editing']);
     button('Copy code')!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('sequenceDiagram\nA->>B: hi'));
     await vi.waitFor(() => expect(button('Copied')).toBeDefined());
@@ -95,9 +97,9 @@ describe('showTransientSaveFailureNotice', () => {
   it('renders the final copy', () => {
     showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true, saveDraftAndClose: () => true });
     const text = notice()[0].textContent!;
-    expect(text).toContain('Not saved to this page yet.');
-    expect(text).toContain('We tried 3 times');
-    expect(text).toContain('offers Restore');
+    expect(text).toContain("Couldn't save to this page");
+    expect(text).toContain('This is usually temporary.');
+    expect(text).toContain('We will offer to restore it.');
     expect(button('Save draft and close')!.title).toBe(SAVE_DRAFT_AND_CLOSE_TOOLTIP);
   });
 
@@ -113,7 +115,13 @@ describe('showTransientSaveFailureNotice', () => {
     button('Save draft and close')!.click();
     expect(notice()).toHaveLength(1);
     expect(notice()[0].textContent).toContain('This browser could not keep a draft. Copy your code before you close this editor.');
-    expect(notice()[0].textContent).not.toContain('offers Restore');
+    expect(notice()[0].textContent).not.toContain('restore');
+    expect(button('Save draft and close')).toBeUndefined();
+  });
+
+  it('does not offer Save draft and close when the draft write at failure time failed', () => {
+    showTransientSaveFailureNotice({ ...base, draftKept: false, isNew: true, saveDraftAndClose: () => true, action: copyCodeAction(() => 'x') });
+    expect(labels()).toEqual(['Copy code', 'Keep editing']);
   });
 });
 

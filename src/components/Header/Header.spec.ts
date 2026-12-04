@@ -696,9 +696,9 @@ describe('Header — transient save failure notice', () => {
     expect(draft.title).toBe('Order flow')
 
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Adding a diagram on this page again offers Restore.')
+    expect(notice.textContent).toContain('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Mermaid, PlantUML or ZenUML diagram on this page. We will offer to restore it.')
     const labels = [...notice.querySelectorAll('button')].map((b) => b.textContent)
-    expect(labels).toEqual(['Save draft and close', 'Copy code', 'Dismiss'])
+    expect(labels).toEqual(['Save draft and close', 'Copy code', 'Keep editing'])
     // The Publish button is released: it is the manual retry.
     expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
   })
@@ -709,7 +709,7 @@ describe('Header — transient save failure notice', () => {
     EventBus.$emit('save-failed-transient')
     await wrapper.vm.$nextTick()
     expect(document.querySelector('[data-testid="save-failure-notice"]')!.textContent)
-      .toContain('Opening this diagram again offers Restore.')
+      .toContain('Your changes are not lost. Choose "Save draft and close", then come back later and open this diagram. We will offer to restore them.')
     store.state.diagram.id = ''
   })
 
@@ -719,7 +719,7 @@ describe('Header — transient save failure notice', () => {
     EventBus.$emit('save-failed-transient')
     await wrapper.vm.$nextTick()
     const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).not.toMatch(/kept|restore/i)
+    expect(notice.textContent).not.toMatch(/not lost|restore/i)
     expect(notice.textContent).toContain('Copy your code before you close this editor.')
   })
 
@@ -744,7 +744,7 @@ describe('Header — transient save failure notice', () => {
   })
 
   it('Save draft and close does not close when the draft write fails', async () => {
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValueOnce(true).mockReturnValue(false)
     const close = vi.fn()
     const spy = vi.spyOn(forgeGlobalModule, 'getView').mockResolvedValue({ close } as any)
     try {

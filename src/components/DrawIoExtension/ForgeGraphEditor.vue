@@ -62,7 +62,6 @@ import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcom
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { saveAs } from "file-saver";
 import { showTransientSaveFailureNotice, dismissTransientSaveFailureNotice } from "@/utils/saveFailureNotice";
-import { AUTO_RETRY_DELAYS_MS } from "@/model/saveFailureDiagnosis";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
@@ -544,7 +543,6 @@ export default {
         draftKept,
         isNew: String(this.draftScope || '').startsWith('new:'),
         kind: 'graph',
-        attempts: AUTO_RETRY_DELAYS_MS.length,
         saveDraftAndClose: () => {
           if (!flushDraftForSaveFailure(this.draftScope, draft())) return false;
           void getView().then((view) => view?.close?.()).catch(() => {});

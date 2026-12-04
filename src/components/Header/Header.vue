@@ -68,7 +68,6 @@ import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { showTransientSaveFailureNotice, dismissTransientSaveFailureNotice, copyCodeAction } from "@/utils/saveFailureNotice";
-import { AUTO_RETRY_DELAYS_MS } from "@/model/saveFailureDiagnosis";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
@@ -293,7 +292,6 @@ export default {
         draftKept,
         isNew: String(this._draftScope || '').startsWith('new:'),
         kind: 'code',
-        attempts: AUTO_RETRY_DELAYS_MS.length,
         saveDraftAndClose: () => {
           if (!flushDraftForSaveFailure(this._draftScope, this.currentDraft())) return false;
           void getView().then((view) => view?.close?.()).catch(() => {});

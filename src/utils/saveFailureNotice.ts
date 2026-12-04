@@ -32,19 +32,23 @@ export interface TransientSaveFailureCopyInput {
   isNew: boolean;
   /** What the user can take away when no draft was kept. */
   kind: 'code' | 'graph';
-  /** How many automatic retries ran (AUTO_RETRY_DELAYS_MS.length). */
-  attempts: number;
 }
 
+// Owner copy, 2026-12-05. Order = the user's three questions: what happened,
+// is my work safe, what do I do.
 export function transientSaveFailureCopy(input: TransientSaveFailureCopyInput): TransientSaveFailureCopy {
-  const headline = 'Not saved to this page yet.';
-  const body = `We tried ${input.attempts} times, but Confluence did not confirm your access to this page. `
-    + 'Click Publish to try again in a minute.';
+  const headline = "Couldn't save to this page";
+  const body = 'Confluence is not accepting saves to this page right now. This is usually temporary.';
   let note: string;
   if (input.draftKept) {
+    // A new diagram's draft is keyed per page AND per editor kind
+    // (draftStore.newDraftScope: new:diagram:page:<id> for every code type,
+    // new:graph:page:<id> for draw.io), so the line names the kind whose
+    // editor will offer it back. One slot per kind per page.
+    const kindName = input.kind === 'graph' ? 'a Draw.io diagram' : 'a Mermaid, PlantUML or ZenUML diagram';
     note = input.isNew
-      ? 'Adding a diagram on this page again offers Restore.'
-      : 'Opening this diagram again offers Restore.';
+      ? `Your diagram is not lost. Choose "Save draft and close", then come back later and add ${kindName} on this page. We will offer to restore it.`
+      : 'Your changes are not lost. Choose "Save draft and close", then come back later and open this diagram. We will offer to restore them.';
   } else {
     note = input.kind === 'graph'
       ? 'This browser could not keep a draft. Download the diagram before you close this editor.'
@@ -54,7 +58,7 @@ export function transientSaveFailureCopy(input: TransientSaveFailureCopyInput): 
 }
 
 export const SAVE_DRAFT_AND_CLOSE_TOOLTIP =
-  'The draft is saved in this browser only, not in Confluence. It is available only from this browser.';
+  'Saved in this browser only, not in Confluence. You can restore it only from this browser.';
 
 export interface NoticeAction {
   label: string;
@@ -191,25 +195,31 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
   const actions = document.createElement('div');
   actions.className = 'sfn-actions';
 
-  const saveAndClose = makeButton('Save draft and close', 'primary');
-  saveAndClose.title = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
-  saveAndClose.setAttribute('aria-describedby', 'save-failure-notice-tooltip');
   const tooltip = document.createElement('span');
   tooltip.id = 'save-failure-notice-tooltip';
   tooltip.className = 'sfn-sr';
   tooltip.textContent = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
-  saveAndClose.addEventListener('click', () => {
-    let kept = false;
-    try { kept = options.saveDraftAndClose(); } catch { kept = false; }
-    if (!kept) {
-      note.textContent = transientSaveFailureCopy({ ...options, draftKept: false }).note;
-    }
-  });
-  actions.append(saveAndClose);
+  // Offered only while a draft can be kept: the write at failure time
+  // succeeded. A failed click switches the notice to the not-kept state.
+  if (options.draftKept) {
+    const saveAndClose = makeButton('Save draft and close', 'primary');
+    saveAndClose.title = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
+    saveAndClose.setAttribute('aria-describedby', 'save-failure-notice-tooltip');
+    saveAndClose.addEventListener('click', () => {
+      let kept = false;
+      try { kept = options.saveDraftAndClose(); } catch { kept = false; }
+      if (!kept) {
+        note.textContent = transientSaveFailureCopy({ ...options, draftKept: false }).note;
+        saveAndClose.remove();
+        tooltip.remove();
+      }
+    });
+    actions.append(saveAndClose);
+  }
 
   if (options.action) {
     const action = options.action;
-    const button = makeButton(action.label, 'default');
+    const button = makeButton(action.label, options.draftKept ? 'default' : 'primary');
     button.addEventListener('click', async () => {
       let ok = false;
       try { ok = await action.run(); } catch { ok = false; }
@@ -218,10 +228,11 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
     actions.append(button);
   }
 
-  const dismiss = makeButton('Dismiss', 'subtle');
+  const dismiss = makeButton('Keep editing', 'subtle');
   dismiss.addEventListener('click', () => dismissTransientSaveFailureNotice());
   actions.append(dismiss);
 
-  root.append(actions, tooltip);
+  root.append(actions);
+  if (options.draftKept) root.append(tooltip);
   return root;
 }

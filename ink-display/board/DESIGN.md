@@ -11,10 +11,32 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
-| NEW CUSTOMERS | 210 | 420 | up to seven latest actual sites in the last 60 Sydney days |
-| REVENUE | 630 | 436 | up to ten transactions, two columns of five |
-| GCP | 1066 | 403 | up to five VMs |
-| AWS | 1469 | 403 | up to ten VMs; more than five go into two columns |
+| SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
+| REVENUE | 893 | 436 | up to ten transactions, two columns of five |
+| AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
+| GCP | 1732 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
+
+SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP servers were removed; its cost
+summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
+`layout.SIGNAL_CELLS` (`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
+
+- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
+  written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
+  optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; under it the counts by source
+  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to three two-line rows 62 px apart, oldest first
+  (bold customer + right-aligned days, then the ask), `+N more` on the count line. A solid triangle marks rows waiting
+  over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
+  more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
+  CJK text is drawn with the macOS font Hiragino Sans GB, since Inter has no CJK glyphs.
+- FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel `px_usage`,
+  `product = figmamcp`, `calls_ok + calls_err > 0`, distinct `distinct_id` = the site-worker installId), last 14
+  Melbourne days including today, latest value labelled. Includes internal installs.
+- DIAGRAMLY (`sources/diagramly.py`, 15 min): daily bars of signed-in users who generated a diagram (Mixpanel
+  `diagram_generated`, `product_type = diagramly-web`, `environment = production`, `user_id` and `diagram_id`
+  non-empty; distinct `user_id` per Melbourne day). 14 full days plus today, drawn hollow and labelled `today`.
+  Includes internal accounts. The query is a callable `query(first_day, last_day) -> {date: count}`.
+  A cell whose data has `sample: true` prints SAMPLE in its corner.
 
 The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
 numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)

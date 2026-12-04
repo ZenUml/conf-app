@@ -11,6 +11,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from sources.waiting import inbox_stale
+
 WIDTH, HEIGHT = 1404, 1872
 GRAY = 0x44
 RAIL = 0x22  # side tabs: 0x44 reads too light on the panel
@@ -25,10 +27,11 @@ LETTER = {"LITE": "L", "FULL": "F", "BOTH": "B", "DIAGRAMLY": "D", "ASYNCAPI": "
 # name -> (label, top, height)
 SECTIONS = {
     "tokens": ("TOKENS", 0, 210),
-    "sites": ("NEW CUSTOMERS", 210, 420),
-    "revenue": ("REVENUE", 630, 436),
-    "gcp": ("GCP", 1066, 403),
-    "aws": ("AWS", 1469, 403),
+    "signals": ("SIGNALS", 210, 353),
+    "sites": ("NEW CUSTOMERS", 563, 330),
+    "revenue": ("REVENUE", 893, 436),
+    "aws": ("AWS", 1329, 403),
+    "gcp": ("GCP", 1732, 140),  # cost summary only, at the bottom; the servers are gone
 }
 
 _fonts: dict = {}
@@ -43,8 +46,22 @@ def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return _fonts[key]
 
 
+# Inter has no CJK glyphs; text with CJK characters (customer asks can be Chinese) is drawn and measured with
+# a macOS system font instead. Index 0 = W3, 1 = W6 in the Hiragino Sans GB collection.
+CJK_FONT = Path("/System/Library/Fonts/Hiragino Sans GB.ttc")
+
+
+def font_for(value, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    if CJK_FONT.exists() and any(ord(ch) >= 0x2E80 for ch in str(value)):
+        key = ("cjk", size, bold)
+        if key not in _fonts:
+            _fonts[key] = ImageFont.truetype(str(CJK_FONT), size, index=1 if bold else 0)
+        return _fonts[key]
+    return font(size, bold)
+
+
 def tlen(value: str, size: int, bold: bool = False) -> float:
-    return font(size, bold).getlength(value)
+    return font_for(value, size, bold).getlength(value)
 
 
 def fit(value: str, size: int, bold: bool, width: float) -> str:
@@ -78,7 +95,7 @@ class Canvas:
         self.d = ImageDraw.Draw(self.image)
 
     def text(self, x, y, value, size=24, bold=False, fill=0, anchor="ls"):
-        self.d.text((x, y), str(value), font=font(size, bold), fill=fill, anchor=anchor)
+        self.d.text((x, y), str(value), font=font_for(value, size, bold), fill=fill, anchor=anchor)
 
     def rect(self, x, y, w, h, fill=0, outline=None, width=2):
         self.d.rectangle((round(x), round(y), round(x + w) - 1, round(y + h) - 1), fill=fill,
@@ -356,6 +373,10 @@ def draw_fullscreen(c: Canvas, data, top, stale=False):
     c.text(COL2, top + 450, checked_text(data) + (" · CACHE STALE" if stale else ""), 20, fill=GRAY)
 
 
+FUNNEL_FIRST, FUNNEL_PITCH = 92, 52  # five funnel steps: bar rows 52 px apart (was 64)
+SITE_ROWS = 5  # latest sites on the right (was 7)
+
+
 def draw_sites(c: Canvas, data, top):
     data = data or {}
     lb = top + 46
@@ -372,7 +393,7 @@ def draw_sites(c: Canvas, data, top):
     peak = max([1] + now + before)
     unit = 270 / peak
     for j, label in enumerate(steps):
-        b = top + 106 + j * 64
+        b = top + FUNNEL_FIRST + j * FUNNEL_PITCH
         n = now[j] if j < len(now) else 0
         p = before[j] if j < len(before) else 0
         c.text(L, b, label, 24)
@@ -389,7 +410,7 @@ def draw_sites(c: Canvas, data, top):
         c.text(550, b, fit(text, 24, bool(n), 140), 24, bool(n), fill=0 if n else GRAY)
     box, gap = 24, 8
     bx0 = R - 5 * box - 4 * gap
-    rows = list(data.get("rows") or [])[:7]
+    rows = list(data.get("rows") or [])[:SITE_ROWS]
     c.text(COL2, top + 32, f"60 DAYS / {len(rows)} LATEST SITES", 20, True)
     for j in range(5):
         c.text(bx0 + j * 32 + 12, top + 32, str(j + 1), 20, True, anchor="ms")
@@ -408,7 +429,7 @@ def draw_sites(c: Canvas, data, top):
                 c.rect(x, b - 22, box, box)
             else:
                 c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
-    c.vline(DIV, top + 22, top + 420 - 22)
+    c.vline(DIV, top + 22, top + SECTIONS["sites"][2] - 22)
 
 
 def _dashed(c: Canvas, x0, x1, y):
@@ -446,6 +467,13 @@ def draw_revenue(c: Canvas, data, top):
 
 def draw_cloud(c: Canvas, data, top):
     data = data or {}
+    draw_cloud_summary(c, data, top)
+    draw_cloud_table(c, data, top)
+
+
+def draw_cloud_summary(c: Canvas, data, top):
+    """TODAY / YESTERDAY / month / credit and the 14-day USD bars: the top 140 px of a cloud section."""
+    data = data or {}
     stats = [("TODAY", data.get("today", "—")), ("YESTERDAY", data.get("yesterday", "—")),
              (data.get("month_label", "MONTH"), data.get("month", "—")),
              (data.get("credit_label", "CREDIT LEFT"), data.get("credit", "—"))]
@@ -475,6 +503,9 @@ def draw_cloud(c: Canvas, data, top):
         c.text(cx0, top + 46, data.get("billing_status", "COST DATA UNAVAILABLE"), 20, fill=GRAY)
         if data.get("billing_detail"):
             c.text(cx0, top + 78, fit(data["billing_detail"], 20, False, R - cx0), 20)
+
+
+def draw_cloud_table(c: Canvas, data, top):
     servers = list(data.get("servers") or [])[:MAX_SERVER_ROWS]
     hb = top + 164
     if len(servers) <= 5:  # one full-width table
@@ -501,7 +532,177 @@ def draw_cloud(c: Canvas, data, top):
     c.text(L + 12, top + 384, fit(data.get("footer", "Source unavailable"), 20, False, R - L - 12), 20, fill=GRAY)
 
 
-DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "gcp": draw_cloud, "aws": draw_cloud}
+# ---- SIGNALS row (4 Dec 2026: freed by the GCP server table and the shorter NEW CUSTOMERS) ----------------------------------------------------------------
+# name -> (x, y, w, h). The left cell is half the row; the right half is two stacked cells. A third right
+# cell can be added by splitting the right half again and adding a drawer to SIGNAL_DRAWERS.
+_ST, _SH = SECTIONS["signals"][1], SECTIONS["signals"][2]
+_RIGHT_TOP_H = _SH // 2
+SIGNAL_CELLS = {
+    "waiting": (L, _ST, DIV - L, _SH),
+    "figmamcp": (DIV, _ST, R - DIV, _RIGHT_TOP_H),
+    "diagramly": (DIV, _ST + _RIGHT_TOP_H, R - DIV, _SH - _RIGHT_TOP_H),
+}
+WAIT_HEAD_Y, WAIT_COUNT_Y, WAIT_SOURCE_Y = 36, 94, 126
+WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 3, 170, 62  # two-line rows: name + days, then the ask
+ASK_SIZE = 20
+SOURCE_NAMES = (("jira", "tickets"), ("email", "email"), ("queue", "decisions"))
+
+
+def oldest_text(oldest) -> str:
+    return "nothing waiting" if oldest is None else f"oldest {oldest}d"
+
+
+def source_summary(by_source: dict) -> str:
+    """'tickets 2 · email 1 · decisions 1': known sources in a fixed order, the rest as 'other'."""
+    by_source = dict(by_source or {})
+    parts = [f"{label} {by_source.pop(key)}" for key, label in SOURCE_NAMES if by_source.get(key)]
+    other = sum(v for v in by_source.values() if v)
+    if other:
+        parts.append(f"other {other}")
+    return " · ".join(parts)
+
+
+def waiting_marker_at(i: int) -> tuple[int, int]:
+    """A pixel inside the triangle of row i."""
+    return L + 5, _ST + WAIT_FIRST + i * WAIT_PITCH - 11
+
+
+def signal_chart_box(top) -> tuple[int, int, int, int]:
+    """x0, x1, y_top, y_bottom of the daily chart in a right-hand cell starting at `top`."""
+    return COL2, R - 56, top + 56, top + 134
+
+
+def _cell_heading(c: Canvas, x, y, label, data, stale) -> bool:
+    """Bold heading; returns False when the cell has no data. SAMPLE goes in the cell's top-right corner."""
+    if data is None:
+        c.text(x, y, f"{label} UNAVAILABLE", 24, True)
+        return False
+    c.text(x, y, f"{label} STALE" if stale else label, 24, True)
+    if data.get("sample"):
+        c.text(R, y, "SAMPLE", 20, True, anchor="rs")
+    return True
+
+
+def _stamp(value) -> str:
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return f"{when.astimezone() if when.tzinfo else when:%d %b %H:%M}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def draw_waiting(c: Canvas, data, top, stale=False, now: datetime | None = None):
+    right = DIV - 24
+    if data is not None and now is not None and inbox_stale(data.get("generated_at"), now):
+        stale = True
+    head = top + WAIT_HEAD_Y
+    if not _cell_heading(c, L, head, "CUSTOMERS WAITING", data, stale):
+        return
+    if data.get("errors"):
+        c.text(L + tlen("CUSTOMERS WAITING" + (" STALE" if stale else ""), 24, True) + 10, head, "!", 24, True)
+    c.text(right, head, f"as of {_stamp(data.get('generated_at'))}", 20, fill=GRAY, anchor="rs")
+    count = data.get("count") or 0
+    c.text(L - 2, top + WAIT_COUNT_Y, str(count), 56, True)
+    c.text(L + tlen(str(count), 56, True) + 14, top + WAIT_COUNT_Y, oldest_text(data.get("oldest_days")), 24)
+    rows = list(data.get("rows") or [])
+    if len(rows) > WAIT_ROWS:
+        c.text(right, top + WAIT_COUNT_Y, f"+{len(rows) - WAIT_ROWS} more", 20, True, fill=GRAY, anchor="rs")
+    summary = source_summary(data.get("by_source"))
+    if summary:
+        c.text(L, top + WAIT_SOURCE_Y, fit(summary, 20, False, right - L), 20)
+    for i, row in enumerate(rows[:WAIT_ROWS]):
+        b = top + WAIT_FIRST + i * WAIT_PITCH
+        if row.get("marked"):
+            c.d.polygon([(L, b - 20), (L, b - 2), (L + 16, b - 11)], fill=0)
+        days = f"{row.get('days', 0)}d"
+        c.text(right, b, days, 24, True, anchor="rs")
+        nx = L + 28
+        c.text(nx, b, fit(row.get("customer", ""), 24, True, right - tlen(days, 24, True) - 20 - nx), 24, True)
+        c.text(nx, b + 22, fit(row.get("ask", ""), ASK_SIZE, False, right - nx), ASK_SIZE)
+    if not rows:
+        c.text(L, top + WAIT_FIRST, "No customers waiting", 24, fill=GRAY)
+
+
+def _daily_heading(c: Canvas, top, label, subtitle, data, stale) -> bool:
+    if not _cell_heading(c, COL2, top + 34, label, data, stale):
+        return False
+    x = COL2 + tlen(f"{label} STALE" if stale else label, 24, True) + 14
+    room = R - x - (tlen("SAMPLE", 20, True) + 12 if data.get("sample") else 0)
+    c.text(x, top + 34, fit(subtitle, 20, False, room), 20, fill=GRAY)
+    return True
+
+
+def _daily_axis(c: Canvas, top, points, note=""):
+    x0, x1, yt, yb = signal_chart_box(top)
+    c.hline(x0, x1, yb + 2)
+    last = points[-1]
+    c.text(x0, top + 160, points[0].get("day", ""), 20, fill=GRAY)
+    c.text(x1, top + 160, "today" if last.get("partial") else last.get("day", ""), 20, fill=GRAY, anchor="rs")
+    if note:
+        c.text((x0 + x1) / 2, top + 160, note, 18, fill=GRAY, anchor="ms")
+
+
+def draw_figmamcp(c: Canvas, data, top, stale=False):
+    if not _daily_heading(c, top, "FIGMAMCP", "installs with tool calls / day", data, stale):
+        return
+    points = list(data.get("daily") or [])[-14:]
+    if not points:
+        c.text(COL2, top + 100, "no data yet", 24, fill=GRAY)
+        return
+    x0, x1, yt, yb = signal_chart_box(top)
+    values = [p.get("active") or 0 for p in points]
+    peak = max([1] + values)
+    for gx in range(x0, x1, 8):
+        c.d.point((gx, yt), fill=170)
+    xy = [(x0 + i * (x1 - x0) / max(len(points) - 1, 1), yb - v * (yb - yt) / peak) for i, v in enumerate(values)]
+    if len(xy) > 1:
+        c.d.line(xy, fill=0, width=4, joint="curve")
+    for px, py in xy:
+        c.d.ellipse((px - 3, py - 3, px + 3, py + 3), fill=0)
+    c.text(x1 + 10, xy[-1][1] + 9, str(values[-1]), 24, True)
+    _daily_axis(c, top, points, "incl. internal" if data.get("internal_7d") else "")
+
+
+def draw_diagramly(c: Canvas, data, top, stale=False):
+    if not _daily_heading(c, top, "DIAGRAMLY", "signed-in users who generated a diagram / day", data, stale):
+        return
+    points = list(data.get("daily") or [])[-15:]
+    if not points:
+        c.text(COL2, top + 100, "no data yet", 24, fill=GRAY)
+        return
+    x0, x1, yt, yb = signal_chart_box(top)
+    values = [p.get("users") or 0 for p in points]
+    peak = max([1] + values)
+    for gx in range(x0, x1, 8):
+        c.d.point((gx, yt), fill=170)
+    cw = (x1 - x0) / len(points)
+    for i, (p, v) in enumerate(zip(points, values)):
+        h = round(v * (yb - yt) / peak)
+        if not h:
+            continue
+        if p.get("partial"):
+            c.rect(x0 + i * cw + 4, yb - h, cw - 8, h, fill=255, outline=0, width=2)
+        else:
+            c.rect(x0 + i * cw + 4, yb - h, cw - 8, h)
+    c.text(x1 + 10, yb - round(values[-1] * (yb - yt) / peak) + 9, str(values[-1]), 24, True)
+    _daily_axis(c, top, points, "incl. internal" if data.get("includes_internal") else "")
+
+
+SIGNAL_DRAWERS = {"waiting": draw_waiting, "figmamcp": draw_figmamcp, "diagramly": draw_diagramly}
+
+
+def draw_signals(c: Canvas, sections: dict, top, stale=frozenset(), now: datetime | None = None):
+    for name, (x, y, w, h) in SIGNAL_CELLS.items():
+        if name == "waiting":
+            draw_waiting(c, sections.get(name), y, name in stale, now)
+        else:
+            SIGNAL_DRAWERS[name](c, sections.get(name), y, name in stale)
+    c.vline(DIV, top + 22, top + SECTIONS["signals"][2] - 22)
+    _, split, _, _ = SIGNAL_CELLS["diagramly"]
+    c.hline(COL2 - 4, R, split)
+
+
+DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "gcp": draw_cloud_summary, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
@@ -512,6 +713,8 @@ def render_page(sections: dict, battery: int | None, now: datetime, stale: set[s
         c.tab(top, height, f"{label} STALE" if section_stale else label)
         if name == "tokens":
             draw_header(c, sections.get("tokens"), battery, now, disk_free_gb)
+        elif name == "signals":
+            draw_signals(c, sections, top, stale, now)
         else:
             DRAWERS[name](c, sections.get(name), top)
     for _, top, height in SECTIONS.values():

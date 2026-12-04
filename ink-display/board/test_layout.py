@@ -21,8 +21,14 @@ class LayoutTest(unittest.TestCase):
     def test_full_fixture_is_8_bit_grayscale_page(self):
         page = image()
         self.assertEqual((page.mode, page.size), ("L", (1404, 1872)))
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "gcp", "aws"])
-        for y in (208, 628, 1064, 1467, 1870):
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "signals", "sites", "revenue", "aws", "gcp"])
+        self.assertEqual([(t, h) for _, t, h in layout.SECTIONS.values()],
+                         [(0, 210), (210, 353), (563, 330), (893, 436), (1329, 403), (1732, 140)])
+        tops = [t for _, t, _ in layout.SECTIONS.values()]
+        ends = [t + h for _, t, h in layout.SECTIONS.values()]
+        self.assertEqual(tops[1:], ends[:-1])  # sections are contiguous
+        self.assertEqual(ends[-1], 1872)  # GCP ends at the bottom of the page
+        for y in (208, 561, 891, 1327, 1730, 1870):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_tokens_keep_all_three_diagonals_and_real_history(self):
@@ -35,43 +41,52 @@ class LayoutTest(unittest.TestCase):
         self.assertNotEqual(empty.crop((226, 36, 456, 156)).tobytes(),
                             observed.crop((226, 36, 456, 156)).tobytes())
 
-    def test_seven_sites_and_ten_transactions_are_not_clipped(self):
+    def test_five_sites_and_ten_transactions_are_not_clipped(self):
         values = []
         with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((x, y, str(v)))):
             layout.render_page(SAMPLE, 80, NOW, set())
         text = [v for _, _, v in values]
-        self.assertIn("60 DAYS / 7 LATEST SITES", text)
+        self.assertIn("60 DAYS / 5 LATEST SITES", text)
         self.assertEqual(sum(v == "$23.20" for v in text), 9)
         self.assertIn("-$5.00", text)
         self.assertIn("5 Commercial", text)
         self.assertNotIn("CUSTOMERS", text)
-        self.assertEqual(len([y for x, y, v in values if x == 776 and 210 < y < 630 and v.endswith("seats")]), 7)
-        self.assertTrue(all(630 < y < 1066 for x, y, v in values if v in ("$23.20", "-$5.00")))
+        self.assertEqual(len([y for x, y, v in values if x == 776 and 563 < y < 893 and v.endswith("seats")]), 5)
+        self.assertTrue(all(893 < y < 1329 for x, y, v in values if v in ("$23.20", "-$5.00")))
+        sites = [y for x, y, v in values if 563 < y < 893]
+        self.assertLess(max(sites), 893 - 8)  # funnel and site rows stay inside the shorter section
 
     def test_previous_week_uses_gray_only_for_nonzero_steps(self):
         page = image({"sites": {"funnel": {"now": [2, 1, 1, 1, 0], "before": [3, 2, 2, 0, 0]}}})
-        self.assertEqual([page.getpixel((235, 318 + i * 64)) for i in range(5)], [119, 119, 119, 255, 255])
-        self.assertEqual(page.getpixel((235, 310 + 3 * 64)), 0)
+        self.assertEqual([page.getpixel((235, 657 + i * 52)) for i in range(5)], [119, 119, 119, 255, 255])
+        self.assertEqual(page.getpixel((235, 649 + 3 * 52)), 0)
 
     def test_step_squares_follow_individual_steps(self):
         data = json.loads(json.dumps(SAMPLE))
         data["sites"]["rows"][0]["steps"] = [True, False, False, True, False]
         page = image(data)
-        self.assertEqual([page.getpixel((1196 + j * 32 + 12, 268)) < 128 for j in range(5)],
+        self.assertEqual([page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)],
                          [True, False, False, True, False])
 
-    def test_clouds_share_the_same_table_and_unknown_cost_has_no_fake_bars(self):
+    def test_gcp_keeps_the_aws_cost_summary_without_the_server_table(self):
         cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
-                 "credit": "$9,156", "credit_total": "$9.16K"}
+                 "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",
+                 "daily": [{"day": str(d), "cost": d} for d in range(1, 15)]}
         page = image({"gcp": cloud, "aws": cloud})
-        self.assertEqual(page.crop((41, 1066, 1404, 1467)).tobytes(),
-                         page.crop((41, 1469, 1404, 1870)).tobytes())
+        self.assertEqual(page.crop((41, 1732, 1404, 1732 + 136)).tobytes(),
+                         page.crop((41, 1329, 1404, 1329 + 136)).tobytes())
+        values = []
+        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((y, str(v)))):
+            layout.render_page({"gcp": cloud, "aws": cloud}, 80, NOW, set())
+        self.assertEqual([y for y, v in values if v == "SERVER"], [1329 + 164])
+        self.assertEqual([y for y, v in values if v == "sample-vm"], [1329 + 210])
+        self.assertTrue(all(not 1732 < y < 1872 for y, v in values if v in ("sample-vm", "SERVER", "USD/H")))
         # Missing daily data must not draw the chart baseline/axes.
-        self.assertEqual(page.getpixel((910, 1469 + 93)), 255)
+        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((910, 1732 + 93)), 255)
         missing = image({})
         zero = image({"aws": {"today": "$0.00"}})
-        self.assertNotEqual(missing.crop((56, 1510, 240, 1570)).tobytes(),
-                            zero.crop((56, 1510, 240, 1570)).tobytes())
+        self.assertNotEqual(missing.crop((56, 1370, 240, 1430)).tobytes(),
+                            zero.crop((56, 1370, 240, 1430)).tobytes())
 
     def test_aws_shows_every_runner_beyond_five_in_two_columns(self):
         def cloud(n, up=()):
@@ -107,7 +122,7 @@ class LayoutTest(unittest.TestCase):
         spans = []
         original = layout.Canvas.text
         def spy(c, x, y, value, size=24, bold=False, *a, **k):
-            if y == 690:
+            if y == 953:
                 spans.append((x, x + layout.tlen(str(value), size, bold)))
             return original(c, x, y, value, size, bold, *a, **k)
         with mock.patch.object(layout.Canvas, "text", spy):
@@ -119,8 +134,9 @@ class LayoutTest(unittest.TestCase):
 
     def test_stale_aws_does_not_change_other_sections(self):
         fresh, stale = image(), image(stale={"aws"})
-        self.assertEqual(fresh.crop((0, 0, 1404, 1469)).tobytes(), stale.crop((0, 0, 1404, 1469)).tobytes())
-        self.assertNotEqual(fresh.crop((0, 1469, 40, 1872)).tobytes(), stale.crop((0, 1469, 40, 1872)).tobytes())
+        self.assertEqual(fresh.crop((0, 0, 1404, 1329)).tobytes(), stale.crop((0, 0, 1404, 1329)).tobytes())
+        self.assertEqual(fresh.crop((0, 1732, 1404, 1872)).tobytes(), stale.crop((0, 1732, 1404, 1872)).tobytes())
+        self.assertNotEqual(fresh.crop((0, 1329, 40, 1732)).tobytes(), stale.crop((0, 1329, 40, 1732)).tobytes())
 
     def test_missing_sections_and_no_battery_render(self):
         self.assertEqual(image({}, None).size, (1404, 1872))

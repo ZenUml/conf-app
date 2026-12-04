@@ -561,7 +561,7 @@ describe('ApWrapper2', () => {
       );
     });
 
-    // Customer ZEN-1170: gip-onshore page 5553291265 had orphan child CC
+    // Customer ZEN-1170: example-tenant page 5553291265 had orphan child CC
     // 5553291585 stored under the legacy `zenuml-content-graph` type. A
     // sequence-only probe would have reported recoverable=false on the
     // single case we already know is fixable. This test guards against

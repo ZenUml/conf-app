@@ -3693,7 +3693,16 @@ describe('GenericViewer embed module context', () => {
   })
 })
 
+// license_notice_shown is sent once per user x site x UTC day; each test is a
+// fresh viewer, so forget the previous test's record.
+function forgetLicenseNoticeShown() {
+  for (const key of Object.keys(window.localStorage)) {
+    if (key.startsWith('zenuml.licenseNoticeShownToday')) window.localStorage.removeItem(key)
+  }
+}
+
 describe('GenericViewer license notice (Full, license inactive)', () => {
+  beforeEach(forgetLicenseNoticeShown)
   const UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-sequence-diagram'
   let previousContext: typeof forgeRuntime.forgeContext
 
@@ -3842,6 +3851,7 @@ describe('GenericViewer license notice (Full, license inactive)', () => {
 })
 
 describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
+  beforeEach(forgetLicenseNoticeShown)
   const enforcement = (watermark: boolean, stage = 'watermark') => ({
     stage, count: 2282, limit: 100,
     effects: { datedBanner: true, watermark, blockCreate: false, requestEdit: false },

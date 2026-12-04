@@ -74,11 +74,14 @@ export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.1;
 // `no_diagram`, 2% `ready`.
 export const TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE = 0.1;
 
-// license_notice_shown and license_notice_evaluated (outcome `shown`) are also
-// sampled per occurrence (features/licenseNotice/noticeOccurrence.ts): the
-// first per browser x macro x UTC day is always sent, repeats at this rate with
-// `sample_rate`. On 2026-11-16 one enforced Lite site sent 15,440 + 15,710 of
-// them over 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_evaluated (outcome `shown`) is sampled per occurrence
+// (features/licenseNotice/noticeOccurrence.ts): the first per browser x macro x
+// UTC day is always sent, repeats at this rate with `sample_rate`. On
+// 2026-11-16 one enforced Lite site sent 15,440 + 15,710 notice events over
+// 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_shown used the same rule until 2026-12; since then it is sent
+// once per user x site x UTC day, unsampled (licenseNoticeShownOfDay): ~4,050
+// a day on 2026-12-01..03 over ~250 user x day pairs.
 export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 
 // Events whose volume is controlled where they are emitted rather than by
@@ -89,7 +92,7 @@ export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
-  "license_notice_shown", // licenseNotice/noticeOccurrence.ts
+  "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day
   "license_notice_evaluated", // licenseNotice/noticeOccurrence.ts
   "paywall_banner_shown", // PaywallWarningBanner.vue: once per browser x site x space x day
   "agent_link_mcp_button_shown", // agentLink/connectMcpShown.ts: once per viewer x day

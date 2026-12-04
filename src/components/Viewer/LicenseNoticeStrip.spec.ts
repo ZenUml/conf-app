@@ -4,7 +4,11 @@ import LicenseNoticeStrip from './LicenseNoticeStrip.vue'
 import { openUrl } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 
-vi.mock('@/model/globals/forgeGlobal', () => ({ openUrl: vi.fn().mockResolvedValue(undefined) }))
+const forgeContext = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+vi.mock('@/model/globals/forgeGlobal', () => ({
+  openUrl: vi.fn().mockResolvedValue(undefined),
+  default: { get forgeContext() { return forgeContext.value } },
+}))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
 
 const expectedProps = { feature_area: 'license_notice', surface: 'viewer', macro_type: 'mermaid' }
@@ -18,6 +22,8 @@ describe('LicenseNoticeStrip', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.clear()
+    forgeContext.value = {}
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   })
   afterEach(() => vi.useRealTimers())
@@ -60,5 +66,25 @@ describe('LicenseNoticeStrip', () => {
     await mountStrip().get('[data-testid="license-notice-ticket"]').trigger('click')
     expect(openUrl).toHaveBeenCalledWith('https://zenuml.atlassian.net/servicedesk/customer/portal/1/group/1/create/1')
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('license_notice_ticket_clicked', expectedProps)
+  })
+
+  it('keeps showing the notice on every diagram but sends license_notice_shown once per user and site a day', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-11-16T02:00:00Z') })
+    window.localStorage.setItem('mockClientDomain', 'example')
+    const shown = () => vi.mocked(trackAnalyticsEvent).mock.calls.filter(([n]) => n === 'license_notice_shown')
+
+    forgeContext.value = { accountId: 'acc-1', localId: 'macro-a' }
+    expect(mountStrip().find('[data-testid="license-notice-strip"]').exists()).toBe(true)
+    forgeContext.value = { accountId: 'acc-1', localId: 'macro-b' }
+    expect(mountStrip().find('[data-testid="license-notice-strip"]').exists()).toBe(true)
+    expect(shown()).toHaveLength(1)
+
+    vi.setSystemTime(Date.parse('2026-11-17T00:00:01Z'))
+    mountStrip()
+    expect(shown()).toHaveLength(2)
+
+    window.localStorage.setItem('mockClientDomain', 'other')
+    mountStrip()
+    expect(shown()).toHaveLength(3)
   })
 })

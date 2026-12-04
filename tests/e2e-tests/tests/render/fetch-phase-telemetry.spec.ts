@@ -44,15 +44,17 @@ test.describe('macro_viewed fetch phase', { tag: ['@test:fetch-phase-telemetry',
 
       // December 2026 emergency sampling: macro_viewed is sent only for a stable
       // 10% user cohort (src/lib/decemberEmergencySampling.js). Read the test
-      // account from any event it sends; outside the cohort there is nothing
-      // to assert, so skip with the reason rather than fail.
+      // account from Confluence itself (an iframe that sends only macro_viewed
+      // sends nothing at all for an account outside the cohort); outside the
+      // cohort there is nothing to assert, so skip with the reason.
       if (isDecemberEmergencyBudgetActive()) {
-        await expect
-          .poll(() => captured.all.find(e => e.properties?.user_account_id)?.properties.user_account_id, { timeout: 90_000 })
-          .toBeTruthy();
-        const accountId = captured.all.find(e => e.properties?.user_account_id)!.properties.user_account_id;
+        const accountId = await page.evaluate(async () => {
+          const res = await fetch('/wiki/rest/api/user/current', { headers: { Accept: 'application/json' } });
+          return res.ok ? ((await res.json()) as { accountId?: string }).accountId : undefined;
+        });
+        expect(accountId, 'the signed-in test account id').toBeTruthy();
         test.skip(
-          !isUserInSampleCohort(accountId, USER_COHORT_RATE),
+          !isUserInSampleCohort(accountId!, USER_COHORT_RATE),
           'December 2026 emergency sampling: the test account is outside the macro_viewed user cohort',
         );
       }

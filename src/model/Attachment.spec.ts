@@ -905,6 +905,109 @@ describe('Attachment', () => {
         );
       });
 
+      // Production, 7 days to 2026-12-04: 638 `http_403` PermissionException
+      // failures, every one after the app fallback was denied too. The view-time
+      // backup retried on every view (one account bursts daily). A 24 h
+      // negative memo per site + page + account stops the repeats.
+      describe('403 PermissionException negative memo', () => {
+        const permissionBody = JSON.stringify({
+          statusCode: 403,
+          message: 'com.atlassian.confluence.api.service.exceptions.api.PermissionException: denied',
+        });
+        const suppressedEvents = () =>
+          mockTrackAnalyticsEvent.mock.calls.filter((c: unknown[]) => c[0] === 'attachment_upload_suppressed');
+        const failedEvents = () =>
+          mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_failed');
+        const attachmentWrites = () =>
+          mockRequestConfluence.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/child/attachment'));
+
+        beforeEach(() => {
+          (forgeGlobal as any).forgeContext = {
+            cloudId: 'cloud-1',
+            accountId: 'acc-1',
+            extension: { config: { customContentId: 'test-uuid' } },
+          };
+        });
+
+        it('reports the first denial, then skips the upload on the next view and records the suppression', async () => {
+          setUpFallbackFailure(403, permissionBody);
+
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(failedEvents()).toHaveLength(1);
+          expect(failedEvents()[0][3]).toMatchObject({ denial_memoized: true });
+
+          vi.clearAllMocks();
+          await createAttachmentIfContentChanged('test content');
+          await createAttachmentIfContentChanged('test content');
+
+          expect(attachmentWrites()).toHaveLength(0);
+          expect(mockCallRemote).not.toHaveBeenCalled();
+          expect(captureBlob).not.toHaveBeenCalled();
+          expect(failedEvents()).toHaveLength(0);
+          expect(suppressedEvents()).toHaveLength(2);
+          expect(suppressedEvents()[0][1]).toMatchObject({
+            suppress_reason: 'permission_denied',
+            page_id: 'page-123',
+            custom_content_id: 'test-uuid',
+            http_status: 403,
+            suppressed_count: 1,
+          });
+          expect(suppressedEvents()[1][1]).toMatchObject({ suppressed_count: 2 });
+        });
+
+        it('tries again once the memo is 24 hours old', async () => {
+          vi.useFakeTimers({ toFake: ['Date'] });
+          try {
+            vi.setSystemTime(new Date('2026-12-04T00:00:00Z'));
+            setUpFallbackFailure(403, permissionBody);
+            await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+            vi.setSystemTime(new Date('2026-12-05T00:00:00Z'));
+            vi.clearAllMocks();
+            await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(suppressedEvents()).toHaveLength(0);
+          } finally {
+            vi.useRealTimers();
+          }
+        });
+
+        it('does not suppress another account on the same page', async () => {
+          setUpFallbackFailure(403, permissionBody);
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          (forgeGlobal as any).forgeContext.accountId = 'acc-2';
+          vi.clearAllMocks();
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+          expect(suppressedEvents()).toHaveLength(0);
+        });
+
+        it('does not memo a 403 that is not a PermissionException', async () => {
+          setUpFallbackFailure(403, 'app forbidden');
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(failedEvents()[0][3]).not.toHaveProperty('denial_memoized');
+
+          vi.clearAllMocks();
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+        });
+
+        it('never suppresses the save-time write', async () => {
+          setUpFallbackFailure(403, permissionBody);
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          vi.clearAllMocks();
+          mockCallRemote.mockResolvedValue({ ok: true, queued: true });
+          await createAttachmentIfContentChanged('test content', undefined, { fromSave: true });
+
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+          expect(suppressedEvents()).toHaveLength(0);
+        });
+      });
+
       it('marks a plain user-side failure as via_app_fallback: false', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));

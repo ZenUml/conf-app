@@ -9,17 +9,17 @@
     {
       "file": "functions/conversion/service.ts",
       "key": "out[key]",
-      "reason": "mergeStats() merges conversion-job counters by name from the batch stats object; the names are the batch's stat keys."
+      "reason": "mergeStats() merges the conversion job's stat counters by name (JobStats in src/lite-full-conversion.ts, camelCase); the key is a loop variable, so the scan cannot see it. Every JobStats name is registered in types.ts."
     },
     {
       "file": "functions/service/macroCountSnapshotAnalytics.ts",
       "key": "counts[`previous_${field}_count`]",
-      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names generated from that list."
+      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names built from that list by template literal. Every member is registered in types.ts."
     },
     {
       "file": "functions/service/macroCountSnapshotAnalytics.ts",
       "key": "counts[`current_${field}_count`]",
-      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names generated from that list."
+      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names built from that list by template literal. Every member is registered in types.ts."
     },
     {
       "file": "src/components/Viewer/GenericViewer.vue",
@@ -29,19 +29,19 @@
     {
       "file": "src/utils/analytics/publishTiming.ts",
       "key": "publishSteps[step]",
-      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members."
+      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members; the type is Pick<AnalyticsProperties, ...>, so every name is registered by construction."
     },
     {
       "file": "src/utils/analytics/publishTiming.ts",
       "key": "publishSteps[flag]",
-      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members."
+      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members; the type is Pick<AnalyticsProperties, ...>, so every name is registered by construction."
     }
   ],
   "unresolved": [
     {
       "file": "functions/service/bundleCheckout.ts",
       "expression": "deps.track(...): call not resolved to a tracking function",
-      "reason": "Bundle checkout events (BundleCheckoutEvent) reach mixpanelTrack through injected deps.track; the scan cannot resolve the injection, so the keys built by record() callers are not checked."
+      "reason": "Bundle checkout events (BundleCheckoutEvent) reach mixpanelTrack through injected deps.track; the scan cannot resolve the injection. Every BundleCheckoutEvent field is registered in types.ts."
     },
     {
       "file": "functions/service/mixpanelService.ts",
@@ -56,7 +56,7 @@
     {
       "file": "src/model/saveFailureDiagnosis.ts",
       "expression": "Promise.race([prober.diagnoseCreateNotFound(), timeout])",
-      "reason": "Save-failure probe result, typed SaveFailureDiagnosis; the prober's return values are not scanned."
+      "reason": "Save-failure probe result from Promise.race, typed SaveFailureDiagnosis; the scan does not follow the prober's return values. Every SaveFailureDiagnosis field is registered in types.ts."
     }
   ]
 }

@@ -416,6 +416,9 @@ export type AnalyticsProperties = {
   current_markdown_count?: number;
   previous_unknown_count?: number;
   current_unknown_count?: number;
+  // AsyncAPI member of the same COUNT_FIELDS family (registered 2026-12-05).
+  previous_asyncapi_count?: number;
+  current_asyncapi_count?: number;
   failure_stage?: string;
   completed_type_count?: number;
   last_completed_type?: string;
@@ -1647,11 +1650,8 @@ export type AnalyticsProperties = {
   // Orphaned custom content recovery (src/utils/orphanTelemetry.ts and the
   // per-macro open paths).
   diagram_kind?: 'sequence' | 'graph' | 'openapi' | 'embed';
-  /**
-   * Probe verdict as a string: 'true' | 'false' | 'probe_failed', or
-   * 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result'.
-   */
-  recoverable?: string;
+  /** Probe verdict as a string; the two `probe_skipped_*` values mean no probe ran. */
+  recoverable?: 'true' | 'false' | 'probe_failed' | 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result';
   recovery_used?: boolean;
   /** Same-page children that matched the orphan's diagram body. */
   candidate_count?: number;
@@ -1745,12 +1745,26 @@ export type AnalyticsProperties = {
   convert_page_count?: number;
   /** Job status reported by the conversion worker. */
   convert_status?: string;
+  /**
+   * macro_convert_job_completed spreads the job's merged stats (mergeStats in
+   * functions/conversion/service.ts; JobStats in src/lite-full-conversion.ts).
+   * The names are camelCase as sent; the computed-key site stays baselined.
+   */
+  pagesTotal?: number;
+  pagesSucceeded?: number;
+  pagesFailed?: number;
+  macrosConverted?: number;
+  macrosSkippedEmbed?: number;
+  macrosSkippedAsyncApi?: number;
+  macrosSkippedUnknownKey?: number;
+  macrosSkippedBodyMissing?: number;
+  dryRun?: boolean;
   /** Fullscreen recovery support command id (opaque). */
   support_command_id?: string;
 
   // Settings pages, document picker, analytics dashboard.
-  /** Global settings route: 'global_settings_get_started' | 'ai_aide'. */
-  page_type?: string;
+  /** Global settings route. */
+  page_type?: 'global_settings_get_started' | 'ai_aide';
   /** Get Started page content version, e.g. '2025.04'. */
   version?: string;
   /** Route render error message. */

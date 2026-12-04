@@ -68,13 +68,16 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)],
                          [True, False, False, True, False])
 
-    def test_gcp_keeps_the_aws_cost_summary_without_the_server_table(self):
+    def test_gcp_keeps_a_compact_cost_summary_without_the_server_table(self):
         cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
                  "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",
                  "daily": [{"day": str(d), "cost": d} for d in range(1, 15)]}
         page = image({"gcp": cloud, "aws": cloud})
-        self.assertEqual(page.crop((41, 1732, 1404, 1732 + 136)).tobytes(),
-                         page.crop((41, 1329, 1404, 1329 + 136)).tobytes())
+        # left half only; the right half is the Mixpanel burn-down
+        self.assertEqual(page.crop((layout.DIV + 2, 1732, 1404, 1870)).tobytes(),
+                         image({"aws": cloud}).crop((layout.DIV + 2, 1732, 1404, 1870)).tobytes())
+        self.assertNotEqual(page.crop((41, 1732, layout.DIV - 2, 1870)).tobytes(),
+                            image({"aws": cloud}).crop((41, 1732, layout.DIV - 2, 1870)).tobytes())
         values = []
         with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((y, str(v)))):
             layout.render_page({"gcp": cloud, "aws": cloud}, 80, NOW, set())
@@ -82,7 +85,8 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([y for y, v in values if v == "sample-vm"], [1329 + 210])
         self.assertTrue(all(not 1732 < y < 1872 for y, v in values if v in ("sample-vm", "SERVER", "USD/H")))
         # Missing daily data must not draw the chart baseline/axes.
-        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((910, 1732 + 93)), 255)
+        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((500, 1732 + 101)), 255)
+        self.assertEqual(image({"gcp": cloud}).getpixel((500, 1732 + 101)), 0)
         missing = image({})
         zero = image({"aws": {"today": "$0.00"}})
         self.assertNotEqual(missing.crop((56, 1370, 240, 1430)).tobytes(),

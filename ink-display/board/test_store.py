@@ -14,35 +14,29 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.store = Store(Path(self.tmp.name) / "cache")
 
-    def test_mixpanel_source_update_bypasses_interval_and_retry_is_preserved(self):
+    def test_mixpanel_is_hourly_and_the_retired_billing_snapshot_no_longer_forces_a_refresh(self):
         import os
         self.store.save("mixpanel", {}, T0)
         source = self.store.dir.parent / "mixpanel-usage.json"
         source.write_text("{}")
         cache_time = self.store._path("mixpanel").stat().st_mtime_ns
         os.utime(source, ns=(cache_time + 1000000, cache_time + 1000000))
-        self.assertTrue(self.store.due("mixpanel", T0))
+        self.assertFalse(self.store.due("mixpanel", T0))
+        self.assertFalse(self.store.due("mixpanel", T0 + timedelta(seconds=3599)))
+        self.assertTrue(self.store.due("mixpanel", T0 + timedelta(seconds=3600)))
         calls = []
         def fail():
             calls.append(1)
             raise ValueError("invalid")
-        self.store.refresh_due({"mixpanel": fail}, T0)
-        self.store.refresh_due({"mixpanel": fail}, T0 + timedelta(seconds=30))
+        later = T0 + timedelta(hours=1)
+        self.store.refresh_due({"mixpanel": fail}, later)
+        self.store.refresh_due({"mixpanel": fail}, later + timedelta(seconds=30))
         self.assertEqual(len(calls), 1)
-        self.store.refresh_due({"mixpanel": fail}, T0 + timedelta(seconds=60))
+        self.store.refresh_due({"mixpanel": fail}, later + timedelta(seconds=60))
         self.assertEqual(len(calls), 2)
 
-    def test_missing_or_unchanged_source_keeps_interval(self):
-        self.store.save("mixpanel", {}, T0)
-        self.assertFalse(self.store.due("mixpanel", T0))
-        source = self.store.dir.parent / "mixpanel-usage.json"
-        source.write_text("corrupt")
-        import os
-        os.utime(source, (1, 1))
-        self.assertFalse(self.store.due("mixpanel", T0))
-
     def test_intervals(self):
-        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300})
+        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600})
 
     def test_save_and_load_round_trip(self):
         self.assertIsNone(self.store.load("revenue"))

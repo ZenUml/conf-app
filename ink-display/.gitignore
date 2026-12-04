@@ -8,7 +8,6 @@
 /board/*
 !/board/*.py
 !/board/DESIGN.md
-!/board/BILLING_SYNC.md
 !/board/sources/
 !/board/device/
 !/board/fixtures/
@@ -30,7 +29,6 @@
 !/board/fonts/OFL.txt
 /board/launchd/*
 !/board/launchd/com.pengxiao.remarkable-board.plist
-!/board/launchd/com.pengxiao.remarkable-mixpanel.plist
 /kindle/*
 !/kindle/frame_source.py
 !/kindle/render.py

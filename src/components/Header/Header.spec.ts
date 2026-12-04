@@ -14,7 +14,13 @@ vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/apis/aiTitleFeatureFlag')>()
   return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true) }
 })
+vi.mock('@/utils/draftStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/draftStore')>()
+  return { ...actual, flushDraftForSaveFailure: vi.fn(() => true) }
+})
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
+import {flushDraftForSaveFailure} from '@/utils/draftStore'
+import {dismissTransientSaveFailureNotice} from '@/utils/saveFailureNotice'
 import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
 import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
 
@@ -650,5 +656,85 @@ describe('Header — automatic save retry', () => {
     await wrapper.vm.$nextTick()
     expect(button.text()).toBe('Publish')
     expect(button.attributes('aria-busy')).toBe('false')
+  })
+})
+
+// After the automatic retries give up (forgeIndex.ts emits
+// 'save-failed-transient'), the header writes the draft FIRST and only then
+// shows the sticky notice, which may claim "kept as a draft" only when that
+// write succeeded. Figma: Conf App 03.07 (803-349), frame B.
+describe('Header — transient save failure notice', () => {
+  afterEach(() => {
+    dismissTransientSaveFailureNotice()
+    document.body.querySelectorAll('[data-testid="save-failure-notice"]').forEach((n) => n.remove())
+  })
+
+  async function mountWithCode(code: string) {
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Order flow'
+    store.state.diagram.mermaidCode = code
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('flushes the current code to the draft, then shows the sticky notice with Copy code', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const wrapper = await mountWithCode('sequenceDiagram\n  A->>B: kept')
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-failed-transient')
+    await wrapper.vm.$nextTick()
+
+    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(1)
+    const [scope, draft] = vi.mocked(flushDraftForSaveFailure).mock.calls[0] as any[]
+    expect(scope).toBe((wrapper.vm as any)._draftScope)
+    expect(draft.code).toBe('sequenceDiagram\n  A->>B: kept')
+    expect(draft.title).toBe('Order flow')
+
+    const notice = document.querySelector('[data-testid="save-failure-notice"]')!
+    expect(notice).not.toBeNull()
+    expect(notice.textContent).toContain('kept as a draft')
+    const labels = [...notice.querySelectorAll('button')].map((b) => b.textContent)
+    expect(labels).toEqual(['Try again', 'Copy code', 'Dismiss'])
+    // The Publish button is released so the user can act.
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
+  })
+
+  it('does not claim a draft when the write failed', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    await wrapper.vm.$nextTick()
+    const notice = document.querySelector('[data-testid="save-failure-notice"]')!
+    expect(notice.textContent).not.toMatch(/draft/i)
+    expect(notice.textContent).toContain('Copy your code before you close this editor.')
+  })
+
+  it('Try again runs one Publish and closes the notice; repeated failures keep one notice', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    const saves = vi.fn()
+    EventBus.$on('save', saves)
+    try {
+      EventBus.$emit('save-failed-transient')
+      EventBus.$emit('save-failed-transient')
+      await wrapper.vm.$nextTick()
+      expect(document.querySelectorAll('[data-testid="save-failure-notice"]')).toHaveLength(1)
+
+      const tryAgain = [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
+        .find((b) => b.textContent === 'Try again') as HTMLButtonElement
+      tryAgain.click()
+      tryAgain.click()
+      await wrapper.vm.$nextTick()
+      expect(saves).toHaveBeenCalledTimes(1)
+      expect(document.querySelectorAll('[data-testid="save-failure-notice"]')).toHaveLength(0)
+
+      // A Publish click while a save is in flight starts nothing new.
+      await wrapper.get('button[aria-label="Publish"]').trigger('click')
+      expect(saves).toHaveBeenCalledTimes(1)
+    } finally {
+      EventBus.$off('save', saves)
+    }
   })
 })

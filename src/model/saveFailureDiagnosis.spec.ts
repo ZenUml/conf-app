@@ -10,6 +10,7 @@ import {
   parseSpaceProbe,
   saveWithTransientRetry,
   AUTO_RETRY_DELAYS_MS,
+  isTransientAccessGiveUp,
 } from './saveFailureDiagnosis';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -431,5 +432,31 @@ describe('saveWithTransientRetry', () => {
     expect(message).toBe(userMessageForSaveFailure(permissionGap));
     expect(probe).not.toHaveBeenCalled();
     expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('isTransientAccessGiveUp', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'mermaid' as const };
+  function bare404(): any {
+    const err: any = new Error('bare');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'bare_not_found';
+    return err;
+  }
+  const noSleep = () => Promise.resolve();
+
+  it('marks the error when the retries gave up on the transient-access shape', async () => {
+    const probe = vi.fn().mockResolvedValue({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+    let thrown: any;
+    try { await saveWithTransientRetry(vi.fn().mockRejectedValue(bare404()), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep }); } catch (e) { thrown = e; }
+    expect(isTransientAccessGiveUp(thrown)).toBe(true);
+  });
+
+  it('does not mark a permission gap, a container_not_found, or an unrelated error', async () => {
+    const gap = vi.fn().mockResolvedValue({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false });
+    let thrown: any;
+    try { await saveWithTransientRetry(vi.fn().mockRejectedValue(bare404()), ctx, { diagnoseCreateNotFound: gap }, { sleep: noSleep }); } catch (e) { thrown = e; }
+    expect(isTransientAccessGiveUp(thrown)).toBe(false);
+    expect(isTransientAccessGiveUp(new TypeError('x'))).toBe(false);
+    expect(isTransientAccessGiveUp(undefined)).toBe(false);
   });
 });

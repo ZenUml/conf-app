@@ -20,6 +20,7 @@ import {
   makeDebouncedDraftSaver,
   newDraftScope,
   draftContentSignature,
+  flushDraftForSaveFailure,
 } from './draftStore';
 
 beforeEach(() => {
@@ -130,5 +131,37 @@ describe('draftStore', () => {
       await vi.runAllTimersAsync();
       expect(await loadDraft('edit:9')).toBeNull();
     });
+  });
+});
+
+// The transient save-failure message may only say "kept as a draft" after the
+// draft provably sits where the next editor mount reads it.
+describe('flushDraftForSaveFailure', () => {
+  it('writes the draft synchronously, reads it back and reports it restorable', async () => {
+    await primeCloudId();
+    const kept = flushDraftForSaveFailure('new:diagram:page:page-7', { code: 'A->B: kept', title: 'T' });
+    expect(kept).toBe(true);
+    const got = await loadDraft('new:diagram:page:page-7');
+    expect(got?.code).toBe('A->B: kept');
+    expect(got?.title).toBe('T');
+  });
+
+  it('reports false when localStorage refuses the write', async () => {
+    await primeCloudId();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceeded'); });
+    try {
+      expect(flushDraftForSaveFailure('edit:42', { code: 'x', title: '' })).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('reports false for the site-wide new-macro scope, which no editor mount restores', async () => {
+    await primeCloudId();
+    expect(flushDraftForSaveFailure('new:diagram', { code: 'x', title: '' })).toBe(false);
+  });
+
+  it('reports false with no cached cloudId and no scope', () => {
+    expect(flushDraftForSaveFailure('', { code: 'x', title: '' })).toBe(false);
   });
 });

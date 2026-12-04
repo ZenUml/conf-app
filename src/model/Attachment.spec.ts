@@ -1110,20 +1110,101 @@ describe('Attachment', () => {
         }));
       });
 
-      it('still fails with the original error when v1 cannot find the attachment', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        uploadResponses = [sameName()];
+      // Production (2026-11-27..12-04): 59 same-name 400s, one per macro, none
+      // recovered. The v1 re-read returned nothing, so the old code re-threw.
+      // The fallback re-reads through v2 (the existence gate's read, proven
+      // through the Forge bridge) and posts a new version of what it finds.
+      // The v1 collection PUT is not used: the bridge 404s PUT /child/attachment.
+      const uploadMethods = () =>
+        mockRequestConfluence.mock.calls
+          .filter((c: unknown[]) => (c[0] as string).includes('/child/attachment'))
+          .map((c: unknown[]) => (c[1] as { method?: string })?.method);
+      const failedEvents = () =>
+        mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_failed');
+
+      it('falls back to a v2 re-read and posts a new version when v1 cannot find the attachment', async () => {
+        uploadResponses = [sameName(), resp(true, 200, 'success')];
         mockForgeRequest.mockResolvedValue({ results: [] });
+        mockApWrapper.getAttachmentsV2
+          .mockResolvedValueOnce([]) // existence gate: miss
+          .mockResolvedValueOnce([{ id: 'att-v2', title: 'zenuml-test-uuid.png', version: { number: 6 }, comment: 'old' }]);
 
-        await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/same file name/);
+        await createAttachmentIfContentChanged('test content');
 
-        expect(uploadUrls()).toHaveLength(1);
+        expect(uploadUrls()).toEqual([
+          '/wiki/rest/api/content/page-123/child/attachment',
+          '/wiki/rest/api/content/page-123/child/attachment/att-v2/data',
+        ]);
+        expect(uploadMethods()).toEqual(['POST', 'POST']);
         expect(mockTrackEvent).toHaveBeenCalledWith(
-          'http_400',
-          'attachment_upload_failed',
+          'updated',
+          'attachment_upload_succeeded',
           'export',
-          expect.anything(),
+          expect.objectContaining({
+            version_number: 7,
+            attachment_id: 'att-v2',
+            recovered_from: 'same_name_400',
+            recovered_read_via: 'v2',
+          }),
         );
+        expect(failedEvents()).toHaveLength(0);
+      });
+
+      it('falls back to the v2 re-read when the v1 re-read throws, and skips a stored duplicate', async () => {
+        uploadResponses = [sameName()];
+        mockForgeRequest.mockImplementation(async (url: string) => {
+          if (url === v1ReadUrl) throw new Error('read failed');
+          return {};
+        });
+        mockApWrapper.getAttachmentsV2
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ id: 'att-v2', title: 'zenuml-test-uuid.png', version: { number: 2 }, comment: 'hash-test content' }]);
+
+        await createAttachmentIfContentChanged('test content');
+
+        expect(uploadMethods()).toEqual(['POST']);
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'updated',
+          'attachment_upload_succeeded',
+          'export',
+          expect.objectContaining({ attachment_id: 'att-v2', skipped_duplicate: true, recovered_read_via: 'v2' }),
+        );
+        expect(failedEvents()).toHaveLength(0);
+      });
+
+      it('marks a v1-resolved recovery as read via v1', async () => {
+        uploadResponses = [sameName(), resp(true, 200, 'success')];
+        mockForgeRequest.mockImplementation(async (url: string) =>
+          url === v1ReadUrl ? { results: [{ id: 'att-old', version: { number: 4 } }] } : {},
+        );
+
+        await createAttachmentIfContentChanged('test content');
+
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'updated', 'attachment_upload_succeeded', 'export',
+          expect.objectContaining({ recovered_read_via: 'v1' }),
+        );
+      });
+
+      it('still fails with the original error when neither v1 nor v2 finds the attachment', async () => {
+        vi.useFakeTimers();
+        try {
+          vi.spyOn(console, 'error').mockImplementation(() => {});
+          uploadResponses = [sameName()];
+          mockForgeRequest.mockResolvedValue({ results: [] });
+          mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+
+          const run = expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/same file name/);
+          await vi.runAllTimersAsync();
+          await run;
+
+          expect(uploadUrls()).toHaveLength(1);
+          // gate + immediate v2 re-read + delayed v2 re-read
+          expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledTimes(3);
+          expect(mockTrackEvent).toHaveBeenCalledWith('http_400', 'attachment_upload_failed', 'export', expect.anything());
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('retries only once when the new-version upload also fails', async () => {

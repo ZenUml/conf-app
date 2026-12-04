@@ -3,6 +3,18 @@ import type ApWrapper2 from '@/model/ApWrapper2';
 
 export type OrphanDiagramKind = 'sequence' | 'graph' | 'openapi' | 'embed';
 
+/**
+ * `macro_type` is the canonical name for the diagram kind
+ * (docs/analytics/property-naming.md, G3). `diagram_kind` is still sent beside it
+ * so saved reports keep working during the dual-write window.
+ *
+ * TODO(property-naming G3): stop sending `diagram_kind` on 2027-01-05
+ * (30 days after the release that added `macro_type`).
+ */
+export function diagramKindProps(kind: OrphanDiagramKind): { macro_type: OrphanDiagramKind; diagram_kind: OrphanDiagramKind } {
+  return { macro_type: kind, diagram_kind: kind };
+}
+
 export type ProbeResult = Awaited<ReturnType<ApWrapper2['probeOrphanRecovery']>>;
 
 /**
@@ -77,7 +89,7 @@ export function reportOrphanObserved(
   // orphan spike.
   if (!probeResult && options.directFetch?.directFetchStatus === 'other_error') {
     trackEvent(orphanId, 'customcontent_fetch_unavailable', 'warning', {
-      diagram_kind: diagramKind,
+      ...diagramKindProps(diagramKind),
       ...(pageId && { page_id: pageId }),
       ...directFetchProps(options.directFetch),
     });
@@ -90,7 +102,7 @@ export function reportOrphanObserved(
     //                       caller passed no 'other_error' fetch detail (that case
     //                       returned above as customcontent_fetch_unavailable).
     trackEvent(orphanId, 'customcontent_orphan_observed', 'warning', {
-      diagram_kind: diagramKind,
+      ...diagramKindProps(diagramKind),
       recoverable: !pageId ? 'probe_skipped_no_page_id' : 'probe_skipped_no_probe_result',
       recovery_used: false,
       ...(pageId && { page_id: pageId }),
@@ -99,15 +111,15 @@ export function reportOrphanObserved(
     return;
   }
   trackEvent(orphanId, 'customcontent_orphan_observed', 'warning', {
-    diagram_kind: diagramKind,
+    ...diagramKindProps(diagramKind),
     page_id: pageId,
     recoverable: String(probeResult.recoverable),
     candidate_count: probeResult.candidateCount,
     page_children_total: probeResult.pageChildrenTotal,
     recovery_used: Boolean(options.recoveryUsed),
-    ...(options.recoveredId && { recovered_id: options.recoveredId }),
+    ...(options.recoveredId && { recovered_custom_content_id: options.recoveredId }),
     ...(probeResult.truncated && { truncated: true }),
-    ...(probeResult.probeError && { probe_error: probeResult.probeError }),
+    ...(probeResult.probeError && { probe_error_message: probeResult.probeError }),
     ...directFetchProps(options.directFetch),
   });
 }
@@ -125,7 +137,7 @@ export function reportOrphanMacroRepaired(
   diagramKind: OrphanDiagramKind,
 ): void {
   trackEvent(oldOrphanId, 'customcontent_orphan_macro_repaired', 'info', {
-    diagram_kind: diagramKind,
+    ...diagramKindProps(diagramKind),
     ...(pageId && { page_id: pageId }),
     old_custom_content_id: oldOrphanId,
     new_custom_content_id: newId,

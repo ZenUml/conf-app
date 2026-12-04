@@ -6,9 +6,8 @@ import store from "@/model/store2";
 
 interface Props {
   saveAndExit: VoidFunction;
-  exit: VoidFunction;
 }
-const Component = ({ saveAndExit, exit }: Props) => {
+const Component = ({ saveAndExit }: Props) => {
   const [showAIChat, setShowAIChat] = useState(false);
   const [showCodeEditor, setShowCodeEditor] = useState(true);
   const [syntaxError, setSyntaxError] = useState(() => store.state.error?.toString() || "");
@@ -109,7 +108,6 @@ const Component = ({ saveAndExit, exit }: Props) => {
       <div style={{ flexShrink: 0 }}>
         <Header
           saveAndExit={saveAndExit}
-          exit={exit}
           aiChatOpen={showAIChat}
           onToggleAiChat={toggleAIChat}
         />

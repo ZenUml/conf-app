@@ -21,13 +21,11 @@ const HELP_URL =
 
 interface Props {
   saveAndExit: VoidFunction;
-  exit: VoidFunction;
   aiChatOpen?: boolean;
   onToggleAiChat?: VoidFunction;
 }
 const Component = ({
   saveAndExit,
-  exit: _exit,
   aiChatOpen = false,
   onToggleAiChat,
 }: Props) => {

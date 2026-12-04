@@ -555,7 +555,7 @@ import ExportModal from '@/components/ExportModal/ExportModal.vue'
 import OverflowMenu from '@/components/Viewer/OverflowMenu.vue'
 import ViewSourcePanel from '@/components/Viewer/ViewSourcePanel.vue'
 import { toast } from '@/utils/toast'
-import { buildAndDownloadDebugBundle } from '@/services/debugBundle'
+import { buildAndDownloadDebugBundle, debugBundleDownloadedProps } from '@/services/debugBundle'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
@@ -2712,15 +2712,7 @@ export default {
             getMacroUuid:       () => globals.apWrapper.getMacroData().then(m => m?.uuid ?? null),
           },
         );
-        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, {
-          diagram_type:           bundle.identity.diagramType,
-          product_type:           bundle.identity.productType,
-          had_custom_content_id:  !!bundle.identity.customContentId,
-          latest_version_number:  bundle.saved.latest?.versionNumber ?? null,
-          error_count:            bundle.errors.length,
-          bundle_size_bytes:      serialisedSize,
-          ...(actionLocation ? { action_location: actionLocation } : {}),
-        });
+        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, debugBundleDownloadedProps(bundle, serialisedSize, actionLocation));
       } catch (err) {
         console.error('[debug-bundle] failed', err);
         toast({ message: 'Could not produce debug bundle. Please retry.', duration: 3000 });

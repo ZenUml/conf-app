@@ -128,6 +128,13 @@ interface UploadContext {
   cloud_id: string | undefined;
   attachment_name: string | undefined;
   content_hash: string | undefined;
+  /** Canonical diagram-kind dimension (docs/analytics/property-naming.md, G3). */
+  macro_type: string | undefined;
+  /**
+   * Same value as `macro_type`, kept for saved reports during the dual-write window.
+   * TODO(property-naming G3): stop sending `diagram_type` on 2027-01-05
+   * (30 days after the release that added `macro_type`).
+   */
   diagram_type: string | undefined;
   /**
    * The Forge `extension.content.status` / `.type` at upload time. Recorded so
@@ -453,6 +460,7 @@ async function buildUploadContext(
     cloud_id: getCloudId(),
     attachment_name: customContentId ? `zenuml-${customContentId}.png` : undefined,
     content_hash: contentHash,
+    macro_type: diagramType,
     diagram_type: diagramType,
     content_status: getContentStatus(),
     content_type: getContentType(),
@@ -1236,16 +1244,16 @@ async function createAttachmentIfContentChanged(
         if (stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
           fallbackFromStatus = e.status;
           // Emit BEFORE the fallback call so attempts are counted even when the
-          // backend itself throws. `recovered_from_status` is the headline join.
+          // backend itself throws. `fallback_from_status` is the headline join.
           trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_started', 'export', {
             ...ctx,
-            recovered_from_status: e.status,
+            fallback_from_status: e.status,
           });
           attachmentMeta = await uploadAttachmentViaApp(pageId, target, attachmentName, effectiveHash, blob, undefined, pngAttemptId);
           viaAppFallback = true;
           trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_succeeded', 'export', {
             ...ctx,
-            recovered_from_status: e.status,
+            fallback_from_status: e.status,
             fallback_attachment_id: attachmentMeta.attachmentId,
           });
         } else {

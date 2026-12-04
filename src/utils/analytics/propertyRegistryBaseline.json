@@ -7,11 +7,6 @@
   "properties": {},
   "dynamic": [
     {
-      "file": "functions/conversion/service.ts",
-      "key": "out[key]",
-      "reason": "mergeStats() merges the conversion job's stat counters by name (JobStats in src/lite-full-conversion.ts, camelCase); the key is a loop variable, so the scan cannot see it. Every JobStats name is registered in types.ts."
-    },
-    {
       "file": "functions/service/macroCountSnapshotAnalytics.ts",
       "key": "counts[`previous_${field}_count`]",
       "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names built from that list by template literal. Every member is registered in types.ts."

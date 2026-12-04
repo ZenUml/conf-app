@@ -89,7 +89,7 @@ describe("SwaggerEditor AI Chat integration", () => {
     store.state.error = null;
     act(() => {
       root.render(
-        <SwaggerEditor saveAndExit={vi.fn()} exit={vi.fn()} />,
+        <SwaggerEditor saveAndExit={vi.fn()} />,
       );
     });
   });

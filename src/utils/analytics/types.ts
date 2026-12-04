@@ -1302,8 +1302,9 @@ export type AnalyticsProperties = {
   // data-loss round-trip check), so a rejected op's size can be correlated with
   // the reject reason. Their dedicated event (agent_link_guardrail_rejected)
   // was deleted 2026-09-02 as never-emitted; these ride other agent_link events.
-  input_len?: number;
-  output_len?: number;
+  // Characters; named by rule N7 of docs/analytics/property-naming.md (were input_len / output_len).
+  input_source_length?: number;
+  output_source_length?: number;
   // G (agent_link_session_resumed only): elapsed ms between the paired
   // agent_link_session_suspended and this resume. Absent when the session
   // never actually suspended (e.g. a duplicate/no-op resume signal).
@@ -1625,12 +1626,8 @@ export type AnalyticsProperties = {
   // Paywall / upgrade prompt (trackUpgradeEvent, mountPaywallGate).
   /** Paywalled action. Same members as PaywallActionType (src/utils/paywall/mountPaywallGate.ts). */
   action_type?: 'page_editor' | 'page_editor_create' | 'byline_create' | 'fullscreen_viewer';
-  /** Pre-split paywall trigger, kept for saved Mixpanel queries; only 'header_badge' is sent. */
-  trigger_source?: 'header_badge';
-  /** Seconds the upgrade modal was open (rounded). */
-  time_spent?: number;
-  /** Seconds from modal shown to the user's choice (rounded). */
-  time_to_decision?: number;
+  /** Milliseconds the upgrade modal had been open (replaces time_spent / time_to_decision, which were seconds). */
+  modal_open_duration_ms?: number;
   /** Advocacy draft preview toggled open (true) or closed (false). */
   expanded?: boolean;
   /** Extension request click: request details were copied to the clipboard. */
@@ -1649,32 +1646,38 @@ export type AnalyticsProperties = {
 
   // Orphaned custom content recovery (src/utils/orphanTelemetry.ts and the
   // per-macro open paths).
+  /**
+   * Same value as `macro_type`, sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
   diagram_kind?: 'sequence' | 'graph' | 'openapi' | 'embed';
-  /** Probe verdict as a string; the two `probe_skipped_*` values mean no probe ran. */
+  /**
+   * Probe verdict. An enum, not a string boolean: the two `probe_skipped_*`
+   * values mean no probe ran. Rule R5 lists it as the one permitted exception.
+   */
   recoverable?: 'true' | 'false' | 'probe_failed' | 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result';
   recovery_used?: boolean;
   /** Same-page children that matched the orphan's diagram body. */
   candidate_count?: number;
   page_children_total?: number;
   /** Probe exception message. */
-  probe_error?: string;
+  probe_error_message?: string;
   /** Present (true) only when the page-children listing was cut short. */
   truncated?: true;
-  /** Custom content id the orphan was recovered to. */
-  recovered_id?: string;
-  /** Opened macro is a page copy: 'true' | 'false' (string). */
-  is_copy?: 'true' | 'false';
+  /** Custom content id the orphan or legacy macro was recovered to. */
+  recovered_custom_content_id?: string;
+  /** Opened macro is a page copy. */
+  is_copy?: boolean;
   old_custom_content_id?: string;
   /** Custom content id created by a save or repair. */
   new_custom_content_id?: string;
   /** Embed macro: the custom content id the user picked. */
   selected_custom_content_id?: string;
-  /** Save needed a macro-config writeback: 'true' | 'false' (string). */
-  writeback_required?: 'true' | 'false';
+  /** Save needed a macro-config writeback. */
+  writeback_required?: boolean;
 
   // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
-  /** Macro config uuid of a legacy content-property macro. */
-  uuid?: string;
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
   legacy_uuid?: string;
   value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
 
@@ -1683,20 +1686,15 @@ export type AnalyticsProperties = {
   inserting?: boolean;
   /** Macro editor opened from the macro config panel. */
   configuring?: boolean;
-  /** Length of the diagram source when saved. */
-  code_length?: number;
-  /** Milliseconds from save start to this event. */
-  elapsed_time_ms?: number;
-  /** Header publish: source length when the editor opened / now. */
-  initial_code_length?: number;
-  current_code_length?: number;
-  /** Header publish: the diagram has a title. */
-  title_provided?: boolean;
 
   // Viewer (src/components/Viewer/GenericViewer.vue).
   /** load_failed_shown: the failed load had a custom content id or not. */
   state?: 'with_id' | 'no_id';
-  /** Diagnostic bundle: diagram type of the failed load. */
+  /**
+   * Diagnostic bundle and PNG attachment upload: same value as `macro_type`,
+   * sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
   diagram_type?: string;
   had_custom_content_id?: boolean;
   latest_version_number?: number | null;
@@ -1707,8 +1705,6 @@ export type AnalyticsProperties = {
   /** Hash of the PNG content used to skip unchanged uploads. */
   content_hash?: string;
   attachment_id?: string;
-  /** HTTP status (401/403) that sent the upload to the app fallback. */
-  recovered_from_status?: number;
   /** Attachment id written by the app fallback. */
   fallback_attachment_id?: string;
   /** The upload ran as part of a save. */
@@ -1734,8 +1730,8 @@ export type AnalyticsProperties = {
   protocol_version?: string;
   oauth_client_id?: string;
   oauth_client_name?: string;
-  /** Short failure detail (truncated); ApWrapper2 also sends it for missing custom content ids. */
-  detail?: string;
+  /** Short detail beside `reason` on a failed MCP Apps view (truncated). */
+  reason_detail?: string;
 
   // Backend (functions/).
   /** app_installed: the installer account id was present. */
@@ -1746,19 +1742,17 @@ export type AnalyticsProperties = {
   /** Job status reported by the conversion worker. */
   convert_status?: string;
   /**
-   * macro_convert_job_completed spreads the job's merged stats (mergeStats in
-   * functions/conversion/service.ts; JobStats in src/lite-full-conversion.ts).
-   * The names are camelCase as sent; the computed-key site stays baselined.
+   * macro_convert_job_completed: the job's merged stats, mapped from the D1
+   * camelCase keys by conversionStatsProps (functions/conversion/service.ts).
    */
-  pagesTotal?: number;
-  pagesSucceeded?: number;
-  pagesFailed?: number;
-  macrosConverted?: number;
-  macrosSkippedEmbed?: number;
-  macrosSkippedAsyncApi?: number;
-  macrosSkippedUnknownKey?: number;
-  macrosSkippedBodyMissing?: number;
-  dryRun?: boolean;
+  convert_pages_total?: number;
+  convert_pages_succeeded?: number;
+  convert_pages_failed?: number;
+  convert_macros_converted?: number;
+  convert_macros_skipped_embed?: number;
+  convert_macros_skipped_asyncapi?: number;
+  convert_macros_skipped_unknown_key?: number;
+  convert_macros_skipped_body_missing?: number;
   /** Fullscreen recovery support command id (opaque). */
   support_command_id?: string;
 
@@ -1767,11 +1761,6 @@ export type AnalyticsProperties = {
   page_type?: 'global_settings_get_started' | 'ai_aide';
   /** Get Started page content version, e.g. '2025.04'. */
   version?: string;
-  /** Route render error message. */
-  error?: string;
-  /** Embed document picker: type filter and the picked document id. */
-  doc_type_filter?: string;
-  selected_document?: string | null;
   /** Internal analytics dashboard: report id, saved-view slug, CSV export. */
   report?: string;
   slug?: string;

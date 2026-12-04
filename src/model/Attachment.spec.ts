@@ -694,14 +694,23 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',
         'attachment_upload_app_fallback_succeeded',
         'export',
-        expect.objectContaining({ recovered_from_status: 403, fallback_attachment_id: 'rescued-456' }),
+        expect.objectContaining({ fallback_from_status: 403, fallback_attachment_id: 'rescued-456' }),
       );
+      // docs/analytics/property-naming.md G1 + G3: one name for the status that
+      // triggered the fallback, and macro_type sent beside diagram_type.
+      for (const action of ['attachment_upload_app_fallback_started', 'attachment_upload_app_fallback_succeeded']) {
+        const props = mockTrackEvent.mock.calls.find((c) => c[1] === action)![3] as Record<string, unknown>;
+        expect(props).not.toHaveProperty('recovered_from_status');
+        expect(typeof props.fallback_from_status).toBe('number');
+        expect(props).toHaveProperty('macro_type');
+        expect(props.macro_type).toBe(props.diagram_type);
+      }
       // Overall outcome is success — and flagged as a fallback so analysts can
       // measure recovery rate.
       expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -770,7 +779,7 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',

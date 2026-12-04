@@ -445,7 +445,6 @@ Same properties as `paywall_triggered` with `action_type: "page_editor_create"`.
 
 | Property | Notes |
 |---|---|
-| `trigger_source` | `"header_badge"` (legacy compat field kept for saved Mixpanel queries) |
 | `action_type` | `"page_editor"`, `"page_editor_create"`, or `"fullscreen_viewer"` |
 | `macro_count` | Current space macro count |
 
@@ -458,7 +457,7 @@ Same properties as `paywall_triggered` with `action_type: "page_editor_create"`.
 | Property | Notes |
 |---|---|
 | `action_type` | Surface that triggered the modal |
-| `time_spent` | Seconds the modal was open (integer) |
+| `modal_open_duration_ms` | Milliseconds the modal was open. Replaced `time_spent` (seconds) from the release after 2026-12-05 |
 | `macro_count` | Current space macro count |
 
 ---
@@ -527,7 +526,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `surface` | `"modal"` or `"page_banner"` |
 | `ui_component` | `"modal"` or `"banner"` |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to copy click |
+| `modal_open_duration_ms` | Milliseconds from modal shown to copy click. Replaced `time_to_decision` (seconds) |
 | `macro_count` | Current space macro count |
 
 ---
@@ -543,7 +542,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `ui_component` | `"modal"` |
 | `expanded` | `true` when expanding, `false` when collapsing |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to toggle |
+| `modal_open_duration_ms` | Milliseconds from modal shown to toggle. Replaced `time_to_decision` (seconds) |
 
 ---
 
@@ -559,7 +558,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `copied_request_details` | Whether the user also copied the request details at the same time |
 | `request_url` | The admin request URL that was opened |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to click |
+| `modal_open_duration_ms` | Milliseconds from modal shown to click. Replaced `time_to_decision` (seconds) |
 
 ---
 
@@ -723,8 +722,11 @@ The release-notes strip in the shared `confluence:pageBanner` host (`src/compone
 
 | Property | Notes |
 |---|---|
-| `diagram_kind` | `sequence \| graph \| openapi \| embed` |
-| `recoverable` | Probe verdict, or `probe_skipped_no_page_id` / `probe_skipped_no_probe_result` when no probe ran |
+| `macro_type` | `sequence \| graph \| openapi \| embed` (canonical name, sent from the release after 2026-12-05) |
+| `diagram_kind` | Same value as `macro_type`; dual-write until 2027-01-05, then removed |
+| `recoverable` | Enum, not a boolean: probe verdict `true`/`false`/`probe_failed`, or `probe_skipped_no_page_id` / `probe_skipped_no_probe_result` when no probe ran |
+| `probe_error_message` | Probe exception message (was `probe_error`) |
+| `recovered_custom_content_id` | Custom content the orphan was recovered to (was `recovered_id`) |
 | `recovery_used` | Whether a recovered sibling was used |
 | `direct_fetch_status` | Outcome of the by-id fetch that preceded any probe: `ok \| not_found \| other_error` |
 | `direct_fetch_http_status` | HTTP status from the first structured Confluence error (absent for thrown / malformed) |

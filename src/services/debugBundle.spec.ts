@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   assembleBundle,
   buildFilename,
+  debugBundleDownloadedProps,
   collectEditorContent,
   collectIdentity,
   extractActiveField,
@@ -288,5 +289,23 @@ describe('buildFilename', () => {
     const id = { ...fixedIdentity(), pageId: null };
     const filename = buildFilename(id, new Date('2026-05-20T08:12:33Z'));
     expect(filename).toMatch(/^zenuml-debug-unknown-123456-\d{8}-\d{6}\.json$/);
+  });
+});
+
+// docs/analytics/property-naming.md G3: macro_type is sent beside diagram_type
+// with the same string value until 2027-01-05.
+describe('debugBundleDownloadedProps', () => {
+  it('sends macro_type and diagram_type with the same value', () => {
+    const bundle = assembleBundle({
+      identity: fixedIdentity(),
+      editor: { active: 'A->B', byteLength: 4, sha256: 'x'.repeat(64) },
+      history: { latest: null, previous: [], errors: [] },
+      now: new Date('2026-12-05T00:00:00Z'),
+    });
+    const props = debugBundleDownloadedProps(bundle, 1234, 'more_menu');
+    expect(typeof props.macro_type).toBe('string');
+    expect(props.macro_type).toBe(props.diagram_type);
+    expect(props).toMatchObject({ bundle_size_bytes: 1234, error_count: 0, latest_version_number: null, action_location: 'more_menu' });
+    expect(debugBundleDownloadedProps(bundle, 1)).not.toHaveProperty('action_location');
   });
 });

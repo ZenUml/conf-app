@@ -33,7 +33,7 @@ import {
  */
 
 /** Pinned sizes of the baseline. Lower them when you shrink it; never raise them. */
-const BASELINE_LIMITS: BaselineLimits = { propertyFiles: 0, dynamic: 6, unresolved: 4 };
+const BASELINE_LIMITS: BaselineLimits = { propertyFiles: 0, dynamic: 5, unresolved: 4 };
 
 const ROOT = path.resolve(__dirname, "../..");
 

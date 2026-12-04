@@ -16,7 +16,7 @@ export function reportLegacyContentPropertyRestored(
   trackEvent(uuid, 'legacy_content_property_restored', 'info', {
     surface,
     macro_type: macroKind,
-    uuid,
+    legacy_uuid: uuid,
     ...(options.pageId && { page_id: options.pageId }),
     value_type: options.valueType ?? 'object',
   });
@@ -32,7 +32,7 @@ export function reportLegacyContentPropertyLoadFailed(
   trackEvent(uuid, 'legacy_content_property_load_failed', 'warning', {
     surface,
     macro_type: macroKind,
-    uuid,
+    legacy_uuid: uuid,
     reason,
     ...(options.pageId && { page_id: options.pageId }),
     ...(options.httpStatus != null && { http_status: options.httpStatus }),
@@ -48,7 +48,7 @@ export function reportLegacyContentPropertyValueUnexpected(
   trackEvent(uuid, 'legacy_content_property_value_unexpected', 'warning', {
     surface,
     macro_type: macroKind,
-    uuid,
+    legacy_uuid: uuid,
     value_type: valueType,
   });
 }
@@ -78,5 +78,27 @@ export function reportLegacyContentPropertyMacroRepaired(
     legacy_uuid: legacyUuid,
     new_custom_content_id: newCustomContentId,
     ...(options.pageId && { page_id: options.pageId }),
+  });
+}
+
+/**
+ * A legacy uuid-only macro whose body was found again as custom content by its
+ * uuid. Property names follow docs/analytics/property-naming.md: the recovered
+ * id is `recovered_custom_content_id` (G9) and `is_copy` is a real boolean (G10).
+ */
+export function reportLegacyCustomContentByUuidRestored(
+  storageUuid: string,
+  surface: LegacySurface,
+  macroType: 'sequence' | 'graph' | 'embed' | 'openapi',
+  recoveredId: unknown,
+  isCopy: unknown,
+  pageId?: string,
+): void {
+  trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
+    surface,
+    macro_type: macroType,
+    recovered_custom_content_id: String(recoveredId ?? ''),
+    is_copy: Boolean(isCopy),
+    ...(pageId && { page_id: pageId }),
   });
 }

@@ -218,7 +218,7 @@ export async function handleRenderRpc(
         await defer(
           trackEvent({
             event: read.ok ? 'agent_link_app_view_requested' : 'agent_link_app_view_failed',
-            ...(read.ok ? {} : { reason: read.reason, ...(read.detail ? { detail: read.detail.slice(0, 120) } : {}) }),
+            ...(read.ok ? {} : { reason: read.reason, ...(read.detail ? { reason_detail: read.detail.slice(0, 120) } : {}) }),
           }),
         );
         // A JSON-RPC error inside a 200, as headlessMcp.ts explains: Cloudflare

@@ -1,4 +1,5 @@
 import globals from "@/model/globals";
+import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -28,6 +29,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { resolveGraphEditorMode } from "@/utils/graph/boardDocument";
@@ -105,7 +107,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     console.error('saveGraphAndExit failed', error);
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
-      http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+      ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
     });
@@ -191,12 +193,12 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     } catch (error) {
       console.error('view.submit/close failed after graph save', error);
       EventBus.$emit('publish-commit-failed', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        new_custom_content_id: id,
-        writeback_required: String(needsWriteback),
-        macro_type: 'graph',
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        newCustomContentId: id,
+        writebackRequired: Boolean(needsWriteback),
+        macroType: 'graph',
+      }));
     }
   }, 500);
   // saveToPlatform succeeded and the redirect is queued — tell the caller to
@@ -350,13 +352,7 @@ async function initializeMacro() {
       // found a real CC on a different storage layer — saving creates a
       // new CC, it cannot overwrite the content property we couldn't read.
       legacyLoadBlocked = false;
-      trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-        surface: 'editor',
-        macro_type: 'graph',
-        recovered_id: String(recovered.id ?? ''),
-        is_copy: doc.isCopy ? 'true' : 'false',
-        ...(recoveryPageId && { page_id: recoveryPageId }),
-      });
+      reportLegacyCustomContentByUuidRestored(storageUuid, 'editor', 'graph', recovered.id, doc.isCopy, recoveryPageId);
     }
   }
 

@@ -11,6 +11,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { bootstrapForgeViewer, type ViewerLoadDiagramResult } from '@/utils/viewerBootstrap';
 import { ensureDrawioViewerLoaded, whenDrawioMathSettled } from '@/utils/drawio/loadDrawioViewer';
@@ -120,13 +121,7 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
         if (recovered?.value) {
           doc = recovered.value;
           doc.recoveredFromOrphan = true;
-          trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-            surface: 'viewer',
-            macro_type: 'graph',
-            recovered_id: String(recovered.id ?? ''),
-            is_copy: doc.isCopy ? 'true' : 'false',
-            ...(pageId && { page_id: pageId }),
-          });
+          reportLegacyCustomContentByUuidRestored(storageUuid, 'viewer', 'graph', recovered.id, doc.isCopy, pageId);
         }
       }
     }

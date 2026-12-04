@@ -1556,6 +1556,16 @@ export type AnalyticsProperties = {
   retry_after_s?: number;
   cooldown_ms?: number;
   cooldown_remaining_ms?: number;
+  // attachment_upload_suppressed: why the view-time backup upload was skipped
+  // ('permission_denied': 403 PermissionException for the user and the app
+  // fallback on this page in the last 24 h), how many uploads this account has
+  // skipped on the page since that denial, and the denial's age.
+  // attachment_upload_failed: `denial_memoized` is true on the failure that
+  // started such a window.
+  suppress_reason?: 'permission_denied';
+  suppressed_count?: number;
+  denied_age_ms?: number;
+  denial_memoized?: boolean;
   // load_custom_content_v2_missing: why the custom content could not be
   // loaded. `load_status` is 'not_found' only for an all-404 NOT_FOUND
   // envelope (the case that triggers recovery), else 'other_error';

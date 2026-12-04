@@ -14,6 +14,7 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
+import { isUploadDenied, markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -1064,6 +1065,15 @@ async function createAttachmentIfContentChanged(
     return;
   }
 
+  // View-time backup only: a page where this account's upload, and the app
+  // fallback after it, was refused with a 403 PermissionException in the last
+  // 24 h is not retried (utils/attachment/permissionDenialMemo.ts). The save-time
+  // write is a single user action, so it always tries.
+  const accountId = forgeGlobal.forgeContext?.accountId;
+  const denialKey: DenialKey | undefined = !opts?.fromSave && accountId
+    ? { siteKey: rateLimitSite, pageId: attachmentPageId, accountId }
+    : undefined;
+
   window.createAttachmentInProgress = true;
 
   // Set once the user-side write 401/403s and the app-authenticated fallback is
@@ -1090,6 +1100,19 @@ async function createAttachmentIfContentChanged(
     // When diagramType is absent injection is skipped, so no version token.
     const metaKey = diagramType ? `${hash}|${diagramType}|itxt:v1` : hash;
     if (!attachment || metaKey !== attachment.comment) {
+      const denial = denialKey && isUploadDenied(denialKey);
+      if (denialKey && denial) {
+        trackAnalyticsEvent('attachment_upload_suppressed', {
+          feature_area: 'macro', surface: 'viewer',
+          page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+          attachment_name: ctx.attachment_name,
+          suppress_reason: 'permission_denied',
+          http_status: 403,
+          suppressed_count: noteSuppressedRetry(denialKey),
+          denied_age_ms: Date.now() - denial.deniedAt,
+        });
+        return;
+      }
       await recordPngState(attachmentPageId, macroCustomContentId, 'generating',
         pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true);
       pngAttemptStarted = true;
@@ -1353,6 +1376,10 @@ async function createAttachmentIfContentChanged(
     // unparseable class, nor from an event that predates this field.
     const confluenceErrorClass =
       (e instanceof AttachmentUploadHttpError ? e.confluenceErrorClass : undefined) || 'none';
+    // The app fallback was refused too: the next views would only repeat it.
+    // Report this one and skip the upload on this page for 24 h.
+    const denialMemoized = Boolean(denialKey) && httpStatus === 403 && viaAppFallback
+      && confluenceErrorClass === 'PermissionException' && markUploadDenied(denialKey!);
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
@@ -1361,6 +1388,7 @@ async function createAttachmentIfContentChanged(
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),
       confluence_error_class: confluenceErrorClass,
+      ...(denialMemoized ? { denial_memoized: true } : {}),
       // ForgeRequestError only: which call got the response (the attachments GET
       // or the properties PUT). The response_* properties describe a non-JSON
       // body, so a JSON-status error (opt-in throwOnHttpError) does not carry them.

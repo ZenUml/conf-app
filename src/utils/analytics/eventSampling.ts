@@ -27,6 +27,12 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   attachment_upload_app_fallback_started: 0.1,
   attachment_upload_app_fallback_succeeded: 0.1,
   attachment_upload_skipped: 0.1,
+  // 403 PermissionException negative memo (2026-12-04): one per view of a page
+  // whose backup upload was denied in the last 24 h. Replaces the repeat
+  // `attachment_upload_failed` http_403 events (638 in the 7 days to
+  // 2026-12-04, sent in full), so 10% is ~270 a month. `suppressed_count`
+  // carries the running total per page and account.
+  attachment_upload_suppressed: 0.1,
   sync_custom_content: 0.1, // services/CustomContent.ts (success path)
   update_custom_content: 0.1, // model/ApWrapper2.ts (info path)
   report_macro_metrics: 0.1, // KV metrics reporting

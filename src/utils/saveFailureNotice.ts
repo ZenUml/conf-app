@@ -38,7 +38,17 @@ export interface TransientSaveFailureCopyInput {
 // is my work safe, what do I do.
 export function transientSaveFailureCopy(input: TransientSaveFailureCopyInput): TransientSaveFailureCopy {
   const headline = "Couldn't save to this page";
-  const body = 'Confluence is not accepting saves to this page right now. This is usually temporary.';
+  const TEMPORARY = 'Confluence is not accepting saves to this page right now. This is usually temporary.';
+  if (input.isNew) {
+    // Option D: the diagram can stay on the page as a flagged macro. One
+    // generic line for every cause (owner 2026-12-05).
+    const body = 'Confluence did not save this diagram.';
+    const note = input.draftKept
+      ? 'Choose "Keep on page" to leave the diagram on this page, saved only in this browser. Other people see a placeholder until you open it and publish again.'
+      : notKeptNote(input.kind);
+    return { headline, body, note };
+  }
+  const body = TEMPORARY;
   let note: string;
   if (input.draftKept) {
     // A new diagram's draft is keyed per page AND per editor kind
@@ -50,11 +60,23 @@ export function transientSaveFailureCopy(input: TransientSaveFailureCopyInput): 
       ? `Your diagram is not lost. Choose "Save draft and close", then come back later and add ${kindName} on this page. We will offer to restore it.`
       : 'Your changes are not lost. Choose "Save draft and close", then come back later and open this diagram. We will offer to restore them.';
   } else {
-    note = input.kind === 'graph'
-      ? 'This browser could not keep a draft. Download the diagram before you close this editor.'
-      : 'This browser could not keep a draft. Copy your code before you close this editor.';
+    note = notKeptNote(input.kind);
   }
   return { headline, body, note };
+}
+
+function notKeptNote(kind: 'code' | 'graph'): string {
+  return kind === 'graph'
+    ? 'This browser could not keep a draft. Download the diagram before you close this editor.'
+    : 'This browser could not keep a draft. Copy your code before you close this editor.';
+}
+
+export const KEEP_ON_PAGE_TOOLTIP =
+  'Saved in this browser only, not in Confluence. Only this browser can finish publishing it.';
+
+/** "Keep on page" for a new diagram (option D), "Save draft and close" for an edit. */
+export function primaryActionLabel(isNew: boolean): string {
+  return isNew ? 'Keep on page' : 'Save draft and close';
 }
 
 export const SAVE_DRAFT_AND_CLOSE_TOOLTIP =
@@ -74,7 +96,7 @@ export interface TransientSaveFailureNoticeOptions extends TransientSaveFailureC
    * the editor. Returns false (and must not close) when the write failed;
    * the notice then says the draft could not be kept.
    */
-  saveDraftAndClose: () => boolean;
+  saveDraftAndClose: () => boolean | Promise<boolean>;
   /** Copy code (text editors) or Download .drawio (graph editor). */
   action?: NoticeAction;
 }
@@ -198,16 +220,16 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
   const tooltip = document.createElement('span');
   tooltip.id = 'save-failure-notice-tooltip';
   tooltip.className = 'sfn-sr';
-  tooltip.textContent = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
+  tooltip.textContent = options.isNew ? KEEP_ON_PAGE_TOOLTIP : SAVE_DRAFT_AND_CLOSE_TOOLTIP;
   // Offered only while a draft can be kept: the write at failure time
   // succeeded. A failed click switches the notice to the not-kept state.
   if (options.draftKept) {
-    const saveAndClose = makeButton('Save draft and close', 'primary');
-    saveAndClose.title = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
+    const saveAndClose = makeButton(primaryActionLabel(options.isNew), 'primary');
+    saveAndClose.title = options.isNew ? KEEP_ON_PAGE_TOOLTIP : SAVE_DRAFT_AND_CLOSE_TOOLTIP;
     saveAndClose.setAttribute('aria-describedby', 'save-failure-notice-tooltip');
-    saveAndClose.addEventListener('click', () => {
+    saveAndClose.addEventListener('click', async () => {
       let kept = false;
-      try { kept = options.saveDraftAndClose(); } catch { kept = false; }
+      try { kept = await options.saveDraftAndClose(); } catch { kept = false; }
       if (!kept) {
         note.textContent = transientSaveFailureCopy({ ...options, draftKept: false }).note;
         saveAndClose.remove();

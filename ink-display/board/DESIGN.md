@@ -207,26 +207,32 @@ full-width `draw_cloud_summary`. The right half answers "will this month stay un
 quota" (`layout.draw_mixpanel`, data from `sources/mixpanel.py`, hourly).
 
 - Source: one JQL query, read-only, service account from `.env.mixpanel` through the Mixpanel skill's
-  `mp_query.py`. It counts every event except `$mp_session_record` per UTC day, from 7 days before the
+  `mp_query.py`. It counts every event except `$mp_session_record` per UTC hour, from 7 days before the
   month start to today. The project timezone is UTC and the billing month is the UTC calendar month.
 - Calibration (2026-12-04): the project's November total was 4,149,705 events, of which 3,136,621 were
   `$mp_session_record` (session replay, billed on its own quota). Without them: 1,013,085. Each of the 20
   distinct November billing readings (the last, 972,856, first shown 29 Nov 17:59 UTC and never updated)
   was 0.1% to 0.8% above the project count up to the same moment, so the gap is under the 2% limit and
   the cell is not marked "project only". November itself ended over the quota (about 1.01M to 1.02M).
-- Rate: the mean of the last 7 complete UTC days (today's partial day excluded). Projection: from now to
-  the month end at that rate. A threshold already passed keeps the date it was actually passed; a
-  threshold not reached by the month end shows `—`.
-- Chart: x = day 1 to month end; y = cumulative events, scale capped at 1.25x the quota (a projection
-  above it is clipped with an up-tick; the number column gives the value). Thin dashed diagonal = even
-  use from 0 to the quota at month end; dashed gray lines at 800K and 900K; solid line at 1M; solid
-  thick line = actual; thick dashed line = projection. Beside it: used, projected month end with the
-  rate (`by 31 Dec · 59K/day`), headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
+- Rate (estimate, not a billing verdict; the cell says `estimate (JQL, calibrated to billing)`): with a
+  change point in the past, events in complete UTC hours since the change point over those hours; once 24
+  complete hours have passed, the last 24 complete hours. The change point is `sources.mixpanel.CHANGE_POINT`
+  (2026-12-04T03:30Z: FigmaMCP `tool_called` stopped and conf-app event sampling rolled out), overridable with
+  `mixpanel_change_point` (aware ISO) in `~/.local/share/remarkable-board/config.json`. With no change point, or
+  no complete hour since it yet, the rate is the mean of the last 7 complete UTC days. Projection: from now to
+  the month end at that rate. A threshold already passed keeps the date it was actually passed; a threshold not
+  reached by the month end shows `—`.
+- Chart: x = day 1 to month end; y = cumulative events, scale top = max(quota, projected month end, used)
+  plus 8%. Thin dashed diagonal = even use from 0 to the quota at month end; dashed gray lines at 800K and
+  900K; solid line at 1M; solid thick line = actual; thick dashed line = projection; a short tick under the
+  axis labelled `cut 4 Dec` marks the change point. Beside it: used, projected month end with the
+  rate (`by 31 Dec · 19K/day`), headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
 - `cache/mixpanel-burn.json` (flat, atomic) is the same dict for other readers such as the finance bot:
   `quota`, `month`, `days_in_month`, `daily[{date,events,partial}]`, `cumulative[{date,events}]`,
   `used`, `rate{per_day,days,window}`, `projection[{date,events}]` (first point is now, with `at`),
   `projected_month_end`, `headroom`, `crossings{"800000"|"900000"|"1000000": {date,kind}|null}`,
-  `updated_at`. A failed query leaves both this file and the board cache unchanged; the cell heading
+  `change_point` (ISO or null), `rate_basis{kind: since_change_point|last_24h|last_7_days, from, to, hours,
+  events}`, `updated_at`. A failed query leaves both this file and the board cache unchanged; the cell heading
   reads `STALE` after three hours.
 - Retired: the browser billing capture (`mixpanel_read.py`, `billing_sync.py`, `BILLING_SYNC.md`,
   LaunchAgent `com.pengxiao.remarkable-mixpanel`), which failed from 1 December with

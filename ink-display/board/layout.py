@@ -684,7 +684,7 @@ def draw_gcp_compact(c: Canvas, data, top):
             c.text(cx0, top + 74, fit(data["billing_detail"], 18, False, cx1 - cx0), 18)
 
 
-MP_CAP = 1.25  # the y-scale stops at 1.25x the quota; a line above it is clipped at the top and the number says how far
+MP_HEADROOM = 1.08  # y-scale top = max(quota, projected month end, used) plus 8%
 
 
 def mixpanel_chart_box(top) -> tuple[int, int, int, int]:
@@ -694,23 +694,13 @@ def mixpanel_chart_box(top) -> tuple[int, int, int, int]:
 
 def mixpanel_peak(data) -> float:
     quota = data.get("quota") or 1_000_000
-    high = max(quota * 1.05, data.get("used") or 0, data.get("projected_month_end") or 0)
-    return min(high, quota * MP_CAP)
+    return max(quota, data.get("used") or 0, data.get("projected_month_end") or 0) * MP_HEADROOM
 
 
 def _elapsed_days(data) -> float:
     now = datetime.fromisoformat(data["updated_at"])
     start = datetime.strptime(data["month"], "%Y-%m").replace(tzinfo=now.tzinfo)
     return (now - start).total_seconds() / 86400
-
-
-def mixpanel_projection_end(data, peak) -> tuple[float, float]:
-    """(day, events) where the dashed projection ends: month end, or where it leaves a capped scale (same slope)."""
-    days, projected, used = int(data["days_in_month"]), data["projected_month_end"], data["used"]
-    rate = (data.get("rate") or {}).get("per_day") or 0
-    if projected <= peak or rate <= 0 or used >= peak:
-        return days, min(projected, peak) if projected > peak else projected
-    return min(days, _elapsed_days(data) + (peak - used) / rate), peak
 
 
 def mixpanel_y(value, peak, yt, yb) -> int:
@@ -742,7 +732,7 @@ def _dash(c: Canvas, a, b, on, off, width, fill=0):
 def draw_mixpanel(c: Canvas, data, top, stale=False):
     """This month's Mixpanel events against the quota: ideal diagonal, 800K/900K/1M lines, actual, dashed projection."""
     x = COL2
-    c.text(x, top + 26, "MIXPANEL EVENTS STALE" if stale else "MIXPANEL EVENTS", 20, True)
+    c.text(x, top + 22, "MIXPANEL EVENTS STALE" if stale else "MIXPANEL EVENTS", 20, True)
     data = data or {}
     try:
         month = datetime.strptime(data["month"], "%Y-%m")
@@ -753,12 +743,13 @@ def draw_mixpanel(c: Canvas, data, top, stale=False):
         c.text(x, top + 72, "no data yet", 24, fill=GRAY)
         return
     mon = f"{month:%b}"
-    c.text(x, top + 72, _short(used), 40, True)
-    c.text(x + tlen(_short(used), 40, True) + 8, top + 72, f"used of {_short(quota)}", 18, fill=GRAY)
-    c.text(x, top + 100, _short(projected), 22, True)
+    c.text(x, top + 42, "estimate (JQL, calibrated to billing)", 14, fill=GRAY)
+    c.text(x, top + 78, _short(used), 36, True)
+    c.text(x + tlen(_short(used), 36, True) + 8, top + 78, f"used of {_short(quota)}", 18, fill=GRAY)
+    c.text(x, top + 104, _short(projected), 22, True)
     rate = (data.get("rate") or {}).get("per_day") or 0
     after = x + tlen(_short(projected), 22, True) + 8
-    c.text(after, top + 100, fit(f"by {days} {mon} · {_short(rate)}/day", 18, False, 984 - after), 18, fill=GRAY)
+    c.text(after, top + 104, fit(f"by {days} {mon} · {_short(rate)}/day", 18, False, 984 - after), 18, fill=GRAY)
     headroom = quota - projected
     c.text(x, top + 128, f"over by {_short(-headroom)}" if headroom < 0 else f"{_short(headroom)} headroom", 20,
            headroom < 0)
@@ -776,12 +767,17 @@ def draw_mixpanel(c: Canvas, data, top, stale=False):
     points = [(px(0), y(0))] + [(px(i + 1), y(p["events"])) for i, p in enumerate(cumulative[:-1])]
     points.append((px(elapsed), y(used)))
     c.d.line(points, fill=0, width=4, joint="curve")
-    end_day, end_value = mixpanel_projection_end(data, peak)
-    _dash(c, points[-1], (px(end_day), y(end_value)), 10, 6, 4)
-    if projected > peak:  # leaves the capped scale: a small up-tick where it does
-        tip = px(end_day)
-        c.d.polygon([(tip - 6, yt + 6), (tip + 6, yt + 6), (tip, yt - 4)], fill=0)
-    c.text(x0, top + 134, f"1 {mon}", 16, fill=GRAY)
+    _dash(c, points[-1], (px(days), y(projected)), 10, 6, 4)
+    cut = data.get("change_point")
+    if cut:  # where the rate basis starts: a small tick under the axis and a label
+        when = datetime.fromisoformat(cut)
+        day = (when - datetime.strptime(data["month"], "%Y-%m").replace(tzinfo=when.tzinfo)).total_seconds() / 86400
+        if 0 <= day <= days:
+            xc = round(px(day))
+            c.vline(xc, yb - 6, yb + 10)
+            c.text(xc + 5, top + 134, f"cut {when.day} {when:%b}", 16, fill=GRAY)
+    if not cut:  # with a change point, its label takes the axis start
+        c.text(x0, top + 134, f"1 {mon}", 16, fill=GRAY)
     c.text(x1, top + 134, f"{days} {mon}", 16, fill=GRAY, anchor="rs")
     crossings = data.get("crossings") or {}
     c.text(x1 + 20, top + 26, "CROSSES", 16, fill=GRAY)

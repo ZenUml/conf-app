@@ -308,4 +308,16 @@ describe('debugBundleDownloadedProps', () => {
     expect(props).toMatchObject({ bundle_size_bytes: 1234, error_count: 0, latest_version_number: null, action_location: 'more_menu' });
     expect(debugBundleDownloadedProps(bundle, 1)).not.toHaveProperty('action_location');
   });
+
+  it('normalizes macro_type to the lowercase MacroTypeValue and keeps diagram_type raw', () => {
+    const bundle = assembleBundle({
+      identity: { ...fixedIdentity(), diagramType: 'OpenAPI' },
+      editor: { active: '{}', byteLength: 2, sha256: 'x'.repeat(64) },
+      history: { latest: null, previous: [], errors: [] },
+      now: new Date('2026-12-05T00:00:00Z'),
+    });
+    const props = debugBundleDownloadedProps(bundle, 1);
+    expect(props.macro_type).toBe('openapi');
+    expect(props.diagram_type).toBe('OpenAPI');
+  });
 });

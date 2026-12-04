@@ -7,6 +7,7 @@
  */
 
 import { DiagramType } from '@/model/Diagram/Diagram';
+import { captureMacroType } from '@/model/captureFailure';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
 
 export interface AppVersion {
@@ -333,7 +334,7 @@ export function debugBundleDownloadedProps(
   actionLocation?: string,
 ): Record<string, string | number | boolean | null> {
   return {
-    macro_type: bundle.identity.diagramType,
+    macro_type: captureMacroType(String(bundle.identity.diagramType ?? '')),
     diagram_type: bundle.identity.diagramType,
     product_type: bundle.identity.productType,
     had_custom_content_id: !!bundle.identity.customContentId,

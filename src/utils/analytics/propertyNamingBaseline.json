@@ -10,14 +10,21 @@
     {
       "rule": "R6",
       "name": "diagram_type",
-      "files": ["src/model/Attachment.ts", "src/services/debugBundle.ts"],
-      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05 so saved report 91344551 can move to macro_type. Remove on that date."
+      "files": [
+        "src/model/Attachment.ts",
+        "src/services/debugBundle.ts"
+      ],
+      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05 so saved report 91344551 can move to macro_type. Remove on that date.",
+      "expires": "2027-01-05"
     },
     {
       "rule": "R6",
       "name": "diagram_kind",
-      "files": ["src/utils/orphanTelemetry.ts"],
-      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05. Remove on that date."
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05. Remove on that date.",
+      "expires": "2027-01-05"
     }
   ]
 }

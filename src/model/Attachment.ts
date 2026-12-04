@@ -460,7 +460,9 @@ async function buildUploadContext(
     cloud_id: getCloudId(),
     attachment_name: customContentId ? `zenuml-${customContentId}.png` : undefined,
     content_hash: contentHash,
-    macro_type: diagramType,
+    // Canonical value (lowercase MacroTypeValue, e.g. 'OpenAPI' -> 'openapi').
+    // diagram_type keeps the raw value so saved reports see no change during the dual-write.
+    macro_type: captureMacroType(diagramType),
     diagram_type: diagramType,
     content_status: getContentStatus(),
     content_type: getContentType(),

@@ -530,7 +530,6 @@ export default {
       const action = getStoreUpdateAction(this.diagramType);
       if (action) this.$store.dispatch(action, draft.code);
       if (draft.title) this.$store.dispatch("updateTitle", draft.title);
-      this.originalCode = ''; // force the restored code to be considered dirty
       clearDraft(this._draftScope);
     };
     EventBus.$on('draft-restore', this._onRestore);

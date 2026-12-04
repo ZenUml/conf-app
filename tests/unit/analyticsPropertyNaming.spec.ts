@@ -49,6 +49,11 @@ describe("Mixpanel property names follow docs/analytics/property-naming.md", () 
     expect(errors, errors.join("\n")).toEqual([]);
   }, 60_000);
 
+  it("the G3 dual-write entries carry the 2027-01-05 deadline", () => {
+    const g3 = loadBaseline().baseline.filter((e) => e.name === "diagram_type" || e.name === "diagram_kind");
+    expect(g3.map((e) => e.expires)).toEqual(g3.map(() => "2027-01-05"));
+  });
+
   it("every baseline entry and exception carries a reason", () => {
     const b = loadBaseline();
     const missing = [...b.exceptions, ...b.baseline].filter((e) => !e.reason?.trim()).map((e) => `${e.rule} ${e.name}`);
@@ -79,6 +84,13 @@ describe("naming rule fixtures", () => {
   it("R4 needs a unit on duration names", () => {
     expect(rulesOf("time_spent?: number;\ntime_to_decision?: number;")).toEqual(["R4:time_spent", "R4:time_to_decision"]);
     expect(rulesOf("modal_open_duration_ms?: number;\nduration_days?: number;")).toEqual([]);
+    expect(rulesOf("render_wait?: number;\nelapsed?: number;")).toEqual(["R4:render_wait", "R4:elapsed"]);
+  });
+
+  it("R4 matches whole words only and skips buckets and reasons", () => {
+    expect(
+      rulesOf("waitlist_joined?: boolean;\nduration_bucket?: 'short' | 'long';\nrender_wait_reason?: string;\nawaiting_approval?: boolean;"),
+    ).toEqual([]);
   });
 
   it("R5 flags a 'true'/'false' string literal in the declared type", () => {
@@ -102,6 +114,9 @@ describe("naming rule fixtures", () => {
     expect(checkNaming(v, base, 1)).toEqual([]);
     expect(checkNaming(v, base, 2).join("\n")).toMatch(/lower the limit/);
     expect(checkNaming(v, { ...base, baseline: [] }, 0).join("\n")).toMatch(/R6: `diagram_kind`/);
+    const expiring: NamingBaseline = { ...base, baseline: [{ ...base.baseline[0], expires: "2027-01-05" }] };
+    expect(checkNaming(v, expiring, 1, "2027-01-05")).toEqual([]);
+    expect(checkNaming(v, expiring, 1, "2027-01-06").join("\n")).toMatch(/expired on 2027-01-05/);
     const stale = checkNaming([], base, 1).join("\n");
     expect(stale).toMatch(/Baseline R6 `diagram_kind` in src\/o.ts no longer occurs/);
     expect(stale).toMatch(/Exception R5 `recoverable` no longer occurs/);

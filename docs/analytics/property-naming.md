@@ -90,6 +90,10 @@
 **决定**：conf-app 事件改发 `macro_type`。**方式**：双写 30 天（同时发 `macro_type` 和旧名），把报表 91344551 改为按 `macro_type` 分组后，删除旧名。不要在 Lexicon 合并，否则会影响 diagramly.ai。
 **其他引用**：Business Context 文本、`docs/analytics/events-catalog.md`、orphan 设计文档提到 `diagram_kind`，需同步修改。
 
+**代码读取方（删除 `diagram_type` 之前必须先改）**：`functions/utils/analytics.ts` 的 `detectDiagramType()` 读 `payload.diagram_type`（读不到时回退到 `event_category`），结果写入 D1 聚合。在 2027-01-05 删除 `diagram_type` 之前，先让它优先读 `macro_type`，否则 D1 里的图类型会退回到 `event_category` 推断。
+
+**截止检查**：`propertyNamingBaseline.json` 里这两条 G3 条目带 `expires: 2027-01-05`。过了这一天，如果双写还在，`tests/unit/analyticsPropertyNaming.spec.ts` 会失败。
+
 ### G4 `error`、`detail`、`probe_error` / `error_message`
 
 | 属性 | 事件 | 发送位置 | 类型 / 例子 | 90 天量 | 报表引用 |

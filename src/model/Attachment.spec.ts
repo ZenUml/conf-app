@@ -711,6 +711,13 @@ describe('Attachment', () => {
         expect(props.macro_type).toBe('sequence');
         expect(props.diagram_type).toBe('sequence');
       }
+
+      // macro_type is the canonical lowercase value; diagram_type stays raw for saved reports.
+      mockTrackEvent.mockClear();
+      await expect(createAttachmentIfContentChanged('test content', 'OpenAPI')).resolves.toBeUndefined();
+      const openApiProps = mockTrackEvent.mock.calls.find((c) => c[1] === 'attachment_upload_app_fallback_started')![3] as Record<string, unknown>;
+      expect(openApiProps.macro_type).toBe('openapi');
+      expect(openApiProps.diagram_type).toBe('OpenAPI');
       // Overall outcome is success — and flagged as a fallback so analysts can
       // measure recovery rate.
       expect(mockTrackEvent).toHaveBeenCalledWith(

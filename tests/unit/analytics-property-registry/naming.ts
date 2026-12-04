@@ -31,7 +31,7 @@ export interface NamingBaseline {
   /** Permanent exceptions, by rule. Each needs a reason. */
   exceptions: Array<{ rule: RuleId; name: string; reason: string }>;
   /** Violations that existed when the rules were added. May only shrink. */
-  baseline: Array<{ rule: RuleId; name: string; files?: string[]; reason: string }>;
+  baseline: Array<{ rule: RuleId; name: string; files?: string[]; reason: string; /** YYYY-MM-DD; after this day the entry fails. */ expires?: string }>;
 }
 
 /**
@@ -62,7 +62,10 @@ export const DEPRECATED_NAMES: Record<string, string> = {
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 const BOOLEAN_PREFIX = /^(is|has|had)_/;
 const NUMBER_SUFFIX = /_(ms|s|count|bytes|length|total)$/;
-const DURATION_WORD = /(duration|elapsed|time_spent|time_to_|latency|wait)/;
+/** Duration words as whole `_`-separated words, so `waitlist_joined` does not match. */
+const DURATION_WORD = /(^|_)(duration|elapsed|latency|wait)(_|$)|(^|_)time_(spent|to)(_|$)/;
+/** A bucket or reason names a category, not a measured duration. */
+const NOT_A_DURATION = /_(bucket|reason)$/;
 const UNIT_SUFFIX = /_(ms|s|days)$/;
 const STRING_BOOLEAN = /(['"])(true|false)\1/;
 
@@ -118,7 +121,7 @@ export function namingViolations(members: DeclaredMember[], uses: PropertyUse[])
     if (NUMBER_SUFFIX.test(name) && !BOOLEAN_PREFIX.test(name) && !isNumberType(type)) {
       out.push({ rule: "R3", name, message: `\`${name}\` has a unit or count suffix but is declared \`${type}\`; declare it number (N4, N7).` });
     }
-    if (DURATION_WORD.test(name) && !UNIT_SUFFIX.test(name)) {
+    if (DURATION_WORD.test(name) && !NOT_A_DURATION.test(name) && !UNIT_SUFFIX.test(name)) {
       out.push({ rule: "R4", name, message: `\`${name}\` is a duration without a unit suffix; end it in _ms, _s or _days (N4).` });
     }
     if (STRING_BOOLEAN.test(type)) {
@@ -145,8 +148,13 @@ export function baselineSize(b: NamingBaseline): number {
 }
 
 /** Violations not allowed by an exception or the baseline, plus stale baseline entries. */
-export function checkNaming(violations: Violation[], b: NamingBaseline, limit: number): string[] {
+export function checkNaming(violations: Violation[], b: NamingBaseline, limit: number, today: string = new Date().toISOString().slice(0, 10)): string[] {
   const errors: string[] = [];
+  for (const e of b.baseline) {
+    if (e.expires && today > e.expires) {
+      errors.push(`Baseline ${e.rule} \`${e.name}\` expired on ${e.expires}: stop sending it (see ${NAMING_DOC}, G3 for diagram_type / diagram_kind), then remove the entry and lower the limit in ${NAMING_RULE}.`);
+    }
+  }
   const excepted = (v: Violation) => b.exceptions.some((e) => e.rule === v.rule && e.name === v.name);
   const baselined = (v: Violation) =>
     b.baseline.some((e) => e.rule === v.rule && e.name === v.name && (v.rule !== "R6" || (e.files ?? []).includes(v.file!)));

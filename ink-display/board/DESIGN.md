@@ -19,10 +19,12 @@ standalone drawing helpers remain available to existing billing tools, not on th
 SIGNALS replaced GCP on 4 December 2026 (GCP servers removed). Cells are `layout.SIGNAL_CELLS`
 (`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
 
-- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): the private follow-up queue
-  `private/operations/customer-followup-loop/queue.json`, items with `status = pending_user` and `needs != none`.
-  Big number = count; rows longest wait first, `customer · needs (owner prefix dropped) · Nd`; a solid triangle marks
-  waits over 48 h. Local file only, read-only.
+- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
+  written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
+  optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; up to four two-line rows, oldest first
+  (bold customer + right-aligned days, then the ask), then `+N more`. A solid triangle marks rows waiting over 48 h;
+  when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is more than
+  26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
 - FIGMAMCP (`sources/figmamcp.py`, 1 h): Mixpanel JQL on `px_usage`, `product = figmamcp`, via the conf-app service
   account. `N / 30` = distinct ids with `calls_ok + calls_err > 0` in the last 7 Melbourne days; the event has no
   `installId`, so the id is `distinct_id` (= `$user_id`). Internal ids are included and counted in `internal_7d`.

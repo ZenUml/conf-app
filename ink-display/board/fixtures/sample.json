@@ -451,44 +451,51 @@
  "waiting": {
   "count": 6,
   "oldest_days": 31,
-  "scanned_at": "2026-11-06T16:55+11:00",
+  "generated_at": "2026-11-06T16:55:00+11:00",
+  "errors": 0,
   "checked_at": "2026-11-06T17:28+11:00",
   "rows": [
    {
     "customer": "acme-widgets",
-    "phrase": "owner answer: approve a reply draft",
+    "ask": "approve a reply draft",
+    "source": "jira",
     "days": 31,
-    "overdue": true
+    "marked": true
    },
    {
     "customer": "globex",
-    "phrase": "owner answer: approve a renewal note",
+    "ask": "approve a renewal note",
+    "source": "email",
     "days": 19,
-    "overdue": true
+    "marked": true
    },
    {
     "customer": "initech",
-    "phrase": "owner action: renew an API key",
+    "ask": "renew an API key",
+    "source": "queue",
     "days": 12,
-    "overdue": true
+    "marked": true
    },
    {
     "customer": "umbrella-corp",
-    "phrase": "owner answer: pick a discount",
+    "ask": "pick a discount",
+    "source": "email",
     "days": 6,
-    "overdue": true
+    "marked": false
    },
    {
     "customer": "hooli",
-    "phrase": "owner answer: confirm a refund",
-    "days": 1,
-    "overdue": false
+    "ask": "confirm a refund",
+    "source": "queue",
+    "days": 3,
+    "marked": false
    },
    {
     "customer": "vandelay",
-    "phrase": "owner answer: approve a trial extension",
-    "days": 0,
-    "overdue": false
+    "ask": "approve a trial extension",
+    "source": "email",
+    "days": 3,
+    "marked": false
    }
   ]
  },

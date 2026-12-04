@@ -3,6 +3,7 @@ import io
 import unittest
 from datetime import datetime
 from unittest import mock
+from pathlib import Path
 
 from PIL import Image
 
@@ -11,10 +12,10 @@ import layout
 NOW = datetime(2026, 12, 4, 10, 0)
 TOP, HEIGHT = 1066, 403
 
-WAITING = {"count": 3, "oldest_days": 12, "scanned_at": "2026-12-04T09:00+11:00",
-           "rows": [{"customer": "acme-widgets", "phrase": "approve a first note", "days": 12, "overdue": True},
-                    {"customer": "globex", "phrase": "reply to the reseller", "days": 5, "overdue": True},
-                    {"customer": "initech", "phrase": "file an issue", "days": 1, "overdue": False}]}
+WAITING = {"count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
+           "rows": [{"customer": "acme-widgets", "ask": "approve a first note", "days": 12, "marked": True},
+                    {"customer": "globex", "ask": "reply to the reseller", "days": 5, "marked": True},
+                    {"customer": "initech", "ask": "file an issue", "days": 1, "marked": False}]}
 FIGMA = {"active_7d": 21, "goal": 30, "goal_date": "12-20", "checked_at": "2026-12-04T09:58+11:00",
          "daily": [{"day": f"11-{d:02d}", "active": d % 7 + 3} for d in range(21, 31)]
          + [{"day": f"12-{d:02d}", "active": d + 8} for d in range(1, 5)]}
@@ -78,38 +79,76 @@ class FormattingTest(unittest.TestCase):
         self.assertEqual(layout.goal_text(21, 30), "21 / 30")
         self.assertEqual(layout.ratio_text(3, 41), "3 / 41")
         self.assertIsNone(layout.ratio_text(0, 0))
-        self.assertEqual(layout.waiting_summary(6, 42), "6 items · oldest 42d")
-        self.assertEqual(layout.waiting_summary(1, 3), "1 item · oldest 3d")
-        self.assertEqual(layout.waiting_summary(0, None), "nothing waiting")
+        self.assertEqual(layout.oldest_text(42), "oldest 42d")
+        self.assertEqual(layout.oldest_text(None), "nothing waiting")
 
-    def test_need_phrase_drops_the_owner_prefix(self):
-        self.assertEqual(layout.need_phrase("owner answer: approve a first note"), "approve a first note")
-        self.assertEqual(layout.need_phrase("owner action: finish verification"), "finish verification")
-        self.assertEqual(layout.need_phrase("reply"), "reply")
+
+class FontFallbackTest(unittest.TestCase):
+    def test_latin_uses_inter(self):
+        self.assertEqual(layout.font_for("acme", 24, True), layout.font(24, True))
+
+    @unittest.skipUnless(layout.CJK_FONT.exists(), "no system CJK font")
+    def test_chinese_text_uses_the_cjk_font_for_drawing_and_measuring(self):
+        face = layout.font_for("审批回复", 20, False)
+        self.assertEqual(Path(face.path), layout.CJK_FONT)
+        self.assertEqual(layout.tlen("审批回复", 20), face.getlength("审批回复"))
+        # Inter would draw four identical .notdef boxes; the CJK font draws four different glyphs.
+        glyphs = [face.getmask(ch).getbbox() for ch in "审批回复"]
+        self.assertGreater(len(set(glyphs)), 1)
 
 
 class CellContentTest(unittest.TestCase):
-    def test_waiting_cell_shows_count_summary_and_rows_longest_first(self):
-        values = [v for _, _, v in texts()]
+    def test_waiting_cell_shows_count_oldest_and_two_line_rows_oldest_first(self):
+        seen = texts()
+        values = [v for _, _, v in seen]
         self.assertIn("CUSTOMERS WAITING", values)
         self.assertIn("3", values)
-        self.assertIn("3 items · oldest 12d", values)
-        rows = [(y, v) for x, y, v in texts() if v.startswith(("acme", "globex", "initech"))]
-        self.assertEqual([v.split(" ")[0] for _, v in sorted(rows)], ["acme-widgets", "globex", "initech"])
-        self.assertIn("12d", values)
+        self.assertIn("oldest 12d", values)
+        names = sorted((y, v) for x, y, v in seen if v in ("acme-widgets", "globex", "initech"))
+        self.assertEqual([v for _, v in names], ["acme-widgets", "globex", "initech"])
+        asks = {v: y for x, y, v in seen if v in ("approve a first note", "reply to the reseller", "file an issue")}
+        self.assertEqual(len(asks), 3)
+        name_y = dict((v, y) for y, v in names)
+        self.assertGreater(asks["approve a first note"], name_y["acme-widgets"])  # ask is on the second line
+        self.assertLess(asks["approve a first note"], name_y["globex"])
+        days = [(y, v) for x, y, v in seen if x == layout.DIV - 24 and v.endswith("d") and TOP < y < TOP + HEIGHT]
+        self.assertEqual([v for _, v in sorted(days)], ["12d", "5d", "1d"])
+        self.assertEqual([y for y, _ in sorted(days)], [y for y, _ in names])  # days on the name line
 
-    def test_at_most_five_rows(self):
+    def test_long_asks_are_cut_to_the_cell_not_to_a_shared_line(self):
+        long = dict(WAITING, rows=[dict(WAITING["rows"][0], ask="approve " + "a very long ask " * 10)])
+        asks = [(x, v) for x, y, v in texts({"waiting": long}) if v.startswith("approve")]
+        self.assertEqual(len(asks), 1)
+        x, v = asks[0]
+        self.assertTrue(v.endswith("…"))
+        self.assertGreater(layout.tlen(v, layout.ASK_SIZE), 500)
+
+    def test_rows_that_fit_then_more(self):
         many = dict(WAITING, count=8, rows=[dict(WAITING["rows"][0], customer=f"site-{i}") for i in range(8)])
         values = [v for _, _, v in texts({"waiting": many})]
-        self.assertEqual(sum(v.startswith("site-") for v in values), 5)
-        self.assertIn("+3 more", values)
+        self.assertEqual(sum(v.startswith("site-") for v in values), layout.WAIT_ROWS)
+        self.assertEqual(layout.WAIT_ROWS, 4)
+        more = [(x, y) for x, y, v in texts({"waiting": many}) if v == "+4 more"]
+        self.assertEqual(more, [(layout.DIV - 24, TOP + 108)])  # on the count line, clear of the rows
+        for x, y, v in texts({"waiting": many}):
+            if x < layout.DIV and TOP < y < TOP + HEIGHT + 20:
+                self.assertLess(y, TOP + HEIGHT - 4, v)
 
-    def test_overdue_rows_get_a_solid_triangle(self):
+    def test_marked_rows_get_a_solid_triangle(self):
         page = render()
         x, y = layout.waiting_marker_at(0)
         self.assertEqual(page.getpixel((x, y)), 0)
         x, y = layout.waiting_marker_at(2)
         self.assertEqual(page.getpixel((x, y)), 255)
+
+    def test_inbox_stale_and_errors_in_the_header(self):
+        old = dict(WAITING, generated_at="2026-12-02T09:00:00+11:00")  # NOW is Fri 4 Dec 10:00
+        values = [v for _, _, v in texts({"waiting": old})]
+        self.assertIn("CUSTOMERS WAITING STALE", values)
+        fresh = [v for _, _, v in texts()]
+        self.assertNotIn("!", fresh)
+        errs = [v for _, _, v in texts({"waiting": dict(WAITING, errors=2)})]
+        self.assertIn("!", errs)
 
     def test_figmamcp_goal_number_and_line(self):
         values = [v for _, _, v in texts()]

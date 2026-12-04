@@ -11,6 +11,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from sources.waiting import inbox_stale
+
 WIDTH, HEIGHT = 1404, 1872
 GRAY = 0x44
 RAIL = 0x22  # side tabs: 0x44 reads too light on the panel
@@ -42,8 +44,22 @@ def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return _fonts[key]
 
 
+# Inter has no CJK glyphs; text with CJK characters (customer asks can be Chinese) is drawn and measured with
+# a macOS system font instead. Index 0 = W3, 1 = W6 in the Hiragino Sans GB collection.
+CJK_FONT = Path("/System/Library/Fonts/Hiragino Sans GB.ttc")
+
+
+def font_for(value, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    if CJK_FONT.exists() and any(ord(ch) >= 0x2E80 for ch in str(value)):
+        key = ("cjk", size, bold)
+        if key not in _fonts:
+            _fonts[key] = ImageFont.truetype(str(CJK_FONT), size, index=1 if bold else 0)
+        return _fonts[key]
+    return font(size, bold)
+
+
 def tlen(value: str, size: int, bold: bool = False) -> float:
-    return font(size, bold).getlength(value)
+    return font_for(value, size, bold).getlength(value)
 
 
 def fit(value: str, size: int, bold: bool, width: float) -> str:
@@ -77,7 +93,7 @@ class Canvas:
         self.d = ImageDraw.Draw(self.image)
 
     def text(self, x, y, value, size=24, bold=False, fill=0, anchor="ls"):
-        self.d.text((x, y), str(value), font=font(size, bold), fill=fill, anchor=anchor)
+        self.d.text((x, y), str(value), font=font_for(value, size, bold), fill=fill, anchor=anchor)
 
     def rect(self, x, y, w, h, fill=0, outline=None, width=2):
         self.d.rectangle((round(x), round(y), round(x + w) - 1, round(y + h) - 1), fill=fill,
@@ -501,7 +517,8 @@ SIGNAL_CELLS = {
     "figmamcp": (DIV, _ST, R - DIV, 201),
     "diagramly": (DIV, _ST + 201, R - DIV, _SH - 201),
 }
-WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 5, 160, 44
+WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 4, 158, 60  # two-line rows: name + days, then the ask
+ASK_SIZE = 20
 CHART_X0 = COL2 + 290
 
 
@@ -513,18 +530,8 @@ def ratio_text(failed, finished) -> str | None:
     return f"{failed} / {finished}" if finished else None
 
 
-def waiting_summary(count, oldest) -> str:
-    if not count:
-        return "nothing waiting"
-    return f"{count} item{'' if count == 1 else 's'} · oldest {oldest}d"
-
-
-def need_phrase(needs: str) -> str:
-    text = str(needs or "").strip()
-    for prefix in ("owner answer:", "owner action:", "owner decision:"):
-        if text.lower().startswith(prefix):
-            return text[len(prefix):].strip()
-    return text
+def oldest_text(oldest) -> str:
+    return "nothing waiting" if oldest is None else f"oldest {oldest}d"
 
 
 def waiting_marker_at(i: int) -> tuple[int, int]:
@@ -551,32 +558,33 @@ def _stamp(value) -> str:
         return "—"
 
 
-def draw_waiting(c: Canvas, data, top, stale=False):
+def draw_waiting(c: Canvas, data, top, stale=False, now: datetime | None = None):
     right = DIV - 24
+    if data is not None and now is not None and inbox_stale(data.get("generated_at"), now):
+        stale = True
     if not _cell_heading(c, L, top + 40, "CUSTOMERS WAITING", data, stale):
         return
-    c.text(right, top + 40, f"scanned {_stamp(data.get('scanned_at'))}", 20, fill=GRAY, anchor="rs")
+    if data.get("errors"):
+        hx = L + tlen("CUSTOMERS WAITING" + (" STALE" if stale else ""), 24, True) + 10
+        c.text(hx, top + 40, "!", 24, True)
+    c.text(right, top + 40, f"as of {_stamp(data.get('generated_at'))}", 20, fill=GRAY, anchor="rs")
     count = data.get("count") or 0
     c.text(L - 2, top + 108, str(count), 60, True)
-    c.text(L + tlen(str(count), 60, True) + 16, top + 108, waiting_summary(count, data.get("oldest_days")), 24)
+    c.text(L + tlen(str(count), 60, True) + 16, top + 108, oldest_text(data.get("oldest_days")), 24)
     rows = list(data.get("rows") or [])
     for i, row in enumerate(rows[:WAIT_ROWS]):
         b = top + WAIT_FIRST + i * WAIT_PITCH
-        if row.get("overdue"):
+        if row.get("marked"):
             c.d.polygon([(L, b - 20), (L, b - 2), (L + 16, b - 11)], fill=0)
         days = f"{row.get('days', 0)}d"
         c.text(right, b, days, 24, True, anchor="rs")
         nx = L + 28
-        room = right - tlen(days, 24, True) - 20 - nx
-        name = fit(row.get("customer", ""), 24, True, min(room * 0.45, tlen(row.get("customer", ""), 24, True)))
-        c.text(nx, b, name, 24, True)
-        px = nx + tlen(name, 24, True) + 6
-        c.text(px, b, fit("· " + need_phrase(row.get("phrase", "")), 24, False, nx + room - px), 24)
+        c.text(nx, b, fit(row.get("customer", ""), 24, True, right - tlen(days, 24, True) - 20 - nx), 24, True)
+        c.text(nx, b + 24, fit(row.get("ask", ""), ASK_SIZE, False, right - nx), ASK_SIZE)
     if len(rows) > WAIT_ROWS:
-        c.text(L + 28, top + WAIT_FIRST + WAIT_ROWS * WAIT_PITCH - 6, f"+{len(rows) - WAIT_ROWS} more", 20,
-               fill=GRAY)
+        c.text(right, top + 108, f"+{len(rows) - WAIT_ROWS} more", 20, True, fill=GRAY, anchor="rs")
     elif not rows:
-        c.text(L, top + WAIT_FIRST, "No owner decisions waiting", 24, fill=GRAY)
+        c.text(L, top + WAIT_FIRST, "No customers waiting", 24, fill=GRAY)
 
 
 def _axis_days(c: Canvas, x0, x1, y, points):
@@ -642,9 +650,12 @@ def draw_diagramly(c: Canvas, data, top, stale=False):
 SIGNAL_DRAWERS = {"waiting": draw_waiting, "figmamcp": draw_figmamcp, "diagramly": draw_diagramly}
 
 
-def draw_signals(c: Canvas, sections: dict, top, stale=frozenset()):
+def draw_signals(c: Canvas, sections: dict, top, stale=frozenset(), now: datetime | None = None):
     for name, (x, y, w, h) in SIGNAL_CELLS.items():
-        SIGNAL_DRAWERS[name](c, sections.get(name), y, name in stale)
+        if name == "waiting":
+            draw_waiting(c, sections.get(name), y, name in stale, now)
+        else:
+            SIGNAL_DRAWERS[name](c, sections.get(name), y, name in stale)
     c.vline(DIV, top + 22, top + SECTIONS["signals"][2] - 22)
     _, split, _, _ = SIGNAL_CELLS["diagramly"]
     c.hline(COL2 - 4, R, split)
@@ -661,7 +672,7 @@ def render_page(sections: dict, battery: int | None, now: datetime, stale: set[s
         if name == "tokens":
             draw_header(c, sections.get("tokens"), battery, now, disk_free_gb)
         elif name == "signals":
-            draw_signals(c, sections, top, stale)
+            draw_signals(c, sections, top, stale, now)
         else:
             DRAWERS[name](c, sections.get(name), top)
     for _, top, height in SECTIONS.values():

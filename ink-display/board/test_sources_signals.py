@@ -12,46 +12,86 @@ MEL = ZoneInfo("Australia/Melbourne")
 NOW = dt.datetime(2026, 12, 4, 10, 0, tzinfo=MEL)
 
 
-def item(customer, first, status="pending_user", needs="owner answer: approve a note", last="2026-12-04T09:00+11:00"):
-    return {"id": customer, "customer": customer, "status": status, "needs": needs,
-            "first_seen_tick": first, "last_checked_tick": last}
+def item(customer, since, ask="approve a reply draft", source="email", ref=None):
+    out = {"customer": customer, "ask": ask, "waiting_since": since, "source": source}
+    if ref:
+        out["ref"] = ref
+    return out
 
 
 class WaitingTest(unittest.TestCase):
-    QUEUE = {"items": [
-        item("globex", "2026-11-29T10:00+11:00", needs="owner action: finish verification"),
-        item("acme-widgets", "2026-11-22T08:00+11:00", last="2026-12-03T09:00+11:00"),
-        item("initech", "2026-12-03T12:00+11:00"),
-        item("umbrella", "2026-11-01T10:00+11:00", needs="none"),
-        item("hooli", "2026-11-01T10:00+11:00", status="resolved"),
+    """Inbox file written by the Conf App bot: generated_at, items[], optional errors[]."""
+    DOC = {"generated_at": "2026-12-03T23:00:00Z", "items": [
+        item("acme-widgets", "2026-11-22T08:00:00+11:00", source="jira", ref="ZEN-1"),
+        item("globex", "2026-11-29T10:00:00+11:00", ask="confirm a refund", source="queue"),
+        item("initech", "2026-12-03T12:00:00+11:00", ask="pick a discount"),
     ]}
 
-    def test_only_pending_items_that_need_the_owner_longest_wait_first(self):
-        out = waiting.build(self.QUEUE, NOW)
+    def test_rows_oldest_first_with_whole_days(self):
+        doc = dict(self.DOC, items=list(reversed(self.DOC["items"])))
+        out = waiting.build(doc, NOW)
         self.assertEqual(out["count"], 3)
         self.assertEqual([r["customer"] for r in out["rows"]], ["acme-widgets", "globex", "initech"])
         self.assertEqual([r["days"] for r in out["rows"]], [12, 5, 0])
         self.assertEqual(out["oldest_days"], 12)
-        self.assertEqual(out["rows"][1]["phrase"], "owner action: finish verification")
-        self.assertEqual(out["scanned_at"], "2026-12-04T09:00+11:00")
+        self.assertEqual(out["rows"][1]["ask"], "confirm a refund")
+        self.assertEqual(out["generated_at"], "2026-12-03T23:00:00Z")
+        self.assertEqual(out["errors"], 0)
 
-    def test_overdue_means_more_than_48_hours(self):
-        queue = {"items": [item("a", "2026-12-02T09:59+11:00"), item("b", "2026-12-02T10:00+11:00")]}
-        rows = {r["customer"]: r["overdue"] for r in waiting.build(queue, NOW)["rows"]}
+    def test_utc_and_offset_timestamps_give_the_same_days(self):
+        a = waiting.build({"items": [item("a", "2026-11-30T23:00:00Z")]}, NOW)["rows"][0]["days"]
+        b = waiting.build({"items": [item("a", "2026-12-01T10:00:00+11:00")]}, NOW)["rows"][0]["days"]
+        self.assertEqual((a, b), (3, 3))
+
+    def test_marker_is_over_48_hours(self):
+        doc = {"items": [item("a", "2026-12-02T09:59:00+11:00"), item("b", "2026-12-02T10:00:00+11:00")]}
+        rows = {r["customer"]: r["marked"] for r in waiting.build(doc, NOW)["rows"]}
         self.assertEqual(rows, {"a": True, "b": False})
 
-    def test_empty_queue(self):
-        self.assertEqual(waiting.build({"items": []}, NOW)["count"], 0)
-        self.assertIsNone(waiting.build({"items": []}, NOW)["oldest_days"])
+    def test_when_every_row_is_over_48_hours_only_rows_over_7_days_are_marked(self):
+        doc = {"items": [item("old", "2026-11-27T09:59:00+11:00"), item("edge", "2026-11-27T10:00:00+11:00"),
+                         item("mid", "2026-11-30T10:00:00+11:00")]}
+        rows = {r["customer"]: r["marked"] for r in waiting.build(doc, NOW)["rows"]}
+        self.assertEqual(rows, {"old": True, "edge": False, "mid": False})
 
-    def test_fetch_reads_the_file_without_writing(self):
+    def test_errors_and_empty(self):
+        out = waiting.build({"generated_at": "2026-12-04T09:00:00+11:00", "items": [], "errors": ["jira: 401"]}, NOW)
+        self.assertEqual((out["count"], out["oldest_days"], out["errors"]), (0, None, 1))
+
+    def test_fetch_reads_the_inbox_without_writing(self):
         with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "queue.json"
-            path.write_text(json.dumps(self.QUEUE))
+            path = Path(d) / "customers-waiting.json"
+            path.write_text(json.dumps(self.DOC))
             before = path.stat().st_mtime_ns
             self.assertEqual(waiting.fetch(path, NOW)["count"], 3)
             self.assertEqual(path.stat().st_mtime_ns, before)
-            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["queue.json"])
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["customers-waiting.json"])
+
+    def test_default_path_is_the_board_inbox_not_the_queue(self):
+        self.assertEqual(waiting.INBOX, Path.home() / ".local/share/remarkable-board/inbox/customers-waiting.json")
+        self.assertFalse(hasattr(waiting, "QUEUE"))
+
+
+class WeekdayStaleTest(unittest.TestCase):
+    """Stale = more than 26 weekday hours (Mon-Fri, Melbourne) since generated_at."""
+    def at(self, *args):
+        return dt.datetime(*args, tzinfo=MEL)
+
+    def test_weekday_hours_skip_the_weekend(self):
+        self.assertEqual(waiting.weekday_hours(self.at(2026, 12, 4, 17), self.at(2026, 12, 7, 10)), 17)  # Fri->Mon
+        self.assertEqual(waiting.weekday_hours(self.at(2026, 12, 5, 9), self.at(2026, 12, 6, 20)), 0)  # Sat->Sun
+        self.assertEqual(waiting.weekday_hours(self.at(2026, 12, 2, 10), self.at(2026, 12, 3, 13)), 27)
+
+    def test_stale_threshold_is_26_weekday_hours(self):
+        self.assertFalse(waiting.inbox_stale("2026-12-02T11:00:00+11:00", self.at(2026, 12, 3, 13)))  # 26 h
+        self.assertTrue(waiting.inbox_stale("2026-12-02T10:59:00+11:00", self.at(2026, 12, 3, 13)))
+        self.assertFalse(waiting.inbox_stale("2026-12-04T09:00:00+11:00", self.at(2026, 12, 7, 9)))  # weekend
+        self.assertTrue(waiting.inbox_stale("2026-12-04T09:00:00+11:00", self.at(2026, 12, 8, 9)))  # 15+24 h
+        self.assertTrue(waiting.inbox_stale(None, self.at(2026, 12, 3, 13)))
+        self.assertTrue(waiting.inbox_stale("not a time", self.at(2026, 12, 3, 13)))
+
+    def test_naive_now_is_local_time(self):
+        self.assertTrue(waiting.inbox_stale("2026-12-02T10:59:00+11:00", dt.datetime(2026, 12, 3, 13)))
 
 
 def hour(local: dt.datetime) -> int:

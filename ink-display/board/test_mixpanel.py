@@ -1,94 +1,241 @@
+"""Mixpanel monthly event burn-down: the source (sources/mixpanel.py) and its bottom-row cell (layout.draw_mixpanel)."""
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
-from datetime import datetime, timedelta
-from unittest.mock import patch
-from PIL import Image
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image, ImageChops
+
 import layout
 from sources import mixpanel
-from store import Store
 
-NOW=datetime.fromisoformat('2026-11-13T08:00:00+11:00')
-SNAPSHOT={'organization':'Example','checked_at':NOW.isoformat(),'period_start':'2026-11-01','period_end':'2026-12-01',
-          'events':{'used':458293,'limit':1000000},'session_replay':{'used':15293,'limit':20000}}
+UTC = timezone.utc
+# Project 3373228, events without $mp_session_record, UTC days (measured 2026-12-04).
+REAL = {date(2026, 11, 27): 35165, date(2026, 11, 28): 8960, date(2026, 11, 29): 27191, date(2026, 11, 30): 45367,
+        date(2026, 12, 1): 54187, date(2026, 12, 2): 49335, date(2026, 12, 3): 191954, date(2026, 12, 4): 26821}
+NOW = datetime(2026, 12, 4, 7, 0, tzinfo=UTC)  # 18:00 in Melbourne
 
-class MixpanelTest(unittest.TestCase):
+
+def flat(n=40000, days=range(1, 25), partial=20000):
+    daily = {date(2026, 11, d): n for d in days}
+    daily[date(2026, 11, days[-1] + 1)] = partial
+    return daily
+
+
+class BuildTest(unittest.TestCase):
+    def test_real_december_rate_projection_and_crossings(self):
+        data = mixpanel.build(REAL, NOW)
+        self.assertEqual(data["month"], "2026-12")
+        self.assertEqual(data["days_in_month"], 31)
+        self.assertEqual(data["quota"], 1_000_000)
+        self.assertEqual(data["used"], 322297)
+        self.assertEqual([d["date"] for d in data["daily"]], ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"])
+        self.assertTrue(data["daily"][-1]["partial"])
+        self.assertFalse(data["daily"][0]["partial"])
+        self.assertEqual([d["events"] for d in data["cumulative"]], [54187, 103522, 295476, 322297])
+        # Rate: the last 7 complete UTC days (27 Nov .. 3 Dec), today's partial day excluded.
+        self.assertEqual(data["rate"]["window"], ["2026-11-27", "2026-12-03"])
+        self.assertAlmostEqual(data["rate"]["per_day"], 412159 / 7)
+        expected_end = 322297 + 412159 / 7 * (27 + 17 / 24)
+        self.assertEqual(data["projected_month_end"], round(expected_end))
+        self.assertEqual(data["headroom"], 1_000_000 - round(expected_end))
+        self.assertEqual(data["projection"][0], {"date": "2026-12-04", "events": 322297, "at": NOW.isoformat()})
+        self.assertEqual(data["projection"][-1]["date"], "2026-12-31")
+        self.assertEqual(data["projection"][-1]["events"], round(expected_end))
+        self.assertEqual(data["crossings"], {
+            "800000": {"date": "2026-12-12", "kind": "projected"},
+            "900000": {"date": "2026-12-14", "kind": "projected"},
+            "1000000": {"date": "2026-12-15", "kind": "projected"}})
+        self.assertEqual(data["excluded_events"], ["$mp_session_record"])
+        self.assertEqual(data["project_id"], 3373228)
+
+    def test_passed_thresholds_keep_their_actual_date(self):
+        data = mixpanel.build(flat(), datetime(2026, 11, 25, 12, tzinfo=UTC))
+        self.assertEqual(data["used"], 980000)
+        self.assertEqual(data["crossings"]["800000"], {"date": "2026-11-20", "kind": "actual"})
+        self.assertEqual(data["crossings"]["900000"], {"date": "2026-11-23", "kind": "actual"})
+        self.assertEqual(data["crossings"]["1000000"], {"date": "2026-11-26", "kind": "projected"})
+        self.assertEqual(data["projected_month_end"], 1_200_000)
+        self.assertEqual(data["headroom"], -200_000)
+
+    def test_crossing_inside_the_partial_day_is_actual_today(self):
+        data = mixpanel.build(flat(partial=60000), datetime(2026, 11, 25, 12, tzinfo=UTC))
+        self.assertEqual(data["crossings"]["1000000"], {"date": "2026-11-25", "kind": "actual"})
+
+    def test_no_crossing_inside_the_month_is_none(self):
+        data = mixpanel.build(flat(n=10000, partial=0), datetime(2026, 11, 25, 0, tzinfo=UTC))
+        self.assertEqual(data["projected_month_end"], 240000 + 10000 * 6)
+        self.assertEqual(set(data["crossings"].values()), {None})
+
+    def test_month_is_utc_so_melbourne_first_of_month_is_still_last_month(self):
+        now = datetime.fromisoformat("2026-12-01T08:00:00+11:00")  # 30 Nov 21:00 UTC
+        data = mixpanel.build(flat(), now)
+        self.assertEqual(data["month"], "2026-11")
+        self.assertEqual(data["days_in_month"], 30)
+        self.assertEqual(data["projection"][-1]["date"], "2026-11-30")
+
+    def test_day_one_rate_comes_from_the_previous_month(self):
+        daily = {date(2026, 11, d): 40000 for d in range(24, 31)}
+        daily[date(2026, 12, 1)] = 5000
+        data = mixpanel.build(daily, datetime(2026, 12, 1, 6, tzinfo=UTC))
+        self.assertEqual(data["used"], 5000)
+        self.assertEqual(data["rate"]["per_day"], 40000)
+        self.assertEqual(data["rate"]["window"], ["2026-11-24", "2026-11-30"])
+        self.assertEqual(data["projected_month_end"], round(5000 + 40000 * (30 + 18 / 24)))
+
+    def test_missing_days_count_as_zero_and_no_data_is_flat(self):
+        data = mixpanel.build({}, NOW)
+        self.assertEqual(data["used"], 0)
+        self.assertEqual(data["rate"]["per_day"], 0)
+        self.assertEqual(data["projected_month_end"], 0)
+        self.assertEqual(data["headroom"], 1_000_000)
+        self.assertEqual([d["events"] for d in data["daily"]], [0, 0, 0, 0])
+
+
+class FetchTest(unittest.TestCase):
+    def test_jql_starts_seven_days_before_the_month_and_drops_session_replay(self):
+        script = mixpanel.jql(NOW)
+        self.assertIn("from_date:'2026-11-24'", script)
+        self.assertIn("to_date:'2026-12-04'", script)
+        self.assertIn("$mp_session_record", script)
+        self.assertIn("86400000", script)
+
+    def test_rows_are_utc_day_indexes(self):
+        index = int(datetime(2026, 12, 3, tzinfo=UTC).timestamp() // 86400)
+        self.assertEqual(mixpanel.parse(rows=[{"key": [index], "value": 191954}]), {date(2026, 12, 3): 191954})
+
+    def test_fetch_writes_the_flat_file_for_the_finance_bot(self):
+        rows = [{"key": [int(datetime.combine(d, datetime.min.time(), UTC).timestamp() // 86400)], "value": v}
+                for d, v in REAL.items()]
+        scripts = []
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "cache" / "mixpanel-burn.json"
+            data = mixpanel.fetch(runner=lambda s: scripts.append(s) or rows, now=NOW, out_path=out)
+            saved = json.loads(out.read_text())
+            self.assertEqual(saved, data)
+            self.assertEqual(sorted(p.name for p in out.parent.iterdir()), ["mixpanel-burn.json"])
+        self.assertEqual(len(scripts), 1)
+        for key in ("quota", "daily", "cumulative", "projection", "crossings", "updated_at", "projected_month_end",
+                    "headroom", "used", "rate"):
+            self.assertIn(key, data)
+        self.assertEqual(data["updated_at"], NOW.isoformat())
+
+    def test_failed_query_leaves_the_flat_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "mixpanel-burn.json"
+            out.write_text('{"keep": 1}')
+
+            def boom(_):
+                raise RuntimeError("down")
+            with self.assertRaises(RuntimeError):
+                mixpanel.fetch(runner=boom, now=NOW, out_path=out)
+            self.assertEqual(out.read_text(), '{"keep": 1}')
+
+    def test_registered_hourly(self):
+        from sources import FETCHERS
+        from store import INTERVALS
+        self.assertIs(FETCHERS["mixpanel"].__module__, mixpanel.fetch.__module__)
+        self.assertEqual(INTERVALS["mixpanel"], 3600)
+
+
+def page(sections=None, stale=frozenset(), now=NOW):
+    return Image.open(io.BytesIO(layout.render_page(sections or {}, 80, now.replace(tzinfo=None), set(stale))))
+
+
+def texts(sections, stale=frozenset()):
+    values = []
+    with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((x, y, str(v)))):
+        layout.render_page(sections, 80, NOW.replace(tzinfo=None), set(stale))
+    return values
+
+
+GCP = {"today": "$0.96", "yesterday": "$11", "month_label": "DEC", "month": "$26", "credit": "$1,535",
+       "credit_total": "$2K", "credit_label": "CREDIT STALE",
+       "daily": [{"day": str(d), "cost": d} for d in range(21, 35)]}
+
+
+class LayoutTest(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
-        self.path=Path(self.tmp.name)/'usage.json';self.history=Path(self.tmp.name)/'history.json'
-        self.snapshot=json.loads(json.dumps(SNAPSHOT))
-    def fetch(self):
-        self.path.write_text(json.dumps(self.snapshot))
-        return mixpanel.fetch(self.path,self.history)
-    def test_counts_remaining_and_one_real_point_deduplicated(self):
-        data=self.fetch()
-        self.assertAlmostEqual(data['events']['remaining'],54.1707)
-        self.assertAlmostEqual(data['session_replay']['remaining'],23.535)
-        self.assertEqual(len(data['history']),1)
-        self.assertEqual(data['history'][0]['checked_at'],NOW.isoformat())
-        self.assertEqual(self.fetch(),data)
-        self.assertEqual(self.history.stat().st_mode&0o777,0o600)
-        self.snapshot['events']['used']=1200000
-        data=self.fetch();self.assertEqual(data['events']['used'],1200000);self.assertEqual(data['events']['remaining'],0)
-    def test_true_history_sorted_and_new_cycle_resets(self):
-        self.fetch();self.snapshot['checked_at']='2026-11-12T08:00:00+11:00';data=self.fetch()
-        self.assertEqual(len(data['history']),2)
-        self.assertLess(data['history'][0]['checked_at'],data['history'][1]['checked_at'])
-        self.snapshot.update(period_start='2026-12-01',period_end='2027-01-01',checked_at='2026-12-03T08:00:00+11:00')
-        self.assertEqual(len(self.fetch()['history']),1)
-    def test_invalid_and_missing_snapshots_raise_without_touching_history(self):
-        self.fetch();before=self.history.read_bytes()
-        for value in (-1,True,float('nan')):
-            self.snapshot['events']['used']=value
-            with self.assertRaises(ValueError):self.fetch()
-        self.snapshot=json.loads(json.dumps(SNAPSHOT));self.snapshot['events']['limit']=0
-        with self.assertRaises(ValueError):self.fetch()
-        self.snapshot=json.loads(json.dumps(SNAPSHOT));self.snapshot['checked_at']='2026-11-13T08:00:00'
-        with self.assertRaises(ValueError):self.fetch()
-        self.assertEqual(self.history.read_bytes(),before)
-        self.path.unlink()
-        with self.assertRaises(OSError):mixpanel.fetch(self.path,self.history)
-    def test_stale_expired_and_cache_failure(self):
-        data=self.fetch();values=[]
-        with patch.object(layout.Canvas,'text',lambda s,x,y,v,*a,**k:values.append(str(v))):
-            layout.draw_mixpanel(layout.Canvas(),data,210,datetime.fromisoformat('2026-11-15T08:00:00+11:00'))
-        self.assertTrue(any(v.startswith('STALE ') for v in values))
-        values=[]
-        with patch.object(layout.Canvas,'text',lambda s,x,y,v,*a,**k:values.append(str(v))):
-            layout.draw_mixpanel(layout.Canvas(),data,210,datetime.fromisoformat('2026-12-01T00:00:00+11:00'))
-        self.assertEqual(values.count('N/A'),2);self.assertEqual(values.count('PERIOD EXPIRED'),2)
-        self.assertFalse(any('used' in v for v in values))
-        store=Store(Path(self.tmp.name)/'cache');store.save('mixpanel',data,NOW.replace(tzinfo=None));self.path.unlink()
-        store.refresh_due({'mixpanel':lambda:mixpanel.fetch(self.path,self.history)},datetime(2026,11,13,9))
-        self.assertEqual(store.load('mixpanel'),data);self.assertIn('mixpanel',store.errors)
-    def test_snapshot_staleness_boundary_is_three_hourly_checks(self):
-        data=self.fetch()
-        for seconds,expected in ((3*3600,False),(3*3600+1,True)):
-            values=[]
-            with patch.object(layout.Canvas,'text',lambda s,x,y,v,*a,**k:values.append(str(v))):
-                layout.draw_mixpanel(layout.Canvas(),data,210,NOW+timedelta(seconds=seconds))
-            self.assertEqual(any(v.startswith('STALE ') for v in values),expected)
-    def test_retired_panel_staleness_does_not_change_new_customers(self):
-        fresh=Image.open(io.BytesIO(layout.render_page({},None,NOW,set())))
-        old_customers=Image.open(io.BytesIO(layout.render_page({},None,NOW,{'customers'})))
-        old_mixpanel=Image.open(io.BytesIO(layout.render_page({},None,NOW,{'mixpanel'})))
-        box=(0,210,40,686)
-        self.assertEqual(fresh.crop(box).tobytes(),old_customers.crop(box).tobytes())
-        self.assertEqual(fresh.crop(box).tobytes(),old_mixpanel.crop(box).tobytes())
-    def test_bounds_diagonal_initial_point_and_right_unchanged(self):
-        data=self.fetch();c=layout.Canvas();layout.draw_mixpanel(c,data,210,NOW)
-        ink=Image.eval(c.image,lambda p:255-p).getbbox()
-        self.assertGreaterEqual(ink[0],54);self.assertGreaterEqual(ink[1],232);self.assertLessEqual(ink[2],705);self.assertLessEqual(ink[3],664)
-        y=232; x0=331;x1=680
-        self.assertEqual(c.image.getpixel((x0,y+48)),0)
-        self.assertEqual(c.image.getpixel((x0+8,y+48)),170)
-        self.assertEqual(c.image.getpixel((x0+100,y+125)),0)
-        point=data['history'][0];fraction=(NOW-datetime.fromisoformat('2026-11-01T00:00:00+11:00')).total_seconds()/(30*86400)
-        x=round(x0+fraction*(x1-x0));py=round(y+122-point['events']*74/100)
-        self.assertEqual(c.image.getpixel((x,py)),0)
-        a=Image.open(io.BytesIO(layout.render_page({},None,NOW,set())))
-        b=Image.open(io.BytesIO(layout.render_page({'mixpanel':data},None,NOW,set())))
-        for box in ((705,0,1404,1872),(0,0,1404,210),(0,686,1404,1872)):
-            self.assertEqual(a.crop(box).tobytes(),b.crop(box).tobytes())
+        self.data = mixpanel.build(REAL, NOW)
+
+    def test_bottom_row_split_gcp_left_mixpanel_right(self):
+        empty = page()
+        top = layout.SECTIONS["gcp"][1]
+        only_mp = ImageChops.difference(empty, page({"mixpanel": self.data})).getbbox()
+        self.assertGreaterEqual(only_mp[0], layout.DIV + 8)
+        self.assertGreaterEqual(only_mp[1], top)
+        self.assertLessEqual(only_mp[2], layout.WIDTH)
+        self.assertLessEqual(only_mp[3], top + 138)
+        only_gcp = ImageChops.difference(empty, page({"gcp": GCP})).getbbox()
+        self.assertGreaterEqual(only_gcp[0], 41)
+        self.assertGreaterEqual(only_gcp[1], top)
+        self.assertLessEqual(only_gcp[2], layout.DIV - 8)
+        self.assertLessEqual(only_gcp[3], top + 138)
+        # the divider between the halves
+        self.assertEqual(empty.getpixel((layout.DIV, top + 70)), 0)
+
+    def test_sections_above_the_bottom_row_do_not_change(self):
+        top = layout.SECTIONS["gcp"][1]
+        a = page({"aws": GCP})
+        b = page({"aws": GCP, "gcp": GCP, "mixpanel": self.data}, stale={"mixpanel"})
+        self.assertEqual(a.crop((0, 0, 1404, top)).tobytes(), b.crop((0, 0, 1404, top)).tobytes())
+
+    def test_numbers_beside_the_chart(self):
+        values = [v for _, _, v in texts({"mixpanel": self.data})]
+        self.assertIn("MIXPANEL EVENTS", values)
+        self.assertIn("322K", values)
+        self.assertIn("1.95M", values)
+        self.assertTrue(any("over by 954K" in v for v in values), values)
+        self.assertTrue(any("12 Dec" in v for v in values), values)
+        self.assertTrue(any("14 Dec" in v for v in values), values)
+        self.assertTrue(any("15 Dec" in v for v in values), values)
+
+    def test_headroom_wording_under_quota(self):
+        data = mixpanel.build(flat(n=10000, partial=0), datetime(2026, 11, 25, tzinfo=UTC))
+        top = layout.SECTIONS["gcp"][1]
+        values = [v for x, y, v in texts({"mixpanel": data}) if x > layout.DIV and y > top]
+        self.assertTrue(any(v.startswith("700K headroom") for v in values), values)
+        self.assertIn("used of 1M", values)
+        self.assertEqual(values.count("—"), 3, values)  # no crossing inside the month
+
+    def test_reference_lines_stay_visible_when_projection_is_far_over(self):
+        top = layout.SECTIONS["gcp"][1]
+        img = page({"mixpanel": self.data})
+        x0, x1, yt, yb = layout.mixpanel_chart_box(top)
+        peak = layout.mixpanel_peak(self.data)
+        self.assertEqual(peak, 1_250_000)  # 1.95M projected: the scale is capped so the lines stay apart
+        self.assertEqual(img.getpixel((x1, yt - 1)), 0)  # clipped projection: up-tick at the top right
+        for level in (800_000, 900_000, 1_000_000):
+            y = layout.mixpanel_y(level, peak, yt, yb)
+            self.assertTrue(yt <= y <= yb)
+            dark = [img.getpixel((x, y)) < 200 for x in range(x0, x1)]
+            self.assertGreater(sum(dark), (x1 - x0) // 4, level)
+        # 1M at month end is the end of the ideal diagonal
+        self.assertLess(img.getpixel((x1 - 1, layout.mixpanel_y(1_000_000, peak, yt, yb))), 200)
+
+    def test_actual_line_is_solid_up_to_now(self):
+        top = layout.SECTIONS["gcp"][1]
+        img = page({"mixpanel": self.data})
+        x0, x1, yt, yb = layout.mixpanel_chart_box(top)
+        peak = layout.mixpanel_peak(self.data)
+        # end of 3 Dec: day 3 of 31
+        x = round(x0 + 3 * (x1 - x0) / 31)
+        y = layout.mixpanel_y(295476, peak, yt, yb)
+        self.assertTrue(any(img.getpixel((x, yy)) == 0 for yy in range(y - 2, y + 3)))
+
+    def test_stale_marks_the_cell_heading(self):
+        values = [v for _, _, v in texts({"mixpanel": self.data}, stale={"mixpanel"})]
+        self.assertIn("MIXPANEL EVENTS STALE", values)
+
+    def test_missing_or_retired_billing_cache_draws_no_data(self):
+        old = {"checked_at": "2026-11-30T23:15:44+11:00", "events": {"used": 972856, "limit": 1000000}}
+        for data in (None, old):
+            values = [v for _, _, v in texts({"mixpanel": data} if data else {})]
+            self.assertIn("no data yet", values)
+
+
+if __name__ == "__main__":
+    unittest.main()

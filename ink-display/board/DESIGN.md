@@ -6,7 +6,7 @@ A 1404×1872 grayscale page for the reMarkable 2. The Mac renders it; the tablet
 
 Source: [Conf App Figma, frame 673:3608](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=673-3608).
 This layout supersedes the historical CUSTOMERS/card descriptions below; those readers and
-standalone drawing helpers remain available to existing billing tools, not on the screen.
+standalone drawing helpers remain available, not on the screen.
 
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
@@ -15,7 +15,7 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
-| GCP | 1732 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
+| GCP + MIXPANEL | 1732 | 140 | left half: GCP cost summary (2x2 TODAY/YESTERDAY/month/credit, 14-day USD bars); right half: Mixpanel monthly event burn-down |
 
 SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP servers were removed; its cost
 summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
@@ -71,8 +71,7 @@ Private inputs in `~/.local/share/remarkable-board/` (not in Git):
 
 GCP spend stays on the BigQuery billing export, before credits. Credit still comes from the
 existing Kindle-owned `gcp_cost.json`; its observation time is preserved and stale credit is labelled.
-Mixpanel billing capture and its observed-only cache/history continue independently even though
-the panel is no longer displayed. No Confluence UI is changed, so Storybook/tunnel/staging are not
+No Confluence UI is changed, so Storybook/tunnel/staging are not
 applicable; validation is Python tests, full-resolution rendering, and the tablet pull/draw path.
 
 ```
@@ -90,7 +89,7 @@ Mac (launchd, port 8766)                          reMarkable 2
 | revenue | 1 h | Marketplace sales transactions export; `vendorAmount` by `saleDate`, refunds negative |
 | gcp | 5 min | `gcloud compute instances list` + BigQuery billing export + `~/.local/share/kindle-quota/gcp_cost.json` (credit) |
 | customers | 12 h | notes file `~/.local/share/remarkable-board/customers.json` (hand-edited) + Marketplace licence export (seats, product, region/country) |
-| mixpanel | 5 min | private organization billing snapshot and observed-only history |
+| mixpanel | 1 h | Mixpanel JQL, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
 | sites | 24 h | Marketplace licence export + D1 `ForgeInstallation` + usage |
@@ -200,30 +199,38 @@ Bounced/failed are bold. Draft never means sent. Missing outbox means reply not 
 not proof no manual reply exists. Null support outcome means no outcome recorded, not proof
 the customer has not replied. An empty successful query says No requests recorded.
 
-## Mixpanel billing usage
+## Bottom row: GCP and Mixpanel event burn-down (4 December 2026)
 
-The CUSTOMERS left column shows organization-wide Mixpanel Events and Session Replay usage.
-Its stale rail marker follows the Mixpanel cache; right cards and other sections are unchanged.
-Private `~/.local/share/remarkable-board/mixpanel-usage.json` has `organization`, aware ISO
-`checked_at`, calendar `period_start` inclusive / `period_end` exclusive (`YYYY-MM-DD`),
-`events: {used,limit}`, `session_replay: {used,limit}`, and optional `source_url`. This is a
-browser billing snapshot, not a live API query. An external browser check refreshes this snapshot hourly. The local 300-second read preserves
-`checked_at`; rereading the file does not claim a new billing observation.
-Usage must be finite/nonnegative; limits finite/positive. Over-quota counts stay exact while
-remaining clamps to zero. Invalid/missing input raises and Store retains its last good cache.
-Snapshot age over three hours (three hourly checks) says STALE. At cycle end the cells show N/A / PERIOD EXPIRED
-and omit old counts. Calendar boundaries use Australia/Melbourne.
+The 140 px GCP row is split at `DIV`. The left half is the GCP cost summary in compact form
+(`layout.draw_gcp_compact`: TODAY/YESTERDAY over month/credit, 14 USD bars from x 420). AWS keeps the
+full-width `draw_cloud_summary`. The right half answers "will this month stay under the 1,000,000-event
+quota" (`layout.draw_mixpanel`, data from `sources/mixpanel.py`, hourly).
 
-Output has `checked_at`, `period_start`, `period_end`, both metrics with `used`, `limit`,
-`remaining`, and `history` points `{checked_at,events,session_replay}` (remaining percentages).
-Private `mixpanel-usage-history.json` stores `{cycle:[start,end],points:[...]}`. Advisory locking
-and atomic random 0600 files protect writes. Equal observation timestamps deduplicate; points
-sort by actual time and reset for a new cycle. No month-start point or past sample is invented.
-Real counter corrections may move usage up or down.
-
-Each cell shows percent LEFT, used / limit, period end and observation time. The dashed downward
-100%→0% diagonal spans the full cycle, with dotted 100%/50% guides and a baseline. Solid ink
-contains only actual observed history: the first snapshot produces a single point.
+- Source: one JQL query, read-only, service account from `.env.mixpanel` through the Mixpanel skill's
+  `mp_query.py`. It counts every event except `$mp_session_record` per UTC day, from 7 days before the
+  month start to today. The project timezone is UTC and the billing month is the UTC calendar month.
+- Calibration (2026-12-04): the project's November total was 4,149,705 events, of which 3,136,621 were
+  `$mp_session_record` (session replay, billed on its own quota). Without them: 1,013,085. Each of the 20
+  distinct November billing readings (the last, 972,856, first shown 29 Nov 17:59 UTC and never updated)
+  was 0.1% to 0.8% above the project count up to the same moment, so the gap is under the 2% limit and
+  the cell is not marked "project only". November itself ended over the quota (about 1.01M to 1.02M).
+- Rate: the mean of the last 7 complete UTC days (today's partial day excluded). Projection: from now to
+  the month end at that rate. A threshold already passed keeps the date it was actually passed; a
+  threshold not reached by the month end shows `—`.
+- Chart: x = day 1 to month end; y = cumulative events, scale capped at 1.25x the quota (a projection
+  above it is clipped with an up-tick; the number column gives the value). Thin dashed diagonal = even
+  use from 0 to the quota at month end; dashed gray lines at 800K and 900K; solid line at 1M; solid
+  thick line = actual; thick dashed line = projection. Beside it: used, projected month end with the
+  rate, headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
+- `cache/mixpanel-burn.json` (flat, atomic) is the same dict for other readers such as the finance bot:
+  `quota`, `month`, `days_in_month`, `daily[{date,events,partial}]`, `cumulative[{date,events}]`,
+  `used`, `rate{per_day,days,window}`, `projection[{date,events}]` (first point is now, with `at`),
+  `projected_month_end`, `headroom`, `crossings{"800000"|"900000"|"1000000": {date,kind}|null}`,
+  `updated_at`. A failed query leaves both this file and the board cache unchanged; the cell heading
+  reads `STALE` after three hours.
+- Retired: the browser billing capture (`mixpanel_read.py`, `billing_sync.py`, `BILLING_SYNC.md`,
+  LaunchAgent `com.pengxiao.remarkable-mixpanel`), which failed from 1 December with
+  `verified_period_start_required`, and its snapshot-driven source and drawer.
 
 ## Start-up and low battery
 

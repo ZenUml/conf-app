@@ -6,7 +6,7 @@ submodule. No commits from the former `~/workspaces/ink-display` repository are 
 
 ## Scope
 
-- `board/`: the running board server, section readers, Mixpanel billing sync,
+- `board/`: the running board server, section readers,
   renderer, device pull/install scripts, launchd templates and existing tests.
 - `kindle/frame_source.py` and `kindle/render.py`: dependencies of the board's
   token reader. The separate Kindle server, device packaging, jailbreak files,
@@ -50,7 +50,6 @@ The import does not copy these private files or external projects:
 | D1 query helper | `~/.claude/skills/conf-app/scripts/d1_query.sh` |
 | Cloud command-line readers | Existing authenticated `gcloud` and `bq` |
 | AWS inventory and quotes | Existing AWS CLI profile `amp-runner`; private dated credit and pricing observations in the board data directory |
-| Mixpanel billing browser | Existing `agent-browser` and private `~/.agent-browser/profiles/mixpanel` profile |
 | Tablet display runtime | Existing `/home/root/.local/share/remarkable-dashboard-runtime/` helpers and libraries; `device/install.sh` is not a fresh-device bootstrap |
 
 The allowlist in `.gitignore` prevents accidental inclusion of local state.
@@ -73,5 +72,4 @@ check the tablet's successful draw log and its `/tmp/remarkable-dashboard/board.
 Keep the current installed plists as rollback copies.
 Do not remove the former checkout while the Kindle job or its worktrees use it.
 
-See `board/DESIGN.md` for section contracts and `board/BILLING_SYNC.md` for the
-existing billing ingestion workflow.
+See `board/DESIGN.md` for section contracts.

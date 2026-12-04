@@ -31,7 +31,7 @@ SECTIONS = {
     "sites": ("NEW CUSTOMERS", 563, 330),
     "revenue": ("REVENUE", 893, 436),
     "aws": ("AWS", 1329, 403),
-    "gcp": ("GCP", 1732, 140),  # cost summary only, at the bottom; the servers are gone
+    "gcp": ("GCP", 1732, 140),  # left half: cost summary; right half: Mixpanel event burn-down
 }
 
 _fonts: dict = {}
@@ -161,7 +161,6 @@ def _chart(c: Canvas, cell, x0, guide_end=None):
 
 
 STALE_AFTER = 30 * 60
-MIXPANEL_STALE_AFTER = 3 * 60 * 60  # three hourly billing checks
 
 
 def updated_label(sampled_at, now: datetime) -> tuple[str, bool]:
@@ -260,60 +259,6 @@ def draw_customers(c: Canvas, data, top):
     c.vline(DIV, top + 22, top + 476 - 22)
 
 
-
-def draw_mixpanel(c: Canvas, data, top, now: datetime, stale=False):
-    """Two organization billing cells; graph time spans the actual full cycle."""
-    data = data or {}
-    local = ZoneInfo("Australia/Melbourne")
-    current = now.replace(tzinfo=local) if now.tzinfo is None else now.astimezone(local)
-    try:
-        start = datetime.fromisoformat(data['period_start']).replace(tzinfo=local)
-        end = datetime.fromisoformat(data['period_end']).replace(tzinfo=local)
-        checked = datetime.fromisoformat(data['checked_at'])
-        expired = current >= end
-        old = stale or (current - checked).total_seconds() > MIXPANEL_STALE_AFTER
-    except (KeyError, ValueError, TypeError):
-        start = end = checked = None
-        expired, old = False, stale
-    for i, (key, label) in enumerate((("events", "MIXPANEL EVENTS"), ("session_replay", "SESSION REPLAY"))):
-        y = top + 22 + i * 216
-        c.text(L, y + 24, label, 24, True)
-        metric = data.get(key) or {}
-        available = checked is not None and not expired and 'remaining' in metric
-        value = f"{metric['remaining']:.0f}%" if available else "N/A"
-        c.text(L - 2, y + 90, value, 60, True)
-        c.text(L, y + 122, "LEFT" if available else "PERIOD EXPIRED" if expired else "UNAVAILABLE", 24, True)
-        if available:
-            counts = f"{metric['used']:,.0f} / {metric['limit']:,.0f} used"
-            c.text(L, y + 158, fit(counts, 24, False, DIV - 24 - L), 24)
-        if end:
-            c.text(L, y + 191, f"Ends {(end-timedelta(days=1)):%d %b}", 24)
-        if checked:
-            stamp = checked.astimezone(local)
-            c.text(DIV - 24, y + 191, f"{'STALE ' if old else 'Checked '}{stamp:%d %b %H:%M}", 20, True, anchor="rs")
-        if start and end:
-            x0, x1 = L + 275, DIV - 24
-            yt, yb = y + 48, y + 122
-            for guide in (yt, (yt+yb)//2):
-                for x in range(x0, x1, 8):
-                    c.d.point((x, guide), fill=170)
-            for x in range(x0, x1, 12):
-                stop = min(x+6, x1)
-                at = lambda v: yt + (v-x0)*(yb-yt)/(x1-x0)
-                c.d.line((x,at(x),stop,at(stop)), fill=0, width=3)
-            c.hline(x0, x1, yb+3)
-            points = []
-            if available:
-                for point in data.get('history') or []:
-                    when = datetime.fromisoformat(point['checked_at'])
-                    fraction = (when-start).total_seconds()/(end-start).total_seconds()
-                    if 0 <= fraction < 1:
-                        points.append((x0+fraction*(x1-x0), yb-max(0,min(100,point[key]))*(yb-yt)/100))
-            if len(points) > 1:
-                c.d.line(points, fill=0, width=4, joint='curve')
-            for x, py in points:
-                c.d.ellipse((x-3,py-3,x+3,py+3), fill=0)
-    c.vline(DIV, top + 22, top + 476 - 22)
 
 def checked_text(data):
     try:
@@ -702,7 +647,146 @@ def draw_signals(c: Canvas, sections: dict, top, stale=frozenset(), now: datetim
     c.hline(COL2 - 4, R, split)
 
 
-DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "gcp": draw_cloud_summary, "aws": draw_cloud}
+# ---- bottom row (4 Dec 2026): GCP cost summary on the left half, Mixpanel event burn-down on the right half ----------
+def draw_gcp_compact(c: Canvas, data, top):
+    """GCP TODAY / YESTERDAY / month / credit as a 2x2 grid and the 14-day USD bars, inside the left half."""
+    data = data or {}
+    stats = [("TODAY", data.get("today", "—"), L, 0), ("YESTERDAY", data.get("yesterday", "—"), L + 150, 0),
+             (data.get("month_label", "MONTH"), data.get("month", "—"), L, 1),
+             (data.get("credit_label", "CREDIT LEFT"), data.get("credit", "—"), L + 150, 1)]
+    for label, value, x, row in stats:
+        y = top + 26 + row * 64
+        c.text(x, y, label, 18, fill=GRAY)
+        c.text(x, y + 32, value, 32, True)
+        if row and x > L and data.get("credit_total"):
+            c.text(x + tlen(str(value), 32, True) + 8, y + 32, f"of {data['credit_total']}", 18, fill=GRAY)
+    cx0, cx1 = 420, DIV - 16
+    daily = list(data.get("daily") or [])[-14:]
+    base = top + 100
+    if daily:
+        c.text(cx0, top + 20, "USD / DAY", 18, fill=GRAY)
+        cw = (cx1 - cx0) / 14
+        peak = max([0.01] + [float(d["cost"]) for d in daily if d.get("cost") is not None])
+        for i, d in enumerate(daily):
+            if d.get("cost") is None:
+                continue
+            h = max(0, float(d["cost"]) * 66 / peak)
+            if h:
+                h = max(1, round(h))
+                c.rect(cx0 + i * cw + 2, base - h, cw - 4, h)
+            if i % 2:
+                c.text(cx0 + i * cw + cw / 2, base + 26, d.get("day", ""), 18, fill=GRAY, anchor="ms")
+        c.hline(cx0, cx1, base + 1)
+    else:
+        c.text(cx0, top + 46, fit(data.get("billing_status", "COST DATA UNAVAILABLE"), 18, False, cx1 - cx0), 18,
+               fill=GRAY)
+        if data.get("billing_detail"):
+            c.text(cx0, top + 74, fit(data["billing_detail"], 18, False, cx1 - cx0), 18)
+
+
+MP_CAP = 1.25  # the y-scale stops at 1.25x the quota; a line above it is clipped at the top and the number says how far
+
+
+def mixpanel_chart_box(top) -> tuple[int, int, int, int]:
+    """x0, x1, y_top, y_bottom of the burn-down chart in the bottom row's right half."""
+    return 990, 1196, top + 12, top + 112
+
+
+def mixpanel_peak(data) -> float:
+    quota = data.get("quota") or 1_000_000
+    high = max(quota * 1.05, data.get("used") or 0, data.get("projected_month_end") or 0)
+    return min(high, quota * MP_CAP)
+
+
+def mixpanel_y(value, peak, yt, yb) -> int:
+    return round(yb - min(max(value, 0), peak) * (yb - yt) / peak)
+
+
+def _short(n) -> str:
+    n = abs(n)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M"
+    if n >= 1000:
+        return f"{n / 1000:.0f}K"
+    return f"{n:.0f}"
+
+
+def _dash(c: Canvas, a, b, on, off, width, fill=0):
+    (xa, ya), (xb, yb) = a, b
+    length = ((xb - xa) ** 2 + (yb - ya) ** 2) ** 0.5
+    if not length:
+        return
+    step = 0.0
+    while step < length:
+        end = min(step + on, length)
+        c.d.line((xa + (xb - xa) * step / length, ya + (yb - ya) * step / length,
+                  xa + (xb - xa) * end / length, ya + (yb - ya) * end / length), fill=fill, width=width)
+        step += on + off
+
+
+def draw_mixpanel(c: Canvas, data, top, stale=False):
+    """This month's Mixpanel events against the quota: ideal diagonal, 800K/900K/1M lines, actual, dashed projection."""
+    x = COL2
+    c.text(x, top + 26, "MIXPANEL EVENTS STALE" if stale else "MIXPANEL EVENTS", 20, True)
+    data = data or {}
+    try:
+        month = datetime.strptime(data["month"], "%Y-%m")
+        days, quota = int(data["days_in_month"]), int(data["quota"])
+        used, projected = int(data["used"]), int(data["projected_month_end"])
+        cumulative, now = data["cumulative"], datetime.fromisoformat(data["updated_at"])
+    except (KeyError, TypeError, ValueError):
+        c.text(x, top + 72, "no data yet", 24, fill=GRAY)
+        return
+    mon = f"{month:%b}"
+    c.text(x, top + 72, _short(used), 40, True)
+    c.text(x + tlen(_short(used), 40, True) + 8, top + 72, f"used of {_short(quota)}", 18, fill=GRAY)
+    c.text(x, top + 100, _short(projected), 22, True)
+    rate = (data.get("rate") or {}).get("per_day") or 0
+    c.text(x + tlen(_short(projected), 22, True) + 8, top + 100, f"by {days} {mon} at {_short(rate)}/day", 18,
+           fill=GRAY)
+    headroom = quota - projected
+    c.text(x, top + 128, f"over by {_short(-headroom)}" if headroom < 0 else f"{_short(headroom)} headroom", 20,
+           headroom < 0)
+
+    x0, x1, yt, yb = mixpanel_chart_box(top)
+    peak = mixpanel_peak(data)
+    y = lambda v: mixpanel_y(v, peak, yt, yb)
+    px = lambda day: x0 + min(max(day, 0), days) * (x1 - x0) / days
+    for level in (800_000, 900_000):
+        _dash(c, (x0, y(level)), (x1, y(level)), 4, 4, 2, GRAY)
+    c.hline(x0, x1, y(quota))
+    c.hline(x0, x1, yb + 2)
+    _dash(c, (x0, yb), (x1, y(quota)), 6, 6, 3)  # even use: 0 on day 1 to the quota at month end
+    start = month.replace(tzinfo=now.tzinfo)
+    elapsed = (now - start).total_seconds() / 86400
+    points = [(px(0), y(0))] + [(px(i + 1), y(p["events"])) for i, p in enumerate(cumulative[:-1])]
+    points.append((px(elapsed), y(used)))
+    c.d.line(points, fill=0, width=4, joint="curve")
+    _dash(c, points[-1], (px(days), y(projected)), 10, 6, 4)
+    if projected > peak:  # clipped at the top: a small up-tick at the right edge
+        c.d.polygon([(x1 - 6, yt + 6), (x1 + 6, yt + 6), (x1, yt - 4)], fill=0)
+    c.text(x0, top + 134, f"1 {mon}", 16, fill=GRAY)
+    c.text(x1, top + 134, f"{days} {mon}", 16, fill=GRAY, anchor="rs")
+    crossings = data.get("crossings") or {}
+    c.text(x1 + 20, top + 26, "CROSSES", 16, fill=GRAY)
+    for i, level in enumerate((quota, 900_000, 800_000)):
+        cross = crossings.get(str(level))
+        when = "—"
+        if cross:
+            when = f"{datetime.fromisoformat(cross['date']):%d %b}".lstrip("0")
+        row = top + 56 + i * 30
+        c.text(x1 + 20, row, _short(level), 18, True)
+        c.text(R, row, when, 18, bool(cross and cross.get("kind") == "actual"), anchor="rs")
+
+
+def draw_bottom(c: Canvas, sections: dict, top, stale=frozenset()):
+    draw_gcp_compact(c, sections.get("gcp"), top)
+    draw_mixpanel(c, sections.get("mixpanel"), top, "mixpanel" in stale)
+    c.vline(DIV, top + 18, top + SECTIONS["gcp"][2] - 18)
+
+
+
+DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
@@ -715,6 +799,8 @@ def render_page(sections: dict, battery: int | None, now: datetime, stale: set[s
             draw_header(c, sections.get("tokens"), battery, now, disk_free_gb)
         elif name == "signals":
             draw_signals(c, sections, top, stale, now)
+        elif name == "gcp":
+            draw_bottom(c, sections, top, stale)
         else:
             DRAWERS[name](c, sections.get(name), top)
     for _, top, height in SECTIONS.values():

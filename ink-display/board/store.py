@@ -9,7 +9,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300}
+INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
 STALE_FACTOR = 3
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"
@@ -53,12 +53,6 @@ class Store:
         return None if record is None else (now - record[0]).total_seconds()
 
     def due(self, name: str, now: datetime) -> bool:
-        if name == "mixpanel":
-            try:
-                if (self.dir.parent / "mixpanel-usage.json").stat().st_mtime_ns > self._path(name).stat().st_mtime_ns:
-                    return True
-            except OSError:
-                pass
         age = self._age(name, now)
         return age is None or age >= INTERVALS[name]
 

@@ -35,7 +35,7 @@ Each rate multiplies the rate the event already had. Every kept event carries it
 
 | Event | Selection | Final `sample_rate` | Send paths |
 |---|---|---|---|
-| `macro_viewed` | stable 10% user cohort, after the per-day dedupe | first view `0.1`, repeat `0.01` | browser (`trackRenderTime.ts`) |
+| `macro_viewed` | stable 10% user cohort, after the per-day dedupe, **only from the #1401 release until the release that removed it** (owner ruling 2026-12-04: macro_viewed takes no sampling beyond its per-day dedupe) | in that span: first view `0.1`, repeat `0.01`; after it: first view none, repeat `0.1` | browser (`trackRenderTime.ts`) |
 | `page_editor_opened` | the same user cohort, after the 30-day dedupe | `0.1` | browser (`pageEditorOpened.ts`) |
 | `title_draft_requested` | `pending` / `no_diagram` 1% (was 10%); `ready` unchanged | `0.01`; `ready` none | browser (`titleDraft/offer.ts`) |
 | `agent_link_mcp_button_shown` | `toolbar` / `more_menu` 10% after the daily dedupe; promo placements unchanged | `0.1`; promo none | browser (`GenericViewer.vue`) |
@@ -62,6 +62,8 @@ Scripts updated for this boundary: `client-health/health_score.py` (weighted vol
 ### `macro_viewed`
 
 **Trigger:** Every time a diagram macro finishes rendering — both viewer (display mode) and editor mode. Fired by `trackRenderTime()` in `src/utils/analytics/trackRenderTime.ts`.
+
+**Rule (owner, 2026-12-04):** the per-day dedupe below is the only sampling `macro_viewed` may take. No budget window, user cohort, name-keyed rate or emergency factor may cut it further; cut another event instead. Enforced by `src/utils/analytics/macroViewedSamplingRule.spec.ts`. The one exception in history: the December 2026 user cohort, from the #1401 release (2026-12-04) until the release that removed it.
 
 **Sampling (from 2026-11):** the first render of a macro on a surface per browser per UTC day is always sent with `view_of_day: "first"`. Later renders that day are sent at 10% with `view_of_day: "repeat"` and `sample_rate: 0.1` (`src/utils/analytics/macroViewOfDay.ts`). Count total renders as `sum(1 / sample_rate)`; count distinct viewers, macros and tenants from the events as before. Events without `view_of_day` (older builds, or a browser without storage) are unsampled. Timing percentiles (`duration_ms`, `cache_state`) read from a mix of all first views and a 10% sample of repeats, so weight by `1 / sample_rate` when repeat renders matter.
 

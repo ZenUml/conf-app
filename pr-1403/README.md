@@ -20,3 +20,5 @@
 | tunnel-openapi.png | Confluence (tunnel): OpenAPI editor, button above the MCP card |
 
 Not covered here: AsyncAPI editor (ships only in the AsyncAPI variant; uses the same EditorMcpPromo lift).
+
+| staging-pr-slot-graph-diagram.png | CI-deployed PR slot (Lite `pr` environment), graph editor Diagram mode, robot test account; iframe served from the Forge CDN; `feedback-edge round` at (1644,898) |

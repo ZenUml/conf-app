@@ -116,7 +116,7 @@
 | `save_duration_ms` | `macro_create_succeeded`, `macro_save_succeeded`, `viewer_rename_*` | `src/model/ContentProvider/Persistence.ts:123,133`, `GenericViewer.vue:2266,2278` | number | 62,569 | 1：93345641 |
 
 `elapsed_time_ms` 的含义是编辑器打开时长，`macro_edit_cancelled` 上已有同义的 `editor_open_duration_ms`。
-**决定**：改为 `editor_open_duration_ms`。也可以随遗留的 exit 事件一起删除：discard 对话框路径已经停用，见 mixpanel skill。**方式**：直接改。`duration_ms` 和 `save_duration_ms` **不改**。
+**决定**：随遗留的 exit 事件一起删除（发送它的 exit 代码在生产中无法触发，见第 7 节）。编辑器打开时长已由 `macro_edit_cancelled` / `macro_create_cancelled` 的 `editor_open_duration_ms` 记录。`duration_ms` 和 `save_duration_ms` **不改**。
 
 ### G6 `time_spent`、`time_to_decision`（秒，无单位）
 
@@ -139,8 +139,7 @@
 
 值都是 number，含义是字符数。
 **决定**：
-- `code_length` 改为 `source_length`。
-- `initial_code_length` 改为 `initial_source_length`，`current_code_length` 改为 `current_source_length`。
+- `code_length`、`initial_code_length`、`current_code_length` 随死代码删除（发送它们的 exit 代码无法触发，见第 7 节）。以后需要时用 `source_length`、`initial_source_length`、`current_source_length`。
 - `input_len` 改为 `input_source_length`，`output_len` 改为 `output_source_length`。
 
 **方式**：直接改。**影响**：没有报表引用。
@@ -174,7 +173,7 @@
 
 **决定**：
 - `recovered_id` 改为 `recovered_custom_content_id`。
-- `selected_document` 改为 `selected_custom_content_id`。
+- `selected_document` 随死代码删除（`DocumentList.vue` 的 `exit` 没有绑定）。以后需要时用 `selected_custom_content_id`。
 - `selected_custom_content_id` 统一为 string。
 - `new_`/`old_` 前缀符合 N6，**不改**。
 - `content_id` **不改**：报表在用，AsyncAPI Connect 也在用。不再给 conf-app 新事件增加 `content_id` 的用途。
@@ -289,7 +288,7 @@ R1–R6 已实现：`tests/unit/analyticsPropertyNaming.spec.ts`，规则代码�
 |---|---|---|---|---|
 | R1 名字匹配 N1 的 snake_case 正则 | `types.ts` 成员名和 scan 的 `uses` | 已实现 | 9（G14 的 camelCase 键） | PR #1417 后 0 |
 | R2 `is_`/`has_`/`had_` 开头的属性，声明类型必须是 `boolean` | `types.ts` 声明 | 已实现 | 1（`is_copy: 'true' \| 'false'`） | PR #1417 后 0 |
-| R3 `_ms`/`_s`/`_count`/`_bytes`/`_length` 结尾的属性，声明类型必须是 `number`（`is_`/`has_` 开头的除外） | `types.ts` 声明 | 已实现 | 0 | 0 |
+| R3 `_ms`/`_s`/`_count`/`_bytes`/`_length`/`_total` 结尾的属性，声明类型必须是 `number`（`is_`/`has_` 开头的除外） | `types.ts` 声明 | 已实现 | 0 | 0 |
 | R4 名字含 `duration`/`elapsed`/`time_spent`/`time_to_`/`latency`/`wait` 时，必须以 `_ms`/`_s`/`_days` 结尾 | `types.ts` 成员名 | 已实现 | 2（`time_spent`, `time_to_decision`） | PR #1417 后 0 |
 | R5 声明类型里不得出现字面量 `'true'`/`'false'` | `types.ts` 声明 | 已实现 | 3（`is_copy`, `writeback_required`, `recoverable`） | PR #1417 后只剩 `recoverable`，列为永久例外 |
 | R6 弃用名单（第 1 节同义名）不得出现在新的发送位置 | scan 的 `uses`（名字和文件） | 已实现 | 18 个名字 | PR #1417 后剩 3 处（G3 双写：`diagram_type` 2 个文件、`diagram_kind` 1 个文件），在只许减少的 baseline 中，2027-01-05 删除 |
@@ -310,7 +309,7 @@ baseline 规模：3 个允许项（`NAMING_BASELINE_LIMIT = 3`），1 个例外�
 |---|---|
 | G1 | `src/model/Attachment.ts`：fallback started/succeeded 改发 `fallback_from_status` |
 | G2 | `src/utils/legacyContentPropertyTelemetry.ts`：3 个事件的 `uuid` 改为 `legacy_uuid` |
-| G3 | `macro_type` 与旧名双写：`src/model/Attachment.ts`（upload context）、`src/services/debugBundle.ts`（`debugBundleDownloadedProps`）、`src/utils/orphanTelemetry.ts`（`diagramKindProps`）。旧名处标 `TODO(property-naming G3)`，删除日期 2027-01-05 |
+| G3 | `macro_type` 与旧名双写：`src/model/Attachment.ts`（upload context）、`src/services/debugBundle.ts`（`debugBundleDownloadedProps`）、`src/utils/orphanTelemetry.ts`（`diagramKindProps`）。旧名处标 `TODO(property-naming G3)`，删除日期 2027-01-05。这个日期假设 2026-12-06 发布；双写期从最后一个变体（Full）上线生产的日期起算 30 天，发布日期变了就顺延，并同时更新代码里的 TODO 和 baseline 的 reason |
 | G4 | `src/routes/aiAide.ts`、`src/routes/getStarted.ts`、`src/model/ApWrapper2.ts` 改发 `error_message`；`functions/agent-link/oauth/headlessMcp.ts`、`functions/agent-link/renderMcp.ts` 改发 `reason_detail`；`src/utils/orphanTelemetry.ts` 改发 `probe_error_message` |
 | G5、G7（`*code_length`）、G9（`selected_document`） | 删除死代码：`Header.vue` 和 `DocumentList.vue` 的 `exit` 方法（模板里没有绑定），`forgeIndex.ts` 与 `ForgeEmbedEditor.vue` 的 `'exit'` 监听器（没有发送者），`forge-swagger-editor.ts` 与 `forge-embed-editor.ts` 的 `exit()`（React `Header` 不使用 `exit` 属性）。随之停发 `create_macro_exit`、`edit_macro_exit`、`*_exit_cancelled`、`before_*_macro_exit`、`document_list`。关闭时的结果仍由 `macro_create_cancelled` / `macro_edit_cancelled` 记录 |
 | G6 | `src/components/UpgradePrompt/useUpgradeTracking.ts`：`modal_open_duration_ms`（毫秒） |

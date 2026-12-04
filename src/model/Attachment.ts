@@ -797,6 +797,35 @@ async function findAttachmentViaV1(
   return results[0];
 }
 
+/** Wait before the second v2 re-read; long enough for the v2 index to catch up. */
+export const SAME_NAME_V2_REREAD_DELAY_MS = 1500;
+
+/**
+ * Last resort after a "same file name" 400 when the v1 re-read returned nothing
+ * (production, week to 2026-12-04: no same-name 400 recovered through v1, one
+ * failure per macro, about half of them seconds after the save-time backend
+ * write created the attachment). Re-read through v2, the read the existence
+ * gate uses and the one proven through the Forge bridge, now and once more
+ * after a short wait. The v1 collection PUT (create-or-update) is not an
+ * option here: the Forge bridge answers 404 to PUT on /child/attachment.
+ */
+async function findAttachmentViaV2(
+  pageId: string,
+  attachmentName: string,
+): Promise<AttachmentWithLinks | undefined> {
+  const read = async () => {
+    const found = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName })
+      .catch(() => []) as AttachmentWithLinks[];
+    return found
+      .filter((a) => a?.id && (!a.title || a.title === attachmentName))
+      .sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0))[0];
+  };
+  const first = await read();
+  if (first) return first;
+  await new Promise((resolve) => setTimeout(resolve, SAME_NAME_V2_REREAD_DELAY_MS));
+  return read();
+}
+
 /**
  * Turn the raw upload response into AttachmentMeta, surfacing the two
  * "HTTP 200 with an error wrapped in the body" shapes the v1 API produces:
@@ -1115,6 +1144,9 @@ async function createAttachmentIfContentChanged(
       // Set when the create POST hit v1's "same file name" 400 and we recovered
       // by uploading a new version of the attachment v2 had missed (#75).
       let recoveredFrom: 'same_name_400' | undefined;
+      // Which re-read resolved the name after a same-name 400: v1 (the write's
+      // own API) or the v2 fallback.
+      let sameNameReadVia: 'v1' | 'v2' = 'v1';
       // Set when the v1 re-read shows another writer already stored this exact
       // metaKey: the upload is already done, so no second version is written.
       let skippedDuplicate = false;
@@ -1128,13 +1160,18 @@ async function createAttachmentIfContentChanged(
         } catch (createError) {
           // The existence gate read v2 but this write is v1. If v1 already
           // holds the name, retry ONCE as a new version of it. Only the create
-          // path can produce this; anything v1 can't find re-throws the
-          // original error unchanged.
+          // path can produce this.
           if (target.isUpdate || !isSameFileNameError(createError)) throw createError;
-          const existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
-          if (!existing) throw createError;
-          recoveredFrom = 'same_name_400';
+          let existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
+          if (!existing) {
+            const viaV2 = await findAttachmentViaV2(pageId, attachmentName);
+            if (!viaV2) throw createError;
+            sameNameReadVia = 'v2';
+            // v2 carries the upload comment at the top level; v1 under metadata.
+            existing = { ...viaV2, metadata: { ...(viaV2 as any).metadata, comment: viaV2.comment } } as AttachmentWithLinks;
+          }
           if (existing.metadata?.comment === metaKey) {
+            recoveredFrom = 'same_name_400';
             // Racing iframe (#75) wrote this exact content first; uploading
             // again would add a byte-identical version. Same gate as the
             // normal path above (`metaKey !== attachment.comment`).
@@ -1147,6 +1184,7 @@ async function createAttachmentIfContentChanged(
             };
             attachmentMeta = { attachmentId: existing.id, versionNumber: target.versionNumber, hash: effectiveHash };
           } else {
+            recoveredFrom = 'same_name_400';
             target = {
               isUpdate: true,
               attachmentId: existing.id,
@@ -1200,7 +1238,7 @@ async function createAttachmentIfContentChanged(
         version_number: attachmentMeta.versionNumber,
         attachment_id: attachmentMeta.attachmentId,
         via_app_fallback: viaAppFallback,
-        ...(recoveredFrom ? { recovered_from: recoveredFrom } : {}),
+        ...(recoveredFrom ? { recovered_from: recoveredFrom, recovered_read_via: sameNameReadVia } : {}),
         ...(skippedDuplicate ? { skipped_duplicate: true } : {}),
         ...(opts?.fromSave ? { from_save: true } : {}),
       });

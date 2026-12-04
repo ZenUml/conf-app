@@ -1677,6 +1677,13 @@ export type AnalyticsEventName =
   // site's rate-limit cooldown is still running. Properties: page_id,
   // custom_content_id, cooldown_remaining_ms.
   | "attachment_upload_deferred"
+  // A view-time backup upload skipped without any request because this
+  // account's upload on this page, and the app fallback after it, was refused
+  // with a 403 PermissionException in the last 24 h
+  // (utils/attachment/permissionDenialMemo.ts). Properties: page_id,
+  // custom_content_id, attachment_name, suppress_reason, http_status,
+  // suppressed_count, denied_age_ms.
+  | "attachment_upload_suppressed"
   // Daily macro-count inventory snapshots. These are emitted by the
   // Cloudflare snapshot service, not by the browser tracker. Registering them
   // here keeps the shared analytics vocabulary explicit before the scheduled

@@ -616,3 +616,39 @@ describe('Markdown tab discovery and draft restore', () => {
     wrapper.unmount();
   });
 });
+
+// A create that Confluence refuses with the transient-access shape is retried
+// automatically by forgeIndex.ts (saveWithTransientRetry). While it waits the
+// Publish button must say so, keep its spinner and stay disabled past the
+// 20 s safety net, or a second click would start a parallel save.
+describe('Header — automatic save retry', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('shows the retry attempt on the Publish button and keeps it busy until the outcome', async () => {
+    vi.useFakeTimers()
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Retry test'
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 15000 })
+    await wrapper.vm.$nextTick()
+
+    const button = wrapper.get('button[aria-label="Publish"]')
+    expect(button.text()).toContain('Retrying… (1/3)')
+    expect(button.attributes('aria-busy')).toBe('true')
+
+    // The plain 20 s safety net must not release the button mid-retry.
+    vi.advanceTimersByTime(25000)
+    await wrapper.vm.$nextTick()
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.text()).toContain('Retrying… (1/3)')
+
+    EventBus.$emit('save-error', new Error('still failing'))
+    await wrapper.vm.$nextTick()
+    expect(button.text()).toBe('Publish')
+    expect(button.attributes('aria-busy')).toBe('false')
+  })
+})

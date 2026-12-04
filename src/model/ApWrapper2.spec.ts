@@ -2260,6 +2260,84 @@ describe('ApWrapper2', () => {
       expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
     });
 
+    describe('space-level control read when the host page is unreachable', () => {
+      let forgeGlobalMod: any;
+      beforeEach(async () => {
+        forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+      });
+      afterEach(() => {
+        (forgeGlobalMod.default as any).forgeContext = null;
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      });
+      function setSpace(space: Record<string, unknown>) {
+        (forgeGlobalMod.default as any).forgeContext = {
+          extension: { content: { id: '456', type: 'page' }, space },
+        };
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      }
+
+      it('reads the space by id and records ok when the caller can still see the space', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ id: '789', key: 'S', type: 'global' });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces/789', 'GET', undefined);
+        expect(diagnosis).toEqual({
+          probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404,
+          space_probe_status: 'ok',
+        });
+      });
+
+      it('records not_visible with the status when the space read 404s too', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible', space_probe_http_status: 404 });
+      });
+
+      it('falls back to a ?keys= listing when the context has only the space key', async () => {
+        setSpace({ key: 'S K' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ results: [] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces?keys=S%20K&limit=1', 'GET', undefined);
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible' });
+      });
+
+      it('does not read the space when the page probe succeeded', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest).mockResolvedValueOnce(pageOnlyBody);
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(forgeRequest).toHaveBeenCalledTimes(1);
+        expect(diagnosis.space_probe_status).toBeUndefined();
+      });
+
+      it('keeps the page verdict and records failed when the space read throws', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', space_probe_status: 'failed' });
+      });
+    });
+
     it('does not retry on a non-404 error envelope and keeps its status (the v1 route answered 410 Gone)', async () => {
       vi.mocked(forgeRequest).mockResolvedValueOnce({ statusCode: 410, message: 'Gone' });
 

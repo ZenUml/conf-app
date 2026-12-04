@@ -21,7 +21,7 @@ ZenUML Confluence Cloud add-on (Atlassian Forge app). Frontend: `src/` (Vue 3, T
 
 ### Pull requests
 
-- Write the PR body with the repo template (`.github/pull_request_template.md`). The `PR body sections` check fails when a required section is missing.
+- Write the PR body with the repo template (`.github/pull_request_template.md`); the `PR body sections` check fails without a filled "Persisted data changes" section. Put reviewer evidence at the top (BEFORE/AFTER, results tied to the tested commit, what is unverified) with the **pr-review-support-materials** skill; local-only artifact paths are not evidence.
 
 ### Analytics
 
@@ -37,7 +37,7 @@ ZenUML Confluence Cloud add-on (Atlassian Forge app). Frontend: `src/` (Vue 3, T
 
 ### Customers and privacy
 
-- No real tenant names in public files; `tests/unit/clientPrivacy.spec.ts` checks hostnames, but a bare company name is on you. Real tenant data lives in the `private/` submodule. Policy: [client-privacy](docs/policies/client-privacy.md).
+- No real tenant names in public files; `scripts/ci/agent-text/client-privacy.node-test.mjs` checks hostnames, but a bare company name is on you. Real tenant data lives in the `private/` submodule. Policy: [client-privacy](docs/policies/client-privacy.md).
 - Customer email (Marketplace Partner Agreement §8.4(c), owner ruling 2026-11-17): allowed are one first-touch email to the Marketplace contact of a new install or evaluation (the approved welcome template needs no per-send approval, owner 2026-11-25) and replies to a user who contacted us. Not allowed: email to a user found in Confluence, Forge, Mixpanel or D1 data who did not contact us. Every other send needs the owner's yes. Details: `.claude/skills/customer-followup/references/contact-policy.md`.
 
 ### Git and shared checkouts

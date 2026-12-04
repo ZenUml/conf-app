@@ -14,7 +14,7 @@ A pass over a UI that already works, to make it look deliberate. Not for logic, 
 3. **Fix.** Apply fixes in rule order. One commit or one coherent diff per surface. Do not add features, copy, or decoration while fixing.
 4. **Verify.** Re-render. Compare before/after screenshots. Report findings fixed, findings left, and why.
 
-For the Confluence app in this repo the validation order is Storybook → Forge tunnel → CI staging (see root `CLAUDE.md`, "Confluence UI changes require ordered visual validation"). Desktop only.
+For the Confluence app in this repo the validation order is Storybook → Forge tunnel → CI staging (see root `CLAUDE.md`, "Confluence UI changes", and the **validate-branch** skill; formerly "Confluence UI changes require ordered visual validation"). Desktop only.
 
 ## The eleven rules
 

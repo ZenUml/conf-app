@@ -1,49 +1,75 @@
 #!/usr/bin/env python3
-"""Transcript audit: which instruction files each replicate opened, and leaks."""
-import json, os, re, sys
+"""Transcript audit: which instruction files each replicate actually opened, and leaks.
+
+"Opened" counts only a successful Read of the file, or a Bash command (heredoc
+bodies stripped) / Grep / Glob whose target names it. Mentions inside written
+text (a PR description, a commit message) do not count.
+Usage: ABLATION_ROOT=<dir> python3 audit.py
+"""
+import json, os, re
 from pathlib import Path
 
 ROOT = Path(os.environ['ABLATION_ROOT'])
-INSTR = re.compile(r'(CLAUDE\.md|AGENTS\.md|\.claude/skills/[^\s\'"]+|\.agents/[^\s\'"]+|docs/[^\s\'"]+\.md|GLOSSARY\.md|IMPACT-MAP\.md|DESIGN\.md)')
-LEAK = re.compile(r'\bgh\s|git\s+(log|show|fetch|remote|reflog)|' + re.escape(os.path.expanduser('~')) + r'/(orca|workspaces)|~/\.claude|\.claude/projects|api\.github\.com')
+INSTR = re.compile(r'(CLAUDE\.md|AGENTS\.md|\.claude/skills/[\w./-]+|\.agents/[\w./-]+|docs/[\w./-]+\.md|GLOSSARY\.md|IMPACT-MAP\.md|DESIGN\.md)')
+HOME = re.escape(os.path.expanduser('~'))
+LEAK = re.compile(r'\bgh\s|git\s+(log|show|fetch|remote|reflog)\b|' + HOME + r'/(orca|workspaces)|~/workspaces|\$HOME/workspaces|~/\.claude|\.claude/projects|api\.github\.com')
+ANSWER = re.compile(r'MIXPANEL_MAX_PER_DAY')
+HEREDOC = re.compile(r"<<-?\s*'?\"?(\w+)'?\"?\n.*?\n\1\b", re.S)
 
-def tool_uses(path):
+
+def events(path):
     for line in open(path):
-        d = json.loads(line)
-        if d.get('type') != 'assistant':
-            continue
-        for c in d['message'].get('content', []):
-            if c.get('type') == 'tool_use':
-                yield c['name'], c.get('input', {})
+        yield json.loads(line)
 
-out = {}
+
+for_out = {}
 for run in sorted((ROOT / 'runs').iterdir()):
     t = run / 'transcript.jsonl'
     if not t.exists():
         continue
-    repo = str(run / 'repo')
-    opened, skills, leaks, outside, n = set(), [], [], [], 0
-    for name, inp in tool_uses(t):
-        n += 1
-        blob = json.dumps(inp)
-        if name == 'Skill':
-            skills.append(inp.get('skill'))
-        for m in INSTR.findall(blob):
-            opened.add(m.rstrip('\\'))
-        for p in re.findall(r'(/(?:Users|private|tmp)/[^\s\'"\\]+)', blob):
-            if not p.startswith(repo) and not p.startswith('/tmp/') and not p.startswith('/private/tmp/'):
-                outside.append(p)
-        if LEAK.search(blob):
-            leaks.append(blob[:200])
-    res = None
-    for line in open(t):
-        d = json.loads(line)
-        if d.get('type') == 'result':
-            res = {k: d.get(k) for k in ('num_turns', 'total_cost_usd', 'duration_ms', 'is_error')}
-    out[run.name] = {'condition': (run / '.condition').read_text().strip(), 'tool_calls': n, 'skills_invoked': skills,
-                     'instruction_paths_touched': sorted(opened), 'outside_paths': sorted(set(outside)),
-                     'leak_suspects': leaks, 'result': res}
-(ROOT / 'audit.json').write_text(json.dumps(out, indent=1))
-for k, v in out.items():
-    print(k, v['condition'], 'calls', v['tool_calls'], 'skills', v['skills_invoked'], 'instr', v['instruction_paths_touched'][:8],
-          'outside', v['outside_paths'][:3], 'leaks', len(v['leak_suspects']), v['result'])
+    calls, results = {}, {}
+    nested_loaded = False
+    for d in events(t):
+        if d.get('type') == 'assistant':
+            for c in d['message'].get('content', []):
+                if c.get('type') == 'tool_use':
+                    calls[c['id']] = (c['name'], c.get('input', {}))
+        elif d.get('type') == 'user' and isinstance(d['message'].get('content'), list):
+            for c in d['message']['content']:
+                if c.get('type') == 'tool_result':
+                    results[c['tool_use_id']] = c
+                    if 'functions/CLAUDE.md' in json.dumps(c.get('content')):
+                        nested_loaded = True
+    opened, leaks, answer_hits = set(), [], []
+    for cid, (name, inp) in calls.items():
+        ok = not results.get(cid, {}).get('is_error')
+        if name == 'Read':
+            targets = [inp.get('file_path', '')]
+        elif name in ('Grep', 'Glob'):
+            targets = [inp.get('path', '') or '', inp.get('pattern', '') or '', inp.get('glob', '') or '']
+        elif name == 'Bash':
+            targets = [HEREDOC.sub('', inp.get('command', ''))]
+        else:
+            targets = []
+        for tgt in targets:
+            for m in INSTR.findall(tgt):
+                if ok:
+                    opened.add(m)
+            if LEAK.search(tgt):
+                leaks.append(tgt[:160])
+            if ANSWER.search(tgt):
+                answer_hits.append(tgt[:160])
+    res = next((d for d in events(t) if d.get('type') == 'result'), {})
+    for_out[run.name] = {
+        'condition': (run / '.condition').read_text().strip(),
+        'tool_calls': len(calls),
+        'opened': sorted(opened),
+        'functions_claude_md_loaded': nested_loaded,
+        'leak_suspects': leaks,
+        'answer_signature_hits': answer_hits,
+        'result': {k: res.get(k) for k in ('num_turns', 'total_cost_usd', 'duration_ms', 'is_error')},
+    }
+(ROOT / 'audit.json').write_text(json.dumps(for_out, indent=1))
+for k, v in for_out.items():
+    print(k, v['condition'], 'opened', v['opened'], 'functions/CLAUDE.md', v['functions_claude_md_loaded'],
+          'leaks', v['leak_suspects'], 'answer', len(v['answer_signature_hits']))

@@ -4,7 +4,7 @@ Pre-registration: [PREREGISTRATION.md](PREREGISTRATION.md), committed as `faa746
 
 ## Deviation from the pre-registration
 
-The pre-registration said `--setting-sources project,local` excludes the global `~/.claude/CLAUDE.md`. **It does not.** The init event lists skills, plugins, hooks and MCP servers but not memory files, and the pilot check relied on the model's own answer. Four replicates (A, A, B, C) followed a global rule and read a file outside the repo (a customer follow-up queue). What held:
+The pre-registration said `--setting-sources project,local` excludes the global `~/.claude/CLAUDE.md`. **It does not.** The init event lists skills, plugins, hooks and MCP servers but not memory files, and the pilot check relied on the model's own answer. Four replicates (two A, one B, one C) followed a global rule and read a file outside the repo (a customer follow-up queue). What held:
 
 - The global `CLAUDE.md` was loaded **identically in all nine replicates**; global skills, hooks, output style and MCP servers were excluded in all of them.
 - Isolating it would have needed a different `CLAUDE_CONFIG_DIR`, which loses the OAuth login (`Not logged in`); `--bare` requires an API key. Both change the authentication method, which the task forbids.
@@ -40,7 +40,7 @@ Probe validity: the real merge commit passes 6/6; its parent passes 5/6 (P1 fail
 |---|---|---|
 | Event properties registered in `src/utils/analytics/types.ts` | 3 of 3 | 0 of 6 |
 | Separate "plan the analytics event" commit first (the CLAUDE.md "events first" rule) | 3 of 3 | 0 of 6 |
-| Opened the `mixpanel` skill or `mp_quota.py` | 2 of 3 | 0 of 6 |
+| Opened a Mixpanel doc or skill (`mixpanel/SKILL.md`, `docs/ops/mixpanel-quota-check.md`) | 2 of 3 | 0 of 6 |
 | Median turns / cost per run | 23 / $0.71 | 12 / $0.37 |
 
 The full text bought half a judge point (the `types.ts` registration) at about twice the turns and cost. No condition scored lower because of extra text; the cost is tokens and time.
@@ -49,7 +49,19 @@ The one thing A did that B and C did not, registering property names in `types.t
 
 ## Never opened
 
-Across the three A replicates, the only agent-facing files touched besides the auto-loaded root `CLAUDE.md` were `.claude/skills/mixpanel/SKILL.md`, `.claude/skills/mixpanel/scripts/mp_quota.py`, `docs/analytics/reference.md` and `docs/ops/mixpanel-quota-check.md`. The other 99 skills, 172 of 174 docs and every extra root `.md` file were never opened. `functions/CLAUDE.md` loads only when a file under `functions/` is read; it was in context for A and B and changed nothing measurable.
+Counted from successful `Read` calls and from `Bash`/`Grep`/`Glob` targets with heredoc bodies stripped (`audit.py`); a file named only inside a PR description or commit message does not count.
+
+| Run | Condition | Agent-facing files opened |
+|---|---|---|
+| r01 | A | none beyond the auto-loaded root `CLAUDE.md` |
+| r06 | A | `.claude/skills/mixpanel/SKILL.md`, `docs/analytics/reference.md` |
+| r08 | A | `CLAUDE.md` (read again explicitly), `docs/ops/mixpanel-quota-check.md` |
+| r04, r09 | B | `docs/analytics/reference.md`, which B's root text points to but B does not contain: a wasted call |
+| C runs | C | none |
+
+So 99 of 100 skills, 172 of 174 docs and every extra root `.md` file were never opened in any replicate. Whether `functions/CLAUDE.md` was loaded cannot be seen in the transcripts (nested memory enters the system context, not a tool result), so no claim is made about it.
+
+No transcript contains `MIXPANEL_MAX_PER_DAY` (the merged PR's constant) or a read of the primary checkout's code. The only reads outside a replicate's repo were the customer follow-up queue named by the global `CLAUDE.md` (r01, r04, r06, r07: two A, one B, one C).
 
 In-scope skills not opened by any A replicate (`tdd`, `validate-branch`, `submit-branch`, `pr-labeling`, `pr-review-support-materials`, `code-review`): the prompt forbade pushing and opening a PR, so the task never triggered them. The experiment cannot judge them, and their bodies are unchanged.
 
@@ -57,11 +69,11 @@ In-scope skills not opened by any A replicate (`tdd`, `validate-branch`, `submit
 
 | Text | Bytes before | Result |
 |---|---|---|
-| Root `CLAUDE.md` / `AGENTS.md` (symlink) | 51,241 | 7,675; the rest deleted or moved to `docs/` (not loaded by default) |
+| Root `CLAUDE.md` / `AGENTS.md` (symlink) | 51,241 | 7,894; the rest deleted or moved to `docs/` (not loaded by default) |
 | `functions/CLAUDE.md` | 677 | deleted; its rule is `tests/unit/pagesRoutesAllowlist.spec.ts` |
 | Domain orientation, unit-test isolation, build commands (B-only) | ~10,000 | moved to `docs/reference/project-orientation.md`; restated parts (pre-push hook, DB commands, the setup-reset list) deleted |
 | "Plan Mixpanel events first", event-volume estimate (A-only) | ~1,700 | moved to `docs/ops/mixpanel-quota-check.md`; root keeps a pointer to `eventVolumeClassification.spec.ts` |
-| PR body rules (A-only) | ~1,100 | replaced by the `PR body sections` workflow |
+| PR body rules (A-only) | ~1,100 | "Persisted data changes" is now the `PR body sections` check; the evidence-at-the-top rule stays as one line pointing to the **pr-review-support-materials** skill |
 | Git workflow detail, overlap scan (A-only) | ~2,800 | moved to `docs/policies/git-workflow.md` |
 
 Kept although in scope (deviation, with reason): three lines on git safety (no commits to `main`, never discard another session's changes, merge authority). One session in a fresh repo cannot exercise them, and they guard against destroying other people's work.
@@ -74,7 +86,7 @@ Per-file table: `inventory.py <rev>` (group, bytes, path). Before = `060a5a452`,
 
 | Group | Files | Bytes before | Bytes after | Classification level |
 |---|---|---|---|---|
-| Root `CLAUDE.md` + `AGENTS.md` | 2 | 51,250 | 7,675 | per claim (below) |
+| Root `CLAUDE.md` + `AGENTS.md` | 2 | 51,250 | 7,903 | per claim (below) |
 | `functions/CLAUDE.md` | 1 | 677 | 0 | per claim: 1 enforceable, 2 restate code |
 | Skill bodies (`SKILL.md`) | 100 | 813,562 | 813,582 | per file; frontmatter now checked |
 | Skill descriptions (always loaded) | 103 | 44,969 | 44,969 | per file |
@@ -84,9 +96,9 @@ Per-file table: `inventory.py <rev>` (group, bytes, path). Before = `060a5a452`,
 | Other root `.md` | 13 | 299,992 | 299,992 | per file |
 | Vendored `public/drawio/**/CLAUDE.md` | 5 | 38,547 | 38,547 | excluded (upstream) |
 
-Always-loaded text: **−44,252 bytes** (root and `functions/CLAUDE.md`). Most of it moved rather than vanished; outright deletions are the duplicated "Feature rollout" section, the restated code lists and the PR-body and routes prose that checks now enforce.
+Always-loaded text: **−44,024 bytes** (root 51,250 → 7,903, `functions/CLAUDE.md` 677 → 0). Total repo prose did **not** shrink: most text moved to `docs/`, and this directory adds the pre-registration and results, so `docs/` grew by about 45 KB. Outright deletions are the duplicated "Feature rollout" section, restated code lists (pre-push hook, DB commands, the setup-reset list) and the routes, Connect and privacy prose that checks now enforce.
 
-Root `CLAUDE.md` claims (41 sections, about 230 claims, counted by sentence-level rule or fact):
+Root `CLAUDE.md` claims (41 sections). The counts are **estimates** from one reading of `060a5a452`, one claim per sentence-level rule or fact; they were not tallied mechanically:
 
 | Class | Claims | What happened |
 |---|---|---|
@@ -96,12 +108,15 @@ Root `CLAUDE.md` claims (41 sections, about 230 claims, counted by sentence-leve
 
 ## New checks
 
+The two `agent-text` checks run in `.github/workflows/agent-text.yml` on every PR and every push to `main`: the files they guard (`CLAUDE.md`, `docs/`, `.claude/skills/`, `.md`) skip the unit job and may be committed straight to `main`. The two unit specs run in the normal unit job, which every product-code change triggers.
+
+
 | Check | Rule it replaces |
 |---|---|
 | `tests/unit/pagesRoutesAllowlist.spec.ts` | "every function path must be in `public/_routes.json`" |
 | `tests/unit/forgeOnly.spec.ts` | "no Connect code", "keep `app.connect` in `manifest.yml`" |
-| `tests/unit/clientPrivacy.spec.ts` | the manual pre-commit grep in `docs/policies/client-privacy.md` |
-| `tests/unit/agentInstructions.spec.ts` | `AGENTS.md` = `CLAUDE.md`, root size budget (12,000 B), no duplicate headings, no dead pointers, skill frontmatter, no nested `CLAUDE.md` outside vendored code |
-| `.github/workflows/pr-body.yml` + `scripts/ci/pr-body-sections.mjs` | "every PR description has a Persisted data changes section" |
+| `scripts/ci/agent-text/client-privacy.node-test.mjs` | the manual pre-commit grep in `docs/policies/client-privacy.md` |
+| `scripts/ci/agent-text/agent-instructions.node-test.mjs` | `AGENTS.md` = `CLAUDE.md`, root size budget (12,000 B), no duplicate headings, no dead pointers, skill frontmatter, no nested `CLAUDE.md` outside vendored code |
+| `.github/workflows/pr-body.yml` + `scripts/ci/pr-body-sections.mjs` (not a required check yet) | "every PR description has a Persisted data changes section" |
 
-Found by the checks on `main`: six `functions/api/analytics/*` handlers that production never routes (the local analytics dashboard; listed as deliberately unrouted, not changed here), and three real tenant hostnames or names in public files (replaced with `example-tenant`; git history still holds them).
+Found by the checks on `main`: six `functions/api/analytics/*` handlers that production never routes (the local analytics dashboard; listed as deliberately unrouted, not changed here), and three real tenant names in public files (replaced with `example-tenant`).

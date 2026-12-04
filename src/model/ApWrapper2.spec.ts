@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ApWrapper2 from './ApWrapper2';
 import { trackEvent, connectKeyOverride } from '@/utils/window';
 import { forgeRequest } from '@/utils/requestUtil';
+import { withResponseMeta } from '@/utils/responseMeta';
 import { requestConfluence } from '@forge/bridge';
 
 vi.mock('@/utils/window', () => ({
@@ -2261,6 +2262,31 @@ describe('ApWrapper2', () => {
       expect(forgeRequest).toHaveBeenNthCalledWith(1, '/wiki/api/v2/pages/456?include-operations=true', 'GET', undefined);
       expect(forgeRequest).toHaveBeenNthCalledWith(2, '/wiki/api/v2/pages/456?include-operations=true&get-draft=true', 'GET', undefined);
       expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+    });
+
+    it('records the real HTTP status and trace id of both probe GETs', async () => {
+      const page = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'p-1', trace_header: 'atl-traceid' });
+      const draft = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'd-2', trace_header: 'atl-traceid' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(page).mockResolvedValueOnce(draft);
+
+      const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+      expect(diagnosis).toMatchObject({
+        probe_response_status: 404, probe_trace_id: 'p-1',
+        draft_probe_response_status: 404, draft_probe_trace_id: 'd-2',
+      });
+    });
+
+    it('records the HTTP status and trace id of the failed create on the thrown error and on create_custom_content_no_id', async () => {
+      const body = withResponseMeta({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] },
+        { http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(body);
+      let thrown: any;
+      try { await wrapper.createCustomContentV2(buildDiagram()); } catch (e) { thrown = e; }
+      expect(thrown).toMatchObject({ errorShape: 'bare_not_found', responseHttpStatus: 200, traceId: 'c-9', traceHeader: 'x-trace-id' });
+      const { trackEvent } = await import('@/utils/window');
+      expect(trackEvent).toHaveBeenCalledWith('create_custom_content_no_id', 'create_custom_content_no_id', 'error',
+        expect.objectContaining({ response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' }));
     });
 
     describe('space-level control read when the host page is unreachable', () => {

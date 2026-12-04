@@ -460,3 +460,16 @@ describe('isTransientAccessGiveUp', () => {
     expect(isTransientAccessGiveUp(undefined)).toBe(false);
   });
 });
+
+describe('save_failed_diagnosed carries the failed request identity', () => {
+  it('records the real HTTP status and trace id of the failed save', async () => {
+    const err: any = new Error('bare');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'bare_not_found';
+    err.responseHttpStatus = 200; err.traceId = 'c-9'; err.traceHeader = 'x-trace-id';
+    vi.mocked(trackAnalyticsEvent).mockClear();
+    await diagnoseSaveFailure(err, { surface: 'editor', macro_type: 'mermaid' }, { diagnoseCreateNotFound: vi.fn().mockResolvedValue({ probe_status: 'failed' }) });
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('save_failed_diagnosed', expect.objectContaining({
+      response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id',
+    }));
+  });
+});

@@ -1512,6 +1512,17 @@ export type AnalyticsProperties = {
   // shape is ever scheduled.
   auto_retry_attempt?: number;
   auto_retry_scheduled?: boolean;
+  // Real HTTP status and Atlassian trace id (first of atl-traceid,
+  // x-trace-id, atl-request-id, x-arequestid, x-b3-traceid) of a failed
+  // custom-content write and of the two save-failure probe GETs. Lets
+  // Atlassian support find the request. No user content.
+  response_http_status?: number;
+  trace_id?: string;
+  trace_header?: string;
+  probe_response_status?: number;
+  probe_trace_id?: string;
+  draft_probe_response_status?: number;
+  draft_probe_trace_id?: string;
   // Attachment upload failures (#392). `via_app_fallback` is true when the
   // user-side write 401/403'd and the app-authenticated fallback
   // (/forge-upload-attachment) was attempted before this failure — so the

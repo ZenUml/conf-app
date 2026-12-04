@@ -27,6 +27,7 @@ import { isValidCustomContentId } from '@/utils/customContentId';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { responseMetaOf } from '@/utils/responseMeta';
 
 export enum VersionType {
   Lite = 'lite',
@@ -395,12 +396,23 @@ export default class ApWrapper2 {
       // page_unreachable.
       const collection = this._isBlogPostHost() ? 'blogposts' : 'pages';
       const body = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true`);
-      const diagnosis = parseContentOperations(body, ccType);
+      const pageMeta = responseMetaOf(body);
+      const pageIdentity = {
+        ...(pageMeta?.http_status !== undefined ? { probe_response_status: pageMeta.http_status } : {}),
+        ...(pageMeta?.trace_id ? { probe_trace_id: pageMeta.trace_id } : {}),
+      };
+      const diagnosis = { ...parseContentOperations(body, ccType), ...pageIdentity };
       if (diagnosis.probe_status !== 'page_unreachable' || diagnosis.probe_http_status !== 404) {
         return diagnosis;
       }
       const draftBody = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true&get-draft=true`);
-      const draftDiagnosis = parseContentOperations(draftBody, ccType);
+      const draftMeta = responseMetaOf(draftBody);
+      const draftDiagnosis = {
+        ...parseContentOperations(draftBody, ccType),
+        ...pageIdentity,
+        ...(draftMeta?.http_status !== undefined ? { draft_probe_response_status: draftMeta.http_status } : {}),
+        ...(draftMeta?.trace_id ? { draft_probe_trace_id: draftMeta.trace_id } : {}),
+      };
       if (draftDiagnosis.probe_status !== 'page_unreachable') return draftDiagnosis;
       return { ...draftDiagnosis, ...(await this._probeSpaceVisibility()) };
     } catch (e) {
@@ -450,8 +462,19 @@ export default class ApWrapper2 {
     const detail = errorsArr
       ? JSON.stringify(errorsArr).substring(0, 500)
       : `no id in response (id=${JSON.stringify(response?.id)})`;
-    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', { detail });
+    // Real HTTP status and Atlassian trace id of the failed write (no user
+    // content), so a refusal can be traced with Atlassian.
+    const meta = responseMetaOf(response);
+    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', {
+      detail,
+      response_http_status: meta?.http_status,
+      trace_id: meta?.trace_id,
+      trace_header: meta?.trace_header,
+    });
     const err: any = new Error(`${op}CustomContentV2: save returned no usable customContentId: ${detail}`);
+    err.responseHttpStatus = meta?.http_status;
+    err.traceId = meta?.trace_id;
+    err.traceHeader = meta?.trace_header;
     // Surface the Atlassian error envelope on the thrown Error so downstream
     // telemetry (buildStructuredErrorProps) and recovery routing
     // (saveCustomContentV2's 404 create-fallback) can read the real status/code

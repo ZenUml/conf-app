@@ -1,4 +1,5 @@
 import { ForgeRequestError } from "@/utils/forgeRequestError";
+import { readResponseMeta, withResponseMeta } from "@/utils/responseMeta";
 
 export async function loadAllPaginatedData(requestFunc: any, initialUrl: string, consumer: (data: any) => void): Promise<void> {
   return loadPaginatedDataUntil(requestFunc, initialUrl, consumer, () => false);
@@ -91,7 +92,7 @@ export async function forgeRequest(url: string, method: string = 'GET', data: an
   if (options.throwOnHttpError && !response.ok) {
     throw new ForgeRequestError({ status: response.status, method, url, contentType, body: text, nonJson: false, retryAfter });
   }
-  return parsed;
+  return withResponseMeta(parsed, readResponseMeta(response.status, response.headers));
 }
 
 export async function forgeCallRemote(url: string, method: string = 'GET', data: any = undefined): Promise<any> {

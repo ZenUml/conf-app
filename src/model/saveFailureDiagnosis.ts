@@ -42,6 +42,11 @@ export interface SaveFailureDiagnosis {
    */
   space_probe_status?: SpaceProbeStatus;
   space_probe_http_status?: number;
+  /** Real HTTP status and Atlassian trace id of the two probe GETs. */
+  probe_response_status?: number;
+  probe_trace_id?: string;
+  draft_probe_response_status?: number;
+  draft_probe_trace_id?: string;
 }
 
 export const GENERIC_SAVE_FAILED_MESSAGE = 'Failed to save. Please try again.';
@@ -233,6 +238,10 @@ async function probeAndRecord(
     macro_type: ctx.macro_type,
     error_shape: shape,
     error_code: error?.code ?? undefined,
+    // Real HTTP status and Atlassian trace id of the failed write.
+    response_http_status: error?.responseHttpStatus ?? undefined,
+    trace_id: error?.traceId ?? undefined,
+    trace_header: error?.traceHeader ?? undefined,
     ...retry,
     ...(decideRetry ? { auto_retry_scheduled: willRetry } : {}),
     ...diagnosis,

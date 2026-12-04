@@ -145,6 +145,30 @@ jobs:
         with:
           save: 'true'
       - run: node --test scripts/ci/*.node-test.mjs scripts/test-selection/tests/*.node-test.mjs
+      # A PR that changes the E2E selector is validated by its unit tests and this
+      # replay, never by a full E2E run: over a corpus of merged PRs the candidate
+      # must select at least what the default branch's selector selects
+      # (docs/policies/pr-test-decisions.md#selector-changes).
+      - name: Check out the trusted selector
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .trusted-selector
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tests/e2e-tests/config
+            tests/e2e-tests/tests
+            IMPACT-MAP.md
+      - name: Selector replay
+        run: |
+          if diff -rq .trusted-selector/scripts/test-selection scripts/test-selection >/dev/null \
+            && diff -q .trusted-selector/scripts/e2e-select.mjs scripts/e2e-select.mjs >/dev/null \
+            && diff -rq .trusted-selector/tests/e2e-tests/config tests/e2e-tests/config >/dev/null; then
+            echo "Selector unchanged; replay not needed."
+            exit 0
+          fi
+          node scripts/test-selection/pr-replay.mjs compare --trusted .trusted-selector
       - name: Verify MCP app build
         run: pnpm build:mcp-app
         env:

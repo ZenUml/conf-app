@@ -1,0 +1,560 @@
+{
+  "schema_version": 1,
+  "repo": "ZenUml/conf-app",
+  "entries": [
+    {
+      "pr": 1406,
+      "paths": [
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/fixtures/sample.json",
+        "ink-display/board/layout.py",
+        "ink-display/board/sources/__init__.py",
+        "ink-display/board/sources/diagramly.py",
+        "ink-display/board/sources/figmamcp.py",
+        "ink-display/board/sources/waiting.py",
+        "ink-display/board/store.py",
+        "ink-display/board/test_layout.py",
+        "ink-display/board/test_signals.py",
+        "ink-display/board/test_sources_signals.py",
+        "ink-display/board/test_store.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1403,
+      "paths": [
+        "src/components/AgentLink/EditorMcpPromo.vue",
+        "src/components/DrawIoExtension/ForgeGraphEditor.vue",
+        "src/components/Workspace.vue",
+        "src/features/feedback/FeedbackHost.spec.ts",
+        "src/features/feedback/FeedbackHost.vue",
+        "src/features/feedback/FeedbackOverEditors.stories.ts",
+        "src/features/feedback/feedbackDock.spec.ts",
+        "src/features/feedback/feedbackDock.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "feedback-report",
+          "interface": "editor"
+        },
+        {
+          "feature": "feedback-report",
+          "interface": "inline-viewer"
+        },
+        {
+          "feature": "feedback-report",
+          "interface": "fullscreen-viewer"
+        },
+        {
+          "feature": "feedback-report",
+          "interface": "export-workspace"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "graph-editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "graph-editor"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "editor"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "openapi-editor"
+        }
+      ]
+    },
+    {
+      "pr": 1402,
+      "paths": [
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/layout.py",
+        "ink-display/board/sources/aws.py",
+        "ink-display/board/test_layout.py",
+        "ink-display/board/test_sources_aws.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1401,
+      "paths": [
+        ".claude/skills/client-health/SKILL.md",
+        ".claude/skills/client-health/scripts/editor_share.py",
+        ".claude/skills/client-health/scripts/health_score.py",
+        ".claude/skills/customer-timeline/scripts/timeline.py",
+        ".claude/skills/detect-bypassers/scripts/detect_bypassers.py",
+        ".claude/skills/macro-count/scripts/macro_count.py",
+        ".claude/skills/mixpanel/scripts/sampling_boundary.py",
+        ".claude/skills/mixpanel/scripts/test_sampling_boundary.py",
+        ".claude/skills/mixpanel/scripts/test_user_cohort.py",
+        ".claude/skills/mixpanel/scripts/user_cohort.py",
+        ".claude/skills/paywall/scripts/paywall_queries.py",
+        "docs/analytics/events-catalog.md",
+        "docs/features/insert-hint.md",
+        "docs/features/license-notice-evidence.md",
+        "functions/forge-upload-attachment.spec.ts",
+        "functions/forge-upload-attachment.ts",
+        "functions/macro-icon/[name].spec.ts",
+        "functions/macro-icon/[name].ts",
+        "src/components/Mermaid.spec.ts",
+        "src/components/PlantUml.localRenderer.spec.ts",
+        "src/components/PlantUml.spec.ts",
+        "src/components/Sequence.spec.ts",
+        "src/components/Viewer/ForgeGraphViewer.spec.ts",
+        "src/components/Viewer/GenericViewer.spec.ts",
+        "src/components/Viewer/GenericViewer.vue",
+        "src/components/Viewer/LicenseNoticeStrip.spec.ts",
+        "src/components/Viewer/LicenseNoticeStrip.vue",
+        "src/components/Viewer/OpenApiViewer.spec.ts",
+        "src/composables/agentLink/connectMcpShown.spec.ts",
+        "src/composables/agentLink/connectMcpShown.ts",
+        "src/features/licenseNotice/noticeOccurrence.spec.ts",
+        "src/features/licenseNotice/noticeOccurrence.ts",
+        "src/features/titleDraft/offer.spec.ts",
+        "src/features/titleDraft/offer.ts",
+        "src/lib/decemberEmergencySampling.js",
+        "src/lib/exportSampling.js",
+        "src/lib/octoberBudgetWindow.js",
+        "src/utils/analytics/eventSampling.spec.ts",
+        "src/utils/analytics/eventSampling.ts",
+        "src/utils/analytics/trackAnalyticsEvent.spec.ts",
+        "src/utils/analytics/trackAnalyticsEvent.ts",
+        "src/utils/analytics/trackRenderTime.spec.ts",
+        "src/utils/analytics/trackRenderTime.ts",
+        "src/utils/analytics/types.ts",
+        "src/utils/pageEditorOpened.spec.ts",
+        "src/utils/pageEditorOpened.ts",
+        "tests/e2e-tests/tests/render/fetch-phase-telemetry.spec.ts",
+        "tests/unit/decemberEmergencySampling.spec.ts",
+        "tests/unit/exportSampling.spec.ts",
+        "tests/unit/fixtures/user-cohort-vectors.json"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1400,
+      "paths": [
+        "docs/features/insert-hint.md"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1399,
+      "paths": [
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/layout.py",
+        "ink-display/board/test_layout.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1398,
+      "paths": [
+        "docs/ops/aws-runner-pool.md",
+        "scripts/aws-runner/pool.sh",
+        "scripts/aws-runner/provision.sh",
+        "scripts/ci/aws-runner-waker.node-test.mjs"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1397,
+      "paths": [
+        ".claude/skills/marketplace/SKILL.md",
+        ".claude/skills/marketplace/SKILL.zh-CN.md",
+        ".claude/skills/marketplace/scripts/mp_report.py",
+        ".claude/skills/marketplace/scripts/test_mp_report.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1396,
+      "paths": [
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/device/board_pull.sh",
+        "ink-display/board/device/display_compat_329.sh",
+        "ink-display/board/test_device.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1395,
+      "paths": [
+        ".claude/skills/client-health/SKILL.md",
+        ".claude/skills/client-health/scripts/editor_share.py",
+        ".claude/skills/client-health/scripts/test_editor_share.py",
+        ".claude/skills/marketplace/SKILL.md",
+        ".claude/skills/marketplace/scripts/mp_report.py",
+        "docs/features/license-notice-evidence.md",
+        "docs/marketplace/legacy-free.md"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1394,
+      "paths": [
+        "ink-display/README.md",
+        "ink-display/board/BILLING_SYNC.md",
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/billing_sync.py",
+        "ink-display/board/layout.py",
+        "ink-display/board/sources/__init__.py",
+        "ink-display/board/sources/aws.py",
+        "ink-display/board/sources/gcp.py",
+        "ink-display/board/sources/sites.py",
+        "ink-display/board/store.py",
+        "ink-display/board/test_billing_sync.py",
+        "ink-display/board/test_credits_panel.py",
+        "ink-display/board/test_layout.py",
+        "ink-display/board/test_mixpanel.py",
+        "ink-display/board/test_sources_aws.py",
+        "ink-display/board/test_sources_credits.py",
+        "ink-display/board/test_sources_gcp.py",
+        "ink-display/board/test_sources_sites.py",
+        "ink-display/board/test_store.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1393,
+      "paths": [
+        ".github/workflows/e2e-test.yml",
+        ".github/workflows/staging-transaction.yml",
+        "docs/ops/aws-runner-pool.md",
+        "docs/ops/gcp-runner-pool.md",
+        "manifest.spec.ts",
+        "scripts/aws-runner/install.sh",
+        "scripts/aws-runner/pool.sh",
+        "scripts/aws-runner/provision.sh",
+        "scripts/aws-runner/waker-deploy.sh",
+        "scripts/aws-runner/waker/core.mjs",
+        "scripts/aws-runner/waker/index.mjs",
+        "scripts/ci/aws-runner-waker.node-test.mjs",
+        "scripts/ci/daily-regression.node-test.mjs"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1391,
+      "paths": [
+        "src/components/Viewer/GenericViewer.stories.ts",
+        "src/components/Viewer/GenericViewer.vue",
+        "tests/ui-details/sequence-fullscreen-zoom.spec.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "feedback-report",
+          "interface": "fullscreen-viewer"
+        }
+      ]
+    },
+    {
+      "pr": 1389,
+      "paths": [
+        "src/components/DrawIoExtension/ForgeGraphEditor.vue",
+        "src/components/Header/Header.vue",
+        "src/components/__tests__/close-flow-integration.spec.ts",
+        "src/components/__tests__/close-flow-page-scope.spec.ts",
+        "src/components/react/Header.aiChat.spec.tsx",
+        "src/components/react/Header.draftCommit.spec.tsx",
+        "src/components/react/Header.tsx",
+        "src/utils/draftStore.spec.ts",
+        "src/utils/draftStore.ts",
+        "tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts",
+        "tests/unit/ForgeGraphEditor.externalIcons.spec.ts",
+        "tests/unit/ForgeGraphEditor.modeSwitch.spec.ts",
+        "tests/unit/local-confluence-board-save-viewer.spec.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "draft-recovery",
+          "interface": "editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "editor"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "editor"
+        },
+        {
+          "feature": "publishing",
+          "interface": "editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "fullscreen-editor"
+        },
+        {
+          "feature": "publishing",
+          "interface": "fullscreen-editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "openapi-editor"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "openapi-editor"
+        },
+        {
+          "feature": "publishing",
+          "interface": "openapi-editor"
+        },
+        {
+          "feature": "editing",
+          "interface": "graph-editor"
+        },
+        {
+          "feature": "create-diagram",
+          "interface": "graph-editor"
+        },
+        {
+          "feature": "publishing",
+          "interface": "graph-editor"
+        }
+      ]
+    },
+    {
+      "pr": 1387,
+      "paths": [
+        "src/components/InsertHint/InsertHintBanner.spec.ts",
+        "src/components/InsertHint/InsertHintBanner.vue",
+        "src/components/InsertHint/InsertHintPageBanner.spec.ts",
+        "src/components/InsertHint/InsertHintPageBanner.vue",
+        "src/components/InsertHint/InsertHintStrip.spec.ts",
+        "src/components/InsertHint/InsertHintStrip.stories.ts",
+        "src/components/InsertHint/InsertHintStrip.vue",
+        "src/utils/analytics/catalog.ts",
+        "src/utils/analytics/eventSampling.ts",
+        "src/utils/analytics/types.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1386,
+      "paths": [
+        "ink-display/.gitignore",
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/device/board_pull.sh",
+        "ink-display/board/device/display_compat_329.sh",
+        "ink-display/board/device/install.sh",
+        "ink-display/board/test_device.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1385,
+      "paths": [
+        "ink-display/board/DESIGN.md",
+        "ink-display/board/device/board_pull.sh",
+        "ink-display/board/test_device.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1384,
+      "paths": [
+        ".claude/skills/client-health/SKILL.md",
+        ".claude/skills/error-radar/scripts/radar.py",
+        ".claude/skills/error-radar/scripts/test_radar.py",
+        ".claude/skills/mixpanel/SKILL.md",
+        ".claude/skills/mixpanel/references/jql-cookbook.md",
+        ".claude/skills/mixpanel/scripts/mp_query.py",
+        ".claude/skills/mixpanel/scripts/test_mp_query.py",
+        ".claude/skills/paywall/scripts/paywall_queries.py",
+        ".claude/skills/paywall/scripts/test_paywall_queries.py",
+        "docs/analytics/reference.md",
+        "docs/reference/agent-container-credentials.md"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1383,
+      "paths": [
+        "src/forgeIndex.pageEditorOpened.spec.ts",
+        "src/forgeIndex.ts",
+        "src/utils/analytics/catalog.ts",
+        "src/utils/analytics/eventSampling.ts",
+        "src/utils/analytics/types.ts",
+        "src/utils/pageEditorOpened.spec.ts",
+        "src/utils/pageEditorOpened.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "paywall",
+          "interface": "page-banner"
+        },
+        {
+          "feature": "csat",
+          "interface": "page-banner"
+        },
+        {
+          "feature": "first-seen-telemetry",
+          "interface": "page-banner"
+        }
+      ]
+    },
+    {
+      "pr": 1382,
+      "paths": [
+        "docs/features/insert-hint.md",
+        "src/components/InsertHint/InsertHintPageBanner.spec.ts",
+        "src/components/InsertHint/InsertHintPageBanner.vue",
+        "src/utils/analytics/catalog.ts",
+        "src/utils/analytics/types.ts",
+        "src/utils/insertHint.spec.ts",
+        "src/utils/insertHint.ts",
+        "src/utils/insertHintEligibility.spec.ts",
+        "src/utils/insertHintEligibility.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "paywall",
+          "interface": "page-banner"
+        },
+        {
+          "feature": "csat",
+          "interface": "page-banner"
+        },
+        {
+          "feature": "first-seen-telemetry",
+          "interface": "page-banner"
+        }
+      ]
+    },
+    {
+      "pr": 1381,
+      "paths": [
+        "src/utils/analytics/catalog.ts",
+        "src/utils/analytics/clarityReplay.spec.ts",
+        "src/utils/analytics/clarityReplay.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1379,
+      "paths": [
+        "scripts/ci/manifest-edits.node-test.mjs",
+        "scripts/forge-wizard.mjs"
+      ],
+      "removed_paths": [],
+      "scenarios": [
+        {
+          "feature": "create-diagram",
+          "interface": "editor"
+        }
+      ]
+    },
+    {
+      "pr": 1378,
+      "paths": [
+        ".github/workflows/macro-icon-probe.yml"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1377,
+      "paths": [
+        ".github/workflows/macro-icon-probe.yml",
+        "scripts/ci/manifest-edits.node-test.mjs",
+        "scripts/forge-wizard.mjs"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1376,
+      "paths": [
+        "src/components/Viewer/DiagramViewport.spec.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1374,
+      "paths": [
+        ".github/workflows/macro-icon-probe.yml",
+        ".github/workflows/release.yml"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1373,
+      "paths": [
+        ".github/workflows/macro-icon-probe.yml",
+        ".github/workflows/release.yml",
+        "scripts/ci/macro-icon-probe.mjs",
+        "scripts/ci/macro-icon-probe.node-test.mjs"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1372,
+      "paths": [
+        "functions/macro-icon/[name].spec.ts",
+        "functions/macro-icon/[name].ts",
+        "functions/service/analyticsTypes.ts",
+        "src/utils/analytics/catalog.ts",
+        "src/utils/analytics/eventSampling.ts",
+        "src/utils/analytics/types.ts"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1371,
+      "paths": [
+        "docs/features/insert-hint.md",
+        "functions/_middleware.spec.ts",
+        "functions/macro-icon/[name].spec.ts",
+        "functions/macro-icon/[name].ts",
+        "functions/migrations/0039_macro_icon_request.sql",
+        "public/_routes.json"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    },
+    {
+      "pr": 1366,
+      "paths": [
+        "ink-display/board/sources/sites.py",
+        "ink-display/board/test_sources_sites.py"
+      ],
+      "removed_paths": [],
+      "scenarios": []
+    }
+  ]
+}

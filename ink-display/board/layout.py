@@ -21,6 +21,7 @@ FONT_FILE = Path(__file__).resolve().parent / "fonts" / "Inter.ttf"
 L, R = 56, 1348
 COL2, DIV = 728, 704
 BADGE = 34
+MAX_SERVER_ROWS = 10  # cloud table: five rows, or two columns of five
 LETTER = {"LITE": "L", "FULL": "F", "BOTH": "B", "DIAGRAMLY": "D", "ASYNCAPI": "A"}
 
 # name -> (label, top, height)
@@ -505,21 +506,29 @@ def draw_cloud_summary(c: Canvas, data, top):
 
 
 def draw_cloud_table(c: Canvas, data, top):
-    cols = [("SERVER", L + 12, "ls"), ("MACHINE", 520, "ls"), ("DISK", 760, "ls"), ("STATUS", 950, "ls"),
-            ("USD/H", R - 12, "rs")]
-    widths = [520 - 16 - (L + 12), 760 - 16 - 520, 950 - 16 - 760, 1244 - 950, 90]
+    servers = list(data.get("servers") or [])[:MAX_SERVER_ROWS]
     hb = top + 164
-    for label, x, a in cols:
-        c.text(x, hb, label, 24, True, anchor=a)
-    c.hline(L, R, hb + 12)
-    keys = ["name", "machine", "disk", "status", "rate"]
-    for i, s in enumerate(list(data.get("servers") or [])[:5]):
-        b = hb + 46 + i * 36
-        up = bool(s.get("up"))
-        if up:
-            c.rect(L, b - 26, R - L, 34)
-        for (label, x, a), key, w in zip(cols, keys, widths):
-            c.text(x, b, fit(s.get(key, ""), 24, up, w), 24, up, 255 if up else 0, a)
+    if len(servers) <= 5:  # one full-width table
+        tables = [(L, R, [("SERVER", L + 12, "ls"), ("MACHINE", 520, "ls"), ("DISK", 760, "ls"),
+                          ("STATUS", 950, "ls"), ("USD/H", R - 12, "rs")],
+                   [520 - 16 - (L + 12), 760 - 16 - 520, 950 - 16 - 760, 1244 - 950, 90],
+                   ["name", "machine", "disk", "status", "rate"], servers)]
+    else:  # two half-width tables, filled left column first; MACHINE and DISK give way
+        half = -(-len(servers) // 2)
+        tables = [(x0, x1, [("SERVER", x0 + 12, "ls"), ("STATUS", x0 + 332, "ls"), ("USD/H", x1 - 12, "rs")],
+                   [312, x1 - 12 - 92 - (x0 + 332), 84], ["name", "status", "rate"], rows)
+                  for x0, x1, rows in ((L, DIV - 12, servers[:half]), (DIV + 12, R, servers[half:]))]
+    for x0, x1, cols, widths, keys, rows in tables:
+        for label, x, a in cols:
+            c.text(x, hb, label, 24, True, anchor=a)
+        c.hline(x0, x1, hb + 12)
+        for i, s in enumerate(rows):
+            b = hb + 46 + i * 36
+            up = bool(s.get("up"))
+            if up:
+                c.rect(x0, b - 26, x1 - x0, 34)
+            for (label, x, a), key, w in zip(cols, keys, widths):
+                c.text(x, b, fit(s.get(key, ""), 24, up, w), 24, up, 255 if up else 0, a)
     c.text(L + 12, top + 384, fit(data.get("footer", "Source unavailable"), 20, False, R - L - 12), 20, fill=GRAY)
 
 

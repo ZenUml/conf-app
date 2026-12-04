@@ -14,7 +14,7 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
 | NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
-| AWS | 1329 | 403 | up to five VMs |
+| AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
 | GCP | 1732 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
 
 SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP servers were removed; its cost
@@ -43,7 +43,10 @@ numbered funnel steps for two seven-day windows (thick black for this week, thin
 and two-line rows (name, then place/seats); the independent list can fill from older installs.
 The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
 including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
-table and source timestamps. Missing cost days are null, never manufactured zeroes; absent billing
+table and source timestamps. Up to five VMs use that one table. Six to ten VMs use two
+half-width SERVER/STATUS/USD/H tables, filled left column first, so MACHINE and DISK give way and
+running rows stay first, black-highlighted, at the top left. The ceiling is ten rows (`MAX_SERVER_ROWS`
+in `layout.py`, `MAX_SERVERS` in `sources/aws.py`); beyond it the footer reads `10 of N VMs`. Missing cost days are null, never manufactured zeroes; absent billing
 shows COST DATA UNAVAILABLE rather than a chart.
 
 AWS polls read-only EC2 inventory, EBS sizes and current AZ Spot quotes with profile `amp-runner`

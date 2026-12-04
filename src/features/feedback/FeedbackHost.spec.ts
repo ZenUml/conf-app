@@ -61,6 +61,53 @@ describe('FeedbackHost', () => {
     expect(edgeRule).not.toMatch(/(^|[;\s])width\s*:/)
   })
 
+  describe('inside an editor', () => {
+    const editorContext: FeedbackContext = { ...context, surface: 'editor', diagramType: 'sequence', hostModule: 'zenuml-sequence-macro-lite' }
+    const graphEditorContext: FeedbackContext = { ...context, surface: 'editor', diagramType: 'graph', hostModule: 'zenuml-graph-macro' }
+
+    it('shows a small round button that never expands over editor controls', async () => {
+      const wrapper = show({ props: { context: editorContext } })
+      const edge = wrapper.get('[data-testid="feedback-edge"]')
+      expect(edge.classes()).toContain('round')
+      await edge.trigger('mouseenter')
+      await wrapper.get('[data-testid="feedback-trigger"]').trigger('focusin')
+      expect(edge.classes()).not.toContain('revealed')
+      // The name of the action lives in a tooltip, not in a widening label.
+      expect(wrapper.get('[data-testid="feedback-tooltip"]').text()).toBe('Send feedback')
+      expect(wrapper.get('[data-testid="feedback-trigger"]').attributes('aria-label')).toBe('Send feedback')
+    })
+
+    it('does not run the first-visit nudge', async () => {
+      vi.useFakeTimers()
+      const wrapper = show({ props: { context: editorContext } })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(wrapper.get('[data-testid="feedback-edge"]').classes()).not.toContain('nudging')
+      // The editor did not use up the one-time nudge that the viewer still shows.
+      expect(localStorage.getItem('zenuml.feedback-trigger-discovered.v1')).toBeNull()
+    })
+
+    it('sits in the bottom-right corner at the offsets the editor publishes', () => {
+      const graph = show({ props: { context: graphEditorContext } })
+      expect(graph.get('[data-testid="feedback-edge"]').classes()).toContain('round')
+      const graphViewer = show({ props: { context: { ...graphEditorContext, surface: 'viewer' }, openViewModal: vi.fn() } })
+      expect(graphViewer.get('[data-testid="feedback-edge"]').classes()).not.toContain('round')
+
+      // jsdom applies no scoped styles; assert the placement rule on the source.
+      const roundRule = feedbackHostSource.match(/\.feedback-edge\.round\s*\{([^}]*)\}/)?.[1] ?? ''
+      expect(roundRule).toMatch(/top\s*:\s*auto/)
+      expect(roundRule).toMatch(/right\s*:\s*var\(--zenuml-feedback-right,\s*16px\)/)
+      expect(roundRule).toMatch(/bottom\s*:\s*max\(var\(--zenuml-feedback-bottom,\s*16px\),\s*var\(--zenuml-feedback-clear-bottom,\s*0px\)\)/)
+    })
+
+    it('keeps the viewer trigger expandable', async () => {
+      const wrapper = show({ props: { context, openViewModal: vi.fn() } })
+      const edge = wrapper.get('[data-testid="feedback-edge"]')
+      expect(edge.classes()).not.toContain('round')
+      await edge.trigger('mouseenter')
+      expect(edge.classes()).toContain('revealed')
+    })
+  })
+
   it('nudges open only once from 600ms until 2400ms', async () => {
     vi.useFakeTimers()
     const wrapper = show({ props: { context, openViewModal: vi.fn() } })

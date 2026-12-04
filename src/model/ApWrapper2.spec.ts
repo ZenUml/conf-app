@@ -2269,4 +2269,124 @@ describe('ApWrapper2', () => {
       expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 410 });
     });
   });
+  // A macro hosted in a Confluence BLOG POST: the Forge context reports
+  // extension.content = { id, type: 'blogpost' }. The v2 custom-content POST
+  // must name the blog post as `blogPostId` — `pageId` with a blog post id
+  // answers 404 "Unable to find container content. Container content type is
+  // page" (lite-stg, 2026-12-04), so no diagram could ever be created in a
+  // blog post. Blog-hosted custom content comes back with `blogPostId` and no
+  // `pageId`, which the same-page and copy checks must treat as the container.
+  describe('blog post host', () => {
+    let forgeGlobalMod: any;
+    beforeEach(async () => {
+      forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+    });
+    afterEach(() => {
+      (forgeGlobalMod.default as any).forgeContext = null;
+    });
+
+    function setHost(content: Record<string, unknown>) {
+      (forgeGlobalMod.default as any).forgeContext = {
+        extension: { content, space: { id: '789', key: 'S' } },
+      };
+    }
+
+    function postedBody() {
+      const call = vi.mocked(forgeRequest).mock.calls.find(
+        (c) => c[0] === '/wiki/api/v2/custom-content' && c[1] === 'POST',
+      );
+      expect(call).toBeDefined();
+      return call![2] as Record<string, unknown>;
+    }
+
+    it('creates under blogPostId, not pageId, when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.blogPostId).toBe('901');
+      expect(body).not.toHaveProperty('pageId');
+      expect(body).not.toHaveProperty('spaceId');
+    });
+
+    it('still creates under pageId when the host is a page', async () => {
+      setHost({ id: '902', type: 'page' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.pageId).toBe('902');
+      expect(body).not.toHaveProperty('blogPostId');
+    });
+
+    it('falls back to the space for a blog post reporting the draft sentinel "0"', async () => {
+      setHost({ id: '0', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.spaceId).toBe('789');
+      expect(body).not.toHaveProperty('blogPostId');
+      expect(body).not.toHaveProperty('pageId');
+    });
+
+    it('updates blog-hosted content in place instead of forking it on every save', async () => {
+      const ccId = 'blog-cc-1';
+      (wrapper as any)._page.countMacros = vi.fn().mockResolvedValue(1);
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce({
+          id: ccId,
+          blogPostId: '456', // the AtlasPage mock's host id
+          type: 'ac:com.zenuml.confluence-addon:zenuml-content-sequence',
+          status: 'current',
+          version: { number: 2 },
+          body: { raw: { value: JSON.stringify({ code: 'old', diagramType: 'sequence' }) } },
+        })
+        .mockResolvedValueOnce({ id: ccId, version: { number: 3 } });
+
+      const result = await wrapper.saveCustomContentV2(ccId, {
+        id: ccId, code: 'edited', diagramType: 'sequence', source: 'custom-content',
+      } as any);
+
+      const writeCall = vi.mocked(forgeRequest).mock.calls[1];
+      expect(writeCall[0]).toBe(`/wiki/api/v2/custom-content/${ccId}`);
+      expect(writeCall[1]).toBe('PUT');
+      expect(result?.id).toBe(ccId);
+    });
+
+    it('flags blog-hosted content shown on another page as a cross-page copy', async () => {
+      vi.mocked(forgeRequest).mockResolvedValueOnce({
+        id: 'cc-1',
+        blogPostId: '456',
+        body: { raw: { value: JSON.stringify({ code: 'A.method', diagramType: 'sequence' }) } },
+      });
+      vi.spyOn(wrapper._page, 'getPageId').mockResolvedValue('page-1');
+
+      const result = await wrapper.loadCustomContentWithOrphanRecovery(
+        'page-1', 'cc-1', { copyCheckMode: 'cross-page-only' });
+
+      expect(result.customContent?.value.isCopy).toBe(true);
+      expect(result.customContent?.value.copyReason).toBe('cross-page');
+    });
+
+    it('probes the blog post operations, not the page endpoint, after a failed create', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({
+        id: '901', status: 'current',
+        operations: { results: [
+          { operation: 'read', targetType: 'blogpost' },
+          { operation: 'create', targetType: 'blogpost' },
+        ] },
+      });
+
+      const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+      expect(forgeRequest).toHaveBeenCalledWith('/wiki/api/v2/blogposts/901?include-operations=true', 'GET', undefined);
+      expect(diagnosis).toMatchObject({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false });
+    });
+  });
 });

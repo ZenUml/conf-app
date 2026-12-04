@@ -13,6 +13,10 @@ const original = (forgeGlobal as any).forgeContext
 const EDIT = 'https://example-tenant.atlassian.net/wiki/spaces/ENG/pages/edit-v2/555'
 const VIEW = 'https://example-tenant.atlassian.net/wiki/spaces/ENG/pages/555/Title'
 const DAY = 24 * 60 * 60 * 1000
+const NOVEMBER = Date.parse('2026-11-20T03:00:00Z')
+const DECEMBER = Date.parse('2026-12-10T03:00:00Z')
+const IN_COHORT = '712020:acct-11'
+const OUT_OF_COHORT = '712020:acct-0'
 
 function setContext(location: string, accountId: string | null = 'acct-1') {
   ;(forgeGlobal as any).forgeContext = { accountId: accountId ?? undefined, extension: { location } }
@@ -35,6 +39,8 @@ describe('maybeSendPageEditorOpened', () => {
     localStorage.setItem('mockClientDomain', 'example-tenant')
     vi.stubEnv('PRODUCT_TYPE', 'lite')
     setContext(EDIT)
+    // Outside the December 2026 emergency window unless a test says otherwise.
+    vi.spyOn(Date, 'now').mockReturnValue(NOVEMBER)
   })
   afterEach(() => {
     ;(forgeGlobal as any).forgeContext = original
@@ -129,7 +135,7 @@ describe('maybeSendPageEditorOpened', () => {
   })
 
   it('returns within the deadline when the send never settles', async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: NOVEMBER })
     h.track.mockReturnValue(new Promise(() => {}))
     let done = false
     const p = maybeSendPageEditorOpened().then(() => {
@@ -140,5 +146,38 @@ describe('maybeSendPageEditorOpened', () => {
     await vi.advanceTimersByTimeAsync(200)
     await p
     expect(done).toBe(true)
+  })
+
+  describe('December 2026: the stable 10% user cohort (same helper as macro_viewed)', () => {
+    beforeEach(() => vi.mocked(Date.now).mockReturnValue(DECEMBER))
+
+    it('sends nothing for a user outside the cohort', async () => {
+      setContext(EDIT, OUT_OF_COHORT)
+      await maybeSendPageEditorOpened()
+      expect(h.track).not.toHaveBeenCalled()
+    })
+
+    it('dedupes first: a user outside the cohort still claims the 30-day cycle', async () => {
+      setContext(EDIT, OUT_OF_COHORT)
+      await maybeSendPageEditorOpened()
+      expect(h.track).not.toHaveBeenCalled()
+      // After the window, the same cycle is still claimed: no catch-up send.
+      vi.mocked(Date.now).mockReturnValue(Date.parse('2027-01-02T03:00:00Z'))
+      await maybeSendPageEditorOpened()
+      expect(h.track).not.toHaveBeenCalled()
+      // A new cycle (30 days after the December claim) sends, unsampled.
+      vi.mocked(Date.now).mockReturnValue(DECEMBER + 31 * DAY)
+      await maybeSendPageEditorOpened()
+      expect(h.track).toHaveBeenCalledTimes(1)
+      expect(h.track.mock.calls[0][1]).not.toHaveProperty('sample_rate')
+    })
+
+    it('sends for a cohort user with sample_rate 0.1, and keeps the 30-day dedupe', async () => {
+      setContext(EDIT, IN_COHORT)
+      await maybeSendPageEditorOpened()
+      await maybeSendPageEditorOpened()
+      expect(h.track).toHaveBeenCalledTimes(1)
+      expect(h.track.mock.calls[0][1]).toMatchObject({ sample_rate: 0.1 })
+    })
   })
 })

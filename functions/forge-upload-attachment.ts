@@ -5,6 +5,7 @@ import { mixpanelTrack } from "./service/mixpanelService";
 import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
 import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
+import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
 
 // ---------------------------------------------------------------------------
 // Attachment-upload fallback (issue #166)
@@ -579,7 +580,10 @@ export const onRequest = async ({
                 png_export_property_operation: failure.operation, ...described,
               }, env.MIXPANEL_TOKEN, env);
             }
-            if (changed) await mixpanelTrack({
+            // December 2026 emergency window: keep 10%, stamped (src/lib/decemberEmergencySampling.js).
+            const changedSample = changed ? decideDecemberEmergencySample('png_export_state_changed') : null;
+            if (changedSample) await mixpanelTrack({
+              ...changedSample,
               event: 'png_export_state_changed', feature_area: 'macro', surface: 'backend',
               page_id: String(pageId), custom_content_id: customContentId, png_export_state: state,
               cloud_id: data.forgeContext?.cloudId, user_account_id: data.forgeContext?.accountId,

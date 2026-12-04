@@ -123,9 +123,13 @@ describe("measureCacheState", () => {
   });
 });
 
+// Outside the December 2026 emergency window unless a test says otherwise.
+const NOVEMBER = Date.parse("2026-11-20T03:00:00Z");
+
 describe("trackRenderTime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     // Set the start marker the function reads; index.html sets this in prod.
     window.__macroLoadStart = performance.now();
   });
@@ -348,11 +352,13 @@ describe("scheduleRendererPrefetch (post-render hook)", () => {
 describe("trackRenderTime content_state (#113)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     window.__macroLoadStart = performance.now();
   });
 
   afterEach(() => {
     delete (window as { __macroLoadStart?: number }).__macroLoadStart;
+    vi.restoreAllMocks();
   });
 
   it("adds content_state to macro_viewed when the caller supplies one", () => {
@@ -379,6 +385,7 @@ describe("trackRenderTime view_of_day", () => {
     vi.clearAllMocks();
     localStorage.clear();
     window.__macroLoadStart = performance.now();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     forgeGlobal.forgeContext = { ...originalContext, localId: "macro-local-1" };
   });
 
@@ -428,5 +435,71 @@ describe("trackRenderTime view_of_day", () => {
 
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(2);
     expect(vi.mocked(trackAnalyticsEvent).mock.calls[1][1]).not.toHaveProperty("view_of_day");
+  });
+});
+
+describe("trackRenderTime December 2026 per-user cohort", () => {
+  const originalContext = forgeGlobal.forgeContext;
+  const IN_COHORT = "712020:acct-11";
+  const OUT_OF_COHORT = "712020:acct-0";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    window.__macroLoadStart = performance.now();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T03:00:00Z"));
+  });
+
+  afterEach(() => {
+    delete (window as { __macroLoadStart?: number }).__macroLoadStart;
+    forgeGlobal.forgeContext = originalContext;
+    vi.restoreAllMocks();
+  });
+
+  it("sends nothing for a user outside the 10% cohort, on any macro", () => {
+    forgeGlobal.forgeContext = { ...originalContext, accountId: OUT_OF_COHORT, localId: "m-1" };
+    trackRenderTime("mermaid", true);
+    forgeGlobal.forgeContext = { ...originalContext, accountId: OUT_OF_COHORT, localId: "m-2" };
+    trackRenderTime("mermaid", true);
+    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
+  it("sends a cohort user's first render with sample_rate 0.1", () => {
+    forgeGlobal.forgeContext = { ...originalContext, accountId: IN_COHORT, localId: "m-1" };
+    trackRenderTime("mermaid", true);
+    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
+    expect(props).toEqual(expect.objectContaining({ view_of_day: "first", sample_rate: 0.1 }));
+  });
+
+  it("combines repeat and cohort sampling into one sample_rate (0.1 x 0.1)", () => {
+    forgeGlobal.forgeContext = { ...originalContext, accountId: IN_COHORT, localId: "m-1" };
+    trackRenderTime("mermaid", true);
+    vi.spyOn(Math, "random").mockReturnValue(0.05);
+    trackRenderTime("mermaid", true);
+    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[1];
+    expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat" }));
+    expect(props.sample_rate).toBe(0.01);
+  });
+
+  it("falls back to the bridge user id when the Forge context has no account", () => {
+    const w = window as unknown as { globals?: { apWrapper?: { currentUser?: { atlassianAccountId?: string } } } };
+    const saved = w.globals;
+    try {
+      w.globals = { apWrapper: { currentUser: { atlassianAccountId: OUT_OF_COHORT } } };
+      vi.spyOn(Math, "random").mockReturnValue(0); // the anonymous branch would keep this
+      forgeGlobal.forgeContext = { ...originalContext, accountId: undefined, localId: "m-1" };
+      trackRenderTime("mermaid", true);
+      expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+    } finally {
+      w.globals = saved;
+    }
+  });
+
+  it("is off after December: the same out-of-cohort user is sent unsampled", () => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse("2027-01-01T00:00:00Z"));
+    forgeGlobal.forgeContext = { ...originalContext, accountId: OUT_OF_COHORT, localId: "m-1" };
+    trackRenderTime("mermaid", true);
+    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
+    expect(props).not.toHaveProperty("sample_rate");
   });
 });

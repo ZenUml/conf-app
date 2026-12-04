@@ -561,6 +561,54 @@ describe("trackAnalyticsEvent", () => {
       rnd.mockRestore();
     });
 
+    it("stamps the product when a caller-sampled event is also sampled by name", async () => {
+      // Every emitted event carries its final keep probability: an emit-site
+      // stage (0.1) times the name-level stage (0.1) is 0.01, never either alone.
+      const rnd = vi.spyOn(Math, "random").mockReturnValue(0.01);
+      await _awaitableTrackAnalyticsEvent("space_admin_active", {
+        feature_area: "upgrade",
+        surface: "page_banner",
+        is_space_admin: true,
+        sample_rate: 0.1,
+      });
+      const call = vi.mocked(mixpanel.track).mock.calls.find(([n]) => n === "space_admin_active");
+      expect((call![1] as any).sample_rate).toBe(0.01);
+      rnd.mockRestore();
+    });
+
+    it.each([
+      "related_diagrams_lookup_succeeded",
+      "related_token_indicators_shown",
+      "diagram_audience_registration_succeeded",
+      "png_export_state_changed",
+    ] as const)("December 2026: browser %s keeps 10%% of its current 10%% (final 0.01), failures untouched", async (name) => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T03:00:00Z"));
+      const rnd = vi.spyOn(Math, "random");
+      try {
+        const props = { feature_area: "diagram_impact", surface: "viewer" } as any;
+        // All four are at 10% today, so December keeps 1%.
+        const expected = 0.01;
+        rnd.mockReturnValue(expected - 0.0001);
+        await _awaitableTrackAnalyticsEvent(name, props);
+        const kept = vi.mocked(mixpanel.track).mock.calls.filter(([n]) => n === name);
+        expect(kept).toHaveLength(1);
+        expect((kept[0][1] as any).sample_rate).toBe(expected);
+        rnd.mockReturnValue(expected);
+        await _awaitableTrackAnalyticsEvent(name, props);
+        expect(vi.mocked(mixpanel.track).mock.calls.filter(([n]) => n === name)).toHaveLength(1);
+        // The failure events are never sampled: 0.999 still sends.
+        rnd.mockReturnValue(0.999);
+        await _awaitableTrackAnalyticsEvent("related_diagrams_lookup_failed", props);
+        await _awaitableTrackAnalyticsEvent("diagram_audience_registration_failed", props);
+        const failed = vi.mocked(mixpanel.track).mock.calls.filter(([n]) => String(n).endsWith("_failed"));
+        expect(failed).toHaveLength(2);
+        for (const [, p] of failed) expect(p).not.toHaveProperty("sample_rate");
+      } finally {
+        rnd.mockRestore();
+        now.mockRestore();
+      }
+    });
+
     it("keeps a caller-stamped sample_rate on a full-rate event (per-view sampling)", async () => {
       // fullscreen_zoom_summary samples per Fullscreen view in its own module
       // and stamps the rate itself; the table keeps it at 1 so all rows of a

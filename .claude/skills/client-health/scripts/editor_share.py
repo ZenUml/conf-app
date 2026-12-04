@@ -27,6 +27,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mixpanel", "scripts"))
+from sampling_boundary import boundary_note  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 CHUNK = 4300
@@ -451,6 +454,9 @@ def print_activity(o):
         print(f"\neditor share: unavailable ({o['editor_share_error']})")
     print("events(est): sampled repeats weighted by 1/sample_rate. Users: Atlassian account ids, "
           "placeholders dropped.")
+    note = boundary_note([e for _, e in ACTIVITY_EVENTS], o.get("prev_since") or o.get("since"), o.get("until"))
+    if note:
+        print(note)
 
 
 def pct(x):

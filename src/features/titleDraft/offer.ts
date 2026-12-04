@@ -3,6 +3,8 @@ import globals from '@/model/globals'
 import { isTitleDraftEnabled } from '@/apis/aiTitleFeatureFlag'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import { TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE } from '@/utils/analytics/eventSampling'
+import { isDecemberEmergencyBudgetActive } from '@/lib/octoberBudgetWindow.js'
+import { DECEMBER_TITLE_DRAFT_MISS_RATE } from '@/lib/decemberEmergencySampling.js'
 import { resolveIdentity, reloadHostPage } from '@/utils/byline/addToPage'
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
@@ -107,12 +109,16 @@ async function findDraft(identity: TitleDraftIdentity, pageId: string): Promise<
   const status = result?.status
   if (status === 'ready') {
     trackAnalyticsEvent('title_draft_requested', { ...titleDraftProps(), title_draft_status: status })
-  } else if ((status === 'pending' || status === 'no_diagram') && Math.random() < TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE) {
-    trackAnalyticsEvent('title_draft_requested', {
-      ...titleDraftProps(),
-      title_draft_status: status,
-      sample_rate: TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE,
-    })
+  } else if (status === 'pending' || status === 'no_diagram') {
+    // December 2026 emergency window: 1% instead of 10% (src/lib/decemberEmergencySampling.js).
+    const missRate = isDecemberEmergencyBudgetActive() ? DECEMBER_TITLE_DRAFT_MISS_RATE : TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
+    if (Math.random() < missRate) {
+      trackAnalyticsEvent('title_draft_requested', {
+        ...titleDraftProps(),
+        title_draft_status: status,
+        sample_rate: missRate,
+      })
+    }
   }
   if (status !== 'ready' || typeof result?.mermaid !== 'string' || !result.mermaid) {
     if (status === 'pending') recordLookup(identity, pageId, Date.now(), PENDING_RECHECK_MS)

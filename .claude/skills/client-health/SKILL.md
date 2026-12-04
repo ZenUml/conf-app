@@ -104,8 +104,12 @@ prior window of the same length:
 - Distinct users (`distinct_id` = Atlassian account id) and events per
   `product_type`, with trend against the prior window. Placeholder ids
   (`unknown_user_account_id`, ...) are dropped. Internal sites are refused.
-- `events(est)` weights sampled repeats (`macro_viewed`,
-  `license_notice_shown`) by `1/sample_rate`; user counts are not weighted.
+- `events(est)` weights sampled repeats (`macro_viewed`, and
+  `license_notice_shown` before 2026-12) by `1/sample_rate`; user counts are
+  not weighted. Since the 2026-12 release `license_notice_shown` is sent once
+  per user x site x UTC day, so its events count user-days, not notice views:
+  a window that spans the release drops ~16x in events with no change in
+  exposure. Compare `notice_shown` by users across that boundary.
 - Weekly distinct users per row (weeks start Monday; `*` = partial week).
 - Editor share of the site for the same `--days` (see below).
 - Licences from the local Marketplace snapshot (`mp_report.py whois --local`,

@@ -560,7 +560,7 @@ import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
-import { createConnectMcpShownRecord } from '@/composables/agentLink/connectMcpShown'
+import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
 import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
 import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
@@ -1313,10 +1313,13 @@ export default {
       this.$nextTick(() => raf(() => raf(() => {
         if (this.connectMcpUnmounted || !this.connectMcpShownEligible) return;
         if (!this.connectMcpShownRecord?.recordShown()) return;
+        const sample = mcpButtonShownSample(this.connectMcpPlacement);
+        if (!sample.keep) return;
         trackAnalyticsEvent('agent_link_mcp_button_shown', this.connectMcpAnalytics({
           mcp_button_placement: this.connectMcpPlacement,
           mcp_button_reveal: this.connectMcpEffectiveReveal,
           ...(this.isFullscreenMode ? {} : { header_stage: this.headerStage }),
+          ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
         }));
       })));
     },

@@ -15,6 +15,7 @@
 // Single source of truth: change a rate here, and it takes effect on the next
 // deploy across every call site of that event — no per-site edits.
 import { isEventBudgetActive } from "@/lib/octoberBudgetWindow.js";
+import { decemberEmergencyFactor, roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 
 export const EVENT_SAMPLE_RATES: Record<string, number> = {
   // --- Sampled to 10% -------------------------------------------------------
@@ -74,11 +75,14 @@ export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.1;
 // `no_diagram`, 2% `ready`.
 export const TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE = 0.1;
 
-// license_notice_shown and license_notice_evaluated (outcome `shown`) are also
-// sampled per occurrence (features/licenseNotice/noticeOccurrence.ts): the
-// first per browser x macro x UTC day is always sent, repeats at this rate with
-// `sample_rate`. On 2026-11-16 one enforced Lite site sent 15,440 + 15,710 of
-// them over 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_evaluated (outcome `shown`) is sampled per occurrence
+// (features/licenseNotice/noticeOccurrence.ts): the first per browser x macro x
+// UTC day is always sent, repeats at this rate with `sample_rate`. On
+// 2026-11-16 one enforced Lite site sent 15,440 + 15,710 notice events over
+// 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_shown used the same rule until 2026-12; since then it is sent
+// once per user x site x UTC day, unsampled (licenseNoticeShownOfDay): ~4,050
+// a day on 2026-12-01..03 over ~250 user x day pairs.
 export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 
 // Events whose volume is controlled where they are emitted rather than by
@@ -89,7 +93,7 @@ export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
-  "license_notice_shown", // licenseNotice/noticeOccurrence.ts
+  "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day
   "license_notice_evaluated", // licenseNotice/noticeOccurrence.ts
   "paywall_banner_shown", // PaywallWarningBanner.vue: once per browser x site x space x day
   "agent_link_mcp_button_shown", // agentLink/connectMcpShown.ts: once per viewer x day
@@ -153,10 +157,13 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // per browser per 30-day cycle. Estimate: 34,938 Lite person x site publishers
   // in 30 days x 1.2-1.5 openers per publisher = 42,000-52,000 events a month
   // (4-5% of the 1M cap). Owner accepted the overage cost.
+  // December 2026: only the stable 10% user cohort sends it
+  // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
   "page_editor_opened",
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
-  // functions/macro-icon/[name].ts; no sampling happens here.
+  // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
+  // a further 10% there (src/lib/decemberEmergencySampling.js).
   "macro_icon_requested",
   // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
   // step was a sample while agent_link_oauth_authorized is sent in full: a
@@ -508,8 +515,16 @@ export const OCTOBER_REDUCED_EVENTS = new Set<string>([
   "writeback_unbound_first_save",
 ]);
 
-/** Keep-probability for an event name/action. Defaults to 1 (always emit). */
+/**
+ * Keep-probability for an event name/action. Defaults to 1 (always emit).
+ * The December 2026 emergency factor (src/lib/decemberEmergencySampling.js)
+ * multiplies on top for its listed events.
+ */
 export function sampleRateFor(name: string, now = Date.now()): number {
+  return roundSampleRate(baseSampleRateFor(name, now) * decemberEmergencyFactor(name, now));
+}
+
+function baseSampleRateFor(name: string, now: number): number {
   let currentRate = 1;
   const dated = Object.prototype.hasOwnProperty.call(DATED_SAMPLE_RATES, name)
     ? DATED_SAMPLE_RATES[name]

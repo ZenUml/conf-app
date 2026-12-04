@@ -143,15 +143,17 @@
     },
     "event_category": {
       "files": [
-        "functions/forge-upload-attachment.ts"
+        "functions/forge-upload-attachment.ts",
+        "src/utils/window.ts"
       ],
-      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; set by the legacy trackEvent() pipeline itself on every legacy event."
     },
     "event_label": {
       "files": [
-        "functions/forge-upload-attachment.ts"
+        "functions/forge-upload-attachment.ts",
+        "src/utils/window.ts"
       ],
-      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; set by the legacy trackEvent() pipeline itself on every legacy event."
     },
     "expanded": {
       "files": [
@@ -495,22 +497,22 @@
     {
       "file": "functions/conversion/service.ts",
       "key": "out[key]",
-      "reason": "Conversion job counters merged by name from the batch stats object (mergeStats); the names are the batch's stat keys."
+      "reason": "mergeStats() merges conversion-job counters by name from the batch stats object; the names are the batch's stat keys."
     },
     {
       "file": "functions/service/macroCountSnapshotAnalytics.ts",
       "key": "counts[`previous_${field}_count`]",
-      "reason": "previous_/current_<field>_count for each COUNT_FIELDS entry; one family of names generated from the field list."
+      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names generated from that list."
     },
     {
       "file": "functions/service/macroCountSnapshotAnalytics.ts",
       "key": "counts[`current_${field}_count`]",
-      "reason": "previous_/current_<field>_count for each COUNT_FIELDS entry; one family of names generated from the field list."
+      "reason": "previous_<field>_count / current_<field>_count for each COUNT_FIELDS entry: one family of names generated from that list."
     },
     {
       "file": "src/components/Viewer/GenericViewer.vue",
       "key": "[propertyName]",
-      "reason": "reportMagicAssessment() takes the property name from its caller; each caller passes a fixed name."
+      "reason": "reportMagicAssessment() takes the property name from its caller; every caller passes magic_availability or magic_default_result (both registered)."
     },
     {
       "file": "src/utils/analytics/publishTiming.ts",
@@ -525,24 +527,24 @@
   ],
   "unresolved": [
     {
-      "file": "functions/service/mixpanelService.ts",
-      "expression": "event",
-      "reason": "mixpanelTrack() transport: spreads the payload its callers built; the callers are scanned."
+      "file": "functions/service/bundleCheckout.ts",
+      "expression": "deps.track(...): call not resolved to a tracking function",
+      "reason": "Bundle checkout events (BundleCheckoutEvent) reach mixpanelTrack through injected deps.track; the scan cannot resolve the injection, so the keys built by record() callers are not checked."
     },
     {
       "file": "functions/service/mixpanelService.ts",
       "expression": "event.properties",
-      "reason": "Service-event transport: spreads MixpanelServiceEvent.properties built by callers; the callers are scanned."
+      "reason": "Service-event transport: spreads MixpanelServiceEvent.properties; the { event, properties } literals that build it are scanned."
     },
     {
       "file": "functions/track.ts",
       "expression": "event.request.json()",
-      "reason": "/track endpoint: forwards the legacy trackEvent() body from the browser; the browser call sites are scanned."
+      "reason": "/track endpoint forwards a TrackRequest body posted by a client; no caller of /track exists in src/ or functions/, so its keys are outside this scan."
     },
     {
       "file": "src/model/saveFailureDiagnosis.ts",
       "expression": "Promise.race([prober.diagnoseCreateNotFound(), timeout])",
-      "reason": "Save-failure probe result (SaveFailureDiagnosis), typed by that interface."
+      "reason": "Save-failure probe result, typed SaveFailureDiagnosis; the prober's return values are not scanned."
     }
   ]
 }

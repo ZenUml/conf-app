@@ -18,6 +18,13 @@
  *     on such a variable.
  *  4. The `properties` member of an object literal that also has an `event`
  *     member (the Mixpanel import shape, MixpanelServiceEvent).
+ *  5. `{ m: v }` where `m` is an interface member typed AnalyticsProperties,
+ *     declared in this file or one it imports (e.g. `EditHandle.props`).
+ *  6. A member call whose name contains "track" (`deps.track(...)`) resolves
+ *     to the wrapper of that name when all such wrappers agree on the argument
+ *     position. Otherwise, and for an unresolved plain call to a wrapper's
+ *     name, its object-literal arguments are checked; with none, the call is
+ *     reported as unresolved.
  *
  * At a sink the scan takes the keys of object literals, follows spreads,
  * conditional and logical branches, and identifiers bound to a same-file
@@ -101,12 +108,13 @@ function vueScript(text: string): string {
 
 function parse({ file, text }: SourceFile): ts.SourceFile {
   const isJs = /\.(js|mjs)$/.test(file);
+  const isJsx = file.endsWith(".jsx");
   return ts.createSourceFile(
     file,
     file.endsWith(".vue") ? vueScript(text) : text,
     ts.ScriptTarget.Latest,
     true,
-    isJs ? ts.ScriptKind.JS : file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    isJsx ? ts.ScriptKind.JSX : isJs ? ts.ScriptKind.JS : file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 }
 
@@ -193,6 +201,10 @@ interface FileInfo {
   assigned: Map<string, ts.Node[]>;
   /** Variables typed AnalyticsProperties. */
   typedVars: Set<string>;
+  /** Interface/type members typed AnalyticsProperties (e.g. `props` in `EditHandle`). */
+  typedMembers: Set<string>;
+  /** Scanned files this file imports from. */
+  importedFiles: Set<string>;
 }
 
 function indexFile(src: SourceFile, known: Set<string>): FileInfo {
@@ -204,6 +216,8 @@ function indexFile(src: SourceFile, known: Set<string>): FileInfo {
     consts: new Map(),
     assigned: new Map(),
     typedVars: new Set(),
+    typedMembers: new Set(),
+    importedFiles: new Set(),
   };
   const walk = (n: ts.Node) => {
     if (isFunctionLike(n)) {
@@ -219,12 +233,17 @@ function indexFile(src: SourceFile, known: Set<string>): FileInfo {
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
       bind(n.left.text, n.right);
     }
+    if (ts.isPropertySignature(n) && n.type && PROPERTY_TYPE.test(n.type.getText(sf))) {
+      const k = propName(n.name);
+      if (k) info.typedMembers.add(k);
+    }
     if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) {
       if (n.initializer) bind(n.name.text, n.initializer);
       if (n.type && PROPERTY_TYPE.test(n.type.getText(sf))) info.typedVars.add(n.name.text);
     }
     if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.importClause?.namedBindings) {
       const target = resolveImport(src.file, n.moduleSpecifier.text, known);
+      if (target) info.importedFiles.add(target);
       const nb = n.importClause.namedBindings;
       if (target && ts.isNamedImports(nb)) {
         for (const el of nb.elements) {
@@ -250,34 +269,58 @@ function indexFile(src: SourceFile, known: Set<string>): FileInfo {
 /** file -> function name -> sink, for wrappers found so far. */
 type WrapperTable = Map<string, Map<string, Sink>>;
 
-function sinkFor(
+const isScoped = (fn: FunctionLike) => !(ts.isMethodDeclaration(fn) || (fn.parent && ts.isPropertyAssignment(fn.parent)));
+
+/** Every wrapper by name, across files: member calls (`deps.track(...)`) resolve by name. */
+function wrappersByName(wrappers: WrapperTable): Map<string, Sink[]> {
+  const out = new Map<string, Sink[]>();
+  for (const table of wrappers.values()) {
+    for (const [name, sink] of table) out.set(name, [...(out.get(name) ?? []), sink]);
+  }
+  return out;
+}
+
+type Resolution = { sink: Sink } | { sink?: undefined; miss: boolean };
+
+/**
+ * What a call does with its arguments. `miss` marks a call that looks like
+ * tracking (its name is an entry point or a wrapper) but resolves to no sink:
+ * the spec reports it instead of dropping its keys.
+ */
+function resolveCall(
   call: ts.CallExpression,
   file: string,
   info: FileInfo,
   wrappers: WrapperTable,
-): Sink | undefined {
+  byName: Map<string, Sink[]>,
+  infos: Map<string, FileInfo>,
+): Resolution {
   const name = calleeName(call);
-  if (name === undefined) return undefined;
-  const isMember = !ts.isIdentifier(call.expression);
-  const thisCall = isMember && (call.expression as ts.PropertyAccessExpression).expression.kind === ts.SyntaxKind.ThisKeyword;
-  // A plain call or this.method() resolves to the file's own declaration first.
-  if (!isMember || thisCall) {
-    if (info.declared.has(name)) {
-      const w = wrappers.get(file)?.get(name);
-      return w && { ...w, via: `${name}()` };
-    }
+  if (name === undefined) return { miss: false };
+  const via = `${name}()`;
+  const entry = Object.prototype.hasOwnProperty.call(TRACKING_CALLS, name) ? TRACKING_CALLS[name] : undefined;
+  const local = info.declared.get(name) ?? [];
+  const ownWrapper = wrappers.get(file)?.get(name);
+  if (ts.isIdentifier(call.expression)) {
+    // Plain call: a function in scope in this file, else its import, else the entry point.
+    if (local.some(isScoped)) return ownWrapper ? { sink: { ...ownWrapper, via } } : { miss: false };
     const imp = info.imports.get(name);
-    if (imp) {
-      const w = wrappers.get(imp[0])?.get(imp[1]);
-      if (w) return { ...w, via: `${name}()` };
-    }
+    const imported = imp && wrappers.get(imp[0])?.get(imp[1]);
+    if (imported) return { sink: { ...imported, via } };
+    // Imported from a scanned module that declares it, and not a wrapper there.
+    if (imp && infos.get(imp[0])?.declared.has(imp[1]) && !entry) return { miss: false };
+    if (entry) return { sink: { ...entry, via } };
+    return { miss: byName.has(name) };
   }
-  if (Object.prototype.hasOwnProperty.call(TRACKING_CALLS, name)) {
-    // A same-named local function that is not a wrapper shadows the entry point.
-    if (!isMember && info.declared.has(name)) return undefined;
-    return { ...TRACKING_CALLS[name], via: `${name}()` };
-  }
-  return undefined;
+  const thisCall = (call.expression as ts.PropertyAccessExpression).expression.kind === ts.SyntaxKind.ThisKeyword;
+  if (thisCall && local.some((f) => !isScoped(f))) return ownWrapper ? { sink: { ...ownWrapper, via } } : { miss: false };
+  // Other member calls (`deps.track(...)`, `tracking.trackX(...)`): by name, when
+  // unambiguous. Only names that say "track": `store.record(...)` is not tracking.
+  if (!/track/i.test(name)) return { miss: false };
+  const candidates = [...(byName.get(name) ?? []), ...(entry ? [entry] : [])];
+  const indexes = new Set(candidates.map((c) => c.index));
+  if (candidates.length && indexes.size === 1) return { sink: { ...candidates[0], via } };
+  return { miss: candidates.length > 0 };
 }
 
 interface Leaf {
@@ -396,17 +439,58 @@ function expand(
 
 const line = (sf: ts.SourceFile, n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 
+/** Members typed AnalyticsProperties that a file can construct: its own and its imports'. */
+function typedMembersFor(info: FileInfo, infos: Map<string, FileInfo>): Set<string> {
+  const out = new Set(info.typedMembers);
+  for (const f of info.importedFiles) for (const m of infos.get(f)?.typedMembers ?? []) out.add(m);
+  return out;
+}
+
+/** A parameter of an enclosing function, annotated AnalyticsProperties. */
+function typedParam(e: ts.Expression, sf: ts.SourceFile): boolean {
+  if (!ts.isIdentifier(e)) return false;
+  for (const fn of enclosingFunctions(e)) {
+    const p = fn.parameters.find((x) => ts.isIdentifier(x.name) && x.name.text === e.text);
+    if (p) return !!p.type && PROPERTY_TYPE.test(p.type.getText(sf));
+  }
+  return false;
+}
+
+/** An object literal, or a same-file name bound to one. */
+function objectLike(e: ts.Expression, info: FileInfo): boolean {
+  if (ts.isObjectLiteralExpression(e)) return true;
+  if (ts.isCallExpression(e) && /^Object\.(assign|freeze)$/.test(e.expression.getText())) return true;
+  if (ts.isIdentifier(e)) return (info.consts.get(e.text) ?? []).some((v) => ts.isObjectLiteralExpression(unwrap(v)));
+  return false;
+}
+
 const TYPED: Sink = { index: -1, via: "AnalyticsProperties type" };
 
 /** Sink expressions in one file: (expression, envelope, the call that made it a sink). */
-function sinkExpressions(file: string, info: FileInfo, wrappers: WrapperTable): Array<[ts.Expression, Sink]> {
+function sinkExpressions(
+  file: string,
+  infos: Map<string, FileInfo>,
+  wrappers: WrapperTable,
+  misses?: ts.CallExpression[],
+): Array<[ts.Expression, Sink]> {
+  const info = infos.get(file)!;
   const { sf } = info;
+  const byName = wrappersByName(wrappers);
+  const members = typedMembersFor(info, infos);
   const typed = (t: ts.TypeNode | undefined) => !!t && PROPERTY_TYPE.test(t.getText(sf));
   const out: Array<[ts.Expression, Sink]> = [];
   const visit = (n: ts.Node) => {
     if (ts.isCallExpression(n)) {
-      const sink = sinkFor(n, file, info, wrappers);
-      if (sink && n.arguments[sink.index]) out.push([n.arguments[sink.index], sink]);
+      const r = resolveCall(n, file, info, wrappers, byName, infos);
+      if (r.sink && n.arguments[r.sink.index]) out.push([n.arguments[r.sink.index], r.sink]);
+      else if (!r.sink && r.miss) {
+        // A tracking-looking call the scan cannot resolve (an injected `track`,
+        // `deps.track`, the SDK's `mixpanel.track`): check every object argument.
+        const objects = n.arguments.filter((a) => objectLike(unwrap(a), info) || typedParam(unwrap(a), sf));
+        const via = `${calleeName(n)}() (unresolved callee; object arguments checked)`;
+        for (const a of objects) out.push([a, { index: -1, via }]);
+        if (objects.length === 0) misses?.push(n);
+      }
     }
     if (ts.isVariableDeclaration(n) && typed(n.type) && n.initializer) out.push([n.initializer, TYPED]);
     if ((ts.isSatisfiesExpression(n) || ts.isAsExpression(n)) && typed(n.type)) out.push([n.expression, TYPED]);
@@ -420,6 +504,10 @@ function sinkExpressions(file: string, info: FileInfo, wrappers: WrapperTable): 
         };
         ts.forEachChild(n.body, ret);
       }
+    }
+    // `{ props }` where `props` is a member typed AnalyticsProperties here or in an imported module.
+    if ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && members.has(propName(n.name) ?? "")) {
+      out.push([ts.isPropertyAssignment(n) ? n.initializer : n.name, { index: -1, via: "AnalyticsProperties member" }]);
     }
     if (ts.isObjectLiteralExpression(n)) {
       let hasEvent = false;
@@ -450,8 +538,7 @@ function findWrappers(files: SourceFile[], infos: Map<string, FileInfo>): Wrappe
   for (let round = 0; round < 10; round++) {
     const before = size();
     for (const { file } of files) {
-      const info = infos.get(file)!;
-      for (const [expr, sink] of sinkExpressions(file, info, wrappers)) {
+      for (const [expr, sink] of sinkExpressions(file, infos, wrappers)) {
         expand(expr, infos, sink.envelope, () => {}, (leaf) => {
           if (!ts.isIdentifier(leaf.expr)) return;
           const id = leaf.expr.text;
@@ -486,7 +573,8 @@ export function scanSources(files: SourceFile[]): ScanResult {
   for (const { file } of files) {
     const info = infos.get(file)!;
     const { sf } = info;
-    for (const [expr, sink] of sinkExpressions(file, info, wrappers)) {
+    const misses: ts.CallExpression[] = [];
+    for (const [expr, sink] of sinkExpressions(file, infos, wrappers, misses)) {
       expand(
         expr,
         infos,
@@ -509,11 +597,22 @@ export function scanSources(files: SourceFile[]): ScanResult {
             );
             const name = fn && functionName(fn);
             if (name && wrappers.get(lsf.fileName)?.has(name)) return; // followed through its callers
+            // A parameter of an entry point itself: its callers are the sinks.
+            if (name && fn && isTopLevel(fn) && Object.prototype.hasOwnProperty.call(TRACKING_CALLS, name)) return;
           }
+          // `handle.props` read from a member typed AnalyticsProperties: checked where it is built.
+          if (ts.isPropertyAccessExpression(leaf.expr) && typedMembersFor(infos.get(lsf.fileName)!, infos).has(leaf.expr.name.text)) return;
           const text = leaf.expr.getText(lsf).replace(/\s+/g, " ");
           result.unresolved.push({ file: lsf.fileName, line: line(lsf, leaf.expr), expression: text.slice(0, 80) });
         },
       );
+    }
+    for (const call of misses) {
+      result.unresolved.push({
+        file,
+        line: line(sf, call),
+        expression: `${call.expression.getText(sf).replace(/\s+/g, " ")}(...): call not resolved to a tracking function`,
+      });
     }
     // `x.key = v` on a variable typed AnalyticsProperties.
     for (const id of info.typedVars) {
@@ -564,7 +663,7 @@ export function registeredNames(typesSource: string): Set<string> {
 }
 
 const SKIP_DIR = new Set(["node_modules", "dist", "__fixtures__", "fixtures", "__mocks__"]);
-const EXT = /\.(ts|tsx|js|mjs|vue)$/;
+const EXT = /\.(ts|tsx|js|jsx|mjs|vue)$/;
 const NOT_SOURCE = /\.(spec|test|node-test|stories)\.[a-z]+$|\.d\.ts$/;
 
 export function readSources(root: string, dirs: string[]): SourceFile[] {

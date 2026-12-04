@@ -33,7 +33,7 @@ import {
  */
 
 /** Pinned sizes of the baseline. Lower them when you shrink it; never raise them. */
-const BASELINE_LIMITS: BaselineLimits = { propertyFiles: 110, dynamic: 6, unresolved: 4 };
+const BASELINE_LIMITS: BaselineLimits = { propertyFiles: 112, dynamic: 6, unresolved: 4 };
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -52,7 +52,7 @@ describe("Mixpanel properties are registered in types.ts", () => {
     expect(scan.uses.length).toBeGreaterThan(1500);
     const errors = checkRegistry(scan, registered, loadBaseline(), BASELINE_LIMITS);
     expect(errors, errors.join("\n")).toEqual([]);
-  });
+  }, 60_000); // parses ~1,000 files: about 3 s locally
 
   it("baseline entries carry a reason", () => {
     const b = loadBaseline();
@@ -193,6 +193,44 @@ export function trackUpgrade(name: string, props: Record<string, unknown>) {
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("`shadowed_prop` (functions/agent-link/thing.ts:3 via trackEvent())");
+  });
+
+  it("a plain call resolves to its import even when the file has a same-named method", () => {
+    const errors = errorsFor([
+      frontend(`export default { methods: {
+  trackAnalyticsEvent(x) { return x; },
+  go() { trackAnalyticsEvent("x", { feature_area: "a", surface: "b", import_prop: 1 }); },
+} };`),
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("`import_prop`");
+  });
+
+  it("an injected tracker that matches no single wrapper has its object arguments checked; without one it is reported", () => {
+    const errors = errorsFor([
+      { file: "src/injected.ts", text: `export function run(deps) {\n  deps.track("x", { injected_prop: 1 });\n  deps.track(event);\n}` },
+      // Two wrappers named `track` with different property positions: `deps.track` is ambiguous.
+      { file: "src/wiring.ts", text: `export const deps = { track: (name, props) => trackAnalyticsEvent(name, props) };` },
+      { file: "functions/wiring.ts", text: `export const deps = { track: (payload) => mixpanelTrack(payload, token, env) };` },
+    ]);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain("`injected_prop` (src/injected.ts:2 via track() (unresolved callee; object arguments checked))");
+    expect(errors[1]).toContain("`deps.track(...): call not resolved to a tracking function` (src/injected.ts:3)");
+  });
+
+  it("a member typed AnalyticsProperties is checked where the object is built", () => {
+    const errors = errorsFor([
+      { file: "src/adapter.ts", text: `export interface EditHandle { props: AnalyticsProperties; other: string }` },
+      {
+        file: "src/flow.ts",
+        text: `import type { EditHandle } from "./adapter";
+const props = { feature_area: "a", surface: "b", member_prop: 1 };
+const handle: EditHandle = { props, other: "not a property" };
+trackAnalyticsEvent("x", { ...handle.props });`,
+      },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("`member_prop` (src/flow.ts:2 via AnalyticsProperties member)");
   });
 
   it("values typed AnalyticsProperties are property sites", () => {

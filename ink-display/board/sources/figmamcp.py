@@ -1,8 +1,8 @@
 """FIGMAMCP cell: installs of the FigmaMCP plugin that made at least one tool call. Mixpanel JQL, read-only.
 
 Event px_usage with product=figmamcp in project 3373228; calls = calls_ok + calls_err. The event has no
-installId property, so the install identity is distinct_id (equal to $user_id on every event checked
-2026-12-04). active_7d = distinct ids with calls on any of the last 7 Melbourne days, including today;
+installId property: the FigmaMCP site-worker sends the installId as distinct_id (mirror(..., installId, ...)
+and the hourly fold's distinct_id: b.installId), so distinct_id is the install identity. active_7d = distinct ids with calls on any of the last 7 Melbourne days, including today;
 internal ids (is_internal) are counted and also reported separately. daily = the same count per day, 14 days.
 """
 from __future__ import annotations

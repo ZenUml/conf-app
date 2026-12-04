@@ -456,37 +456,37 @@
   "rows": [
    {
     "customer": "acme-widgets",
-    "phrase": "owner answer: approve a first note to the admin",
+    "phrase": "owner answer: approve a reply draft",
     "days": 31,
     "overdue": true
    },
    {
     "customer": "globex",
-    "phrase": "owner answer: approve confirmation mails",
+    "phrase": "owner answer: approve a renewal note",
     "days": 19,
     "overdue": true
    },
    {
     "customer": "initech",
-    "phrase": "owner action: finish Google re-verification",
+    "phrase": "owner action: renew an API key",
     "days": 12,
     "overdue": true
    },
    {
     "customer": "umbrella-corp",
-    "phrase": "owner answer: reply to the reseller, or close",
+    "phrase": "owner answer: pick a discount",
     "days": 6,
     "overdue": true
    },
    {
     "customer": "hooli",
-    "phrase": "owner answer: file an issue for the feedback",
+    "phrase": "owner answer: confirm a refund",
     "days": 1,
     "overdue": false
    },
    {
     "customer": "vandelay",
-    "phrase": "owner answer: authorise a status-only trial",
+    "phrase": "owner answer: approve a trial extension",
     "days": 0,
     "overdue": false
    }

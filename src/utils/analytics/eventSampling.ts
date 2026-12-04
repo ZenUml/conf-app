@@ -137,6 +137,12 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // By-id custom content fetch failed without proving the content absent
+  // (#1014), rate 1. Carved out of customcontent_orphan_observed, where it was
+  // `recoverable: probe_skipped_no_probe_result`: 290 weighted events in the 7
+  // days to 2026-12-04 (orphan_observed is sampled at 0.1). At full rate that
+  // is ~1,250 a month (0.13% of the 1M cap). Failure-class, so never reduced.
+  "customcontent_fetch_unavailable",
   // "Share it with your team" strip (2026-11-28), rate 1. One shown event per
   // first diagram create on a Lite/Full site with at most 5 diagrams, shown once
   // per account per site; copied and dismissed follow at most once each.

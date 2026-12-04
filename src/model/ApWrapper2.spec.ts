@@ -2299,6 +2299,36 @@ describe('ApWrapper2', () => {
       return call![2] as Record<string, unknown>;
     }
 
+    // Production spot check (zenuml, 2026-12-04, blog post 3210150070): the
+    // backup PNG existed, but every later view POSTed it again and got the v1
+    // "same file name" 400, because the existence read went to
+    // /api/v2/pages/{blogId}/attachments, which answers 404 for a blog post.
+    // /api/v2/blogposts/{id}/attachments returns it.
+    it('reads attachments from /blogposts/ when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      (forgeGlobalMod.default as any).forgeContext.extension.location = 'https://site.atlassian.net/wiki/spaces/S/blog/1';
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [{ id: 'att1', downloadLink: '/d' }] });
+
+      const found = await wrapper.getAttachmentsV2('901', { filename: 'zenuml-1.png' });
+
+      expect(vi.mocked(forgeRequest).mock.calls.map((c) => c[0])).toContain(
+        '/wiki/api/v2/blogposts/901/attachments?filename=zenuml-1.png',
+      );
+      expect(found.map((a: any) => a.id)).toEqual(['att1']);
+    });
+
+    it('still reads /pages/ for another content id than the blog-post host', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      (forgeGlobalMod.default as any).forgeContext.extension.location = 'https://site.atlassian.net/wiki/spaces/S/blog/1';
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      await wrapper.getAttachmentsV2('555', { filename: 'zenuml-1.png' });
+
+      expect(vi.mocked(forgeRequest).mock.calls.map((c) => c[0])).toContain(
+        '/wiki/api/v2/pages/555/attachments?filename=zenuml-1.png',
+      );
+    });
+
     it('creates under blogPostId, not pageId, when the host is a blog post', async () => {
       setHost({ id: '901', type: 'blogpost' });
       vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });

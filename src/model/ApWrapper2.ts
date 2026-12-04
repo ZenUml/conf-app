@@ -1534,10 +1534,15 @@ export default class ApWrapper2 {
   }
 
   async getAttachmentsV2(pageId?: string, queryParameters?: any): Promise<Array<Attachment>> {
-    pageId = pageId || await this._getCurrentPageId();
+    const hostId = await this._getCurrentPageId();
+    pageId = pageId || hostId;
     queryParameters = queryParameters || {};
     const param = Object.keys(queryParameters).reduce((acc, i) => `${acc}${acc ? '&' : ''}${i}=${queryParameters[i]}`, '');
-    const url = `/api/v2/pages/${pageId}/attachments${param ? `?${param}` : ''}`;
+    // A blog post's attachments are under /blogposts/; /pages/{blogId} answers
+    // 404, so the backup-PNG existence check never saw the PNG and every view
+    // re-POSTed it into a "same file name" 400 (zenuml prod, 2026-12-04).
+    const collection = this._isBlogPostHost() && String(pageId) === String(hostId) ? 'blogposts' : 'pages';
+    const url = `/api/v2/${collection}/${pageId}/attachments${param ? `?${param}` : ''}`;
     const response = await this.request(url);
     const base = await this._getBaseUrl();
     return response?.results && response?.results.map((a: any) => Object.assign(a, {

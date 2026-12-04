@@ -42,7 +42,7 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(self.store.due("mixpanel", T0))
 
     def test_intervals(self):
-        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300})
+        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300})
 
     def test_save_and_load_round_trip(self):
         self.assertIsNone(self.store.load("revenue"))

@@ -61,7 +61,12 @@ def build(doc: dict, now: dt.datetime) -> dict:
     limit = MARK_ALL_AFTER if rows and all(r["_wait"] > MARK_AFTER for r in rows) else MARK_AFTER
     for row in rows:
         row["marked"] = row.pop("_wait") > limit
+    by_source: dict[str, int] = {}
+    for row in rows:
+        key = row["source"] or "unknown"
+        by_source[key] = by_source.get(key, 0) + 1
     return {"count": len(rows), "oldest_days": rows[0]["days"] if rows else None, "rows": rows,
+            "by_source": by_source,
             "generated_at": doc.get("generated_at"), "errors": len(doc.get("errors") or []),
             "checked_at": now.isoformat(timespec="minutes")}
 

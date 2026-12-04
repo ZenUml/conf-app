@@ -37,6 +37,13 @@ class WaitingTest(unittest.TestCase):
         self.assertEqual(out["rows"][1]["ask"], "confirm a refund")
         self.assertEqual(out["generated_at"], "2026-12-03T23:00:00Z")
         self.assertEqual(out["errors"], 0)
+        self.assertEqual(out["by_source"], {"jira": 1, "email": 1, "queue": 1})
+
+    def test_source_counts_cover_every_item_not_only_shown_rows(self):
+        items = [item(f"s{i}", "2026-12-01T10:00:00+11:00", source=src)
+                 for i, src in enumerate(["jira", "jira", "email", "queue", "queue", "queue", "slack", ""])]
+        self.assertEqual(waiting.build({"items": items}, NOW)["by_source"],
+                         {"jira": 2, "email": 1, "queue": 3, "slack": 1, "unknown": 1})
 
     def test_utc_and_offset_timestamps_give_the_same_days(self):
         a = waiting.build({"items": [item("a", "2026-11-30T23:00:00Z")]}, NOW)["rows"][0]["days"]
@@ -124,40 +131,40 @@ class FigmaMcpTest(unittest.TestCase):
 
 
 class DiagramlyTest(unittest.TestCase):
-    def rows(self):
-        utc = dt.timezone.utc
-        return [
-            ("FAILED", dt.datetime(2026, 12, 3, 22, 0, tzinfo=utc)),
-            ("COMPLETED", dt.datetime(2026, 12, 3, 12, 0, tzinfo=utc)),
-            ("COMPLETED", dt.datetime(2026, 12, 3, 0, 0, tzinfo=utc)),
-            ("RUNNING", dt.datetime(2026, 12, 3, 22, 30, tzinfo=utc)),
-            ("FAILED", dt.datetime(2026, 12, 2, 22, 0, tzinfo=utc)),  # 25 h ago: chart only
-            ("FAILED", dt.datetime(2026, 11, 20, 0, 0, tzinfo=utc)),  # outside both
-        ]
-
-    def test_last_24h_ratio_and_seven_day_failed_bars(self):
-        out = diagramly.build(self.rows(), NOW)
-        self.assertEqual((out["failed_24h"], out["finished_24h"]), (1, 3))
-        self.assertEqual(len(out["daily"]), 7)
-        self.assertEqual(out["daily"][-1], {"day": "12-04", "failed": 1})
-        self.assertEqual(out["daily"][-2], {"day": "12-03", "failed": 1})
+    """Signed-in users who generated a diagram per Melbourne day: 14 full days plus today (partial)."""
+    def test_build_gives_fourteen_full_days_plus_today_marked_partial(self):
+        counts = {dt.date(2026, 12, 4): 3, dt.date(2026, 12, 3): 6, dt.date(2026, 11, 20): 7, dt.date(2026, 11, 19): 99}
+        out = diagramly.build(counts, NOW)
+        self.assertEqual(len(out["daily"]), 15)
+        self.assertEqual(out["daily"][0], {"day": "11-20", "users": 7})
+        self.assertEqual(out["daily"][-2], {"day": "12-03", "users": 6})
+        self.assertEqual(out["daily"][-1], {"day": "12-04", "users": 3, "partial": True})
+        self.assertTrue(out["includes_internal"])
         self.assertNotIn("sample", out)
 
-    def test_query_keeps_only_the_first_request_of_each_session_and_is_read_only(self):
-        self.assertIn('DISTINCT ON ("sessionHash")', diagramly.SQL)
-        self.assertIn('ORDER BY "sessionHash", "createdAt"', diagramly.SQL)
-        self.assertTrue(diagramly.SQL.lstrip().startswith("SELECT"))
-        self.assertEqual(diagramly.READ_ONLY_ARGS, ["-c", "BEGIN READ ONLY", "-c", diagramly.SQL, "-c", "COMMIT"])
+    def test_fetch_calls_the_plugged_query_with_the_window(self):
+        calls = []
+        def query(first, last):
+            calls.append((first, last))
+            return {last: 5}
+        out = diagramly.fetch(query=query, now=NOW)
+        self.assertEqual(calls, [(dt.date(2026, 11, 20), dt.date(2026, 12, 4))])
+        self.assertEqual(out["daily"][-1]["users"], 5)
 
-    def test_fetch_refuses_without_a_read_only_url_and_refuses_owner_roles(self):
-        with self.assertRaisesRegex(RuntimeError, "read-only"):
-            diagramly.fetch(url="")
-        with self.assertRaisesRegex(RuntimeError, "owner"):
-            diagramly.fetch(url="postgresql://neondb_owner:x@host/db")
+    def test_jql_filters_match_the_confirmed_definition(self):
+        script = diagramly.jql(dt.date(2026, 11, 20), dt.date(2026, 12, 4))
+        for part in ("diagram_generated", "product_type=='diagramly-web'", "environment=='production'",
+                     "p.user_id", "p.diagram_id", "2026-11-19", "2026-12-04"):
+            self.assertIn(part, script)
 
-    def test_sample_is_marked(self):
-        self.assertTrue(diagramly.sample(NOW)["sample"])
-        self.assertEqual(len(diagramly.sample(NOW)["daily"]), 7)
+    def test_mixpanel_rows_become_distinct_users_per_melbourne_day(self):
+        def hour(*args):
+            return int(dt.datetime(*args, tzinfo=MEL).timestamp() // 3600)
+        rows = [{"key": [hour(2026, 12, 4, 0, 30), "u1"], "value": 2},
+                {"key": [hour(2026, 12, 4, 9, 0), "u1"], "value": 1},
+                {"key": [hour(2026, 12, 4, 9, 0), "u2"], "value": 1},
+                {"key": [hour(2026, 12, 3, 23, 0), "u3"], "value": 1}]
+        self.assertEqual(diagramly.distinct_per_day(rows), {dt.date(2026, 12, 4): 2, dt.date(2026, 12, 3): 1})
 
 
 if __name__ == "__main__":

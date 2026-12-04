@@ -1,4 +1,4 @@
-"""The SIGNALS row that replaced GCP: customers waiting (left), FigmaMCP and Diagramly (right, stacked)."""
+"""The SIGNALS row: customers waiting (left), FigmaMCP and Diagramly daily charts (right, stacked)."""
 import io
 import unittest
 from datetime import datetime
@@ -10,18 +10,20 @@ from PIL import Image
 import layout
 
 NOW = datetime(2026, 12, 4, 10, 0)
-TOP, HEIGHT = 1066, 403
+TOP, HEIGHT = 1116, 353
 
 WAITING = {"count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
+           "by_source": {"jira": 1, "email": 1, "queue": 1},
            "rows": [{"customer": "acme-widgets", "ask": "approve a first note", "days": 12, "marked": True},
                     {"customer": "globex", "ask": "reply to the reseller", "days": 5, "marked": True},
                     {"customer": "initech", "ask": "file an issue", "days": 1, "marked": False}]}
 FIGMA = {"active_7d": 21, "goal": 30, "goal_date": "12-20", "checked_at": "2026-12-04T09:58+11:00",
          "daily": [{"day": f"11-{d:02d}", "active": d % 7 + 3} for d in range(21, 31)]
          + [{"day": f"12-{d:02d}", "active": d + 8} for d in range(1, 5)]}
-DIAGRAMLY = {"failed_24h": 3, "finished_24h": 41, "window": "last 24 h", "checked_at": "2026-12-04T09:58+11:00",
-             "daily": [{"day": f"11-{d:02d}", "failed": d % 4} for d in range(28, 31)]
-             + [{"day": f"12-{d:02d}", "failed": d} for d in range(1, 5)]}
+DIAGRAMLY = {"checked_at": "2026-12-04T09:58+11:00", "includes_internal": True,
+             "daily": [{"day": f"11-{d:02d}", "users": d % 5 + 2} for d in range(20, 31)]
+             + [{"day": f"12-{d:02d}", "users": d + 3} for d in range(1, 4)]
+             + [{"day": "12-04", "users": 2, "partial": True}]}
 ALL = {"waiting": WAITING, "figmamcp": FIGMA, "diagramly": DIAGRAMLY}
 
 
@@ -37,9 +39,8 @@ def texts(sections=ALL, stale=()):
 
 
 class GeometryTest(unittest.TestCase):
-    def test_signals_row_takes_the_old_gcp_slot(self):
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws"])
-        self.assertNotIn("gcp", layout.SECTIONS)
+    def test_signals_row_takes_the_space_freed_by_gcp_and_new_customers(self):
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "gcp", "signals", "aws"])
         _, top, height = layout.SECTIONS["signals"]
         self.assertEqual((top, height), (TOP, HEIGHT))
 
@@ -52,15 +53,15 @@ class GeometryTest(unittest.TestCase):
         dx, dy, dw, dh = cells["diagramly"]
         self.assertEqual((fx, fx + fw, dx, dx + dw), (layout.DIV, layout.R, layout.DIV, layout.R))
         self.assertEqual((fy, fy + fh, dy + dh), (TOP, dy, TOP + HEIGHT))
-        self.assertTrue(195 <= fh <= 205)
+        self.assertTrue(170 <= fh <= 180)
 
     def test_dividers_and_row_rules(self):
         page = render()
-        self.assertEqual(page.getpixel((layout.DIV, TOP + 200)), 0)  # vertical split
+        self.assertEqual(page.getpixel((layout.DIV, TOP + 176)), 0)  # vertical split
         _, dy, _, _ = layout.SIGNAL_CELLS["diagramly"]
         self.assertEqual(page.getpixel((layout.COL2 + 20, dy)), 0)  # rule between the two right cells
         self.assertEqual(page.getpixel((layout.L + 20, dy)), 255)  # ... only on the right half
-        for y in (1064, 1467):
+        for y in (1114, 1467):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_every_text_stays_inside_its_cell(self):
@@ -76,11 +77,15 @@ class GeometryTest(unittest.TestCase):
 
 class FormattingTest(unittest.TestCase):
     def test_numbers(self):
-        self.assertEqual(layout.goal_text(21, 30), "21 / 30")
-        self.assertEqual(layout.ratio_text(3, 41), "3 / 41")
-        self.assertIsNone(layout.ratio_text(0, 0))
+        self.assertFalse(hasattr(layout, "goal_text"))
         self.assertEqual(layout.oldest_text(42), "oldest 42d")
         self.assertEqual(layout.oldest_text(None), "nothing waiting")
+
+    def test_source_summary_names_tickets_email_and_decisions(self):
+        self.assertEqual(layout.source_summary({"jira": 2, "email": 1, "queue": 1}), "tickets 2 · email 1 · decisions 1")
+        self.assertEqual(layout.source_summary({"queue": 3, "jira": 0}), "decisions 3")
+        self.assertEqual(layout.source_summary({"email": 1, "slack": 2}), "email 1 · other 2")
+        self.assertEqual(layout.source_summary({}), "")
 
 
 class FontFallbackTest(unittest.TestCase):
@@ -129,7 +134,7 @@ class CellContentTest(unittest.TestCase):
         self.assertEqual(sum(v.startswith("site-") for v in values), layout.WAIT_ROWS)
         self.assertEqual(layout.WAIT_ROWS, 4)
         more = [(x, y) for x, y, v in texts({"waiting": many}) if v == "+4 more"]
-        self.assertEqual(more, [(layout.DIV - 24, TOP + 108)])  # on the count line, clear of the rows
+        self.assertEqual(more, [(layout.DIV - 24, TOP + layout.WAIT_COUNT_Y)])  # on the count line, clear of the rows
         for x, y, v in texts({"waiting": many}):
             if x < layout.DIV and TOP < y < TOP + HEIGHT + 20:
                 self.assertLess(y, TOP + HEIGHT - 4, v)
@@ -150,21 +155,46 @@ class CellContentTest(unittest.TestCase):
         errs = [v for _, _, v in texts({"waiting": dict(WAITING, errors=2)})]
         self.assertIn("!", errs)
 
-    def test_figmamcp_goal_number_and_line(self):
-        values = [v for _, _, v in texts()]
-        self.assertIn("FIGMAMCP", values)
-        self.assertIn("21 / 30", values)
-        self.assertIn("goal by 12-20", values)
-        plain = render({"figmamcp": dict(FIGMA, daily=[])})
-        self.assertNotEqual(plain.crop((1000, TOP, 1348, TOP + 200)).tobytes(),
-                            render().crop((1000, TOP, 1348, TOP + 200)).tobytes())
+    def test_waiting_source_line_sits_under_the_big_number(self):
+        seen = texts()
+        line = [(x, y) for x, y, v in seen if v == "tickets 1 · email 1 · decisions 1"]
+        count = [y for x, y, v in seen if v == "3" and x < layout.DIV]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line[0][0], layout.L)
+        self.assertGreater(line[0][1], count[0])
+        first_row = min(y for x, y, v in seen if v in ("acme-widgets", "globex", "initech"))
+        self.assertLess(line[0][1], first_row - 24)
 
-    def test_diagramly_ratio_and_empty_state(self):
-        values = [v for _, _, v in texts()]
+    def test_figmamcp_is_a_daily_line_with_the_latest_value_only(self):
+        seen = texts()
+        values = [v for _, _, v in seen]
+        self.assertIn("FIGMAMCP", values)
+        self.assertNotIn("21 / 30", values)
+        self.assertFalse(any(v.startswith("goal") for v in values))
+        latest = [(x, y) for x, y, v in seen if v == "12" and x > layout.R - 70 and y < TOP + 176]
+        self.assertEqual(len(latest), 1)  # 12-04 value labelled at the end of the line
+        self.assertGreater(latest[0][0], layout.R - 70)
+        plain = render({"figmamcp": dict(FIGMA, daily=[])})
+        self.assertNotEqual(plain.crop((layout.COL2, TOP + 40, 1348, TOP + 150)).tobytes(),
+                            render().crop((layout.COL2, TOP + 40, 1348, TOP + 150)).tobytes())
+
+    def test_diagramly_is_daily_bars_with_today_hollow_and_labelled(self):
+        page = render()
+        seen = texts()
+        values = [v for _, _, v in seen]
         self.assertIn("DIAGRAMLY", values)
-        self.assertIn("3 / 41", values)
-        none = [v for _, _, v in texts({"diagramly": dict(DIAGRAMLY, failed_24h=0, finished_24h=0)})]
-        self.assertIn("no finished requests", none)
+        self.assertIn("signed-in users who generated a diagram / day", values)
+        self.assertIn("incl. internal", values)
+        self.assertIn("today", values)
+        _, dy, _, dh = layout.SIGNAL_CELLS["diagramly"]
+        latest = [(x, y) for x, y, v in seen if v == "2" and x > layout.R - 70 and dy < y < dy + dh]
+        self.assertEqual(len(latest), 1)
+        x0, x1, yt, yb = layout.signal_chart_box(dy)
+        width = (x1 - x0) / 15
+        centres = [round(x0 + (i + 0.5) * width) for i in range(15)]
+        self.assertEqual([page.getpixel((x, yb - 2)) for x in centres[:14]], [0] * 14)
+        self.assertEqual(page.getpixel((centres[14], yb - 6)), 255)  # partial day: outline only
+        self.assertIn("no data yet", [v for _, _, v in texts({"diagramly": dict(DIAGRAMLY, daily=[])})])
 
     def test_sample_marker_only_on_sample_cells(self):
         values = [v for _, _, v in texts({**ALL, "diagramly": dict(DIAGRAMLY, sample=True)})]

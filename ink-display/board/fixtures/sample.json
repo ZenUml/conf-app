@@ -497,13 +497,16 @@
     "days": 3,
     "marked": false
    }
-  ]
+  ],
+  "by_source": {
+   "jira": 1,
+   "email": 3,
+   "queue": 2
+  }
  },
  "figmamcp": {
   "active_7d": 21,
-  "internal_7d": 2,
-  "goal": 30,
-  "goal_date": "12-20",
+  "internal_7d": 1,
   "checked_at": "2026-11-06T17:00+11:00",
   "daily": [
    {
@@ -565,39 +568,177 @@
   ]
  },
  "diagramly": {
-  "failed_24h": 3,
-  "finished_24h": 38,
-  "window": "last 24 h",
+  "includes_internal": true,
   "checked_at": "2026-11-06T17:20+11:00",
-  "sample": true,
   "daily": [
    {
+    "day": "10-23",
+    "users": 7
+   },
+   {
+    "day": "10-24",
+    "users": 6
+   },
+   {
+    "day": "10-25",
+    "users": 10
+   },
+   {
+    "day": "10-26",
+    "users": 5
+   },
+   {
+    "day": "10-27",
+    "users": 7
+   },
+   {
+    "day": "10-28",
+    "users": 1
+   },
+   {
+    "day": "10-29",
+    "users": 5
+   },
+   {
+    "day": "10-30",
+    "users": 0
+   },
+   {
     "day": "10-31",
-    "failed": 2
+    "users": 3
    },
    {
     "day": "11-01",
-    "failed": 0
+    "users": 4
    },
    {
     "day": "11-02",
-    "failed": 3
+    "users": 2
    },
    {
     "day": "11-03",
-    "failed": 1
+    "users": 0
    },
    {
     "day": "11-04",
-    "failed": 4
+    "users": 3
    },
    {
     "day": "11-05",
-    "failed": 2
+    "users": 6
    },
    {
     "day": "11-06",
-    "failed": 3
+    "users": 3,
+    "partial": true
+   }
+  ]
+ },
+ "gcp": {
+  "today": "$21",
+  "yesterday": "$44",
+  "month_label": "NOV",
+  "month": "$180",
+  "credit": "$1,772",
+  "credit_total": "$2K",
+  "daily": [
+   {
+    "day": "24",
+    "cost": 0.01
+   },
+   {
+    "day": "25",
+    "cost": 0.01
+   },
+   {
+    "day": "26",
+    "cost": 0.01
+   },
+   {
+    "day": "27",
+    "cost": 0.19
+   },
+   {
+    "day": "28",
+    "cost": 0.5
+   },
+   {
+    "day": "29",
+    "cost": 0.16
+   },
+   {
+    "day": "30",
+    "cost": 3.32
+   },
+   {
+    "day": "31",
+    "cost": 30.99
+   },
+   {
+    "day": "1",
+    "cost": 14.12
+   },
+   {
+    "day": "2",
+    "cost": 74.89
+   },
+   {
+    "day": "3",
+    "cost": 21.71
+   },
+   {
+    "day": "4",
+    "cost": 13.67
+   },
+   {
+    "day": "5",
+    "cost": 43.64
+   },
+   {
+    "day": "6",
+    "cost": 20.91
+   }
+  ],
+  "servers": [
+   {
+    "name": "ci-large-central",
+    "machine": "c4n-standard-48",
+    "disk": "500 GB",
+    "status": "off 11m, spot",
+    "rate": "0.83",
+    "up": false
+   },
+   {
+    "name": "e2e-dev",
+    "machine": "c4d-highcpu-8",
+    "disk": "100 GB",
+    "status": "off 4h",
+    "rate": "0.36",
+    "up": false
+   },
+   {
+    "name": "bench-20261105",
+    "machine": "c4n-standard-48",
+    "disk": "500 GB",
+    "status": "off 15h",
+    "rate": "2.78",
+    "up": false
+   },
+   {
+    "name": "e2e-dev2",
+    "machine": "c4d-highcpu-8",
+    "disk": "100 GB",
+    "status": "off 1d",
+    "rate": "0.36",
+    "up": false
+   },
+   {
+    "name": "e2e-dev3",
+    "machine": "c4d-highcpu-8",
+    "disk": "100 GB",
+    "status": "off 3d",
+    "rate": "0.36",
+    "up": false
    }
   ]
  }

@@ -221,7 +221,7 @@ quota" (`layout.draw_mixpanel`, data from `sources/mixpanel.py`, hourly).
   above it is clipped with an up-tick; the number column gives the value). Thin dashed diagonal = even
   use from 0 to the quota at month end; dashed gray lines at 800K and 900K; solid line at 1M; solid
   thick line = actual; thick dashed line = projection. Beside it: used, projected month end with the
-  rate, headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
+  rate (`by 31 Dec · 59K/day`), headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
 - `cache/mixpanel-burn.json` (flat, atomic) is the same dict for other readers such as the finance bot:
   `quota`, `month`, `days_in_month`, `daily[{date,events,partial}]`, `cumulative[{date,events}]`,
   `used`, `rate{per_day,days,window}`, `projection[{date,events}]` (first point is now, with `at`),

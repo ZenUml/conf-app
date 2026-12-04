@@ -207,7 +207,9 @@ class LayoutTest(unittest.TestCase):
         x0, x1, yt, yb = layout.mixpanel_chart_box(top)
         peak = layout.mixpanel_peak(self.data)
         self.assertEqual(peak, 1_250_000)  # 1.95M projected: the scale is capped so the lines stay apart
-        self.assertEqual(img.getpixel((x1, yt - 1)), 0)  # clipped projection: up-tick at the top right
+        day, _ = layout.mixpanel_projection_end(self.data, peak)
+        tip = round(x0 + day * (x1 - x0) / 31)
+        self.assertEqual(img.getpixel((tip, yt - 1)), 0)  # clipped projection: up-tick where it leaves the scale
         for level in (800_000, 900_000, 1_000_000):
             y = layout.mixpanel_y(level, peak, yt, yb)
             self.assertTrue(yt <= y <= yb)
@@ -215,6 +217,20 @@ class LayoutTest(unittest.TestCase):
             self.assertGreater(sum(dark), (x1 - x0) // 4, level)
         # 1M at month end is the end of the ideal diagonal
         self.assertLess(img.getpixel((x1 - 1, layout.mixpanel_y(1_000_000, peak, yt, yb))), 200)
+
+    def test_clipped_projection_keeps_its_slope(self):
+        peak = layout.mixpanel_peak(self.data)
+        day, value = layout.mixpanel_projection_end(self.data, peak)
+        rate = self.data["rate"]["per_day"]
+        elapsed = 3 + 7 / 24
+        self.assertEqual(value, peak)
+        self.assertAlmostEqual(day, elapsed + (peak - self.data["used"]) / rate)
+        self.assertLess(day, 31)
+        # it crosses 1M on 15 Dec, as the CROSSES column says
+        at_1m = elapsed + (1_000_000 - self.data["used"]) / rate
+        self.assertEqual(int(at_1m) + 1, 15)
+        under = mixpanel.build(flat(n=10000, partial=0), datetime(2026, 11, 25, tzinfo=UTC))
+        self.assertEqual(layout.mixpanel_projection_end(under, layout.mixpanel_peak(under)), (30, 300000))
 
     def test_actual_line_is_solid_up_to_now(self):
         top = layout.SECTIONS["gcp"][1]

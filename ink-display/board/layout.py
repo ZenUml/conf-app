@@ -698,6 +698,21 @@ def mixpanel_peak(data) -> float:
     return min(high, quota * MP_CAP)
 
 
+def _elapsed_days(data) -> float:
+    now = datetime.fromisoformat(data["updated_at"])
+    start = datetime.strptime(data["month"], "%Y-%m").replace(tzinfo=now.tzinfo)
+    return (now - start).total_seconds() / 86400
+
+
+def mixpanel_projection_end(data, peak) -> tuple[float, float]:
+    """(day, events) where the dashed projection ends: month end, or where it leaves a capped scale (same slope)."""
+    days, projected, used = int(data["days_in_month"]), data["projected_month_end"], data["used"]
+    rate = (data.get("rate") or {}).get("per_day") or 0
+    if projected <= peak or rate <= 0 or used >= peak:
+        return days, min(projected, peak) if projected > peak else projected
+    return min(days, _elapsed_days(data) + (peak - used) / rate), peak
+
+
 def mixpanel_y(value, peak, yt, yb) -> int:
     return round(yb - min(max(value, 0), peak) * (yb - yt) / peak)
 
@@ -742,8 +757,8 @@ def draw_mixpanel(c: Canvas, data, top, stale=False):
     c.text(x + tlen(_short(used), 40, True) + 8, top + 72, f"used of {_short(quota)}", 18, fill=GRAY)
     c.text(x, top + 100, _short(projected), 22, True)
     rate = (data.get("rate") or {}).get("per_day") or 0
-    c.text(x + tlen(_short(projected), 22, True) + 8, top + 100, f"by {days} {mon} at {_short(rate)}/day", 18,
-           fill=GRAY)
+    after = x + tlen(_short(projected), 22, True) + 8
+    c.text(after, top + 100, fit(f"by {days} {mon} · {_short(rate)}/day", 18, False, 984 - after), 18, fill=GRAY)
     headroom = quota - projected
     c.text(x, top + 128, f"over by {_short(-headroom)}" if headroom < 0 else f"{_short(headroom)} headroom", 20,
            headroom < 0)
@@ -757,14 +772,15 @@ def draw_mixpanel(c: Canvas, data, top, stale=False):
     c.hline(x0, x1, y(quota))
     c.hline(x0, x1, yb + 2)
     _dash(c, (x0, yb), (x1, y(quota)), 6, 6, 3)  # even use: 0 on day 1 to the quota at month end
-    start = month.replace(tzinfo=now.tzinfo)
-    elapsed = (now - start).total_seconds() / 86400
+    elapsed = _elapsed_days(data)
     points = [(px(0), y(0))] + [(px(i + 1), y(p["events"])) for i, p in enumerate(cumulative[:-1])]
     points.append((px(elapsed), y(used)))
     c.d.line(points, fill=0, width=4, joint="curve")
-    _dash(c, points[-1], (px(days), y(projected)), 10, 6, 4)
-    if projected > peak:  # clipped at the top: a small up-tick at the right edge
-        c.d.polygon([(x1 - 6, yt + 6), (x1 + 6, yt + 6), (x1, yt - 4)], fill=0)
+    end_day, end_value = mixpanel_projection_end(data, peak)
+    _dash(c, points[-1], (px(end_day), y(end_value)), 10, 6, 4)
+    if projected > peak:  # leaves the capped scale: a small up-tick where it does
+        tip = px(end_day)
+        c.d.polygon([(tip - 6, yt + 6), (tip + 6, yt + 6), (tip, yt - 4)], fill=0)
     c.text(x0, top + 134, f"1 {mon}", 16, fill=GRAY)
     c.text(x1, top + 134, f"{days} {mon}", 16, fill=GRAY, anchor="rs")
     crossings = data.get("crossings") or {}

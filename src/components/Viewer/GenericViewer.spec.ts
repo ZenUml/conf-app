@@ -2829,12 +2829,16 @@ describe('GenericViewer (chrome-less)', () => {
     // own test: with real frames, a viewer an earlier test left mounted could
     // report after the next test cleared the mocks and the per-day dedupe.
     let rafSpy: ReturnType<typeof vi.spyOn>
+    let nowSpy: ReturnType<typeof vi.spyOn>
     beforeEach(() => {
       localStorage.clear()
       rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { cb(0); return 0 })
+      // Outside the December 2026 emergency window unless a test says otherwise.
+      nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T03:00:00Z'))
     })
     afterEach(() => {
       rafSpy.mockRestore()
+      nowSpy.mockRestore()
       delete (window as any).forgeGlobal
     })
     const settleLayout = () => flushPromises()
@@ -3074,6 +3078,31 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       await settleLayout()
       expect(shownCalls()).toHaveLength(1)
+    })
+
+    it('December 2026: keeps 10% of toolbar impressions, stamped sample_rate 0.1', async () => {
+      nowSpy.mockReturnValue(Date.parse('2026-12-10T03:00:00Z'))
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.05)
+      try {
+        mountViewer()
+        await flushPromises()
+        await settleLayout()
+        expect(shownCalls()).toEqual([[
+          'agent_link_mcp_button_shown',
+          expect.objectContaining({ mcp_button_placement: 'toolbar', sample_rate: 0.1 }),
+        ]])
+      } finally { random.mockRestore() }
+    })
+
+    it('December 2026: drops the other 90% of toolbar impressions', async () => {
+      nowSpy.mockReturnValue(Date.parse('2026-12-10T03:00:00Z'))
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+      try {
+        mountViewer()
+        await flushPromises()
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(0)
+      } finally { random.mockRestore() }
     })
 
     describe('Fullscreen MCP promo card', () => {

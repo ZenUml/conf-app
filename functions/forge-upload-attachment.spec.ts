@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 
 import { onRequest } from './forge-upload-attachment';
 
@@ -438,7 +438,30 @@ describe('forge-upload-attachment', () => {
         return { property, events, ack: await readJson(ack) };
       }
 
+      it('December 2026: keeps 10% of png_export_state_changed, stamped sample_rate 0.1', async () => {
+        vi.useFakeTimers({ now: Date.parse('2026-12-10T03:00:00Z'), toFake: ['Date'] });
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.05);
+        try {
+          const { events } = await runWithPngState(200);
+          const changed = events.find(e => e.event === 'png_export_state_changed');
+          expect(changed?.properties).toMatchObject({ sample_rate: 0.1, png_export_state: 'ready' });
+        } finally { random.mockRestore(); vi.useRealTimers() }
+      });
+
+      it('December 2026: drops the other 90% of png_export_state_changed, never the outcome events', async () => {
+        vi.useFakeTimers({ now: Date.parse('2026-12-10T03:00:00Z'), toFake: ['Date'] });
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        try {
+          const { property, events } = await runWithPngState(200);
+          expect(property.value.state).toBe('ready');
+          expect(events.some(e => e.event === 'png_export_state_changed')).toBe(false);
+          expect(events.some(e => e.event === 'attachment_upload_async_succeeded')).toBe(true);
+        } finally { random.mockRestore(); vi.useRealTimers() }
+      });
+
       it('writes ready for the matching async attempt after a successful upload', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0); // kept by the December sample
+        onTestFinished(() => random.mockRestore());
         const { property, events, ack } = await runWithPngState(200);
         expect(ack).toEqual({ ok: true, queued: true });
         expect(property.value).toMatchObject({ state: 'ready', attemptId: 'attempt-12345678', attachmentId: 'att-ready' });

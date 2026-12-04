@@ -33,6 +33,7 @@ import mp_report    # noqa: E402
 import mp_pricing   # noqa: E402
 import mp_query      # noqa: E402
 import percentile    # noqa: E402
+from sampling_boundary import WEIGHT_JS, boundary_note  # noqa: E402
 
 
 # ----- Marketplace: seat tier + ARR potential -----------------------------
@@ -183,7 +184,7 @@ function main() {{
     function(e){{ return e.properties.client_domain; }},
     function(e){{ return new Date(e.time).toISOString().slice(0,10); }},
     function(e){{ return e.name === 'paywall_gate_evaluated' ? '{PAYWALL_FRICTION_NAME}' : e.name; }}
-  ], mixpanel.reducer.count());
+  ], mixpanel.reducer.sum({WEIGHT_JS}));
 }}
 """
 
@@ -201,7 +202,7 @@ def parse_volume_rows(rows, today=None):
     })
     for row in rows:
         domain, date_str, event_name = row["key"]
-        count = row["value"]
+        count = round(row["value"])  # weighted: sum of 1/sample_rate
         d = per_domain[domain]
         date = datetime.date.fromisoformat(date_str)
         if event_name == "macro_viewed":
@@ -345,6 +346,12 @@ def main():
     lic = fetch_lite_licenses(auth)
     fleet = build_fleet_from_licenses(lic)
     volume_by_domain, creators_by_domain = fetch_mixpanel_signals(api_secret, days=args.days)
+    # Volumes are weighted by 1/sample_rate; the December 2026 cohort sampling
+    # of macro_viewed still thins small sites (zero cohort users -> zero views).
+    _today = datetime.date.today()
+    _note = boundary_note(VOLUME_EVENTS, _today - datetime.timedelta(days=args.days), _today)
+    if _note:
+        print(_note, file=sys.stderr)
 
     # Spec edge case: a domain with real Mixpanel activity but no matching
     # Marketplace Lite license is silently dropped by compute_raw_signals

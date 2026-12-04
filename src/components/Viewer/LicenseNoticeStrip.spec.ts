@@ -83,6 +83,9 @@ describe('LicenseNoticeStrip', () => {
     expect(shown()[0][1]).toEqual(expect.objectContaining({
       view_of_day: 'first', dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
     }))
+    // A coverage event, not a sampled one: its own marker and never a sample_rate.
+    expect(shown()[0][1]).toEqual(expect.objectContaining({ coverage_unit: 'user_site_utc_day' }))
+    expect(shown()[0][1]).not.toHaveProperty('sample_rate')
 
     vi.setSystemTime(Date.parse('2026-11-17T00:00:01Z'))
     mountStrip()
@@ -91,5 +94,29 @@ describe('LicenseNoticeStrip', () => {
     window.localStorage.setItem('mockClientDomain', 'other')
     mountStrip()
     expect(shown()).toHaveLength(3)
+
+    // Another user on the same site and day: one event of their own.
+    forgeContext.value = { accountId: 'acc-2', localId: 'macro-a' }
+    mountStrip()
+    mountStrip()
+    expect(shown()).toHaveLength(4)
+  })
+
+  it('without storage sends every mount unmarked: no view_of_day and no coverage_unit (known limit)', () => {
+    forgeContext.value = { accountId: 'acc-1', localId: 'macro-a' }
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    try {
+      mountStrip()
+      mountStrip()
+    } finally {
+      get.mockRestore()
+    }
+    const shown = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([n]) => n === 'license_notice_shown')
+    expect(shown).toHaveLength(2)
+    for (const [, props] of shown) {
+      expect(props).not.toHaveProperty('view_of_day')
+      expect(props).not.toHaveProperty('coverage_unit')
+      expect(props).toEqual(expect.objectContaining({ dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION }))
+    }
   })
 })

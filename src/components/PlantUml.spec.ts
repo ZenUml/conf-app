@@ -8,6 +8,14 @@ import { validatePlantUmlSyntax } from '@/utils/plantuml/validate';
 import Example from '@/utils/sequence/Example';
 import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 
+// These specs check rendering, not volume: keep every macro_viewed regardless
+// of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
+vi.mock('@/lib/decemberEmergencySampling.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decemberEmergencySampling.js')>()),
+  userCohortSample: () => ({ keep: true, rate: 1 }),
+}))
+
+
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
 }));

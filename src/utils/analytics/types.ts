@@ -1102,6 +1102,10 @@ export type AnalyticsProperties = {
   // user x site x UTC day (from the release of PR #1401). Absent = earlier
   // builds: first per browser x macro x UTC day plus 10% of repeats.
   dedupe_version?: number;
+  // Marks a coverage event (one per unit, never sampled, no sample_rate), so
+  // it is not confused with sampled events. license_notice_shown:
+  // "user_site_utc_day".
+  coverage_unit?: "user_site_utc_day";
   // #113: body classification at render time (default starter / authored / empty). Wipe detection.
   content_state?: ContentState;
   // Full only: Forge `license.active` at render time. Absent on other variants

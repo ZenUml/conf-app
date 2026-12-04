@@ -2,6 +2,7 @@ import forgeGlobal from '@/model/globals/forgeGlobal'
 import { isEditLocation } from '@/utils/teamShare'
 import { getLocalStorageKey } from '@/utils/window'
 import { trackAnalyticsEventBeforeUnload } from '@/utils/analytics/trackAnalyticsEvent'
+import { userCohortSample } from '@/lib/decemberEmergencySampling.js'
 
 /**
  * `page_editor_opened`: "this person opened the Confluence page editor" on a
@@ -69,6 +70,14 @@ export async function maybeSendPageEditorOpened(): Promise<void> {
     if (!isEditLocation(context?.extension?.location)) return
     const cycleStart = claimCycle(accountId, Date.now())
     if (!cycleStart) return
+    // December 2026 emergency window: after the 30-day dedupe, only the stable
+    // 10% user cohort sends, the same selection as macro_viewed
+    // (src/lib/decemberEmergencySampling.js), so an insert-hint analysis reads
+    // one denominator for both arms. A user outside the cohort still claims the
+    // cycle: the sample is a pure filter on the events the dedupe lets through,
+    // so January does not get a burst of re-opened cycles.
+    const cohort = userCohortSample(accountId)
+    if (!cohort.keep) return
 
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<void>((resolve) => {
@@ -80,6 +89,7 @@ export async function maybeSendPageEditorOpened(): Promise<void> {
           feature_area: 'insert_hint',
           surface: 'page_banner',
           editor_cycle_start: cycleStart,
+          ...(cohort.rate < 1 ? { sample_rate: cohort.rate } : {}),
         }),
         deadline,
       ])

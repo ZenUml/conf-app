@@ -3,6 +3,7 @@ import forgeGlobal from '@/model/globals/forgeGlobal';
 import { trackAnalyticsEvent } from './trackAnalyticsEvent';
 import { MACRO_VIEWED_REPEAT_SAMPLE_RATE } from './eventSampling';
 import { classifyMacroView } from './macroViewOfDay';
+import { roundSampleRate, userCohortSample } from '@/lib/decemberEmergencySampling.js';
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import type { CacheState, MacroTypeValue, RenderMode, CacheSource, ContentState, PlantUmlRenderer } from './catalog';
@@ -99,11 +100,19 @@ export function trackRenderTime(
     scheduleRendererPrefetch(macroType);
     return;
   }
+  // December 2026 emergency window: only the stable 10% user cohort reports
+  // (src/lib/decemberEmergencySampling.js). One combined sample_rate.
+  const cohort = userCohortSample(cohortAccountId());
+  if (!cohort.keep) {
+    scheduleRendererPrefetch(macroType);
+    return;
+  }
+  const sampleRate = roundSampleRate((viewOfDay === 'repeat' ? MACRO_VIEWED_REPEAT_SAMPLE_RATE : 1) * cohort.rate);
   trackAnalyticsEvent('macro_viewed', {
     feature_area: 'macro',
     surface,
     ...(viewOfDay !== null ? { view_of_day: viewOfDay } : {}),
-    ...(viewOfDay === 'repeat' ? { sample_rate: MACRO_VIEWED_REPEAT_SAMPLE_RATE } : {}),
+    ...(sampleRate < 1 ? { sample_rate: sampleRate } : {}),
     macro_type: macroType,
     render_mode: renderMode,
     cache_source: cacheSource,
@@ -122,6 +131,18 @@ export function trackRenderTime(
   });
 
   scheduleRendererPrefetch(macroType);
+}
+
+// The cohort key: the Forge context account, else the bridge's current user
+// (the id trackAnalyticsEvent stamps as user_account_id). Both are the same
+// Atlassian account id; the fallback only covers a context without it.
+function cohortAccountId(): string | undefined {
+  return (
+    forgeGlobal.forgeContext?.accountId ||
+    // @ts-ignore — globals set by Forge bridge at runtime
+    window.globals?.apWrapper?.currentUser?.atlassianAccountId ||
+    undefined
+  );
 }
 
 // Full only: Forge also reports `active: false` for free apps, so on Lite the

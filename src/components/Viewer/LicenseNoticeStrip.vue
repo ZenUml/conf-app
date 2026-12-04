@@ -118,6 +118,9 @@ onMounted(() => {
       ...baseProps(),
       ...occurrence,
       dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
+      // Coverage, not a sample: one event per user x site x UTC day. Absent
+      // when storage was unavailable and no dedupe happened.
+      ...(occurrence.view_of_day === 'first' ? { coverage_unit: 'user_site_utc_day' as const } : {}),
     })
   }
 })

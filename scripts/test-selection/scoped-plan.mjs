@@ -1,5 +1,6 @@
 import { createPlan, fingerprint } from './plan.mjs';
 import { categoryGrep, decisionError, resolveAgentSelection } from './resolve.mjs';
+import { touchesSelector } from './selector-paths.mjs';
 import { isDefaultPrSpec } from '../../tests/e2e-tests/config/test-discovery-policy.mjs';
 import { SCENARIO_TESTS } from '../../tests/e2e-tests/config/scenario-coverage.mjs';
 import { scenarioKey, scenarioTag } from '../../tests/e2e-tests/config/product-impact.mjs';
@@ -98,13 +99,29 @@ export function scopedPlan({ discover, selection, resolved, head, tree, policy, 
   const plan = { ...body, selection_metrics: metrics };
   return { ...plan, plan_fingerprint: fingerprint(plan) };
 }
+// The identity a controller resolution must carry before a selector-changing candidate may use it.
+function controllerResolution({ resolved, selection, head, tree, grep, sourcePaths }) {
+  return resolved?.mode === 'selected' && resolved.decision_source === 'agent' && resolved.selection_scope === 'pr'
+    && resolved.decision_id === selection.decision_id && resolved.head_sha === head && resolved.tested_tree === tree
+    && resolved.grep === grep && Array.isArray(resolved.deterministic_tags) && resolved.deterministic_tags.includes('@smoke')
+    && ['direct_test_files', 'agent_scenarios', 'agent_scenario_tags', 'agent_categories', 'removed_paths'].every(key => Array.isArray(resolved[key]))
+    && JSON.stringify([...resolved.source_paths ?? []].sort()) === JSON.stringify([...sourcePaths].sort());
+}
 // PR agent authorization is fail-closed. It never shares Jev's fail-full path.
 function agentScopedPlan({ discover, selection, resolved, head, tree, policy, variant, scope, shards, grep, sourcePaths, selectionScope, inventoryProjects, scenarioInventory }) {
   if (selectionScope !== 'pr' || selection?.decision_source !== 'agent') throw new Error('PR test decision blocked: missing agent authorization');
-  const expected = resolveAgentSelection({ selection, files: sourcePaths, head, tree });
-  if (policy !== selection.policy_version || !resolved
-      || Object.keys(expected).some(key => JSON.stringify(resolved[key]) !== JSON.stringify(expected[key]))
-      || grep !== expected.grep) throw new Error('PR test decision blocked: invalid or stale resolved authorization');
+  let expected;
+  try {
+    expected = resolveAgentSelection({ selection, files: sourcePaths, head, tree });
+    if (policy !== selection.policy_version || !resolved
+        || Object.keys(expected).some(key => JSON.stringify(resolved[key]) !== JSON.stringify(expected[key]))
+        || grep !== expected.grep) throw new Error('PR test decision blocked: invalid or stale resolved authorization');
+  } catch (error) {
+    // A PR that changes the selector itself plans from the trusted controller's
+    // resolution; the replay check, not this candidate code, validates it.
+    if (!touchesSelector(sourcePaths) || !controllerResolution({ resolved, selection, head, tree, grep, sourcePaths })) throw error;
+    expected = resolved;
+  }
   const options = { selection, variant, tree, policy, scope, shards };
   const discovery = discover('');
   const full = createPlan({ ...options, discovery });

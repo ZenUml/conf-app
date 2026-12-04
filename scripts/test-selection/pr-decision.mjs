@@ -11,7 +11,7 @@ import { POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classi
 import { selectAgentFloor } from '../e2e-select.mjs';
 import { resolveSelection } from './resolve.mjs';
 import { SCENARIO_COVERAGE, SCENARIO_COVERAGE_FINGERPRINT, API_LANES, hasPrCoverage } from '../../tests/e2e-tests/config/scenario-coverage.mjs';
-import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
+import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, parseProductImpact, changedProductImpactPairs, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
 export const MARKER = '<!-- pr-test-decision:v2 -->';
 const MARKER_PREFIX = '<!-- pr-test-decision:';
@@ -142,7 +142,8 @@ export function validateDecision(decision, context, { baseCarries = false } = {}
   if (!['selected', 'all', 'triage'].includes(decision.mode) || !['labeling', 'triage'].includes(decision.source) || !text(decision.reason) || !validScenarios(decision.scenarios) || 'categories' in decision) return fail('invalid-decision');
   if (decision.mode === 'selected' && decision.scenarios.some(pair => !hasPrCoverage(pair))) return fail('scenario-without-e2e-coverage');
   if (decision.mode === 'triage') return fail('triage-requested');
-  if (decision.mode === 'all' && (decision.source !== 'triage' || !text(decision.full_reason))) return fail('full-needs-triage-approval');
+  // Owner decision 2026-12-04: no full E2E run in the PR flow; the remedy is a pair-based decision.
+  if (decision.mode === 'all') return fail('full-not-in-pr-flow');
   if (!Array.isArray(decision.evidence) || !decision.evidence.length) return fail('missing-path-evidence');
   const covered = new Set();
   const used = new Set();
@@ -301,7 +302,18 @@ export async function publish(api, context, input) {
   return synchronize(api, latest, await findDecision(api, latest));
 }
 
-export function selectionFromDecision(context, result, candidate, tree, testedBase = context.pr.base.sha) {
+// Parses the candidate's map with trusted code and records its pair-level diff.
+function candidateMapFields(markdown) {
+  let structure;
+  try { structure = parseProductImpact(markdown).structure; } catch { throw new Error('E2E blocked: invalid-candidate-map; fix IMPACT-MAP.md'); }
+  return {
+    trusted_product_impact_structure: PRODUCT_IMPACT_STRUCTURE,
+    candidate_product_impact_fingerprint: createHash('sha256').update(markdown).digest('hex'),
+    product_impact_changed_pairs: changedProductImpactPairs(PRODUCT_IMPACT_STRUCTURE, structure),
+  };
+}
+
+export function selectionFromDecision(context, result, candidate, tree, testedBase = context.pr.base.sha, candidateMap = null) {
   if (!result.valid || !sha(candidate) || !sha(tree)) throw new Error(`E2E blocked: ${result.reason}`);
   const { decision: d, comment_id } = result;
   return {
@@ -315,6 +327,7 @@ export function selectionFromDecision(context, result, candidate, tree, testedBa
     trusted_scenario_coverage: { browser: SCENARIO_COVERAGE, api: API_LANES },
     // Lets a candidate whose map changes only prose or evidence keep this pair set.
     product_impact_structure_fingerprint: PRODUCT_IMPACT_STRUCTURE_FINGERPRINT,
+    ...(candidateMap === null ? {} : candidateMapFields(candidateMap)),
     model: null, request: { outcome: 'not-requested', source: 'agent-skill' }, fallback_reason: null, diff_complete: true,
   };
 }
@@ -322,7 +335,7 @@ export function selectionFromDecision(context, result, candidate, tree, testedBa
 export async function authorize(api, number, { candidate, expectedDecision, expectedMode, expectedGrep } = {}) {
   const context = await readContext(api, number);
   const result = await findDecision(api, context);
-  if (!result.valid) throw new Error(`E2E blocked: ${result.reason}; invoke pr-triage manually`);
+  if (!result.valid) throw new Error(`E2E blocked: ${result.reason}; publish a pair-based decision for the current head (pr-labeling)`);
   if (expectedDecision && String(result.comment_id) !== String(expectedDecision)) throw new Error('E2E blocked: decision superseded');
   // Resolve the immutable tested merge and prove both parents still belong to this PR.
   const source = candidate || context.pr.merge_commit_sha;
@@ -333,7 +346,14 @@ export async function authorize(api, number, { candidate, expectedDecision, expe
   // The merge may have been built before the target moved; its base must still carry over.
   if (!isHead && (parents.length !== 2 || parents[1] !== context.pr.head.sha || !await baseCarriesOver(api, parents[0], context))) throw new Error('E2E blocked: stale or unrelated candidate');
   // Record the base that was tested, so later rechecks of this candidate agree after the target moves.
-  const selection = selectionFromDecision(context, result, source, commit.tree?.sha, isHead ? context.pr.base.sha : parents[0]);
+  // Only a PR that changes the map can have a candidate map that differs from the trusted one.
+  let candidateMap = null;
+  if (context.paths.includes('IMPACT-MAP.md')) {
+    const file = await api(`/contents/IMPACT-MAP.md?ref=${source}`);
+    if (file?.encoding !== 'base64' || typeof file.content !== 'string') throw new Error('E2E blocked: candidate IMPACT-MAP.md unreadable');
+    candidateMap = Buffer.from(file.content, 'base64').toString('utf8');
+  }
+  const selection = selectionFromDecision(context, result, source, commit.tree?.sha, isHead ? context.pr.base.sha : parents[0], candidateMap);
   const resolved = resolveSelection({ selection, files: context.paths, head: source, tree: commit.tree.sha });
   if (!['selected', 'all'].includes(resolved.mode)) throw new Error('E2E blocked: invalid resolution');
   if (expectedMode && expectedMode !== resolved.mode || expectedGrep !== undefined && expectedGrep !== resolved.grep) throw new Error('E2E blocked: dispatch differs from decision');

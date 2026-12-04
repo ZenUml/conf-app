@@ -66,8 +66,26 @@ export function parseProductImpact(markdown) {
   return { features: features.sort(), interfaces: interfaceIds.sort(), scenarios: scenarios.sort((a,b) => scenarioKey(a).localeCompare(scenarioKey(b))), structure };
 }
 
+export const structureFingerprint = structure => createHash('sha256').update(JSON.stringify(structure)).digest('hex');
 export function productImpactStructureFingerprint(markdown) {
-  return createHash('sha256').update(JSON.stringify(parseProductImpact(markdown).structure)).digest('hex');
+  return structureFingerprint(parseProductImpact(markdown).structure);
+}
+
+// Pairs that exist in only one structure, or whose mark differs in either view.
+export function changedProductImpactPairs(trusted, candidate) {
+  const marks = structure => {
+    const byPair = new Map();
+    for (const entry of [...structure.relations, ...structure.matrix]) {
+      const [feature, iface, mark] = entry.split(':');
+      const key = `${feature}:${iface}`;
+      byPair.set(key, [...(byPair.get(key) ?? []), mark].sort());
+    }
+    return byPair;
+  };
+  const a = marks(trusted), b = marks(candidate);
+  return [...new Set([...a.keys(), ...b.keys()])].sort()
+    .filter(key => JSON.stringify(a.get(key)) !== JSON.stringify(b.get(key)))
+    .map(key => { const [feature, iface] = key.split(':'); return { feature, interface: iface }; });
 }
 
 // Vitest's jsdom transform gives modules an HTTP URL; its working directory
@@ -83,7 +101,8 @@ export const SCENARIOS = parsed.scenarios;
 // Include applicability/evidence edits too, not only the nonempty cells.
 export const PRODUCT_IMPACT_FINGERPRINT = createHash('sha256').update(document).digest('hex');
 // Equal when two maps differ only in prose or evidence (see resolve.mjs).
-export const PRODUCT_IMPACT_STRUCTURE_FINGERPRINT = createHash('sha256').update(JSON.stringify(parsed.structure)).digest('hex');
+export const PRODUCT_IMPACT_STRUCTURE = parsed.structure;
+export const PRODUCT_IMPACT_STRUCTURE_FINGERPRINT = structureFingerprint(parsed.structure);
 const known = new Set(SCENARIOS.map(scenarioKey));
 export function validScenarios(value) {
   return Array.isArray(value) && value.every(pair => pair && typeof pair === 'object' && !Array.isArray(pair)

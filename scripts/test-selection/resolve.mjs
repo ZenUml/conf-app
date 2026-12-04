@@ -8,7 +8,7 @@ import { CATEGORIES, CATEGORY_VERSION } from '../../tests/e2e-tests/config/categ
 import { CATEGORY_SELECTION_THRESHOLD, POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classify.mjs';
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../../tests/e2e-tests/config/impact-map.mjs';
 import { dependencyTagsForScenarios } from '../../tests/e2e-tests/config/scenario-dependencies.mjs';
-import { validScenarios, scenarioKey, scenarioTag, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
+import { validScenarios, scenarioKey, scenarioTag, structureFingerprint, changedProductImpactPairs, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
 export const categoryGrep = categories => categories.map(tag => `(?:^|\\s)${tag}(?=\\s|$)`).join('|');
 
@@ -48,28 +48,37 @@ export function trustedScenarioCoverage(selection) {
         || JSON.stringify(trusted.api) !== JSON.stringify(API_LANES)
         || JSON.stringify(Object.keys(trusted).sort()) !== '["api","browser"]'
         || JSON.stringify(trusted.browser.map(item => item?.category)) !== JSON.stringify(SCENARIO_COVERAGE.map(item => item.category))) return null;
-    for (const [index, item] of trusted.browser.entries()) {
-      if (!Array.isArray(item.tests) || !structuralScenarios(item.scenarios)) return null;
-      const local = new Map();
-      for (const test of SCENARIO_COVERAGE[index].tests) local.set(JSON.stringify(test), (local.get(JSON.stringify(test)) ?? 0) + 1);
-      for (const test of item.tests) {
-        const key = JSON.stringify(test), count = local.get(key) ?? 0;
-        if (!count) return null;
-        local.set(key, count - 1);
-      }
-    }
+    for (const item of trusted.browser) if (!Array.isArray(item.tests) || !structuralScenarios(item.scenarios)) return null;
     return trusted.browser;
   } catch { return null; }
 }
-// A `selected` decision was made against the trusted map. The candidate's map
-// may differ from it only in prose or evidence: the registry, every pair and
-// every mark must match the structure fingerprint the trusted controller embedded.
-export function trustedProductImpact(selection) {
-  if (selection?.product_impact_fingerprint === PRODUCT_IMPACT_FINGERPRINT) return true;
-  return fingerprint(selection?.product_impact_structure_fingerprint)
-    && selection.product_impact_structure_fingerprint === PRODUCT_IMPACT_STRUCTURE_FINGERPRINT;
+// The pairs a candidate map adds, removes or re-marks against the trusted map,
+// or null when the candidate cannot reproduce what the controller computed.
+// The trusted controller parses the candidate's IMPACT-MAP.md and embeds the
+// diff; this checkout is either that controller (its map is the trusted map)
+// or the candidate (its map is the one the controller diffed).
+export function productImpactChanges(selection) {
+  if (!('product_impact_changed_pairs' in (selection ?? {}))) {
+    if (selection?.product_impact_fingerprint === PRODUCT_IMPACT_FINGERPRINT) return [];
+    // Older controller: only a prose-identical map is accepted.
+    return fingerprint(selection?.product_impact_structure_fingerprint)
+      && selection.product_impact_structure_fingerprint === PRODUCT_IMPACT_STRUCTURE_FINGERPRINT ? [] : null;
+  }
+  const changed = selection.product_impact_changed_pairs;
+  if (!structuralScenarios(changed)) return null;
+  if (selection.product_impact_fingerprint === PRODUCT_IMPACT_FINGERPRINT) return changed;
+  try {
+    const trusted = selection.trusted_product_impact_structure;
+    if (selection.candidate_product_impact_fingerprint !== PRODUCT_IMPACT_FINGERPRINT
+        || structureFingerprint(trusted) !== selection.product_impact_structure_fingerprint) return null;
+    return JSON.stringify(changedProductImpactPairs(trusted, PRODUCT_IMPACT_STRUCTURE)) === JSON.stringify(changed) ? changed : null;
+  } catch { return null; }
 }
+export const trustedProductImpact = selection => productImpactChanges(selection) !== null;
 export function agentDecisionError(selection) {
+  // Owner decision 2026-12-04: a PR never needs a full E2E run. Main and the
+  // daily regression keep the full suite as the safety net.
+  if (selection.mode === 'all') return 'full-not-in-pr-flow';
   if (!fingerprint(selection.scenario_coverage_fingerprint) || !fingerprint(selection.product_impact_fingerprint) || selection.decision_schema_version !== 2 || !structuralScenarios(selection.scenarios)
       || selection.selection_scope !== 'pr' || selection.execution_mode !== 'enabled'
       || !['selected', 'all'].includes(selection.mode) || selection.fallback_reason
@@ -82,8 +91,9 @@ export function agentDecisionError(selection) {
       || selection.source_paths.some(path => !nonempty(path) || /[\r\n]/.test(path))
       || !Array.isArray(selection.removed_paths) || selection.removed_paths.some(path => !selection.source_paths.includes(path))) return 'invalid-agent-decision';
   if (selection.mode === 'selected' && (!trustedProductImpact(selection) || !trustedScenarioCoverage(selection) || !validScenarios(selection.scenarios))) return 'invalid-agent-decision';
-  if (selection.mode === 'selected' && selection.scenarios.some(pair => !hasPrCoverage(pair))) return 'scenario-without-e2e-coverage';
-  if (selection.mode === 'all' && (selection.source !== 'triage' || !nonempty(selection.full_reason))) return 'full-requires-triage';
+  // The controller checked coverage on the trusted catalog; a candidate that
+  // changes its tests cannot re-check it against its own.
+  if (selection.scenario_coverage_fingerprint === SCENARIO_COVERAGE_FINGERPRINT && selection.scenarios.some(pair => !hasPrCoverage(pair))) return 'scenario-without-e2e-coverage';
   const categories = selection.categories;
   if (!categories || typeof categories !== 'object' || Array.isArray(categories)
       || Object.keys(categories).length !== CATEGORIES.length
@@ -96,7 +106,9 @@ export function resolveAgentSelection({ selection, files, head, tree }) {
   if (invalid || selection?.decision_source !== 'agent') throw new Error(`PR test decision blocked: ${invalid || 'missing-agent-decision'}`);
   if (!Array.isArray(files) || JSON.stringify([...files].sort()) !== JSON.stringify([...selection.source_paths].sort())) throw new Error('PR test decision blocked: changed paths differ');
   const floor = selectAgentFloor(files, { removedPaths: selection.removed_paths });
-  const chosen = selection.mode === 'all' ? [] : selection.scenarios.map(scenarioTag);
+  // Map changes select exactly the specs registered for each changed pair.
+  const changed = productImpactChanges(selection);
+  const chosen = selection.mode === 'all' ? [] : [...new Set([...selection.scenarios, ...changed].map(scenarioTag))];
   const dependencies = selection.mode === 'all' ? [] : dependencyTagsForScenarios(selection.scenarios, { directFiles: floor.direct_test_files, floorTags: floor.tags, coverage: trustedScenarioCoverage(selection) });
   const agentGrep = categoryGrep([...chosen, ...dependencies]);
   return {

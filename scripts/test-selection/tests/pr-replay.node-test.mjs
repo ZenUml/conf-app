@@ -20,10 +20,13 @@ test('a narrowing fails the replay; a test absent from the candidate inventory i
 test('the committed corpus replays through this checkout and always keeps smoke', async () => {
   const corpus = JSON.parse(readFileSync('scripts/test-selection/replay-corpus.json', 'utf8'));
   assert.ok(corpus.entries.length >= 10);
-  const { results, inventory } = await replaySelection(resolve('.'), corpus);
+  const { results, inventory, smoke } = await replaySelection(resolve('.'), corpus);
   assert.equal(results.length, corpus.entries.length);
-  assert.ok(inventory.length > 0);
-  for (const result of results) assert.ok(result.tests.some(id => id.endsWith('#smoke')), `PR ${result.pr}`);
+  assert.ok(inventory.length > 0 && smoke.length > 0);
+  for (const result of results) {
+    assert.equal(result.error, undefined, `PR ${result.pr}`);
+    assert.ok(result.tests.some(id => smoke.includes(id)), `PR ${result.pr}`);
+  }
   // Replaying the same code twice is an exact match.
   const again = await replaySelection(resolve('.'), corpus);
   assert.deepEqual(compareReplay(results, again.results, again.inventory), []);

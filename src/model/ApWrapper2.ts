@@ -25,6 +25,7 @@ import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { isUsablePageId } from '@/utils/pageId';
+import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
 
 export enum VersionType {
@@ -337,9 +338,19 @@ export default class ApWrapper2 {
     // conf-app#523: an unpublished (draft) page reports its id as the sentinel
     // "0", which is truthy but is not a parent Confluence can resolve (404
     // "parent page 0 not found"). Treat it like "no page" and use the space.
+    //
+    // A macro in a blog post reports the blog post's id as content.id with
+    // type 'blogpost'. That id must go out as `blogPostId`: sent as `pageId`,
+    // Confluence answers 404 "Unable to find container content. Container
+    // content type is page" (lite-stg, 2026-12-04), so no diagram could be
+    // created in a blog post at all.
     const pageId = await this._getCurrentPageId();
     if (isUsablePageId(pageId)) {
-      data.pageId = pageId;
+      if (this._isBlogPostHost()) {
+        data.blogPostId = pageId;
+      } else {
+        data.pageId = pageId;
+      }
     } else {
       const space = await this.getCurrentSpace();
       if (space?.id) {
@@ -379,12 +390,16 @@ export default class ApWrapper2 {
       if (!pageId) return { probe_status: 'failed' };
       const ccType = this.getCustomContentType();
       const encodedPageId = encodeURIComponent(pageId);
-      const body = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true`);
+      // A blog post is not addressable under /pages (404 for every caller),
+      // so a blog host is probed under /blogposts or it always reads as
+      // page_unreachable.
+      const collection = this._isBlogPostHost() ? 'blogposts' : 'pages';
+      const body = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true`);
       const diagnosis = parseContentOperations(body, ccType);
       if (diagnosis.probe_status !== 'page_unreachable' || diagnosis.probe_http_status !== 404) {
         return diagnosis;
       }
-      const draftBody = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true&get-draft=true`);
+      const draftBody = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true&get-draft=true`);
       return parseContentOperations(draftBody, ccType);
     } catch (e) {
       console.warn('diagnoseCreateNotFound: probe failed', (e as Error)?.message ?? e);
@@ -691,9 +706,10 @@ export default class ApWrapper2 {
     let diagram = JSON.parse(rawValue);
     diagram.source = DataSource.CustomContent;
 
+    const containerId = customContentContainerId(customContent);
     const verdict = opts?.copyCheckMode === 'cross-page-only'
-      ? await this.detectCrossPageCopy(customContent?.pageId)
-      : await this.detectCopy(id, customContent?.pageId);
+      ? await this.detectCrossPageCopy(containerId)
+      : await this.detectCopy(id, containerId);
     diagram.isCopy = verdict.isCopy;
     diagram.copyReason = verdict.copyReason;
     if (verdict.isCopy) {
@@ -1443,7 +1459,8 @@ export default class ApWrapper2 {
     // view.submit doesn't land. recoveredFromOrphanId itself is also
     // stripped here so future direct fetches don't re-derive the flag.
     const recoveredFromOrphanId = value.recoveredFromOrphanId;
-    const samePage = !pageId || String(pageId) === String(existing?.pageId);
+    const existingContainerId = customContentContainerId(existing);
+    const samePage = !pageId || String(pageId) === String(existingContainerId);
     // ZEN-#169: `count` comes from AtlasPage.countMacros, which reads the
     // PUBLISHED atlas_doc_format (the Forge iframe can't see the editor's
     // draft). A macro whose customContentId binding lives only in an
@@ -1488,8 +1505,8 @@ export default class ApWrapper2 {
       if (count > 1) {
         console.warn(`Detected copied macro on the same page ${pageId}.`);
       }
-      if (String(pageId) !== String(existing?.pageId)) {
-        console.warn(`Detected copied macro on page ${pageId} (current) and ${existing?.pageId}.`);
+      if (String(pageId) !== String(existingContainerId)) {
+        console.warn(`Detected copied macro on page ${pageId} (current) and ${existingContainerId}.`);
       }
       result = await this.createCustomContentV2(saveValue);
     }
@@ -1545,6 +1562,11 @@ export default class ApWrapper2 {
 
   async _getCurrentPageId(): Promise<string> {
     return this.currentPageId || (this.currentPageId = forgeGlobal.forgeContext?.extension?.content?.id || await this._page.getPageId());
+  }
+
+  /** True when the macro's host content is a blog post rather than a page. */
+  _isBlogPostHost(): boolean {
+    return forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost';
   }
 
   async _getCurrentPageUrl(): Promise<string> {

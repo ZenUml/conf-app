@@ -265,9 +265,9 @@
 
 **交互面**：`page-editor` ↗；`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-dashboard` ↗；`byline-diagrams` ↗；`byline-activation` ●；`external-agent` G。
 
-**契约与边界**：原生插入/配置能够回写宏的 content ID；byline 和 Dashboard 先打开真实编辑器。Dashboard/Get Started 的教程卡片本身没有已绑定的创建动作；Aide 也不会直接创建宏内容。MCP 创建须解析安装变体与对应宏能力。
+**契约与边界**：原生插入/配置能够回写宏的 content ID；byline 和 Dashboard 先打开真实编辑器。Dashboard/Get Started 的教程卡片本身没有已绑定的创建动作；Aide 也不会直接创建宏内容。MCP 创建须解析安装变体与对应宏能力。宿主可以是页面或博客文章：宿主为博客文章（Forge 上下文 `content.type = blogpost`）时，新建请求以 `blogPostId` 指定父内容，页面仍用 `pageId`，草稿占位 id `0` 仍退回 `spaceId`；博客文章里的已有内容按 `blogPostId` 判断同一宿主，原地更新，不复制分叉。**验证状态**：单元测试覆盖请求体与同宿主判断；博客文章宿主的实际 UI 结果见本 PR 的回归矩阵，此前（2026-12-04 lite-stg）博客文章里新建一律 404 `container_not_found`。
 
-**代码证据**：[src/model/ContentProvider/CustomContentStorageProvider.ts:34](src/model/ContentProvider/CustomContentStorageProvider.ts#L34)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:557](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L557)；[src/components/Byline/BylineDiagrams.vue:1062](src/components/Byline/BylineDiagrams.vue#L1062)；[src/components/Byline/BylineActivationDialog.vue:158](src/components/Byline/BylineActivationDialog.vue#L158)；[functions/agent-link/oauth/headlessTools.ts:900](functions/agent-link/oauth/headlessTools.ts#L900)。
+**代码证据**：[src/model/ApWrapper2.ts:349](src/model/ApWrapper2.ts#L349)；[src/utils/customContentContainer.ts:6](src/utils/customContentContainer.ts#L6)；[src/model/ContentProvider/CustomContentStorageProvider.ts:34](src/model/ContentProvider/CustomContentStorageProvider.ts#L34)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:557](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L557)；[src/components/Byline/BylineDiagrams.vue:1062](src/components/Byline/BylineDiagrams.vue#L1062)；[src/components/Byline/BylineActivationDialog.vue:158](src/components/Byline/BylineActivationDialog.vue#L158)；[functions/agent-link/oauth/headlessTools.ts:900](functions/agent-link/oauth/headlessTools.ts#L900)。
 
 <a id="f02"></a>
 ### F02 · 编辑宏内容 — `editing`

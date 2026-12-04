@@ -553,7 +553,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
           maybeBackfillSnapshot({
             hostPageId: String(pageId),
             ccId: String(ccId),
-            ccPageId: loaded.customContent!.pageId,
+            ccPageId: customContentContainerId(loaded.customContent),
             diagram: fresh,
             ccVersion: loaded.customContent!.version?.number,
             isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -674,7 +674,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         maybeBackfillSnapshot({
           hostPageId: String(recoveryPageId),
           ccId: String(customContentId),
-          ccPageId: loaded.customContent!.pageId,
+          ccPageId: customContentContainerId(loaded.customContent),
           diagram: doc!,
           ccVersion: loaded.customContent!.version?.number,
           isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -1367,6 +1367,7 @@ EventBus.$on('edit', async(params: any) => {
 // top of the page; each editor's mount logic emits the event on reopen.
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
+import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from '@/model/saveFailureDiagnosis';
 installRestoreDraftBanner();

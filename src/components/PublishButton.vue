@@ -5,7 +5,7 @@
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z" />
       </svg>
-      <span>{{ loading ? 'Publishing…' : 'Publish' }}</span>
+      <span>{{ label }}</span>
     </button>
   </div>
 </template>
@@ -13,6 +13,14 @@
 <script>
 export default {
   name: "PublishButton",
-  props: ['saveAndExit', 'disabled', 'loading'],
+  props: ['saveAndExit', 'disabled', 'loading', 'retry'],
+  computed: {
+    label() {
+      if (!this.loading) return 'Publish';
+      // Set by Header.vue while an automatic retry is pending.
+      if (this.retry?.attempt) return `Retrying… (${this.retry.attempt}/${this.retry.maxAttempts})`;
+      return 'Publishing…';
+    },
+  },
 }
 </script>

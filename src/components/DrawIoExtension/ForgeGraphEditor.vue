@@ -47,7 +47,7 @@
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z" />
       </svg>
-      <span class="publishing-label">Publishing…</span>
+      <span class="publishing-label">{{ publishingLabel }}</span>
     </div>
   </div>
 </template>
@@ -103,6 +103,11 @@ export default {
     graphEditorMode: { type: String, default: 'diagram' },
   },
   computed: {
+    publishingLabel() {
+      return this.saveRetry?.attempt
+        ? `Retrying… (${this.saveRetry.attempt}/${this.saveRetry.maxAttempts})`
+        : 'Publishing…';
+    },
     // Live diagram content for the AI auto-title watcher: the latest DrawIO
     // autosave xml for the active mode, otherwise that mode's saved body.
     currentXml() {
@@ -291,6 +296,10 @@ export default {
       // modifying autosave, then each modified autosave's xml.
       mcpPromoXml: '',
       publishing: false,
+      // { attempt, maxAttempts } while forge-graph-editor.ts waits to retry a
+      // transient-access save failure; the overlay then reads "Retrying…".
+      saveRetry: null,
+      saveRetryingListener: null,
       closeGuardOff: null,
       closeOutcomeOff: null,
       diagramXml: this.graphXml || '',
@@ -401,6 +410,7 @@ export default {
         // already toasted and kept the editor open — clear the overlay to retry.
         if (!published) {
           this.publishing = false;
+          this.saveRetry = null;
         }
       }
       // Note: noExitBtn=1 in the iframe URL suppresses DrawIO's standalone
@@ -419,6 +429,7 @@ export default {
     this.draftSaver?.flush();
     if (this.savedListener) EventBus.$off('saved', this.savedListener);
     if (this.publishCommittingListener) EventBus.$off('publish-committing', this.publishCommittingListener);
+    if (this.saveRetryingListener) EventBus.$off('save-retrying', this.saveRetryingListener);
     if (this.publishCommitFailedListener) EventBus.$off('publish-commit-failed', this.publishCommitFailedListener);
     if (this.restoreListener) EventBus.$off('draft-restore', this.restoreListener);
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
@@ -499,6 +510,11 @@ export default {
       publishedDraftScopes().forEach((scope) => clearDraftSync(scope));
     };
     EventBus.$on('publish-committing', this.publishCommittingListener);
+
+    this.saveRetryingListener = (notice) => {
+      this.saveRetry = notice?.attempt ? { attempt: notice.attempt, maxAttempts: notice.maxAttempts } : null;
+    };
+    EventBus.$on('save-retrying', this.saveRetryingListener);
 
     // view.submit / view.close threw after commit: the macro still points at
     // the old content, so write the published XML back as the retry anchor.

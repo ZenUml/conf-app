@@ -41,7 +41,8 @@
         <publish-button
           :saveAndExit="saveAndExit"
           :disabled="isPublishDisabled"
-          :loading="isSaving" />
+          :loading="isSaving"
+          :retry="saveRetry" />
         <div class="absolute top-full right-0 pt-2 pointer-events-none opacity-0 transition-opacity duration-150"
           :class="isPublishDisabled ? 'group-hover/save:opacity-100' : ''">
           <div class="shadow-lg px-3 py-2 bg-gray-900 text-white text-xs rounded-md max-w-xs w-max">
@@ -131,6 +132,10 @@ export default {
       // is in flight. Without this the button sits inert for 2–8s with no
       // feedback and stays clickable, so an impatient user can double-fire.
       isSaving: false,
+      // Set while forgeIndex.ts waits to retry a save Confluence refused with
+      // the transient-access shape ({ attempt, maxAttempts }); the Publish
+      // button then reads "Retrying… (n/m)". Cleared with isSaving.
+      saveRetry: null,
       // Starter-template gallery (#334). Replaces the old external "Examples"
       // link (which sent the user to zenuml.com/mermaid.js.org/plantuml.com
       // docs) with an in-product panel of curated, one-click templates.
@@ -271,7 +276,17 @@ export default {
     },
     stopSaving() {
       this.isSaving = false;
+      this.saveRetry = null;
       clearTimeout(this._savingTimeout);
+    },
+    // An automatic retry is scheduled: keep the button busy through the pause
+    // plus the usual 20 s budget for the attempt itself, so the safety net
+    // cannot release it mid-retry and allow a parallel save.
+    onSaveRetrying({ attempt, maxAttempts, delayMs } = {}) {
+      this.isSaving = true;
+      this.saveRetry = { attempt, maxAttempts };
+      clearTimeout(this._savingTimeout);
+      this._savingTimeout = setTimeout(() => this.stopSaving(), (Number(delayMs) || 0) + 20000);
     },
     // #334: opens the starter-template gallery panel. Keeps the pre-existing
     // "template click" legacy signal (unknown downstream consumers) and adds
@@ -539,6 +554,8 @@ export default {
     // dialog open for retry, so without this the spinner would never clear.
     this._onSaveError = () => this.stopSaving();
     EventBus.$on('save-error', this._onSaveError);
+    this._onSaveRetrying = (notice) => this.onSaveRetrying(notice);
+    EventBus.$on('save-retrying', this._onSaveRetrying);
 
     // Restore handler: load the draft into the store + clear it. Uses the
     // diagram-type-specific update action (sequence → updateCode2,
@@ -571,6 +588,7 @@ export default {
     if (this._onPublishCommitting) EventBus.$off('publish-committing', this._onPublishCommitting);
     if (this._onPublishCommitFailed) EventBus.$off('publish-commit-failed', this._onPublishCommitFailed);
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
+    if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };

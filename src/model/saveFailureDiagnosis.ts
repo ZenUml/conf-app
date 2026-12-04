@@ -20,7 +20,7 @@
 // performs the single probe request and feeds its body through
 // parseContentOperations.
 
-import type { CreateNotFoundShape, MacroTypeValue, SaveFailureProbeStatus, Surface } from '@/utils/analytics/catalog';
+import type { CreateNotFoundShape, MacroTypeValue, SaveFailureProbeStatus, SpaceProbeStatus, Surface } from '@/utils/analytics/catalog';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 
 export interface SaveFailureDiagnosis {
@@ -32,6 +32,16 @@ export interface SaveFailureDiagnosis {
   can_create_attachment?: boolean;
   can_create_page?: boolean;
   can_update_page?: boolean;
+  /** Host page `createdAt` (ISO) when the probe could read the page. */
+  page_created_at?: string;
+  /**
+   * Control read of the host SPACE, made only when the page probe answered
+   * page_unreachable. `ok` while the page is unreachable points at a
+   * page-level cause; `not_visible` says the caller lost the whole space at
+   * that moment (Confluence could not settle the user's permissions).
+   */
+  space_probe_status?: SpaceProbeStatus;
+  space_probe_http_status?: number;
 }
 
 export const GENERIC_SAVE_FAILED_MESSAGE = 'Failed to save. Please try again.';
@@ -77,6 +87,7 @@ export function parseContentOperations(body: any, ccType: string): SaveFailureDi
     page_reachable: true,
     page_status: typeof body.status === 'string' ? body.status : undefined,
   };
+  if (typeof body.createdAt === 'string') base.page_created_at = body.createdAt;
   const operations: any[] | undefined = Array.isArray(body.operations)
     ? body.operations
     : Array.isArray(body.operations?.results) ? body.operations.results : undefined;
@@ -94,6 +105,45 @@ export function parseContentOperations(body: any, ccType: string): SaveFailureDi
     can_create_page: has('create', 'page'),
     can_update_page: has('update', 'page'),
   };
+}
+
+/**
+ * Read the space control probe: `GET /api/v2/spaces/{id}` (a space body) or
+ * `GET /api/v2/spaces?keys=…` (a `results` listing, empty when the caller
+ * cannot see the space). Error envelopes keep their HTTP status.
+ */
+export function parseSpaceProbe(body: any): Pick<SaveFailureDiagnosis, 'space_probe_status' | 'space_probe_http_status'> {
+  if (!body || typeof body !== 'object') return { space_probe_status: 'failed' };
+  const httpStatus: number | undefined =
+    typeof body.statusCode === 'number' ? body.statusCode
+    : Array.isArray(body.errors) && typeof body.errors[0]?.status === 'number' ? body.errors[0].status
+    : undefined;
+  if (httpStatus !== undefined && httpStatus >= 400) {
+    return { space_probe_status: 'not_visible', space_probe_http_status: httpStatus };
+  }
+  if (Array.isArray(body.results)) {
+    return { space_probe_status: body.results.length > 0 ? 'ok' : 'not_visible' };
+  }
+  if (body.id !== undefined || typeof body.key === 'string') return { space_probe_status: 'ok' };
+  return { space_probe_status: 'failed' };
+}
+
+/**
+ * True for the one failure that is retried automatically: Confluence answered
+ * the create with the bare "Not Found" envelope AND the host page probe could
+ * not see the page either. No stable permission state gives both answers — a
+ * page the caller cannot see answers "Unable to find container content"
+ * (container_not_found), and a missing "Add attachments" permission leaves
+ * the page readable (lite-stg, 2026-12-05). Production saw it in bursts that
+ * cleared on their own within minutes (one tenant for an hour on 2026-10-29,
+ * the whole fleet during the 2026-11-23 Atlassian auth incident), while users
+ * clicked Publish 20–30 times. Every other shape is final and never retried.
+ */
+export function isTransientAccessFailure(
+  shape: CreateNotFoundShape | undefined,
+  diagnosis: SaveFailureDiagnosis | undefined,
+): boolean {
+  return shape === 'bare_not_found' && diagnosis?.probe_status === 'page_unreachable';
 }
 
 /**
@@ -131,16 +181,27 @@ export const DEFAULT_PROBE_TIMEOUT_MS = 3000;
  * `save_failed_diagnosed`, and returns the copy to show; for any other error
  * it returns the generic copy without a request or an event. Never rejects.
  */
-export async function diagnoseSaveFailure(
+/**
+ * Property name on a thrown save error that saveWithTransientRetry has
+ * already probed and recorded; diagnoseSaveFailure returns it as-is so one
+ * failed POST never produces two save_failed_diagnosed events.
+ */
+export const DIAGNOSED_MESSAGE_KEY = 'diagnosedSaveFailureMessage';
+
+interface RetryContext {
+  auto_retry_attempt?: number;
+  auto_retry_scheduled?: boolean;
+}
+
+async function probeAndRecord(
   error: any,
+  shape: CreateNotFoundShape,
   ctx: SaveFailureContext,
   prober: CreateNotFoundProber,
-  opts: { timeoutMs?: number } = {},
-): Promise<string> {
-  const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
-  if (!shape) return GENERIC_SAVE_FAILED_MESSAGE;
-
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  timeoutMs: number,
+  retry: RetryContext = {},
+  decideRetry?: (diagnosis: SaveFailureDiagnosis) => boolean,
+): Promise<{ diagnosis: SaveFailureDiagnosis; retry: boolean }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<SaveFailureDiagnosis>((resolve) => {
     timer = setTimeout(() => resolve({ probe_status: 'failed' }), timeoutMs);
@@ -153,14 +214,105 @@ export async function diagnoseSaveFailure(
   } finally {
     if (timer) clearTimeout(timer);
   }
-
+  const willRetry = decideRetry ? decideRetry(diagnosis) : false;
   trackAnalyticsEvent('save_failed_diagnosed', {
     feature_area: 'macro',
     surface: ctx.surface,
     macro_type: ctx.macro_type,
     error_shape: shape,
     error_code: error?.code ?? undefined,
+    ...retry,
+    ...(decideRetry ? { auto_retry_scheduled: willRetry } : {}),
     ...diagnosis,
   });
+  return { diagnosis, retry: willRetry };
+}
+
+/**
+ * The one call every editor's save catch block makes. For a create-time 404
+ * it runs the operations probe (time-capped), records the verdict on
+ * `save_failed_diagnosed`, and returns the copy to show; for any other error
+ * it returns the generic copy without a request or an event. An error that
+ * saveWithTransientRetry already diagnosed returns its recorded copy without
+ * probing again. Never rejects.
+ */
+export async function diagnoseSaveFailure(
+  error: any,
+  ctx: SaveFailureContext,
+  prober: CreateNotFoundProber,
+  opts: { timeoutMs?: number } = {},
+): Promise<string> {
+  if (typeof error?.[DIAGNOSED_MESSAGE_KEY] === 'string') return error[DIAGNOSED_MESSAGE_KEY];
+  const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
+  if (!shape) return GENERIC_SAVE_FAILED_MESSAGE;
+  const { diagnosis } = await probeAndRecord(error, shape, ctx, prober, opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
   return userMessageForSaveFailure(diagnosis);
+}
+
+/**
+ * Pauses before each automatic retry: three retries, about a minute in all.
+ * The production bursts this targets cleared within minutes.
+ */
+export const AUTO_RETRY_DELAYS_MS: readonly number[] = [15_000, 20_000, 25_000];
+
+export interface SaveRetryNotice {
+  /** 1-based number of the retry about to run. */
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+}
+
+export interface SaveWithTransientRetryOptions {
+  delaysMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
+  /** Called before each pause, so the Publish button can say it is retrying. */
+  onRetry?: (notice: SaveRetryNotice) => void;
+  timeoutMs?: number;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Run `save`; when it fails with the transient-access shape
+ * (isTransientAccessFailure) wait and run it again, up to
+ * AUTO_RETRY_DELAYS_MS.length times. The caller's editor state is untouched:
+ * `save` reads it afresh on each attempt. Every create 404 is probed and
+ * recorded once (save_failed_diagnosed with auto_retry_attempt /
+ * auto_retry_scheduled). Any other failure is rethrown at once, unprobed when
+ * it is not a create 404. The final error carries the toast copy under
+ * DIAGNOSED_MESSAGE_KEY so the caller's diagnoseSaveFailure does not probe a
+ * second time.
+ */
+export async function saveWithTransientRetry<T>(
+  save: () => Promise<T>,
+  ctx: SaveFailureContext,
+  prober: CreateNotFoundProber,
+  opts: SaveWithTransientRetryOptions = {},
+): Promise<T> {
+  const delays = opts.delaysMs ?? AUTO_RETRY_DELAYS_MS;
+  const sleep = opts.sleep ?? defaultSleep;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await save();
+    } catch (error: any) {
+      const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
+      if (!shape) throw error;
+      const canRetry = attempt < delays.length;
+      const { diagnosis, retry } = await probeAndRecord(
+        error, shape, ctx, prober, timeoutMs,
+        { auto_retry_attempt: attempt },
+        (d) => canRetry && isTransientAccessFailure(shape, d),
+      );
+      if (!retry) {
+        if (error && typeof error === 'object') {
+          try { error[DIAGNOSED_MESSAGE_KEY] = userMessageForSaveFailure(diagnosis); } catch { /* frozen error */ }
+        }
+        throw error;
+      }
+      const delayMs = delays[attempt];
+      opts.onRetry?.({ attempt: attempt + 1, maxAttempts: delays.length, delayMs });
+      await sleep(delayMs);
+    }
+  }
 }

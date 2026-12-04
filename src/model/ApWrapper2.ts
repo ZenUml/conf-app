@@ -26,7 +26,7 @@ import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
-import { classifyCreateNotFound, parseContentOperations, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
 
 export enum VersionType {
   Lite = 'lite',
@@ -400,10 +400,35 @@ export default class ApWrapper2 {
         return diagnosis;
       }
       const draftBody = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true&get-draft=true`);
-      return parseContentOperations(draftBody, ccType);
+      const draftDiagnosis = parseContentOperations(draftBody, ccType);
+      if (draftDiagnosis.probe_status !== 'page_unreachable') return draftDiagnosis;
+      return { ...draftDiagnosis, ...(await this._probeSpaceVisibility()) };
     } catch (e) {
       console.warn('diagnoseCreateNotFound: probe failed', (e as Error)?.message ?? e);
       return { probe_status: 'failed' };
+    }
+  }
+
+  /**
+   * Control read for diagnoseCreateNotFound, made only after the host page
+   * answered page_unreachable: can the caller still see the host SPACE? A
+   * visible space points at a page-level cause; an invisible one says
+   * Confluence refused the caller the whole space at that moment. Never
+   * throws.
+   */
+  async _probeSpaceVisibility(): Promise<Pick<SaveFailureDiagnosis, 'space_probe_status' | 'space_probe_http_status'>> {
+    try {
+      const space = await this.getCurrentSpace();
+      if (space?.id) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces/${encodeURIComponent(String(space.id))}`));
+      }
+      if (space?.key) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces?keys=${encodeURIComponent(space.key)}&limit=1`));
+      }
+      return { space_probe_status: 'failed' };
+    } catch (e) {
+      console.warn('diagnoseCreateNotFound: space probe failed', (e as Error)?.message ?? e);
+      return { space_probe_status: 'failed' };
     }
   }
 

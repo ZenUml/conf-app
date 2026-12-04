@@ -563,6 +563,11 @@ export type CreateNotFoundShape = "bare_not_found" | "container_not_found" | "ot
 
 /** Outcome of the operations probe behind save_failed_diagnosed. */
 export type SaveFailureProbeStatus = "ok" | "page_unreachable" | "failed";
+// Space control read made only when the page probe says page_unreachable:
+// "ok" = the caller still sees the space, "not_visible" = the space read was
+// refused too (empty ?keys= listing or an error envelope), "failed" = no
+// answer (request threw, no space context, unknown body).
+export type SpaceProbeStatus = "ok" | "not_visible" | "failed";
 
 /** How an optional screenshot was added to an in-product support request. */
 export type FeedbackCaptureMethod = "current_view" | "upload";

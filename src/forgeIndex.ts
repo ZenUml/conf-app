@@ -1369,7 +1369,7 @@ import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from '@/model/saveFailureDiagnosis';
+import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 installRestoreDraftBanner();
 
 EventBus.$on('save', async () => {
@@ -1406,7 +1406,16 @@ EventBus.$on('save', async () => {
 
   let id: string;
   try {
-    id = await saveToPlatform(store.state.diagram);
+    // A create refused with the transient-access shape (bare Not Found + host
+    // page unreachable) is retried automatically for about a minute while the
+    // Publish button reads "Retrying… (n/m)"; every other failure lands in the
+    // catch below at once. See model/saveFailureDiagnosis.ts.
+    id = await saveWithTransientRetry(
+      () => saveToPlatform(store.state.diagram),
+      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      globals.apWrapper,
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+    );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
     const failureReason = error instanceof LegacyLoadBlockedSaveError

@@ -2256,8 +2256,11 @@ describe('ApWrapper2', () => {
 
       const diagnosis = await wrapper.diagnoseCreateNotFound();
 
-      expect(forgeRequest).toHaveBeenCalledTimes(2);
-      expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+      // Two page reads; a third (space control read) follows only when the
+      // context names a space — covered in the describe block below.
+      expect(forgeRequest).toHaveBeenNthCalledWith(1, '/wiki/api/v2/pages/456?include-operations=true', 'GET', undefined);
+      expect(forgeRequest).toHaveBeenNthCalledWith(2, '/wiki/api/v2/pages/456?include-operations=true&get-draft=true', 'GET', undefined);
+      expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
     });
 
     describe('space-level control read when the host page is unreachable', () => {

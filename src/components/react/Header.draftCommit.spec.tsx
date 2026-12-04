@@ -55,7 +55,7 @@ describe("React Header — draft at Publish commit", () => {
 
   async function renderHeader() {
     await act(async () => {
-      root.render(<Header saveAndExit={vi.fn()} exit={vi.fn()} />);
+      root.render(<Header saveAndExit={vi.fn()} />);
       await Promise.resolve();
       await Promise.resolve();
     });

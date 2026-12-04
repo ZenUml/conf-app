@@ -1,4 +1,5 @@
 import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
+import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
 import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
@@ -20,7 +21,6 @@ import macroMetrics from "@/services/MacroMetrics";
 import store from './model/store2'
 
 import Example from "./utils/sequence/Example";
-import { showCloseWithoutSavingDialog } from './utils/modalService';
 import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
@@ -53,6 +53,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
@@ -62,16 +63,13 @@ import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/l
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
 import { trackEditorMutationLifecycleEvent } from '@/utils/analytics/editorMutationTelemetry';
-import { markEditorAuthoringStarted, trackEditorClosedWithoutSave } from '@/utils/analytics/editorCloseOutcome';
+import { markEditorAuthoringStarted } from '@/utils/analytics/editorCloseOutcome';
 import {
   EXPORT_SESSION_EVENT,
   readExportSession,
   receiveExportSession,
 } from '@/components/ExportModal/exportSession';
 import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSessionHandoff';
-
-// Track editor session start time
-const editorStartTime = Date.now();
 
 // Captured at editor open from extension.config.uuid; the 'save' EventBus
 // handler reads it back to forward through view.submit's replace-semantics
@@ -815,13 +813,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       // found a real CC on a different storage layer — saving creates a
       // new CC, it cannot overwrite the content property we couldn't read.
       legacyLoadBlocked = false;
-      trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-        surface: 'editor',
-        macro_type: 'sequence',
-        recovered_id: String(recovered.id ?? ''),
-        is_copy: doc.isCopy ? 'true' : 'false',
-        ...(recoveryPageId && { page_id: recoveryPageId }),
-      });
+      reportLegacyCustomContentByUuidRestored(storageUuid, 'editor', 'sequence', recovered.id, doc.isCopy, recoveryPageId);
     }
   }
 
@@ -1436,7 +1428,7 @@ EventBus.$on('save', async () => {
     console.error('save failed', error);
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
-      http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+      ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
       macro_type: store.state.diagram.diagramType as MacroTypeValue,
@@ -1621,70 +1613,15 @@ EventBus.$on('save', async () => {
       EventBus.$emit('publish-commit-failed', error);
       // The dialog didn't close — release the Publish button (Header.vue).
       EventBus.$emit('save-error', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        new_custom_content_id: id,
-        writeback_required: String(needsWriteback),
-        macro_type: store.state.diagram.diagramType as MacroTypeValue,
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        newCustomContentId: id,
+        writebackRequired: Boolean(needsWriteback),
+        macroType: store.state.diagram.diagramType as MacroTypeValue,
+      }));
     }
   })();
 });
-
-EventBus.$on('exit', async (showWarning: boolean) => {
-  // Prepare event data
-  const isNewSequence = !store.state.diagram.id && store.state.diagram.diagramType === DiagramType.Sequence;
-  const elapsedTimeMs = Date.now() - editorStartTime;
-  
-  const eventProps = {
-    had_changes: showWarning,
-    source: 'editor',
-    elapsed_time_ms: elapsedTimeMs,
-    code_length: store.state.diagram.code?.length || 0,
-    journey_id: getEditJourneyId(),
-    session_id: getOrCreateSession(),
-  };
-  
-  if (showWarning) {
-    // Show custom modal dialog for Forge
-    const result = await showCloseWithoutSavingDialog();
-    
-    if (result === 'discard') {
-      // User confirmed exit - track exit event
-      const exitEventAction = isNewSequence ? 'create_macro_exit' : 'edit_macro_exit';
-      trackEvent('', exitEventAction, DiagramType.Sequence, eventProps);
-      // Awaited: view.close() below tears the iframe down, and the shared
-      // tracker suppresses the duplicate that view.onClose would otherwise
-      // send for this same close.
-      await trackEditorClosedWithoutSave('discard_dialog');
-      
-      // End journey on exit
-      if (getEditJourneyId()) {
-        endEditJourney('cancelled');
-      }
-      
-      await (await getView()).close();
-    } else {
-      // User cancelled exit (chose to keep editing) - track cancelled event
-      const cancelledEventAction = isNewSequence ? 'create_macro_exit_cancelled' : 'edit_macro_exit_cancelled';
-      trackEvent('', cancelledEventAction, DiagramType.Sequence, eventProps);
-      // Do NOT end journey - user continues editing
-    }
-  } else {
-    // No changes - immediate exit
-    const exitEventAction = isNewSequence ? 'create_macro_exit' : 'edit_macro_exit';
-    trackEvent('', exitEventAction, DiagramType.Sequence, eventProps);
-    
-    // End journey on exit
-    if (getEditJourneyId()) {
-      endEditJourney('window_close');
-    }
-    
-    await (await getView()).close();
-  }
-});
-
-
 
 // One open at a time. openModal() is an async bridge round trip with no
 // built-in guard, so a second click before it resolves issues a second modal.

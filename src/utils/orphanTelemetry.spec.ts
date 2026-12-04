@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { reportOrphanObserved, reportOrphanMacroRepaired, type ProbeResult } from './orphanTelemetry';
+import { reportOrphanObserved, reportOrphanMacroRepaired, diagramKindProps, type ProbeResult } from './orphanTelemetry';
 import { trackEvent } from '@/utils/window';
 
 vi.mock('@/utils/window', () => ({
@@ -31,6 +31,7 @@ describe('reportOrphanObserved', () => {
       'customcontent_orphan_observed',
       'warning',
       expect.objectContaining({
+        macro_type: 'graph',
         diagram_kind: 'graph',
         page_id: '5553291265',
         recoverable: 'true',
@@ -41,7 +42,7 @@ describe('reportOrphanObserved', () => {
     );
   });
 
-  it('sets recovery_used=true and recovered_id when recovery was applied', () => {
+  it('sets recovery_used=true and recovered_custom_content_id when recovery was applied', () => {
     const probe = fakeProbe({ recoverable: true, candidateCount: 1, candidateIds: ['abc'] });
 
     reportOrphanObserved('page1', 'orphan1', 'sequence', probe, {
@@ -55,7 +56,7 @@ describe('reportOrphanObserved', () => {
       'warning',
       expect.objectContaining({
         recovery_used: true,
-        recovered_id: 'abc',
+        recovered_custom_content_id: 'abc',
       }),
     );
   });
@@ -71,7 +72,7 @@ describe('reportOrphanObserved', () => {
       'warning',
       expect.objectContaining({
         recoverable: 'probe_failed',
-        probe_error: 'network down',
+        probe_error_message: 'network down',
         recovery_used: false,
       }),
     );
@@ -87,6 +88,7 @@ describe('reportOrphanObserved', () => {
       'customcontent_orphan_observed',
       'warning',
       expect.objectContaining({
+        macro_type: 'openapi',
         diagram_kind: 'openapi',
         recoverable: 'probe_skipped_no_page_id',
         recovery_used: false,
@@ -233,6 +235,7 @@ describe('reportOrphanObserved — transient fetch failure is not an orphan (#10
       'customcontent_fetch_unavailable',
       'warning',
       {
+        macro_type: 'sequence',
         diagram_kind: 'sequence',
         page_id: 'page1',
         direct_fetch_status: 'other_error',
@@ -284,6 +287,7 @@ describe('reportOrphanMacroRepaired', () => {
       'customcontent_orphan_macro_repaired',
       'info',
       expect.objectContaining({
+        macro_type: 'graph',
         diagram_kind: 'graph',
         page_id: 'page1',
         old_custom_content_id: 'old-id',
@@ -299,4 +303,28 @@ describe('reportOrphanMacroRepaired', () => {
     expect(call[3]).not.toHaveProperty('page_id');
   });
 
+});
+
+// docs/analytics/property-naming.md G3, G4, G9: canonical names, and the
+// dual-write of macro_type beside diagram_kind until 2027-01-05.
+describe('orphan telemetry property names', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('diagramKindProps sends macro_type and diagram_kind with the same string value', () => {
+    expect(diagramKindProps('embed')).toEqual({ macro_type: 'embed', diagram_kind: 'embed' });
+  });
+
+  it('customcontent_orphan_observed uses probe_error_message and recovered_custom_content_id, never the old names', () => {
+    const probe = fakeProbe({ recoverable: 'probe_failed', probeError: 'network down' });
+    reportOrphanObserved('p', 'o', 'sequence', probe, { recoveryUsed: true, recoveredId: 'abc' });
+    const props = vi.mocked(trackEvent).mock.calls[0][3] as Record<string, unknown>;
+    expect(props).toMatchObject({
+      macro_type: 'sequence',
+      probe_error_message: 'network down',
+      recovered_custom_content_id: 'abc',
+    });
+    expect(typeof props.probe_error_message).toBe('string');
+    expect(props).not.toHaveProperty('probe_error');
+    expect(props).not.toHaveProperty('recovered_id');
+  });
 });

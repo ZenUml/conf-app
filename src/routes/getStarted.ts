@@ -28,7 +28,7 @@ export async function handleGetStartedRoute() {
   } catch (error) {
     console.error('Error handling get started route:', error);
     trackEvent('', 'get_started_route_error', 'forge_get_started', {
-      error: error.message
+      error_message: error.message
     });
   }
 }

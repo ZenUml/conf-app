@@ -671,7 +671,7 @@ describe('Attachment', () => {
       });
       mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'rescued-456', versionNumber: 1 });
 
-      await expect(createAttachmentIfContentChanged('test content')).resolves.toBeUndefined();
+      await expect(createAttachmentIfContentChanged('test content', 'sequence')).resolves.toBeUndefined();
 
       // The fallback was invoked against the right endpoint with a new-attachment
       // payload (no attachmentId) and the PNG transported as base64.
@@ -694,14 +694,30 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',
         'attachment_upload_app_fallback_succeeded',
         'export',
-        expect.objectContaining({ recovered_from_status: 403, fallback_attachment_id: 'rescued-456' }),
+        expect.objectContaining({ fallback_from_status: 403, fallback_attachment_id: 'rescued-456' }),
       );
+      // docs/analytics/property-naming.md G1 + G3: one name for the status that
+      // triggered the fallback, and macro_type sent beside diagram_type.
+      for (const action of ['attachment_upload_app_fallback_started', 'attachment_upload_app_fallback_succeeded']) {
+        const props = mockTrackEvent.mock.calls.find((c) => c[1] === action)![3] as Record<string, unknown>;
+        expect(props).not.toHaveProperty('recovered_from_status');
+        expect(typeof props.fallback_from_status).toBe('number');
+        expect(props.macro_type).toBe('sequence');
+        expect(props.diagram_type).toBe('sequence');
+      }
+
+      // macro_type is the canonical lowercase value; diagram_type stays raw for saved reports.
+      mockTrackEvent.mockClear();
+      await expect(createAttachmentIfContentChanged('test content', 'OpenAPI')).resolves.toBeUndefined();
+      const openApiProps = mockTrackEvent.mock.calls.find((c) => c[1] === 'attachment_upload_app_fallback_started')![3] as Record<string, unknown>;
+      expect(openApiProps.macro_type).toBe('openapi');
+      expect(openApiProps.diagram_type).toBe('OpenAPI');
       // Overall outcome is success — and flagged as a fallback so analysts can
       // measure recovery rate.
       expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -770,7 +786,7 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',

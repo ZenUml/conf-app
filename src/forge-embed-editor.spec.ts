@@ -76,7 +76,7 @@ async function openEditor(context: any) {
   await import('./forge-embed-editor');
   // Let initializeMacro() (async) reach mountRoot + the start event.
   await vi.waitFor(() => expect(h.mountRoot).toHaveBeenCalled());
-  const props = h.mountRoot.mock.calls[0][2] as { saveEmbedAndExit: (id: string) => Promise<void>; exit: () => Promise<void> };
+  const props = h.mountRoot.mock.calls[0][2] as { saveEmbedAndExit: (id: string) => Promise<void> };
   return props;
 }
 
@@ -214,16 +214,6 @@ describe('forge-embed-editor analytics (#519)', () => {
     expect(h.view.submit).not.toHaveBeenCalled();
   });
 
-  it('cancelled (exit without save) emits no success event', async () => {
-    const props = await openEditor(newInsertContext);
-    await props.exit();
-
-    expect(allEvents('macro_create_started')).toHaveLength(1);
-    expect(allEvents('macro_create_succeeded')).toHaveLength(0);
-    expect(allEvents('macro_save_succeeded')).toHaveLength(0);
-    expect(h.view.close).toHaveBeenCalled();
-  });
-
   it('marks the editor saved only once the save is going to be submitted', async () => {
     const props = await openEditor(newInsertContext);
     await props.saveEmbedAndExit('777');
@@ -250,15 +240,6 @@ describe('forge-embed-editor analytics (#519)', () => {
 
       expect(savedEnds()).toHaveLength(0);
       expect(h.endEditJourney).not.toHaveBeenCalled();
-    });
-
-    it('a rejected pick followed by a cancel emits no saved end', async () => {
-      h.isFetchable.mockResolvedValue(false);
-      const props = await openEditor(newInsertContext);
-      await save(props);
-      await props.exit();
-
-      expect(savedEnds()).toHaveLength(0);
     });
 
     it('a successful pick ends the journey as saved exactly once, after the gates and before the success event', async () => {

@@ -305,7 +305,7 @@ describe('ApWrapper2', () => {
       );
     });
 
-    it('should use unknown as http_status when error has no status property', async () => {
+    it('omits http_status when the error has no status (rule N8: never the string unknown)', async () => {
       const content = buildContent(5);
       const diagram = buildDiagram();
       const errorWithoutStatus = new Error('Something went wrong');
@@ -316,8 +316,27 @@ describe('ApWrapper2', () => {
 
       expect(trackEvent).toHaveBeenCalledWith(
         'update_custom_content_error', 'update_custom_content_error', 'error',
-        expect.objectContaining({ http_status: 'unknown' })
+        expect.objectContaining({ error_message: 'Something went wrong' })
       );
+      const props = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'update_custom_content_error')![3] as Record<string, unknown>;
+      expect(props).not.toHaveProperty('http_status');
+    });
+
+    // docs/analytics/property-naming.md G4: free-text error is error_message, not detail.
+    it('create_custom_content_no_id sends the cause as error_message', () => {
+      expect(() => (wrapper as any).assertSavedCustomContent({ errors: [{ status: 400 }] }, 'create')).toThrow();
+      const call = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'create_custom_content_no_id')!;
+      const props = call[3] as Record<string, unknown>;
+      expect(typeof props.error_message).toBe('string');
+      expect(props.error_message).toContain('"status":400');
+      expect(props).not.toHaveProperty('detail');
+    });
+
+    it('save_existence_check_failed sends the fetch detail as error_message', async () => {
+      vi.spyOn(wrapper as any, 'fetchCustomContentByIdV2WithStatus').mockResolvedValueOnce({ status: 'other_error', errorDetail: 'HTTP 429' });
+      await expect(wrapper.saveCustomContentV2('cc-1', buildDiagram())).rejects.toThrow(/existence check/);
+      const call = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'save_existence_check_failed')!;
+      expect(call[3]).toEqual({ custom_content_id: 'cc-1', error_message: 'HTTP 429' });
     });
 
     // Regression: 2026-08 update_custom_content_error incident (issue #500). A macro

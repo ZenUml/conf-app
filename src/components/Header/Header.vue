@@ -71,7 +71,6 @@ import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } fro
 import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
-import { getEditJourneyId, getOrCreateSession } from "@/utils/journeyTracking";
 import { openUrl } from "@/model/globals/forgeGlobal";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
@@ -124,7 +123,6 @@ export default {
   data() {
     return {
       helpUrl: "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin",
-      originalCode: "",
       diagramOptions: getEditorDiagramOptions(),
       // Drives the Publish button's spinner + disabled state while the async
       // save/publish chain (saveToPlatform → attachment upload → view.submit)
@@ -189,28 +187,6 @@ export default {
         if (this.isSaving) return; // guard against double-fire
         this.startSaving();
         EventBus.$emit("save");
-      };
-    },
-    exit: function () {
-      return () => {
-        const codeChanged = this.currentCode !== this.originalCode;
-
-        // Determine if creating new or editing existing
-        const isNew = !this.$store.state.diagram.id;
-        const eventAction = isNew ? 'before_create_macro_exit' : 'before_edit_macro_exit';
-
-        // Track exit button click with journey context
-        trackEvent("", eventAction, this.diagramType, {
-          had_changes: codeChanged,
-          title_provided: !!this.$store.state.diagram.title,
-          source: "header_exit_button",
-          journey_id: getEditJourneyId(),
-          session_id: getOrCreateSession(),
-          initial_code_length: this.originalCode?.length || 0,
-          current_code_length: this.currentCode?.length || 0,
-        });
-
-        EventBus.$emit("exit", codeChanged);
       };
     },
     isPublishDisabled: function () {
@@ -405,8 +381,6 @@ export default {
       }
     }
 
-    // Store original code for change detection on exit
-    this.originalCode = this.currentCode;
     this._originalDraft = JSON.stringify(this.currentDraft());
     this._originalContent = draftContentSignature(this.currentDraft());
 
@@ -556,7 +530,6 @@ export default {
       const action = getStoreUpdateAction(this.diagramType);
       if (action) this.$store.dispatch(action, draft.code);
       if (draft.title) this.$store.dispatch("updateTitle", draft.title);
-      this.originalCode = ''; // force the restored code to be considered dirty
       clearDraft(this._draftScope);
     };
     EventBus.$on('draft-restore', this._onRestore);

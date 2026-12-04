@@ -134,7 +134,7 @@ describe('Test 2 — view.onClose triggers sync draft save', () => {
     const store = makeStore();
     await mountHeader(store);
 
-    // Mutate code so it differs from originalCode.
+    // Mutate code so it differs from the draft captured at mount.
     store.commit('updateCode2', 'A->B: unsaved before close');
 
     // Verify nothing is in storage yet (debounce not elapsed).

@@ -1,4 +1,5 @@
 import {trackEvent, addonKey, connectKeyOverride} from '@/utils/window';
+import { httpStatusProp } from '@/utils/analytics/legacyErrorProps';
 import time from '@/utils/timer';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { describeThrownFetchError } from '@/utils/fetchErrorDiagnostics';
@@ -425,7 +426,7 @@ export default class ApWrapper2 {
     const detail = errorsArr
       ? JSON.stringify(errorsArr).substring(0, 500)
       : `no id in response (id=${JSON.stringify(response?.id)})`;
-    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', { detail });
+    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', { error_message: detail });
     const err: any = new Error(`${op}CustomContentV2: save returned no usable customContentId: ${detail}`);
     // Surface the Atlassian error envelope on the thrown Error so downstream
     // telemetry (buildStructuredErrorProps) and recovery routing
@@ -453,10 +454,11 @@ export default class ApWrapper2 {
     return msg.includes('Version must be incremented');
   }
 
-  private buildStructuredErrorProps(error: any): { error_message: string; http_status: string | number; error_code?: string } {
+  private buildStructuredErrorProps(error: any): { error_message: string; http_status?: number; error_code?: string } {
     return {
       error_message: String(error?.message || error?.responseText || error).substring(0, 500),
-      http_status: error?.status || error?.statusCode || error?.xhr?.status || 'unknown',
+      // Omitted when unknown (rule N8, docs/analytics/property-naming.md), never the string 'unknown'.
+      ...httpStatusProp(error),
       // Atlassian error envelope code (e.g. INVALID_REQUEST_BODY, NOT_FOUND),
       // surfaced by assertSavedCustomContent. Lets the update_custom_content_error
       // dashboard segment failure classes without regex on error_message — the
@@ -1428,7 +1430,7 @@ export default class ApWrapper2 {
       );
       trackEvent('save_existence_check_failed', 'save_existence_check_failed', 'error', {
         custom_content_id: customContentId,
-        detail: direct.errorDetail || '',
+        error_message: direct.errorDetail || '',
       });
       throw err;
     }

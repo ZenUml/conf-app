@@ -2024,7 +2024,7 @@ export type AnalyticsEventName =
   // for list_sites / get_status, which take none), how the call ended in
   // `mcp_tool_outcome`, the closed-vocabulary error code (if any) in `reason`,
   // why the guard refused in `guardrail_reason` (with `guardrail_kept_pct`,
-  // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_len`, `output_len`
+  // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
   // saying how), the host in `oauth_client_id` /
   // `oauth_client_name`, the site in `client_domain`, and server-side latency in
   // `duration_ms`. A `reason: 'upstream'` failure also names the step that

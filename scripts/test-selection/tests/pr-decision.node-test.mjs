@@ -509,7 +509,8 @@ test('a candidate that changes selector configuration plans from the controller 
   }
 });
 
-const F59_EVIDENCE = /(\*\*代码证据\*\*：\[src\/forgeIndex\.ts:1204\])/;
+// Any line number: IMPACT-MAP anchors move whenever forgeIndex.ts changes.
+const F59_EVIDENCE = /(\*\*代码证据\*\*：\[src\/forgeIndex\.ts:\d+\])/;
 test('a selected decision stays valid when the candidate map changes only prose and evidence', async () => {
   const result = await runCandidate(temp => {
     editFile(temp, 'IMPACT-MAP.md', F59_EVIDENCE, '$1(placement note)');

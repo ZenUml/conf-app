@@ -1,0 +1,89 @@
+pair	variant	viewport	result	note	shot
+feedback-report:editor	Lite	1440	PASS	round (1392,782) without card / (1392,560) above MCP card; dialog opens	lite-editor-1440.png
+feedback-report:editor	Lite	1728	PASS	round (1680,777) above MCP card; dialog opens	lite-editor-1728.png
+feedback-report:fullscreen-editor	Lite	1440	PASS	round (1392,782); dialog opens	lite-fullscreen-editor-1440.png
+feedback-report:fullscreen-editor	Lite	1728	PASS	round (1680,999); dialog opens	lite-fullscreen-editor-1728.png
+feedback-report:graph-editor (Diagram)	Lite	1440	PASS	round in footer strip (1356,798); dialog opens	lite-graph-editor-1440.png
+feedback-report:graph-editor (Diagram)	Lite	1728	PASS	round in footer strip (1644,1015); dialog opens	lite-graph-editor-1728.png
+feedback-report:graph-editor (Board)	Lite	1440	PASS	round above zoom bar (1392,734); dialog opens	lite-graph-editor-board-1440.png
+feedback-report:graph-editor (Board)	Lite	1728	PASS	round above zoom bar (1680,951); dialog opens	lite-graph-editor-board-1728.png
+feedback-report:openapi-editor	Lite	1440	PASS	round above MCP card (1392,560); dialog opens	lite-openapi-editor-1440.png
+feedback-report:openapi-editor	Lite	1728	PASS	round above MCP card (1680,777); dialog opens	lite-openapi-editor-1728.png
+feedback-report:inline-viewer	Lite	1440	PASS	unchanged tab (32x40 at right edge)	lite-inline-viewer-1440.png
+feedback-report:inline-viewer	Lite	1728	PASS	unchanged tab	lite-inline-viewer-1728.png
+feedback-report:fullscreen-viewer	Lite	1440	PASS	unchanged tab (1408,395)	lite-fullscreen-viewer-1440.png
+feedback-report:fullscreen-viewer	Lite	1728	PASS	unchanged tab (1696,504)	lite-fullscreen-viewer-1728.png
+feedback-report:export-workspace	Lite	1440	PASS	unchanged tab over export modal	lite-export-workspace-1440.png
+feedback-report:export-workspace	Lite	1728	PASS	unchanged tab over export modal	lite-export-workspace-1728.png
+feedback-report:page-editor-preview	Lite	1440	PASS	unchanged tab in macro preview	lite-page-editor-preview-1440.png
+feedback-report:page-editor-preview	Lite	1728	PASS	unchanged tab	lite-page-editor-preview-1728.png
+feedback-report:embedded-viewer	Lite	1440	PASS	unchanged tab	lite-embedded-viewer-1440.png
+feedback-report:embedded-viewer	Lite	1728	PASS	unchanged tab	lite-embedded-viewer-1728.png
+feedback-report:dashboard	Lite	1440	PASS	unchanged tab	lite-dashboard-1440.png
+feedback-report:dashboard	Lite	1728	PASS	unchanged tab	lite-dashboard-1728.png
+feedback-report:plan-usage	Lite	1440	PASS	unchanged tab	lite-plan-usage-1440.png
+feedback-report:plan-usage	Lite	1728	PASS	unchanged tab	lite-plan-usage-1728.png
+feedback-report:get-started	Lite	1440	PASS	unchanged tab (admin)	lite-get-started-1440.png
+feedback-report:get-started	Lite	1728	PASS	unchanged tab (admin)	lite-get-started-1728.png
+feedback-report:feedback-dialog	Lite	1440	PASS	viewer trigger opens the dialog in a Forge modal	lite-feedback-dialog-1440.png
+feedback-report:feedback-dialog	Lite	1728	PASS	viewer trigger opens the dialog in a Forge modal	lite-feedback-dialog-1728.png
+feedback-report:editor	Diagramly	1440	PASS	tunnel; round button (1392,782); dialog opens	dia-editor-1440.png
+feedback-report:graph-editor (Diagram)	Diagramly	1440	PASS	tunnel; footer strip; dialog opens	dia-graph-editor-1440.png
+feedback-report:graph-editor (Board)	Diagramly	1440	PASS	tunnel; above zoom bar; dialog opens	dia-graph-editor-board-1440.png
+feedback-report:inline-viewer	Diagramly	1440	PASS	tunnel; unchanged tab	dia-inline-viewer-1440.png
+feedback-report:admin-demo	Diagramly	1440	PASS	tunnel; unchanged tab (admin settings page)	dia-admin-demo-1440.png
+feedback-report:forge-remote-api	all	1440	PASS	contract check: no functions/ change; functions/api/feedback-report.spec.ts passes (viewport n/a)	
+feedback-report:editor	Diagramly	1728	PASS	tunnel; round button (1680,777) above MCP card; dialog opens	dia-editor-1728.png
+feedback-report:graph-editor (Diagram)	Diagramly	1728	PASS	tunnel; footer strip; dialog opens	dia-graph-editor-1728.png
+feedback-report:graph-editor (Board)	Diagramly	1728	PASS	tunnel; above zoom bar; dialog opens	dia-graph-editor-board-1728.png
+feedback-report:inline-viewer	Diagramly	1728	PASS	tunnel; unchanged tab	dia-inline-viewer-1728.png
+feedback-report:admin-demo	Diagramly	1728	PASS	tunnel; unchanged tab (admin settings page)	dia-admin-demo-1728.png
+feedback-report:forge-remote-api	all	1728	PASS	contract check: no functions/ change; functions/api/feedback-report.spec.ts passes (viewport n/a)	
+feedback-report:editor	Full	1440	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:editor	Full	1728	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:fullscreen-editor	Full	1440	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:fullscreen-editor	Full	1728	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:fullscreen-viewer	Full	1440	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:fullscreen-viewer	Full	1728	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:export-workspace	Full	1440	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:export-workspace	Full	1728	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:embedded-viewer	Full	1440	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:embedded-viewer	Full	1728	NOT RUN	Full: its development install on the test site offers Graph and OpenAPI but not the Diagram (sequence/Mermaid) macro, and the PR slot deploys Lite only; same FeedbackHost/feedbackDock code PASSed on Lite and Diagramly	
+feedback-report:openapi-editor	Diagramly	1440	NOT RUN	Diagramly: the only non-Lite OpenAPI/Embed (Development) entries on the test site resolved to the Full app; no Diagramly entry to insert	
+feedback-report:openapi-editor	Diagramly	1728	NOT RUN	Diagramly: the only non-Lite OpenAPI/Embed (Development) entries on the test site resolved to the Full app; no Diagramly entry to insert	
+feedback-report:embedded-viewer	Diagramly	1440	NOT RUN	Diagramly: the only non-Lite OpenAPI/Embed (Development) entries on the test site resolved to the Full app; no Diagramly entry to insert	
+feedback-report:embedded-viewer	Diagramly	1728	NOT RUN	Diagramly: the only non-Lite OpenAPI/Embed (Development) entries on the test site resolved to the Full app; no Diagramly entry to insert	
+feedback-report:asyncapi-editor	AsyncAPI	1440	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:asyncapi-editor	AsyncAPI	1728	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:openapi-editor	AsyncAPI	1440	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:openapi-editor	AsyncAPI	1728	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:api-dashboard	AsyncAPI	1440	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:api-dashboard	AsyncAPI	1728	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:api-document-viewer	AsyncAPI	1440	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:api-document-viewer	AsyncAPI	1728	NOT RUN	AsyncAPI: no development or PR-slot install for this app except another developer's personal env; asyncapi-stg runs main, not this PR	
+feedback-report:openapi-editor	Full	1440	PASS	tunnel (Full development env); round above MCP card; dialog opens	full-openapi-editor-1440.png
+feedback-report:graph-editor (Diagram)	Full	1440	PASS	tunnel (Full development env); footer strip	full-graph-editor-1440.png
+feedback-report:graph-editor (Board)	Full	1440	PASS	tunnel (Full development env); above zoom bar; dialog opens	full-graph-editor-board-1440.png
+feedback-report:inline-viewer	Full	1440	PASS	tunnel (Full development env); unchanged tab (OpenAPI viewer)	full-inline-viewer-1440.png
+feedback-report:page-editor-preview	Full	1440	PASS	tunnel (Full development env); unchanged tab	full-page-editor-preview-1440.png
+feedback-report:feedback-dialog	Full	1440	PASS	tunnel (Full development env); viewer trigger opens dialog in Forge modal	full-feedback-dialog-1440.png
+feedback-report:dashboard	Full	1440	PASS	tunnel (Full development env); unchanged tab	full-dashboard-1440.png
+feedback-report:get-started	Full	1440	PASS	tunnel (Full development env); unchanged tab (admin)	full-get-started-1440.png
+feedback-report:openapi-editor	Full	1728	PASS	tunnel (Full development env); round above MCP card; dialog opens	full-openapi-editor-1728.png
+feedback-report:graph-editor (Diagram)	Full	1728	PASS	tunnel (Full development env); footer strip	full-graph-editor-1728.png
+feedback-report:graph-editor (Board)	Full	1728	PASS	tunnel (Full development env); above zoom bar; dialog opens	full-graph-editor-board-1728.png
+feedback-report:inline-viewer	Full	1728	PASS	tunnel (Full development env); unchanged tab (OpenAPI viewer)	full-inline-viewer-1728.png
+feedback-report:page-editor-preview	Full	1728	PASS	tunnel (Full development env); unchanged tab	full-page-editor-preview-1728.png
+feedback-report:feedback-dialog	Full	1728	PASS	tunnel (Full development env); viewer trigger opens dialog in Forge modal	full-feedback-dialog-1728.png
+feedback-report:dashboard	Full	1728	PASS	tunnel (Full development env); unchanged tab	full-dashboard-1728.png
+feedback-report:get-started	Full	1728	PASS	tunnel (Full development env); unchanged tab (admin)	full-get-started-1728.png
+feedback-report:fullscreen-editor	Diagramly	1440	PASS	tunnel (Diagramly development env); round; dialog opens	dia-fullscreen-editor-1440.png
+feedback-report:fullscreen-viewer	Diagramly	1440	PASS	tunnel (Diagramly development env); unchanged tab	dia-fullscreen-viewer-1440.png
+feedback-report:export-workspace	Diagramly	1440	PASS	tunnel (Diagramly development env); unchanged tab over export	dia-export-workspace-1440.png
+feedback-report:page-editor-preview	Diagramly	1440	PASS	tunnel (Diagramly development env); unchanged tab	dia-page-editor-preview-1440.png
+feedback-report:feedback-dialog	Diagramly	1440	PASS	tunnel (Diagramly development env); viewer trigger opens dialog	dia-feedback-dialog-1440.png
+feedback-report:fullscreen-editor	Diagramly	1728	PASS	tunnel (Diagramly development env); round; dialog opens	dia-fullscreen-editor-1728.png
+feedback-report:fullscreen-viewer	Diagramly	1728	PASS	tunnel (Diagramly development env); unchanged tab	dia-fullscreen-viewer-1728.png
+feedback-report:export-workspace	Diagramly	1728	PASS	tunnel (Diagramly development env); unchanged tab over export	dia-export-workspace-1728.png
+feedback-report:page-editor-preview	Diagramly	1728	PASS	tunnel (Diagramly development env); unchanged tab	dia-page-editor-preview-1728.png
+feedback-report:feedback-dialog	Diagramly	1728	PASS	tunnel (Diagramly development env); viewer trigger opens dialog	dia-feedback-dialog-1728.png

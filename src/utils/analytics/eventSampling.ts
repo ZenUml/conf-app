@@ -65,8 +65,10 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
 // macro_viewed stays at rate 1 in the tables above and below: its sampling is
 // per occurrence, not per name. trackRenderTime sends the first render of a
 // macro per browser per UTC day and this fraction of the repeats
-// (utils/analytics/macroViewOfDay.ts).
-export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.1;
+// (utils/analytics/macroViewOfDay.ts). 0.1 from 2026-11-06; 0.01 from the
+// release of PR #1410 (owner, 2026-12-04). The per-day dedupe and this rate are
+// the only sampling macro_viewed takes (macroViewedSamplingRule.spec.ts).
+export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.01;
 
 // title_draft_requested is also sampled per occurrence (features/titleDraft/
 // offer.ts): `ready` is the offer's denominator and stays at 100%; `pending`

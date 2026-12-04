@@ -49,7 +49,7 @@ purchase/Request Full funnel internally comparable during October.
 rate through September, October, and the start of November. From the 2026-11
 release carrying `src/utils/analytics/macroViewOfDay.ts`, repeat renders of a
 macro in one browser on one UTC day are sampled at 10% (`view_of_day`,
-`sample_rate`); the first render per day stays at 100%. That per-day dedupe is the only sampling `macro_viewed` may take (owner
+`sample_rate`), and at 1% from the PR #1410 release; the first render per day stays at 100%. That per-day dedupe is the only sampling `macro_viewed` may take (owner
 ruling 2026-12-04; `src/utils/analytics/macroViewedSamplingRule.spec.ts`). For historical comparison,
 filter `environment_type=PRODUCTION` and a fixed `product_type`, use
 `mp_lib=web`, exclude known staging domains, and hold the site/user population

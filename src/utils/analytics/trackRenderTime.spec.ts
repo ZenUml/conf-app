@@ -403,18 +403,18 @@ describe("trackRenderTime view_of_day", () => {
     expect(props).not.toHaveProperty("sample_rate");
   });
 
-  it("sends a sampled-in repeat with sample_rate 0.1", () => {
+  it("sends a sampled-in repeat with sample_rate 0.01", () => {
     trackRenderTime("mermaid", true);
-    vi.spyOn(Math, "random").mockReturnValue(0.05);
+    vi.spyOn(Math, "random").mockReturnValue(0.005);
     trackRenderTime("mermaid", true);
 
     const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[1];
-    expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.1 }));
+    expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.01 }));
   });
 
   it("drops a sampled-out repeat", () => {
     trackRenderTime("mermaid", true);
-    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    vi.spyOn(Math, "random").mockReturnValue(0.01);
     trackRenderTime("mermaid", true);
 
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1);

@@ -5,7 +5,8 @@
 // MACRO_VIEWED_REPEAT_SAMPLE_RATE. That dedupe is the only sampling it may take.
 // No budget window, user cohort, name-keyed rate or emergency factor may cut it
 // further: the first view of the day is the unit every per-site, per-user and
-// per-macro report counts. Owner ruling, 2026-12-04.
+// per-macro report counts. Owner ruling, 2026-12-04; the repeat rate was set
+// to 0.01 by the owner the same day (was 0.1 since 2026-11-06).
 //
 // If a Mixpanel budget needs a cut, cut another event.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -53,8 +54,8 @@ describe("RULE macro_viewed: no sampling beyond the per-day dedupe", () => {
     }
   });
 
-  it("keeps the repeat rate at 0.1, no lower", () => {
-    expect(MACRO_VIEWED_REPEAT_SAMPLE_RATE).toBe(0.1);
+  it("keeps the repeat rate at 0.01, no lower", () => {
+    expect(MACRO_VIEWED_REPEAT_SAMPLE_RATE).toBe(0.01);
   });
 
   describe("trackRenderTime", () => {
@@ -79,11 +80,11 @@ describe("RULE macro_viewed: no sampling beyond the per-day dedupe", () => {
 
     for (const [label, iso] of Object.entries(DATES)) {
       for (const accountId of ACCOUNTS) {
-        it(`${label}, account ${accountId ?? "none"}: first view sent unsampled, kept repeat stamped 0.1`, () => {
+        it(`${label}, account ${accountId ?? "none"}: first view sent unsampled, kept repeat stamped 0.01`, () => {
           vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
           // Math.random just under the repeat rate: the dedupe keeps the repeat,
-          // and any extra per-occurrence cut at <= 0.09 would still drop it.
-          vi.spyOn(Math, "random").mockReturnValue(0.095);
+          // and any extra per-occurrence cut at <= 0.009 would still drop it.
+          vi.spyOn(Math, "random").mockReturnValue(0.0095);
           forgeGlobal.forgeContext = { ...originalContext, accountId, localId: "m-rule" };
 
           trackRenderTime("mermaid", true);
@@ -93,7 +94,7 @@ describe("RULE macro_viewed: no sampling beyond the per-day dedupe", () => {
           expect(calls).toHaveLength(2);
           expect(calls[0][1]).toEqual(expect.objectContaining({ view_of_day: "first" }));
           expect(calls[0][1]).not.toHaveProperty("sample_rate");
-          expect(calls[1][1]).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.1 }));
+          expect(calls[1][1]).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.01 }));
         });
       }
     }

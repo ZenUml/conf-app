@@ -52,6 +52,8 @@ For changes that affect the Confluence app UI, validate the same candidate in th
 
 Pure documentation changes and changes with no UI impact are not applicable; state that and give the reason. Do not invent a Storybook check for a pure backend change. If a stage fails, fix the issue and repeat the affected stage; later acceptance must use the final candidate version. Staging checks start only after the candidate branch's CI deployment succeeds. Never deploy staging from a local shell; see the Forge deployment rule below.
 
+Which surfaces, variants and viewports to check, the IMPACT-MAP.md update and the PR E2E scope all come from the changed Feature × Interface pairs: [docs/policies/pr-test-decisions.md](docs/policies/pr-test-decisions.md#ui-changes-update-the-map-derive-the-matrix-select-from-it).
+
 The **validate-branch** skill defines the execution order and distinguishes local readiness to push from completion of the full validation path. The **forge-tunnel** skill remains the source for tunnel setup, identity, and connection checks.
 
 Every created or updated PR must put **PR review support materials** at the top of its description: comparable BEFORE/AFTER evidence, reviewer-accessible screenshots or behavior outputs, test/CI results tied to the tested commit, and explicit unverified or blocked checks. Use `.claude/skills/pr-review-support-materials/SKILL.md` when validating, submitting, or marking a PR ready. Local-only artifact paths are not sufficient review evidence.

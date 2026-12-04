@@ -116,77 +116,88 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-function makeButton(label: string, primary: boolean): HTMLButtonElement {
+// Atlassian Design System tokens, the same token set LicenseNoticeStrip.vue
+// uses (warning section message). Fallbacks are the ADS light values from the
+// Conf App Figma variables ("ADS · Color (light)", "ADS · Shape", "ADS ·
+// Space"); the Forge iframe uses them when the host does not inject tokens.
+const NOTICE_CSS = `
+.sfn {
+  position: fixed; top: 52px; left: 50%; transform: translateX(-50%);
+  z-index: 9999; box-sizing: border-box; width: calc(100% - 32px); max-width: 560px;
+  padding: 12px; border-radius: 6px;
+  background: var(--ds-background-warning, #FFF5DB);
+  border: 1px solid var(--ds-border-warning, #E06C00);
+  color: var(--ds-text, #292A2E);
+  font-size: 14px; line-height: 20px;
+}
+.sfn-title { margin: 0; font-weight: 600; }
+.sfn-body, .sfn-note { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--ds-text-subtle, #505258); }
+.sfn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sfn-btn {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+  border: 0; border-radius: 4px; font: inherit; font-weight: 500; cursor: pointer;
+  background: var(--ds-background-neutral, #0515240F); color: var(--ds-text, #292A2E);
+}
+.sfn-btn:hover { background: var(--ds-background-neutral-hovered, #0B120E24); }
+.sfn-btn--primary { background: var(--ds-background-brand-bold, #1868DB); color: var(--ds-text-inverse, #FFFFFF); }
+.sfn-btn--primary:hover { background: var(--ds-background-brand-bold-hovered, #1558BC); }
+.sfn-btn--subtle { background: transparent; color: var(--ds-text-subtle, #505258); }
+.sfn-btn--subtle:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240F); }
+.sfn-btn:focus-visible { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: 2px; }
+.sfn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+`;
+
+function ensureStyles(): void {
+  if (document.head.querySelector('style[data-save-failure-notice]')) return;
+  const style = document.createElement('style');
+  style.setAttribute('data-save-failure-notice', '');
+  style.textContent = NOTICE_CSS;
+  document.head.appendChild(style);
+}
+
+function makeButton(label: string, variant: 'primary' | 'default' | 'subtle'): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
-  button.style.background = 'transparent';
-  button.style.border = 'none';
-  button.style.padding = '0';
-  button.style.cursor = 'pointer';
-  button.style.fontSize = '14px';
-  button.style.fontWeight = primary ? '600' : '400';
-  button.style.color = primary ? '#fff' : '#E5E8ED';
-  button.style.textDecoration = 'underline';
+  button.className = variant === 'default' ? 'sfn-btn' : `sfn-btn sfn-btn--${variant}`;
   return button;
 }
 
 export function showTransientSaveFailureNotice(options: TransientSaveFailureNoticeOptions): HTMLElement {
+  ensureStyles();
   if (!current || !current.isConnected) {
     current = document.createElement('div');
     current.setAttribute('data-testid', 'save-failure-notice');
     current.setAttribute('role', 'alert');
-    const s = current.style;
-    s.position = 'fixed';
-    s.top = '20px';
-    s.left = '50%';
-    s.transform = 'translateX(-50%)';
-    s.maxWidth = '560px';
-    s.width = 'calc(100% - 32px)';
-    s.boxSizing = 'border-box';
-    s.padding = '14px 20px';
-    s.borderRadius = '5px';
-    s.color = '#fff';
-    s.fontSize = '14px';
-    s.lineHeight = '20px';
-    s.zIndex = '9999';
-    s.backgroundColor = 'rgba(0, 0, 0, 0.9)';
+    current.className = 'sfn';
     document.body.appendChild(current);
   }
   const root = current;
   root.replaceChildren();
 
   const copy = transientSaveFailureCopy(options);
-  const headline = document.createElement('div');
+  const headline = document.createElement('p');
+  headline.className = 'sfn-title';
   headline.textContent = copy.headline;
-  headline.style.fontWeight = '600';
-  headline.style.marginBottom = '6px';
-  const body = document.createElement('div');
+  const body = document.createElement('p');
+  body.className = 'sfn-body';
   body.textContent = copy.body;
-  body.style.color = '#E5E8ED';
-  const note = document.createElement('div');
+  const note = document.createElement('p');
+  note.className = 'sfn-note';
   note.setAttribute('data-testid', 'save-failure-notice-note');
   note.textContent = copy.note;
-  note.style.color = '#E5E8ED';
-  note.style.marginTop = '6px';
   root.append(headline, body, note);
 
   const actions = document.createElement('div');
-  actions.style.display = 'flex';
-  actions.style.gap = '20px';
-  actions.style.marginTop = '12px';
+  actions.className = 'sfn-actions';
 
-  const saveAndClose = makeButton('Save draft and close', true);
+  const saveAndClose = makeButton('Save draft and close', 'primary');
   saveAndClose.title = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
   saveAndClose.setAttribute('aria-describedby', 'save-failure-notice-tooltip');
   const tooltip = document.createElement('span');
   tooltip.id = 'save-failure-notice-tooltip';
+  tooltip.className = 'sfn-sr';
   tooltip.textContent = SAVE_DRAFT_AND_CLOSE_TOOLTIP;
-  tooltip.style.position = 'absolute';
-  tooltip.style.width = '1px';
-  tooltip.style.height = '1px';
-  tooltip.style.overflow = 'hidden';
-  tooltip.style.clip = 'rect(0 0 0 0)';
   saveAndClose.addEventListener('click', () => {
     let kept = false;
     try { kept = options.saveDraftAndClose(); } catch { kept = false; }
@@ -198,7 +209,7 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
 
   if (options.action) {
     const action = options.action;
-    const button = makeButton(action.label, false);
+    const button = makeButton(action.label, 'default');
     button.addEventListener('click', async () => {
       let ok = false;
       try { ok = await action.run(); } catch { ok = false; }
@@ -207,7 +218,7 @@ export function showTransientSaveFailureNotice(options: TransientSaveFailureNoti
     actions.append(button);
   }
 
-  const dismiss = makeButton('Dismiss', false);
+  const dismiss = makeButton('Dismiss', 'subtle');
   dismiss.addEventListener('click', () => dismissTransientSaveFailureNotice());
   actions.append(dismiss);
 

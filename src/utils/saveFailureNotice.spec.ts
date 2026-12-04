@@ -116,3 +116,35 @@ describe('showTransientSaveFailureNotice', () => {
     expect(notice()[0].textContent).not.toContain('offers Restore');
   });
 });
+
+// Owner 2026-12-05: the notice follows the product's design tokens (Atlassian
+// Design System `--ds-*`, as LicenseNoticeStrip.vue does), never raw colours.
+describe('saveFailureNotice styling', () => {
+  afterEach(() => {
+    dismissTransientSaveFailureNotice();
+    document.head.querySelectorAll('style[data-save-failure-notice]').forEach((n) => n.remove());
+    document.body.innerHTML = '';
+  });
+
+  it('uses only ADS token colours, each with its ADS default as the fallback', () => {
+    showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true, saveDraftAndClose: () => true });
+    const css = document.head.querySelector('style[data-save-failure-notice]')!.textContent!;
+    for (const token of [
+      '--ds-background-warning', '--ds-border-warning', '--ds-text', '--ds-text-subtle',
+      '--ds-background-brand-bold', '--ds-text-inverse', '--ds-background-neutral',
+    ]) {
+      expect(css).toContain(`var(${token},`);
+    }
+    // Every colour literal sits inside a var() fallback.
+    const bare = css.replace(/var\(--ds-[a-z-]+,\s*[^)]+\)/g, '').match(/#[0-9a-f]{3,8}\b|rgba?\(/gi);
+    expect(bare).toBeNull();
+  });
+
+  it('sets no inline colours on the notice', () => {
+    const root = showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true, saveDraftAndClose: () => true });
+    for (const el of [root, ...root.querySelectorAll('*')] as HTMLElement[]) {
+      expect(el.style.color).toBe('');
+      expect(el.style.backgroundColor).toBe('');
+    }
+  });
+});

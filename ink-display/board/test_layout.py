@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 import layout
+from sources import aws
 
 SAMPLE = json.loads((Path(__file__).parent / "fixtures/sample.json").read_text())
 NOW = datetime(2026, 11, 6, 17, 30)
@@ -71,6 +72,36 @@ class LayoutTest(unittest.TestCase):
         zero = image({"aws": {"today": "$0.00"}})
         self.assertNotEqual(missing.crop((56, 1510, 240, 1570)).tobytes(),
                             zero.crop((56, 1510, 240, 1570)).tobytes())
+
+    def test_aws_shows_every_runner_beyond_five_in_two_columns(self):
+        def cloud(n, up=()):
+            return {"servers": [{"name": f"runner-{i}", "machine": "m6i.8xlarge", "disk": "200 GB",
+                                 "status": "running 3h" if i in up else "stopped", "up": i in up, "rate": "—"}
+                                for i in range(n)]}
+        top, height = layout.SECTIONS["aws"][1:]
+        band = (41, top + 130, 1404, top + 362)
+        six, seven = image({"aws": cloud(6)}), image({"aws": cloud(7)})
+        self.assertNotEqual(six.crop(band).tobytes(), seven.crop(band).tobytes())  # the 7th row is drawn
+        self.assertEqual(layout.MAX_SERVER_ROWS, 10)
+        self.assertEqual(layout.MAX_SERVER_ROWS, aws.MAX_SERVERS)  # the footer count matches what is drawn
+        nine, ten = image({"aws": cloud(9)}), image({"aws": cloud(10)})
+        self.assertNotEqual(nine.crop(band).tobytes(), ten.crop(band).tobytes())  # so is the 10th
+        # Running rows come first and keep a black bar; stopped rows stay white.
+        page = image({"aws": cloud(7, up={0, 1})}).convert("L")
+        rows = [y for y in range(top + 170, top + 362) if page.getpixel((60, y)) < 128]
+        self.assertTrue(rows)
+        self.assertEqual(page.getpixel((60, rows[-1] + 40)), 255)
+        # Footer and bottom border stay clear.
+        footer = (56, top + 362, 1404, top + height - 2)
+        self.assertEqual(image({"aws": cloud(10, up=set(range(10)))}).crop(footer).tobytes(),
+                         image({"aws": cloud(0)}).crop(footer).tobytes())
+
+    def test_five_runners_keep_the_single_table(self):
+        servers = [{"name": f"runner-{i}", "machine": "m6i.8xlarge", "disk": "200 GB", "status": "stopped",
+                    "rate": "—"} for i in range(5)]
+        page = image({"aws": {"servers": servers}}).convert("L")
+        top = layout.SECTIONS["aws"][1]
+        self.assertLess(min(page.getpixel((x, top + 164 - 8)) for x in range(520, 640)), 128)  # MACHINE header
 
     def test_revenue_summary_fits_large_values(self):
         spans = []

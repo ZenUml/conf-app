@@ -106,6 +106,38 @@ class AwsTest(unittest.TestCase):
         self.assertEqual(names, ["conf-aws-use1", "conf-aws-usw2", "conf-aws-apse2", "diagramly-ci-use1-a",
                                  "diagramly-ci-use1-b"])
 
+    def test_all_seven_pool_runners_are_listed_running_first(self):
+        def runner(name, state, pool):
+            return {"InstanceId": f"i-{name}", "State": {"Name": state}, "InstanceType": "small",
+                    "LaunchTime": "2026-11-25T10:00:00+00:00",
+                    "Tags": [{"Key": "Name", "Value": name}, {"Key": pool, "Value": "x"}]}
+        self.instances = [
+            {"InstanceId": "i-amp", "State": {"Name": "running"}, "InstanceType": "small",
+             "Tags": [{"Key": "Name", "Value": "amp-runner"}]},
+            runner("conf-aws-apse2", "stopped", "conf-ci-pool"),
+            runner("conf-aws-use1", "running", "conf-ci-pool"),
+            runner("conf-aws-use2", "stopped", "conf-ci-pool"),
+            runner("conf-aws-usw2", "stopped", "conf-ci-pool"),
+            runner("diagramly-ci-use1-a", "stopped", "diagramly-ci-pool"),
+            runner("diagramly-ci-use1-b", "running", "diagramly-ci-pool"),
+            runner("diagramly-ci-use2-standby", "stopped", "diagramly-ci-pool")]
+        data = self.fetch()
+        self.assertEqual([s["name"] for s in data["servers"]],
+                         ["conf-aws-use1", "diagramly-ci-use1-b", "conf-aws-apse2", "conf-aws-use2", "conf-aws-usw2",
+                          "diagramly-ci-use1-a", "diagramly-ci-use2-standby"])
+        self.assertIn("7 of 7 VMs", data["footer"])
+
+    def test_runners_beyond_the_board_capacity_are_counted_and_running_ones_stay(self):
+        self.instances = [
+            {"InstanceId": f"i-{n:02}", "State": {"Name": "running" if n >= 10 else "stopped"},
+             "InstanceType": "small", "LaunchTime": "2026-11-25T10:00:00+00:00",
+             "Tags": [{"Key": "Name", "Value": f"pool-{n:02}"}, {"Key": "conf-ci-pool", "Value": "x"}]}
+            for n in range(12)]
+        data = self.fetch()
+        self.assertEqual(len(data["servers"]), aws.MAX_SERVERS)
+        self.assertEqual([s["name"] for s in data["servers"][:2]], ["pool-10", "pool-11"])
+        self.assertIn(f"{aws.MAX_SERVERS} of 12 VMs", data["footer"])
+
     def test_expired_quotes_unknown_and_old_credit_keeps_its_observation(self):
         data = self.fetch(now=NOW + timedelta(days=2))
         self.assertEqual(data["servers"][1]["rate"], "—")

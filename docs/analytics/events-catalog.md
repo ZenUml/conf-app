@@ -529,6 +529,30 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 
 ---
 
+### `license_notice_shown`
+
+**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay (at most one per browser x site x UTC day).
+
+**Metric change, effective with the release of PR #1401 (2026-12):** the event is sent **once per user x site x UTC calendar day** (`licenseNoticeShownOfDay`, `src/features/licenseNotice/noticeOccurrence.ts`), carrying `dedupe_version: 2` and `view_of_day: "first"`. The notice still renders on every diagram; only the event is deduplicated. Count it as user-days or distinct users, **not** as times shown.
+
+| `dedupe_version` | Rule | What one event means |
+|---|---|---|
+| `2` | first notice per user (`accountId`) x site x UTC day; later notices that day send nothing | one user-day of exposure |
+| absent | earlier builds (2026-11-16 to the PR #1401 release): first per browser x macro x UTC day, repeats at 10% with `sample_rate: 0.1` | one diagram view (weight `1 / sample_rate`) |
+
+A browser that cannot store the record sends the event on every mount with `dedupe_version: 2` and no `view_of_day`. A window that spans the release drops about 16x in raw events with no change in exposure (2026-12-01..03: ~4,050 events/day over ~250 user-days/day); compare by users across the boundary.
+
+| Property | Notes |
+|---|---|
+| `feature_area` | `"license_notice"` |
+| `surface` | `"viewer"` / `"fullscreen"` |
+| `license_notice_basis` | why the notice is shown, when known |
+| `enforcement_stage`, `macro_count` | Lite site-policy notice only |
+| `view_of_day` | `"first"`; absent when the browser cannot remember |
+| `dedupe_version` | `2`; absent on events from earlier builds |
+
+---
+
 ## Tenant activity (D1 only)
 
 ### `page_updated`

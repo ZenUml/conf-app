@@ -85,6 +85,15 @@ describe('licenseNoticeShownOfDay', () => {
     expect(licenseNoticeShownOfDay(user, { storage, clock: NOV_17 })).toEqual({ view_of_day: 'first' })
   })
 
+  it('uses the UTC calendar day, not local time: 23:59:59Z and 00:00:00Z are two days', () => {
+    const storage = memoryStorage()
+    const lastSecond = () => Date.parse('2026-11-16T23:59:59Z')
+    const firstSecond = () => Date.parse('2026-11-17T00:00:00Z')
+    expect(licenseNoticeShownOfDay(user, { storage, clock: NOV_16 })).toEqual({ view_of_day: 'first' })
+    expect(licenseNoticeShownOfDay(user, { storage, clock: lastSecond })).toBeNull()
+    expect(licenseNoticeShownOfDay(user, { storage, clock: firstSecond })).toEqual({ view_of_day: 'first' })
+  })
+
   it('sends again on another site', () => {
     const storage = memoryStorage()
     licenseNoticeShownOfDay(user, { storage, clock: NOV_16 })

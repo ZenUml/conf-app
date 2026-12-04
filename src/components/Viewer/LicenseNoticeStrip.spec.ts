@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import LicenseNoticeStrip from './LicenseNoticeStrip.vue'
 import { openUrl } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { LICENSE_NOTICE_SHOWN_DEDUPE_VERSION } from '@/features/licenseNotice/noticeOccurrence'
 
 const forgeContext = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('@/model/globals/forgeGlobal', () => ({
@@ -78,6 +79,10 @@ describe('LicenseNoticeStrip', () => {
     forgeContext.value = { accountId: 'acc-1', localId: 'macro-b' }
     expect(mountStrip().find('[data-testid="license-notice-strip"]').exists()).toBe(true)
     expect(shown()).toHaveLength(1)
+    // Marks the new meaning: one event per user x site x UTC day, not per view.
+    expect(shown()[0][1]).toEqual(expect.objectContaining({
+      view_of_day: 'first', dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
+    }))
 
     vi.setSystemTime(Date.parse('2026-11-17T00:00:01Z'))
     mountStrip()

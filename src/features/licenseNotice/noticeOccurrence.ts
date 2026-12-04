@@ -82,6 +82,14 @@ export function currentLicenseNoticeOccurrence(
   return licenseNoticeOccurrence(kind, scope)
 }
 
+/**
+ * Stamped on every `license_notice_shown` sent under the once per user x site x
+ * UTC day rule, so reports can tell its events (user-days) from older ones
+ * (absent: per macro view, first per day plus sampled repeats).
+ * See docs/analytics/events-catalog.md.
+ */
+export const LICENSE_NOTICE_SHOWN_DEDUPE_VERSION = 2
+
 export interface LicenseNoticeViewerScope {
   clientDomain?: string | null
   accountId?: string | null

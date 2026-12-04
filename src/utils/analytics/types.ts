@@ -1098,6 +1098,10 @@ export type AnalyticsProperties = {
   // carries `sample_rate`. Absent when the browser cannot remember (no storage,
   // no macro id): that event is emitted.
   view_of_day?: "first" | "repeat";
+  // license_notice_shown: the dedupe rule the event was sent under. 2 = once per
+  // user x site x UTC day (from the release of PR #1401). Absent = earlier
+  // builds: first per browser x macro x UTC day plus 10% of repeats.
+  dedupe_version?: number;
   // #113: body classification at render time (default starter / authored / empty). Wipe detection.
   content_state?: ContentState;
   // Full only: Forge `license.active` at render time. Absent on other variants

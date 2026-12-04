@@ -74,7 +74,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { navigateToAppPage, openUrl } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
-import { currentLicenseNoticeShownOfDay } from '@/features/licenseNotice/noticeOccurrence'
+import { currentLicenseNoticeShownOfDay, LICENSE_NOTICE_SHOWN_DEDUPE_VERSION } from '@/features/licenseNotice/noticeOccurrence'
 import type { LicenseNoticeBasis } from '@/features/licenseNotice/licenseNotice'
 import { MARKETPLACE_UPGRADE_URL, SUPPORT_EMAIL, SUPPORT_TICKET_URL } from '@/features/licenseNotice/licenseNotice'
 
@@ -113,7 +113,13 @@ function baseProps() {
 // (features/licenseNotice/noticeOccurrence.ts).
 onMounted(() => {
   const occurrence = currentLicenseNoticeShownOfDay()
-  if (occurrence) trackAnalyticsEvent('license_notice_shown', { ...baseProps(), ...occurrence })
+  if (occurrence) {
+    trackAnalyticsEvent('license_notice_shown', {
+      ...baseProps(),
+      ...occurrence,
+      dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
+    })
+  }
 })
 
 onBeforeUnmount(() => clearTimeout(copiedTimer))

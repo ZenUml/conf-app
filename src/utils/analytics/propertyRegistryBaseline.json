@@ -1,0 +1,548 @@
+{
+  "$comment": [
+    "Mixpanel property names sent before the 2026-12-04 registry check (tests/unit/analyticsPropertyRegistry.spec.ts) and not registered in src/utils/analytics/types.ts.",
+    "This file only shrinks. To remove an entry, register the name in AnalyticsProperties (or stop sending it), delete the entry, and lower BASELINE_LIMITS in the spec.",
+    "Never add an entry: register new properties in types.ts instead."
+  ],
+  "properties": {
+    "action_type": {
+      "files": [
+        "src/components/UpgradePrompt/UpgradePrompt.vue",
+        "src/components/UpgradePrompt/useUpgradeTracking.ts",
+        "src/utils/paywall/mountPaywallGate.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "attachment_id": {
+      "files": [
+        "functions/forge-upload-attachment.ts",
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; legacy trackEvent() details (Record<string, any>)."
+    },
+    "bundle_size_bytes": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "candidate_count": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "client_declares_ui": {
+      "files": [
+        "functions/agent-link/oauth/headlessMcp.ts",
+        "functions/agent-link/renderMcp.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; legacy trackEvent() details (Record<string, any>)."
+    },
+    "code_length": {
+      "files": [
+        "src/forge-swagger-editor.ts",
+        "src/forgeIndex.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "configuring": {
+      "files": [
+        "src/forgeIndex.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "content_hash": {
+      "files": [
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "convert_page_count": {
+      "files": [
+        "functions/conversion/service.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "convert_scope": {
+      "files": [
+        "functions/conversion/service.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "convert_status": {
+      "files": [
+        "functions/conversion/service.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "copied_request_details": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "current_code_length": {
+      "files": [
+        "src/components/Header/Header.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "detail": {
+      "files": [
+        "functions/agent-link/oauth/headlessMcp.ts",
+        "functions/agent-link/renderMcp.ts",
+        "src/model/ApWrapper2.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; legacy trackEvent() details (Record<string, any>)."
+    },
+    "diagram_kind": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "diagram_type": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue",
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "doc_type_filter": {
+      "files": [
+        "src/components/DocumentList/DocumentList.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "elapsed_time_ms": {
+      "files": [
+        "src/forge-swagger-editor.ts",
+        "src/forgeIndex.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "error": {
+      "files": [
+        "src/routes/aiAide.ts",
+        "src/routes/getStarted.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "error_count": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "error_stack": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "event_category": {
+      "files": [
+        "functions/forge-upload-attachment.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "event_label": {
+      "files": [
+        "functions/forge-upload-attachment.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "expanded": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "export_path": {
+      "files": [
+        "src/asyncapi-export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "fallback_attachment_id": {
+      "files": [
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "fallback_error_name": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "fallback_http_status": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "file_name": {
+      "files": [
+        "src/components/Analytics/AnalyticsDashboard.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "format": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "from_save": {
+      "files": [
+        "functions/forge-upload-attachment.ts",
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; legacy trackEvent() details (Record<string, any>)."
+    },
+    "had_custom_content_id": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "initial_code_length": {
+      "files": [
+        "src/components/Header/Header.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "inserting": {
+      "files": [
+        "src/forgeIndex.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "installer_known": {
+      "files": [
+        "functions/service/appInstalledAnalytics.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "is_copy": {
+      "files": [
+        "src/forge-embed-editor.ts",
+        "src/forge-embed-viewer.ts",
+        "src/forge-graph-editor.ts",
+        "src/forge-graph-viewer.ts",
+        "src/forgeIndex.ts",
+        "src/utils/documentOpening/targets/openApiTarget.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "latest_version_number": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "legacy_uuid": {
+      "files": [
+        "src/utils/legacyContentPropertyTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "macro_usage_pct": {
+      "files": [
+        "src/components/PlanUsage/PlanUsage.vue",
+        "src/components/UpgradePrompt/PaywallWarningBanner.vue",
+        "src/composables/useCustomerSuccessService.ts"
+      ],
+      "reason": "Sent before the check: typed call site; the repo typecheck does not gate CI, so the type error went unnoticed; sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "media_height_px": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "media_width_px": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "new_custom_content_id": {
+      "files": [
+        "src/forge-graph-editor.ts",
+        "src/forge-swagger-editor.ts",
+        "src/forgeIndex.ts",
+        "src/utils/legacyContentPropertyTelemetry.ts",
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "oauth_client_id": {
+      "files": [
+        "functions/agent-link/oauth/consent.ts",
+        "functions/agent-link/oauth/headlessMcp.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "oauth_client_name": {
+      "files": [
+        "functions/agent-link/oauth/headlessMcp.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "old_custom_content_id": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "page_children_total": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "page_type": {
+      "files": [
+        "src/components/GetStarted/GetStarted.vue",
+        "src/routes/aiAide.ts",
+        "src/routes/getStarted.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "probe_error": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "protocol_version": {
+      "files": [
+        "functions/agent-link/oauth/headlessMcp.ts",
+        "functions/agent-link/renderMcp.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties; legacy trackEvent() details (Record<string, any>)."
+    },
+    "recoverable": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "recovered_from_status": {
+      "files": [
+        "src/model/Attachment.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "recovered_id": {
+      "files": [
+        "src/forge-embed-editor.ts",
+        "src/forge-embed-viewer.ts",
+        "src/forge-graph-editor.ts",
+        "src/forge-graph-viewer.ts",
+        "src/forgeIndex.ts",
+        "src/utils/documentOpening/targets/openApiTarget.ts",
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "recovery_used": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "remaining_attempts_after": {
+      "files": [
+        "src/components/UpgradePrompt/UpgradePrompt.vue"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "remaining_attempts_before": {
+      "files": [
+        "src/components/UpgradePrompt/UpgradePrompt.vue"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "report": {
+      "files": [
+        "src/components/Analytics/AnalyticsDashboard.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "request_url": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "row_count": {
+      "files": [
+        "src/components/Analytics/AnalyticsDashboard.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "selected_custom_content_id": {
+      "files": [
+        "src/forge-embed-editor.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "selected_document": {
+      "files": [
+        "src/components/DocumentList/DocumentList.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "severity": {
+      "files": [
+        "src/components/UpgradePrompt/PaywallWarningBanner.vue"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "slug": {
+      "files": [
+        "src/components/Analytics/AnalyticsDashboard.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "state": {
+      "files": [
+        "src/components/Viewer/GenericViewer.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "storage_source": {
+      "files": [
+        "src/components/UpgradePrompt/UpgradePrompt.vue"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "support_command_id": {
+      "files": [
+        "functions/api/support/fullscreen-recovery.ts"
+      ],
+      "reason": "Sent before the check: backend payload typed by an index signature, not AnalyticsProperties."
+    },
+    "time_spent": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "time_to_decision": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "title_provided": {
+      "files": [
+        "src/components/Header/Header.vue"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "trigger_source": {
+      "files": [
+        "src/components/UpgradePrompt/useUpgradeTracking.ts"
+      ],
+      "reason": "Sent before the check: sent through trackUpgradeEvent(), whose parameter is not typed AnalyticsProperties."
+    },
+    "truncated": {
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "used_asuser_fallback": {
+      "files": [
+        "src/export.js"
+      ],
+      "reason": "Sent before the check: Forge backend JavaScript (untyped)."
+    },
+    "uuid": {
+      "files": [
+        "src/utils/legacyContentPropertyTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "value_type": {
+      "files": [
+        "src/utils/legacyContentPropertyTelemetry.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "version": {
+      "files": [
+        "src/components/GetStarted/GetStarted.vue",
+        "src/routes/getStarted.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    },
+    "writeback_required": {
+      "files": [
+        "src/forge-graph-editor.ts",
+        "src/forge-swagger-editor.ts",
+        "src/forgeIndex.ts"
+      ],
+      "reason": "Sent before the check: legacy trackEvent() details (Record<string, any>)."
+    }
+  },
+  "dynamic": [
+    {
+      "file": "functions/conversion/service.ts",
+      "key": "out[key]",
+      "reason": "Conversion job counters merged by name from the batch stats object (mergeStats); the names are the batch's stat keys."
+    },
+    {
+      "file": "functions/service/macroCountSnapshotAnalytics.ts",
+      "key": "counts[`previous_${field}_count`]",
+      "reason": "previous_/current_<field>_count for each COUNT_FIELDS entry; one family of names generated from the field list."
+    },
+    {
+      "file": "functions/service/macroCountSnapshotAnalytics.ts",
+      "key": "counts[`current_${field}_count`]",
+      "reason": "previous_/current_<field>_count for each COUNT_FIELDS entry; one family of names generated from the field list."
+    },
+    {
+      "file": "src/components/Viewer/GenericViewer.vue",
+      "key": "[propertyName]",
+      "reason": "reportMagicAssessment() takes the property name from its caller; each caller passes a fixed name."
+    },
+    {
+      "file": "src/utils/analytics/publishTiming.ts",
+      "key": "publishSteps[step]",
+      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members."
+    },
+    {
+      "file": "src/utils/analytics/publishTiming.ts",
+      "key": "publishSteps[flag]",
+      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members."
+    }
+  ],
+  "unresolved": [
+    {
+      "file": "functions/service/mixpanelService.ts",
+      "expression": "event",
+      "reason": "mixpanelTrack() transport: spreads the payload its callers built; the callers are scanned."
+    },
+    {
+      "file": "functions/service/mixpanelService.ts",
+      "expression": "event.properties",
+      "reason": "Service-event transport: spreads MixpanelServiceEvent.properties built by callers; the callers are scanned."
+    },
+    {
+      "file": "functions/track.ts",
+      "expression": "event.request.json()",
+      "reason": "/track endpoint: forwards the legacy trackEvent() body from the browser; the browser call sites are scanned."
+    },
+    {
+      "file": "src/model/saveFailureDiagnosis.ts",
+      "expression": "Promise.race([prober.diagnoseCreateNotFound(), timeout])",
+      "reason": "Save-failure probe result (SaveFailureDiagnosis), typed by that interface."
+    }
+  ]
+}

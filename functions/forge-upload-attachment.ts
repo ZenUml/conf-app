@@ -388,6 +388,32 @@ async function doUpload(
       uploadResp = await postData(`${attachmentBase}/${encodeURIComponent(attachmentId)}/data`);
       uploadText = await uploadResp.text();
       uploadStatus = statusOf(uploadResp, uploadText);
+    } else {
+      // Confluence just refused the name, yet the lookup did not return it
+      // (production, week to 2026-12-04: none of the 30 same-name 400s here
+      // recovered). The v1 collection PUT is Confluence's create-or-update: it
+      // resolves the name itself and adds a version (verified through the
+      // api.atlassian.com gateway on lite-stg, 2026-12-04). The Forge bridge
+      // 404s this PUT, so only this server-side path can use it. A failed PUT
+      // keeps the original 400.
+      const upsertResp = await fetch(attachmentBase, {
+        method: 'PUT',
+        headers: { 'X-Atlassian-Token': 'no-check', Authorization: `Bearer ${systemToken}` },
+        body: form,
+      });
+      const upsertText = await upsertResp.text();
+      if (statusOf(upsertResp, upsertText) < 400 && upsertResp.ok) {
+        try {
+          const upserted = JSON.parse(upsertText)?.results?.[0];
+          if (upserted?.id && Number.isInteger(upserted.version?.number) && upserted.version.number > 0) {
+            attachmentId = String(upserted.id);
+            finalVersion = upserted.version.number;
+            uploadResp = upsertResp;
+            uploadText = upsertText;
+            uploadStatus = upsertResp.status;
+          }
+        } catch { /* Unparseable upsert body: keep the original 400. */ }
+      }
     }
   }
   if (uploadStatus >= 400 || !uploadResp.ok) {

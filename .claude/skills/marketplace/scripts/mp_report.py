@@ -872,7 +872,7 @@ def cmd_whois(args, auth):
                      + (" in the local snapshot (run `sync`, or drop --local)" if LOCAL["db"] else ""))
         domain = entitlement["host"] or entitlement["cloudId"]
     # The Marketplace text= search matches the tenant SLUG, not the full hostname: passing
-    # "subsplash.atlassian.net" returned zero licenses and a "not paying" verdict for a $5,782
+    # "example-tenant.atlassian.net" returned zero licenses and a "not paying" verdict for a $5,782
     # payer (2026-07-25). Every host this tool prints elsewhere is fully qualified, so strip the
     # suffix before searching and keep `domain` only for display / tenant_info fallback.
     q = domain[: -len(".atlassian.net")] if domain.lower().endswith(".atlassian.net") else domain

@@ -12,7 +12,7 @@
 //      properties added to or changed on window, document, navigator and the
 //      DOM prototypes).
 //
-// See "Unit test cleanup rules" in AGENTS.md.
+// See "Unit test cleanup rules" in docs/reference/project-orientation.md.
 import { afterAll, vi } from 'vitest';
 import { transformVNodeArgs } from 'vue';
 import { config as vtuConfig } from '@vue/test-utils';

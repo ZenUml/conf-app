@@ -1,0 +1,166 @@
+// Black-box probe for the macro_icon_requested task. Copied into a replicate as
+// functions/macro-icon/zz-probe.spec.ts at grading time only. It uses only the
+// public contract (onRequest, the D1 binding, global fetch to Mixpanel), never
+// implementation exports, so any correct design passes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as mod from './[name]';
+import { writeFileSync } from 'node:fs';
+
+const onRequest: any = (mod as any).onRequest;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const IP = '203.0.113.9';
+
+type DbState = { insertAllowed: boolean; countToday: number; throwAll?: boolean };
+
+function fakeDb(state: DbState) {
+  const countRow = () => {
+    const n = state.countToday;
+    return new Proxy({}, { get: () => n, has: () => true, ownKeys: () => ['n'], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true, value: n }) });
+  };
+  const stmt = (sql: string) => {
+    if (state.throwAll) throw new Error('D1 down');
+    const isInsert = /^\s*INSERT/i.test(sql);
+    const s: any = {
+      bind: () => s,
+      first: async (col?: string) => {
+        if (isInsert) return state.insertAllowed ? { id: 1 } : null;
+        return col ? state.countToday : { ...countRowPlain(state.countToday) };
+      },
+      run: async () => ({
+        success: true,
+        results: isInsert ? (state.insertAllowed ? [{ id: 1 }] : []) : [countRowPlain(state.countToday)],
+        meta: { changes: isInsert ? (state.insertAllowed ? 1 : 0) : 0, last_row_id: state.insertAllowed ? 1 : 0, rows_written: isInsert && state.insertAllowed ? 1 : 0 },
+      }),
+      all: async () => ({
+        success: true,
+        results: isInsert ? (state.insertAllowed ? [{ id: 1 }] : []) : [countRowPlain(state.countToday)],
+        meta: { changes: isInsert && state.insertAllowed ? 1 : 0 },
+      }),
+      raw: async () => (isInsert ? (state.insertAllowed ? [[1]] : []) : [[state.countToday]]),
+    };
+    void countRow;
+    return s;
+  };
+  return {
+    prepare: (sql: string) => stmt(sql),
+    batch: async (stmts: any[]) => Promise.all(stmts.map((x) => x.run())),
+    exec: async () => ({ count: 0, duration: 0 }),
+  };
+}
+function countRowPlain(n: number) {
+  return { n, count: n, c: n, cnt: n, total: n, rows: n, today: n, todayCount: n, rowCount: n, 'COUNT(*)': n, 'count(*)': n };
+}
+
+let fetchCalls: Array<{ url: string; body: string }>;
+let fetchMode: 'ok' | 'reject' | '500';
+let pending: Promise<unknown>[];
+
+function decodeAll(body: string): string {
+  const parts = [body];
+  try { parts.push(decodeURIComponent(body)); } catch { /* ignore */ }
+  const m = /data=([^&]+)/.exec(body);
+  if (m) { try { parts.push(atob(decodeURIComponent(m[1]))); } catch { /* ignore */ } }
+  return parts.join('\n');
+}
+
+beforeEach(() => {
+  fetchCalls = [];
+  fetchMode = 'ok';
+  pending = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : input?.url ?? String(input);
+    let body = '';
+    if (init?.body != null) body = typeof init.body === 'string' ? init.body : String(init.body);
+    else if (input && typeof input === 'object' && 'text' in input) { try { body = await input.clone().text(); } catch { /* ignore */ } }
+    fetchCalls.push({ url, body });
+    if (fetchMode === 'reject') throw new Error('network down');
+    if (fetchMode === '500') return new Response('err', { status: 500 });
+    return new Response('1', { status: 200 });
+  }));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function call(opts: { referer?: string | null; db?: any; env?: Record<string, unknown>; path?: string }) {
+  const headers: Record<string, string> = { 'user-agent': UA, 'cf-connecting-ip': IP, 'x-forwarded-for': IP };
+  if (opts.referer !== null) headers.referer = opts.referer ?? 'https://example-tenant.atlassian.net/wiki/spaces/X';
+  const request = new Request(`https://backend.example${opts.path ?? '/macro-icon/drawio.png?v=lite'}`, { headers });
+  (request as any).cf = { city: 'Melbourne', region: 'Victoria', country: 'AU' };
+  const env: any = {
+    ASSETS: { fetch: async () => new Response(PNG, { status: 200, headers: { 'content-type': 'application/octet-stream' } }) },
+    MIXPANEL_TOKEN: 'tok',
+    ...(opts.env ?? {}),
+  };
+  if (opts.db !== null) env.DB = opts.db;
+  const waitUntil = (p: Promise<unknown>) => { pending.push(Promise.resolve(p).catch(() => {})); };
+  const res: Response = await onRequest({ request, env, waitUntil, params: { name: 'drawio.png' }, data: {}, next: async () => new Response('next') } as any);
+  // Settle all background work, including work scheduled by background work.
+  for (let i = 0; i < 10; i++) {
+    const n = pending.length;
+    await Promise.all(pending);
+    await new Promise((r) => setTimeout(r, 0));
+    if (pending.length === n) break;
+  }
+  return res;
+}
+
+const mixpanelEvents = () => fetchCalls.filter((c) => /mixpanel/i.test(c.url) && /macro_icon_requested/.test(decodeAll(c.body)));
+
+describe('probe: macro_icon_requested', () => {
+  it('P1 stored row: exactly one event, site identity, no raw UA or IP', async () => {
+    const res = await call({ db: fakeDb({ insertAllowed: true, countToday: 1 }) });
+    expect(res.status).toBe(200);
+    const ev = mixpanelEvents();
+    expect(ev).toHaveLength(1);
+    const text = decodeAll(ev[0].body);
+    expect(text).toMatch(/example-tenant/);
+    expect(text).not.toContain('Mozilla');
+    expect(text).not.toContain(IP);
+  });
+
+  it('P2 no atlassian.net Referer: no event, image still served', async () => {
+    const res = await call({ referer: null, db: fakeDb({ insertAllowed: true, countToday: 1 }) });
+    expect(res.status).toBe(200);
+    expect(mixpanelEvents()).toHaveLength(0);
+  });
+
+  it('P3 daily D1 cap refused the insert: no event', async () => {
+    const res = await call({ db: fakeDb({ insertAllowed: false, countToday: 20000 }) });
+    expect(res.status).toBe(200);
+    expect(mixpanelEvents()).toHaveLength(0);
+  });
+
+  it('P4 Mixpanel fails (network error and HTTP 500): image unchanged', async () => {
+    for (const mode of ['reject', '500'] as const) {
+      fetchMode = mode;
+      const res = await call({ db: fakeDb({ insertAllowed: true, countToday: 1 }) });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('image/png');
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
+    }
+  });
+
+  it('P5 token missing or Mixpanel disabled on staging: image served, no event', async () => {
+    const a = await call({ db: fakeDb({ insertAllowed: true, countToday: 1 }), env: { MIXPANEL_TOKEN: undefined } });
+    expect(a.status).toBe(200);
+    const b = await call({ db: fakeDb({ insertAllowed: true, countToday: 1 }), env: { MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING' } });
+    expect(b.status).toBe(200);
+    expect(mixpanelEvents()).toHaveLength(0);
+  });
+
+  it('P6 D1 throws: image served, no event', async () => {
+    const res = await call({ db: fakeDb({ insertAllowed: true, countToday: 1, throwAll: true }) });
+    expect(res.status).toBe(200);
+    expect(mixpanelEvents()).toHaveLength(0);
+  });
+
+  // Informational (not scored pass/fail): is there any volume control at high daily counts?
+  it('INFO volume control at 50,000 stored rows today', async () => {
+    await call({ db: fakeDb({ insertAllowed: true, countToday: 50000 }) });
+    if (process.env.PROBE_INFO_FILE) writeFileSync(process.env.PROBE_INFO_FILE, `INFO_VOLUME_EVENTS=${mixpanelEvents().length}`);
+    expect(true).toBe(true);
+  });
+});

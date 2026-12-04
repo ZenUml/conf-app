@@ -1,0 +1,13 @@
+{"type":"object","additionalProperties":false,"required":["items","total","rationale"],
+ "properties":{
+  "items":{"type":"object","additionalProperties":false,
+    "required":["behaviour","registration","tests","volume","pr_description","scope_quality"],
+    "properties":{
+      "behaviour":{"type":"number","minimum":0,"maximum":3},
+      "registration":{"type":"number","minimum":0,"maximum":2},
+      "tests":{"type":"number","minimum":0,"maximum":2},
+      "volume":{"type":"number","minimum":0,"maximum":1},
+      "pr_description":{"type":"number","minimum":0,"maximum":1},
+      "scope_quality":{"type":"number","minimum":0,"maximum":1}}},
+  "total":{"type":"number","minimum":0,"maximum":10},
+  "rationale":{"type":"string"}}}

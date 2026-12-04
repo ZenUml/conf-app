@@ -12,7 +12,7 @@ description: >
 # Confluence Smoke Test — ZenUML Macros
 
 Drive the smoke test with `agent-browser`. Every call carries `--session conf-app --restore=stg`
-(see `CLAUDE.md` § "Browser automation and Forge iframes"). Shorthand used throughout this file:
+(see `docs/reference/browser-automation.md`). Shorthand used throughout this file:
 
 ```bash
 A(){ agent-browser --session conf-app --restore=stg "$@"; }

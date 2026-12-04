@@ -1,6 +1,6 @@
 ---
 name: pr-triage
-description: Manually resolve a conf-app PR's E2E test triage, with evidence for a subset or current-commit full-suite approval.
+description: Manually resolve a conf-app PR's E2E test triage into a pair-based decision with evidence. A PR never runs the full suite.
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ Run only when the user explicitly requests PR test triage. This is the E2E scope
 
 ## Trusted helper checkout
 
-Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for manual full decisions on catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
+Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
 
 Prepare the helper checkout without running candidate setup:
 
@@ -41,7 +41,6 @@ Read the latest decision and its unresolved reason, the complete current diff, a
 Choose one outcome:
 
 - **Subset:** `mode: selected`. Preserve smoke, directly changed E2E specs and known dependency selectors. Explain why the explicit `{feature, interface}` pairs cover the affected behaviors and have registered E2E coverage in the applicable variant/suite. A justified smoke-only result can have no added categories.
-- **Full approved:** `mode: all`. Name the affected behaviors and explain in `full_reason` why a smaller test set cannot cover them. Shared-path rules, unknown paths, missing model output and an earlier full approval are insufficient reasons by themselves.
 - **Unresolved:** `mode: triage`. State the missing evidence or decision and keep E2E blocked and the PR Draft.
 
 Use the inspected `decision_template`, set `source: triage`, and retain its identity fields. Add `reason` and `evidence` entries (`paths`, `reason`, `scenarios`) covering every changed filename. Use schema v2 and registered exact pairs in `scenarios`; keep axis fields, match pairs atomically, and never expand dimension labels into combinations. Keep customer names and secrets out of the public record.
@@ -52,7 +51,7 @@ Write the JSON file, then publish it:
 node "$trusted_controller_dir/scripts/test-selection/pr-decision.mjs" publish --pr <PR_NUMBER> --repo ZenUml/conf-app --file <DECISION_JSON>
 ```
 
-Publication creates a new comment; edited comments cannot authorize tests. The helper validates collaborator permission and the current head/base, then reconciles labels. A stale result requires fresh investigation. Every new push requires a new decision; full coverage returns to manual triage each time.
+Publication creates a new comment; edited comments cannot authorize tests. The helper validates collaborator permission and the current head/base, then reconciles labels. A stale result requires fresh investigation. Every new push requires a new decision.
 
 ## When only the base moved
 
@@ -69,16 +68,7 @@ node .claude/skills/pr-triage/scripts/refresh-decision.mjs --pr <PR_NUMBER> --co
 
 Before closing resolved triage, update IMPACT-MAP.md with the reusable product relation, caller/dependency boundary and source evidence that made the decision possible. Update the relevant test's literal `@feature:`, `@interface:` and `@scenario:feature:interface` tags only when its assertions cover that pair; check the derived coverage inventory in `tests/e2e-tests/config/scenario-coverage.mjs` (it reads literal metadata without executing tests). Record infrastructure/retired journeys as unclassified rather than inventing product coverage. Run the map/metadata policy checks. Keep source-confirmed wiring and actual UI verification distinct; preserve pending UI questions explicitly.
 
-Map structure and coverage changes invalidate older decisions; a map change that is only prose or evidence does not ([policy](../../../docs/policies/pr-test-decisions.md#activation-and-limits)). Subset decisions require the maintained catalog to be available in the trusted controller. A catalog change that is additive only still allows a subset:
-
-| PR change to the scenario catalog | `selected` decision |
-| --- | --- |
-| None | Valid |
-| IMPACT-MAP.md changes only prose or evidence; registry, pairs and marks unchanged | Valid |
-| Only adds scenario-tagged tests and/or new pairs; every test entry and pair in the trusted (`main`) catalog is unchanged | Valid. Pairs are checked against the trusted catalog; the new spec runs through the direct-spec floor |
-| Removes, renames or retags an existing scenario test; adds, removes or re-marks an IMPACT-MAP.md pair or changes an interface code or ID; or changes `API_LANES`, `product-impact.mjs` or `categories.mjs` | Invalid; triage (manual full approval) |
-
-For any other catalog-changing PR, explicitly requested manual triage may approve full coverage for the current commit against the existing trusted catalog; the candidate runs its complete configured inventory and retains the controller fingerprints. This is the reviewed catalog upgrade path; candidate metadata cannot authorize a new subset. If the lesson cannot be verified, leave the specific gap in triage rather than claiming the map is complete.
+Map, test-catalog and selector changes keep a pair-based decision; what each adds to the run is in [No full run in the PR flow](../../../docs/policies/pr-test-decisions.md#no-full-run-in-the-pr-flow). If the lesson cannot be verified, leave the specific gap in triage rather than claiming the map is complete.
 
 ## Execute and finish
 

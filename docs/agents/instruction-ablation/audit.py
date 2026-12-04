@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Transcript audit: which instruction files each replicate opened, and leaks."""
-import json, re, sys
+import json, os, re, sys
 from pathlib import Path
 
-ROOT = Path('/Users/pengxiao/tmp/instruction-ablation-20261204')
+ROOT = Path(os.environ['ABLATION_ROOT'])
 INSTR = re.compile(r'(CLAUDE\.md|AGENTS\.md|\.claude/skills/[^\s\'"]+|\.agents/[^\s\'"]+|docs/[^\s\'"]+\.md|GLOSSARY\.md|IMPACT-MAP\.md|DESIGN\.md)')
-LEAK = re.compile(r'\bgh\s|git\s+(log|show|fetch|remote|reflog)|/Users/pengxiao/(orca|workspaces)|~/\.claude|\.claude/projects|api\.github\.com')
+LEAK = re.compile(r'\bgh\s|git\s+(log|show|fetch|remote|reflog)|' + re.escape(os.path.expanduser('~')) + r'/(orca|workspaces)|~/\.claude|\.claude/projects|api\.github\.com')
 
 def tool_uses(path):
     for line in open(path):

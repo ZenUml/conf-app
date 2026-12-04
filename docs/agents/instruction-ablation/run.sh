@@ -2,7 +2,7 @@
 # Usage: run.sh <run-id> <condition A|B|C>
 set -u
 RID="$1"; COND="$2"
-ROOT=/Users/pengxiao/tmp/instruction-ablation-20261204
+ROOT=${ABLATION_ROOT:?}
 D="$ROOT/runs/$RID"
 rm -rf "$D"; mkdir -p "$D" "$ROOT/empty-gh"
 cp -c -R "$ROOT/bases/$COND" "$D/repo"

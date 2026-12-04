@@ -64,10 +64,6 @@ multiple worktrees run concurrently. The shared Portless proxy uses plain HTTP o
 the non-privileged port 1355 so agents can start it without sudo or certificate
 prompts; application processes still receive independent random internal ports.
 
-## Pre-push lint hook (optional, local)
-
-Run `pnpm hooks:install` once per worktree. It sets `core.hooksPath` to `scripts/git-hooks` with `git config --worktree`, so it changes this worktree only and never the shared `.git/config` (a shared value would switch hooks for every worktree, including branches that do not have the directory). Before each push the hook runs oxlint (`.oxlintrc.json`) on only the lintable files (`.ts .tsx .js .mjs .cjs .vue` under `src/ functions/ scripts/ tests/unit/`) changed versus `origin/main`, and fails the push on errors. It prints its elapsed time and fails if it takes more than 9 s (a step over its budget fails). It does not run typecheck (baseline is red) or a formatter (none in the repo). Not part of `prepare`/`postinstall`, so CI installs are unchanged. It fails when `origin/main` is missing (run `git fetch origin main`). Bypass once with `git push --no-verify`.
-
 ## Unit test cleanup rules
 
 `pnpm test:unit` runs with `isolate: false`, random file and test order, and one jsdom per worker
@@ -78,12 +74,7 @@ must leave no state behind. A failure that appears only for some seeds is a leak
   vite-node module cache and the mock registry, so a `vi.mock()` from another file never reaches yours and
   module-level state is rebuilt per file. Inside one file nothing resets it: `vi.resetModules()` keeps `vi.mock`
   factories, and a re-imported module still gets the same mock object.
-- **What setup resets after each file:** fake timers, pending timers (`setTimeout`/`setInterval`), `vi.stubGlobal`
-  and `vi.stubEnv` values, `localStorage` and `sessionStorage`, `document.body` and `document.head`, properties
-  added to or changed on `window`, `document`, `navigator` and the DOM prototypes, jsdom globals that a spec
-  assigned (`globalThis.CSS = ...`), the Vue vnode transformer and Vue Test Utils `config.global`. A timer left
-  running is cleared because a 60 s production deadline would otherwise keep the worker alive for a minute after
-  the last file. Still clear timers a test depends on inside the test.
+- **What setup resets after each file:** see `tests/setup/` (the code is the list).
 - **What a spec must undo itself (between tests):**
   - Mock implementations and queued `Once` values. `vi.clearAllMocks()` keeps both; use `mockReset()` and set the
     default again in `beforeEach`.
@@ -98,16 +89,6 @@ must leave no state behind. A failure that appears only for some seeds is a leak
 - **Isolated project.** A file may move to a project with `isolate: true` only when it cannot share a module graph,
   for example it replaces a native global that cannot be restored, or it loads a module with unrestorable
   import-time side effects. Write the concrete reason next to the file in the project config.
-
-## Database setup
-
-```bash
-# Create D1 database
-wrangler d1 create zenuml-for-confluence
-
-# Run migrations
-wrangler d1 migrations apply zenuml-for-confluence --remote
-```
 
 ## Analytics & observability
 

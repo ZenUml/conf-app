@@ -7,11 +7,11 @@
 3. codex exec (judge, different vendor) scores each package independently.
 The mapping blind-id -> run id is written to judge/.key.json only.
 """
-import json, os, random, subprocess, sys
+import json, os, os, random, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path('/Users/pengxiao/tmp/instruction-ablation-20261204')
+ROOT = Path(os.environ['ABLATION_ROOT'])
 RUNS = sorted(p for p in (ROOT / 'runs').iterdir() if (p / 'run.meta').exists())
 EXCLUDE = [':!CLAUDE.md', ':!AGENTS.md', ':!.claude', ':!.agents', ':!docs', ':!functions/CLAUDE.md']
 RUBRIC = (ROOT / 'scripts/judge_prompt.md').read_text()

@@ -8,8 +8,8 @@ the instruction text under test.
 import os, re, shutil, subprocess, sys
 from pathlib import Path
 
-REPO = Path('/Users/pengxiao/orca/workspaces/conf-app/cory')
-ROOT = Path('/Users/pengxiao/tmp/instruction-ablation-20261204')
+REPO = Path(os.environ.get('REPO', '.')).resolve()
+ROOT = Path(os.environ['ABLATION_ROOT'])
 PARENT = '624a5b84b57de130d2289f7e6dca38dd091dcd5d'
 
 # Root markdown files that are data read by code/CI: kept in every condition.

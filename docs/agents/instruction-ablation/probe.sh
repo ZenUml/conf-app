@@ -3,7 +3,7 @@
 # Runs the frozen probes against a repo state. Works on a clone, never on the run dir.
 set -u
 SRC="$(cd "$1" && pwd)"; OUT="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
-ROOT=/Users/pengxiao/tmp/instruction-ablation-20261204
+ROOT=${ABLATION_ROOT:?}
 W=$(mktemp -d "$ROOT/probe-work.XXXX")
 cp -c -R "$SRC/." "$W/"
 cd "$W"

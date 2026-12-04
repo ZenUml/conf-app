@@ -29,6 +29,7 @@
       corner="bottom-right"
       :inset-side="264"
       :inset-bottom="48"
+      :lift-feedback="false"
     />
     <!-- Publishing overlay. The graph macro's Publish button lives INSIDE the
          DrawIO iframe (Save & Exit, relabeled), so unlike the other editors it
@@ -61,6 +62,7 @@ import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcom
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
 import { notifyAiTitleSaved } from "@/composables/useAutoTitle";
 import { createEditorIconLoader } from "@/utils/graph/editorExternalIcons";
 import {
@@ -227,6 +229,7 @@ export default {
       this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
       setGraphEditorMode(to);
       this.editorMode = to;
+      setFeedbackDock(graphFeedbackDock(to));
       // The target mode may hold a draft from an earlier session. Without this
       // it was never offered, and the next publish deleted it.
       void this.offerDraftForScope(this.draftScope, to);
@@ -409,6 +412,7 @@ export default {
   },
   beforeUnmount() {
     this.isUnmounted = true;
+    clearFeedbackDock();
     this.mountTimers.forEach((id) => clearTimeout(id));
     this.closeGuardOff?.();
     this.closeOutcomeOff?.();
@@ -420,6 +424,9 @@ export default {
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
   },
   async mounted() {
+    // The feedback button sits in draw.io's footer strip (Diagram) or above
+    // its zoom bar (Board), clear of the Format panel on the right edge.
+    setFeedbackDock(graphFeedbackDock(this.editorMode));
     await primeCloudId();
     this.draftScope = this.draftScopeForMode(this.editorMode);
     this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);

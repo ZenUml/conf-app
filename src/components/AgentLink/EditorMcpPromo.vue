@@ -13,6 +13,7 @@
   <div class="editor-mcp-promo" :class="`editor-mcp-promo--${corner}`" :style="insetStyle">
     <McpPromoCard
       v-if="promo.showNewDiagramCard.value"
+      :ref="cardRef"
       title="Start from your code"
       :body="newDiagramBody"
       cta-label="Generate with AI (MCP)"
@@ -21,6 +22,7 @@
     />
     <McpPromoCard
       v-else-if="promo.showTip.value"
+      :ref="cardRef"
       variant="tip"
       title="Skip the manual work — let Claude or Cursor write this from your code."
       cta-label="Connect MCP Server"
@@ -49,6 +51,7 @@ import { computed, toRef } from 'vue'
 import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import { useEditorMcpPromo } from '@/composables/agentLink/useEditorMcpPromo'
+import { useFeedbackClearance } from '@/features/feedback/feedbackDock'
 
 const props = withDefaults(defineProps<{
   diagramType: string
@@ -62,12 +65,17 @@ const props = withDefaults(defineProps<{
   /** Distance in px from that corner's side and from the bottom, to clear an editor's side panel or footer. */
   insetSide?: number
   insetBottom?: number
-}>(), { diagramId: '', diagramTitle: '', corner: 'bottom-right', insetSide: 24, insetBottom: 24 })
+  /** Lift the editor's feedback button above the card while it shows (the card holds the same corner). */
+  liftFeedback?: boolean
+}>(), { diagramId: '', diagramTitle: '', corner: 'bottom-right', insetSide: 24, insetBottom: 24, liftFeedback: true })
 
 const insetStyle = computed(() => ({
   [props.corner === 'bottom-left' ? 'left' : 'right']: `${props.insetSide}px`,
   bottom: `${props.insetBottom}px`,
 }))
+
+const feedbackClearance = useFeedbackClearance()
+const cardRef = (card: unknown) => { if (props.liftFeedback) feedbackClearance(card) }
 
 const promo = useEditorMcpPromo({
   diagramType: toRef(props, 'diagramType'),

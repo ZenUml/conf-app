@@ -4,28 +4,41 @@ import {
   showTransientSaveFailureNotice,
   dismissTransientSaveFailureNotice,
   isTransientSaveFailureNoticeShowing,
+  copyCodeAction,
 } from './saveFailureNotice';
 
 // Final copy and behaviour: Conf App Figma, frame 03.07 (node 803-349), B.
+const base = { attempts: 3, kind: 'code' as const };
+
 describe('transientSaveFailureCopy', () => {
-  it('says the diagram is kept as a draft in this browser only when the draft was written', () => {
-    const c = transientSaveFailureCopy(true);
+  it('says the retries ran and the safe way out', () => {
+    const c = transientSaveFailureCopy({ ...base, draftKept: true, isNew: true });
     expect(c.headline).toBe('Not saved to this page yet.');
-    expect(c.body).toBe('Confluence did not confirm your access to this page just now. Your diagram is kept as a draft and will be offered again when you reopen this editor. Try again in a minute.');
-    expect(c.note).toBe('The draft is stored in this browser only. Other browsers and devices will not see it.');
+    expect(c.body).toBe('We tried 3 times, but Confluence did not confirm your access to this page. Click Publish to try again in a minute, or close this editor: the page is not changed.');
   });
 
-  it('never claims a draft it could not write', () => {
-    const c = transientSaveFailureCopy(false);
-    expect(c.body).not.toMatch(/draft/i);
-    expect(c.body).toContain('Copy your code before you close this editor.');
-    expect(c.note).toBeUndefined();
+  it('tells a new diagram to choose Restore next time a diagram is added on this page', () => {
+    expect(transientSaveFailureCopy({ ...base, draftKept: true, isNew: true }).note)
+      .toBe('Your diagram is kept in this browser only, for this page. Next time you add a diagram on this page, choose Restore.');
+  });
+
+  it('tells an edit to choose Restore next time the diagram is opened', () => {
+    expect(transientSaveFailureCopy({ ...base, draftKept: true, isNew: false }).note)
+      .toBe('Your changes are kept in this browser only. Next time you open this diagram, choose Restore.');
+  });
+
+  it('never claims a draft it could not write, and names the take-away per editor', () => {
+    const code = transientSaveFailureCopy({ ...base, draftKept: false, isNew: true });
+    expect(`${code.body} ${code.note}`).not.toMatch(/kept|restore/i);
+    expect(code.note).toBe('Copy your code before you close this editor.');
+    expect(transientSaveFailureCopy({ ...base, kind: 'graph', draftKept: false, isNew: false }).note)
+      .toBe('Download the diagram before you close this editor.');
   });
 
   it('never tells the user to publish the page', () => {
-    for (const kept of [true, false]) {
-      const c = transientSaveFailureCopy(kept);
-      expect(`${c.headline} ${c.body} ${c.note ?? ''}`).not.toMatch(/publish/i);
+    for (const draftKept of [true, false]) for (const isNew of [true, false]) {
+      const c = transientSaveFailureCopy({ ...base, draftKept, isNew });
+      expect(`${c.headline} ${c.body} ${c.note}`).not.toMatch(/publish (it|the page)/i);
     }
   });
 });
@@ -38,12 +51,13 @@ describe('showTransientSaveFailureNotice', () => {
   });
 
   const notice = () => document.querySelectorAll('[data-testid="save-failure-notice"]');
+  const labels = () => [...document.querySelectorAll('[data-testid="save-failure-notice"] button')].map((b) => b.textContent);
   const button = (name: string) => [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
     .find((b) => b.textContent === name) as HTMLButtonElement | undefined;
 
   it('stays until dismissed: no timer removes it', () => {
     vi.useFakeTimers();
-    showTransientSaveFailureNotice({ draftKept: true, onTryAgain: vi.fn(), copyCode: () => 'A->B' });
+    showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true });
     vi.advanceTimersByTime(10 * 60_000);
     expect(notice()).toHaveLength(1);
     expect(isTransientSaveFailureNoticeShowing()).toBe(true);
@@ -51,49 +65,33 @@ describe('showTransientSaveFailureNotice', () => {
   });
 
   it('shows one notice however often it is raised', () => {
-    for (let i = 0; i < 5; i++) {
-      showTransientSaveFailureNotice({ draftKept: true, onTryAgain: vi.fn(), copyCode: () => 'A->B' });
-    }
+    for (let i = 0; i < 5; i++) showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true });
     expect(notice()).toHaveLength(1);
   });
 
-  it('Try again closes the notice and calls the handler once', () => {
-    const onTryAgain = vi.fn();
-    showTransientSaveFailureNotice({ draftKept: true, onTryAgain, copyCode: () => 'A->B' });
-    button('Try again')!.click();
-    expect(onTryAgain).toHaveBeenCalledTimes(1);
-    expect(notice()).toHaveLength(0);
-  });
-
-  it('Dismiss closes the notice without saving', () => {
-    const onTryAgain = vi.fn();
-    showTransientSaveFailureNotice({ draftKept: true, onTryAgain });
+  it('has no Try again button; Dismiss closes it', () => {
+    showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true });
+    expect(labels()).toEqual(['Dismiss']);
     button('Dismiss')!.click();
-    expect(onTryAgain).not.toHaveBeenCalled();
     expect(isTransientSaveFailureNoticeShowing()).toBe(false);
   });
 
   it('Copy code copies the current source and keeps the notice open', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    showTransientSaveFailureNotice({ draftKept: false, onTryAgain: vi.fn(), copyCode: () => 'sequenceDiagram\nA->>B: hi' });
+    showTransientSaveFailureNotice({ ...base, draftKept: false, isNew: true, action: copyCodeAction(() => 'sequenceDiagram\nA->>B: hi') });
+    expect(labels()).toEqual(['Copy code', 'Dismiss']);
     button('Copy code')!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('sequenceDiagram\nA->>B: hi'));
     await vi.waitFor(() => expect(button('Copied')).toBeDefined());
     expect(notice()).toHaveLength(1);
   });
 
-  it('offers no Copy code button when the editor has no pasteable source', () => {
-    showTransientSaveFailureNotice({ draftKept: true, onTryAgain: vi.fn() });
-    expect(button('Copy code')).toBeUndefined();
-    expect(button('Try again')).toBeDefined();
-  });
-
   it('renders the final copy', () => {
-    showTransientSaveFailureNotice({ draftKept: true, onTryAgain: vi.fn() });
+    showTransientSaveFailureNotice({ ...base, draftKept: true, isNew: true });
     const text = notice()[0].textContent!;
     expect(text).toContain('Not saved to this page yet.');
-    expect(text).toContain('kept as a draft');
-    expect(text).toContain('this browser only');
+    expect(text).toContain('We tried 3 times');
+    expect(text).toContain('choose Restore');
   });
 });

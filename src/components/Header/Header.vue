@@ -66,7 +66,9 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { showTransientSaveFailureNotice, dismissTransientSaveFailureNotice, copyCodeAction } from "@/utils/saveFailureNotice";
+import { AUTO_RETRY_DELAYS_MS } from "@/model/saveFailureDiagnosis";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
@@ -265,6 +267,7 @@ export default {
     },
     ...mapMutations(["updateDiagramType"]),
     startSaving() {
+      dismissTransientSaveFailureNotice();
       this.isSaving = true;
       // Safety net: if neither `saved` nor `save-error` comes back (e.g. an
       // unexpected hang), release the button so the user isn't stranded on a
@@ -278,6 +281,21 @@ export default {
       this.isSaving = false;
       this.saveRetry = null;
       clearTimeout(this._savingTimeout);
+    },
+    // The automatic retries gave up on the transient-access shape
+    // (forgeIndex.ts). Write the draft first, then show the sticky notice; it
+    // claims the draft only when that write is proven. No Try again button:
+    // Publish is the manual retry. Figma: Conf App 03.07 (803-349), frame B.
+    onSaveFailedTransient() {
+      this.stopSaving();
+      const draftKept = flushDraftForSaveFailure(this._draftScope, this.currentDraft());
+      showTransientSaveFailureNotice({
+        draftKept,
+        isNew: String(this._draftScope || '').startsWith('new:'),
+        kind: 'code',
+        attempts: AUTO_RETRY_DELAYS_MS.length,
+        action: copyCodeAction(() => this.currentCode),
+      });
     },
     // An automatic retry is scheduled: keep the button busy through the pause
     // plus the usual 20 s budget for the attempt itself, so the safety net
@@ -556,6 +574,8 @@ export default {
     EventBus.$on('save-error', this._onSaveError);
     this._onSaveRetrying = (notice) => this.onSaveRetrying(notice);
     EventBus.$on('save-retrying', this._onSaveRetrying);
+    this._onSaveFailedTransient = () => this.onSaveFailedTransient();
+    EventBus.$on('save-failed-transient', this._onSaveFailedTransient);
 
     // Restore handler: load the draft into the store + clear it. Uses the
     // diagram-type-specific update action (sequence → updateCode2,
@@ -589,6 +609,8 @@ export default {
     if (this._onPublishCommitFailed) EventBus.$off('publish-commit-failed', this._onPublishCommitFailed);
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
     if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
+    if (this._onSaveFailedTransient) EventBus.$off('save-failed-transient', this._onSaveFailedTransient);
+    dismissTransientSaveFailureNotice();
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };

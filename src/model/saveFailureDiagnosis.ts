@@ -188,6 +188,18 @@ export const DEFAULT_PROBE_TIMEOUT_MS = 3000;
  */
 export const DIAGNOSED_MESSAGE_KEY = 'diagnosedSaveFailureMessage';
 
+/** Set on the final error when the automatic retries gave up on the transient-access shape. */
+export const TRANSIENT_GIVE_UP_KEY = 'transientAccessGaveUp';
+
+/**
+ * True when saveWithTransientRetry rethrew after giving up on the
+ * transient-access shape. Editors then show the sticky notice
+ * (utils/saveFailureNotice.ts) instead of the timed toast.
+ */
+export function isTransientAccessGiveUp(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as any)[TRANSIENT_GIVE_UP_KEY] === true);
+}
+
 interface RetryContext {
   auto_retry_attempt?: number;
   auto_retry_scheduled?: boolean;
@@ -306,7 +318,10 @@ export async function saveWithTransientRetry<T>(
       );
       if (!retry) {
         if (error && typeof error === 'object') {
-          try { error[DIAGNOSED_MESSAGE_KEY] = userMessageForSaveFailure(diagnosis); } catch { /* frozen error */ }
+          try {
+            error[DIAGNOSED_MESSAGE_KEY] = userMessageForSaveFailure(diagnosis);
+            error[TRANSIENT_GIVE_UP_KEY] = isTransientAccessFailure(shape, diagnosis);
+          } catch { /* frozen error */ }
         }
         throw error;
       }

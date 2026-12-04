@@ -141,6 +141,29 @@ export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft,
   }
 }
 
+/**
+ * Write the draft synchronously at a save failure and report whether the
+ * NEXT editor mount will offer it back: the write must succeed, read back
+ * identically, and the scope must be one an editor restores (`edit:<id>` or
+ * a page-bound `new:<kind>:page:<id>`; the site-wide `new:<kind>` keys are
+ * never read). The transient save-failure notice claims "kept as a draft"
+ * only on `true`.
+ */
+export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'savedAt'>): boolean {
+  if (!scope || !_cloudId) return false;
+  const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
+  if (!restorable) return false;
+  const key = keyFor(scope, _cloudId);
+  const payload: Draft = { ...draft, savedAt: Date.now() };
+  try {
+    const serialized = JSON.stringify(payload);
+    localStorage.setItem(key, serialized);
+    return localStorage.getItem(key) === serialized;
+  } catch {
+    return false;
+  }
+}
+
 // Synchronous clear for the Publish commit point. view.submit / view.close
 // can destroy the iframe before any later microtask runs, so the async
 // clearDraft (which awaits getCloudId) may never reach removeItem. Falls back

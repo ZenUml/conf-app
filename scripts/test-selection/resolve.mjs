@@ -8,7 +8,7 @@ import { CATEGORIES, CATEGORY_VERSION } from '../../tests/e2e-tests/config/categ
 import { CATEGORY_SELECTION_THRESHOLD, POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classify.mjs';
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../../tests/e2e-tests/config/impact-map.mjs';
 import { dependencyTagsForScenarios } from '../../tests/e2e-tests/config/scenario-dependencies.mjs';
-import { validScenarios, scenarioKey, scenarioTag, PRODUCT_IMPACT_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
+import { validScenarios, scenarioKey, scenarioTag, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
 export const categoryGrep = categories => categories.map(tag => `(?:^|\\s)${tag}(?=\\s|$)`).join('|');
 
@@ -61,6 +61,14 @@ export function trustedScenarioCoverage(selection) {
     return trusted.browser;
   } catch { return null; }
 }
+// A `selected` decision was made against the trusted map. The candidate's map
+// may differ from it only in prose or evidence: the registry, every pair and
+// every mark must match the structure fingerprint the trusted controller embedded.
+export function trustedProductImpact(selection) {
+  if (selection?.product_impact_fingerprint === PRODUCT_IMPACT_FINGERPRINT) return true;
+  return fingerprint(selection?.product_impact_structure_fingerprint)
+    && selection.product_impact_structure_fingerprint === PRODUCT_IMPACT_STRUCTURE_FINGERPRINT;
+}
 export function agentDecisionError(selection) {
   if (!fingerprint(selection.scenario_coverage_fingerprint) || !fingerprint(selection.product_impact_fingerprint) || selection.decision_schema_version !== 2 || !structuralScenarios(selection.scenarios)
       || selection.selection_scope !== 'pr' || selection.execution_mode !== 'enabled'
@@ -73,7 +81,7 @@ export function agentDecisionError(selection) {
       || !Array.isArray(selection.source_paths) || !selection.source_paths.length
       || selection.source_paths.some(path => !nonempty(path) || /[\r\n]/.test(path))
       || !Array.isArray(selection.removed_paths) || selection.removed_paths.some(path => !selection.source_paths.includes(path))) return 'invalid-agent-decision';
-  if (selection.mode === 'selected' && (selection.product_impact_fingerprint !== PRODUCT_IMPACT_FINGERPRINT || !trustedScenarioCoverage(selection) || !validScenarios(selection.scenarios))) return 'invalid-agent-decision';
+  if (selection.mode === 'selected' && (!trustedProductImpact(selection) || !trustedScenarioCoverage(selection) || !validScenarios(selection.scenarios))) return 'invalid-agent-decision';
   if (selection.mode === 'selected' && selection.scenarios.some(pair => !hasPrCoverage(pair))) return 'scenario-without-e2e-coverage';
   if (selection.mode === 'all' && (selection.source !== 'triage' || !nonempty(selection.full_reason))) return 'full-requires-triage';
   const categories = selection.categories;

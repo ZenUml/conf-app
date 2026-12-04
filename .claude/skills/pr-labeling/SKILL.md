@@ -46,8 +46,9 @@ When the user explicitly asks to try labeling an existing PR before the trusted 
    | PR change to the scenario catalog | `selected` decision |
    | --- | --- |
    | None | Valid |
+   | IMPACT-MAP.md changes only prose or evidence; registry, pairs and marks unchanged | Valid. Choose pairs as for any other change |
    | Only adds scenario-tagged tests and/or new pairs; every test entry and pair in the trusted (`main`) catalog is unchanged | Valid. Choose pairs that the trusted catalog covers (`inspect` shows them); the new spec runs through the direct-spec floor |
-   | Removes, renames or retags an existing scenario test, or changes `API_LANES`, `product-impact.mjs` (IMPACT-MAP.md) or `categories.mjs` | Invalid; choose `triage` |
+   | Removes, renames or retags an existing scenario test; adds, removes or re-marks an IMPACT-MAP.md pair or changes an interface code or ID; or changes `API_LANES`, `product-impact.mjs` or `categories.mjs` | Invalid; choose `triage` |
 
    A pair that only the PR's new test covers is still uncovered in the trusted catalog and cannot be selected. Details: [PR test-decision policy](../../../docs/policies/pr-test-decisions.md#activation-and-limits).
 

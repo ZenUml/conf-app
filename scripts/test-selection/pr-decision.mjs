@@ -11,7 +11,7 @@ import { POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classi
 import { selectAgentFloor } from '../e2e-select.mjs';
 import { resolveSelection } from './resolve.mjs';
 import { SCENARIO_COVERAGE, SCENARIO_COVERAGE_FINGERPRINT, API_LANES, hasPrCoverage } from '../../tests/e2e-tests/config/scenario-coverage.mjs';
-import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, PRODUCT_IMPACT_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
+import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
 export const MARKER = '<!-- pr-test-decision:v2 -->';
 const MARKER_PREFIX = '<!-- pr-test-decision:';
@@ -313,6 +313,8 @@ export function selectionFromDecision(context, result, candidate, tree, testedBa
     // The exact preimage of scenario_coverage_fingerprint, so a candidate that
     // only adds scenario tests can prove it is a superset (see resolve.mjs).
     trusted_scenario_coverage: { browser: SCENARIO_COVERAGE, api: API_LANES },
+    // Lets a candidate whose map changes only prose or evidence keep this pair set.
+    product_impact_structure_fingerprint: PRODUCT_IMPACT_STRUCTURE_FINGERPRINT,
     model: null, request: { outcome: 'not-requested', source: 'agent-skill' }, fallback_reason: null, diff_complete: true,
   };
 }

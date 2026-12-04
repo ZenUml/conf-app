@@ -28,9 +28,9 @@ SECTIONS = {
     "tokens": ("TOKENS", 0, 210),
     "sites": ("NEW CUSTOMERS", 210, 330),
     "revenue": ("REVENUE", 540, 436),
-    "gcp": ("GCP", 976, 140),  # cost summary only; the servers are gone
-    "signals": ("SIGNALS", 1116, 353),
-    "aws": ("AWS", 1469, 403),
+    "signals": ("SIGNALS", 976, 353),
+    "aws": ("AWS", 1329, 403),
+    "gcp": ("GCP", 1732, 140),  # cost summary only, at the bottom; the servers are gone
 }
 
 _fonts: dict = {}
@@ -534,7 +534,7 @@ SIGNAL_CELLS = {
     "diagramly": (DIV, _ST + _RIGHT_TOP_H, R - DIV, _SH - _RIGHT_TOP_H),
 }
 WAIT_HEAD_Y, WAIT_COUNT_Y, WAIT_SOURCE_Y = 36, 94, 126
-WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 4, 166, 50  # two-line rows: name + days, then the ask
+WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 3, 170, 62  # two-line rows: name + days, then the ask
 ASK_SIZE = 20
 SOURCE_NAMES = (("jira", "tickets"), ("email", "email"), ("queue", "decisions"))
 

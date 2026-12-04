@@ -10,7 +10,7 @@ from PIL import Image
 import layout
 
 NOW = datetime(2026, 12, 4, 10, 0)
-TOP, HEIGHT = 1116, 353
+TOP, HEIGHT = 976, 353
 
 WAITING = {"count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
            "by_source": {"jira": 1, "email": 1, "queue": 1},
@@ -40,7 +40,7 @@ def texts(sections=ALL, stale=()):
 
 class GeometryTest(unittest.TestCase):
     def test_signals_row_takes_the_space_freed_by_gcp_and_new_customers(self):
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "gcp", "signals", "aws"])
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws", "gcp"])
         _, top, height = layout.SECTIONS["signals"]
         self.assertEqual((top, height), (TOP, HEIGHT))
 
@@ -61,7 +61,7 @@ class GeometryTest(unittest.TestCase):
         _, dy, _, _ = layout.SIGNAL_CELLS["diagramly"]
         self.assertEqual(page.getpixel((layout.COL2 + 20, dy)), 0)  # rule between the two right cells
         self.assertEqual(page.getpixel((layout.L + 20, dy)), 255)  # ... only on the right half
-        for y in (1114, 1467):
+        for y in (974, 1327):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_every_text_stays_inside_its_cell(self):
@@ -72,7 +72,7 @@ class GeometryTest(unittest.TestCase):
     def test_other_sections_are_unchanged_by_signals_data(self):
         empty, full = render({}), render()
         self.assertEqual(empty.crop((0, 0, 1404, TOP)).tobytes(), full.crop((0, 0, 1404, TOP)).tobytes())
-        self.assertEqual(empty.crop((0, 1469, 1404, 1872)).tobytes(), full.crop((0, 1469, 1404, 1872)).tobytes())
+        self.assertEqual(empty.crop((0, 1329, 1404, 1872)).tobytes(), full.crop((0, 1329, 1404, 1872)).tobytes())
 
 
 class FormattingTest(unittest.TestCase):
@@ -132,12 +132,22 @@ class CellContentTest(unittest.TestCase):
         many = dict(WAITING, count=8, rows=[dict(WAITING["rows"][0], customer=f"site-{i}") for i in range(8)])
         values = [v for _, _, v in texts({"waiting": many})]
         self.assertEqual(sum(v.startswith("site-") for v in values), layout.WAIT_ROWS)
-        self.assertEqual(layout.WAIT_ROWS, 4)
-        more = [(x, y) for x, y, v in texts({"waiting": many}) if v == "+4 more"]
+        self.assertEqual(layout.WAIT_ROWS, 3)
+        more = [(x, y) for x, y, v in texts({"waiting": many}) if v == "+5 more"]
         self.assertEqual(more, [(layout.DIV - 24, TOP + layout.WAIT_COUNT_Y)])  # on the count line, clear of the rows
         for x, y, v in texts({"waiting": many}):
             if x < layout.DIV and TOP < y < TOP + HEIGHT + 20:
                 self.assertLess(y, TOP + HEIGHT - 4, v)
+
+    def test_waiting_rows_have_room(self):
+        many = dict(WAITING, count=8, rows=[dict(WAITING["rows"][0], customer=f"site-{i}", ask=f"ask-{i}")
+                                            for i in range(8)])
+        seen = texts({"waiting": many})
+        names = sorted(y for x, y, v in seen if v.startswith("site-"))
+        asks = sorted(y for x, y, v in seen if v.startswith("ask-"))
+        self.assertGreaterEqual(min(b - a for a, b in zip(names, names[1:])), 60)
+        self.assertGreaterEqual(min(n - a for a, n in zip(asks, names[1:])), 34)  # gap from an ask to the next name
+        self.assertLessEqual(asks[-1], TOP + HEIGHT - 28)  # clear of the section rule
 
     def test_marked_rows_get_a_solid_triangle(self):
         page = render()

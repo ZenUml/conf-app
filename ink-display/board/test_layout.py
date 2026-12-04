@@ -20,10 +20,14 @@ class LayoutTest(unittest.TestCase):
     def test_full_fixture_is_8_bit_grayscale_page(self):
         page = image()
         self.assertEqual((page.mode, page.size), ("L", (1404, 1872)))
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "gcp", "signals", "aws"])
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws", "gcp"])
         self.assertEqual([(t, h) for _, t, h in layout.SECTIONS.values()],
-                         [(0, 210), (210, 330), (540, 436), (976, 140), (1116, 353), (1469, 403)])
-        for y in (208, 538, 974, 1114, 1467, 1870):
+                         [(0, 210), (210, 330), (540, 436), (976, 353), (1329, 403), (1732, 140)])
+        tops = [t for _, t, _ in layout.SECTIONS.values()]
+        ends = [t + h for _, t, h in layout.SECTIONS.values()]
+        self.assertEqual(tops[1:], ends[:-1])  # sections are contiguous
+        self.assertEqual(ends[-1], 1872)  # GCP ends at the bottom of the page
+        for y in (208, 538, 974, 1327, 1730, 1870):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_tokens_keep_all_three_diagonals_and_real_history(self):
@@ -68,20 +72,20 @@ class LayoutTest(unittest.TestCase):
                  "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",
                  "daily": [{"day": str(d), "cost": d} for d in range(1, 15)]}
         page = image({"gcp": cloud, "aws": cloud})
-        self.assertEqual(page.crop((41, 976, 1404, 976 + 136)).tobytes(),
-                         page.crop((41, 1469, 1404, 1469 + 136)).tobytes())
+        self.assertEqual(page.crop((41, 1732, 1404, 1732 + 136)).tobytes(),
+                         page.crop((41, 1329, 1404, 1329 + 136)).tobytes())
         values = []
         with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((y, str(v)))):
             layout.render_page({"gcp": cloud, "aws": cloud}, 80, NOW, set())
-        self.assertEqual([y for y, v in values if v == "SERVER"], [1469 + 164])
-        self.assertEqual([y for y, v in values if v == "sample-vm"], [1469 + 210])
-        self.assertTrue(all(not 976 < y < 1116 for y, v in values if v in ("sample-vm", "SERVER", "USD/H")))
+        self.assertEqual([y for y, v in values if v == "SERVER"], [1329 + 164])
+        self.assertEqual([y for y, v in values if v == "sample-vm"], [1329 + 210])
+        self.assertTrue(all(not 1732 < y < 1872 for y, v in values if v in ("sample-vm", "SERVER", "USD/H")))
         # Missing daily data must not draw the chart baseline/axes.
-        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((910, 976 + 93)), 255)
+        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((910, 1732 + 93)), 255)
         missing = image({})
         zero = image({"aws": {"today": "$0.00"}})
-        self.assertNotEqual(missing.crop((56, 1510, 240, 1570)).tobytes(),
-                            zero.crop((56, 1510, 240, 1570)).tobytes())
+        self.assertNotEqual(missing.crop((56, 1370, 240, 1430)).tobytes(),
+                            zero.crop((56, 1370, 240, 1430)).tobytes())
 
     def test_revenue_summary_fits_large_values(self):
         spans = []
@@ -99,8 +103,9 @@ class LayoutTest(unittest.TestCase):
 
     def test_stale_aws_does_not_change_other_sections(self):
         fresh, stale = image(), image(stale={"aws"})
-        self.assertEqual(fresh.crop((0, 0, 1404, 1469)).tobytes(), stale.crop((0, 0, 1404, 1469)).tobytes())
-        self.assertNotEqual(fresh.crop((0, 1469, 40, 1872)).tobytes(), stale.crop((0, 1469, 40, 1872)).tobytes())
+        self.assertEqual(fresh.crop((0, 0, 1404, 1329)).tobytes(), stale.crop((0, 0, 1404, 1329)).tobytes())
+        self.assertEqual(fresh.crop((0, 1732, 1404, 1872)).tobytes(), stale.crop((0, 1732, 1404, 1872)).tobytes())
+        self.assertNotEqual(fresh.crop((0, 1329, 40, 1732)).tobytes(), stale.crop((0, 1329, 40, 1732)).tobytes())
 
     def test_missing_sections_and_no_battery_render(self):
         self.assertEqual(image({}, None).size, (1404, 1872))

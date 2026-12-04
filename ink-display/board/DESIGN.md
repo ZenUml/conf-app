@@ -13,9 +13,9 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | TOKENS | 0 | 210 | three providers |
 | NEW CUSTOMERS | 210 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 540 | 436 | up to ten transactions, two columns of five |
-| GCP | 976 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
-| SIGNALS | 1116 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
-| AWS | 1469 | 403 | up to five VMs |
+| SIGNALS | 976 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| AWS | 1329 | 403 | up to five VMs |
+| GCP | 1732 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
 
 SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP servers were removed; its cost
 summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
@@ -24,7 +24,7 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
 - CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
   written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
   optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; under it the counts by source
-  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to four two-line rows, oldest first
+  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to three two-line rows 62 px apart, oldest first
   (bold customer + right-aligned days, then the ask), `+N more` on the count line. A solid triangle marks rows waiting
   over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
   more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.

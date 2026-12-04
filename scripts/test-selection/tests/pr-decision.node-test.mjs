@@ -54,6 +54,7 @@ async function fixture(files = [{ filename: 'docs/guide.md', status: 'modified',
     if (route === '/check-runs' && method === 'POST') return body;
     if (route === 'graphql' && method === 'POST') { state.pr.draft = true; return {}; }
     if (route.startsWith('/git/commits/')) return structuredClone(state.commit);
+    if (route === '/contents/IMPACT-MAP.md') return { encoding: 'base64', content: Buffer.from(state.candidateMap ?? readFileSync('IMPACT-MAP.md', 'utf8')).toString('base64') };
     if (route.startsWith('/compare/') && state.compare?.[route.slice('/compare/'.length)]) return structuredClone(state.compare[route.slice('/compare/'.length)]);
     throw new Error(`Unexpected API call: ${method} ${path}`);
   };
@@ -131,16 +132,14 @@ test('decision validation binds head, base, complete diff and catalog', async ()
   ]) assert.equal(validateDecision({ ...f.decision, ...patch }, f.context).reason, reason);
 });
 
-test('full execution requires explicit triage source and explanation', async () => {
+test('full execution is not part of the PR flow', async () => {
   const f = await fixture();
-  assert.equal(validateDecision({ ...f.decision, mode: 'all' }, f.context).reason, 'full-needs-triage-approval');
-  assert.equal(validateDecision({ ...f.decision, mode: 'all', source: 'triage', full_reason: ' ' }, f.context).valid, false);
-  const full = { ...f.decision, mode: 'all', source: 'triage', full_reason: 'All rendering and persistence contracts changed.' };
-  assert.equal(validateDecision(full, f.context).valid, true);
+  for (const patch of [{ mode: 'all' }, { mode: 'all', source: 'triage', full_reason: 'All rendering and persistence contracts changed.' }]) {
+    assert.equal(validateDecision({ ...f.decision, ...patch }, f.context).reason, 'full-not-in-pr-flow');
+  }
   assert.equal(validateDecision({ ...f.decision, categories: [category] }, f.context).reason, 'invalid-decision');
-  f.state.comments = [comment(full)];
-  const authorized = await authorize(f.api, 42);
-  assert.equal(authorized.resolved.mode, 'all'); assert.equal(authorized.resolved.grep, '');
+  f.state.comments = [comment({ ...f.decision, mode: 'all', source: 'triage', full_reason: 'Everything.' })];
+  await assert.rejects(authorize(f.api, 42), /full-not-in-pr-flow; publish a pair-based decision/);
 });
 
 test('every changed path needs evidence and evidence may only name selected categories', async () => {
@@ -259,7 +258,7 @@ test('publishing requires repository write access and refuses unauthorized full 
   await assert.rejects(publish(f.api, f.context, f.decision), /repository write permission/);
   assert.equal(f.state.comments.length, 0);
   f.state.actor = 'maintainer';
-  await assert.rejects(publish(f.api, f.context, { ...f.decision, mode: 'all' }), /full-needs-triage-approval/);
+  await assert.rejects(publish(f.api, f.context, { ...f.decision, mode: 'all', source: 'triage', full_reason: 'Everything.' }), /full-not-in-pr-flow/);
   assert.equal(f.state.comments.length, 0);
 });
 
@@ -400,63 +399,19 @@ test('a valid pair with only AsyncAPI coverage cannot authorize the Lite PR inve
 });
 
 
-test('published full approval survives a candidate product and coverage catalog change through planning', async () => {
-  const f = await fixture();
-  const approval = {...f.decision, mode:'all', source:'triage', full_reason:'Catalog maintenance requires the full candidate inventory.'};
-  const published = await publish(f.api, f.context, approval);
-  assert.equal(published.executable, true);
-  const {selection} = await authorize(f.api, 42);
-  const temp = mkdtempSync(join(tmpdir(), 'pr-candidate-catalog-'));
-  try {
-    const root = resolve('.');
-    for (const path of ['scripts/test-selection', 'scripts/e2e-select.mjs', 'tests/e2e-tests/config', 'tests/e2e-tests/tests', 'IMPACT-MAP.md']) {
-      mkdirSync(join(temp, path, '..'), {recursive:true});
-      cpSync(join(root, path), join(temp, path), {recursive:true});
-    }
-    const map = join(temp, 'IMPACT-MAP.md');
-    writeFileSync(map, readFileSync(map, 'utf8') + '\n');
-    const spec = join(temp, 'tests/e2e-tests/tests/render/sequence.spec.ts');
-    const original = readFileSync(spec, 'utf8');
-    const changed = original.replace("'@scenario:rendering:inline-viewer'", "'@scenario:rendering:inline-viewer', '@scenario:feedback-report:inline-viewer'");
-    assert.notEqual(changed, original);
-    writeFileSync(spec, changed);
-    const script = `
-      import { resolveSelection } from './scripts/test-selection/resolve.mjs';
-      import { scopedPlan } from './scripts/test-selection/scoped-plan.mjs';
-      import { PRODUCT_IMPACT_FINGERPRINT } from './tests/e2e-tests/config/product-impact.mjs';
-      import { SCENARIO_COVERAGE, API_LANES } from './tests/e2e-tests/config/scenario-coverage.mjs';
-      import { createHash } from 'node:crypto';
-      let input=''; for await (const chunk of process.stdin) input+=chunk;
-      const selection=JSON.parse(input), files=selection.source_paths, head=selection.head_sha, tree=selection.tested_tree;
-      const resolved=resolveSelection({selection,files,head,tree});
-      const discovery={config:{projects:[{name:'fullscreen'}]},suites:[{title:'tests',specs:[{id:'one',file:'fullscreen/example.spec.ts',line:1,title:'example',tags:['@test:sequence','@variant:lite','@smoke'],tests:[{projectName:'fullscreen'}]}]}]};
-      const plan=scopedPlan({discover:()=>discovery,selection,resolved,head,tree,policy:selection.policy_version,variant:'lite',scope:'all',shards:1,grep:resolved.grep,sourcePaths:files,selectionScope:'pr',requireAgentDecision:true});
-      let selectedError=''; try { resolveSelection({selection:{...selection,mode:'selected'},files,head,tree}); } catch(e) { selectedError=e.message; }
-      process.stdout.write(JSON.stringify({resolved, count:plan.tests.length, currentProduct:PRODUCT_IMPACT_FINGERPRINT, currentCoverage:createHash('sha256').update(JSON.stringify({ browser: SCENARIO_COVERAGE, api: API_LANES })).digest('hex'), selectedError}));
-    `;
-    const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {cwd:temp, input:JSON.stringify(selection), encoding:'utf8'}));
-    assert.notEqual(result.currentProduct, selection.product_impact_fingerprint);
-    assert.notEqual(result.currentCoverage, selection.scenario_coverage_fingerprint);
-    assert.equal(result.resolved.product_impact_fingerprint, selection.product_impact_fingerprint);
-    assert.equal(result.resolved.scenario_coverage_fingerprint, selection.scenario_coverage_fingerprint);
-    assert.equal(result.count, 1);
-    assert.match(result.selectedError, /invalid-agent-decision/);
-  } finally { rmSync(temp, {recursive:true, force:true}); }
-});
-
-
 // A candidate tree that differs from the trusted controller only by `mutate`.
 // The controller (this checkout) authorizes; the candidate resolves and plans.
 const NEW_SPEC = 'tests/e2e-tests/tests/render/additive-catalog.spec.ts';
 const SEQUENCE = 'tests/e2e-tests/tests/render/sequence.spec.ts';
-async function authorizeAdditive(filename = NEW_SPEC) {
-  const f = await fixture([{ filename, status: filename === NEW_SPEC ? 'added' : 'modified', sha: 'blob' }]);
+async function authorizeAdditive(filename = NEW_SPEC, { status, candidateMap } = {}) {
+  const f = await fixture([{ filename, status: status ?? (filename === NEW_SPEC ? 'added' : 'modified'), sha: 'blob' }]);
+  f.state.candidateMap = candidateMap;
   const decision = { ...f.decision, scenarios: [pair], evidence: [{ ...f.decision.evidence[0], scenarios: [pair], reason: 'Adds a rendering test.' }] };
   assert.equal((await publish(f.api, f.context, decision)).executable, true);
   return authorize(f.api, 42);
 }
-async function runCandidate(mutate, filename) {
-  const { selection, resolved } = await authorizeAdditive(filename);
+async function runCandidate(mutate, filename, options = {}) {
+  const { selection, resolved } = await authorizeAdditive(filename, options);
   const temp = mkdtempSync(join(tmpdir(), 'pr-candidate-additive-'));
   try {
     const root = resolve('.');
@@ -477,8 +432,8 @@ async function runCandidate(mutate, filename) {
       specs.push({id:'smoke',file:'fullscreen/example.spec.ts',line:1,title:'example',tags:['@test:sequence','@variant:lite','@smoke'],tests:[{projectName:'fullscreen'}]});
       const discovery={config:{projects:[]},suites:[{title:'tests',specs}]};
       const out={candidateCoverage:createHash('sha256').update(JSON.stringify({ browser: SCENARIO_COVERAGE, api: API_LANES })).digest('hex')};
+      try { out.resolved=resolveSelection({selection,files,head,tree}); } catch(e) { out.resolveError=e.message; }
       try {
-        out.resolved=resolveSelection({selection,files,head,tree});
         const plan=scopedPlan({discover:()=>discovery,selection,resolved,head,tree,policy:selection.policy_version,variant:'lite',scope:'all',shards:1,grep:resolved.grep,sourcePaths:files,selectionScope:'pr',requireAgentDecision:true});
         out.planFiles=[...new Set(plan.tests.map(t=>t.file))];
       } catch(e) { out.error=e.message; }
@@ -523,31 +478,35 @@ test('an unchanged candidate catalog resolves exactly as before', async () => {
   assert.equal(result.resolved.grep, result.controller.grep);
 });
 
-test('a selected decision is rejected when the candidate removes, renames or retags a trusted test', async () => {
+test('a selected decision stays valid when the candidate removes, renames or retags a trusted test', async () => {
+  // Coverage comes from the trusted catalog; the changed spec runs through the direct-spec floor.
   const cases = {
-    removal: temp => { addSpec(temp); rmSync(join(temp, SEQUENCE)); },
-    rename: temp => { addSpec(temp); editFile(temp, SEQUENCE, "'Sequence Diagram Tests'", "'Sequence Diagram Tests (renamed)'"); },
-    'scenario retag': temp => { addSpec(temp); editFile(temp, SEQUENCE, "'@scenario:rendering:inline-viewer'", "'@scenario:rendering:inline-viewer', '@scenario:feedback-report:inline-viewer'"); },
-    'variant retag': temp => { addSpec(temp); editFile(temp, SEQUENCE, "'@variant:diagramly', ", ''); },
+    rename: temp => editFile(temp, SEQUENCE, "'Sequence Diagram Tests'", "'Sequence Diagram Tests (renamed)'"),
+    'scenario retag': temp => editFile(temp, SEQUENCE, "'@scenario:rendering:inline-viewer'", "'@scenario:rendering:inline-viewer', '@scenario:feedback-report:inline-viewer'"),
+    'variant retag': temp => editFile(temp, SEQUENCE, "'@variant:diagramly', ", ''),
   };
   for (const [name, mutate] of Object.entries(cases)) {
-    const result = await runCandidate(mutate);
-    assert.match(result.error ?? '', /invalid-agent-decision/, name);
+    const result = await runCandidate(mutate, SEQUENCE);
+    assert.equal(result.error, undefined, name);
+    assert.notEqual(result.candidateCoverage, result.selection.scenario_coverage_fingerprint, name);
+    assert.ok(result.planFiles.includes('render/sequence.spec.ts'), name);
+    assert.equal(result.resolved.grep, result.controller.grep, name);
   }
+  const removal = await runCandidate(temp => rmSync(join(temp, SEQUENCE)), SEQUENCE, { status: 'removed' });
+  assert.equal(removal.error, undefined);
+  assert.equal(removal.planFiles.includes('render/sequence.spec.ts'), false);
 });
 
-test('a selected decision is rejected when the candidate changes API lanes or categories', async () => {
-  const api = await runCandidate(temp => {
-    addSpec(temp);
-    editFile(temp, 'tests/e2e-tests/config/api-lanes.mjs', "    { feature: 'agent-authorization', interface: 'external-agent' },\n", '');
-  });
-  assert.match(api.error ?? '', /invalid-agent-decision/);
-  const categories = await runCandidate(temp => {
-    addSpec(temp);
-    editFile(temp, 'tests/e2e-tests/config/categories.mjs', 'Verifies pasting a /d/ deeplink', 'Checks pasting a /d/ deeplink');
-  });
-  // CATEGORY_VERSION is static, so only the category catalog fingerprint catches this.
-  assert.match(categories.error ?? '', /invalid-agent-decision/);
+test('a candidate that changes selector configuration plans from the controller resolution', async () => {
+  // Selector code and config are validated by their unit tests and the replay check, not by a full run.
+  for (const [path, from, to] of [
+    ['tests/e2e-tests/config/api-lanes.mjs', "    { feature: 'agent-authorization', interface: 'external-agent' },\n", ''],
+    ['tests/e2e-tests/config/categories.mjs', 'Verifies pasting a /d/ deeplink', 'Checks pasting a /d/ deeplink'],
+  ]) {
+    const result = await runCandidate(temp => editFile(temp, path, from, to), path);
+    assert.equal(result.error, undefined, path);
+    assert.ok(result.planFiles.includes('fullscreen/example.spec.ts'), `${path}: smoke floor`);
+  }
 });
 
 const F59_EVIDENCE = /(\*\*代码证据\*\*：\[src\/forgeIndex\.ts:1204\])/;
@@ -564,6 +523,58 @@ test('a selected decision stays valid when the candidate map changes only prose 
 test('a selected decision is rejected when the candidate map changes a pair mark', async () => {
   const result = await runCandidate(temp => editFile(temp, 'IMPACT-MAP.md', '`admin-demo` G', '`admin-demo` ●'), SEQUENCE);
   assert.match(result.error ?? '', /invalid-agent-decision/);
+});
+
+const MAP = readFileSync('IMPACT-MAP.md', 'utf8');
+// Sets (or with mark null removes) one pair in every matrix view and in its contract.
+function setPair(map, number, iface, mark) {
+  let headers = null, cells = 0;
+  const lines = map.split('\n').map(line => {
+    if (line.startsWith('| Feature |')) { headers = line.split('|').slice(2, -1).map(c => c.trim().split(' • ')[1]); return line; }
+    if (!headers || !line.startsWith(`| [F${String(number).padStart(2, '0')} `)) return line;
+    const parts = line.split('|'), i = headers.indexOf(iface);
+    if (i < 0) return line;
+    parts[i + 2] = ` ${mark ?? '·'} `; cells++;
+    return parts.join('|');
+  });
+  assert.equal(cells, 1, `${iface} column`);
+  const out = lines.join('\n').replace(new RegExp(`(### F${number} · [^\\n]*\\n[\\s\\S]*?\\*\\*交互面\\*\\*：)([^\\n]+)`), (_, head, relations) => {
+    const kept = relations.replace(/。$/, '').split('；').filter(item => !item.startsWith(`\`${iface}\` `));
+    return head + [...kept, ...(mark ? [`\`${iface}\` ${mark}`] : [])].join('；') + '。';
+  });
+  assert.notEqual(out, map);
+  return out;
+}
+const runMap = map => runCandidate(temp => writeFileSync(join(temp, 'IMPACT-MAP.md'), map), 'IMPACT-MAP.md', { candidateMap: map });
+
+test('a candidate map that adds, removes or re-marks a pair keeps the decision and selects that pair', async () => {
+  for (const [iface, mark] of [['page-editor', '●'], ['forge-remote-api', null], ['admin-demo', '●']]) {
+    const result = await runMap(setPair(MAP, 59, iface, mark));
+    const changed = { feature: 'feedback-report', interface: iface };
+    assert.equal(result.error, undefined, iface);
+    assert.deepEqual(result.selection.product_impact_changed_pairs, [changed], iface);
+    assert.ok(result.controller.agent_scenario_tags.includes(`@scenario:feedback-report:${iface}`), iface);
+    assert.ok(result.controller.agent_scenario_tags.includes(`@scenario:${pair.feature}:${pair.interface}`), iface);
+    assert.equal(result.resolved.grep, result.controller.grep, iface);
+  }
+});
+
+test('a candidate map with only prose changes selects no extra pair', async () => {
+  const result = await runMap(MAP.replace('\n## 阅读方式\n', '\nA reworded paragraph.\n\n## 阅读方式\n'));
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.selection.product_impact_changed_pairs, []);
+  assert.deepEqual(result.controller.agent_scenario_tags, [`@scenario:${pair.feature}:${pair.interface}`]);
+});
+
+test('a candidate whose map differs from the one the controller diffed is blocked', async () => {
+  const map = setPair(MAP, 59, 'page-editor', '●');
+  const result = await runCandidate(temp => writeFileSync(join(temp, 'IMPACT-MAP.md'), setPair(map, 59, 'admin-demo', '●')), 'IMPACT-MAP.md', { candidateMap: map });
+  assert.match(result.error ?? '', /invalid-agent-decision/);
+});
+
+test('an unchanged map adds no map fields to the selection', async () => {
+  const { selection } = await authorizeAdditive(SEQUENCE);
+  for (const key of ['product_impact_changed_pairs', 'trusted_product_impact_structure', 'candidate_product_impact_fingerprint']) assert.equal(key in selection, false, key);
 });
 
 test('an embedded trusted catalog must hash to the approved fingerprint', async () => {

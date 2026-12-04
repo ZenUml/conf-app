@@ -4,6 +4,7 @@ The amp-runner profile owns this board's AWS account and may read Cost Explorer
 (ce:GetCostAndUsage only). Absent billing observations are unknown, never zero. Console credits and
 official On-Demand quotes live outside Git, with their original observation timestamps.
 Only CI runners (a conf-ci-pool or diagramly-ci-pool tag key) are listed; running ones show uptime from LaunchTime.
+Up to MAX_SERVERS runners are returned, running first; the footer counts shown of total.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ PROFILE = "amp-runner"
 MELBOURNE = ZoneInfo("Australia/Melbourne")
 COST_SECONDS = 3600
 POOL_TAGS = {"conf-ci-pool", "diagramly-ci-pool"}  # CI runners; other instances stay off the board
+MAX_SERVERS = 10  # rows the board draws (layout.MAX_SERVER_ROWS); running runners sort first
 
 
 def run(*args):
@@ -203,12 +205,12 @@ def fetch(runner=run, home=HOME, now=None):
         month = sum(v for k, v in by_day.items() if k.startswith(month_prefix))
     yesterday = by_day.get((today - timedelta(days=1)).isoformat())
     cost_label = datetime.fromisoformat(cost_at).astimezone().strftime("%d %b %H:%M") if cost_at else None
-    footer = f"EC2 {now:%d %b %H:%M} / credit est {observed} / {min(5, len(rows))} of {len(rows)} VMs / USD, VM quotes only"
+    footer = f"EC2 {now:%d %b %H:%M} / credit est {observed} / {min(MAX_SERVERS, len(rows))} of {len(rows)} VMs / USD, VM quotes only"
     if cost_label:
         footer = (f"{'STALE ' if cost_stale else ''}cost read {cost_label} / {'Melbourne days' if melbourne else 'UTC days'}{', month start UTC' if costs.get('month_approx') else ''} / before credits / credit est {observed} / "
-                  f"{min(5, len(rows))} of {len(rows)} VMs")
+                  f"{min(MAX_SERVERS, len(rows))} of {len(rows)} VMs")
     return {"today": money(by_day.get(today.isoformat())), "yesterday": money(yesterday), "month": money(month),
             "month_label": now.strftime("%b").upper(),
             "credit": money(remaining), "credit_total": money_total(total) if total is not None else "—",
             "credit_label": credit_label, "daily": daily, "billing_status": "COST DATA UNAVAILABLE",
-            "billing_detail": "Awaiting billing report / access", "servers": rows[:5], "footer": footer}
+            "billing_detail": "Awaiting billing report / access", "servers": rows[:MAX_SERVERS], "footer": footer}

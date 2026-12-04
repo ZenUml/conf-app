@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 import layout
+from sources import aws
 
 SAMPLE = json.loads((Path(__file__).parent / "fixtures/sample.json").read_text())
 NOW = datetime(2026, 11, 6, 17, 30)
@@ -82,6 +83,7 @@ class LayoutTest(unittest.TestCase):
         six, seven = image({"aws": cloud(6)}), image({"aws": cloud(7)})
         self.assertNotEqual(six.crop(band).tobytes(), seven.crop(band).tobytes())  # the 7th row is drawn
         self.assertEqual(layout.MAX_SERVER_ROWS, 10)
+        self.assertEqual(layout.MAX_SERVER_ROWS, aws.MAX_SERVERS)  # the footer count matches what is drawn
         nine, ten = image({"aws": cloud(9)}), image({"aws": cloud(10)})
         self.assertNotEqual(nine.crop(band).tobytes(), ten.crop(band).tobytes())  # so is the 10th
         # Running rows come first and keep a black bar; stopped rows stay white.

@@ -3,8 +3,6 @@ import { testConfig } from '../../config/test-config.js';
 import { getPageId } from '../../utils/page-registry.js';
 import { captureMixpanelEvents } from '../../helpers/macroViewedCapture.js';
 import { MacroPage } from '../../pages/MacroPage.js';
-import { isDecemberEmergencyBudgetActive } from '../../../../src/lib/octoberBudgetWindow.js';
-import { isUserInSampleCohort, USER_COHORT_RATE } from '../../../../src/lib/decemberEmergencySampling.js';
 
 /**
  * #413 end-to-end guard.
@@ -41,23 +39,6 @@ test.describe('macro_viewed fetch phase', { tag: ['@test:fetch-phase-telemetry',
       await page.goto(testConfig.pageUrl(getPageId(macroType)));
       await expect(page.locator('#title-text')).toBeVisible();
       await new MacroPage(page).dismissSpotlightModal();
-
-      // December 2026 emergency sampling: macro_viewed is sent only for a stable
-      // 10% user cohort (src/lib/decemberEmergencySampling.js). Read the test
-      // account from Confluence itself (an iframe that sends only macro_viewed
-      // sends nothing at all for an account outside the cohort); outside the
-      // cohort there is nothing to assert, so skip with the reason.
-      if (isDecemberEmergencyBudgetActive()) {
-        const accountId = await page.evaluate(async () => {
-          const res = await fetch('/wiki/rest/api/user/current', { headers: { Accept: 'application/json' } });
-          return res.ok ? ((await res.json()) as { accountId?: string }).accountId : undefined;
-        });
-        expect(accountId, 'the signed-in test account id').toBeTruthy();
-        test.skip(
-          !isUserInSampleCohort(accountId!, USER_COHORT_RATE),
-          'December 2026 emergency sampling: the test account is outside the macro_viewed user cohort',
-        );
-      }
 
       await expect
         .poll(() => captured.forMacro(macroType).length, { timeout: 90_000 })

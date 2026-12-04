@@ -12,6 +12,11 @@ Rules for a report that spans the boundary:
   only 10% of users, and the rest of the sampled events lose users at random;
 - experiment arms: restrict both arms to the same cohort (user_cohort.in_cohort)
   so they share one denominator.
+
+macro_viewed left the cohort again in the release after PR #1401 (owner ruling
+2026-12-04: no sampling beyond its per-day dedupe). Its cohort span is only the
+days between those two releases; the note below still names it for any December
+window, so check the release dates in docs/analytics/events-catalog.md.
 """
 
 from __future__ import annotations

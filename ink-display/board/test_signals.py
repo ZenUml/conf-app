@@ -10,7 +10,7 @@ from PIL import Image
 import layout
 
 NOW = datetime(2026, 12, 4, 10, 0)
-TOP, HEIGHT = 976, 353
+TOP, HEIGHT = 210, 353
 
 WAITING = {"count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
            "by_source": {"jira": 1, "email": 1, "queue": 1},
@@ -40,7 +40,7 @@ def texts(sections=ALL, stale=()):
 
 class GeometryTest(unittest.TestCase):
     def test_signals_row_takes_the_space_freed_by_gcp_and_new_customers(self):
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws", "gcp"])
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "signals", "sites", "revenue", "aws", "gcp"])
         _, top, height = layout.SECTIONS["signals"]
         self.assertEqual((top, height), (TOP, HEIGHT))
 
@@ -61,7 +61,7 @@ class GeometryTest(unittest.TestCase):
         _, dy, _, _ = layout.SIGNAL_CELLS["diagramly"]
         self.assertEqual(page.getpixel((layout.COL2 + 20, dy)), 0)  # rule between the two right cells
         self.assertEqual(page.getpixel((layout.L + 20, dy)), 255)  # ... only on the right half
-        for y in (974, 1327):
+        for y in (208, 561):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_every_text_stays_inside_its_cell(self):
@@ -72,7 +72,8 @@ class GeometryTest(unittest.TestCase):
     def test_other_sections_are_unchanged_by_signals_data(self):
         empty, full = render({}), render()
         self.assertEqual(empty.crop((0, 0, 1404, TOP)).tobytes(), full.crop((0, 0, 1404, TOP)).tobytes())
-        self.assertEqual(empty.crop((0, 1329, 1404, 1872)).tobytes(), full.crop((0, 1329, 1404, 1872)).tobytes())
+        self.assertEqual(empty.crop((0, TOP + HEIGHT, 1404, 1872)).tobytes(),
+                         full.crop((0, TOP + HEIGHT, 1404, 1872)).tobytes())
 
 
 class FormattingTest(unittest.TestCase):

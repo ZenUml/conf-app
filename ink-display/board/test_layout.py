@@ -20,14 +20,14 @@ class LayoutTest(unittest.TestCase):
     def test_full_fixture_is_8_bit_grayscale_page(self):
         page = image()
         self.assertEqual((page.mode, page.size), ("L", (1404, 1872)))
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws", "gcp"])
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "signals", "sites", "revenue", "aws", "gcp"])
         self.assertEqual([(t, h) for _, t, h in layout.SECTIONS.values()],
-                         [(0, 210), (210, 330), (540, 436), (976, 353), (1329, 403), (1732, 140)])
+                         [(0, 210), (210, 353), (563, 330), (893, 436), (1329, 403), (1732, 140)])
         tops = [t for _, t, _ in layout.SECTIONS.values()]
         ends = [t + h for _, t, h in layout.SECTIONS.values()]
         self.assertEqual(tops[1:], ends[:-1])  # sections are contiguous
         self.assertEqual(ends[-1], 1872)  # GCP ends at the bottom of the page
-        for y in (208, 538, 974, 1327, 1730, 1870):
+        for y in (208, 561, 891, 1327, 1730, 1870):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
     def test_tokens_keep_all_three_diagonals_and_real_history(self):
@@ -50,21 +50,21 @@ class LayoutTest(unittest.TestCase):
         self.assertIn("-$5.00", text)
         self.assertIn("5 Commercial", text)
         self.assertNotIn("CUSTOMERS", text)
-        self.assertEqual(len([y for x, y, v in values if x == 776 and 210 < y < 540 and v.endswith("seats")]), 5)
-        self.assertTrue(all(540 < y < 976 for x, y, v in values if v in ("$23.20", "-$5.00")))
-        sites = [y for x, y, v in values if 210 < y < 540]
-        self.assertLess(max(sites), 540 - 8)  # funnel and site rows stay inside the shorter section
+        self.assertEqual(len([y for x, y, v in values if x == 776 and 563 < y < 893 and v.endswith("seats")]), 5)
+        self.assertTrue(all(893 < y < 1329 for x, y, v in values if v in ("$23.20", "-$5.00")))
+        sites = [y for x, y, v in values if 563 < y < 893]
+        self.assertLess(max(sites), 893 - 8)  # funnel and site rows stay inside the shorter section
 
     def test_previous_week_uses_gray_only_for_nonzero_steps(self):
         page = image({"sites": {"funnel": {"now": [2, 1, 1, 1, 0], "before": [3, 2, 2, 0, 0]}}})
-        self.assertEqual([page.getpixel((235, 304 + i * 52)) for i in range(5)], [119, 119, 119, 255, 255])
-        self.assertEqual(page.getpixel((235, 296 + 3 * 52)), 0)
+        self.assertEqual([page.getpixel((235, 657 + i * 52)) for i in range(5)], [119, 119, 119, 255, 255])
+        self.assertEqual(page.getpixel((235, 649 + 3 * 52)), 0)
 
     def test_step_squares_follow_individual_steps(self):
         data = json.loads(json.dumps(SAMPLE))
         data["sites"]["rows"][0]["steps"] = [True, False, False, True, False]
         page = image(data)
-        self.assertEqual([page.getpixel((1196 + j * 32 + 12, 268)) < 128 for j in range(5)],
+        self.assertEqual([page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)],
                          [True, False, False, True, False])
 
     def test_gcp_keeps_the_aws_cost_summary_without_the_server_table(self):
@@ -91,7 +91,7 @@ class LayoutTest(unittest.TestCase):
         spans = []
         original = layout.Canvas.text
         def spy(c, x, y, value, size=24, bold=False, *a, **k):
-            if y == 600:
+            if y == 953:
                 spans.append((x, x + layout.tlen(str(value), size, bold)))
             return original(c, x, y, value, size, bold, *a, **k)
         with mock.patch.object(layout.Canvas, "text", spy):

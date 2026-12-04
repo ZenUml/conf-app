@@ -26,9 +26,9 @@ LETTER = {"LITE": "L", "FULL": "F", "BOTH": "B", "DIAGRAMLY": "D", "ASYNCAPI": "
 # name -> (label, top, height)
 SECTIONS = {
     "tokens": ("TOKENS", 0, 210),
-    "sites": ("NEW CUSTOMERS", 210, 330),
-    "revenue": ("REVENUE", 540, 436),
-    "signals": ("SIGNALS", 976, 353),
+    "signals": ("SIGNALS", 210, 353),
+    "sites": ("NEW CUSTOMERS", 563, 330),
+    "revenue": ("REVENUE", 893, 436),
     "aws": ("AWS", 1329, 403),
     "gcp": ("GCP", 1732, 140),  # cost summary only, at the bottom; the servers are gone
 }

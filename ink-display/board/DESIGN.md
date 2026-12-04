@@ -11,9 +11,9 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
-| NEW CUSTOMERS | 210 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
-| REVENUE | 540 | 436 | up to ten transactions, two columns of five |
-| SIGNALS | 976 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
+| REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to five VMs |
 | GCP | 1732 | 140 | cost summary only (TODAY/YESTERDAY/month/credit, 14-day USD bars); server table removed |
 

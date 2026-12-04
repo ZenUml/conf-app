@@ -416,6 +416,9 @@ export type AnalyticsProperties = {
   current_markdown_count?: number;
   previous_unknown_count?: number;
   current_unknown_count?: number;
+  // AsyncAPI member of the same COUNT_FIELDS family (registered 2026-12-05).
+  previous_asyncapi_count?: number;
+  current_asyncapi_count?: number;
   failure_stage?: string;
   completed_type_count?: number;
   last_completed_type?: string;
@@ -1605,4 +1608,173 @@ export type AnalyticsProperties = {
   // Build info — auto-enriched from VITE_APP_VERSION / VITE_APP_COMMIT
   app_version?: string;
   app_commit?: string;
+
+  // ---------------------------------------------------------------------------
+  // Registered 2026-12-05 from propertyRegistryBaseline.json: names sent before
+  // the registry check (#1412). Types follow the current call sites; names and
+  // values are unchanged. Several overlap with older names (see the PR); do not
+  // rename them here, renames break saved Mixpanel reports.
+
+  // Legacy trackEvent() envelope (src/utils/window.ts) and the backend export
+  // upload outcome (functions/forge-upload-attachment.ts).
+  /** trackEvent() category argument; "unknown" when none was passed. */
+  event_category?: string;
+  /** trackEvent() label argument; "" when none was passed. */
+  event_label?: string;
+
+  // Paywall / upgrade prompt (trackUpgradeEvent, mountPaywallGate).
+  /** Paywalled action. Same members as PaywallActionType (src/utils/paywall/mountPaywallGate.ts). */
+  action_type?: 'page_editor' | 'page_editor_create' | 'byline_create' | 'fullscreen_viewer';
+  /** Pre-split paywall trigger, kept for saved Mixpanel queries; only 'header_badge' is sent. */
+  trigger_source?: 'header_badge';
+  /** Seconds the upgrade modal was open (rounded). */
+  time_spent?: number;
+  /** Seconds from modal shown to the user's choice (rounded). */
+  time_to_decision?: number;
+  /** Advocacy draft preview toggled open (true) or closed (false). */
+  expanded?: boolean;
+  /** Extension request click: request details were copied to the clipboard. */
+  copied_request_details?: boolean;
+  /** Extension request click: the support request URL opened. */
+  request_url?: string;
+  /** "Continue editing" attempts left before / after this click. */
+  remaining_attempts_before?: number;
+  remaining_attempts_after?: number;
+  /** Where the continue-attempt counter is stored. */
+  storage_source?: 'local_storage';
+  /** Paywall warning banner severity. */
+  severity?: 'none' | 'warning' | 'critical';
+  /** Macros used as a percentage of the plan limit (rounded). */
+  macro_usage_pct?: number;
+
+  // Orphaned custom content recovery (src/utils/orphanTelemetry.ts and the
+  // per-macro open paths).
+  diagram_kind?: 'sequence' | 'graph' | 'openapi' | 'embed';
+  /** Probe verdict as a string; the two `probe_skipped_*` values mean no probe ran. */
+  recoverable?: 'true' | 'false' | 'probe_failed' | 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result';
+  recovery_used?: boolean;
+  /** Same-page children that matched the orphan's diagram body. */
+  candidate_count?: number;
+  page_children_total?: number;
+  /** Probe exception message. */
+  probe_error?: string;
+  /** Present (true) only when the page-children listing was cut short. */
+  truncated?: true;
+  /** Custom content id the orphan was recovered to. */
+  recovered_id?: string;
+  /** Opened macro is a page copy: 'true' | 'false' (string). */
+  is_copy?: 'true' | 'false';
+  old_custom_content_id?: string;
+  /** Custom content id created by a save or repair. */
+  new_custom_content_id?: string;
+  /** Embed macro: the custom content id the user picked. */
+  selected_custom_content_id?: string;
+  /** Save needed a macro-config writeback: 'true' | 'false' (string). */
+  writeback_required?: 'true' | 'false';
+
+  // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
+  /** Macro config uuid of a legacy content-property macro. */
+  uuid?: string;
+  legacy_uuid?: string;
+  value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
+
+  // Editor open / save (src/forgeIndex.ts, forge-*-editor.ts, Header.vue).
+  /** Macro editor opened to insert a new macro. */
+  inserting?: boolean;
+  /** Macro editor opened from the macro config panel. */
+  configuring?: boolean;
+  /** Length of the diagram source when saved. */
+  code_length?: number;
+  /** Milliseconds from save start to this event. */
+  elapsed_time_ms?: number;
+  /** Header publish: source length when the editor opened / now. */
+  initial_code_length?: number;
+  current_code_length?: number;
+  /** Header publish: the diagram has a title. */
+  title_provided?: boolean;
+
+  // Viewer (src/components/Viewer/GenericViewer.vue).
+  /** load_failed_shown: the failed load had a custom content id or not. */
+  state?: 'with_id' | 'no_id';
+  /** Diagnostic bundle: diagram type of the failed load. */
+  diagram_type?: string;
+  had_custom_content_id?: boolean;
+  latest_version_number?: number | null;
+  error_count?: number;
+  bundle_size_bytes?: number;
+
+  // PNG attachment upload (src/model/Attachment.ts, functions/forge-upload-attachment.ts).
+  /** Hash of the PNG content used to skip unchanged uploads. */
+  content_hash?: string;
+  attachment_id?: string;
+  /** HTTP status (401/403) that sent the upload to the app fallback. */
+  recovered_from_status?: number;
+  /** Attachment id written by the app fallback. */
+  fallback_attachment_id?: string;
+  /** The upload ran as part of a save. */
+  from_save?: boolean;
+
+  // Forge export (src/export.js, src/asyncapi-export.js; Forge backend JavaScript).
+  /** Export requested by Confluence: 'word', 'pdf' or the host's exportType. */
+  format?: string;
+  /** AsyncAPI export path; only 'asyncapi_spec' is sent. */
+  export_path?: 'asyncapi_spec';
+  error_stack?: string;
+  media_width_px?: number | null;
+  media_height_px?: number | null;
+  /** The export retried the attachment read as the user. */
+  used_asuser_fallback?: true;
+  fallback_http_status?: number;
+  fallback_error_name?: string;
+
+  // Agent Link MCP (functions/agent-link/).
+  /** The MCP client declared the UI extension capability. */
+  client_declares_ui?: boolean;
+  /** Negotiated MCP protocol version string. */
+  protocol_version?: string;
+  oauth_client_id?: string;
+  oauth_client_name?: string;
+  /** Short failure detail (truncated); ApWrapper2 also sends it for missing custom content ids. */
+  detail?: string;
+
+  // Backend (functions/).
+  /** app_installed: the installer account id was present. */
+  installer_known?: boolean;
+  /** Lite-to-Full conversion job. */
+  convert_scope?: 'space' | 'pages';
+  convert_page_count?: number;
+  /** Job status reported by the conversion worker. */
+  convert_status?: string;
+  /**
+   * macro_convert_job_completed spreads the job's merged stats (mergeStats in
+   * functions/conversion/service.ts; JobStats in src/lite-full-conversion.ts).
+   * The names are camelCase as sent; the computed-key site stays baselined.
+   */
+  pagesTotal?: number;
+  pagesSucceeded?: number;
+  pagesFailed?: number;
+  macrosConverted?: number;
+  macrosSkippedEmbed?: number;
+  macrosSkippedAsyncApi?: number;
+  macrosSkippedUnknownKey?: number;
+  macrosSkippedBodyMissing?: number;
+  dryRun?: boolean;
+  /** Fullscreen recovery support command id (opaque). */
+  support_command_id?: string;
+
+  // Settings pages, document picker, analytics dashboard.
+  /** Global settings route. */
+  page_type?: 'global_settings_get_started' | 'ai_aide';
+  /** Get Started page content version, e.g. '2025.04'. */
+  version?: string;
+  /** Route render error message. */
+  error?: string;
+  /** Embed document picker: type filter and the picked document id. */
+  doc_type_filter?: string;
+  selected_document?: string | null;
+  /** Internal analytics dashboard: report id, saved-view slug, CSV export. */
+  report?: string;
+  slug?: string;
+  file_name?: string;
+  row_count?: number;
 };

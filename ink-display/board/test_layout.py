@@ -20,7 +20,7 @@ class LayoutTest(unittest.TestCase):
     def test_full_fixture_is_8_bit_grayscale_page(self):
         page = image()
         self.assertEqual((page.mode, page.size), ("L", (1404, 1872)))
-        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "gcp", "aws"])
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "sites", "revenue", "signals", "aws"])
         for y in (208, 628, 1064, 1467, 1870):
             self.assertEqual(page.getpixel((1400, y)), 0)
 
@@ -59,12 +59,11 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([page.getpixel((1196 + j * 32 + 12, 268)) < 128 for j in range(5)],
                          [True, False, False, True, False])
 
-    def test_clouds_share_the_same_table_and_unknown_cost_has_no_fake_bars(self):
+    def test_aws_table_renders_and_unknown_cost_has_no_fake_bars(self):
         cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
                  "credit": "$9,156", "credit_total": "$9.16K"}
-        page = image({"gcp": cloud, "aws": cloud})
-        self.assertEqual(page.crop((41, 1066, 1404, 1467)).tobytes(),
-                         page.crop((41, 1469, 1404, 1870)).tobytes())
+        page = image({"aws": cloud})
+        self.assertNotEqual(page.crop((41, 1469, 1404, 1870)).tobytes(), image({}).crop((41, 1469, 1404, 1870)).tobytes())
         # Missing daily data must not draw the chart baseline/axes.
         self.assertEqual(page.getpixel((910, 1469 + 93)), 255)
         missing = image({})

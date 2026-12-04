@@ -13,8 +13,24 @@ standalone drawing helpers remain available to existing billing tools, not on th
 | TOKENS | 0 | 210 | three providers |
 | NEW CUSTOMERS | 210 | 420 | up to seven latest actual sites in the last 60 Sydney days |
 | REVENUE | 630 | 436 | up to ten transactions, two columns of five |
-| GCP | 1066 | 403 | up to five VMs |
+| SIGNALS | 1066 | 403 | CUSTOMERS WAITING (left half, up to five rows); FIGMAMCP and DIAGRAMLY stacked on the right half |
 | AWS | 1469 | 403 | up to five VMs |
+
+SIGNALS replaced GCP on 4 December 2026 (GCP servers removed). Cells are `layout.SIGNAL_CELLS`
+(`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
+
+- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): the private follow-up queue
+  `private/operations/customer-followup-loop/queue.json`, items with `status = pending_user` and `needs != none`.
+  Big number = count; rows longest wait first, `customer · needs (owner prefix dropped) · Nd`; a solid triangle marks
+  waits over 48 h. Local file only, read-only.
+- FIGMAMCP (`sources/figmamcp.py`, 1 h): Mixpanel JQL on `px_usage`, `product = figmamcp`, via the conf-app service
+  account. `N / 30` = distinct ids with `calls_ok + calls_err > 0` in the last 7 Melbourne days; the event has no
+  `installId`, so the id is `distinct_id` (= `$user_id`). Internal ids are included and counted in `internal_7d`.
+  14-day line of the same count per day.
+- DIAGRAMLY (`sources/diagramly.py`, 15 min): `GuestDiagramTrial`, first request per `sessionHash`; `failed / finished`
+  over the last 24 h (finished = COMPLETED + FAILED) and a 7-day failed bar chart. Needs a read-only role URL in
+  `DIAGRAMLY_READONLY_DATABASE_URL` or `~/.config/diagramly/readonly-database-url`; owner roles are refused. Without it
+  the cell reads `DIAGRAMLY UNAVAILABLE`. A cell whose data has `sample: true` prints SAMPLE in its corner.
 
 The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
 numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)

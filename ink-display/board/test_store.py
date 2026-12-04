@@ -42,7 +42,7 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(self.store.due("mixpanel", T0))
 
     def test_intervals(self):
-        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300})
+        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 300})
 
     def test_save_and_load_round_trip(self):
         self.assertIsNone(self.store.load("revenue"))
@@ -67,21 +67,21 @@ class StoreTest(unittest.TestCase):
         calls = []
         self.store.save("revenue", {"v": 1}, T0)
         fetchers = {"revenue": lambda: calls.append("revenue") or {"v": 1},
-                    "gcp": lambda: calls.append("gcp") or {"v": 2}}
+                    "aws": lambda: calls.append("aws") or {"v": 2}}
         changed = self.store.refresh_due(fetchers, T0 + timedelta(seconds=10))
-        self.assertEqual(calls, ["gcp"])
-        self.assertEqual(changed, {"gcp"})
-        self.assertEqual(self.store.load("gcp"), {"v": 2})
+        self.assertEqual(calls, ["aws"])
+        self.assertEqual(changed, {"aws"})
+        self.assertEqual(self.store.load("aws"), {"v": 2})
 
     def test_failed_fetch_keeps_old_file_and_records_error(self):
-        self.store.save("gcp", {"v": 1}, T0)
+        self.store.save("aws", {"v": 1}, T0)
 
         def boom():
             raise RuntimeError("no network")
-        changed = self.store.refresh_due({"gcp": boom}, T0 + timedelta(seconds=400))
+        changed = self.store.refresh_due({"aws": boom}, T0 + timedelta(seconds=400))
         self.assertEqual(changed, set())
-        self.assertEqual(self.store.load("gcp"), {"v": 1})
-        self.assertIn("no network", self.store.errors["gcp"])
+        self.assertEqual(self.store.load("aws"), {"v": 1})
+        self.assertIn("no network", self.store.errors["aws"])
 
     def test_failed_fetch_is_not_retried_every_loop(self):
         calls = []
@@ -89,16 +89,16 @@ class StoreTest(unittest.TestCase):
         def boom():
             calls.append(1)
             raise RuntimeError("x")
-        self.store.refresh_due({"gcp": boom}, T0)
-        self.store.refresh_due({"gcp": boom}, T0 + timedelta(seconds=30))
+        self.store.refresh_due({"aws": boom}, T0)
+        self.store.refresh_due({"aws": boom}, T0 + timedelta(seconds=30))
         self.assertEqual(len(calls), 1)
-        self.store.refresh_due({"gcp": boom}, T0 + timedelta(seconds=61))
+        self.store.refresh_due({"aws": boom}, T0 + timedelta(seconds=61))
         self.assertEqual(len(calls), 2)
 
     def test_success_clears_the_error(self):
-        self.store.errors["gcp"] = "old"
-        self.store.refresh_due({"gcp": lambda: {}}, T0)
-        self.assertNotIn("gcp", self.store.errors)
+        self.store.errors["aws"] = "old"
+        self.store.refresh_due({"aws": lambda: {}}, T0)
+        self.assertNotIn("aws", self.store.errors)
 
     def test_corrupt_file_counts_as_missing(self):
         self.store.save("revenue", {}, T0)

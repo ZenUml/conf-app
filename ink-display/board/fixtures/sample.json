@@ -362,7 +362,8 @@
   ]
  },
  "revenue": {
-  "d30": "$2,316", "ytd": "$31,077",
+  "d30": "$2,316",
+  "ytd": "$31,077",
   "d90": "$9,494",
   "rows": [
    {
@@ -447,111 +448,149 @@
    }
   ]
  },
- "gcp": {
-  "today": "$21",
-  "yesterday": "$44",
-  "month_label": "NOV",
-  "month": "$180",
-  "credit": "$1,772",
-  "credit_total": "$2K",
+ "waiting": {
+  "count": 6,
+  "oldest_days": 31,
+  "scanned_at": "2026-11-06T16:55+11:00",
+  "checked_at": "2026-11-06T17:28+11:00",
+  "rows": [
+   {
+    "customer": "acme-widgets",
+    "phrase": "owner answer: approve a first note to the admin",
+    "days": 31,
+    "overdue": true
+   },
+   {
+    "customer": "globex",
+    "phrase": "owner answer: approve confirmation mails",
+    "days": 19,
+    "overdue": true
+   },
+   {
+    "customer": "initech",
+    "phrase": "owner action: finish Google re-verification",
+    "days": 12,
+    "overdue": true
+   },
+   {
+    "customer": "umbrella-corp",
+    "phrase": "owner answer: reply to the reseller, or close",
+    "days": 6,
+    "overdue": true
+   },
+   {
+    "customer": "hooli",
+    "phrase": "owner answer: file an issue for the feedback",
+    "days": 1,
+    "overdue": false
+   },
+   {
+    "customer": "vandelay",
+    "phrase": "owner answer: authorise a status-only trial",
+    "days": 0,
+    "overdue": false
+   }
+  ]
+ },
+ "figmamcp": {
+  "active_7d": 21,
+  "internal_7d": 2,
+  "goal": 30,
+  "goal_date": "12-20",
+  "checked_at": "2026-11-06T17:00+11:00",
   "daily": [
    {
-    "day": "24",
-    "cost": 0.01
+    "day": "10-24",
+    "active": 2
    },
    {
-    "day": "25",
-    "cost": 0.01
+    "day": "10-25",
+    "active": 1
    },
    {
-    "day": "26",
-    "cost": 0.01
+    "day": "10-26",
+    "active": 3
    },
    {
-    "day": "27",
-    "cost": 0.19
+    "day": "10-27",
+    "active": 6
    },
    {
-    "day": "28",
-    "cost": 0.5
+    "day": "10-28",
+    "active": 7
    },
    {
-    "day": "29",
-    "cost": 0.16
+    "day": "10-29",
+    "active": 11
    },
    {
-    "day": "30",
-    "cost": 3.32
+    "day": "10-30",
+    "active": 10
    },
    {
-    "day": "31",
-    "cost": 30.99
+    "day": "10-31",
+    "active": 12
    },
    {
-    "day": "1",
-    "cost": 14.12
+    "day": "11-01",
+    "active": 10
    },
    {
-    "day": "2",
-    "cost": 74.89
+    "day": "11-02",
+    "active": 9
    },
    {
-    "day": "3",
-    "cost": 21.71
+    "day": "11-03",
+    "active": 11
    },
    {
-    "day": "4",
-    "cost": 13.67
+    "day": "11-04",
+    "active": 14
    },
    {
-    "day": "5",
-    "cost": 43.64
+    "day": "11-05",
+    "active": 19
    },
    {
-    "day": "6",
-    "cost": 20.91
+    "day": "11-06",
+    "active": 12
    }
-  ],
-  "servers": [
+  ]
+ },
+ "diagramly": {
+  "failed_24h": 3,
+  "finished_24h": 38,
+  "window": "last 24 h",
+  "checked_at": "2026-11-06T17:20+11:00",
+  "sample": true,
+  "daily": [
    {
-    "name": "ci-large-central",
-    "machine": "c4n-standard-48",
-    "disk": "500 GB",
-    "status": "off 11m, spot",
-    "rate": "0.83",
-    "up": false
+    "day": "10-31",
+    "failed": 2
    },
    {
-    "name": "e2e-dev",
-    "machine": "c4d-highcpu-8",
-    "disk": "100 GB",
-    "status": "off 4h",
-    "rate": "0.36",
-    "up": false
+    "day": "11-01",
+    "failed": 0
    },
    {
-    "name": "bench-20261105",
-    "machine": "c4n-standard-48",
-    "disk": "500 GB",
-    "status": "off 15h",
-    "rate": "2.78",
-    "up": false
+    "day": "11-02",
+    "failed": 3
    },
    {
-    "name": "e2e-dev2",
-    "machine": "c4d-highcpu-8",
-    "disk": "100 GB",
-    "status": "off 1d",
-    "rate": "0.36",
-    "up": false
+    "day": "11-03",
+    "failed": 1
    },
    {
-    "name": "e2e-dev3",
-    "machine": "c4d-highcpu-8",
-    "disk": "100 GB",
-    "status": "off 3d",
-    "rate": "0.36",
-    "up": false
+    "day": "11-04",
+    "failed": 4
+   },
+   {
+    "day": "11-05",
+    "failed": 2
+   },
+   {
+    "day": "11-06",
+    "failed": 3
    }
   ]
  }

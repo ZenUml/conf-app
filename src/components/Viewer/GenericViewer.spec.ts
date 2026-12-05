@@ -1668,6 +1668,10 @@ describe('GenericViewer (chrome-less)', () => {
   // so these tests pin the contract the CSS keys off — data-stage — and the
   // rendered result is checked in a browser.
   describe('staged header', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
     const mounted: ReturnType<typeof mountViewer>[] = []
 
@@ -2187,8 +2191,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(editBtn.exists()).toBe(true)
       expect(editBtn.attributes('disabled')).toBeDefined()
       const tooltip = editBtn.attributes('title') || ''
-      expect(tooltip).toContain('recovered from a backup')
-      expect(tooltip).toContain('Edit on the page')
+      expect(tooltip).toBe('Recovered copy. Save it from the page editor.')
     })
 
     it('leaves the Edit button enabled when recoveredFromOrphan is not set', async () => {
@@ -2202,14 +2205,17 @@ describe('GenericViewer (chrome-less)', () => {
     // Visible affordance (not just disabled-button tooltip): the recovery
     // chip and banner must render so touch / keyboard users discover the
     // repair path without hovering a disabled button. Variant A treatment:
-    // a neutral READ-ONLY chip + a thin info-style status row.
-    it('renders a visible READ-ONLY chip and explanatory banner when recoveredFromOrphan is true', async () => {
+    // an icon-only chip with a neutral tooltip (IMPACT-MAP F41, ADR-0013 P1)
+    // + a thin info-style status row.
+    it('renders an icon-only recovered chip and explanatory banner when recoveredFromOrphan is true', async () => {
       store.state.diagram.recoveredFromOrphan = true
       const wrapper = mountViewer()
       await wrapper.vm.$nextTick()
       const chip = wrapper.find('.viewer-recovered-chip')
       expect(chip.exists()).toBe(true)
-      expect(chip.text()).toBe('READ-ONLY')
+      expect(chip.text()).toBe('')
+      expect(chip.attributes('title')).toBe('Recovered copy. Save it from the page editor.')
+      expect(chip.attributes('aria-label')).toBe('Recovered copy. Save it from the page editor.')
       expect(chip.attributes('tabindex')).toBe('0')
       const banner = wrapper.find('[data-testid="recovered-banner"]')
       expect(banner.exists()).toBe(true)
@@ -2231,13 +2237,15 @@ describe('GenericViewer (chrome-less)', () => {
   // restored from a host-page JSON snapshot, Edit is disabled with an honest
   // "cached copy" notice rather than claiming the live source is available.
   describe('snapshot fallback cached-copy notice', () => {
-    it('editDisabledReason contains "cached copy" when snapshotFallback is true', () => {
+    it('editDisabledReason is a neutral recovered-copy notice (no cause) when snapshotFallback is true', () => {
       store.state.diagram.snapshotFallback = true
       store.state.diagram.snapshotAt = '2026-07-01T00:00:00.000Z'
       store.state.diagram.isCopy = false
       store.state.diagram.recoveredFromOrphan = false
       const wrapper = mountViewer()
-      expect((wrapper.vm as any).editDisabledReason).toContain('cached copy')
+      const reason = (wrapper.vm as any).editDisabledReason
+      expect(reason).toMatch(/^Recovered copy from .+\. Save it from the page editor\.$/)
+      expect(reason).not.toContain('deleted')
     })
   })
 
@@ -2265,6 +2273,18 @@ describe('GenericViewer (chrome-less)', () => {
   // The bottom pill is gone (staged header, 2026-10). Its actions moved into
   // the header More (⋯) menu, in the prototype's order.
   describe('header More menu', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
+
+    it('hides Versions from non-developers: it only prints to the console', async () => {
+      localStorage.removeItem('zenumlDebug')
+      vi.stubEnv('PRODUCT_TYPE', 'lite')
+      const wrapper = mountViewer()
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
+    })
     afterEach(() => { vi.unstubAllEnvs() })
 
     it('lists the former pill actions for a custom-content diagram, then debug info', async () => {
@@ -2422,6 +2442,10 @@ describe('GenericViewer (chrome-less)', () => {
   // Fullscreen header: diagram link and export remain buttons; Versions moves
   // to More, followed by a divider and debug info. Forge owns modal exit.
   describe('Fullscreen header actions', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     beforeEach(() => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }

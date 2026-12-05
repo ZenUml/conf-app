@@ -148,6 +148,8 @@ export type MoreMenuItemId =
  * actions the bottom pill used to carry, led by Source and Connect MCP once
  * stage 3 moves them out of the toolbar. Fullscreen shows those actions as
  * header buttons, so its menu holds Versions and Download debug info.
+ * Versions only prints history to the developer console, so it is listed for
+ * developers (zenumlDebug) only (IMPACT-MAP F70).
  */
 export function moreMenuItems(options: {
   stage: HeaderStage
@@ -157,8 +159,11 @@ export function moreMenuItems(options: {
   isCustomContent: boolean
   hasDeeplinkHost: boolean
   fullscreen: boolean
+  /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
+  developer?: boolean
 }): MoreMenuItemId[] {
-  if (options.fullscreen) return options.isCustomContent ? ['versions', 'separator', 'debug'] : ['debug']
+  const versions = options.isCustomContent && !!options.developer
+  if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
   if (options.stage >= 3 && options.hasSource) {
     items.push('source')
@@ -167,7 +172,7 @@ export function moreMenuItems(options: {
   }
   if (options.isCustomContent && options.hasDeeplinkHost) items.push('copy-diagram-link')
   items.push('export-png')
-  if (options.isCustomContent) items.push('versions')
+  if (versions) items.push('versions')
   items.push('separator', 'debug')
   return items
 }

@@ -6,6 +6,10 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 
 // draftStore pulls in @forge/bridge — mock the single function the banner uses.
 vi.mock('@/utils/draftStore', () => ({
+  // ADR-0013 batch 1: age never deletes; identical drafts are discarded.
+  decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
+  setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
   clearDraft: vi.fn(async () => {}),
 }));
 
@@ -114,5 +118,22 @@ describe('restoreDraftBanner visibility', () => {
     expect(seen).toEqual([false]);
 
     EventBus.$off('draft-banner-visibility', listener);
+  });
+});
+
+// Review item 3: the banner honours the conflict mark (someone else published
+// a newer version since the draft's base, or the draft predates release 3).
+describe('restoreDraftBanner conflict', () => {
+  it('says a newer version was published and that Restore replaces it', () => {
+    EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() - 120_000 }, conflict: true });
+    const text = document.querySelector('[data-zenuml-draft-banner]')!.textContent || '';
+    expect(text).toContain('A newer version was published');
+    expect(document.querySelector('[data-zenuml-draft-banner]')!.getAttribute('data-conflict')).toBe('true');
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('draft_banner_shown', expect.objectContaining({ is_conflict: true }));
+  });
+
+  it('keeps the plain copy for an ordinary draft', () => {
+    EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() } });
+    expect(document.querySelector('[data-zenuml-draft-banner]')!.textContent).toContain('Unsaved changes from');
   });
 });

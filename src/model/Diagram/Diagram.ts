@@ -36,6 +36,8 @@ export class Diagram {
   // Created by the title-first offer and not yet edited: the viewer keeps Edit
   // visible at rest. Dropped by the first client save.
   titleDraftPristine?: boolean;
+  /** ADR-0013 5.2: the macro's draftKey, written into the body on every create. */
+  draftKey?: string;
   copyReason?: 'cross-page' | 'same-page-duplicate';
   // ZEN-1170 Defect 2b: set when this diagram was loaded via the orphan-
   // sibling recovery path (the macro's stored customContentId 404s but a

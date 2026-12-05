@@ -9,6 +9,9 @@ vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(), getContext: vi
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))
 vi.mock('@/utils/draftStore', () => ({
   makeDebouncedDraftSaver: vi.fn(() => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() })),
+  decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
+  setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
   loadDraft: vi.fn(async () => null),
   clearDraft: vi.fn(),
   primeCloudId: vi.fn(async () => 'cloud'),

@@ -105,6 +105,9 @@
                 @copy="renameHadCopy = true"
               />
               <span v-else class="viewer-title" :title="title">{{ title }}</span>
+              <!-- ADR-0013 5.6: the author's own sync state, from this
+                   browser's local copy only (never shown to anyone else). -->
+              <SyncStatusIcon v-if="!isEmbedded" />
               <!-- Fullscreen: multi-page navigation (Graph) sits beside the title. -->
               <div v-if="isFullscreenMode && $slots['header-nav']" class="viewer-header-nav" role="group" aria-label="Diagram pages">
                 <slot name="header-nav"></slot>
@@ -565,6 +568,7 @@ import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
 import LiveBadge from '@/components/AgentLink/LiveBadge.vue'
+import SyncStatusIcon from '@/components/SyncStatus/SyncStatusIcon.vue'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import { useAgentLinkSession } from '@/composables/agentLink/useAgentLinkSession'
 import { createBridgeOps, createUnwiredBridgeOps } from '@/composables/agentLink/bridgeOps'
@@ -797,6 +801,7 @@ export default {
     };
   },
   components: {
+    SyncStatusIcon,
     Debug,
     ExportModal,
     OverflowMenu,

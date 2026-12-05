@@ -222,3 +222,18 @@ describe('deriveWritebackSignals — hasSourceId feeds the first-bind term', () 
     expect(deriveWritebackSignals(base).hasSourceId).not.toBeUndefined();
   });
 });
+
+// ADR-0013 5.5: a macro whose content was found by draftKey (config has no
+// id) is Bound by the next Publish from the page editor, and only there.
+describe('draftKey bind', () => {
+  const found = { sourceId: '55', newId: '55', originalCustomContentId: undefined, boundByDraftKey: true };
+  it('writes the id back on a submittable surface', () => {
+    expect(decideWriteback(deriveWritebackSignals({ ...found, inserting: false, configuring: true })).needsWriteback).toBe(true);
+  });
+  it('never in the in-viewer Edit modal (not submittable)', () => {
+    expect(decideWriteback(deriveWritebackSignals({ ...found, inserting: false, configuring: false })).needsWriteback).toBe(false);
+  });
+  it('not for an ordinary bound edit', () => {
+    expect(decideWriteback(deriveWritebackSignals({ ...found, boundByDraftKey: false, originalCustomContentId: '55', inserting: false, configuring: true })).needsWriteback).toBe(false);
+  });
+});

@@ -45,6 +45,8 @@ import {
   isArchitectureTokensEnabled,
   isInsertHintEnabled,
   isNoLicenseNoticeEnabled,
+  isLocalFirstSyncEnabled,
+  resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
 } from './aiTitleFeatureFlag'
 
@@ -302,3 +304,70 @@ describe('isInsertHintEnabled', () => {
     await expect(isInsertHintEnabled()).resolves.toBe(true)
   })
 })
+
+// Review B2: release 3 of ADR-0013 (commit after a failed write, flagged
+// macros, new background syncs) is behind 'local-first-sync-enabled'. Missing
+// or failing flag = OFF (release 2). A localStorage override exists for PR
+// environments and is ignored in production.
+describe('isLocalFirstSyncEnabled', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    resetLocalFirstSyncFlagForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'PRODUCTION' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = false
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    localStorage.clear()
+  })
+
+  it('reads local-first-sync-enabled with a false default', async () => {
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+    expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('local-first-sync-enabled', false)
+    featureFlagsState.nextValue = true
+    resetFeatureFlagsForTests()
+    resetLocalFirstSyncFlagForTests()
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
+  })
+
+  it('fails closed', async () => {
+    featureFlagsState.checkError = new Error('boom')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+
+  it('ignores the local override in production', async () => {
+    localStorage.setItem('zenuml.localFirstSync', 'on')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+
+  it('honours the local override outside production (PR environments)', async () => {
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'DEVELOPMENT' }
+    localStorage.setItem('zenuml.localFirstSync', 'on')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
+    localStorage.setItem('zenuml.localFirstSync', 'off')
+    featureFlagsState.nextValue = true
+    resetLocalFirstSyncFlagForTests()
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+
+  it('reads OFF when the flag client does not answer in time (Publish never waits on it)', async () => {
+    vi.useFakeTimers();
+    try {
+      featureFlagsState.initializeError = undefined;
+      const { FeatureFlags } = await import('@forge/bridge');
+      vi.mocked(FeatureFlags).mockImplementationOnce(() => ({ initialize: () => new Promise(() => {}), checkFlag: vi.fn(() => true), shutdown: vi.fn() }) as any);
+      const p = isLocalFirstSyncEnabled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(p).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores the override when the environment is unknown', async () => {
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1' } as any;
+    localStorage.setItem('zenuml.localFirstSync', 'on');
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false);
+  });
+});

@@ -904,6 +904,9 @@ export type AnalyticsProperties = {
   // `draft_age_ms` = Date.now() − draft.savedAt at event time — how stale the
   // recovered work was when the user chose what to do with it.
   draft_scope_kind?: 'new' | 'edit';
+  // ADR-0013 (review item 3): the restore banner offered a draft whose base is
+  // older than the published version (or that predates release 3).
+  is_conflict?: boolean;
   draft_age_ms?: number;
   // Staleness hint (staleness_hint_*). `drift_count` = page versions newer
   // than the diagram's last update at decision time; `is_diagram_author` =
@@ -1503,6 +1506,18 @@ export type AnalyticsProperties = {
   // spot check on 2026-09-11 read 410 off the v1 route, which is why the
   // probe moved to v2.
   error_shape?: CreateNotFoundShape;
+  // ADR-0013 sync-state events (diagram_sync_*, local_copy_write_failed).
+  // `sync_state`/`from_sync_state`: not_synced | failed | conflict | syncing.
+  // `sync_outcome`: created | updated | found_existing. `conflict_reason`:
+  // newer_version | found_different | version_conflict.
+  sync_state?: string;
+  from_sync_state?: string;
+  sync_outcome?: string;
+  sync_attempt_count?: number;
+  local_copy_age_ms?: number;
+  sync_duration_ms?: number;
+  conflict_reason?: string;
+  conflict_resolution?: 'discarded' | 'published';
   probe_status?: SaveFailureProbeStatus;
   page_reachable?: boolean;
   page_status?: string;

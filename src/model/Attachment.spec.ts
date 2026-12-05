@@ -29,6 +29,7 @@ const { mockTrackEvent, mockTrackAnalyticsEvent, mockApWrapper, mockGetContext, 
 
 // Mock the DOM->PNG capture (model/captureBlob), which replaced the direct
 // htmlToImage.toBlob() call — see model/captureBlob.ts for why.
+vi.mock('@/utils/toast', () => ({ toast: vi.fn() }));
 vi.mock('@/model/captureBlob', () => ({
   captureBlob: vi.fn(),
   default: vi.fn()
@@ -85,6 +86,9 @@ const { mockRenderPlantUmlLocally } = vi.hoisted(() => ({ mockRenderPlantUmlLoca
 vi.mock('@/utils/plantuml/engine', () => ({
   renderPlantUmlLocally: (...args: any[]) => mockRenderPlantUmlLocally(...args),
 }));
+
+const { mockResolveFlagged } = vi.hoisted(() => ({ mockResolveFlagged: vi.fn(async () => ({ draftKey: null, flagged: false, lookup: 'skipped' })) }));
+vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => (await mockResolveFlagged())?.foundId }));
 
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
@@ -161,6 +165,50 @@ describe('Attachment', () => {
   });
 
   describe('createAttachmentIfContentChanged', () => {
+    // ADR-0013 batch 1 (G4, B7): a background write never interrupts anyone
+    // (P1, P4): no backup toast. A failed capture is retried in the
+    // background once before giving up.
+    it('retries a failed PNG capture in the background and never shows a toast', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { toast } = await import('@/utils/toast');
+        const mockBlob = new Blob(['test'], { type: 'image/png' });
+        vi.mocked(captureBlob).mockResolvedValueOnce(null as any).mockResolvedValue(mockBlob);
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockRequestConfluence.mockResolvedValue({
+          ok: true,
+          status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'attachment-123' }] })),
+        });
+        mockForgeRequest.mockResolvedValue({});
+        const done = createAttachmentIfContentChanged('test content');
+        await done;
+        await vi.advanceTimersByTimeAsync(31_000);
+        await done;
+        await vi.waitFor(() => expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.anything()));
+        expect(captureBlob).toHaveBeenCalledTimes(2);
+        expect(toast).not.toHaveBeenCalled();
+        expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.anything());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives up quietly (no toast) when the retry also fails', async () => {
+      const { toast } = await import('@/utils/toast');
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(captureBlob).mockResolvedValue(null as any);
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        const done = createAttachmentIfContentChanged('test content').catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(31_000);
+        await done;
+        expect(toast).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should create new attachment when none exists', async () => {
       const mockBlob = new Blob(['test'], { type: 'image/png' });
       vi.mocked(captureBlob).mockResolvedValue(mockBlob);
@@ -1585,6 +1633,22 @@ describe('Attachment', () => {
       expect(mockGetContext).toHaveBeenCalled();
       expect(mockRequestConfluence).toHaveBeenCalled();
       expect(mockForgeRequest).toHaveBeenCalled(); // updateAttachmentProperties
+    });
+
+    // Review item 11 (ADR-0013): a flagged macro's backup PNG is named after
+    // the content its draftKey names, so export finds it.
+    it('names the backup after the content found by draftKey when the config has no id', async () => {
+      forgeGlobal.isForge = true;
+      mockGetContext.mockResolvedValue({ extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } });
+      // The real viewer: the cached Forge context names no content id either.
+      (forgeGlobal as any).forgeContext = { extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } };
+      mockResolveFlagged.mockResolvedValueOnce({ draftKey: 'abcdef0123456789abcd', flagged: true, foundId: 'found-77', lookup: 'found' } as any);
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+      mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+      mockRequestConfluence.mockResolvedValue({ ok: true, status: 200, text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att' }] })) });
+      mockForgeRequest.mockResolvedValue({});
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.objectContaining({ attachment_name: 'zenuml-found-77.png' }));
     });
 
     // ── #212: save-path override (opts.customContentId / opts.fromSave) ──────

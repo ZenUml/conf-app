@@ -2,7 +2,7 @@ import {AtlasDocFormat, AtlasDocElement, MacroParams, AtlasDocExtensionType, For
 import {trackEvent} from "@/utils/window";
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { forgeRequest } from "@/utils/requestUtil";
-import { referencedCustomContentId } from "@/model/page/referencedCustomContent";
+import { DRAFT_KEY_REF_PREFIX, referencedCustomContentId, referencedDraftKey } from "@/model/page/referencedCustomContent";
 import {LocationTarget} from "@/model/ILocationContext";
 
 export class AtlasPage {
@@ -126,7 +126,15 @@ export class AtlasPage {
     const ids: string[] = [];
     for (const el of elements) {
       const id = AtlasPage.referencedId(el, cloudId);
-      if (id) ids.push(id);
+      if (id) {
+        ids.push(id);
+        continue;
+      }
+      // ADR-0013 5.4: a flagged macro names its content by draftKey until it
+      // is Bound; keep its place as a token (utils/byline/pageDiagrams
+      // resolvePlacedOrder maps it to the content carrying that key).
+      const draftKey = referencedDraftKey(el.attrs.parameters);
+      if (draftKey) ids.push(`${DRAFT_KEY_REF_PREFIX}${draftKey}`);
     }
     return ids;
   }

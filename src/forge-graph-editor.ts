@@ -2,7 +2,18 @@ import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
+import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
+import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
+import { newDraftKey } from "@/model/sync/draftKey";
+import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext } from "@/model/sync/authorSync";
+import { guardCreateRetries } from "@/model/sync/createGuard";
+import { seedEditorDocFromLocalCopy } from "@/model/sync/editorSeed";
+import { offerLocalCopyThroughRestoreBanner } from "@/model/sync/restoreOffer";
+import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPublish";
+import { clearCopiesAfterPublish } from "@/model/sync/publishedCopies";
+import { setDraftBaseVersion } from "@/utils/draftStore";
+import { normalizeGraphEditorMode } from "@/utils/graph/graphEditorMode";
+import { LOCAL_COPY_FAILED_MESSAGE } from "@/model/sync/syncStatus";
 import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
@@ -52,6 +63,17 @@ let originalConfigUuid: string | undefined;
 // the macro XML via view.submit({config:...}).
 let originalCustomContentId: string | undefined;
 let recoveryPageId: string | undefined;
+// ADR-0013 5.2 / 5.5: the macro's draftKey, whether its content was found by
+// draftKey without the config naming it (Bound on the next Publish here), and
+// the version the editor loaded (base of a local copy kept on failure).
+let macroDraftKey: string | undefined;
+let boundByDraftKey = false;
+let loadedBaseVersion: number | undefined;
+// The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
+let macroIsFlagged = false;
+// The macro already carries a draftKey (flagged, or bound with one); kept
+// even with local-first-sync-enabled OFF.
+let macroHasConfigDraftKey = false;
 
 // Returns true when the save was accepted and the redirect (view.submit /
 // close) is scheduled — the caller keeps the "Publishing…" overlay up until the
@@ -89,16 +111,33 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
   // still points at the source content while the new one sits orphaned.
   // The truthy-guard is load-failure protection (NULL_DIAGRAM fallback).
   const sourceId = diagram?.id ? String(diagram.id) : '';
+  // Review B2: release 3 behind local-first-sync-enabled.
+  const localFirstOn = await isLocalFirstSyncEnabled();
+  // Flag OFF = release 2: a new macro writes no draftKey (body or config).
+  // A macro that already carries one (flagged, or found by it) keeps it.
+  const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
+  if (!diagram.id) {
+    if (!writesDraftKey) delete (diagram as any).draftKey;
+    else if (!(diagram as any).draftKey && macroDraftKey) (diagram as any).draftKey = macroDraftKey;
+  }
 
   let id: string;
   try {
-    // Transient-access create failures retry automatically (ForgeGraphEditor's
-    // Publishing overlay shows the attempt); see model/saveFailureDiagnosis.ts.
+    // Transient failures (transient-access 404, 429, 5xx, network, bridge
+    // timeout) retry silently for about 15 s behind the Publishing overlay;
+    // see model/saveFailureDiagnosis.ts.
     id = await saveWithTransientRetry(
-      () => saveToPlatform(diagram),
+      // A retried create first looks up by draftKey (ADR-0013 5.5).
+      guardCreateRetries(() => saveToPlatform(diagram), {
+        isCreate: () => !diagram.id && (localFirstOn || macroIsFlagged),
+        body: () => diagram as any,
+        draftKey: () => (diagram as any).draftKey || macroDraftKey,
+        pageId: () => recoveryPageId,
+        findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
+      }),
       { surface: 'editor', macro_type: 'graph' },
       globals.apWrapper,
-      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
   } catch (error) {
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
@@ -112,30 +151,61 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       return false;
     }
     console.error('saveGraphAndExit failed', error);
-    // The automatic retries gave up on the transient-access shape:
-    // ForgeGraphEditor.vue writes the draft and shows the sticky notice.
-    if (isTransientAccessGiveUp(error)) {
-      trackEvent('save_failed', 'save_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
-        error_code: (error as any)?.code,
-        error_shape: (error as any)?.errorShape,
-      });
-      EventBus.$emit('save-failed-transient');
-      return false;
-    }
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
     });
-    // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
-    // name a missing space permission instead of inviting a retry that cannot
-    // succeed — see model/saveFailureDiagnosis.ts.
+    // A create-time 404 is probed once (save_failed_diagnosed); the result is
+    // kept on the error, so E1 below is proven, never guessed.
     const message = await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
-    toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
-    // Do NOT end journey, do NOT close — keep editor open so the user can retry.
+    // Review B2: release 3 off = release 2 (neutral line after the transient
+    // shape gave up, the diagnosed toast otherwise; the editor stays open).
+    if (!localFirstOn) {
+      if (isTransientAccessGiveUp(error)) EventBus.$emit('save-failed-transient');
+      else toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      return false;
+    }
+    const failureClass = classifyPublishFailure(error);
+    // Review item 5 (ADR E2): a permanent answer is refused, not committed.
+    if (failureClass === 'refused') {
+      EventBus.$emit('save-failed-transient');
+      return false;
+    }
+    // ADR-0013 5.1: Publish still takes effect — local copy (proven), commit
+    // the macro, close. Only a local copy that cannot be kept stops it (P3).
+    const result = await commitEditorPublishAfterFailedWrite({
+      diagram,
+      context: forgeGlobal.forgeContext ?? (await initForgeContext()),
+      macroType: 'graph',
+      draftKey: macroDraftKey,
+      boundByDraftKey,
+      pageId: recoveryPageId,
+      baseVersion: loadedBaseVersion,
+      extraConfig: { [GRAPH_EDITOR_MODE_CONFIG_KEY]: getGraphEditorMode() },
+      configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
+      error,
+      // E1 commits too, with state Failed (review item 9).
+      failure: failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined,
+    });
+    if (result === 'committed') return true;
+    if (result === 'not-committable') {
+      // A copied or legacy macro: stay open with the neutral line.
+      EventBus.$emit('save-failed-transient');
+      return false;
+    }
+    if (result === 'local-copy-failed') {
+      toast({ message: LOCAL_COPY_FAILED_MESSAGE, duration: 15000 });
+      return false;
+    }
+    EventBus.$emit('publish-commit-failed', error);
+    trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+      error,
+      newCustomContentId: String(diagram?.id ?? ''),
+      writebackRequired: true,
+      macroType: 'graph',
+    }));
     return false;
   }
 
@@ -152,7 +222,9 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     originalCustomContentId,
     docSource: window.diagram?.source,
     recoveredFromOrphan: !!(window.diagram as any)?.recoveredFromOrphan,
+    boundByDraftKey,
   };
+  const configDraftKey: string | undefined = writesDraftKey ? ((diagram as any)?.draftKey || macroDraftKey) : undefined;
 
   setTimeout(async () => {
     const [inserting, configuring] = await Promise.all([isInserting(), isConfiguring()]);
@@ -166,6 +238,23 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       content_id: String(id),
       custom_content_id: String(id),
     });
+    // ADR-0013: Confluence now holds the content; any local copy this browser
+    // kept for the macro is synced.
+    clearCopiesAfterPublish({
+      cloudId: (forgeGlobal.forgeContext as any)?.cloudId,
+      accountId: (forgeGlobal.forgeContext as any)?.accountId,
+      contentId: String(id),
+      draftKey: configDraftKey,
+      macroType: 'graph',
+    });
+    if (needsWriteback && boundByDraftKey) {
+      trackAnalyticsEvent('diagram_draft_key_bound', {
+        feature_area: 'macro',
+        surface: 'editor',
+        macro_type: 'graph',
+        custom_content_id: String(id),
+      });
+    }
     // Clear the local draft now: view.submit / view.close can destroy the
     // iframe before 'saved' below is emitted. See forgeIndex.ts.
     EventBus.$emit('publish-committing', id);
@@ -184,6 +273,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
           customContentId: id,
           updatedAt: new Date().toISOString(),
           [GRAPH_EDITOR_MODE_CONFIG_KEY]: getGraphEditorMode(),
+          ...(configDraftKey && { draftKey: configDraftKey }),
           ...(originalConfigUuid && { uuid: originalConfigUuid }),
         }});
         if (attemptRepair && originalCustomContentId) {
@@ -200,6 +290,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
           customContentId: id,
           updatedAt: new Date().toISOString(),
           [GRAPH_EDITOR_MODE_CONFIG_KEY]: getGraphEditorMode(),
+          ...(configDraftKey && { draftKey: configDraftKey }),
           ...(originalConfigUuid && { uuid: originalConfigUuid }),
         }});
       } else {
@@ -227,6 +318,8 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
 
 async function initializeMacro() {
   const context = await initForgeContext();
+  // Prime the release-3 flag now, so Publish never waits on it (review B2).
+  void isLocalFirstSyncEnabled();
 
   // Snapshot the legacy guestParams.uuid (if any) so saveGraphAndExit can
   // forward it back through view.submit's replace-semantics.
@@ -256,14 +349,22 @@ async function initializeMacro() {
   // See forge-graph-viewer: a pasted graph macro carries its id only in the
   // autoConvert link, so the editor must resolve it the same way or it opens
   // a new blank diagram instead of the linked one.
-  const customContentId = resolveEffectiveCustomContentId(context);
+  // ADR-0013 5.4: a flagged macro (draftKey, no content id) opens the content
+  // found by its draftKey on the host page; the next Publish here binds it.
+  const configContentId = resolveEffectiveCustomContentId(context);
+  const flaggedMacro = await resolveFlaggedMacroForContext(context);
+  const customContentId = configContentId || flaggedMacro.foundId;
+  boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
+  macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
+  macroIsFlagged = flaggedMacro.flagged;
+  macroHasConfigDraftKey = !!flaggedMacro.draftKey;
   // The journey started before this resolved, so tell it what kind of session
   // it is now that we know. Drives macro_authoring_ended's operation_mode.
   setEditJourneyMeta({
     macroType: 'graph',
     operationMode: customContentId ? 'edit' : 'create',
   });
-  originalCustomContentId = customContentId;
+  originalCustomContentId = configContentId;
   recoveryPageId = context.extension?.content?.id;
 
   // ZEN-1170 Defect 1: storageUuid is the Connect-era macro identity (the key
@@ -279,6 +380,7 @@ async function initializeMacro() {
   if (customContentId) {
     const loaded = await globals.apWrapper.loadCustomContentWithOrphanRecovery(recoveryPageId, customContentId);
     doc = loaded.customContent?.value;
+    loadedBaseVersion = loaded.customContent?.version?.number;
     if (loaded.recoveredFromOrphanId && doc) {
       doc.recoveredFromOrphan = true;
       doc.recoveredFromOrphanId = loaded.recoveredFromOrphanId;
@@ -375,6 +477,13 @@ async function initializeMacro() {
     }
   }
 
+  // ADR-0013: a flagged macro not found on the page reopens on the author's
+  // own local copy (this account only).
+  if (!doc && flaggedMacro.flagged && !flaggedMacro.foundId) {
+    const own = findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey));
+    if (own) doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title, isNew: false } as Diagram;
+  }
+
   if (!doc) {
     doc = {
       diagramType: DiagramType.Graph,
@@ -382,6 +491,27 @@ async function initializeMacro() {
       isNew: !legacyLoadBlocked,
       legacyLoadBlocked: legacyLoadBlocked || undefined,
     } as Diagram;
+  }
+
+  // ADR-0013 5.2: a diagram with no content yet carries the draftKey into the
+  // body of its create.
+  if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
+  // The author's own unsynced edit (nobody published meanwhile), or, on a
+  // conflict, the restore banner offers it.
+  {
+    const seed = seedEditorDocFromLocalCopy({
+      context,
+      doc,
+      contentId: customContentId,
+      draftKey: macroDraftKey,
+      loadedVersion: loadedBaseVersion,
+    });
+    doc = seed.doc as Diagram;
+    if (seed.seeded === 'conflict' && seed.copy && customContentId) {
+      // ForgeGraphEditor keys drafts per surface: edit:<id>:<diagram|board>.
+      const mode = normalizeGraphEditorMode((seed.copy.body as any)?.graphEditorMode);
+      offerLocalCopyThroughRestoreBanner(`edit:${customContentId}:${mode}`, (context as any)?.cloudId, seed.copy);
+    }
   }
 
   store.state.diagram = doc ?? NULL_DIAGRAM;
@@ -429,7 +559,10 @@ async function initializeMacro() {
     doc,
     customContentId,
     graphEditorMode,
+    loadedVersion: loadedBaseVersion,
   };
+  // ADR-0013 batch 1: every draft written from here records its base version.
+  setDraftBaseVersion(loadedBaseVersion);
   const paywalled = await tryPageEditorPaywall({
     doc: doc ?? NULL_DIAGRAM,
     content: ForgeGraphEditor,

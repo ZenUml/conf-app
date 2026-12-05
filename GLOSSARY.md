@@ -163,7 +163,7 @@ The macro configuration holds the content id. Internal only; never shown in the 
 A key generated per macro, stored in the macro configuration and written into the content body on every create. It lets the author's browser sync without duplicates and lets other viewers find the synced content on the host page before the macro is **Bound**.
 
 **Sync state（同步状态）**:
-Where a content document or draft is, shown as an icon and tooltip on the object. Tooltips state the status only, never a cause or an instruction (except **Failed**).
+Where a content document or draft is, shown as an icon and tooltip on the object. Tooltips state the status only, never a cause or an instruction (except **Failed**, **Conflict** and **Refused**, which only the author or an admin can resolve). Release 3 is behind the Forge flag `local-first-sync-enabled` (ADR-0013 5.8).
 
 | State | Meaning | Author sees | Everyone else sees |
 |---|---|---|---|
@@ -171,7 +171,9 @@ Where a content document or draft is, shown as an icon and tooltip on the object
 | **Syncing** | the system is writing it now | rotating sync icon, "Syncing…" | last synced content, or nothing |
 | **Not synced yet** | not synced, and the system is not trying at this moment | cloud-arrow-up icon, "Not synced yet" + "…saved in this browser. Will retry later." | last synced content, or nothing |
 | **Sync pending** | not synced, and the system will retry | not separately designed yet | last synced content, or nothing |
-| **Failed** | only when an admin must act (ADR-0013 E1) or no local copy can be kept | tooltip names the cause and who can fix it; copy not designed yet | last synced content, or nothing |
+| **Failed** | only when an admin must act (ADR-0013 E1) or no local copy can be kept | "Not synced" + "You don't have the "Add attachments" permission in this space. Ask a space admin."; retried every 5 minutes | last synced content, or nothing |
+| **Conflict** | someone else published a newer version (or different content carries the draftKey); nothing is overwritten | "Not synced" + "A newer version was published. Open the diagram to choose."; not retried; the editor offers the copy with the conflict mark | last synced content, or nothing |
+| **Refused** | Confluence gave a permanent answer (4xx other than the transient 404, 409, 429) | "Not synced" + "Confluence refused this version. Open the diagram to publish it again."; not retried | last synced content, or nothing |
 
 _Avoid_: "unsaved", "save failed", or "placed" as state names; telling other viewers anything about someone's unsynced work.
 

@@ -176,11 +176,14 @@ describe('Test 3 — re-mount surfaces banner via draft-available event', () => 
     expect(emitted[0].draft.code).toBe('A->B: restored code');
   });
 
-  it('does NOT emit draft-available when draft is older than diagram.updatedAt', async () => {
+  // ADR-0013 batch 1 (G2): age no longer deletes a draft. A draft older than
+  // the saved version is still the user's unsaved work: it is offered and
+  // kept. Only a draft identical to the loaded diagram is discarded.
+  it('offers (and keeps) a draft that is older than diagram.updatedAt', async () => {
     const olderSavedAt = Date.now() - 60_000;
     localStorage.setItem(
       DRAFT_KEY,
-      JSON.stringify({ code: 'stale', title: '', savedAt: olderSavedAt }),
+      JSON.stringify({ code: 'older edit', title: '', savedAt: olderSavedAt }),
     );
 
     const emitted: any[] = [];
@@ -192,23 +195,23 @@ describe('Test 3 — re-mount surfaces banner via draft-available event', () => 
 
     EventBus.$off('draft-available');
 
-    // Stale draft should be discarded, not surfaced.
-    expect(emitted).toHaveLength(0);
-    // And should have been cleared from storage.
-    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].draft.code).toBe('older edit');
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
   });
 
-  it('treats the ISO updatedAt written by Forge publish as the saved-version timestamp', async () => {
+  it('discards a draft identical to the loaded diagram, whatever its age', async () => {
     const savedAt = Date.now();
+    const store = makeStore({ updatedAt: new Date(savedAt).toISOString() });
     localStorage.setItem(
       DRAFT_KEY,
-      JSON.stringify({ code: 'stale', title: '', savedAt: savedAt - 60_000 }),
+      JSON.stringify({ code: store.state.diagram.code, title: '', savedAt: savedAt - 60_000 }),
     );
 
     const emitted: any[] = [];
     EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
 
-    await mountHeader(makeStore({ updatedAt: new Date(savedAt).toISOString() }));
+    await mountHeader(store);
 
     EventBus.$off('draft-available');
     expect(emitted).toHaveLength(0);

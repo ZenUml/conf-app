@@ -1,7 +1,7 @@
 # ADR-0013 保存与同步：本地优先体验（local-first experience）
 
 **状态：** 已接受（2026-12-05，主人确认）
-**范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），分阶段落地：发布 2 是 PR #1418（已合并 `84afd5083`，静默重试 + 一行中性文字），发布 3 是本节第 5 节的其余机制（设计，尚未实现）；其他界面按第 6 节排期跟进。
+**范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），分阶段落地：发布 2 是 PR #1418（已合并 `84afd5083`，静默重试 + 一行中性文字），发布 3 是本节第 5 节的其余机制（PR #1434 实现，受功能开关 `local-first-sync-enabled` 控制，见 5.8）；其他界面按第 6 节排期跟进。
 **依赖：** [ADR-0012](0012-content-document-belongs-to-a-page.md)（内容文档属于一个页面；同页重复在编辑前拦截）。
 **设计：** [Figma Conf App，画板 03.08 · Save failure（node `812:592`）](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=812-592)；截图见 5.7，流程动画见 [save-sync-flow.gif](0013-assets/save-sync-flow.gif)。
 
@@ -162,6 +162,34 @@ tooltip 只说状态，不给操作指示。
 | 编辑已有图表失败，其他人：最后同步的版本，没有图标 | ![编辑失败，其他人](0013-assets/E2-failed-edit-others.png) |
 | 状态图标的选定方案（D）和同步中图标 | ![状态图标](0013-assets/status-icon-decided-D.png) |
 
+### 5.8 发布 3 的实现决定（PR #1434 及其审查，事业部 2026-12-05）
+
+下面的决定补充或修改 5.1–5.6。与前文不一致时以本节为准。
+
+**功能开关与上线顺序。** 发布 3 受 Forge 功能开关 `local-first-sync-enabled` 控制，缺省关闭（开关不存在也算关闭）。关闭时行为等于发布 2：失败后编辑器保持打开，显示中性一行或诊断提示，不提交宏，不写本地副本，新宏的创建请求和宏配置里也不写 `draftKey`（已经带 `draftKey` 的宏保留它）。开关只管"产生新的带标记宏、新的本地副本和新的 `draftKey`"：
+- 不在开关后面（任何构建都带）：按 draftKey 查找、找到就渲染、没找到就不显示的读取代码；编辑器打开带标记宏时按 draftKey 加载内容；已存在的本地副本的后台同步。这样已经提交的东西不会被搁浅，旧路径也不会把带标记的宏当成新图表。
+- 上线顺序：先发布读取代码（本 PR，开关关闭）到所有变体（Diagramly → Lite → Full），等这个版本覆盖生产流量之后，再按 Diagramly → Lite → Full 打开开关。开发和预发布环境可以用 `localStorage['zenuml.localFirstSync'] = 'on'` 覆盖（生产环境忽略）。
+
+**失败的分类（5.1 的第 3 步）。** 静默重试之后：
+| 失败 | 结果 |
+|---|---|
+| 裸 404 且页面不可达、409、429、5xx、网络失败、超时、未知 | 提交宏并关闭，状态"未同步"，后台继续同步 |
+| 探测证明缺少 "Add attachments"/创建权限（E1） | 也提交宏并关闭，状态 **Failed**，tooltip 写原因和"Ask a space admin"（不再保持编辑器打开） |
+| 其他 4xx（400、403、413、422、"容器不存在" 的 404） | 拒绝（E2）：不提交，编辑器保持打开，中性一行，草稿已证明写入。后台同步遇到这类回答时状态为 **Refused**，不再自动重试 |
+| 发布 Publish 时按 draftKey 查找失败 | 不盲目创建：提交宏（带原 draftKey），保留本地副本，由后台同步解决（找到相同 = 已同步；找到不同 = 冲突；没找到 = 创建）。Publish 从不被拒绝 |
+
+**查找。** 每次创建之前（包括第一次）都先在宿主页按 draftKey 查找；相同内容直接复用，不同内容不覆盖。查找分页，读到上限仍没有结论算"失败"，不算"没找到"。其他人只有在查找完成且没找到时才什么都看不到；查找失败时显示加载失败状态，记录事件，一分钟后重试（每个会话最多 3 次）。后台同步在同一浏览器的多个 iframe 之间加锁（Web Locks，没有时用 localStorage 锁）。重复内容的清理另开 issue #1440（5.5 所说的"现有孤儿清理"并不存在）。
+
+**冲突。** 冲突是独立状态，不是"Will retry later"：tooltip "Not synced" / "A newer version was published. Open the diagram to choose."（与 E1 一样是允许的例外，因为只有作者能解决）。恢复横幅标出冲突（"A newer version was published after your changes…"）。发布 3 之前的草稿没有基线版本，比已保存版本旧时也按冲突提供，从不静默套用。提供副本时从不覆盖作者正在输入的草稿；Restore 不清除副本，下一次 Publish 成功才清除；Discard 清除。
+
+**后台写回。** 后台同步在每次写回或清除之前重新读本地副本；若在请求期间副本被更新（之后又一次失败的 Publish），就不动它，记为 `superseded`，下次再同步。
+
+**导出与备份图片。** 未绑定的宏：查看器的备份 PNG 以按 draftKey 找到的内容 id 命名；PDF/Word 导出在宿主页按 draftKey 查找内容 id，用它的 PNG。
+
+**仍然保留的主人决定（2026-12-05）。** 绑定在下一次从页面编辑器 Publish 时完成，不在打开时（打开时 `view.submit` 会关闭编辑器）。byline 编辑器没有宏可以提交，保留中性一行（缺口）。复制来的或只有旧 uuid 的宏不会被改写成带标记的宏（会让其他人看到的内容消失），保留中性一行。
+
+**事件。** 每次状态变化都有事件：`diagram_sync_deferred`、`diagram_sync_started`、`diagram_sync_succeeded`（含 `sync_outcome: published` 和 `found_existing`）、`diagram_sync_failed`（含 `failure_reason: permanent_4xx | commit_failed | crashed`）、`diagram_sync_conflict_detected`、`diagram_sync_conflict_resolved`、`diagram_sync_superseded`、`diagram_draft_key_bound`、`diagram_draft_key_lookup_failed`、`local_copy_write_failed`。
+
 ## 6. 已知缺口与排期
 
 "核实"列：**码** = 在 main `a4c6c1fa9` 上读了代码；**推** = 由代码推断，没有在运行中复现，修之前要先复现。
@@ -236,4 +264,4 @@ tooltip 只说状态，不给操作指示。
 
 - 好处：保存失败不再打断用户，也不再给出错误的原因；作者的工作至少保留在本地；其他人看到的内容始终一致。
 - 代价：未同步的本地副本会占用更多 `localStorage`（G2）；作者换浏览器时看不到本地副本，同步要等作者回到原浏览器；状态从"一次性的 toast"变成"持续的对象状态"，需要更多事件（P6）来观察。
-- 未决：Sync pending 与 Not synced yet 在界面上是否区分、Failed（E1）的 tooltip 文案，在 Figma 03.08 中都还没有设计，见 GLOSSARY 的同步状态表。
+- 未决：Sync pending 与 Not synced yet 在界面上是否区分，在 Figma 03.08 中还没有设计。Failed（E1）、Conflict、Refused 的 tooltip 文案见 5.8（尚未画进 Figma）。

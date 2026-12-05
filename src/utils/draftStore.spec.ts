@@ -47,7 +47,9 @@ describe('draftStore', () => {
     expect(got).toBeNull();
   });
 
-  it('expires drafts after 30 days instead of surprising a later editing session', async () => {
+  // ADR-0013 batch 1 (B2 / P5): age no longer deletes a draft — it may be
+  // the only copy of the work (a gated author never reaches Publish).
+  it('keeps a draft older than 30 days', async () => {
     const key = 'zenuml.draft.cloud-A.new:sequence';
     localStorage.setItem(key, JSON.stringify({
       code: 'month-old work',
@@ -55,8 +57,8 @@ describe('draftStore', () => {
       savedAt: Date.now() - (31 * 24 * 60 * 60 * 1000),
     }));
 
-    expect(await loadDraft('new:sequence')).toBeNull();
-    expect(localStorage.getItem(key)).toBeNull();
+    expect((await loadDraft('new:sequence'))?.code).toBe('month-old work');
+    expect(localStorage.getItem(key)).not.toBeNull();
   });
 
   it('clearDraft removes the entry', async () => {

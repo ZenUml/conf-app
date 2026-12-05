@@ -39,6 +39,17 @@ describe('AtlasPage.referencedCustomContentIds', () => {
     };
   });
 
+  // ADR-0013 5.4: a flagged macro (draftKey, no content id) names its content
+  // by draftKey until it is Bound. The order keeps a token for it, so callers
+  // holding the page's diagrams can tell it is on the page.
+  it('keeps a draftKey token for a flagged macro, in document order', () => {
+    forgeRequest.mockResolvedValue(page(
+      macro({ guestParams: { customContentId: '111' } }),
+      macro({ guestParams: { draftKey: 'abcdef0123456789abcd' } }),
+    ));
+    return expect(new AtlasPage().referencedCustomContentIds()).resolves.toEqual(['111', 'draftkey:abcdef0123456789abcd']);
+  });
+
   it('reads a saved macro through guestParams', () => {
     forgeRequest.mockResolvedValue(page(macro({ guestParams: { customContentId: '111' } })));
     return expect(new AtlasPage().referencedCustomContentIds()).resolves.toEqual(['111']);

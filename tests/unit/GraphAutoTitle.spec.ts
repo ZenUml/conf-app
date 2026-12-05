@@ -179,4 +179,16 @@ describe('Graph macro AI auto-title (DrawIoExtension + DrawIoHeader)', () => {
     expect(resolved).toBe(TITLE)
     void wrapper
   })
+
+  // ADR-0013 batch 1 (G3): Publish is never held for a title. With nothing
+  // to name the graph from, it is "Untitled diagram" at once.
+  it('window.ensureTitle names an unlabelled graph "Untitled diagram" instead of waiting', async () => {
+    const wrapper = mountGraphTitle(EMPTY_GRAPH)
+    await flushPromises()
+    ;(window as any).graphXml = EMPTY_GRAPH
+    const resolved = await (window as any).ensureTitle()
+    expect(resolved).toBe('Untitled diagram')
+    expect(store.dispatch).toHaveBeenCalledWith('updateTitle', 'Untitled diagram')
+    void wrapper
+  })
 })

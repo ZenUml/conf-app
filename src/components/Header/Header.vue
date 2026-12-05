@@ -70,7 +70,10 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, onDraftWriteFailed, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
+import { autoTitleFromCode } from "@/model/sync/autoTitle";
+import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -188,17 +191,18 @@ export default {
     },
     saveAndExit: function () {
       return () => {
-        if (!this.$store.state.diagram.title) {
-          EventBus.$emit("flash-title-error");
-          return;
-        }
         if (this.isSaving) return; // guard against double-fire
+        // ADR-0013 batch 1 (G3): never refuse Publish for a missing title;
+        // name the diagram from its content, as the Graph editor does.
+        if (!this.$store.state.diagram.title) {
+          this.$store.dispatch("updateTitle", autoTitleFromCode(this.currentCode));
+        }
         this.startSaving();
         EventBus.$emit("save");
       };
     },
     isPublishDisabled: function () {
-      return !this.$store.state.diagram.title || !!this.$store.state.publishBlock;
+      return !!this.$store.state.publishBlock;
     },
     publishBlockNote: function () {
       const block = this.$store.state.publishBlock;
@@ -211,7 +215,7 @@ export default {
       // strand the edit. Wins over the title hint.
       const block = this.$store.state.publishBlock;
       if (block) return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
-      return 'Add a diagram title to publish';
+      return '';
     },
     // Hidden while AI chat is open: that panel carries its own Hide/Show code
     // button for the same pane, and two controls for one pane in view at once
@@ -453,21 +457,34 @@ export default {
       ? `edit:${this.$store.state.diagram.id}`
       : newDraftScope('diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
+    // ADR-0013 G1 (P3): a draft that cannot be written is the one case that
+    // may interrupt; said once per editor session.
+    onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
 
     // Restore if a newer draft exists than the loaded diagram.
     // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not
-    // read: they cannot tell which page wrote them. They expire after
-    // DRAFT_MAX_AGE_MS.
+    // read: they cannot tell which page wrote them. (Age no longer deletes
+    // drafts, ADR-0013 P5; these keys are simply never read.)
     const draft = await loadDraft(this._draftScope);
+    // ADR-0013 batch 1 (G2): age never deletes a draft. It is offered unless
+    // it is identical to what loaded; a draft based on an older version than
+    // the loaded one is a conflict, kept and offered, never applied.
+    const loadedVersion = loadedCustomContentVersion(this.$store.state.diagram.id ? String(this.$store.state.diagram.id) : undefined);
+    setDraftBaseVersion(loadedVersion);
     if (draft) {
-      const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
-      if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
+      const decision = decideDraftOnOpen(draft, {
+        differs: this.draftDiffers(draft),
+        currentVersion: loadedVersion,
+        savedUpdatedAt: getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt,
+      });
+      if (decision.action === 'offer') {
         EventBus.$emit("draft-available", {
           scope: this._draftScope,
           draft,
+          conflict: decision.conflict,
         });
       } else {
-        // Draft is older than the saved diagram — discard it.
+        // Identical to the loaded diagram: nothing to keep.
         await clearDraft(this._draftScope);
       }
     }

@@ -292,7 +292,7 @@ export interface SaveWithTransientRetryOptions {
   /** Called before each pause, so the Publish button can say it is retrying. */
   onRetry?: (notice: SaveRetryNotice) => void;
   timeoutMs?: number;
-  /** Release 3: also retry 429 / 5xx / network / timeout (off = release 2). Default true. */
+  /** Release 3: also retry 429 / 5xx / network / timeout. Default false = release 2. */
   retryServerAndNetwork?: boolean;
 }
 
@@ -361,7 +361,7 @@ export async function saveWithTransientRetry<T>(
     } catch (error: any) {
       const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
       if (!shape) {
-        if (opts.retryServerAndNetwork !== false && attempt < delays.length && isTransientServerOrNetworkFailure(error)) {
+        if (opts.retryServerAndNetwork === true && attempt < delays.length && isTransientServerOrNetworkFailure(error)) {
           const delayMs = delays[attempt];
           opts.onRetry?.({ attempt: attempt + 1, maxAttempts: delays.length, delayMs });
           await sleep(delayMs);

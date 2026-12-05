@@ -12,7 +12,7 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }))
 vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/apis/aiTitleFeatureFlag')>()
-  return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true) }
+  return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true), isLocalFirstSyncEnabled: vi.fn().mockResolvedValue(false) }
 })
 vi.mock('@/utils/draftStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/draftStore')>()

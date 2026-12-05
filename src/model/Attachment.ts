@@ -14,6 +14,8 @@ import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
 import { isUploadDenied, markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
+import { toast } from '@/utils/toast';
+import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -532,9 +534,15 @@ async function renderAttachmentPng(
     }
   }
   if (!blob) {
-    // ADR-0013 P1/P4 (G4): never a toast. The backup is a background write,
-    // and whoever is viewing (often a reader) can do nothing about it; the
-    // next view retries because no hash was written.
+    // ADR-0013 P1/P4 (G4), local-first-sync-enabled ON: never a toast. The
+    // backup is a background write, and whoever is viewing (often a reader)
+    // can do nothing about it; the next view retries because no hash was
+    // written. Flag OFF = release 2: show a toast only when the diagram has
+    // content — an empty diagram is already surfaced by the Viewer's empty
+    // state, so no redundant message needed there.
+    if (content?.trim() && !(await isLocalFirstSyncEnabled())) {
+      toast({ message: 'Diagram backup could not be saved — try re-saving.', duration: 4000 });
+    }
     throw new ToPngError();
   }
   // Always store metaKey as the comment — iTXt injection is best-effort.
@@ -1380,7 +1388,7 @@ async function createAttachmentIfContentChanged(
         'generation_failed', pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
       // ADR-0013 batch 1 (G4): no toast; retry once in the background after
       // the render has had time to settle. A later view retries again.
-      if (!opts?.backgroundRetry && content?.trim()) {
+      if (!opts?.backgroundRetry && content?.trim() && (await isLocalFirstSyncEnabled())) {
         setTimeout(() => {
           void createAttachmentIfContentChanged(content, diagramType, { ...opts, backgroundRetry: true }).catch(() => undefined);
         }, BACKUP_CAPTURE_RETRY_MS);

@@ -1,6 +1,7 @@
 import EventBus from '@/EventBus';
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetLocalFirstSyncFlagForTests } from '@/apis/aiTitleFeatureFlag';
 import Header from '@/components/Header/Header.vue';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import store from '@/model/store2/';
@@ -11,7 +12,13 @@ enableAutoUnmount(afterEach);
 
 // ADR-0013 batch 1 (G3 / B5): Publish is never refused for a missing title.
 // Like the Graph editor's ensureTitle, the diagram is named automatically.
-describe('Header — Publish without a title', () => {
+describe('Header — Publish without a title (local-first-sync-enabled ON)', () => {
+  beforeEach(() => {
+    localStorage.setItem('zenuml.localFirstSync', 'on');
+    resetLocalFirstSyncFlagForTests();
+  });
+  afterEach(() => localStorage.removeItem('zenuml.localFirstSync'));
+
   it('enables Publish, names the diagram from its content, and saves', async () => {
     store.commit('updateDiagramType', DiagramType.Sequence);
     store.dispatch('updateTitle', '');

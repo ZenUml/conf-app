@@ -201,11 +201,10 @@ describe('Graph macro AI auto-title (DrawIoExtension + DrawIoHeader)', () => {
     const wrapper = mountGraphTitle(EMPTY_GRAPH)
     await flushPromises()
     ;(window as any).graphXml = EMPTY_GRAPH
-    const outcome = await Promise.race([
-      (window as any).ensureTitle().then(() => 'resolved'),
-      new Promise((r) => setTimeout(() => r('waiting'), 200)),
-    ])
-    expect(outcome).toBe('waiting')
+    let settled = false
+    ;(window as any).ensureTitle().then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
     expect(store.dispatch).not.toHaveBeenCalledWith('updateTitle', 'Untitled diagram')
     localFirst.on = true
     void wrapper

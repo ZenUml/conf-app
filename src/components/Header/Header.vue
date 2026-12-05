@@ -70,7 +70,7 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, onDraftWriteFailed, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, setDraftBaseVersion, setLocalFirstDraftRules, onDraftWriteFailed, resetDraftWriteFailureNotice, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { autoTitleFromCode } from "@/model/sync/autoTitle";
 import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
@@ -92,7 +92,7 @@ import { PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
 import { getTemplatesForType } from "@/model/Diagram/EditorTemplates";
 import { hasAutoOpenedStarterGallery, markStarterGalleryAutoOpened } from "@/utils/starterGallery/autoOpenMarker";
 import Example from "@/utils/sequence/Example";
-import { isAiChatEnabled } from '@/apis/aiTitleFeatureFlag';
+import { isAiChatEnabled, isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 
 // forgeIndex.ts never mounts a genuinely new Sequence/Mermaid/PlantUml macro
 // with an empty code string — it always seeds Example.Sequence / .Mermaid /
@@ -133,6 +133,8 @@ export default {
   },
   data() {
     return {
+      // ADR-0013 release 3 (local-first-sync-enabled). Unknown = OFF = release 2.
+      localFirstOn: false,
       helpUrl: "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin",
       diagramOptions: getEditorDiagramOptions(),
       // Drives the Publish button's spinner + disabled state while the async
@@ -191,9 +193,14 @@ export default {
     },
     saveAndExit: function () {
       return () => {
+        // Flag OFF = release 2: Publish needs a title.
+        if (!this.localFirstOn && !this.$store.state.diagram.title) {
+          EventBus.$emit("flash-title-error");
+          return;
+        }
         if (this.isSaving) return; // guard against double-fire
-        // ADR-0013 batch 1 (G3): never refuse Publish for a missing title;
-        // name the diagram from its content, as the Graph editor does.
+        // ADR-0013 batch 1 (G3), flag ON: never refuse Publish for a missing
+        // title; name the diagram from its content, as the Graph editor does.
         if (!this.$store.state.diagram.title) {
           this.$store.dispatch("updateTitle", autoTitleFromCode(this.currentCode));
         }
@@ -202,6 +209,8 @@ export default {
       };
     },
     isPublishDisabled: function () {
+      // Flag OFF = release 2: no title, no Publish.
+      if (!this.localFirstOn && !this.$store.state.diagram.title) return true;
       return !!this.$store.state.publishBlock;
     },
     publishBlockNote: function () {
@@ -215,7 +224,7 @@ export default {
       // strand the edit. Wins over the title hint.
       const block = this.$store.state.publishBlock;
       if (block) return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
-      return '';
+      return this.localFirstOn ? '' : 'Add a diagram title to publish';
     },
     // Hidden while AI chat is open: that panel carries its own Hide/Show code
     // button for the same pane, and two controls for one pane in view at once
@@ -457,9 +466,20 @@ export default {
       ? `edit:${this.$store.state.diagram.id}`
       : newDraftScope('diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
-    // ADR-0013 G1 (P3): a draft that cannot be written is the one case that
-    // may interrupt; said once per editor session.
-    onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+    // ADR-0013 release 3 is behind local-first-sync-enabled (division
+    // decision 2026-12-05): flag OFF = release 2 draft rules, no P3 notice.
+    this.localFirstOn = await isLocalFirstSyncEnabled();
+    // Unmounted while the flag was read (editor closed): register nothing.
+    if (this.$.isUnmounted) return;
+    setLocalFirstDraftRules(this.localFirstOn);
+    if (this.localFirstOn) {
+      // ADR-0013 G1 (P3): a draft that cannot be written is the one case that
+      // may interrupt; said once per editor session.
+      onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+    } else {
+      // Release 2: no notice for a failed draft write.
+      resetDraftWriteFailureNotice();
+    }
 
     // Restore if a newer draft exists than the loaded diagram.
     // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not
@@ -471,7 +491,20 @@ export default {
     // the loaded one is a conflict, kept and offered, never applied.
     const loadedVersion = loadedCustomContentVersion(this.$store.state.diagram.id ? String(this.$store.state.diagram.id) : undefined);
     setDraftBaseVersion(loadedVersion);
-    if (draft) {
+    if (draft && !this.localFirstOn) {
+      // Release 2: offer only a draft newer than the saved version that
+      // differs from it; otherwise discard it.
+      const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
+      if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
+        EventBus.$emit("draft-available", {
+          scope: this._draftScope,
+          draft,
+        });
+      } else {
+        // Draft is older than the saved diagram — discard it.
+        await clearDraft(this._draftScope);
+      }
+    } else if (draft) {
       const decision = decideDraftOnOpen(draft, {
         differs: this.draftDiffers(draft),
         currentVersion: loadedVersion,
@@ -489,6 +522,8 @@ export default {
       }
     }
 
+    // Unmounted during the awaits above (editor closed): register nothing.
+    if (this.$.isUnmounted) return;
     // Persist on every change (debounced).
     this._unwatchDraft = this.$watch(
       () => this.currentDraft(),

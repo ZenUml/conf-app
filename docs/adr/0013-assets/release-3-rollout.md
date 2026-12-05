@@ -80,3 +80,18 @@ Rollback is reversible (two-way door). Do not delete the flag during the rollout
 
 1. **Ungated copy reaches production with the release, flag OFF.** The conflict mark and conflict banner, and the keystroke draft-write P3 interruption, are not behind the flag (#1434 "Not gated"). Their copy is not agreed yet (Figma 03.09). Releasing `38d7d51e5` ships that copy to production regardless of the flag.
 2. Copy for Refused (editor line and tooltip) and the Publish-time P3 interruption are behind the flag; agree them before step 1, or accept the as-built copy.
+
+## 7. Evidence gathered on staging (2026-12-05, build `38d7d51e5`)
+
+| Check | Full staging | Diagramly staging | Lite |
+|---|---|---|---|
+| Full regression E2E, real flag ON (staging validation run 47556239545, mode `all`) | 97 passed, 22 skipped, 0 flaky, 0 failed | 97 / 22 / 0 / 0 | lite-dev, override ON, selected specs: 44 passed, 1 failed (`graph-edit:7`, a pre-existing race that also fails on Lite staging with the flag OFF; fixed in #1445) |
+| Recording: Publish fails → closes → icon/tooltip → Syncing… → synced → failed edit | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-code-fail-close-sync-edit.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-code-fail-close-sync-edit.mp4) | earlier PR-env recordings in #1434 |
+| Another account before / after | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-other-account.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-other-account.mp4) | #1434 |
+| Graph editor | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-graph-fail-close-sync.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-graph-fail-close-sync.mp4) | #1434 |
+| Conflict | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-conflict.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-conflict.mp4) | #1434 |
+| E1 | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-e1.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-e1.mp4) | #1434 |
+| Anonymous reader | SKIPPED: login redirect, no anonymous access | SKIPPED: same | — |
+| Forge tunnel stage | SKIPPED: the code is merged and CI-deployed; the tunnel would run the same build that the staging recordings test | same | — |
+
+Flag ON was proven, not assumed: no override in the iframes (`null`), editor closes after a forced failure, and new macro configs carry `draftKey`. Bundle: [8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/README.md).

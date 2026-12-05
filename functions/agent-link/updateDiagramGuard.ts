@@ -6,8 +6,9 @@
 // Three responsibilities (run in this order — see the C2-before-C0 comment
 // inline below for why):
 //   1. Data-loss hard reject (C2) — reject a catastrophically shorter
-//      replacement (truncation) relative to the CURRENT diagram content. Pure
-//      length comparison; runs for EVERY diagramType, dialect-known or not.
+//      replacement (truncation) relative to the CURRENT diagram content,
+//      unless the agent sends `confirmLargeRemoval`. Pure length comparison;
+//      runs for EVERY diagramType, dialect-known or not.
 //   2. Parse-before-submit (C0) — reject DSL that doesn't parse in the real
 //      dialect parser, with structured line/col errors. Dialect-scoped
 //      (zenuml/mermaid/plantuml only — everything else passes through
@@ -50,19 +51,72 @@ import { keptPct } from './guardTelemetry';
  */
 export const DATA_LOSS_MIN_RATIO = 0.8;
 /**
- * ...but only when the current diagram is non-trivial (>= this many
- * non-whitespace chars). Below it, a big proportional shrink is a small
- * absolute loss and plausibly a legitimate rewrite, so we don't fire — erring
- * toward catching only catastrophic truncation, per the charter ("err toward
- * only-catch-catastrophic to avoid false positives on legitimate
- * simplifications"). ~120 non-ws chars is roughly a 4-6 message sequence
- * diagram. Corpus-validated 2026-07-10: this floor is a no-op across
- * 80/120/200 on the available corpus — every data-loss and score>=4 row has
- * current-content well above 200 non-ws chars, so no swept value changes any
- * outcome. Left at 120 on priors; untested by this corpus for diagrams under
- * ~200 non-ws chars (no small-diagram case exists in it either direction).
+ * ...but only when the replacement drops at least this many non-whitespace
+ * characters. Below it, a big proportional shrink is a small absolute loss and
+ * plausibly a deliberate simplification (removing styling, comments or a
+ * branch from a small diagram), so we don't fire. Set 2026-12-05 from the
+ * headless refusals of 2026-11-23..12-05 (Mixpanel agent_link_mcp_tool_called,
+ * guardrail_reason data_loss, 24 update_diagram refusals): every refusal that
+ * kept under 70% removed at least 981 characters, while the four smallest
+ * refusals (73-80% kept on 384-991 character diagrams) removed 68-216. 300 sits
+ * three times under the first group and above the second. It replaced a
+ * 120-character floor on the CURRENT size, which it implies: removing 300
+ * needs a current of more than 300.
  */
-export const DATA_LOSS_MIN_CURRENT_NONWS = 120;
+export const DATA_LOSS_MIN_REMOVED_NONWS = 300;
+
+/** What the data-loss check says about one replacement. */
+export interface DataLossVerdict {
+  /** True when the replacement would be refused as a truncation (before any confirmation). */
+  suspected: boolean;
+  currentNonWs: number;
+  newNonWs: number;
+  keptPct: number | undefined;
+}
+
+export function nonWhitespaceLength(s: string): number {
+  return s.replace(/\s+/g, '').length;
+}
+
+/**
+ * The length test shared by update_diagram and update_page: a replacement is a
+ * suspected truncation when it keeps under DATA_LOSS_MIN_RATIO of the current
+ * non-whitespace length AND removes at least DATA_LOSS_MIN_REMOVED_NONWS.
+ */
+export function checkDataLoss(current: string, next: string): DataLossVerdict {
+  const currentNonWs = nonWhitespaceLength(current);
+  const newNonWs = nonWhitespaceLength(next);
+  return {
+    suspected:
+      newNonWs < DATA_LOSS_MIN_RATIO * currentNonWs && currentNonWs - newNonWs >= DATA_LOSS_MIN_REMOVED_NONWS,
+    currentNonWs,
+    newNonWs,
+    keptPct: keptPct(currentNonWs, newNonWs),
+  };
+}
+
+/**
+ * The refusal an agent reads. It names the threshold, rules out the two
+ * reactions seen in 2026-11 refusals (resending the same source, and creating
+ * a new diagram instead), and gives the one legitimate way through when the
+ * removal is what the user asked for. Floored, not rounded, so a 79.6% refusal
+ * never says "keeps 80%".
+ */
+export function dataLossMessage(target: 'diagram' | 'page', verdict: DataLossVerdict): string {
+  const kept = Math.floor((verdict.newNonWs / verdict.currentNonWs) * 100);
+  const [source, tool, readTool, example] =
+    target === 'diagram'
+      ? ['source', 'update_diagram', 'read_diagram', 'styling, comments or whole sections']
+      : ['body', 'update_page', 'read_page', 'whole sections'];
+  return (
+    `Not saved. The new ${source} keeps ${kept}% of the current ${target} ` +
+    `(${verdict.currentNonWs} -> ${verdict.newNonWs} non-whitespace characters), and ${tool} refuses anything ` +
+    `under ${DATA_LOSS_MIN_RATIO * 100}% because that is usually an accidental truncation. ` +
+    `Do not resend the same ${source}, and do not create a new ${target} instead: that leaves the old one in place. ` +
+    `If content was dropped by mistake, call ${readTool}, apply your change to the full ${source} and send all of it. ` +
+    `If the user asked to remove this much (for example ${example}), send the same ${source} again with confirmLargeRemoval: true.`
+  );
+}
 
 export interface DiagramSnapshot {
   /** The DiagramType the macro reported (e.g. 'Sequence' | 'Mermaid' | 'PlantUml'). */
@@ -97,10 +151,22 @@ export type GuardResult =
       diff?: DiffSummary;
       /** True when the dialect isn't one we parse — the op was passed through unchecked. */
       unvalidated?: true;
+      /** Sizes against the baseline, for analytics; absent without one. */
+      size?: GuardSize;
     };
 
-function nonWhitespaceLength(s: string): number {
-  return s.replace(/\s+/g, '').length;
+/** How an accepted replacement compares with the current diagram. Never shown to the agent. */
+export interface GuardSize {
+  input_len: number;
+  output_len: number;
+  kept_pct?: number;
+  /** True when the data-loss check would have refused and `confirmLargeRemoval` let it through. */
+  overridden?: true;
+}
+
+export interface GuardOptions {
+  /** The agent says the user asked for this removal: a suspected truncation is saved instead of refused. */
+  confirmLargeRemoval?: boolean;
 }
 
 /**
@@ -111,6 +177,7 @@ function nonWhitespaceLength(s: string): number {
 export async function guardUpdateDiagram(
   newDsl: string,
   snapshot: DiagramSnapshot | undefined,
+  options: GuardOptions = {},
 ): Promise<GuardResult> {
   const diagramType = snapshot?.diagramType;
   const currentDsl = snapshot?.dsl;
@@ -124,32 +191,37 @@ export async function guardUpdateDiagram(
   // unreachable — see evidence/E1-dataloss-sweep.md Finding 1. The parse gate
   // (C0) stays dialect-scoped since only zenuml/mermaid/plantuml have a
   // parser; this check does not.)
+  // `confirmLargeRemoval` (2026-12) is the way through for a removal the user
+  // asked for; without it, agents resent the refused source, shrank in steps
+  // under the threshold, or created a new diagram beside the old one.
+  let size: GuardSize | undefined;
   if (typeof currentDsl === 'string') {
-    const currentNonWs = nonWhitespaceLength(currentDsl);
-    const newNonWs = nonWhitespaceLength(newDsl);
-    if (currentNonWs >= DATA_LOSS_MIN_CURRENT_NONWS && newNonWs < DATA_LOSS_MIN_RATIO * currentNonWs) {
-      const pct = Math.round((1 - newNonWs / currentNonWs) * 100);
+    const loss = checkDataLoss(currentDsl, newDsl);
+    if (loss.suspected && !options.confirmLargeRemoval) {
       return {
         ok: false,
         reason: 'data_loss',
-        message:
-          `Rejected: the replacement is ${pct}% shorter than the current diagram ` +
-          `(${currentDsl.length} -> ${newDsl.length} chars; ${currentNonWs} -> ${newNonWs} non-whitespace). ` +
-          `This looks like accidental truncation, not an edit. Nothing was saved. ` +
-          `If you truly mean to replace the whole diagram, send the complete new DSL.`,
+        message: dataLossMessage('diagram', loss),
         input_len: currentDsl.length,
         output_len: newDsl.length,
-        kept_pct: keptPct(currentNonWs, newNonWs),
+        kept_pct: loss.keptPct,
       };
     }
+    size = {
+      input_len: currentDsl.length,
+      output_len: newDsl.length,
+      kept_pct: loss.keptPct,
+      ...(loss.suspected ? { overridden: true as const } : {}),
+    };
   }
+  const sized = size ? { size } : {};
 
   // Without a known dialect we cannot parse — pass through unvalidated rather
   // than block. (Charter: never block a dialect we can't parse.) The
   // data-loss check above already ran against this DSL, so this only gates
   // C0/C3, which genuinely need a parser.
   if (!diagramType || normalizeDialect(diagramType) === 'unknown') {
-    return { ok: true, unvalidated: true };
+    return { ok: true, unvalidated: true, ...sized };
   }
 
   // ---- C0: parse-before-submit ----
@@ -166,7 +238,7 @@ export async function guardUpdateDiagram(
     };
   }
   if (parsed.unvalidated) {
-    return { ok: true, unvalidated: true };
+    return { ok: true, unvalidated: true, ...sized };
   }
 
   // ---- C3: semantic diff (info only) ----
@@ -175,6 +247,7 @@ export async function guardUpdateDiagram(
   if (statsBefore && statsAfter) {
     return {
       ok: true,
+      ...sized,
       diff: {
         participants_before: statsBefore.participants,
         participants_after: statsAfter.participants,
@@ -184,5 +257,5 @@ export async function guardUpdateDiagram(
     };
   }
 
-  return { ok: true };
+  return { ok: true, ...sized };
 }

@@ -1,0 +1,136 @@
+# ADR-0013 保存与同步：本地优先体验（local-first experience）
+
+**状态：** 已接受（2026-12-05，主人确认）
+**范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），由 PR #1418 实现；其他界面按第 6 节排期跟进。
+**依赖：** [ADR-0012](0012-content-document-belongs-to-a-page.md)（内容文档属于一个页面；同页重复在编辑前拦截）。
+**设计：** Figma Conf App，画板 03.08 · Save failure（node `812:592`）。
+
+## 1. 为什么需要这份决定
+
+保存失败时，编辑器一直在报错：toast 让用户"再试一次"，或者猜一个原因（"If the page is an unpublished draft, publish it first"）。生产数据里，`save_failed_diagnosed` 中 `probe_status=page_unreachable` 的诊断，2026-08-25 到 2026-12-04 共 231 条。根因调查分出两类：一类是 Confluence 短时间内拒绝某个用户的权限（整个租户或整个 fleet 同时失败，几分钟后自己恢复）；另一类是单个用户 × 单个页面的孤立失败，原因未找到。两类里用户都没有做错什么，草稿页面也能正常保存，所以 toast 里说的原因是错的；用户在一分钟内点 Publish 十几次也解决不了。
+
+结论是：用户的操作不应该等 Confluence 确认。同步是系统的责任，在后台完成。本 ADR 把这个原则和"保存图表"的机制定下来，并列出其他界面的已知缺口。
+
+名称：**本地优先体验（local-first experience）**。乐观 UI（optimistic UI）只是实现它的一种技术，不是原则本身。
+
+## 2. 现状（as-built，main `a4c6c1fa9`，均有代码出处）
+
+| # | 事实 | 出处 |
+|---|---|---|
+| B1 | 本地草稿存在 `localStorage`，键为 `zenuml.draft.<cloudId>.<scope>`；写入失败时什么也不做 | `src/utils/draftStore.ts:90-102`（注释 "localStorage full / disabled — silently skip"，`:100`） |
+| B2 | 草稿超过 30 天，在读取时直接删除，不论它是否是唯一的副本 | `draftStore.ts:27`（`DRAFT_MAX_AGE_MS`），`:112-114` |
+| B3 | 打开编辑器时，草稿不比已保存版本新（只比较时间）就删除；不记录草稿基于哪个版本 | `src/components/Header/Header.vue:427-437`；`src/components/react/Header.tsx:136-140`；`src/components/DrawIoExtension/ForgeGraphEditor.vue:186` |
+| B4 | 新建宏的草稿键按页面区分：`new:<kind>:page:<pageId>`；上下文里没有页面时退回到全站共用的 `new:<kind>` | `draftStore.ts:165-176`（`newDraftScope`） |
+| B5 | 缺标题时 Publish 不可用：Diagram 编辑器提示 "Add a diagram title to publish"；OpenAPI 编辑器 `disabled={!title}`。Graph 编辑器在保存前调用 `ensureTitle` 自动命名 | `Header.vue:201`；`react/Header.tsx:376`；`DrawIoExtension.vue:120-121`，`ForgeGraphEditor.vue:386` |
+| B6 | 创建失败后跑一次探测（`save_failed_diagnosed`）。页面不可达时提示 "…If the page is an unpublished draft, publish it first, then try again."；页面可读但没有创建权限时提示 "…you don't have the "Add attachments" permission… Ask a space admin to grant it — retrying will not help." | `src/model/saveFailureDiagnosis.ts:105-112` |
+| B7 | PNG 备份生成失败时弹 toast "Diagram backup could not be saved — try re-saving."，看到的可能是读者 | `src/model/Attachment.ts:521-525` |
+| B8 | 同页重复的宏在查看器的 Edit 按钮处拦截，模态框不打开（Forge 查看器模态框里没有 `view.submit`，无法回写宏配置）。Confluence 页面编辑器里的 Edit 不经过这道拦截，也拦不住 | `src/utils/guardEditClick.ts:45-60`，`src/model/editDupGate.ts:62-67` |
+| B9 | 旧内容没有完整加载时拒绝保存（`LegacyLoadBlockedSaveError`），避免覆盖真实数据 | `src/model/ContentProvider/Persistence.ts:25`，`src/forgeIndex.ts:1404-1423` |
+| B10 | Embed 选中的目标已被删除时拒绝："This diagram can't be embedded — …" | `src/forge-embed-editor.ts:93` |
+| B11 | AsyncAPI Studio 保存失败时显示错误面板，5 秒后消失；Retry 把 `initialSpec` 写回 Studio 的 `document` 缓冲；AsyncAPI 没有接入 draftStore | `src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:208-211, 217-227, 244` |
+| B12 | OpenAPI 编辑器保存失败时弹诊断 toast，编辑器保持打开，由用户重试 | `src/forge-swagger-editor.ts:210-222` |
+| B13 | 查看器内重命名失败时清空输入（`renameDraft = ''`），再弹 "Couldn't rename the diagram. Try again, or open the editor." | `src/components/Viewer/GenericViewer.vue:2263, 2274` |
+| B14 | 恢复草稿横幅："Unsaved changes from {time}. Choose Not now to keep them for next time."，按钮 Restore / Discard / Not now | `src/utils/restoreDraftBanner.ts:81` |
+| B15 | 内容校验类拒绝：内联编辑 `name_exists`（"A participant with that name already exists."）、`empty` | `src/features/mermaidInlineEdit/ui/copy.ts:6-8` |
+
+## 3. 原则（主人确认）
+
+**P1. 用户的操作立即生效，不被拒绝。** 同步到 Confluence 是系统的责任，在后台完成。没同步时，状态安静地放在对象上（图标 + tooltip）：不打断，不说原因。
+
+**P2. 操作名称表达意图，不表达结果。** 编辑器按钮仍叫 "Publish"：用户的意图是发布；同步没成功，它仍然是一次发布。结果只由同步状态表达。
+
+**P3. 只有用户的工作可能丢失时（连本地副本都保不住），才算错误，才可以打断用户。** 其他情况都是"未同步"。
+
+**P4. 其他人只看到最后一次同步成功的内容，永远看不到任何人的未同步状态。** 这与 Confluence 的 "unpublished changes" 标记只对参与编辑者可见一致。
+
+**P5. 未同步的本地副本不会因过期被删除。** 只在同步成功或用户明确丢弃时删除。30 天过期只适用于普通的未发布草稿，且它不是唯一的副本。
+
+**P6. 每一次同步状态变化都发事件。** 事件名由 division 决定，然后通知 Adaline。
+
+**P7. 适用于所有用户发起的写入；后台写入也绝不打断用户。** 现在先落地"保存图表"；其他界面按第 6 节跟进。
+
+## 4. 例外（不违反原则）
+
+**E1. 只有管理员能修的原因，才说出来。** 探测证明了原因（页面可读，但用户没有 "Add attachments"/创建权限，即 B6 的第二种提示）时，状态为 **Failed**，tooltip 写出原因和谁能修（"ask a space admin"）。其他原因一律不说，包括 `page_unreachable`：B6 的第一种提示是错的（草稿页面能保存，权限短时失效时发布页面也没用），按 P1 不再显示。
+
+**E2. 拒绝无效或危险的写入是允许的，前提是保住本地副本。** 包括：
+- 同页重复的宏：在查看器自己的 Edit 按钮处、模态框打开之前拦截（B8，`editDupGate.ts`）。Confluence 页面编辑器里的 Edit 不拦，也拦不住。
+- `LegacyLoadBlockedSaveError`（B9）。
+- Embed 目标已删除（B10）。
+- 内容校验：内联编辑的 `name_exists`/`empty`（B15）、AI Repair。
+
+**E3. 商业门槛是商业决定，原则不覆盖。** 付费墙、`block_edit`、`block_create`、许可证提示（`UpgradePrompt.vue`、`LicenseNoticeStrip.vue`、`FullscreenRecoveryGate.vue`）保持原样。唯一要求：被拦住的作者的本地副本不能被删除（P5）。
+
+## 5. 保存图表的机制（决定；PR #1418 实现中，尚未合并）
+
+本节是决定，不是 as-built。PR #1418 合并前，main 上的行为见第 2 节。
+
+### 5.1 Publish 的顺序
+
+```
+用户点 Publish（按钮显示 "Publishing…"）
+  │
+  ├─ 1. 写内容（create / update custom content），失败时静默重试 3 次
+  ├─ 2. 写本地副本（同步写入），读回确认
+  ├─ 3. 提交宏配置（view.submit）           ← 无论第 1 步是否成功，都提交并关闭
+  └─ view.submit 之后不再做任何事
+```
+
+- 重试期间只显示正常的 "Publishing…"，不显示失败。
+- 重试用完后仍然提交宏并关闭编辑器：发布之后，宏一定在页面上。
+- 只有第 2 步失败（本地副本保不住）时，才按 P3 打断用户。
+
+### 5.2 draftKey
+
+- 每个宏生成一个 draftKey，存在宏配置里；每次 create 时也写进内容 body。
+- 宏配置里有 draftKey、但还没有内容 id 时，宏带"未同步"标记。
+
+### 5.3 作者的浏览器：后台同步
+
+- 打开页面时，作者的浏览器用本地副本在后台同步（按 draftKey create 或 update）。
+- 每个图表、每个浏览器最多 5 分钟一次；没有放弃次数上限。
+- 失败编辑已有图表时规则相同：后台 PUT 到同一个内容。
+
+### 5.4 其他人
+
+- 带标记、没有 id 的宏：只在**宿主页面**的 custom content 子项里按 draftKey 查找（与 ADR-0012 D1 和孤儿恢复一致，不跨页面查找）。
+- 找到：正常渲染。找不到：什么也不显示（P4）。
+- 失败编辑已有图表时：其他人看到最后一次同步的版本，没有图标。
+
+### 5.5 绑定与重复
+
+- 任何人在页面编辑器里打开这个宏，都会把内容 id 写回宏配置并清掉标记（Bound）。
+- create 之前先按 draftKey 查找。如果已经有两份，用最新的；多余的交给现有的孤儿清理。
+
+### 5.6 作者看到的状态（Figma 03.08）
+
+| 状态 | 图标 | tooltip |
+|---|---|---|
+| Syncing | 旋转的 sync 图标（360° / 1 s 循环） | "Syncing…" |
+| Not synced yet（新建） | ADS cloud-arrow-up（`color/icon/danger`） | "Not synced yet" / "This diagram is saved in this browser. Will retry later." |
+| Not synced yet（编辑已有图表） | 同上，显示最后一次同步的版本 | "Not synced yet" / "Your latest changes are saved in this browser. Will retry later." |
+| Synced | 图标消失 | — |
+
+tooltip 只说状态，不给操作指示。
+
+## 6. 已知缺口与排期
+
+"核实"列：**码** = 在 main `a4c6c1fa9` 上读了代码；**推** = 由代码推断，没有在运行中复现，修之前要先复现。
+
+| # | 缺口 | 原则 | 排期 | 核实 |
+|---|---|---|---|---|
+| G1 | 本地存储写入失败时不提示（B1）。这是 P3 唯一允许打断的情况 | P3 | 与 #1418 一起 | 码 |
+| G2 | 未同步的副本会因 30 天过期被删除（B2）；草稿不记录基线版本，别人后来发布了新版本时草稿被删除（B3），应改为标记冲突 | P5 | 与 #1418 一起 | 过期删除：码；"别人在中间发布"导致删除：推 |
+| G3 | 缺标题时不能 Publish（B5）。改为像 Graph 编辑器一样自动命名 | P1 | 与 #1418 一起 | 码 |
+| G4 | 去掉 PNG 备份 toast（B7），改为后台重试 | P1、P4 | 与 #1418 一起 | 码；实际谁看到这条 toast：推 |
+| G5 | AsyncAPI 编辑器保存失败：错误面板替换 Studio，Retry 可能覆盖修改，没有本地草稿（B11）。套用同样的机制 | P1、P3、P5 | 下一步，单独工作 | 代码路径：码；修改丢失：推，未复现 |
+| G6 | OpenAPI 编辑器保存失败（B12）。套用同样的机制 | P1、P2 | 下一步，单独工作 | 码 |
+| G7 | 查看器内重命名失败时清空输入的标题（B13） | P1、P3 | 下一步，单独工作 | 码 |
+| G8 | 用自动载入草稿取代 Restore / Discard / Not now 横幅（B14）。前提是草稿已记录基线版本（G2），否则会把旧草稿盖到别人的新版本上 | P1、P4 | 目标，未排期 | 码 |
+| G9 | 如果查看器能读到每个实例的键（Forge `localId`），用它取代同页重复的 Edit 拦截（B8） | P1 | 目标，未排期 | 推（查看器能否读到 `localId` 未验证） |
+
+## 7. 后果
+
+- 好处：保存失败不再打断用户，也不再给出错误的原因；作者的工作至少保留在本地；其他人看到的内容始终一致。
+- 代价：未同步的本地副本会占用更多 `localStorage`（G2）；作者换浏览器时看不到本地副本，同步要等作者回到原浏览器；状态从"一次性的 toast"变成"持续的对象状态"，需要更多事件（P6）来观察。
+- 未决：Sync pending 与 Not synced yet 在界面上是否区分、Failed（E1）的 tooltip 文案，在 Figma 03.08 中都还没有设计，见 GLOSSARY 的同步状态表。

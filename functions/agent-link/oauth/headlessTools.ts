@@ -31,7 +31,7 @@ import {
   DATA_LOSS_MIN_RATIO,
   guardUpdateDiagram,
 } from '../updateDiagramGuard';
-import { getAccessToken, type GrantEventSink, type GrantStore } from './tokenStore';
+import { expireAccessToken, getAccessToken, type GrantEventSink, type GrantStore } from './tokenStore';
 import {
   customContentTypesFor,
   detectInstalledVariants,
@@ -326,6 +326,10 @@ async function sitesFor(ctx: HeadlessContext) {
     // Confluence blip, and every tool failed until the user re-authorized on
     // their own (2026-10-23). 'no_grant' answers with the OAuth challenge.
     if (sites.status === 401) {
+      // Without this the same refused token is reused until its expiry, while
+      // the grant still looks live to the token endpoint and every client
+      // refresh succeeds.
+      await expireAccessToken(ctx.store, ctx.userId).catch(() => undefined);
       throw new HeadlessToolError(
         'Atlassian no longer accepts this authorization. Authorize ZenUML again to continue.',
         'no_grant',

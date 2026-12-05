@@ -21,6 +21,7 @@
 
 <script lang="ts">
 import { defineComponent, computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { UNTITLED_DIAGRAM } from "@/model/sync/autoTitle";
 import DrawIoHeader from "./components/DrawIoHeader.vue";
 import store from "@/model/store2";
 import { DiagramType } from "@/model/Diagram/Diagram";
@@ -141,16 +142,21 @@ export default defineComponent({
         if (currentTitle.value) return currentTitle.value;
       }
 
-      // No content to title yet (e.g. unlabelled shapes), generation failed, or
-      // a generation is still in flight — surface the error, focus the input,
-      // and wait. The currentTitle watcher below resolves this promise if an
-      // in-flight generation lands a title, so publish can still proceed
-      // automatically without the user typing.
-      titleError.value = true;
-      headerRef.value?.focusInput();
-      return new Promise((resolve) => {
-        pendingResolve = resolve;
-      });
+      // A generation still in flight gets a few seconds to land (the
+      // currentTitle watcher below resolves this promise).
+      if (isGeneratingTitle.value) {
+        const landed = await new Promise<string>((resolve) => {
+          pendingResolve = resolve;
+          setTimeout(() => resolve(""), 4000);
+        });
+        pendingResolve = null;
+        if (landed) return landed;
+      }
+      // ADR-0013 batch 1 (G3): Publish is never held for a title. Nothing to
+      // name the graph from (unlabelled shapes, generation failed or slow):
+      // it is "Untitled diagram".
+      store.dispatch("updateTitle", UNTITLED_DIAGRAM);
+      return UNTITLED_DIAGRAM;
     };
 
     // A committed AI title (or any late title change) should release a pending

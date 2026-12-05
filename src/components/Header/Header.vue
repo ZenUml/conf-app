@@ -72,6 +72,7 @@ import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
+import { autoTitleFromCode } from "@/model/sync/autoTitle";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -189,17 +190,18 @@ export default {
     },
     saveAndExit: function () {
       return () => {
-        if (!this.$store.state.diagram.title) {
-          EventBus.$emit("flash-title-error");
-          return;
-        }
         if (this.isSaving) return; // guard against double-fire
+        // ADR-0013 batch 1 (G3): never refuse Publish for a missing title;
+        // name the diagram from its content, as the Graph editor does.
+        if (!this.$store.state.diagram.title) {
+          this.$store.dispatch("updateTitle", autoTitleFromCode(this.currentCode));
+        }
         this.startSaving();
         EventBus.$emit("save");
       };
     },
     isPublishDisabled: function () {
-      return !this.$store.state.diagram.title || !!this.$store.state.publishBlock;
+      return !!this.$store.state.publishBlock;
     },
     publishBlockNote: function () {
       const block = this.$store.state.publishBlock;
@@ -212,7 +214,7 @@ export default {
       // strand the edit. Wins over the title hint.
       const block = this.$store.state.publishBlock;
       if (block) return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
-      return 'Add a diagram title to publish';
+      return '';
     },
     // Hidden while AI chat is open: that panel carries its own Hide/Show code
     // button for the same pane, and two controls for one pane in view at once

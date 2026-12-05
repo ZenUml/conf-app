@@ -63,3 +63,19 @@ describe('findContentByDraftKey (host page only)', () => {
     expect(await findContentByDraftKey('100', KEY, { request, contentTypes: TYPES })).toEqual({ status: 'not_found' });
   });
 });
+
+// Review item 7: reaching the page cap without an answer is "failed", never
+// "not found" (that would hide content that exists, or create a duplicate).
+describe('findContentByDraftKey page cap', () => {
+  it('reports failed when pages remain after the cap', async () => {
+    const request = vi.fn(async (url: string) => ({ results: [child('1', {})], _links: { next: `/wiki/api/v2/pages/100/custom-content?${url.includes('graph') ? 'type=g' : 'type=s'}&cursor=n${Math.random()}` } }));
+    const r = await findContentByDraftKey('100', KEY, { request, contentTypes: TYPES, maxPages: 3 });
+    expect(r.status).toBe('failed');
+  });
+
+  it('still answers found when the match appears before the cap', async () => {
+    const request = vi.fn(async () => ({ results: [child('5', { draftKey: KEY })], _links: { next: '/wiki/api/v2/pages/100/custom-content?cursor=x' } }));
+    const r = await findContentByDraftKey('100', KEY, { request, contentTypes: TYPES, maxPages: 2 });
+    expect(r.status).toBe('found');
+  });
+});

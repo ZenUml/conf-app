@@ -25,12 +25,14 @@ import {
 } from '@/utils/graph/graphEditorMode';
 import { getBoardDocumentLoadError, resolveGraphXml } from '@/utils/graph/boardDocument';
 import { findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
-import { renderNothingForUnsyncedMacro } from '@/model/sync/unsyncedMacroView';
+import { draftKeyLookupLoadError, renderNothingForUnsyncedMacro, reportDraftKeyLookupFailed, scheduleDraftKeyLookupRetry } from '@/model/sync/unsyncedMacroView';
 
 // ADR-0013 5.4: content id found by draftKey for a flagged macro (draftKey,
 // no content id), resolved once in initializeMacro.
 let flaggedFoundId: string | undefined;
 let flaggedDraftKey: string | null = null;
+// Review item 7: the lookup failed (not "not found"): show the load-failed state.
+let flaggedLookupFailed = false;
 
 function effectiveContentId(context: any): string | undefined {
   return resolveEffectiveCustomContentId(context) || flaggedFoundId;
@@ -53,6 +55,7 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
     if (flaggedDraftKey) {
       const own = findOwnLocalCopy(context, localCopyTargets(undefined, flaggedDraftKey));
       if (own) doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title } as Diagram;
+      else if (flaggedLookupFailed) loadError = draftKeyLookupLoadError();
     }
   } else {
     // Viewer copy check is the zero-network cross-page comparison only. The
@@ -213,8 +216,13 @@ async function initializeMacro() {
   flaggedDraftKey = flagged.flagged ? flagged.draftKey : null;
   if (flagged.flagged && !flagged.foundId
     && !findOwnLocalCopy(context, localCopyTargets(undefined, flagged.draftKey))) {
-    renderNothingForUnsyncedMacro();
-    return;
+    if (flagged.lookup !== 'failed') {
+      renderNothingForUnsyncedMacro();
+      return;
+    }
+    flaggedLookupFailed = true;
+    reportDraftKeyLookupFailed('viewer', 'graph');
+    scheduleDraftKeyLookupRetry(flagged.draftKey);
   }
   // The author's own browser: sync state on the macro, background sync.
   startAuthorSync(context, effectiveContentId(context), flagged.draftKey);

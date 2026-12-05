@@ -152,4 +152,15 @@ describe('forgeIndex viewer — flagged macro (ADR-0013 5.4)', { timeout: 30_000
     expect(h.load).toHaveBeenCalledWith('100', '77', expect.anything());
     expect(h.mountRoot.mock.calls[0][0]).toMatchObject({ code: 'A->B: synced' });
   });
+
+  // Review item 7: a lookup that FAILED is not "nothing on the page".
+  it('lookup failed: does not hide the macro; mounts the load-failed state and records it', async () => {
+    h.request.mockResolvedValue({ errors: [{ status: 503 }] });
+    await boot();
+    expect(document.body.getAttribute('data-unsynced-macro')).toBeNull();
+    expect(h.mountRoot).toHaveBeenCalled();
+    expect(h.mountRoot.mock.calls[0][0].code).not.toMatch(/A->B: mine/);
+    const { trackAnalyticsEvent } = await import('@/utils/analytics/trackAnalyticsEvent');
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('diagram_draft_key_lookup_failed', expect.objectContaining({ surface: 'viewer' }));
+  });
 });

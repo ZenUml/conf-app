@@ -73,7 +73,7 @@ import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSes
 import { newDraftKey } from '@/model/sync/draftKey';
 import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
 import { guardCreateRetries } from '@/model/sync/createGuard';
-import { renderNothingForUnsyncedMacro } from '@/model/sync/unsyncedMacroView';
+import { draftKeyLookupLoadError, renderNothingForUnsyncedMacro, reportDraftKeyLookupFailed, scheduleDraftKeyLookupRetry } from '@/model/sync/unsyncedMacroView';
 import { seedEditorDocFromLocalCopy } from '@/model/sync/editorSeed';
 import { offerLocalCopyThroughRestoreBanner } from '@/model/sync/restoreOffer';
 
@@ -890,8 +890,18 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     if (own) {
       doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title, isNew: false, draftKey: flaggedMacro.draftKey ?? undefined } as Diagram;
     } else if (!(await isEditorMode())) {
-      renderNothingForUnsyncedMacro();
-      return;
+      // Review item 7: "nothing visible" only when the lookup completed and
+      // found nothing. A failed lookup shows the load-failed state, is
+      // recorded, and is retried later.
+      if (flaggedMacro.lookup === 'failed') {
+        doc = { ...NULL_DIAGRAM };
+        ccLoadError = draftKeyLookupLoadError();
+        reportDraftKeyLookupFailed('viewer', 'sequence');
+        scheduleDraftKeyLookupRetry(flaggedMacro.draftKey);
+      } else {
+        renderNothingForUnsyncedMacro();
+        return;
+      }
     }
   }
   if (isSequence && !doc && customContentId && !legacyLoadBlocked) {

@@ -66,7 +66,7 @@ export async function findContentByDraftKey(
   deps: DraftKeyLookupDeps,
 ): Promise<DraftKeyLookupResult> {
   const collection = deps.hostCollection ?? 'pages';
-  const maxPages = deps.maxPages ?? 20;
+  const maxPages = deps.maxPages ?? 50;
   const matches: Array<{ child: any; value: Record<string, any> }> = [];
   try {
     for (const type of deps.contentTypes) {
@@ -83,6 +83,11 @@ export async function findContentByDraftKey(
           if (value) matches.push({ child, value });
         }
         url = nextPath(response);
+      }
+      // Review item 7: pages left unread after the cap are not an answer.
+      // Without a match yet this is "failed", never "not found".
+      if (url && matches.length === 0) {
+        return { status: 'failed', error: `page cap reached (${maxPages} pages of ${type})` };
       }
     }
   } catch (e: any) {

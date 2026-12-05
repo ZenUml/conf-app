@@ -6,6 +6,8 @@ import { diagnoseSaveFailure, provesNoCreatePermission, saveWithTransientRetry }
 import { newDraftKey } from "@/model/sync/draftKey";
 import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext } from "@/model/sync/authorSync";
 import { guardCreateRetries } from "@/model/sync/createGuard";
+import { editorBlockForFlaggedLookup } from "@/model/sync/flaggedMacro";
+import { PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
 import { seedEditorDocFromLocalCopy } from "@/model/sync/editorSeed";
 import { offerLocalCopyThroughRestoreBanner } from "@/model/sync/restoreOffer";
 import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPublish";
@@ -68,6 +70,8 @@ let recoveryPageId: string | undefined;
 let macroDraftKey: string | undefined;
 let boundByDraftKey = false;
 let loadedBaseVersion: number | undefined;
+// ADR-0013: set when a flagged macro's lookup failed (editorBlockForFlaggedLookup).
+let publishRefusal: string | null = null;
 
 // Returns true when the save was accepted and the redirect (view.submit /
 // close) is scheduled — the caller keeps the "Publishing…" overlay up until the
@@ -79,6 +83,10 @@ type GraphEditorSavePayload = {
 };
 
 async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolean> {
+  if (publishRefusal) {
+    toast({ message: publishRefusal, duration: 8000 });
+    return false;
+  }
   // The editor sends both independent documents on every publish, so a mode
   // switch cannot overwrite Diagram content with Board XML.
   const { graphXml, boardGraphXml } = payload;
@@ -327,6 +335,11 @@ async function initializeMacro() {
   const customContentId = configContentId || flaggedMacro.foundId;
   boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
   macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
+  const lookupBlock = editorBlockForFlaggedLookup(
+    flaggedMacro,
+    !!findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey)),
+  );
+  publishRefusal = lookupBlock ? PUBLISH_BLOCK_MESSAGES[lookupBlock] : null;
   // The journey started before this resolved, so tell it what kind of session
   // it is now that we know. Drives macro_authoring_ended's operation_mode.
   setEditJourneyMeta({

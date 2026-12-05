@@ -73,6 +73,7 @@ import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSes
 import { newDraftKey } from '@/model/sync/draftKey';
 import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
 import { guardCreateRetries } from '@/model/sync/createGuard';
+import { editorBlockForFlaggedLookup } from '@/model/sync/flaggedMacro';
 import { renderNothingForUnsyncedMacro } from '@/model/sync/unsyncedMacroView';
 import { seedEditorDocFromLocalCopy } from '@/model/sync/editorSeed';
 import { offerLocalCopyThroughRestoreBanner } from '@/model/sync/restoreOffer';
@@ -994,6 +995,13 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       inserting: !!context.extension?.macro?.isInserting,
       configuring: !!context.extension?.macro?.isConfiguring,
     });
+    // ADR-0013: a flagged macro whose lookup failed must not publish over the
+    // real diagram (see editorBlockForFlaggedLookup).
+    const lookupBlock = editorBlockForFlaggedLookup(
+      flaggedMacro,
+      !!findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey)),
+    );
+    if (!publishBlock && lookupBlock) store.commit('setPublishBlock', lookupBlock);
     if (publishBlock) {
       store.commit('setPublishBlock', publishBlock);
       trackAnalyticsEvent('editor_publish_blocked_fork_unlinkable', {

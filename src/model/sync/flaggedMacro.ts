@@ -49,11 +49,14 @@ export function resolveFlaggedMacro(context: any, deps: FlaggedMacroDeps): Promi
     if (!flagged || !draftKey) return { draftKey, flagged, lookup: 'skipped' };
     if (!pageId || String(pageId) === '0') return { draftKey, flagged, lookup: 'not_found' };
     const hostCollection = context?.extension?.content?.type === 'blogpost' ? 'blogposts' : 'pages';
-    const result: DraftKeyLookupResult = await findContentByDraftKey(String(pageId), draftKey, {
+    const lookup = () => findContentByDraftKey(String(pageId), draftKey, {
       request: deps.request,
       contentTypes: deps.contentTypes(),
       hostCollection,
     });
+    // One retry: a failed lookup must never be mistaken for "not on the page".
+    let result: DraftKeyLookupResult = await lookup();
+    if (result.status === 'failed') result = await lookup();
     if (result.status === 'found') {
       return { draftKey, flagged, foundId: result.match.id, lookup: 'found', matchCount: result.matchCount };
     }
@@ -61,4 +64,19 @@ export function resolveFlaggedMacro(context: any, deps: FlaggedMacroDeps): Promi
   })();
   memo = { key, promise };
   return promise;
+}
+
+/**
+ * An editor opened on a flagged macro whose lookup FAILED (not "not found")
+ * cannot know whether the content exists. Opening it as a new diagram and
+ * publishing would create a newer content with the same draftKey that
+ * supersedes the real one, so Publish is refused there (E2: a dangerous write
+ * may be refused) — unless this browser holds the author's own copy, which is
+ * the latest content anyway.
+ */
+export function editorBlockForFlaggedLookup(
+  resolution: Pick<FlaggedMacroResolution, 'flagged' | 'lookup'>,
+  hasOwnLocalCopy: boolean,
+): 'draft-key-lookup-failed' | null {
+  return resolution.flagged && resolution.lookup === 'failed' && !hasOwnLocalCopy ? 'draft-key-lookup-failed' : null;
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveFlaggedMacro, resetFlaggedMacroResolution } from './flaggedMacro';
+import { editorBlockForFlaggedLookup, resolveFlaggedMacro, resetFlaggedMacroResolution } from './flaggedMacro';
 
 const KEY = 'abcdef0123456789abcd';
 const types = () => ['ac:x:zenuml-content-sequence'];
@@ -33,5 +33,33 @@ describe('resolveFlaggedMacro', () => {
     await resolveFlaggedMacro(ctx({ draftKey: KEY }), { request, contentTypes: types });
     await resolveFlaggedMacro(ctx({ draftKey: KEY }), { request, contentTypes: types });
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('resolveFlaggedMacro: a failed lookup', () => {
+  beforeEach(() => resetFlaggedMacroResolution());
+  it('is retried once, and stays "failed" (never "not found") when Confluence keeps failing', async () => {
+    const request = vi.fn(async () => ({ errors: [{ status: 503 }] }));
+    const r = await resolveFlaggedMacro(ctx({ draftKey: KEY }), { request, contentTypes: types });
+    expect(r.lookup).toBe('failed');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  it('recovers when the retry succeeds', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ errors: [{ status: 503 }] })
+      .mockResolvedValueOnce({ results: [{ id: '77', version: { number: 1 }, body: { raw: { value: JSON.stringify({ draftKey: KEY }) } } }] });
+    const r = await resolveFlaggedMacro(ctx({ draftKey: KEY }), { request, contentTypes: types });
+    expect(r).toMatchObject({ lookup: 'found', foundId: '77' });
+  });
+});
+
+describe('editorBlockForFlaggedLookup', () => {
+  it.each([
+    [{ flagged: true, lookup: 'failed' }, false, 'draft-key-lookup-failed'],
+    [{ flagged: true, lookup: 'failed' }, true, null],
+    [{ flagged: true, lookup: 'not_found' }, false, null],
+    [{ flagged: false, lookup: 'skipped' }, false, null],
+  ] as const)('%j, own copy %s -> %s', (r, hasCopy, expected) => {
+    expect(editorBlockForFlaggedLookup(r as any, hasCopy)).toBe(expected);
   });
 });

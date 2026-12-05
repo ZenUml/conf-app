@@ -292,8 +292,8 @@
 
 本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`）：
 - 写正文的短暂失败（裸 `Not Found` + 宿主页不可达、429、5xx、网络失败、bridge 超时）静默重试 3 次（2/4/8 s，约 15 s），只显示 `Publishing…`；4xx 校验错误不重试。
-- 仍失败时 Publish 照样生效：先同步写本地副本（`zenuml.sync.<cloudId>.dk:<draftKey>` 或 `cc:<contentId>`，记录作者 accountId 和基线版本）并读回，再提交宏（新建：`view.submit({draftKey})`，不写 id、不写 uuid；不可提交的界面：`view.close()`），提交之后不再做事。只有本地副本写不进去才不关闭并打断（P3）。探针证明缺 "Add attachments" 权限（E1）时编辑器保持打开并说明原因。byline 编辑器没有宏可提交：保持打开，显示发布 2 的中性一行。
-- 每次 create 把 draftKey 写进宏配置和正文。带 draftKey、没有 id 的宏只在宿主页 custom content 中按 draftKey 查找（两种内容类型、跟随分页，取最新）；找到则正常渲染和编辑，下一次从页面编辑器 Publish 时回写 id（Bound）；找不到时只有持有本地副本的作者浏览器渲染，其他人什么也看不到（P4）。
+- 仍失败时 Publish 照样生效：先同步写本地副本（`zenuml.sync.<cloudId>.dk:<draftKey>` 或 `cc:<contentId>`，记录作者 accountId 和基线版本）并读回，再提交宏（新建：`view.submit({draftKey})`，不写 id、不写 uuid；不可提交的界面：`view.close()`），提交之后不再做事。只有本地副本写不进去才不关闭并打断（P3）。宏配置已指向内容（副本或旧 uuid 宏）时不会改写成带标记的宏（会让其他人看到的内容消失，P4），编辑器保持打开并显示中性一行。草稿键查找失败（不是“没找到”）时编辑器拒绝 Publish，避免用空图覆盖真实内容。探针证明缺 "Add attachments" 权限（E1）时编辑器保持打开并说明原因。byline 编辑器没有宏可提交：保持打开，显示发布 2 的中性一行。
+- 每次 create 把 draftKey 写进宏配置和正文。带 draftKey、没有 id 的宏只在宿主页 custom content 中按 draftKey 查找（两种内容类型、跟随分页，取最新）；找到则正常渲染和编辑，下一次从页面编辑器 Publish 时回写 id（Bound）；byline 和未放置横幅把这类宏算作已放置（`AtlasPage.referencedCustomContentIds` 的 `draftkey:` 标记）；找不到时只有持有本地副本的作者浏览器渲染，其他人什么也看不到（P4）。
 - 作者浏览器打开页面时在后台同步本地副本（每图每浏览器最多 5 分钟一次，无放弃上限）：create 先按 draftKey 查找，同内容视为已同步，不同内容为冲突；edit 只在 Confluence 版本仍等于基线时 PUT 下一版本，否则为冲突，保留副本、不覆盖。查看器标题旁显示状态图标（同步中旋转、未同步 cloud-arrow-up、E1 Failed），同步成功后图标消失、副本清除。每次状态变化发 `diagram_sync_*` / `diagram_draft_key_bound` / `local_copy_write_failed` 事件。
 - 失败探针在页面不可达时另读一次所在空间（`space_probe_status`），并记录 `page_created_at`、`auto_retry_attempt`、`auto_retry_scheduled`、真实 HTTP 状态。验证状态：单元测试覆盖；实时站点验证见 PR 证据。
 
@@ -383,7 +383,7 @@
 
 **交互面**：`editor` A；`fullscreen-editor` A；`graph-editor` A；`openapi-editor` A；`embed-picker` A。
 
-**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定、30 天过期的 draftStore；发布成功后清除。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
+**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定的 draftStore；发布成功后清除；不再按 30 天过期删除（ADR-0013 P5：草稿可能是唯一副本，被付费墙挡住的作者到不了 Publish）。键盘输入时草稿写不进去，编辑器提示一次（P3）。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
 
 **代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:417](src/components/Header/Header.vue#L417)；[src/components/react/Header.tsx:77](src/components/react/Header.tsx#L77)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:113](src/components/DrawIoExtension/ForgeGraphEditor.vue#L113)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
 

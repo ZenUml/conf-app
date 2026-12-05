@@ -463,8 +463,8 @@ export default {
 
     // Restore if a newer draft exists than the loaded diagram.
     // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not
-    // read: they cannot tell which page wrote them. They expire after
-    // DRAFT_MAX_AGE_MS.
+    // read: they cannot tell which page wrote them. (Age no longer deletes
+    // drafts, ADR-0013 P5; these keys are simply never read.)
     const draft = await loadDraft(this._draftScope);
     // ADR-0013 batch 1 (G2): age never deletes a draft. It is offered unless
     // it is identical to what loaded; a draft based on an older version than

@@ -40,7 +40,7 @@ setup((app: { use(plugin: typeof store): unknown }) => {
 
 /**
  * Stories for the macro viewer HEADER (.viewer-edge-top in GenericViewer.vue):
- * the title area (title, EMBED chip, READ-ONLY recovered chip) and the
+ * the title area (title, EMBED chip, recovered icon) and the
  * top-right action row (Edit, View Source, Connect MCP, More, Fullscreen).
  *
  * GenericViewer is mounted for real (not a structural facsimile) — same
@@ -557,7 +557,7 @@ const meta: Meta<typeof GenericViewer> = {
       description: {
         component:
           'The macro viewer as a reader meets it on a Confluence page. The header row ' +
-          '(.viewer-edge-top): title, EMBED and READ-ONLY chips, and the hover-revealed actions — ' +
+          '(.viewer-edge-top): title, EMBED chip and recovered icon, and the hover-revealed actions — ' +
           'Edit, View Source, Connect MCP (which opens the MCP setup dialog), More and ' +
           'Fullscreen. Then the surfaces below it: the View Source sheet inline and fullscreen, ' +
           'Mermaid pan and zoom across all three surfaces, the load-failed recovery panel, the ' +
@@ -1225,12 +1225,12 @@ export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', 
 // ---------------------------------------------------------------------------
 
 /**
- * diagram.recoveredFromOrphan = true (ZEN-1170 Defect 2b): the READ-ONLY
- * chip appears next to the title, the recovery banner explains how to save
+ * diagram.recoveredFromOrphan = true (ZEN-1170 Defect 2b): an icon-only
+ * recovered chip (tooltip, IMPACT-MAP F41) appears next to the title, the recovery banner explains how to save
  * changes, and Edit is disabled (title carries the steer-to-page-editor copy).
  */
 export const RecoveredReadOnly: Story = {
-  name: 'Recovered from backup — READ-ONLY chip and banner',
+  name: 'Recovered from backup — recovered icon and banner',
   decorators: [
     () => {
       configureStory({
@@ -1246,13 +1246,13 @@ export const RecoveredReadOnly: Story = {
   play: async () => {
     await revealHeader()
     const canvas = within(document.body)
-    await expect(canvas.getByText('READ-ONLY')).toBeVisible()
+    await expect(canvas.getByRole('status', { name: 'Recovered copy. Save it from the page editor.' })).toBeVisible()
     await expect(await canvas.findByTestId('recovered-banner')).toHaveTextContent('Recovered from backup.')
     const editBtn = canvas.getByRole('button', { name: 'Edit' })
     await expect(editBtn).toBeDisabled()
     await expect(editBtn).toHaveAttribute(
       'title',
-      'This diagram was recovered from a backup. To save changes, click Edit on the page (top right), then click Edit on this macro.',
+      'Recovered copy. Save it from the page editor.',
     )
   },
 }
@@ -1763,7 +1763,8 @@ export const StagedHeaderGraphPages: Story = {
   },
 }
 
-/** The More (⋯) menu open: the former bottom-pill actions, then debug info. */
+/** The More (⋯) menu open: the former bottom-pill actions, then debug info.
+ *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */
 export const StagedHeaderMoreMenuOpen: Story = {
   name: 'Staged header — More menu open',
   args: { columnWidth: 760 },
@@ -1781,7 +1782,7 @@ export const StagedHeaderMoreMenuOpen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Copy diagram link', 'Export PNG', 'Versions', 'Download debug info',
+      'Copy diagram link', 'Export PNG', 'Download debug info',
     ])
     await expect(within(menu).queryByText('Copy page link')).toBeNull()
   },
@@ -1815,10 +1816,11 @@ export const StagedHeaderFullscreen: Story = {
     await expect(canvas.getByRole('button', { name: 'Export PNG' })).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
+    // Versions is developer-only (F70), so debug info stands alone.
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Versions', 'Download debug info',
+      'Download debug info',
     ])
-    await expect(within(menu).getByRole('separator')).toBeVisible()
+    await expect(within(menu).queryByRole('separator')).toBeNull()
   },
 }
 
@@ -1858,7 +1860,7 @@ export const HeaderMermaidFullscreen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'More', exact: true }))
     await expect(await canvas.findByRole('menuitemcheckbox', { name: /Relationship highlights/ })).toBeVisible()
     const items = canvas.getAllByRole('menuitem')
-    expect(items.map((item: HTMLElement) => item.textContent?.trim())).toEqual(['Versions', 'Download debug info'])
+    expect(items.map((item: HTMLElement) => item.textContent?.trim())).toEqual(['Download debug info'])
   },
 }
 

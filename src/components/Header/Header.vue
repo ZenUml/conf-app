@@ -51,6 +51,11 @@
       </div>
     </div>
   </header>
+  <!-- F04 (ADR-0013 E2): Publish is refused here, so say so when the editor
+       opens instead of only on Publish hover, and say the work is not lost. -->
+  <div v-if="publishBlockNote" class="publish-block-note" role="status" data-testid="publish-block-note">
+    {{ publishBlockNote }} Your changes are kept in this browser.
+  </div>
   <TemplateGallery
     :visible="isTemplateGalleryOpen"
     :diagram-type="diagramType"
@@ -191,6 +196,11 @@ export default {
     },
     isPublishDisabled: function () {
       return !this.$store.state.diagram.title || !!this.$store.state.publishBlock;
+    },
+    publishBlockNote: function () {
+      const block = this.$store.state.publishBlock;
+      if (!block) return '';
+      return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
     },
     publishDisabledHint: function () {
       // publishBlock (model/editDupGate.ts): this editor surface cannot link
@@ -550,6 +560,15 @@ export default {
 </script>
 
 <style scoped>
+/* Quiet status line under the toolbar (F04): neutral text, no alert colour. */
+.publish-block-note {
+  padding: 6px 24px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #44546F;
+  background: #F7F8F9;
+  border-bottom: 1px solid #DCDFE4;
+}
 /* Diagram-type tabs raised into a notch straddling the header's top edge,
    concave shoulders cut into the divider — see Claude Design
    preview/toolbar-header-notch.html. */

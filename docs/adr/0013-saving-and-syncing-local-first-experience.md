@@ -1,7 +1,7 @@
 # ADR-0013 保存与同步：本地优先体验（local-first experience）
 
 **状态：** 已接受（2026-12-05，主人确认）
-**范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），由 PR #1418 实现；其他界面按第 6 节排期跟进。
+**范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），分阶段落地：发布 2 是 PR #1418（已合并 `84afd5083`，静默重试 + 一行中性文字），发布 3 是本节第 5 节的其余机制（设计，尚未实现）；其他界面按第 6 节排期跟进。
 **依赖：** [ADR-0012](0012-content-document-belongs-to-a-page.md)（内容文档属于一个页面；同页重复在编辑前拦截）。
 **设计：** [Figma Conf App，画板 03.08 · Save failure（node `812:592`）](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=812-592)；截图见 5.7，流程动画见 [save-sync-flow.gif](0013-assets/save-sync-flow.gif)。
 
@@ -71,27 +71,46 @@
 
 **E3. 商业门槛是商业决定，原则不覆盖。** 付费墙、`block_edit`、`block_create`、许可证提示（`UpgradePrompt.vue`、`LicenseNoticeStrip.vue`、`FullscreenRecoveryGate.vue`）保持原样。唯一要求：被拦住的作者的本地副本不能被删除（P5）。
 
-## 5. 保存图表的机制（决定；PR #1418 实现中，尚未合并）
+## 5. 保存图表的机制（决定；发布 2 已合并于 #1418，发布 3 尚未实现）
 
-本节是决定，不是 as-built。PR #1418 合并前，main 上的行为见第 2 节。
+本节是决定。5.0 是已合并的发布 2 的真实录屏；5.1 的重试部分已在发布 2 落地，其余（一定提交宏、draftKey、后台同步、状态图标）属于发布 3，尚未实现。合并 #1418 之前的行为见第 2 节。
 
-![After（设计动画，尚未实现）：由 Figma 03.08 画板生成，不是产品录屏](0013-assets/save-sync-flow.gif)
+![After，发布 3（设计动画，尚未实现）：由 Figma 03.08 画板生成，不是产品录屏](0013-assets/save-sync-flow.gif)
 
-上图是 **After（设计，尚未实现）** 的设计动画：作者点 Publish，"Publishing…"，对话框关闭，宏在页面上带 cloud-arrow-up 图标，悬停显示 "Not synced yet…"；之后再看页面时旋转的 "Syncing…"，同步后图标消失；最后是其他人看到的同一个宏：同步前什么也没有，同步后正常显示。机制尚未实现，这不是产品录屏。MP4 版本：[save-sync-flow.mp4](0013-assets/save-sync-flow.mp4)。
+上图是 **After，发布 3（设计，尚未实现）** 的设计动画：作者点 Publish，"Publishing…"，对话框关闭，宏在页面上带 cloud-arrow-up 图标，悬停显示 "Not synced yet…"；之后再看页面时旋转的 "Syncing…"，同步后图标消失；最后是其他人看到的同一个宏：同步前什么也没有，同步后正常显示。机制尚未实现，这不是产品录屏。MP4 版本：[save-sync-flow.mp4](0013-assets/save-sync-flow.mp4)。
+
+### 5.0 After，发布 2（真实，PR 构建，用请求覆盖强制失败）
+
+PR #1418 的 PR 构建，robot 测试账号，真实编辑器；宿主页的 `fetch` 对 `POST/PUT /wiki/api/v2/custom-content` 和页面探测 GET 返回生产签名 404（方法见 #1418 证据 README，提交 `385ce17`）。字幕显示真实耗时和播放速度。
+
+**全部重试失败：** 约 15 s 的 "Publishing…"，然后一行中性文字，编辑器保持打开；再点 Publish 重复一轮，最多一行。MP4：[release2-after-fail.mp4](0013-assets/release2-after-fail.mp4)。
+
+![After，发布 2：重试全部失败](0013-assets/release2-after-fail.gif)
+
+**短暂失败：** 前两次请求 404，第二次重试在 Publish 后约 10 s 到达 Confluence，静默保存，编辑器关闭，没有任何提示。MP4：[release2-after-transient.mp4](0013-assets/release2-after-transient.mp4)。
+
+![After，发布 2：第二次重试成功](0013-assets/release2-after-transient.gif)
+
+| 重试中（Publishing…） | 放弃后的一行文字 | Graph 编辑器，放弃后 |
+|---|---|---|
+| ![](0013-assets/release2-after-transient-publishing-1440.png) | ![](0013-assets/release2-after-line-1440.png) | ![](0013-assets/release2-after-graph-new-1440.png) |
+
+下面 5.1–5.7 是**发布 3（设计，尚未实现）**。
 
 ### 5.1 Publish 的顺序
 
 ```
 用户点 Publish（按钮显示 "Publishing…"）
   │
-  ├─ 1. 写内容（create / update custom content），失败时静默重试 3 次
+  ├─ 1. 写内容（create / update custom content），失败时静默重试 3 次（间隔 2、4、8 s，连同请求约 15 s）
   ├─ 2. 写本地副本（同步写入），读回确认
   ├─ 3. 提交宏配置（view.submit）           ← 无论第 1 步是否成功，都提交并关闭
   └─ view.submit 之后不再做任何事
 ```
 
-- 重试期间只显示正常的 "Publishing…"，不显示失败。
-- 重试用完后仍然提交宏并关闭编辑器：发布之后，宏一定在页面上。
+- 重试期间只显示正常的 "Publishing…"，不显示失败。重试窗口约 15 s（间隔 2、4、8 s）；更长的中断交给发布 3 的后台同步。
+- 重试用完后仍然提交宏并关闭编辑器：发布之后，宏一定在页面上（发布 3 的目标）。
+- **发布 2（PR #1418，已合并 `84afd5083`）的过渡行为：** 重试用完后编辑器**保持打开**，草稿写入本地并读回确认，显示一行中性文字 "Couldn't sync to Confluence right now. Your changes are kept in this browser."，Publish 可再点。发布 3 落地（view.submit 一定提交、后台同步、状态图标）之前一直如此。真实录屏见 5.0。
 - 只有第 2 步失败（本地副本保不住）时，才按 P3 打断用户。
 
 ### 5.2 draftKey
@@ -127,7 +146,7 @@
 
 tooltip 只说状态，不给操作指示。
 
-### 5.7 设计截图（Figma 03.08，1x）
+### 5.7 设计截图：After，发布 3（设计，尚未实现；Figma 03.08，1x）
 
 来源：[Figma 画板 812:592](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=812-592)。图中页面和图表都是示例内容。
 

@@ -198,7 +198,7 @@ export const TRANSIENT_GIVE_UP_KEY = 'transientAccessGaveUp';
 /**
  * True when saveWithTransientRetry rethrew after giving up on the
  * transient-access shape. Editors then show the sticky notice
- * (utils/saveFailureNotice.ts) instead of the timed toast.
+ * (utils/syncFailedLine.ts, after flushing the draft) instead of the timed toast.
  */
 export function isTransientAccessGiveUp(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && (error as any)[TRANSIENT_GIVE_UP_KEY] === true);

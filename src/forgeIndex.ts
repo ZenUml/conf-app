@@ -1408,7 +1408,7 @@ EventBus.$on('save', async () => {
   try {
     // A create refused with the transient-access shape (bare Not Found + host
     // page unreachable) is retried automatically for about a minute while the
-    // Publish button reads "Retrying… (n/m)"; every other failure lands in the
+    // Publish button stays "Publishing…"; every other failure lands in the
     // catch below at once. See model/saveFailureDiagnosis.ts.
     id = await saveWithTransientRetry(
       () => saveToPlatform(store.state.diagram),

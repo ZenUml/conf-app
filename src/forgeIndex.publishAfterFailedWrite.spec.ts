@@ -225,6 +225,34 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(h.toast).toHaveBeenCalled();
   });
 
+  // Flag OFF = release 2 exactly (division decision 2026-12-05).
+  it('flag OFF: a transient give-up shows the neutral line without a save probe', async () => {
+    h.flagOn = false;
+    const { TRANSIENT_GIVE_UP_KEY, diagnoseSaveFailure } = await import('@/model/saveFailureDiagnosis');
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, [TRANSIENT_GIVE_UP_KEY]: true }));
+    const save = await loadSaveHandler();
+    await save();
+    expect(diagnoseSaveFailure).not.toHaveBeenCalled();
+    expect(await emitted()).toContain('save-failed-transient');
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('flag OFF: the byline editor shows the diagnosed toast, as in release 2', async () => {
+    h.flagOn = false;
+    const { default: forgeGlobal } = await import('@/model/globals/forgeGlobal');
+    const prev = (forgeGlobal as any).forgeContext.moduleKey;
+    (forgeGlobal as any).forgeContext.moduleKey = 'zenuml-byline-diagrams';
+    try {
+      h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Server'), { status: 503 }));
+      const save = await loadSaveHandler();
+      await save();
+      expect(h.toast).toHaveBeenCalled();
+      expect(await emitted()).not.toContain('save-failed-transient');
+    } finally {
+      (forgeGlobal as any).forgeContext.moduleKey = prev;
+    }
+  });
+
   it('nothing runs after view.submit', async () => {
     let after = 0;
     h.view.submit.mockImplementation(async () => {

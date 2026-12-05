@@ -139,6 +139,7 @@
 | Feature | IV • inline-viewer | FV • fullscreen-viewer | ADV • api-document-viewer | EV • embedded-viewer | SP • source-panel | MAV • mcp-app-view | ESP • external-share-preview | DE • document-export |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [F02 编辑宏内容](#f02) | ↗ | · | G | · | · | · | · | · |
+| [F03 保存与发布](#f03) | A | A | · | · | · | · | · | · |
 | [F04 复制后的独立性](#f04) | G | · | · | · | · | · | · | · |
 | [F10 查看器内重命名](#f10) | G | · | · | · | · | · | · | · |
 | [F19 API 规范编辑](#f19) | · | · | G | · | · | · | · | · |
@@ -285,11 +286,18 @@
 
 **能力**：将源内容写入 Confluence，再按入口完成宏配置/宿主关闭。
 
-**交互面**：`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`external-agent` G。
+**交互面**：`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`inline-viewer` A；`fullscreen-viewer` A；`external-agent` G。
 
-**契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。写正文时 Confluence 若返回裸 `Not Found` 且宿主页探针也 404（`bare_not_found` + `page_unreachable`），`editor`、`fullscreen-editor`（文字 Header）和 `graph-editor`（Publishing 覆盖层）静默自动重试 3 次（间隔 2/4/8 s，整个窗口约 15 s），期间只显示正常的 `Publishing…`。仍失败时编辑器保持打开，先同步写入本地草稿并读回校验，成功后在原 toast 位置显示一行中性提示 “Couldn't sync to Confluence right now. Your changes are kept in this browser.”（重复失败不叠加）；草稿写入失败则显示通用的 “Failed to save. Please try again.”。页面不可达时不再提示“先发布页面”。其他形状（`container_not_found`、页面可读的权限 404、非 404）不重试，仍走原 toast。`openapi-editor`、`asyncapi-editor`、`embed-picker` 不在此范围。失败探针在页面不可达时另读一次所在空间（`space_probe_status`），并记录 `page_created_at`、`auto_retry_attempt`、`auto_retry_scheduled`、真实 HTTP 状态。验证状态：单元测试覆盖；实时站点验证见 PR 证据。
+**契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
 
-**代码证据**：[src/model/ContentProvider/Persistence.ts:42](src/model/ContentProvider/Persistence.ts#L42)；[src/model/saveFailureDiagnosis.ts:307](src/model/saveFailureDiagnosis.ts#L307)；[src/model/saveFailureDiagnosis.ts:147](src/model/saveFailureDiagnosis.ts#L147)；[src/forgeIndex.ts:1405](src/forgeIndex.ts#L1405)；[src/forge-graph-editor.ts:97](src/forge-graph-editor.ts#L97)；[src/components/Header/Header.vue:259](src/components/Header/Header.vue#L259)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:512](src/components/DrawIoExtension/ForgeGraphEditor.vue#L512)；[src/utils/syncFailedLine.ts:14](src/utils/syncFailedLine.ts#L14)；[src/utils/draftStore.ts:155](src/utils/draftStore.ts#L155)；[src/model/ApWrapper2.ts:432](src/model/ApWrapper2.ts#L432)；[src/forgeIndex.ts:1475](src/forgeIndex.ts#L1475)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:83](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L83)；[src/components/DocumentList/DocumentList.vue:264](src/components/DocumentList/DocumentList.vue#L264)；[src/forge-asyncapi-embed-editor.ts:36](src/forge-asyncapi-embed-editor.ts#L36)。
+本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`）：
+- 写正文的短暂失败（裸 `Not Found` + 宿主页不可达、429、5xx、网络失败、bridge 超时）静默重试 3 次（2/4/8 s，约 15 s），只显示 `Publishing…`；4xx 校验错误不重试。
+- 仍失败时 Publish 照样生效：先同步写本地副本（`zenuml.sync.<cloudId>.dk:<draftKey>` 或 `cc:<contentId>`，记录作者 accountId 和基线版本）并读回，再提交宏（新建：`view.submit({draftKey})`，不写 id、不写 uuid；不可提交的界面：`view.close()`），提交之后不再做事。只有本地副本写不进去才不关闭并打断（P3）。探针证明缺 "Add attachments" 权限（E1）时编辑器保持打开并说明原因。byline 编辑器没有宏可提交：保持打开，显示发布 2 的中性一行。
+- 每次 create 把 draftKey 写进宏配置和正文。带 draftKey、没有 id 的宏只在宿主页 custom content 中按 draftKey 查找（两种内容类型、跟随分页，取最新）；找到则正常渲染和编辑，下一次从页面编辑器 Publish 时回写 id（Bound）；找不到时只有持有本地副本的作者浏览器渲染，其他人什么也看不到（P4）。
+- 作者浏览器打开页面时在后台同步本地副本（每图每浏览器最多 5 分钟一次，无放弃上限）：create 先按 draftKey 查找，同内容视为已同步，不同内容为冲突；edit 只在 Confluence 版本仍等于基线时 PUT 下一版本，否则为冲突，保留副本、不覆盖。查看器标题旁显示状态图标（同步中旋转、未同步 cloud-arrow-up、E1 Failed），同步成功后图标消失、副本清除。每次状态变化发 `diagram_sync_*` / `diagram_draft_key_bound` / `local_copy_write_failed` 事件。
+- 失败探针在页面不可达时另读一次所在空间（`space_probe_status`），并记录 `page_created_at`、`auto_retry_attempt`、`auto_retry_scheduled`、真实 HTTP 状态。验证状态：单元测试覆盖；实时站点验证见 PR 证据。
+
+**代码证据**：[src/model/ContentProvider/Persistence.ts:42](src/model/ContentProvider/Persistence.ts#L42)；[src/model/saveFailureDiagnosis.ts:307](src/model/saveFailureDiagnosis.ts#L307)；[src/model/sync/publishCommit.ts:1](src/model/sync/publishCommit.ts#L1)；[src/model/sync/editorFailedPublish.ts:1](src/model/sync/editorFailedPublish.ts#L1)；[src/model/sync/localCopy.ts:1](src/model/sync/localCopy.ts#L1)；[src/model/sync/draftKeyLookup.ts:1](src/model/sync/draftKeyLookup.ts#L1)；[src/model/sync/backgroundSync.ts:1](src/model/sync/backgroundSync.ts#L1)；[src/model/sync/viewerSync.ts:1](src/model/sync/viewerSync.ts#L1)；[src/components/SyncStatus/SyncStatusIcon.vue:1](src/components/SyncStatus/SyncStatusIcon.vue#L1)；[src/forge-graph-editor.ts:97](src/forge-graph-editor.ts#L97)；[src/forge-graph-viewer.ts:1](src/forge-graph-viewer.ts#L1)；[src/utils/syncFailedLine.ts:14](src/utils/syncFailedLine.ts#L14)；[src/model/ApWrapper2.ts:432](src/model/ApWrapper2.ts#L432)；[src/forgeIndex.ts:1475](src/forgeIndex.ts#L1475)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:83](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L83)；[src/components/DocumentList/DocumentList.vue:264](src/components/DocumentList/DocumentList.vue#L264)；[src/forge-asyncapi-embed-editor.ts:36](src/forge-asyncapi-embed-editor.ts#L36)。
 
 <a id="f04"></a>
 ### F04 · 复制后的独立性 — `copy-independence`
@@ -353,7 +361,7 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`graph-editor` G；`openapi-editor` G。
 
-**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。文字保存有标题要求，Graph 发布会等待 ensureTitle；OpenAPI 的标题与规范 info.title 同步。并非所有格式都使用同一标题输入组件。
+**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。并非所有格式都使用同一标题输入组件。
 
 **代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:181](src/components/Header/Header.vue#L181)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/react/Header.tsx:196](src/components/react/Header.tsx#L196)；[src/components/react/OpenApiTitleInput.tsx:49](src/components/react/OpenApiTitleInput.tsx#L49)。
 
@@ -375,7 +383,7 @@
 
 **交互面**：`editor` A；`fullscreen-editor` A；`graph-editor` A；`openapi-editor` A；`embed-picker` A。
 
-**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定、30 天过期的 draftStore；发布成功后清除。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
+**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定、30 天过期的 draftStore；发布成功后清除。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
 
 **代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:417](src/components/Header/Header.vue#L417)；[src/components/react/Header.tsx:77](src/components/react/Header.tsx#L77)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:113](src/components/DrawIoExtension/ForgeGraphEditor.vue#L113)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
 

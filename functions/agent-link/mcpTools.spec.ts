@@ -289,6 +289,12 @@ describe('dispatchTool — update_diagram guardrail (charter §4-C)', () => {
       'Bob->AuthService: validate the supplied credentials',
       'AuthService->Bob: token issued successfully',
       'Bob->Alice: here is your fresh session token',
+      'Alice->Bob: fetch the current user profile',
+      'Bob->Alice: profile payload has been returned',
+      'Alice->Bob: update the notification preferences',
+      'Bob->PrefService: store the new preferences',
+      'PrefService->Bob: preferences saved',
+      'Bob->Alice: your preferences were updated',
     ].join('\n');
     const { ctx, forwardToMacro } = makeCtxWithSnapshot({ diagramType: 'Sequence', dsl: big });
     try {
@@ -300,6 +306,10 @@ describe('dispatchTool — update_diagram guardrail (charter §4-C)', () => {
       expect(((err as ToolError).data as { reason: string }).reason).toBe('data_loss');
     }
     expect(forwardToMacro).not.toHaveBeenCalled();
+
+    // The same source with confirmLargeRemoval is the user's own removal: forwarded.
+    await dispatchTool('update_diagram', { dsl: 'A->B: hi', confirmLargeRemoval: true }, ctx);
+    expect(forwardToMacro).toHaveBeenCalledWith('update_diagram', { dsl: 'A->B: hi', summary: undefined });
   });
 
   it('forwards valid DSL and attaches the semantic before/after diff to the result', async () => {

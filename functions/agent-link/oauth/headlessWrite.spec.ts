@@ -27,7 +27,6 @@ const ORIGIN = 'https://conf-stg-lite.zenuml.com';
 const CLOUD = '11111111-2222-4333-8444-555555555555';
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
 const ENV_ID = '26ad8f7e-aa24-4afe-83a3-e8216f9e5220';
-/** Long enough to clear the guard's DATA_LOSS_MIN_CURRENT_NONWS floor. */
 /**
  * The ZenUML parser's first call loads its grammar and can take several
  * seconds on a cold worker, which made the guard-touching tests flake against
@@ -35,7 +34,8 @@ const ENV_ID = '26ad8f7e-aa24-4afe-83a3-e8216f9e5220';
  */
 const GUARD_TIMEOUT_MS = 30_000;
 
-const CURRENT_DSL = Array.from({ length: 20 }, (_, i) => `A${i}.method${i}()`).join('\n');
+/** Long enough that a truncation removes more than the guard's DATA_LOSS_MIN_REMOVED_NONWS floor. */
+const CURRENT_DSL = Array.from({ length: 40 }, (_, i) => `A${i}.method${i}()`).join('\n');
 
 function memoryStore(): { store: GrantStore; kv: Map<string, string> } {
   const kv = new Map<string, string>();
@@ -764,6 +764,48 @@ describe('write analytics', () => {
       expect(e.properties.guardrail_dsl_kind).toBeUndefined();
     }
     expect(toolCalls[0].properties.mcp_tool_outcome).toBe('tool_error');
+  }, GUARD_TIMEOUT_MS);
+
+  it('records how an accepted update compares, and which diagram, without the id', async () => {
+    const dsl = `${CURRENT_DSL}\nB.x()`;
+    const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl },
+    });
+    expect(toolCalls[0].properties.mcp_tool_outcome).toBe('success');
+    for (const e of [events[0], toolCalls[0]]) {
+      expect(e.properties).toMatchObject({
+        input_source_length: CURRENT_DSL.length,
+        output_source_length: dsl.length,
+        guardrail_kept_pct: expect.any(Number),
+        custom_content_id_hash: expect.stringMatching(/^[0-9a-f]{16}$/),
+      });
+      expect(e.properties.guardrail_kept_pct).toBeGreaterThanOrEqual(100);
+      expect(e.properties.guardrail_overridden).toBeUndefined();
+    }
+    expect(JSON.stringify([events, toolCalls])).not.toContain('cc-1');
+  }, GUARD_TIMEOUT_MS);
+
+  it('records a confirmed large removal as overridden, with the same diagram hash as its refusal', async () => {
+    const refused = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()' },
+    });
+    vi.unstubAllGlobals();
+    const confirmed = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()', confirmLargeRemoval: true },
+    });
+    expect(confirmed.toolCalls[0].properties.mcp_tool_outcome).toBe('success');
+    for (const e of [confirmed.events[0], confirmed.toolCalls[0]]) {
+      expect(e.properties).toMatchObject({
+        guardrail_overridden: true,
+        output_source_length: 'A.one()'.length,
+        custom_content_id_hash: refused.toolCalls[0].properties.custom_content_id_hash,
+      });
+      expect(e.properties.guardrail_kept_pct).toBeLessThan(80);
+    }
+    expect(refused.events[0].properties.custom_content_id_hash).toMatch(/^[0-9a-f]{16}$/);
   }, GUARD_TIMEOUT_MS);
 
   it('says a refusal was a parse error, and never sends the source', async () => {

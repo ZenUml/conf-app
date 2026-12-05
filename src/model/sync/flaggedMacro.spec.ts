@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { editorBlockForFlaggedLookup, resolveFlaggedMacro, resetFlaggedMacroResolution } from './flaggedMacro';
+import { resolveFlaggedMacro, resetFlaggedMacroResolution } from './flaggedMacro';
 
 const KEY = 'abcdef0123456789abcd';
 const types = () => ['ac:x:zenuml-content-sequence'];
@@ -53,13 +53,3 @@ describe('resolveFlaggedMacro: a failed lookup', () => {
   });
 });
 
-describe('editorBlockForFlaggedLookup', () => {
-  it.each([
-    [{ flagged: true, lookup: 'failed' }, false, 'draft-key-lookup-failed'],
-    [{ flagged: true, lookup: 'failed' }, true, null],
-    [{ flagged: true, lookup: 'not_found' }, false, null],
-    [{ flagged: false, lookup: 'skipped' }, false, null],
-  ] as const)('%j, own copy %s -> %s', (r, hasCopy, expected) => {
-    expect(editorBlockForFlaggedLookup(r as any, hasCopy)).toBe(expected);
-  });
-});

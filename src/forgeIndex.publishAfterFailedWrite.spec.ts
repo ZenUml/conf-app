@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // retries, Publish still takes effect. Order: local copy written and read
 // back -> view.submit (draftKey, no content id) -> nothing after. Only a
 // local copy that cannot be kept stops the commit (P3). E1 (proven missing
-// permission) and E2 (legacy load blocked) keep the editor open. Harness from
+// permission) commits with state Failed (review item 9). A permanent refusal
+// (4xx, review item 5) and E2 (legacy load blocked) keep the editor open.
+// Behind local-first-sync-enabled (review B2): off = release 2. Harness from
 // forgeIndex.publishDraftCommit.spec.ts.
 const h = vi.hoisted(() => ({
   saveToPlatform: vi.fn(),
@@ -14,6 +16,13 @@ const h = vi.hoisted(() => ({
   isInserting: vi.fn(),
   isConfiguring: vi.fn(),
   view: { close: vi.fn(), submit: vi.fn() },
+  flagOn: true,
+  config: {} as Record<string, string>,
+  request: vi.fn(async () => ({ results: [] })),
+}));
+vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/apis/aiTitleFeatureFlag')>()),
+  isLocalFirstSyncEnabled: vi.fn(async () => h.flagOn),
 }));
 
 vi.mock('@/model/globals', () => ({
@@ -24,6 +33,8 @@ vi.mock('@/model/globals', () => ({
       isLite: vi.fn(() => false),
       isDisplayMode: vi.fn(() => true),
       loadCustomContentWithOrphanRecovery: vi.fn(),
+      request: h.request,
+      getMacroContentTypes: vi.fn(() => ['ac:x:zenuml-content-sequence']),
     },
   },
 }));
@@ -33,7 +44,7 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
     moduleKey: 'zenuml-graph-macro-lite',
     cloudId: 'cloud-1',
     accountId: 'acc-author',
-    extension: { type: 'confluence:macro', content: { id: '100' }, config: {} },
+    extension: { type: 'confluence:macro', content: { id: '100' }, config: h.config },
   })),
   isEditorMode: vi.fn(async () => false),
   isFullscreenMode: vi.fn(async () => false),
@@ -121,6 +132,9 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     vi.resetModules();
     localStorage.clear();
     sessionStorage.clear();
+    h.flagOn = true;
+    h.config = {};
+    h.request.mockResolvedValue({ results: [] });
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, errorShape: 'bare_not_found' }));
     h.isInserting.mockResolvedValue(true);
     h.isConfiguring.mockResolvedValue(false);
@@ -180,14 +194,50 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(await emitted()).toContain('save-error');
   });
 
-  it('keeps the editor open with the cause when the probe proves the permission is missing (E1)', async () => {
+  it('E1 (proven missing permission) commits and closes with state Failed (ADR 5.1, review item 9)', async () => {
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, errorShape: 'bare_not_found', permissionGap: true }));
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.submit).toHaveBeenCalledTimes(1);
+    expect(h.view.submit.mock.calls[0][0].config.draftKey).toBe(KEY);
+    expect(JSON.parse(localStorage.getItem(`zenuml.sync.cloud-1.dk:${KEY}`)!)).toMatchObject({ state: 'failed', failure: 'no_create_permission' });
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it.each([400, 413, 422])('a permanent %s is refused (E2): editor open, neutral line, nothing committed (review item 5)', async (status) => {
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Bad'), { status }));
     const save = await loadSaveHandler();
     await save();
     expect(h.view.submit).not.toHaveBeenCalled();
     expect(h.view.close).not.toHaveBeenCalled();
-    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Add attachments') }));
+    expect(await emitted()).toContain('save-failed-transient');
     expect(localCopyKeys()).toEqual([]);
+  });
+
+  it('with the flag OFF behaves as release 2: no commit, no local copy (review B2)', async () => {
+    h.flagOn = false;
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Server'), { status: 503 }));
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.view.close).not.toHaveBeenCalled();
+    expect(localCopyKeys()).toEqual([]);
+    expect(h.toast).toHaveBeenCalled();
+  });
+
+  it('nothing runs after view.submit', async () => {
+    let after = 0;
+    h.view.submit.mockImplementation(async () => {
+      const { default: EventBus } = await import('@/EventBus');
+      const before = vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length;
+      await Promise.resolve();
+      after = before;
+    });
+    const save = await loadSaveHandler();
+    await save();
+    await new Promise((r) => setTimeout(r, 0));
+    const { default: EventBus } = await import('@/EventBus');
+    expect(vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length).toBe(after);
   });
 
   it('a failed edit of an existing diagram keeps a copy keyed by content id with its base version, then closes', async () => {

@@ -73,7 +73,6 @@ import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSes
 import { newDraftKey } from '@/model/sync/draftKey';
 import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
 import { guardCreateRetries } from '@/model/sync/createGuard';
-import { editorBlockForFlaggedLookup } from '@/model/sync/flaggedMacro';
 import { renderNothingForUnsyncedMacro } from '@/model/sync/unsyncedMacroView';
 import { seedEditorDocFromLocalCopy } from '@/model/sync/editorSeed';
 import { offerLocalCopyThroughRestoreBanner } from '@/model/sync/restoreOffer';
@@ -94,6 +93,8 @@ let recoveryPageId: string | undefined;
 // the next Publish from the page editor).
 let macroDraftKey: string | undefined;
 let boundByDraftKey = false;
+// The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
+let macroIsFlagged = false;
 
 // Initialize critical path rendering first
 async function initializeCriticalPath() {
@@ -441,6 +442,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   const customContentId = configContentId || flaggedMacro.foundId;
   originalCustomContentId = configContentId;
   boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
+  macroIsFlagged = flaggedMacro.flagged;
   macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
   recoveryPageId = context.extension?.content?.id;
   // The author's own browser: show the sync state of its local copy and sync
@@ -995,13 +997,6 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       inserting: !!context.extension?.macro?.isInserting,
       configuring: !!context.extension?.macro?.isConfiguring,
     });
-    // ADR-0013: a flagged macro whose lookup failed must not publish over the
-    // real diagram (see editorBlockForFlaggedLookup).
-    const lookupBlock = editorBlockForFlaggedLookup(
-      flaggedMacro,
-      !!findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey)),
-    );
-    if (!publishBlock && lookupBlock) store.commit('setPublishBlock', lookupBlock);
     if (publishBlock) {
       store.commit('setPublishBlock', publishBlock);
       trackAnalyticsEvent('editor_publish_blocked_fork_unlinkable', {
@@ -1428,7 +1423,8 @@ import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { diagnoseSaveFailure, provesNoCreatePermission, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
+import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
+import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
 import { clearLocalCopy } from '@/model/sync/localCopy';
@@ -1447,7 +1443,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown): Promise<void> {
+async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: 'no_create_permission'): Promise<void> {
   const diagram: any = store.state.diagram;
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
@@ -1461,6 +1457,7 @@ async function commitSequencePublishAfterFailedWrite(error: unknown): Promise<vo
     baseVersion: loadedCustomContentVersion(contentId),
     configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
     error,
+    failure,
   });
   if (result === 'not-committable') {
     // A copied or legacy macro: stay open with the neutral line (Header.vue
@@ -1517,6 +1514,8 @@ EventBus.$on('save', async () => {
   // there always return a new id, but writing it back would repoint the
   // macro at a blank new record.
   const sourceId = store.state.diagram.id ? String(store.state.diagram.id) : '';
+  // Review B2: release 3 behind local-first-sync-enabled.
+  const localFirstOn = await isLocalFirstSyncEnabled();
 
   let id: string;
   try {
@@ -1528,14 +1527,17 @@ EventBus.$on('save', async () => {
       // A retried create first looks up by draftKey: an earlier attempt may
       // have landed although its answer was lost (ADR-0013 5.5).
       guardCreateRetries(() => saveToPlatform(store.state.diagram), {
-        isCreate: () => !store.state.diagram.id,
+        // Release 3 looks up before every create; a flagged macro always does
+        // (an older-looking path must never create it blind).
+        isCreate: () => !store.state.diagram.id && (localFirstOn || macroIsFlagged),
+        body: () => store.state.diagram as any,
         draftKey: () => (store.state.diagram as any).draftKey || macroDraftKey,
         pageId: () => recoveryPageId,
         findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
       }),
       { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
       globals.apWrapper,
-      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
@@ -1575,14 +1577,6 @@ EventBus.$on('save', async () => {
       { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
       globals.apWrapper,
     );
-    // ADR-0013 E1 at Publish (owner 2026-12-05): only an admin can fix a
-    // missing "Add attachments" permission, so the editor stays open and says
-    // so; nothing is committed.
-    if (provesNoCreatePermission(error)) {
-      EventBus.$emit('save-error', error);
-      toast({ message, duration: 12000 });
-      return;
-    }
     // The byline editor has no macro to commit (owner 2026-12-05): it stays
     // open; Header.vue keeps the draft and shows the neutral line.
     if ((forgeGlobal.forgeContext as any)?.moduleKey === 'zenuml-byline-diagrams') {
@@ -1590,10 +1584,27 @@ EventBus.$on('save', async () => {
       EventBus.$emit('save-failed-transient');
       return;
     }
+    // Review B2: release 3 off = release 2 (neutral line after the transient
+    // shape gave up, the diagnosed toast otherwise; the editor stays open).
+    if (!localFirstOn) {
+      EventBus.$emit('save-error', error);
+      if (isTransientAccessGiveUp(error)) EventBus.$emit('save-failed-transient');
+      else toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      return;
+    }
+    const failureClass = classifyPublishFailure(error);
+    // Review item 5 (ADR E2): a permanent answer is refused, not committed —
+    // the editor stays open with the neutral line and the proven draft.
+    if (failureClass === 'refused') {
+      EventBus.$emit('save-error', error);
+      EventBus.$emit('save-failed-transient');
+      return;
+    }
     // ADR-0013 5.1: Publish still takes effect. Local copy (proven), then the
     // macro is committed and the editor closes; the author's browser syncs it
-    // later. Nothing runs after the commit.
-    await commitSequencePublishAfterFailedWrite(error);
+    // later. E1 commits too, with state Failed (review item 9). Nothing runs
+    // after the commit.
+    await commitSequencePublishAfterFailedWrite(error, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 

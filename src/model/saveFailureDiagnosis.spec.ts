@@ -12,6 +12,7 @@ import {
   AUTO_RETRY_DELAYS_MS,
   isTransientAccessGiveUp,
   provesNoCreatePermission,
+  classifyPublishFailure,
 } from './saveFailureDiagnosis';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -527,5 +528,27 @@ describe('saveWithTransientRetry: other transient classes', () => {
     const thrown = await saveWithTransientRetry(vi.fn().mockRejectedValue(err), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep }).catch((e) => e);
     expect(provesNoCreatePermission(thrown)).toBe(true);
     expect(provesNoCreatePermission(withStatus(500))).toBe(false);
+  });
+});
+
+// Review items 5 and 9: which failed Publish commits the macro.
+describe('classifyPublishFailure', () => {
+  const s = (status: number, extra: any = {}) => Object.assign(new Error(`HTTP ${status}`), { status, ...extra });
+  it.each([
+    ['bare 404 + page unreachable (transient access)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'page_unreachable' } }), 'commit'],
+    ['bare 404, probe failed (unproven)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'failed' } }), 'commit'],
+    ['bare 404 + proven missing permission (E1)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'ok', can_create_cc_type: false } }), 'commit-failed-permission'],
+    ['409', s(409), 'commit'],
+    ['429', s(429), 'commit'],
+    ['500', s(500), 'commit'],
+    ['network', new TypeError('Failed to fetch'), 'commit'],
+    ['no status (unknown)', new Error('weird'), 'commit'],
+    ['400', s(400), 'refused'],
+    ['403', s(403), 'refused'],
+    ['413', s(413), 'refused'],
+    ['422', s(422), 'refused'],
+    ['404 container not found', s(404, { errorShape: 'container_not_found' }), 'refused'],
+  ])('%s -> %s', (_l, err, expected) => {
+    expect(classifyPublishFailure(err)).toBe(expected);
   });
 });

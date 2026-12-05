@@ -33,6 +33,8 @@ export interface EditorFailedPublishInput {
    */
   configReferencesContent: boolean;
   error: unknown;
+  /** E1 (proven missing permission): the copy starts Failed. */
+  failure?: 'no_create_permission';
 }
 
 export type EditorFailedPublishResult = FailedPublishResult | 'not-committable';
@@ -67,6 +69,7 @@ export async function commitEditorPublishAfterFailedWrite(input: EditorFailedPub
     title: diagram.title || '',
     body,
     error: input.error,
+    failure: input.failure,
     track: trackAnalyticsEvent,
     beforeCommit: () => {
       // The local copy now holds the work: clear the typing draft, and do not

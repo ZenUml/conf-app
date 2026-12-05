@@ -57,17 +57,13 @@ export function decideEditDupGate(s: {
 // Publish up front (Header.vue reads store.state.publishBlock) instead of
 // letting #170's silent view.close() strand the fork.
 
-export type PublishBlockReason = 'same-page-duplicate' | 'cross-page' | 'draft-key-lookup-failed';
+export type PublishBlockReason = 'same-page-duplicate' | 'cross-page';
 
 export const PUBLISH_BLOCK_MESSAGES: Record<PublishBlockReason, string> = {
   'same-page-duplicate':
     'This diagram has multiple copies on this page. To edit this one, open the page in edit mode and edit the macro there.',
   'cross-page':
     'This diagram lives on another page. Edit it there, or open this page in edit mode and edit the macro there.',
-  // ADR-0013 (flagged macro, lookup failed): publishing here could replace the
-  // real diagram with this empty one.
-  'draft-key-lookup-failed':
-    "This diagram couldn't be loaded right now, so it can't be published from here. Close the editor and open it again.",
 };
 
 export function decidePublishBlock(s: {

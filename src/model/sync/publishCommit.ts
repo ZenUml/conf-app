@@ -9,7 +9,7 @@
 // the user's work could be lost, which is the one case that may interrupt
 // (P3).
 
-import { writeLocalCopySync, type LocalCopy } from './localCopy';
+import { writeLocalCopySync, type LocalCopy, type LocalCopyFailure } from './localCopy';
 
 export type FailedPublishResult = 'committed' | 'local-copy-failed' | 'commit-failed';
 
@@ -33,6 +33,8 @@ export interface FailedPublishInput {
   track?: (event: any, props: any) => void;
   now?: () => number;
   error?: unknown;
+  /** E1: the probe proved the author cannot create; the copy starts Failed. */
+  failure?: LocalCopyFailure;
 }
 
 export async function commitFailedPublish(input: FailedPublishInput): Promise<FailedPublishResult> {
@@ -59,7 +61,8 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
     body: input.body,
     keptAt: (input.now ?? Date.now)(),
     attemptCount: 0,
-    state: 'not_synced',
+    state: input.failure ? 'failed' : 'not_synced',
+    ...(input.failure ? { failure: input.failure } : {}),
   };
   const kept = keyed && !!input.cloudId && !!input.accountId && writeLocalCopySync(input.cloudId, copy);
   if (!kept) {
@@ -73,7 +76,8 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
   const status = err?.status ?? err?.statusCode;
   track('diagram_sync_deferred', {
     ...base,
-    sync_state: 'not_synced',
+    sync_state: copy.state,
+    ...(input.failure ? { failure_reason: input.failure } : {}),
     ...(typeof status === 'number' ? { http_status: status } : {}),
     ...(err?.errorShape ? { error_shape: err.errorShape } : {}),
   });

@@ -2,12 +2,11 @@ import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
-import { diagnoseSaveFailure, provesNoCreatePermission, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
+import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
+import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import { newDraftKey } from "@/model/sync/draftKey";
 import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext } from "@/model/sync/authorSync";
 import { guardCreateRetries } from "@/model/sync/createGuard";
-import { editorBlockForFlaggedLookup } from "@/model/sync/flaggedMacro";
-import { PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
 import { seedEditorDocFromLocalCopy } from "@/model/sync/editorSeed";
 import { offerLocalCopyThroughRestoreBanner } from "@/model/sync/restoreOffer";
 import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPublish";
@@ -70,8 +69,8 @@ let recoveryPageId: string | undefined;
 let macroDraftKey: string | undefined;
 let boundByDraftKey = false;
 let loadedBaseVersion: number | undefined;
-// ADR-0013: set when a flagged macro's lookup failed (editorBlockForFlaggedLookup).
-let publishRefusal: string | null = null;
+// The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
+let macroIsFlagged = false;
 
 // Returns true when the save was accepted and the redirect (view.submit /
 // close) is scheduled — the caller keeps the "Publishing…" overlay up until the
@@ -83,10 +82,6 @@ type GraphEditorSavePayload = {
 };
 
 async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolean> {
-  if (publishRefusal) {
-    toast({ message: publishRefusal, duration: 8000 });
-    return false;
-  }
   // The editor sends both independent documents on every publish, so a mode
   // switch cannot overwrite Diagram content with Board XML.
   const { graphXml, boardGraphXml } = payload;
@@ -113,6 +108,8 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
   // still points at the source content while the new one sits orphaned.
   // The truthy-guard is load-failure protection (NULL_DIAGRAM fallback).
   const sourceId = diagram?.id ? String(diagram.id) : '';
+  // Review B2: release 3 behind local-first-sync-enabled.
+  const localFirstOn = await isLocalFirstSyncEnabled();
 
   let id: string;
   try {
@@ -122,14 +119,15 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     id = await saveWithTransientRetry(
       // A retried create first looks up by draftKey (ADR-0013 5.5).
       guardCreateRetries(() => saveToPlatform(diagram), {
-        isCreate: () => !diagram.id,
+        isCreate: () => !diagram.id && (localFirstOn || macroIsFlagged),
+        body: () => diagram as any,
         draftKey: () => (diagram as any).draftKey || macroDraftKey,
         pageId: () => recoveryPageId,
         findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
       }),
       { surface: 'editor', macro_type: 'graph' },
       globals.apWrapper,
-      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
   } catch (error) {
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
@@ -152,10 +150,17 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     // A create-time 404 is probed once (save_failed_diagnosed); the result is
     // kept on the error, so E1 below is proven, never guessed.
     const message = await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
-    // ADR-0013 E1 at Publish (owner 2026-12-05): a proven missing permission
-    // keeps the editor open and names the cause; nothing is committed.
-    if (provesNoCreatePermission(error)) {
-      toast({ message, duration: 12000 });
+    // Review B2: release 3 off = release 2 (neutral line after the transient
+    // shape gave up, the diagnosed toast otherwise; the editor stays open).
+    if (!localFirstOn) {
+      if (isTransientAccessGiveUp(error)) EventBus.$emit('save-failed-transient');
+      else toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      return false;
+    }
+    const failureClass = classifyPublishFailure(error);
+    // Review item 5 (ADR E2): a permanent answer is refused, not committed.
+    if (failureClass === 'refused') {
+      EventBus.$emit('save-failed-transient');
       return false;
     }
     // ADR-0013 5.1: Publish still takes effect — local copy (proven), commit
@@ -171,6 +176,8 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       extraConfig: { [GRAPH_EDITOR_MODE_CONFIG_KEY]: getGraphEditorMode() },
       configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
       error,
+      // E1 commits too, with state Failed (review item 9).
+      failure: failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined,
     });
     if (result === 'committed') return true;
     if (result === 'not-committable') {
@@ -335,11 +342,7 @@ async function initializeMacro() {
   const customContentId = configContentId || flaggedMacro.foundId;
   boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
   macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
-  const lookupBlock = editorBlockForFlaggedLookup(
-    flaggedMacro,
-    !!findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey)),
-  );
-  publishRefusal = lookupBlock ? PUBLISH_BLOCK_MESSAGES[lookupBlock] : null;
+  macroIsFlagged = flaggedMacro.flagged;
   // The journey started before this resolved, so tell it what kind of session
   // it is now that we know. Drives macro_authoring_ended's operation_mode.
   setEditJourneyMeta({

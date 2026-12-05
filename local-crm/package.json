@@ -21,7 +21,7 @@
     "@types/react-dom": "=19.2.5",
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.5.0",
-    "postcss": "^8.4.31",
+    "postcss": "^8.5.23",
     "tailwindcss": "^4.2.4",
     "typescript": "^5.2.2",
     "vite": "^8.0.10",

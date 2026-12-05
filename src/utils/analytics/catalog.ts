@@ -2536,6 +2536,11 @@ export type AgentLinkMcpCloseSource = "done" | "close_button" | "backdrop" | "es
 // Fullscreen viewer), 'editor_new_diagram' (card over a new, untouched
 // diagram in the macro editor) and 'editor_tip' (tip in the editor's code
 // pane after sustained manual typing).
+// Viewer dialog rows (opened, client_selected, install_clicked, copied, closed)
+// carry the placement the dialog was opened from. Before the 2026-12 fix only
+// More-menu and Fullscreen-card opens did: a header-button open sent none, and
+// no copy, tab or close row sent one, so a null placement there means 'toolbar'
+// or unknown, never a separate entry.
 export type AgentLinkMcpButtonPlacement =
   | "toolbar"
   | "more_menu"

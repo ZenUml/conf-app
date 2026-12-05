@@ -3051,6 +3051,41 @@ describe('GenericViewer (chrome-less)', () => {
       )
     })
 
+    it('reports where the dialog was opened from on its opened, tab, copy and close events', async () => {
+      localStorage.clear()
+      const wrapper = mountViewer()
+      await flushPromises()
+      await wrapper.find('[data-testid="connect-mcp-btn"]').trigger('click')
+      await wrapper.find('[data-testid="connect-mcp-tab-claude_app"]').trigger('click')
+      ;(wrapper.vm as any).onConnectMcpCopied('setup', true)
+      await wrapper.find('[data-testid="connect-mcp-done"]').trigger('click')
+
+      for (const event of [
+        'agent_link_mcp_dialog_opened',
+        'agent_link_mcp_client_selected',
+        'agent_link_mcp_dialog_copied',
+        'agent_link_mcp_dialog_closed',
+      ]) {
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(event, expect.objectContaining({ mcp_button_placement: 'toolbar' }))
+      }
+    })
+
+    it('reports more_menu on events from a dialog opened from the More menu', async () => {
+      const wrapper = mountViewer()
+      await flushPromises()
+      ;(wrapper.vm as any).openConnectMcpDialog('header_more_menu')
+      await flushPromises()
+      expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+        'agent_link_mcp_dialog_opened',
+        expect.objectContaining({ mcp_button_placement: 'more_menu', action_location: 'header_more_menu' })
+      )
+      ;(wrapper.vm as any).closeConnectMcpDialog('escape')
+      expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+        'agent_link_mcp_dialog_closed',
+        expect.objectContaining({ mcp_button_placement: 'more_menu', mcp_close_source: 'escape' })
+      )
+    })
+
     it('shows in fullscreen too, and reports the fullscreen surface', async () => {
       ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', extension: { content: { id: '42' }, modal: { macroMode: 'fullscreen' } } } }
       const wrapper = mountViewer()

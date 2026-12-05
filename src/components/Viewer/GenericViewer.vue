@@ -702,6 +702,9 @@ export default {
     isDownloadingDebug: false,
     // Connect MCP dialog (ConnectMcpDialog.vue) — inline only.
     showConnectMcpDialog: false,
+    // Where the open dialog was opened from (AgentLinkMcpButtonPlacement), so
+    // every dialog event carries the same placement as its opened row.
+    connectMcpOpenPlacement: null,
     // MCP promo (mcpPromo.ts): the shared state, whether it allowed a promo
     // when the flag resolved, and whether this mount has since hidden it
     // (dismissed, CTA clicked, or the viewer copied from the dialog).
@@ -2463,12 +2466,22 @@ export default {
       this.showConnectMcpDialog = true;
       this.connectMcpOpenedAt = Date.now();
       this.connectMcpClient = rememberedMcpClient();
-      trackAnalyticsEvent('agent_link_mcp_dialog_opened', this.connectMcpAnalytics({
+      // The header button passes 'toolbar', the More menu 'header_more_menu',
+      // the promo card its placement. Until 2026-12 a header-button open sent
+      // no placement at all, so toolbar opens could not be told from the rest.
+      this.connectMcpOpenPlacement = where === 'header_more_menu' ? 'more_menu' : where;
+      trackAnalyticsEvent('agent_link_mcp_dialog_opened', this.connectMcpDialogAnalytics({
         mcp_client_choice: this.connectMcpClient,
         mcp_button_reveal: this.connectMcpEffectiveReveal,
-        ...(where === 'header_more_menu' ? { action_location: where, mcp_button_placement: 'more_menu' } : {}),
-        ...(where === 'fullscreen_card' ? { mcp_button_placement: where } : {}),
+        ...(where === 'header_more_menu' ? { action_location: where } : {}),
       }));
+    },
+    // Dialog events: the base props plus where this dialog was opened from.
+    connectMcpDialogAnalytics(extra = {}) {
+      return this.connectMcpAnalytics({
+        ...(this.connectMcpOpenPlacement ? { mcp_button_placement: this.connectMcpOpenPlacement } : {}),
+        ...extra,
+      });
     },
     onMcpPromoCta(placement) {
       this.mcpPromoHidden = true;
@@ -2484,7 +2497,7 @@ export default {
     closeConnectMcpDialog(source = 'close_button') {
       if (!this.showConnectMcpDialog) return;
       this.showConnectMcpDialog = false;
-      trackAnalyticsEvent('agent_link_mcp_dialog_closed', this.connectMcpAnalytics({
+      trackAnalyticsEvent('agent_link_mcp_dialog_closed', this.connectMcpDialogAnalytics({
         dwell_ms: Date.now() - this.connectMcpOpenedAt,
         mcp_close_source: source,
         mcp_client_choice: this.connectMcpClient,
@@ -2492,18 +2505,18 @@ export default {
     },
     onConnectMcpClientSelected(client) {
       this.connectMcpClient = client;
-      trackAnalyticsEvent('agent_link_mcp_client_selected', this.connectMcpAnalytics({ mcp_client_choice: client }));
+      trackAnalyticsEvent('agent_link_mcp_client_selected', this.connectMcpDialogAnalytics({ mcp_client_choice: client }));
     },
     onConnectMcpInstall(client) {
       this.mcpPromoState?.markEngaged();
-      trackAnalyticsEvent('agent_link_mcp_install_clicked', this.connectMcpAnalytics({ mcp_client_choice: client }));
+      trackAnalyticsEvent('agent_link_mcp_install_clicked', this.connectMcpDialogAnalytics({ mcp_client_choice: client }));
     },
     onConnectMcpCopied(target, ok, client = this.connectMcpClient) {
       if (ok) {
         this.mcpPromoState?.markEngaged();
         this.mcpPromoHidden = true;
       }
-      trackAnalyticsEvent('agent_link_mcp_dialog_copied', this.connectMcpAnalytics({
+      trackAnalyticsEvent('agent_link_mcp_dialog_copied', this.connectMcpDialogAnalytics({
         mcp_copy_target: target,
         mcp_client_choice: client,
         outcome: ok ? 'copied' : 'clipboard_failed',

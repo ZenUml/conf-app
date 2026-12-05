@@ -3,15 +3,19 @@ import { handleRenderRequest, MAX_SOURCE_CHARS, RENDER_TOOL } from './renderMcp'
 import { ZENUML_RENDER_CHEAT_SHEET } from './zenumlDslGuide';
 import { DIAGRAM_VIEW_URI, UI_MIME_TYPE } from './oauth/mcpApps';
 import { RENDER_LIMIT } from './renderRateLimit';
+import { MCP_TOOL_OUTCOMES, hashSessionId, mintSessionId } from './mcpAnalytics';
 
 const ORIGIN = 'https://conf-stg-lite.zenuml.com';
 const URL_ = `${ORIGIN}/mcp/render`;
 const VIEW_HTML = '<!doctype html><html><head><meta name="mcp-app" content="zenuml-diagram"><script type="module" src="./assets/view-abc.js"></script></head><body></body></html>';
 
+/** A session id as initialize mints it; requests carry it unless a test says otherwise. */
+const SESSION = mintSessionId({ name: 'test-client', version: '1.2' });
+
 function post(body: unknown, headers: Record<string, string> = {}): Request {
   return new Request(URL_, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': SESSION, ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 }
@@ -479,7 +483,7 @@ describe('POST /mcp/render', () => {
       const events = captureEvents();
       await call({ diagramType: 'nope', source: 'x' }, { MIXPANEL_TOKEN: 't' });
       const e = events.find((x) => x.event === 'agent_link_mcp_tool_called');
-      expect(e?.properties).toEqual(expect.objectContaining({ mcp_tool_outcome: 'tool_error', reason: 'bad_params' }));
+      expect(e?.properties).toEqual(expect.objectContaining({ mcp_tool_outcome: 'invalid_input', error_code: 'bad_params', reason: 'bad_params' }));
     });
 
     it('marks our own smoke checks, and only them, as internal', async () => {
@@ -489,7 +493,7 @@ describe('POST /mcp/render', () => {
       await handleRenderRequest(post(body), { MIXPANEL_TOKEN: 't' }, {});
       const calls = events.filter((x) => x.event === 'agent_link_mcp_tool_called');
       expect(calls[0].properties.internal_probe).toBe(true);
-      expect(calls[1].properties.internal_probe).toBeUndefined();
+      expect(calls[1].properties.internal_probe).toBe(false);
     });
 
     it.each([
@@ -503,26 +507,28 @@ describe('POST /mcp/render', () => {
       const events = captureEvents();
       const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-ai' } } };
       const toolCall = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
+      let session = '';
       for (const body of [init, toolCall]) {
-        await handleRenderRequest(
-          new Request(`${URL_}${search}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        const res = await handleRenderRequest(
+          new Request(`${URL_}${search}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'Mcp-Session-Id': session } : {}) }, body: JSON.stringify(body) }),
           { MIXPANEL_TOKEN: 't' },
           {},
         );
+        session ||= res.headers.get('Mcp-Session-Id') ?? '';
       }
       expect(events.map((e) => [e.event, e.properties.mcp_channel])).toEqual([
         ['agent_link_mcp_initialized', channel],
         ['agent_link_mcp_tool_called', channel],
       ]);
       expect(JSON.stringify(events)).not.toContain('somewhere-else');
-      expect(events.every((e) => e.properties.internal_probe === undefined)).toBe(true);
+      expect(events.every((e) => e.properties.internal_probe === false)).toBe(true);
     });
 
     it('treats ?via=internal as our own traffic, like the probe header', async () => {
       const events = captureEvents();
       const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
       const res = await handleRenderRequest(
-        new Request(`${URL_}?via=internal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        new Request(`${URL_}?via=internal`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': SESSION }, body: JSON.stringify(body) }),
         { MIXPANEL_TOKEN: 't' },
         {},
       );
@@ -535,6 +541,81 @@ describe('POST /mcp/render', () => {
       await rpc('initialize', { clientInfo: { name: 'claude-ai' } }, { MIXPANEL_TOKEN: 't' });
       const e = events.find((x) => x.event === 'agent_link_mcp_initialized');
       expect(e?.properties).toEqual(expect.objectContaining({ mcp_mode: 'render', mcp_client_name: 'claude-ai' }));
+    });
+  });
+
+  // MCP tracking spec v1 §2.2 / §4.1.
+  describe('sessions', () => {
+    const renderCall = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: secret-text' } } };
+    const initialize = (clientInfo: unknown) =>
+      handleRenderRequest(post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo } }, { 'Mcp-Session-Id': '' }), { MIXPANEL_TOKEN: 't' });
+
+    it('mints a session on initialize and files every event under its hash, with the client it named', async () => {
+      const events = captureEvents();
+      const res = await initialize({ name: 'claude-code', version: '2.1.3' });
+      const session = res.headers.get('Mcp-Session-Id')!;
+      expect(session).toMatch(/^[\x21-\x7e]+$/);
+      await handleRenderRequest(post(renderCall, { 'Mcp-Session-Id': session, 'CF-IPCountry': 'DE', 'CF-Connecting-IP': '203.0.113.7' }), { MIXPANEL_TOKEN: 't' });
+      const hash = await hashSessionId(session);
+      expect(hash).toMatch(/^[0-9a-f]{16}$/);
+      expect(events.map((e) => e.event)).toEqual(['agent_link_mcp_initialized', 'agent_link_mcp_tool_called']);
+      for (const e of events) {
+        expect(e.properties).toEqual(expect.objectContaining({
+          distinct_id: `render:${hash}`,
+          mcp_session_id: hash,
+          product_type: 'render-mcp',
+          surface: 'mcp',
+          mcp_client_name: 'claude-code',
+          mcp_client_version: '2.1.3',
+          server_version: expect.any(String),
+          internal_probe: false,
+        }));
+      }
+      expect(events[1].properties).toEqual(expect.objectContaining({ country: 'DE', duration_ms: expect.any(Number) }));
+      const sent = JSON.stringify(events);
+      expect(sent).not.toContain(session);
+      expect(sent).not.toContain('203.0.113.7');
+      expect(sent).not.toContain('secret-text');
+      expect(sent).not.toContain('unknown_user_account_id');
+    });
+
+    it('gives two sessions two distinct ids', async () => {
+      const events = captureEvents();
+      await initialize({ name: 'a', version: '1' });
+      await initialize({ name: 'a', version: '1' });
+      const ids = events.map((e) => e.properties.distinct_id);
+      expect(new Set(ids).size).toBe(2);
+    });
+
+    it('records unknown when initialize names no client', async () => {
+      const events = captureEvents();
+      await initialize(undefined);
+      expect(events[0].properties).toEqual(expect.objectContaining({ mcp_client_name: 'unknown', mcp_client_version: 'unknown' }));
+    });
+
+    it('sends nothing without a session of ours and counts the call in D1 instead', async () => {
+      const events = captureEvents();
+      const runs: unknown[][] = [];
+      const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => ({ count: 1 }), run: async () => { if (sql.includes('McpRenderUntracked')) runs.push(args); return {}; } }) }) };
+      for (const header of ['', 'not-a-session-of-ours']) {
+        const res = await handleRenderRequest(post(renderCall, { 'Mcp-Session-Id': header }), { MIXPANEL_TOKEN: 't', DB }, { nowMs: () => Date.UTC(2026, 11, 5, 10) });
+        expect(((await res.json()) as any).result.structuredContent.valid).toBe(true);
+      }
+      expect(events).toEqual([]);
+      expect(runs).toEqual([['2026-12-05', 'agent_link_mcp_tool_called'], ['2026-12-05', 'agent_link_mcp_tool_called']]);
+    });
+
+    it('reports only the six outcome values', async () => {
+      const events = captureEvents();
+      await call({ diagramType: 'sequence', source: 'A->B: ok' }, { MIXPANEL_TOKEN: 't' });
+      await call({ diagramType: 'nope', source: 'x' }, { MIXPANEL_TOKEN: 't' });
+      await call({ diagramType: 'sequence', source: 'x'.repeat(MAX_SOURCE_CHARS + 1) }, { MIXPANEL_TOKEN: 't' });
+      await rpc('tools/call', { name: 'nope', arguments: {} }, { MIXPANEL_TOKEN: 't' });
+      const outcomes = events.map((e) => e.properties.mcp_tool_outcome);
+      expect(outcomes).toEqual(['success', 'invalid_input', 'invalid_input', 'unknown_tool']);
+      for (const o of outcomes) expect(MCP_TOOL_OUTCOMES).toContain(o);
+      expect(events[0].properties.error_code).toBeUndefined();
+      expect(events.slice(1).every((e) => typeof e.properties.error_code === 'string')).toBe(true);
     });
   });
 });

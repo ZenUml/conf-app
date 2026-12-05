@@ -48,7 +48,7 @@ export function seedEditorDocFromLocalCopy<T extends Record<string, any>>(input:
     return { doc: input.doc, seeded: 'conflict', copy: created.copy };
   }
   const copy = own.copy;
-  const unchanged = copy.state !== 'conflict'
+  const unchanged = copy.state !== 'conflict' && copy.state !== 'refused'
     && copy.baseVersion !== undefined
     && input.loadedVersion !== undefined
     && input.loadedVersion === copy.baseVersion;

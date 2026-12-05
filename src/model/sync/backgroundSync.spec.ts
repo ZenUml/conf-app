@@ -234,3 +234,28 @@ describe('background sync vs a newer local copy (B1)', () => {
     expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')).toMatchObject({ state: 'not_synced', body: { code: 'newer' } });
   });
 });
+
+// Review item 5: a permanent refusal (4xx other than the transient 404, 409,
+// 429) is not retried forever.
+describe('background sync: permanent refusal', () => {
+  beforeEach(() => localStorage.clear());
+  it('marks the copy refused on a 400 and never retries it', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ createContent: vi.fn(async () => { throw Object.assign(new Error('Bad'), { status: 400 }); }) });
+    const r = await runBackgroundSync(copy, d);
+    expect(r.state).toBe('refused');
+    const stored = readLocalCopy(CLOUD, { draftKey: KEY }, 'me')!;
+    expect(stored).toMatchObject({ state: 'refused' });
+    const again = deps({ now: () => T0 + 10 * SYNC_INTERVAL_MS });
+    expect((await runBackgroundSync(stored, again)).outcome).toBe('refused');
+    expect(again.findByDraftKey).not.toHaveBeenCalled();
+    expect(d.track.mock.calls.find((c: any[]) => c[0] === 'diagram_sync_failed')[1]).toMatchObject({ sync_state: 'refused', failure_reason: 'permanent_4xx' });
+  });
+  it('keeps retrying a 503 (transient)', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ createContent: vi.fn(async () => { throw Object.assign(new Error('x'), { status: 503 }); }) });
+    expect((await runBackgroundSync(copy, d)).state).toBe('not_synced');
+  });
+});

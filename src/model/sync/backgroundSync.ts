@@ -26,9 +26,10 @@ import {
   type LocalCopyFailure,
 } from './localCopy';
 import type { DraftKeyLookupResult } from './draftKeyLookup';
+import { classifyPublishFailure } from '@/model/saveFailureDiagnosis';
 
-export type SyncState = 'syncing' | 'synced' | 'not_synced' | 'failed' | 'conflict';
-export type SyncOutcome = 'throttled' | 'locked' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed' | 'superseded';
+export type SyncState = 'syncing' | 'synced' | 'not_synced' | 'failed' | 'conflict' | 'refused';
+export type SyncOutcome = 'throttled' | 'locked' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed' | 'superseded' | 'refused';
 
 export interface SyncDeps {
   cloudId: string;
@@ -101,6 +102,10 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
 
   if (input.state === 'conflict') {
     return { outcome: 'conflict', state: 'conflict', copy: input };
+  }
+  // Review item 5: a permanent refusal is not retried; the author publishes again.
+  if (input.state === 'refused') {
+    return { outcome: 'refused', state: 'refused', copy: input };
   }
   if (!isSyncDue(input, now())) {
     return { outcome: 'throttled', state: input.state, copy: input };
@@ -199,7 +204,8 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
     if (error?.isVersionConflict === true) return conflict('version_conflict', copy.contentId);
     const newer = supersededBy();
     if (newer) return superseded(newer);
-    const state: SyncState = failure ? 'failed' : 'not_synced';
+    if (!failure && classifyPublishFailure(error) === 'refused') failure = 'permanent_4xx';
+    const state: SyncState = failure === 'permanent_4xx' ? 'refused' : failure ? 'failed' : 'not_synced';
     copy = updateLocalCopy(deps.cloudId, copy, { state, failure });
     deps.onState?.(state, copy);
     const http = httpStatusOf(error);
@@ -212,6 +218,6 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
       error_message: String(error?.message ?? error).slice(0, 300),
       sync_attempt_count: copy.attemptCount,
     });
-    return { outcome: 'failed', state, copy };
+    return { outcome: state === 'refused' ? 'refused' : 'failed', state, copy };
   }
 }

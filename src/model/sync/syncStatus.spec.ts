@@ -17,3 +17,9 @@ describe('syncTooltip', () => {
     expect(syncTooltip(status as any)).toEqual(expected);
   });
 });
+
+describe('syncTooltip: refused', () => {
+  it('says Confluence refused it and that only the author can publish again', () => {
+    expect(syncTooltip({ state: 'refused', operation: 'create' } as any)).toEqual({ icon: 'not-synced', title: 'Not synced', body: 'Confluence refused this version. Open the diagram to publish it again.' });
+  });
+});

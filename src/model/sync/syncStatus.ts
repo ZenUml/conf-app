@@ -26,6 +26,7 @@ export const SYNC_COPY = {
   failedTitle: 'Not synced',
   failedNoPermission: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.',
   conflict: 'A newer version was published. Open the diagram to choose.',
+  refused: 'Confluence refused this version. Open the diagram to publish it again.',
 } as const;
 
 /**
@@ -52,6 +53,8 @@ export function syncTooltip(status: SyncStatus): SyncTooltip | null {
     case 'conflict':
       // Review item 3: only the author can resolve it, so it says so.
       return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.conflict };
+    case 'refused':
+      return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.refused };
     case 'not_synced':
       return {
         icon: 'not-synced',

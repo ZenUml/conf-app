@@ -216,7 +216,8 @@
       "@mermaid-js/mermaid-zenuml>@zenuml/core": "$@zenuml/core",
       "local-crm>react": "19.2.8",
       "local-crm>react-dom": "19.2.8",
-      "react-dom@19.2.8>react": "19.2.8"
+      "react-dom@19.2.8>react": "19.2.8",
+      "websocket-driver@0.7.5": "0.8.3"
     },
     "ignoredBuiltDependencies": [],
     "onlyBuiltDependencies": [

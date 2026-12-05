@@ -1,0 +1,13 @@
+[10:39:48 +7.0s] draft page 254247117 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254247117?draftShareId=5df91982-55bb-4ddc-b1ca-5534598f3a9f
+[10:39:54 +12.8s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[10:40:04 +22.9s] shot 01-01-editor-before-publish.png
+[10:40:04 +22.9s] CAPTION flag ON; create answers 400 (permanent refusal)
+[10:40:04 +23.3s] OVERRIDE 400 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:40:07 +26.0s] shot 02-02-publishing.png
+[10:40:07 +26.1s] shot 03-02b-line-shown.png
+[10:40:07 +26.1s] CAPTION line: "Couldn't sync to Confluence right now. Your changes are kept in this browser."
+[10:40:07 +26.1s] CAPTION editor closed: false
+[10:40:07 +26.1s] shot 04-03-still-open.png
+[10:40:07 +26.1s] CAPTION visible text: "// refused | Couldn't sync to Confluence right now. Your changes are kept in this browser."
+[10:40:07 +26.1s] override hits 1
+[10:40:07 +26.3s] video page@434ef77ed90285f96cba070bdc35bd62.webm

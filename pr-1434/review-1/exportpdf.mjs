@@ -1,0 +1,25 @@
+import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
+const { chromium } = createRequire(process.cwd() + '/package.json')('@playwright/test');
+const [site, pageId, out] = process.argv.slice(2);
+const b = await chromium.launch(); const ctx = await b.newContext({ storageState: path.join(os.homedir(), '.agent-browser/sessions/stg-conf-app.json'), viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const p = await ctx.newPage();
+await p.goto(`https://${site}/wiki/pages/viewpage.action?pageId=${pageId}`, { waitUntil: 'domcontentloaded' });
+await p.waitForTimeout(15000);
+await p.screenshot({ path: path.join(out, 'X0-page-before-export.png') });
+const box = await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent.trim() === 'More actions' || x.getAttribute('aria-label') === 'More actions') && x.getBoundingClientRect().x > 900 && x.getBoundingClientRect().y > 0 && x.getBoundingClientRect().y < 200); const r = b?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+console.log('more', JSON.stringify(box));
+await p.mouse.click(box.x, box.y);
+await p.waitForTimeout(1500);
+await p.getByText(/^Export$/).first().click();
+await p.waitForTimeout(1500);
+await p.screenshot({ path: path.join(out, 'X1-export-menu.png') });
+const popupP = ctx.waitForEvent('page', { timeout: 60000 }).catch(() => null);
+const dlP = p.waitForEvent('download', { timeout: 180000 }).catch(() => null);
+await p.getByText('Export to PDF').first().click();
+const popup = await popupP;
+if (popup) { console.log('popup', popup.url()); popup.on('download', d => console.log('popup download')); }
+await p.waitForTimeout(5000);
+await p.screenshot({ path: path.join(out, 'X2-after-click.png') });
+const d = (await dlP) ?? (popup ? await popup.waitForEvent('download', { timeout: 120000 }).catch(() => null) : null);
+if (d) { await d.saveAs(path.join(out, 'export.pdf')); console.log('saved pdf'); } else console.log('no download');
+await b.close();

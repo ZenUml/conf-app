@@ -1,0 +1,20 @@
+[10:36:58 +7.3s] draft page 254148784 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254148784?draftShareId=439b65b1-4fef-4bcb-8348-3bcee5084386
+[10:37:03 +13.2s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[10:37:14 +23.3s] shot 01-01-editor-before-publish.png
+[10:37:14 +23.3s] CAPTION flag ON; create 404 and the probe proves no create permission (E1)
+[10:37:14 +23.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:37:14 +23.6s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148784?include-operations=true
+[10:37:15 +24.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:37:15 +24.4s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148784?include-operations=true
+[10:37:17 +26.4s] shot 02-02-publishing.png
+[10:37:17 +26.4s] CAPTION editor closed: true
+[10:37:17 +26.4s] shot 03-03-closed.png
+[10:37:47 +56.4s] CAPTION visible text: "Confluence | Diagramly For Confluence | Async API"
+[10:37:48 +58.1s] shot 04-page-publish-dialog.png
+[10:37:53 +63.2s] published page 254148784 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/254148784/ADR-0013+r3+e1c+2026-12-05T10+36
+[10:38:03 +73.1s] shot 05-04-author-view.png
+[10:38:03 +73.1s] icon present: true failed
+[10:38:04 +74.0s] tooltip: "Not synced\nYou don't have the \"Add attachments\" permission in this space. Ask a space admin."
+[10:38:04 +74.0s] shot 06-05-author-tooltip.png
+[10:38:04 +74.0s] override hits 2
+[10:38:05 +74.3s] video page@fb9e7e1c9cf709001c02254f46801af5.webm

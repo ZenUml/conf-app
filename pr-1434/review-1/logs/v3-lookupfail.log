@@ -1,0 +1,30 @@
+[10:49:57 +8.0s] draft page 253919496 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/253919496?draftShareId=42792bff-3255-4f22-944e-3f0900be7ea0
+[10:50:03 +14.3s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[10:50:13 +24.4s] shot 01-01-editor-before-publish.png
+[10:50:13 +24.4s] CAPTION flag ON; create + probe 404
+[10:50:14 +24.7s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:50:14 +24.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true
+[10:50:14 +24.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true&get-draft=t
+[10:50:16 +27.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:50:16 +27.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true
+[10:50:16 +27.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true&get-draft=t
+[10:50:17 +27.5s] shot 02-02-publishing.png
+[10:50:21 +31.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:50:21 +31.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true
+[10:50:21 +31.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true&get-draft=t
+[10:50:29 +40.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:50:29 +40.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true
+[10:50:29 +40.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true&get-draft=t
+[10:50:30 +40.7s] CAPTION editor closed: true
+[10:50:30 +40.7s] shot 03-03-closed.png
+[10:50:30 +41.3s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:50:30 +41.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true
+[10:50:30 +41.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919496?include-operations=true&get-draft=t
+[10:51:00 +70.7s] CAPTION visible text: "Confluence | Diagramly For Confluence | Async API"
+[10:51:01 +72.4s] shot 04-page-publish-dialog.png
+[10:51:07 +77.6s] published page 253919496 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/253919496/ADR-0013+r3+lookupfail+2026-12-05T10+49
+[10:51:10 +80.9s] OVERRIDE 503 listing (other browser)
+[10:51:10 +80.9s] OVERRIDE 503 listing (other browser)
+[10:51:22 +93.1s] shot 04-other-browser-lookup-failed.png
+[10:51:22 +93.1s] override hits 5
+[10:51:23 +93.8s] video page@f6e1f78a29851022f0cb7b1dc4455ecd.webm

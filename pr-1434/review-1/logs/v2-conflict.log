@@ -1,0 +1,33 @@
+[10:41:00 +6.4s] draft page 253919466 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/253919466?draftShareId=6fe7c4b7-3f4b-4d99-8a4c-1f4d037d91cd
+[10:41:06 +12.2s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[10:41:16 +22.0s] pass POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:41:21 +27.6s] shot 01-page-publish-dialog.png
+[10:41:26 +32.8s] published page 253919466 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/253919466/ADR-0013+r3+conflict+2026-12-05T10+40
+[10:41:36 +42.8s] content id 254050451
+[10:41:41 +47.4s] pass PUT https://whimet6.atlassian.net/wiki/api/v2/custom-content/254050451
+[10:41:41 +47.6s] CAPTION another person published a newer version meanwhile: 200 v2
+[10:41:42 +48.0s] CAPTION forcing ON: the author's PUT + POST answer 404
+[10:41:42 +48.4s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254050451
+[10:41:42 +48.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:41:42 +48.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true
+[10:41:42 +48.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true&get-draft=t
+[10:41:45 +51.0s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254050451
+[10:41:45 +51.0s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:41:45 +51.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true
+[10:41:45 +51.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true&get-draft=t
+[10:41:49 +55.6s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254050451
+[10:41:49 +55.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:41:49 +55.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true
+[10:41:49 +55.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true&get-draft=t
+[10:41:58 +64.2s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254050451
+[10:41:58 +64.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:41:58 +64.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true
+[10:41:58 +64.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919466?include-operations=true&get-draft=t
+[10:41:59 +64.9s] CAPTION forcing OFF; the background sync finds the newer version
+[10:42:11 +76.9s] icon present: true conflict
+[10:42:11 +77.8s] tooltip: "Not synced\nA newer version was published. Open the diagram to choose."
+[10:42:11 +77.8s] shot 02-01-conflict-tooltip-tooltip.png
+[10:42:20 +86.1s] shot 03-02-editor-conflict-banner.png
+[10:42:20 +86.1s] CAPTION banner: "A newer version was published after your changes from just now. Restore yours to replace it, or Discard to keep the published one.\nRestore\nDiscard\nNot now"
+[10:42:20 +86.1s] override hits 8
+[10:42:20 +86.7s] video page@59222210ace87e35d03fbb87c9a71d69.webm

@@ -1,0 +1,24 @@
+[10:40:14 +6.7s] draft page 254050440 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254050440?draftShareId=1d037001-f1b3-438d-91ed-d56afc082703
+[10:40:20 +12.5s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[10:40:30 +22.1s] shot 01-01-editor-before-publish.png
+[10:40:30 +22.1s] CAPTION flag OFF (release 2); create + probe 404
+[10:40:30 +22.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:40:30 +22.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true
+[10:40:30 +22.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true&get-draft=t
+[10:40:32 +24.3s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:40:32 +24.3s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true
+[10:40:32 +24.3s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true&get-draft=t
+[10:40:33 +25.2s] shot 02-02-publishing.png
+[10:40:36 +28.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:40:36 +28.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true
+[10:40:36 +28.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true&get-draft=t
+[10:40:44 +36.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[10:40:44 +36.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true
+[10:40:44 +36.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050440?include-operations=true&get-draft=t
+[10:40:45 +37.3s] shot 03-02b-line-shown.png
+[10:40:45 +37.3s] CAPTION line: "Couldn't sync to Confluence right now. Your changes are kept in this browser."
+[10:40:45 +37.3s] CAPTION editor closed: false
+[10:40:45 +37.3s] shot 04-03-still-open.png
+[10:40:45 +37.4s] CAPTION visible text: "Couldn't sync to Confluence right now. Your changes are kept in this browser."
+[10:40:45 +37.4s] override hits 4
+[10:40:45 +37.5s] video page@f4cfcf1b3006444986c807ee915c0f70.webm

@@ -159,9 +159,8 @@ export function isTransientAccessFailure(
  */
 export function userMessageForSaveFailure(diagnosis: SaveFailureDiagnosis | undefined): string {
   if (!diagnosis) return GENERIC_SAVE_FAILED_MESSAGE;
-  if (diagnosis.probe_status === 'page_unreachable') {
-    return 'Failed to save: Confluence could not find this page for your account. If the page is an unpublished draft, publish it first, then try again.';
-  }
+  // An unreachable page used to say "publish it first". Drafts are supported
+  // (lite-stg 2026-12-05), so that advice was wrong; keep the generic copy.
   if (diagnosis.probe_status === 'ok' && diagnosis.can_create_cc_type === false) {
     return "Failed to save: you don't have the \"Add attachments\" permission in this space, which Confluence requires to create a diagram. Ask a space admin to grant it — retrying will not help.";
   }

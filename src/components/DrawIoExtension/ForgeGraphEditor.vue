@@ -47,7 +47,7 @@
         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z" />
       </svg>
-      <span class="publishing-label">{{ publishingLabel }}</span>
+      <span class="publishing-label">Publishing…</span>
     </div>
   </div>
 </template>
@@ -60,8 +60,9 @@ import { getView, getContext as initForgeContext, isInserting } from '@/model/gl
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
-import { saveAs } from "file-saver";
-import { showTransientSaveFailureNotice, dismissTransientSaveFailureNotice } from "@/utils/saveFailureNotice";
+import { showSyncFailedLine } from "@/utils/syncFailedLine";
+import { toast } from "@/utils/toast";
+import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
@@ -105,11 +106,6 @@ export default {
     graphEditorMode: { type: String, default: 'diagram' },
   },
   computed: {
-    publishingLabel() {
-      return this.saveRetry?.attempt
-        ? `Retrying… (${this.saveRetry.attempt}/${this.saveRetry.maxAttempts})`
-        : 'Publishing…';
-    },
     // Live diagram content for the AI auto-title watcher: the latest DrawIO
     // autosave xml for the active mode, otherwise that mode's saved body.
     currentXml() {
@@ -298,10 +294,6 @@ export default {
       // modifying autosave, then each modified autosave's xml.
       mcpPromoXml: '',
       publishing: false,
-      // { attempt, maxAttempts } while forge-graph-editor.ts waits to retry a
-      // transient-access save failure; the overlay then reads "Retrying…".
-      saveRetry: null,
-      saveRetryingListener: null,
       saveFailedTransientListener: null,
       closeGuardOff: null,
       closeOutcomeOff: null,
@@ -403,7 +395,6 @@ export default {
           title: this.$store?.state?.diagram?.title,
           contentId: this.$store?.state?.diagram?.id,
         });
-        dismissTransientSaveFailureNotice();
         this.publishing = true;
         const published = await this.saveGraphAndExit({
           graphXml: this.diagramXml,
@@ -414,7 +405,6 @@ export default {
         // already toasted and kept the editor open — clear the overlay to retry.
         if (!published) {
           this.publishing = false;
-          this.saveRetry = null;
         }
       }
       // Note: noExitBtn=1 in the iframe URL suppresses DrawIO's standalone
@@ -433,9 +423,7 @@ export default {
     this.draftSaver?.flush();
     if (this.savedListener) EventBus.$off('saved', this.savedListener);
     if (this.publishCommittingListener) EventBus.$off('publish-committing', this.publishCommittingListener);
-    if (this.saveRetryingListener) EventBus.$off('save-retrying', this.saveRetryingListener);
     if (this.saveFailedTransientListener) EventBus.$off('save-failed-transient', this.saveFailedTransientListener);
-    dismissTransientSaveFailureNotice();
     if (this.publishCommitFailedListener) EventBus.$off('publish-commit-failed', this.publishCommitFailedListener);
     if (this.restoreListener) EventBus.$off('draft-restore', this.restoreListener);
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
@@ -517,48 +505,19 @@ export default {
     };
     EventBus.$on('publish-committing', this.publishCommittingListener);
 
-    this.saveRetryingListener = (notice) => {
-      this.saveRetry = notice?.attempt ? { attempt: notice.attempt, maxAttempts: notice.maxAttempts } : null;
-    };
-    EventBus.$on('save-retrying', this.saveRetryingListener);
-
     // The automatic retries gave up on the transient-access shape
-    // (forge-graph-editor.ts). Write the draft synchronously, then show the
-    // sticky notice; it claims the draft only when that write is proven.
-    // No Copy code here: draw.io XML is not pasted back by hand. Download
-    // .drawio is offered because the embedded editor re-imports it with
-    // File > Import from > Device. Figma: Conf App 03.07 (803-349), frame B.
+    // (forge-graph-editor.ts). The editor stays open. Write the draft
+    // synchronously first; the neutral line claims the changes are kept only
+    // when that write is proven. Release 2 (owner 2026-12-05).
     this.saveFailedTransientListener = () => {
       this.publishing = false;
-      this.saveRetry = null;
-      const xml = this.xmlForMode(this.editorMode) || this.diagramXml || '';
-      const title = this.$store?.state?.diagram?.title || this.doc?.title || '';
-      const draft = () => ({
+      const kept = flushDraftForSaveFailure(this.draftScope, {
         code: this.xmlForMode(this.editorMode) || this.diagramXml || '',
         title: this.$store?.state?.diagram?.title || this.doc?.title || '',
         graphEditorMode: this.editorMode,
       });
-      const draftKept = flushDraftForSaveFailure(this.draftScope, draft());
-      showTransientSaveFailureNotice({
-        draftKept,
-        isNew: String(this.draftScope || '').startsWith('new:'),
-        kind: 'graph',
-        saveDraftAndClose: () => {
-          if (!flushDraftForSaveFailure(this.draftScope, draft())) return false;
-          void getView().then((view) => view?.close?.()).catch(() => {});
-          return true;
-        },
-        action: {
-          label: 'Download .drawio',
-          doneLabel: 'Downloaded',
-          failedLabel: 'Download failed',
-          run: () => {
-            const name = `${(title || 'diagram').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'diagram'}.drawio`;
-            saveAs(new Blob([xml], { type: 'application/vnd.jgraph.mxfile' }), name);
-            return true;
-          },
-        },
-      });
+      if (kept) showSyncFailedLine();
+      else toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
     };
     EventBus.$on('save-failed-transient', this.saveFailedTransientListener);
 

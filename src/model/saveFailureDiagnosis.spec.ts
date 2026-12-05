@@ -168,10 +168,12 @@ describe('userMessageForSaveFailure', () => {
       .toBe('Failed to save. Please try again.');
   });
 
-  it('explains an unreachable host page without blaming permissions', () => {
+  // Drafts are supported (lite-stg 2026-12-05): an unreachable page never
+  // tells the user to publish it first; it keeps the generic copy.
+  it('never tells the user to publish the page first when the page is unreachable', () => {
     const msg = userMessageForSaveFailure({ probe_status: 'page_unreachable', page_reachable: false });
-    expect(msg).toMatch(/page/i);
-    expect(msg).not.toMatch(/Add attachments/);
+    expect(msg).toBe(GENERIC_SAVE_FAILED_MESSAGE);
+    expect(msg).not.toMatch(/publish/i);
   });
 });
 

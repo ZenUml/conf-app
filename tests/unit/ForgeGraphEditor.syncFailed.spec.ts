@@ -2,14 +2,10 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import EventBus from '@/EventBus'
 import { flushDraftForSaveFailure } from '@/utils/draftStore'
-import { saveAs } from 'file-saver'
-import { dismissTransientSaveFailureNotice } from '@/utils/saveFailureNotice'
+import { resetSyncFailedLine, SYNC_FAILED_LINE } from '@/utils/syncFailedLine'
 
-vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({
-  default: { name: 'DrawIoExtension', template: '<div />' },
-}))
-const close = vi.fn()
-vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(async () => ({ close })), getContext: vi.fn(), isInserting: vi.fn() }))
+vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({ default: { name: 'DrawIoExtension', template: '<div />' } }))
+vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(), getContext: vi.fn(), isInserting: vi.fn() }))
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))
 vi.mock('@/utils/draftStore', () => ({
   makeDebouncedDraftSaver: vi.fn(() => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() })),
@@ -27,7 +23,6 @@ vi.mock('@/utils/draftStore', () => ({
 vi.mock('@/EventBus', () => ({ default: { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() } }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
 vi.mock('@/composables/useAutoTitle', () => ({ notifyAiTitleSaved: vi.fn() }))
-vi.mock('file-saver', () => ({ saveAs: vi.fn() }))
 
 import ForgeGraphEditor from '@/components/DrawIoExtension/ForgeGraphEditor.vue'
 
@@ -39,24 +34,26 @@ function handlerFor(event: string) {
   return call![1] as (...args: any[]) => void
 }
 
-// After the automatic retries give up (forge-graph-editor.ts emits
-// 'save-failed-transient'), the graph editor writes its draft synchronously
-// and shows the sticky notice. Copy code is not offered (draw.io XML is not
-// pasted back by hand); Download .drawio is, because the embedded editor
-// imports it via File > Import from > Device (Storybook, 2026-12-05).
-describe('ForgeGraphEditor — transient save failure', () => {
+// Release 2 (owner 2026-12-05): after the automatic retries give up
+// (forge-graph-editor.ts emits 'save-failed-transient'), the graph editor
+// writes its draft synchronously and only then shows the neutral line.
+describe('ForgeGraphEditor — save failed after the retries', () => {
   afterEach(() => {
-    dismissTransientSaveFailureNotice()
+    resetSyncFailedLine()
     document.body.innerHTML = ''
   })
 
-  it('flushes the graph draft, then shows the notice with Download .drawio and no Copy code', async () => {
+  function mountEditor() {
     vi.mocked(EventBus.$on).mockClear()
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
-    const wrapper = mount(ForgeGraphEditor, {
+    return mount(ForgeGraphEditor, {
       props: { graphXml: XML, saveGraphAndExit: vi.fn(), doc: { title: 'Lamp' }, customContentId: undefined, graphEditorMode: 'diagram' },
       attachTo: document.body,
     })
+  }
+
+  it('flushes the graph draft, then shows the neutral line and clears the overlay', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const wrapper = mountEditor()
     await flushPromises()
     ;(wrapper.vm as any).publishing = true
 
@@ -64,33 +61,19 @@ describe('ForgeGraphEditor — transient save failure', () => {
     await flushPromises()
 
     expect((wrapper.vm as any).publishing).toBe(false)
-    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(1)
     const [scope, draft] = vi.mocked(flushDraftForSaveFailure).mock.calls[0] as any[]
     expect(scope).toBe('new:graph:page:p1:diagram')
     expect(draft.code).toContain('value="Kept"')
-    expect(draft.graphEditorMode).toBe('diagram')
+    expect([...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent)).toEqual([SYNC_FAILED_LINE])
+    wrapper.unmount()
+  })
 
-    const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Draw.io diagram on this page. We will offer to restore it.')
-    const buttons = [...notice.querySelectorAll('button')]
-    expect(buttons.map((b) => b.textContent)).toEqual(['Save draft and close', 'Download .drawio', 'Keep editing'])
-
-    buttons[1].click()
+  it('does not claim the changes are kept when the draft write failed', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    const wrapper = mountEditor()
     await flushPromises()
-    expect(saveAs).toHaveBeenCalledTimes(1)
-    const [blob, name] = vi.mocked(saveAs).mock.calls[0] as any[]
-    expect(name).toBe('Lamp.drawio')
-    const text = await new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.readAsText(blob as Blob)
-    })
-    expect(text).toContain('value="Kept"')
-
-    buttons[0].click()
-    await flushPromises()
-    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(2)
-    expect(close).toHaveBeenCalledTimes(1)
+    handlerFor('save-failed-transient')()
+    expect([...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent)).toEqual(['Failed to save. Please try again.'])
     wrapper.unmount()
   })
 })

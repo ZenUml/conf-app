@@ -14,7 +14,6 @@
 
 import { view } from '@forge/bridge';
 import { isUsablePageId } from '@/utils/pageId';
-import { readPendingMacro, pendingDraftScope } from '@/model/pendingDiagram';
 
 export interface Draft {
   code: string;
@@ -72,7 +71,6 @@ export function draftContentSignature(draft: Partial<Pick<Draft, 'code' | 'diagr
 let _cloudId: string | null = null;
 let _savedVersionUpdatedAt: unknown = null;
 let _pageId: string | null = null;
-let _pendingDraftKey: string | null = null;
 
 async function getCloudId(): Promise<string> {
   if (_cloudId) return _cloudId;
@@ -84,7 +82,6 @@ async function getCloudId(): Promise<string> {
     // conf-app#523: an unpublished page may report the sentinel "0"; keying
     // drafts by it would share one slot across every such page.
     _pageId = isUsablePageId(pageId) ? String(pageId) : null;
-    _pendingDraftKey = readPendingMacro((ctx as any)?.extension?.config)?.draftKey ?? null;
   } catch {
     _cloudId = 'unknown-cloud';
     _savedVersionUpdatedAt = null;
@@ -157,7 +154,7 @@ export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft,
  */
 export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'savedAt'>): boolean {
   if (!scope || !_cloudId) return false;
-  const restorable = scope.startsWith('edit:') || scope.startsWith('pending:') || /^new:[^:]+:page:.+/.test(scope);
+  const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
   if (!restorable) return false;
   const key = keyFor(scope, _cloudId);
   const payload: Draft = { ...draft, savedAt: Date.now() };
@@ -167,19 +164,6 @@ export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'save
     return localStorage.getItem(key) === serialized;
   } catch {
     return false;
-  }
-}
-
-/** Synchronous read for the viewer of a flagged macro; needs a primed cloudId. */
-export function readDraftSync(scope: string): Draft | null {
-  if (!_cloudId) return null;
-  try {
-    const raw = localStorage.getItem(keyFor(scope, _cloudId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Draft;
-    return typeof parsed?.savedAt === 'number' ? parsed : null;
-  } catch {
-    return null;
   }
 }
 
@@ -214,8 +198,6 @@ export async function primeCloudId(): Promise<string> {
  * Without a page in the context, falls back to the site-wide scope.
  */
 export function newDraftScope(kind: string): string {
-  // A flagged macro (option D) owns its draft: keyed by its draftKey.
-  if (_pendingDraftKey) return pendingDraftScope(_pendingDraftKey);
   return _pageId ? `new:${kind}:page:${_pageId}` : `new:${kind}`;
 }
 

@@ -41,8 +41,7 @@
         <publish-button
           :saveAndExit="saveAndExit"
           :disabled="isPublishDisabled"
-          :loading="isSaving"
-          :retry="saveRetry" />
+          :loading="isSaving" />
         <div class="absolute top-full right-0 pt-2 pointer-events-none opacity-0 transition-opacity duration-150"
           :class="isPublishDisabled ? 'group-hover/save:opacity-100' : ''">
           <div class="shadow-lg px-3 py-2 bg-gray-900 text-white text-xs rounded-md max-w-xs w-max">
@@ -67,14 +66,16 @@ import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
-import { showTransientSaveFailureNotice, dismissTransientSaveFailureNotice, copyCodeAction } from "@/utils/saveFailureNotice";
+import { showSyncFailedLine } from "@/utils/syncFailedLine";
+import { toast } from "@/utils/toast";
+import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { getEditJourneyId, getOrCreateSession } from "@/utils/journeyTracking";
-import { openUrl, getView } from "@/model/globals/forgeGlobal";
+import { openUrl } from "@/model/globals/forgeGlobal";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
@@ -133,10 +134,6 @@ export default {
       // is in flight. Without this the button sits inert for 2–8s with no
       // feedback and stays clickable, so an impatient user can double-fire.
       isSaving: false,
-      // Set while forgeIndex.ts waits to retry a save Confluence refused with
-      // the transient-access shape ({ attempt, maxAttempts }); the Publish
-      // button then reads "Retrying… (n/m)". Cleared with isSaving.
-      saveRetry: null,
       // Starter-template gallery (#334). Replaces the old external "Examples"
       // link (which sent the user to zenuml.com/mermaid.js.org/plantuml.com
       // docs) with an in-product panel of curated, one-click templates.
@@ -266,7 +263,6 @@ export default {
     },
     ...mapMutations(["updateDiagramType"]),
     startSaving() {
-      dismissTransientSaveFailureNotice();
       this.isSaving = true;
       // Safety net: if neither `saved` nor `save-error` comes back (e.g. an
       // unexpected hang), release the button so the user isn't stranded on a
@@ -278,34 +274,27 @@ export default {
     },
     stopSaving() {
       this.isSaving = false;
-      this.saveRetry = null;
       clearTimeout(this._savingTimeout);
     },
     // The automatic retries gave up on the transient-access shape
-    // (forgeIndex.ts). Write the draft first, then show the sticky notice; it
-    // claims the draft only when that write is proven. No Try again button:
-    // Publish is the manual retry. Figma: Conf App 03.07 (803-349), frame B.
+    // (forgeIndex.ts). The editor stays open. Write the draft synchronously
+    // first; the neutral line claims the changes are kept only when that
+    // write is proven. Release 2 (owner 2026-12-05).
     onSaveFailedTransient() {
       this.stopSaving();
-      const draftKept = flushDraftForSaveFailure(this._draftScope, this.currentDraft());
-      showTransientSaveFailureNotice({
-        draftKept,
-        isNew: String(this._draftScope || '').startsWith('new:'),
-        kind: 'code',
-        saveDraftAndClose: () => {
-          if (!flushDraftForSaveFailure(this._draftScope, this.currentDraft())) return false;
-          void getView().then((view) => view?.close?.()).catch(() => {});
-          return true;
-        },
-        action: copyCodeAction(() => this.currentCode),
-      });
+      if (flushDraftForSaveFailure(this._draftScope, this.currentDraft())) {
+        showSyncFailedLine();
+      } else {
+        toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
+      }
     },
     // An automatic retry is scheduled: keep the button busy through the pause
     // plus the usual 20 s budget for the attempt itself, so the safety net
     // cannot release it mid-retry and allow a parallel save.
-    onSaveRetrying({ attempt, maxAttempts, delayMs } = {}) {
+    // The button keeps its normal "Publishing…" state; no retry count is
+    // shown (owner 2026-12-05).
+    onSaveRetrying({ delayMs } = {}) {
       this.isSaving = true;
-      this.saveRetry = { attempt, maxAttempts };
       clearTimeout(this._savingTimeout);
       this._savingTimeout = setTimeout(() => this.stopSaving(), (Number(delayMs) || 0) + 20000);
     },
@@ -613,7 +602,6 @@ export default {
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
     if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
     if (this._onSaveFailedTransient) EventBus.$off('save-failed-transient', this._onSaveFailedTransient);
-    dismissTransientSaveFailureNotice();
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };

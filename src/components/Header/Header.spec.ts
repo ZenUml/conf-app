@@ -20,8 +20,7 @@ vi.mock('@/utils/draftStore', async (importOriginal) => {
 })
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
 import {flushDraftForSaveFailure} from '@/utils/draftStore'
-import * as forgeGlobalModule from '@/model/globals/forgeGlobal'
-import {dismissTransientSaveFailureNotice} from '@/utils/saveFailureNotice'
+import {resetSyncFailedLine, SYNC_FAILED_LINE} from '@/utils/syncFailedLine'
 import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
 import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
 
@@ -624,14 +623,15 @@ describe('Markdown tab discovery and draft restore', () => {
   });
 });
 
-// A create that Confluence refuses with the transient-access shape is retried
-// automatically by forgeIndex.ts (saveWithTransientRetry). While it waits the
-// Publish button must say so, keep its spinner and stay disabled past the
-// 20 s safety net, or a second click would start a parallel save.
-describe('Header — automatic save retry', () => {
+
+// Release 2 (owner 2026-12-05): forgeIndex.ts retries the transient-access
+// create failure silently. The Publish button keeps its normal "Publishing…"
+// state through the pauses, and the 20 s safety net must not release it
+// mid-retry (a second click would start a parallel save).
+describe('Header — silent automatic save retry', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('shows the retry attempt on the Publish button and keeps it busy until the outcome', async () => {
+  it('keeps "Publishing…" and stays busy through a retry pause, with no retry count', async () => {
     vi.useFakeTimers()
     store.commit('updateDiagramType', DiagramType.Sequence)
     store.state.diagram.isNew = false
@@ -642,38 +642,32 @@ describe('Header — automatic save retry', () => {
     ;(wrapper.vm as any).startSaving()
     EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 15000 })
     await wrapper.vm.$nextTick()
-
     const button = wrapper.get('button[aria-label="Publish"]')
-    expect(button.text()).toContain('Retrying… (1/3)')
-    expect(button.attributes('aria-busy')).toBe('true')
+    expect(button.text()).toBe('Publishing…')
 
-    // The plain 20 s safety net must not release the button mid-retry.
     vi.advanceTimersByTime(25000)
     await wrapper.vm.$nextTick()
     expect(button.attributes('disabled')).toBeDefined()
-    expect(button.text()).toContain('Retrying… (1/3)')
+    expect(button.text()).toBe('Publishing…')
+    expect(wrapper.text()).not.toMatch(/Retrying/)
 
     EventBus.$emit('save-error', new Error('still failing'))
     await wrapper.vm.$nextTick()
     expect(button.text()).toBe('Publish')
-    expect(button.attributes('aria-busy')).toBe('false')
   })
 })
 
-// After the automatic retries give up (forgeIndex.ts emits
-// 'save-failed-transient'), the header writes the draft FIRST and only then
-// shows the sticky notice, which may claim the draft only when that write
-// succeeded. No Try again: Publish is the manual retry. Figma: Conf App
-// 03.07 (803-349), frame B.
-describe('Header — transient save failure notice', () => {
+// When the retries give up, the editor stays open and shows one neutral line,
+// only after the draft write is proven.
+describe('Header — save failed after the retries', () => {
   afterEach(() => {
-    dismissTransientSaveFailureNotice()
-    document.body.querySelectorAll('[data-testid="save-failure-notice"]').forEach((n) => n.remove())
+    resetSyncFailedLine()
+    document.body.querySelectorAll('[data-testid="toast"]').forEach((n) => n.remove())
   })
 
-  async function mountWithCode(code: string, id = '') {
+  async function mountWithCode(code: string) {
     store.commit('updateDiagramType', DiagramType.Mermaid)
-    store.state.diagram.id = id
+    store.state.diagram.id = ''
     store.state.diagram.isNew = false
     store.state.diagram.title = 'Order flow'
     store.state.diagram.mermaidCode = code
@@ -681,106 +675,40 @@ describe('Header — transient save failure notice', () => {
     await flushPromises()
     return wrapper
   }
+  const toastTexts = () => [...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent)
 
-  it('flushes the current code to the draft, then shows the sticky notice with Copy code', async () => {
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
-    const wrapper = await mountWithCode('sequenceDiagram\n  A->>B: kept')
+  it('flushes the current code to the draft first, then shows the neutral line', async () => {
+    const order: string[] = []
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockImplementation(() => {
+      order.push(`flush:${toastTexts().length}`)
+      return true
+    })
+    const wrapper = await mountWithCode('graph TD; A-->Kept')
     ;(wrapper.vm as any).startSaving()
     EventBus.$emit('save-failed-transient')
     await wrapper.vm.$nextTick()
 
-    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['flush:0'])
     const [scope, draft] = vi.mocked(flushDraftForSaveFailure).mock.calls[0] as any[]
     expect(scope).toBe((wrapper.vm as any)._draftScope)
-    expect(draft.code).toBe('sequenceDiagram\n  A->>B: kept')
-    expect(draft.title).toBe('Order flow')
-
-    const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).toContain('Your diagram is not lost. Choose "Save draft and close", then come back later and add a Mermaid, PlantUML or ZenUML diagram on this page. We will offer to restore it.')
-    const labels = [...notice.querySelectorAll('button')].map((b) => b.textContent)
-    expect(labels).toEqual(['Save draft and close', 'Copy code', 'Keep editing'])
-    // The Publish button is released: it is the manual retry.
+    expect(draft.code).toBe('graph TD; A-->Kept')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
     expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
   })
 
-  it('uses the edit wording for a saved diagram', async () => {
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
-    const wrapper = await mountWithCode('graph TD; A-->B', '12345')
-    EventBus.$emit('save-failed-transient')
-    await wrapper.vm.$nextTick()
-    expect(document.querySelector('[data-testid="save-failure-notice"]')!.textContent)
-      .toContain('Your changes are not lost. Choose "Save draft and close", then come back later and open this diagram. We will offer to restore them.')
-    store.state.diagram.id = ''
-  })
-
-  it('does not claim a draft when the write failed', async () => {
+  it('does not claim the changes are kept when the draft write failed', async () => {
     vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
-    const wrapper = await mountWithCode('graph TD; A-->B')
+    await mountWithCode('graph TD; A-->B')
     EventBus.$emit('save-failed-transient')
-    await wrapper.vm.$nextTick()
-    const notice = document.querySelector('[data-testid="save-failure-notice"]')!
-    expect(notice.textContent).not.toMatch(/not lost|restore/i)
-    expect(notice.textContent).toContain('Copy your code before you close this editor.')
+    expect(toastTexts()).toEqual(['Failed to save. Please try again.'])
   })
 
-  it('Save draft and close writes the draft again, then closes the editor', async () => {
+  it('does not stack the line on repeated failures', async () => {
     vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
-    const close = vi.fn()
-    const spy = vi.spyOn(forgeGlobalModule, 'getView').mockResolvedValue({ close } as any)
-    try {
-      const wrapper = await mountWithCode('graph TD; A-->B; B-->C')
-      EventBus.$emit('save-failed-transient')
-      await wrapper.vm.$nextTick()
-      const btn = [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
-        .find((b) => b.textContent === 'Save draft and close') as HTMLButtonElement
-      btn.click()
-      await flushPromises()
-      expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(2)
-      expect((vi.mocked(flushDraftForSaveFailure).mock.calls[1] as any[])[1].code).toBe('graph TD; A-->B; B-->C')
-      expect(close).toHaveBeenCalledTimes(1)
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  it('Save draft and close does not close when the draft write fails', async () => {
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValueOnce(true).mockReturnValue(false)
-    const close = vi.fn()
-    const spy = vi.spyOn(forgeGlobalModule, 'getView').mockResolvedValue({ close } as any)
-    try {
-      const wrapper = await mountWithCode('graph TD; A-->B')
-      EventBus.$emit('save-failed-transient')
-      await wrapper.vm.$nextTick()
-      const btn = [...document.querySelectorAll('[data-testid="save-failure-notice"] button')]
-        .find((b) => b.textContent === 'Save draft and close') as HTMLButtonElement
-      btn.click()
-      await flushPromises()
-      expect(close).not.toHaveBeenCalled()
-      expect(document.querySelector('[data-testid="save-failure-notice"]')).not.toBeNull()
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  it('repeated failures keep one notice; Publish starts one save and closes the notice', async () => {
-    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
-    const wrapper = await mountWithCode('graph TD; A-->B')
-    const saves = vi.fn()
-    EventBus.$on('save', saves)
-    try {
-      EventBus.$emit('save-failed-transient')
-      EventBus.$emit('save-failed-transient')
-      await wrapper.vm.$nextTick()
-      expect(document.querySelectorAll('[data-testid="save-failure-notice"]')).toHaveLength(1)
-
-      const publish = wrapper.get('button[aria-label="Publish"]')
-      await publish.trigger('click')
-      await publish.trigger('click')
-      await publish.trigger('click')
-      expect(saves).toHaveBeenCalledTimes(1)
-      expect(document.querySelectorAll('[data-testid="save-failure-notice"]')).toHaveLength(0)
-    } finally {
-      EventBus.$off('save', saves)
-    }
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
   })
 })

@@ -4,8 +4,6 @@ import Header from './Header.vue'
 import store from '@/model/store2'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import forgeGlobal from '@/model/globals/forgeGlobal'
-import EventBus from '@/EventBus'
-import { nextTick } from 'vue'
 
 // Header.vue reads the store through mapState/mapGetters, so the Vuex plugin is
 // installed on Storybook's root Vue app via setup(). See GenericViewer.stories.ts
@@ -212,58 +210,6 @@ export const AutoOpenStarterGallery: Story = {
         id: '',
       })
       return { template: '<story />' }
-    },
-  ],
-}
-
-
-// ---------------------------------------------------------------------------
-// Transient save failure (bare Not Found + page_unreachable)
-// Figma: Conf App, frame 03.07 (node 803-349) — D (retrying) and B (notice).
-// ---------------------------------------------------------------------------
-
-
-function emitAfterMount(event: string, payload?: unknown, before?: () => void) {
-  return {
-    template: '<story />',
-    async mounted() {
-      await nextTick()
-      before?.()
-      // Header registers its listeners after an async draft lookup.
-      setTimeout(() => EventBus.$emit(event, payload), 600)
-    },
-  }
-}
-
-/** D · Publish while the automatic retry waits: "Retrying… (2/3)", spinner, disabled. */
-export const SaveRetrying: Story = {
-  decorators: [
-    () => {
-      setupStore({ diagramType: DiagramType.Mermaid, title: 'Order flow', mermaidCode: 'graph TD; A-->B', isNew: false })
-      return emitAfterMount('save-retrying', { attempt: 2, maxAttempts: 3, delayMs: 20000 })
-    },
-  ],
-}
-
-/**
- * B · New diagram, draft not kept: Storybook has no page id, so the new-diagram
- * scope is the site-wide one no editor restores and the notice says so.
- */
-export const SaveFailedDraftNotKept: Story = {
-  decorators: [
-    () => {
-      setupStore({ diagramType: DiagramType.Mermaid, title: 'Order flow', mermaidCode: 'graph TD; A-->B', isNew: false })
-      return emitAfterMount('save-failed-transient')
-    },
-  ],
-}
-
-/** B · Edit of a saved diagram, draft kept: Save draft and close, Copy code, Keep editing. */
-export const SaveFailedEdit: Story = {
-  decorators: [
-    () => {
-      setupStore({ diagramType: DiagramType.Sequence, title: 'Payment Flow', code: 'Client->Server: pay()', isNew: false, id: 'cc-123456' })
-      return emitAfterMount('save-failed-transient')
     },
   ],
 }

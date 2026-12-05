@@ -266,6 +266,9 @@ export async function diagnoseSaveFailure(
   const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
   if (!shape) return GENERIC_SAVE_FAILED_MESSAGE;
   const { diagnosis } = await probeAndRecord(error, shape, ctx, prober, opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
+  if (error && typeof error === 'object') {
+    try { error[SAVE_DIAGNOSIS_KEY] = diagnosis; } catch { /* frozen error */ }
+  }
   return userMessageForSaveFailure(diagnosis);
 }
 
@@ -293,6 +296,40 @@ export interface SaveWithTransientRetryOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Structured probe result attached to a final save error (see provesNoCreatePermission). */
+export const SAVE_DIAGNOSIS_KEY = 'saveFailureDiagnosis';
+
+/**
+ * ADR-0013 E1: true only when the probe PROVED the caller cannot create our
+ * content type on a reachable page (no "Add attachments"). Every other cause
+ * is unproven and stays silent.
+ */
+export function provesNoCreatePermission(error: unknown): boolean {
+  const d = error && typeof error === 'object' ? (error as any)[SAVE_DIAGNOSIS_KEY] : undefined;
+  return !!d && d.probe_status === 'ok' && d.can_create_cc_type === false;
+}
+
+function statusOf(error: any): number | undefined {
+  const raw = error?.status ?? error?.statusCode ?? error?.responseHttpStatus;
+  const n = typeof raw === 'string' ? Number(raw) : raw;
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Release 3 (owner 2026-12-05): failure classes retried silently in the same
+ * ~15 s window as the transient-access 404 — 429, 5xx, a network failure and
+ * a Forge bridge timeout. A 4xx validation answer is not one of them.
+ */
+export function isTransientServerOrNetworkFailure(error: any): boolean {
+  const status = statusOf(error);
+  if (status !== undefined) return status === 429 || status >= 500;
+  const name = String(error?.name ?? '');
+  const message = String(error?.message ?? error ?? '');
+  if (name === 'TypeError' && /failed to fetch|networkerror|load failed|network request failed/i.test(message)) return true;
+  if (name === 'TimeoutError' || /timed? ?out/i.test(message)) return true;
+  return false;
+}
+
 /**
  * Run `save`; when it fails with the transient-access shape
  * (isTransientAccessFailure) wait and run it again, up to
@@ -318,7 +355,15 @@ export async function saveWithTransientRetry<T>(
       return await save();
     } catch (error: any) {
       const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
-      if (!shape) throw error;
+      if (!shape) {
+        if (attempt < delays.length && isTransientServerOrNetworkFailure(error)) {
+          const delayMs = delays[attempt];
+          opts.onRetry?.({ attempt: attempt + 1, maxAttempts: delays.length, delayMs });
+          await sleep(delayMs);
+          continue;
+        }
+        throw error;
+      }
       const canRetry = attempt < delays.length;
       const { diagnosis, retry } = await probeAndRecord(
         error, shape, ctx, prober, timeoutMs,
@@ -330,6 +375,7 @@ export async function saveWithTransientRetry<T>(
           try {
             error[DIAGNOSED_MESSAGE_KEY] = userMessageForSaveFailure(diagnosis);
             error[TRANSIENT_GIVE_UP_KEY] = isTransientAccessFailure(shape, diagnosis);
+            error[SAVE_DIAGNOSIS_KEY] = diagnosis;
           } catch { /* frozen error */ }
         }
         throw error;

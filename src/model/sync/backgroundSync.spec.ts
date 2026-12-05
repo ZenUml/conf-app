@@ -1,0 +1,174 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { runBackgroundSync, sameDiagramContent, type SyncDeps } from './backgroundSync';
+import { readLocalCopy, SYNC_INTERVAL_MS, writeLocalCopySync, type LocalCopy } from './localCopy';
+
+const CLOUD = 'c1';
+const KEY = 'abcdef0123456789abcd';
+const T0 = Date.parse('2026-12-05T10:00:00Z');
+
+function createCopy(o: Partial<LocalCopy> = {}): LocalCopy {
+  return {
+    v: 1, operation: 'create', draftKey: KEY, accountId: 'me', pageId: '100', macroType: 'sequence',
+    title: 'T', body: { code: 'A->B', diagramType: 'sequence', draftKey: KEY }, keptAt: T0,
+    attemptCount: 0, state: 'not_synced', ...o,
+  };
+}
+function editCopy(o: Partial<LocalCopy> = {}): LocalCopy {
+  return createCopy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined, ...o });
+}
+
+function deps(o: Partial<SyncDeps> = {}): SyncDeps & { track: any; onState: any } {
+  return {
+    cloudId: CLOUD,
+    now: () => T0 + SYNC_INTERVAL_MS,
+    findByDraftKey: vi.fn(async () => ({ status: 'not_found' as const })),
+    createContent: vi.fn(async () => '555'),
+    getVersion: vi.fn(async () => 3),
+    updateContent: vi.fn(async () => undefined),
+    provesNoCreatePermission: vi.fn(async () => false),
+    track: vi.fn(),
+    onState: vi.fn(),
+    ...o,
+  } as any;
+}
+
+const events = (d: any) => d.track.mock.calls.map((c: any[]) => c[0]);
+const states = (d: any) => d.onState.mock.calls.map((c: any[]) => c[0]);
+
+describe('background sync (ADR-0013 5.3)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('creates after a draftKey lookup misses, then clears the local copy', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps();
+    const r = await runBackgroundSync(copy, d);
+    expect(d.findByDraftKey).toHaveBeenCalledWith('100', KEY);
+    expect(d.createContent).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ outcome: 'created', state: 'synced', contentId: '555' });
+    expect(states(d)).toEqual(['syncing', 'synced']);
+    expect(events(d)).toEqual(['diagram_sync_started', 'diagram_sync_succeeded']);
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toBeNull();
+  });
+
+  it('does not create a duplicate when the content already exists with the same body', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({
+      findByDraftKey: vi.fn(async () => ({ status: 'found' as const, matchCount: 1, match: { id: '9', value: { ...copy.body, id: '9' }, raw: {} } })),
+    });
+    const r = await runBackgroundSync(copy, d);
+    expect(d.createContent).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ outcome: 'found_existing', contentId: '9', state: 'synced' });
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toBeNull();
+  });
+
+  it('keeps the copy when the found content differs (conflict, nothing overwritten)', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({
+      findByDraftKey: vi.fn(async () => ({ status: 'found' as const, matchCount: 1, match: { id: '9', value: { code: 'other' }, raw: {} } })),
+    });
+    const r = await runBackgroundSync(copy, d);
+    expect(r.state).toBe('conflict');
+    expect(d.createContent).not.toHaveBeenCalled();
+    expect(d.updateContent).not.toHaveBeenCalled();
+    expect(events(d)).toContain('diagram_sync_conflict_detected');
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')?.state).toBe('conflict');
+  });
+
+  it('runs at most once per 5 minutes, and stores the attempt time before the request', async () => {
+    const copy = createCopy({ lastAttemptAt: T0 });
+    writeLocalCopySync(CLOUD, copy);
+    const early = deps({ now: () => T0 + SYNC_INTERVAL_MS - 1 });
+    expect((await runBackgroundSync(copy, early)).outcome).toBe('throttled');
+    expect(early.findByDraftKey).not.toHaveBeenCalled();
+    expect(early.track).not.toHaveBeenCalled();
+
+    let storedAtRequest: number | undefined;
+    const due = deps({
+      findByDraftKey: vi.fn(async () => {
+        storedAtRequest = readLocalCopy(CLOUD, { draftKey: KEY }, 'me')?.lastAttemptAt;
+        return { status: 'not_found' as const };
+      }),
+    });
+    await runBackgroundSync(copy, due);
+    expect(storedAtRequest).toBe(T0 + SYNC_INTERVAL_MS);
+  });
+
+  it('has no give-up limit: the 50th attempt still runs', async () => {
+    const copy = createCopy({ attemptCount: 49, lastAttemptAt: T0 - SYNC_INTERVAL_MS });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps();
+    expect((await runBackgroundSync(copy, d)).outcome).toBe('created');
+  });
+
+  it('stays Not synced yet on an unproven failure, and records it', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const err = Object.assign(new Error('Not Found'), { status: 404, errorShape: 'bare_not_found' });
+    const d = deps({ createContent: vi.fn(async () => { throw err; }) });
+    const r = await runBackgroundSync(copy, d);
+    expect(r.state).toBe('not_synced');
+    expect(states(d)).toEqual(['syncing', 'not_synced']);
+    const failed = d.track.mock.calls.find((c: any[]) => c[0] === 'diagram_sync_failed')[1];
+    expect(failed).toMatchObject({ sync_state: 'not_synced', http_status: 404, error_shape: 'bare_not_found' });
+    expect(failed.failure_reason).toBeUndefined();
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toMatchObject({ state: 'not_synced', attemptCount: 1 });
+  });
+
+  it('is Failed only when the probe proves the create permission is missing (E1)', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({
+      createContent: vi.fn(async () => { throw Object.assign(new Error('x'), { status: 404 }); }),
+      provesNoCreatePermission: vi.fn(async () => true),
+    });
+    const r = await runBackgroundSync(copy, d);
+    expect(r.state).toBe('failed');
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toMatchObject({ state: 'failed', failure: 'no_create_permission' });
+  });
+
+  it('retries a Failed (E1) copy after 5 minutes, so it clears once permission is granted', async () => {
+    const copy = createCopy({ state: 'failed', failure: 'no_create_permission', lastAttemptAt: T0 });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ now: () => T0 + SYNC_INTERVAL_MS });
+    expect((await runBackgroundSync(copy, d)).state).toBe('synced');
+  });
+
+  it('PUTs an edit to the same content at the next version when nobody published meanwhile', async () => {
+    const copy = editCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ getVersion: vi.fn(async () => 3) });
+    const r = await runBackgroundSync(copy, d);
+    expect(d.updateContent).toHaveBeenCalledWith(expect.objectContaining({ contentId: '42' }), 4);
+    expect(d.createContent).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ outcome: 'updated', state: 'synced', contentId: '42' });
+    expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')).toBeNull();
+  });
+
+  it('never overwrites a newer version published by someone else (conflict, copy kept)', async () => {
+    const copy = editCopy({ baseVersion: 3 });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ getVersion: vi.fn(async () => 5) });
+    const r = await runBackgroundSync(copy, d);
+    expect(d.updateContent).not.toHaveBeenCalled();
+    expect(r.state).toBe('conflict');
+    expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')?.state).toBe('conflict');
+  });
+
+  it('does not run again for a conflict copy (no background PUT on conflict)', async () => {
+    const copy = editCopy({ state: 'conflict' });
+    const d = deps();
+    expect((await runBackgroundSync(copy, d)).outcome).toBe('conflict');
+    expect(d.getVersion).not.toHaveBeenCalled();
+    expect(d.track).not.toHaveBeenCalled();
+  });
+});
+
+describe('sameDiagramContent', () => {
+  it('ignores ids, timestamps and trailing whitespace', () => {
+    expect(sameDiagramContent({ code: 'a\n', id: '1', updatedAt: 'x' }, { code: 'a', id: '2' })).toBe(true);
+    expect(sameDiagramContent({ code: 'a' }, { code: 'b' })).toBe(false);
+  });
+});

@@ -71,6 +71,9 @@ let boundByDraftKey = false;
 let loadedBaseVersion: number | undefined;
 // The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
 let macroIsFlagged = false;
+// The macro already carries a draftKey (flagged, or bound with one); kept
+// even with local-first-sync-enabled OFF.
+let macroHasConfigDraftKey = false;
 
 // Returns true when the save was accepted and the redirect (view.submit /
 // close) is scheduled — the caller keeps the "Publishing…" overlay up until the
@@ -112,7 +115,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
   const localFirstOn = await isLocalFirstSyncEnabled();
   // Flag OFF = release 2: a new macro writes no draftKey (body or config).
   // A macro that already carries one (flagged, or found by it) keeps it.
-  const writesDraftKey = localFirstOn || macroIsFlagged;
+  const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
   if (!diagram.id) {
     if (!writesDraftKey) delete (diagram as any).draftKey;
     else if (!(diagram as any).draftKey && macroDraftKey) (diagram as any).draftKey = macroDraftKey;
@@ -354,6 +357,7 @@ async function initializeMacro() {
   boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
   macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
   macroIsFlagged = flaggedMacro.flagged;
+  macroHasConfigDraftKey = !!flaggedMacro.draftKey;
   // The journey started before this resolved, so tell it what kind of session
   // it is now that we know. Drives macro_authoring_ended's operation_mode.
   setEditJourneyMeta({

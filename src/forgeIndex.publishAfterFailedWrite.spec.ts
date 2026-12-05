@@ -286,4 +286,18 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(!!config.draftKey).toBe(written);
     expect(!!(h as any).savedBody?.draftKey).toBe(written);
   });
+
+  // A bound macro whose config already carries a draftKey keeps it on a
+  // writeback with the flag OFF (only new macros go without one).
+  it('flag OFF, bound macro with a draftKey: the writeback keeps the draftKey', async () => {
+    h.flagOn = false;
+    h.config = { customContentId: '7', draftKey: KEY };
+    h.saveToPlatform.mockResolvedValue('42');
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.id = '7';
+    const save = await loadSaveHandler();
+    await save();
+    await vi.waitFor(() => expect(h.view.submit).toHaveBeenCalled());
+    expect(h.view.submit.mock.calls[0][0].config).toMatchObject({ customContentId: '42', draftKey: KEY });
+  });
 });

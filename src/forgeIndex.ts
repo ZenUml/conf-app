@@ -95,6 +95,9 @@ let macroDraftKey: string | undefined;
 let boundByDraftKey = false;
 // The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
 let macroIsFlagged = false;
+// The macro already carries a draftKey (flagged, or bound with one); kept
+// even with local-first-sync-enabled OFF.
+let macroHasConfigDraftKey = false;
 
 // Initialize critical path rendering first
 async function initializeCriticalPath() {
@@ -443,6 +446,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   originalCustomContentId = configContentId;
   boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
   macroIsFlagged = flaggedMacro.flagged;
+  macroHasConfigDraftKey = !!flaggedMacro.draftKey;
   macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
   recoveryPageId = context.extension?.content?.id;
   // The author's own browser: show the sync state of its local copy and sync
@@ -1534,7 +1538,7 @@ EventBus.$on('save', async () => {
   const localFirstOn = await isLocalFirstSyncEnabled();
   // Flag OFF = release 2: a new macro writes no draftKey (body or config).
   // A macro that already carries one (flagged, or found by it) keeps it.
-  const writesDraftKey = localFirstOn || macroIsFlagged;
+  const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
   if (!store.state.diagram.id) {
     const diagram = store.state.diagram as any;
     if (!writesDraftKey) delete diagram.draftKey;

@@ -22,6 +22,7 @@
 <script lang="ts">
 import { defineComponent, computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { UNTITLED_DIAGRAM } from "@/model/sync/autoTitle";
+import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import DrawIoHeader from "./components/DrawIoHeader.vue";
 import store from "@/model/store2";
 import { DiagramType } from "@/model/Diagram/Diagram";
@@ -142,6 +143,19 @@ export default defineComponent({
         if (currentTitle.value) return currentTitle.value;
       }
 
+      // Flag OFF = release 2 (division decision 2026-12-05): no content to
+      // title yet (e.g. unlabelled shapes), generation failed, or a generation
+      // is still in flight — surface the error, focus the input, and wait. The
+      // currentTitle watcher below resolves this promise if an in-flight
+      // generation lands a title, so publish can still proceed automatically
+      // without the user typing.
+      if (!(await isLocalFirstSyncEnabled())) {
+        titleError.value = true;
+        headerRef.value?.focusInput();
+        return new Promise((resolve) => {
+          pendingResolve = resolve;
+        });
+      }
       // A generation still in flight gets a few seconds to land (the
       // currentTitle watcher below resolves this promise).
       if (isGeneratingTitle.value) {

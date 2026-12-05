@@ -59,11 +59,12 @@ import "@/components/DrawIoExtension/graphEditor.css";
 import { getView, getContext as initForgeContext, isInserting } from '@/model/globals/forgeGlobal';
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, clearDraftSync, newDraftScope, onDraftWriteFailed, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, setLocalFirstDraftRules, clearDraftSync, newDraftScope, onDraftWriteFailed, resetDraftWriteFailureNotice, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { toast } from "@/utils/toast";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
+import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
@@ -180,7 +181,21 @@ export default {
       const draft = await loadDraft(scope);
       if (!draft) return false;
       const baseline = this.xmlForMode(mode) || '';
-      // ADR-0013 batch 1 (G2): age never deletes a draft; only one identical
+      if (!this.localFirstOn) {
+        // Release 2 (local-first-sync-enabled OFF): offer only a newer draft.
+        const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store?.state?.diagram?.updatedAt;
+        if (
+          (!draft.graphEditorMode || draft.graphEditorMode === mode)
+          && isDraftNewerThanSaved(draft, savedVersionUpdatedAt)
+          && draft.code !== baseline
+        ) {
+          EventBus.$emit('draft-available', { scope, draft });
+          return true;
+        }
+        await clearDraft(scope);
+        return false;
+      }
+      // ADR-0013 batch 1 (G2), flag ON: age never deletes a draft; only one identical
       // to the loaded XML is discarded. An older base version is a conflict,
       // kept and offered.
       const decision = decideDraftOnOpen(draft, {
@@ -291,6 +306,8 @@ export default {
     const editorMode = normalizeGraphEditorMode(this.graphEditorMode);
     setGraphEditorMode(editorMode);
     return {
+      // ADR-0013 release 3 (local-first-sync-enabled). Unknown = OFF = release 2.
+      localFirstOn: false,
       editorMode,
       pendingModeSwitch: null,
       mountTimers: [],
@@ -441,8 +458,19 @@ export default {
     await primeCloudId();
     this.draftScope = this.draftScopeForMode(this.editorMode);
     this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
-    // ADR-0013 G1 (P3): said once per editor session.
-    onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+    // ADR-0013 release 3 is behind local-first-sync-enabled (division decision
+    // 2026-12-05): flag OFF = release 2 draft rules and no P3 notice.
+    this.localFirstOn = await isLocalFirstSyncEnabled();
+    // Unmounted while the flag was read (editor closed): register nothing.
+    if (this.$.isUnmounted) return;
+    setLocalFirstDraftRules(this.localFirstOn);
+    if (this.localFirstOn) {
+      // ADR-0013 G1 (P3): said once per editor session.
+      onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+    } else {
+      // Release 2: no notice for a failed draft write.
+      resetDraftWriteFailureNotice();
+    }
 
     // Restore prompt if a newer draft exists in localStorage. Fall back to the
     // pre-Board unsuffixed key so drafts written by the deployed build are

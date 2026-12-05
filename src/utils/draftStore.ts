@@ -175,6 +175,17 @@ function notifyDraftWriteFailed(): void {
   try { _draftWriteFailureListener?.(); } catch { /* the notice is best effort */ }
 }
 
+let _localFirstDraftRules = false;
+
+/**
+ * ADR-0013 batch 1 draft rules apply only with local-first-sync-enabled ON
+ * (division decision 2026-12-05). The editors set this from the flag before
+ * they load a draft; OFF (the default) = release 2: drafts expire.
+ */
+export function setLocalFirstDraftRules(on: boolean): void {
+  _localFirstDraftRules = on;
+}
+
 export async function loadDraft(scope: string): Promise<Draft | null> {
   const cloudId = await getCloudId();
   try {
@@ -183,9 +194,13 @@ export async function loadDraft(scope: string): Promise<Draft | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Draft;
     if (typeof parsed?.savedAt !== 'number') return null;
-    // ADR-0013 batch 1 (B2 / P5): a draft may be the only copy of the work —
-    // a gated (paywall) author never reaches Publish — so its age never
-    // deletes it. DRAFT_MAX_AGE_MS only describes how old a draft is.
+    // ADR-0013 batch 1 (B2 / P5), flag ON: a draft may be the only copy of
+    // the work — a gated (paywall) author never reaches Publish — so its age
+    // never deletes it. Flag OFF = release 2: it expires.
+    if (!_localFirstDraftRules && Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+      localStorage.removeItem(key);
+      return null;
+    }
     return parsed;
   } catch {
     return null;

@@ -100,6 +100,18 @@ describe('Graph editor: Publish after a failed content write', { timeout: 30_000
     expect(copies()).toEqual([]);
   });
 
+  it('flag OFF: a transient give-up shows the neutral line without a save probe (release 2)', async () => {
+    h.flagOn = false;
+    const diag = await import('@/model/saveFailureDiagnosis');
+    const spy = vi.spyOn(diag, 'diagnoseSaveFailure');
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, [diag.TRANSIENT_GIVE_UP_KEY]: true }));
+    const save = await saveGraphAndExit();
+    expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
+    expect(h.emit).toHaveBeenCalledWith('save-failed-transient');
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   // Review B2 ("flag off = release 2"): a new Graph macro writes no draftKey
   // with the flag off; with the flag on body and config carry one.
   it.each([[false, false], [true, true]])('successful create, flag %s: draftKey written = %s', async (flag, written) => {

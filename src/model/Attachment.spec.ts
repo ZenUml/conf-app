@@ -30,6 +30,8 @@ const { mockTrackEvent, mockTrackAnalyticsEvent, mockApWrapper, mockGetContext, 
 // Mock the DOM->PNG capture (model/captureBlob), which replaced the direct
 // htmlToImage.toBlob() call — see model/captureBlob.ts for why.
 vi.mock('@/utils/toast', () => ({ toast: vi.fn() }));
+const { mockLocalFirst } = vi.hoisted(() => ({ mockLocalFirst: { on: true } }));
+vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isLocalFirstSyncEnabled: async () => mockLocalFirst.on }));
 vi.mock('@/model/captureBlob', () => ({
   captureBlob: vi.fn(),
   default: vi.fn()
@@ -165,6 +167,28 @@ describe('Attachment', () => {
   });
 
   describe('createAttachmentIfContentChanged', () => {
+    beforeEach(() => { mockLocalFirst.on = true; });
+
+    // Flag OFF = release 2 (division decision 2026-12-05): a failed backup
+    // capture says so once, and is not retried in the background.
+    it('flag OFF: shows the backup toast and does not retry the capture', async () => {
+      mockLocalFirst.on = false;
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { toast } = await import('@/utils/toast');
+        vi.mocked(toast).mockClear();
+        vi.mocked(captureBlob).mockResolvedValue(null as any);
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        const done = createAttachmentIfContentChanged('test content').catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(31_000);
+        await done;
+        expect(toast).toHaveBeenCalledWith({ message: 'Diagram backup could not be saved — try re-saving.', duration: 4000 });
+        expect(captureBlob).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // ADR-0013 batch 1 (G4, B7): a background write never interrupts anyone
     // (P1, P4): no backup toast. A failed capture is retried in the
     // background once before giving up.

@@ -1579,6 +1579,53 @@ EventBus.$on('save', async () => {
             ? error.name
             : 'unknown_error';
     trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // local-first-sync-enabled OFF = release 2, verbatim (division decision
+    // 2026-12-05): no probe before the transient check, the byline editor
+    // gets the same toast as every other editor.
+    if (!localFirstOn) {
+      // ZEN-1170 Defect 1: persistence layer refused save because the legacy
+      // content-property load failed. Surface a clear message that does NOT
+      // suggest "retry" (retrying won't help; the user needs to refresh or
+      // contact support).
+      // Release the Publish button's loading state — the dialog stays open for
+      // retry, so the spinner must be cleared (Header.vue listens for this).
+      EventBus.$emit('save-error', error);
+      if (error instanceof LegacyLoadBlockedSaveError) {
+        toast({
+          message: 'Legacy diagram content failed to load — saving is disabled to prevent data loss. Please refresh the page or contact support.',
+          duration: 8000,
+        });
+        return;
+      }
+      console.error('save failed', error);
+      trackEvent('save_failed', 'save_failed', 'error', {
+        error_message: String((error as any)?.message || error).substring(0, 500),
+        ...httpStatusProp(error),
+        error_code: (error as any)?.code,
+        error_shape: (error as any)?.errorShape,
+        macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      });
+      // The automatic retries gave up on the transient-access shape: Header.vue
+      // writes the draft and shows the sticky notice (Try again / Copy code)
+      // instead of the timed toast.
+      if (isTransientAccessGiveUp(error)) {
+        EventBus.$emit('save-failed-transient');
+        return;
+      }
+      // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
+      // name a missing space permission instead of inviting a retry that cannot
+      // succeed — see model/saveFailureDiagnosis.ts. Any other failure keeps the
+      // generic copy; the dialog stays open either way.
+      const message = await diagnoseSaveFailure(
+        error,
+        { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+        globals.apWrapper,
+      );
+      toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      // Do NOT close the dialog — let the user retry
+      return;
+    }
+    // Release 3 (flag ON).
     // ZEN-1170 Defect 1 (ADR-0013 E2): the persistence layer refused the save
     // because the legacy content-property load failed. Retrying won't help and
     // the editor stays open; release the Publish button (Header.vue).
@@ -1600,7 +1647,7 @@ EventBus.$on('save', async () => {
     });
     // A create-time 404 is probed once (save_failed_diagnosed); the result is
     // kept on the error, so E1 below is proven, never guessed.
-    const message = await diagnoseSaveFailure(
+    await diagnoseSaveFailure(
       error,
       { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
       globals.apWrapper,
@@ -1610,14 +1657,6 @@ EventBus.$on('save', async () => {
     if ((forgeGlobal.forgeContext as any)?.moduleKey === 'zenuml-byline-diagrams') {
       EventBus.$emit('save-error', error);
       EventBus.$emit('save-failed-transient');
-      return;
-    }
-    // Review B2: release 3 off = release 2 (neutral line after the transient
-    // shape gave up, the diagnosed toast otherwise; the editor stays open).
-    if (!localFirstOn) {
-      EventBus.$emit('save-error', error);
-      if (isTransientAccessGiveUp(error)) EventBus.$emit('save-failed-transient');
-      else toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
       return;
     }
     const failureClass = classifyPublishFailure(error);

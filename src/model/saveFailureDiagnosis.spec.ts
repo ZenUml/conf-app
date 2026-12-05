@@ -487,6 +487,18 @@ describe('save_failed_diagnosed carries the failed request identity', () => {
 // covers the other transient classes — 429, 5xx, a network failure and a Forge
 // bridge timeout — for creates and updates alike. A 4xx validation answer is
 // not retried.
+describe('saveWithTransientRetry: release 2 default (local-first-sync-enabled OFF)', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'graph' as const };
+  it('does not retry a network failure unless retryServerAndNetwork is true', async () => {
+    const err = new TypeError('Failed to fetch');
+    const save = vi.fn().mockRejectedValue(err);
+    const sleep = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep })).rejects.toBe(err);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+});
+
 describe('saveWithTransientRetry: other transient classes', () => {
   const ctx = { surface: 'editor' as const, macro_type: 'graph' as const };
   const noSleep = () => Promise.resolve();
@@ -504,7 +516,7 @@ describe('saveWithTransientRetry: other transient classes', () => {
     const save = vi.fn().mockRejectedValueOnce(make()).mockResolvedValueOnce('cc-ok');
     const probe = vi.fn();
     const onRetry = vi.fn();
-    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep, onRetry })).resolves.toBe('cc-ok');
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep, onRetry, retryServerAndNetwork: true })).resolves.toBe('cc-ok');
     expect(save).toHaveBeenCalledTimes(2);
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(probe).not.toHaveBeenCalled();
@@ -512,20 +524,20 @@ describe('saveWithTransientRetry: other transient classes', () => {
 
   it('gives up after the same three retries and rethrows the last error', async () => {
     const save = vi.fn().mockRejectedValue(withStatus(503));
-    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep })).rejects.toMatchObject({ status: 503 });
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep, retryServerAndNetwork: true })).rejects.toMatchObject({ status: 503 });
     expect(save).toHaveBeenCalledTimes(AUTO_RETRY_DELAYS_MS.length + 1);
   });
 
   it.each([400, 403, 409, 413])('does not retry a %s', async (status) => {
     const save = vi.fn().mockRejectedValue(withStatus(status));
-    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep })).rejects.toMatchObject({ status });
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep, retryServerAndNetwork: true })).rejects.toMatchObject({ status });
     expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('carries the structured probe result so E1 can be proven, not guessed', async () => {
     const err: any = Object.assign(new Error('x'), { status: 404, code: 'NOT_FOUND', errorShape: 'bare_not_found' });
     const probe = vi.fn().mockResolvedValue({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false, can_create_attachment: false });
-    const thrown = await saveWithTransientRetry(vi.fn().mockRejectedValue(err), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep }).catch((e) => e);
+    const thrown = await saveWithTransientRetry(vi.fn().mockRejectedValue(err), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep, retryServerAndNetwork: true }).catch((e) => e);
     expect(provesNoCreatePermission(thrown)).toBe(true);
     expect(provesNoCreatePermission(withStatus(500))).toBe(false);
   });

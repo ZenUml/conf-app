@@ -21,10 +21,12 @@ import {
   newDraftScope,
   draftContentSignature,
   flushDraftForSaveFailure,
+  setLocalFirstDraftRules,
 } from './draftStore';
 
 beforeEach(() => {
   localStorage.clear();
+  setLocalFirstDraftRules(false);
   // Reset the module-level cloudId cache by re-importing — we can't reset
   // the closure, but priming again simulates a fresh editor mount.
 });
@@ -49,7 +51,8 @@ describe('draftStore', () => {
 
   // ADR-0013 batch 1 (B2 / P5): age no longer deletes a draft — it may be
   // the only copy of the work (a gated author never reaches Publish).
-  it('keeps a draft older than 30 days', async () => {
+  it('keeps a draft older than 30 days (local-first-sync-enabled ON)', async () => {
+    setLocalFirstDraftRules(true);
     const key = 'zenuml.draft.cloud-A.new:sequence';
     localStorage.setItem(key, JSON.stringify({
       code: 'month-old work',
@@ -59,6 +62,19 @@ describe('draftStore', () => {
 
     expect((await loadDraft('new:sequence'))?.code).toBe('month-old work');
     expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  // Flag OFF = release 2 (division decision 2026-12-05): the assertion #1434 replaced.
+  it('expires drafts after 30 days instead of surprising a later editing session (flag OFF)', async () => {
+    const key = 'zenuml.draft.cloud-A.new:sequence';
+    localStorage.setItem(key, JSON.stringify({
+      code: 'month-old work',
+      title: 'Old draft',
+      savedAt: Date.now() - (31 * 24 * 60 * 60 * 1000),
+    }));
+
+    expect(await loadDraft('new:sequence')).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
   });
 
   it('clearDraft removes the entry', async () => {

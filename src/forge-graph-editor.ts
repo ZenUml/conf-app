@@ -151,6 +151,36 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       return false;
     }
     console.error('saveGraphAndExit failed', error);
+    // local-first-sync-enabled OFF = release 2, verbatim (division decision
+    // 2026-12-05): no probe before the transient check.
+    if (!localFirstOn) {
+      // The automatic retries gave up on the transient-access shape:
+      // ForgeGraphEditor.vue writes the draft and shows the sticky notice.
+      if (isTransientAccessGiveUp(error)) {
+        trackEvent('save_failed', 'save_failed', 'error', {
+          error_message: String((error as any)?.message || error).substring(0, 500),
+          http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+          error_code: (error as any)?.code,
+          error_shape: (error as any)?.errorShape,
+        });
+        EventBus.$emit('save-failed-transient');
+        return false;
+      }
+      trackEvent('save_failed', 'save_failed', 'error', {
+        error_message: String((error as any)?.message || error).substring(0, 500),
+        ...httpStatusProp(error),
+        error_code: (error as any)?.code,
+        error_shape: (error as any)?.errorShape,
+      });
+      // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
+      // name a missing space permission instead of inviting a retry that cannot
+      // succeed — see model/saveFailureDiagnosis.ts.
+      const message = await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
+      toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      // Do NOT end journey, do NOT close — keep editor open so the user can retry.
+      return false;
+    }
+    // Release 3 (flag ON).
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
       ...httpStatusProp(error),
@@ -159,14 +189,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     });
     // A create-time 404 is probed once (save_failed_diagnosed); the result is
     // kept on the error, so E1 below is proven, never guessed.
-    const message = await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
-    // Review B2: release 3 off = release 2 (neutral line after the transient
-    // shape gave up, the diagnosed toast otherwise; the editor stays open).
-    if (!localFirstOn) {
-      if (isTransientAccessGiveUp(error)) EventBus.$emit('save-failed-transient');
-      else toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
-      return false;
-    }
+    await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
     const failureClass = classifyPublishFailure(error);
     // Review item 5 (ADR E2): a permanent answer is refused, not committed.
     if (failureClass === 'refused') {

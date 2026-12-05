@@ -19,6 +19,7 @@ import {
   callHeadlessTool,
   HEADLESS_TOOLS,
   HeadlessToolError,
+  writeSizeOf,
   type HeadlessContext,
 } from './headlessTools';
 import { loadAppConfig, loadGrantStore, OAuthConfigError, type OAuthEnv } from './appConfig';
@@ -26,7 +27,7 @@ import { readUiResource, uiCapability, uiResourceList, withUiMeta } from './mcpA
 import type { GateEnv } from './headlessGate';
 import type { GrantEvent } from './tokenStore';
 import { mixpanelTrack } from '../../service/mixpanelService';
-import { guardrailErrorKindOf, mermaidDslKindOf } from '../guardTelemetry';
+import { contentIdHash, guardrailErrorKindOf, mermaidDslKindOf } from '../guardTelemetry';
 import { loadClient, type McpTokenRecord } from './asStore';
 import type { GrantStore } from './tokenStore';
 import { createRefreshLedger } from './refreshLedger';
@@ -131,6 +132,7 @@ async function trackWrite(
   value: unknown,
   clientDomain: string | undefined,
   macroType: string | undefined,
+  guard: GuardrailDetail = {},
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const out = (value ?? {}) as { result?: unknown; gate?: unknown; titleChanged?: unknown };
@@ -150,6 +152,12 @@ async function trackWrite(
         paywall_gate: typeof out.gate === 'string' ? out.gate : undefined,
         // update_diagram only: did the call rename the diagram (#789)?
         title_changed: typeof out.titleChanged === 'boolean' ? out.titleChanged : undefined,
+        // Updates: how the saved source compares with the one it replaced.
+        input_source_length: guard.inputLen,
+        output_source_length: guard.outputLen,
+        guardrail_kept_pct: guard.keptPct,
+        guardrail_overridden: guard.overridden,
+        custom_content_id_hash: guard.contentIdHash,
       },
       env.MIXPANEL_TOKEN,
       env,
@@ -289,7 +297,7 @@ async function trackWriteRefusal(
   if (!env.MIXPANEL_TOKEN) return;
   const event = WRITE_EVENT_BY_TOOL[tool];
   if (!event) return;
-  const guard = guardrailDetailOf(failure, args);
+  const guard = { ...guardrailDetailOf(failure, args), contentIdHash: await updatedContentIdHash(tool, args) };
   try {
     await withTimeout(mixpanelTrack(
       {
@@ -310,6 +318,7 @@ async function trackWriteRefusal(
         guardrail_kept_pct: guard.keptPct,
         guardrail_error_kind: guard.errorKind,
         guardrail_dsl_kind: guard.dslKind,
+        custom_content_id_hash: guard.contentIdHash,
       },
       env.MIXPANEL_TOKEN,
       env,
@@ -336,6 +345,29 @@ export interface GuardrailDetail {
   keptPct?: number;
   errorKind?: string;
   dslKind?: string;
+  /** A suspected truncation saved because the agent sent confirmLargeRemoval. */
+  overridden?: boolean;
+  /** update_diagram only: contentIdHash of the target diagram. */
+  contentIdHash?: string;
+}
+
+/** The diagram an update_diagram call targets, hashed (guardTelemetry.ts contentIdHash). */
+export function updatedContentIdHash(tool: string, args: unknown): Promise<string | undefined> {
+  if (tool !== 'update_diagram') return Promise.resolve(undefined);
+  const { cloudId, contentId } = (args ?? {}) as { cloudId?: unknown; contentId?: unknown };
+  return contentIdHash(cloudId, contentId);
+}
+
+/** How an accepted update compared with what it replaced (headlessTools.ts writeSizeOf). */
+export function acceptedWriteDetailOf(value: unknown): GuardrailDetail {
+  const size = writeSizeOf(value);
+  if (!size) return {};
+  return {
+    inputLen: size.input_len,
+    outputLen: size.output_len,
+    keptPct: size.kept_pct,
+    overridden: size.overridden,
+  };
 }
 
 /**
@@ -527,6 +559,8 @@ async function trackToolCall(
       guardrail_kept_pct: call.guardrail?.keptPct,
       guardrail_error_kind: call.guardrail?.errorKind,
       guardrail_dsl_kind: call.guardrail?.dslKind,
+      guardrail_overridden: call.guardrail?.overridden,
+      custom_content_id_hash: call.guardrail?.contentIdHash,
       failure_step: call.failureStep,
       upstream_status: call.upstreamStatus,
       identity_failure: call.identityFailure,
@@ -773,6 +807,10 @@ export async function handleHeadlessRpc(
           ctx,
         );
         const macroType = macroTypeOf(params.name, value);
+        const guardrail = {
+          ...acceptedWriteDetailOf(value),
+          contentIdHash: await updatedContentIdHash(params.name, params.arguments),
+        };
         await trackWrite(
           env,
           params.name,
@@ -781,8 +819,13 @@ export async function handleHeadlessRpc(
           value,
           clientDomainOf(reachableSites, params.arguments),
           macroType,
+          guardrail,
         );
-        await trackCall('success', undefined, { macroType, embeddedDiagramCount: embeddedDiagramCountOf(params.name, params.arguments, value) });
+        await trackCall('success', undefined, {
+          macroType,
+          embeddedDiagramCount: embeddedDiagramCountOf(params.name, params.arguments, value),
+          guardrail,
+        });
         // MCP's content envelope: clients render `content`, and a structured
         // copy keeps the data usable without re-parsing the text.
         return result(id, {
@@ -814,7 +857,10 @@ export async function handleHeadlessRpc(
           await trackCall('tool_error', e.code, {
             macroType: refusedMacroType(e),
             guardrailReason: guardrailReasonOf(e),
-            guardrail: guardrailDetailOf(e, params.arguments),
+            guardrail: {
+              ...guardrailDetailOf(e, params.arguments),
+              contentIdHash: await updatedContentIdHash(params.name, params.arguments),
+            },
             ...upstream,
           });
           // A dead grant is the one failure the user can act on, so it is a

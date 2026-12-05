@@ -22,15 +22,10 @@
 
 import { listAccessibleSites, type AtlassianAppConfig, type FetchLike, type AccessibleSite } from './atlassianClient';
 import { confluenceReaderFor } from './confluenceReader';
-import { keptPct } from '../guardTelemetry';
 import { confluenceRequestFor, type ConfluenceRequest } from './confluenceWriter';
 import { checkCreateAllowed, type GateEnv } from './headlessGate';
 import { buildMacroNode, countExtensions, embeddedContentIds, referencesCustomContent } from '../macroNode';
-import {
-  DATA_LOSS_MIN_CURRENT_NONWS,
-  DATA_LOSS_MIN_RATIO,
-  guardUpdateDiagram,
-} from '../updateDiagramGuard';
+import { checkDataLoss, dataLossMessage, guardUpdateDiagram, type GuardSize } from '../updateDiagramGuard';
 import { expireAccessToken, getAccessToken, type GrantEventSink, type GrantStore } from './tokenStore';
 import {
   customContentTypesFor,
@@ -128,6 +123,25 @@ function write(title: string, idempotentHint: boolean): Pick<HeadlessToolDescrip
   };
 }
 
+const CONFIRM_LARGE_REMOVAL_DESCRIPTION =
+  'Optional. Set to true only when the user asked to remove a large part of the content. Without it, a replacement that drops more than 20% is refused as a likely truncation.';
+
+/**
+ * How an accepted update compares with what it replaced, keyed by the result
+ * object the tool returns. headlessMcp.ts reads it for analytics; it stays off
+ * the result itself, so the agent never sees it.
+ */
+const writeSizes = new WeakMap<object, GuardSize>();
+
+export function writeSizeOf(value: unknown): GuardSize | undefined {
+  return typeof value === 'object' && value !== null ? writeSizes.get(value) : undefined;
+}
+
+function withWriteSize<T extends object>(value: T, size: GuardSize | undefined): T {
+  if (size) writeSizes.set(value, size);
+  return value;
+}
+
 export const HEADLESS_TOOLS: readonly HeadlessToolDescriptor[] = [
   {
     name: 'list_sites',
@@ -214,6 +228,10 @@ export const HEADLESS_TOOLS: readonly HeadlessToolDescriptor[] = [
             'The version you read. Supply it and the update is refused if the page moved on; omit it and the current version is used.',
         },
         summary: { type: 'string', description: 'Optional. Note for the version history.' },
+        confirmLargeRemoval: {
+          type: 'boolean',
+          description: CONFIRM_LARGE_REMOVAL_DESCRIPTION,
+        },
       },
       required: ['cloudId', 'pageId', 'body'],
     },
@@ -240,6 +258,10 @@ export const HEADLESS_TOOLS: readonly HeadlessToolDescriptor[] = [
         title: {
           type: 'string',
           description: 'Optional. Renames the diagram to this title. Omit or leave blank to keep the current title.',
+        },
+        confirmLargeRemoval: {
+          type: 'boolean',
+          description: CONFIRM_LARGE_REMOVAL_DESCRIPTION,
         },
       },
       required: ['cloudId', 'contentId', 'dsl'],
@@ -637,8 +659,8 @@ function errorText(body: unknown): string {
 /**
  * The truncation check for a page body.
  *
- * Deliberately the same shape and the same constants as the diagram guard's
- * data-loss test (updateDiagramGuard.ts), because it is the same accident: an
+ * Deliberately the same test and the same message as the diagram guard's
+ * data-loss check (updateDiagramGuard.ts), because it is the same accident: an
  * agent that meant to add a paragraph sending only that paragraph as the whole
  * body. There is no parser here — storage format is XHTML, and "does it
  * parse" is not the question — so this is the length test alone.
@@ -646,22 +668,21 @@ function errorText(body: unknown): string {
 function guardPageBody(
   current: string,
   next: string,
-): { ok: true } | { ok: false; message: string; kept_pct?: number } {
-  const nonWs = (s: string) => s.replace(/\s+/g, '').length;
-  const before = nonWs(current);
-  const after = nonWs(next);
-  if (before >= DATA_LOSS_MIN_CURRENT_NONWS && after < DATA_LOSS_MIN_RATIO * before) {
-    const pct = Math.round((1 - after / before) * 100);
-    return {
-      ok: false,
-      message:
-        `Rejected: the replacement is ${pct}% shorter than the current page (${before} -> ${after} non-whitespace characters). ` +
-        'This looks like accidental truncation, not an edit. Nothing was saved. If you really mean to replace the whole page, ' +
-        'read it first and send the complete new body.',
-      kept_pct: keptPct(before, after),
-    };
+  confirmLargeRemoval: boolean,
+): { ok: true; size: GuardSize } | { ok: false; message: string; kept_pct?: number } {
+  const loss = checkDataLoss(current, next);
+  if (loss.suspected && !confirmLargeRemoval) {
+    return { ok: false, message: dataLossMessage('page', loss), kept_pct: loss.keptPct };
   }
-  return { ok: true };
+  return {
+    ok: true,
+    size: {
+      input_len: current.length,
+      output_len: next.length,
+      kept_pct: loss.keptPct,
+      ...(loss.suspected ? { overridden: true as const } : {}),
+    },
+  };
 }
 
 /**
@@ -940,7 +961,11 @@ export async function callHeadlessTool(
       // The guard, against the CURRENT stored DSL — the same check the relay
       // path runs. A headless write that skipped it would be the one way to
       // truncate a diagram that the product otherwise prevents.
-      const verdict = await guardUpdateDiagram(dsl, { diagramType: stored.diagramType, dsl: stored.code });
+      const verdict = await guardUpdateDiagram(
+        dsl,
+        { diagramType: stored.diagramType, dsl: stored.code },
+        { confirmLargeRemoval: args.confirmLargeRemoval === true },
+      );
       if (!verdict.ok) {
         throw new HeadlessToolError(verdict.message, 'guardrail_rejected', {
           reason: verdict.reason,
@@ -989,7 +1014,7 @@ export async function callHeadlessTool(
       }
       if (!write.ok) throw new HeadlessToolError('Confluence refused the update.', 'upstream', { status: write.status }, 'diagram_write');
 
-      return {
+      return withWriteSize({
         result: 'updated',
         contentId,
         version: (Number.isFinite(versionNumber) ? versionNumber : 0) + 1,
@@ -1002,7 +1027,7 @@ export async function callHeadlessTool(
         title: requestedTitle || currentTitle,
         diagramType: stored.diagramType,
         dsl,
-      };
+      }, verdict.size);
     }
 
     case 'create_diagram': {
@@ -1280,7 +1305,7 @@ export async function callHeadlessTool(
       // wholesale, and an agent that meant to append sending only its
       // addition. Not the DSL guard — there is nothing to parse here — but
       // the same length test, which is what caught real truncations.
-      const verdict = guardPageBody(current.body, body);
+      const verdict = guardPageBody(current.body, body, args.confirmLargeRemoval === true);
       if (!verdict.ok) {
         throw new HeadlessToolError(verdict.message, 'guardrail_rejected', {
           reason: 'data_loss',
@@ -1315,7 +1340,7 @@ export async function callHeadlessTool(
         }, 'page_publish');
       }
 
-      return { result: 'updated', pageId, version: current.version + 1, url: current.url };
+      return withWriteSize({ result: 'updated', pageId, version: current.version + 1, url: current.url }, verdict.size);
     }
 
     default:

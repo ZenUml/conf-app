@@ -632,7 +632,7 @@ describe('POST /agent-link/mcp with an AGENT_LINK Durable Object binding', () =>
       expect(props).not.toContain('contentId');
       expect(props).not.toContain('pageId');
       expect(props).not.toContain('cloudId');
-      expect(props.sort()).toEqual(['dsl', 'summary'].sort());
+      expect(props.sort()).toEqual(['confirmLargeRemoval', 'dsl', 'summary'].sort());
     });
   });
 });

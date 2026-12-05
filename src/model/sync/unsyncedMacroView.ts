@@ -22,6 +22,7 @@ export function renderNothingForUnsyncedMacro(): void {
 export function draftKeyLookupLoadError(): DiagramLoadError {
   return {
     directFetchStatus: 'other_error',
+    retryable: true,
     errorClass: 'thrown',
     errorName: 'DraftKeyLookupFailed',
     errorMessage: 'The diagram could not be looked up on this page.',

@@ -1024,7 +1024,9 @@ async function createAttachmentIfContentChanged(
   // — the next save migrates the macro and subsequent calls write the
   // correctly-named attachment. Centralised here so embed/swagger/other
   // viewer call sites are covered without per-caller guards.
-  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext);
+  // ADR-0013 (review item 11): a flagged macro has no id in its config;
+  // getIdentifier (behind ctx.custom_content_id) resolved it by draftKey.
+  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
   if (!macroCustomContentId) {
     return;
   }

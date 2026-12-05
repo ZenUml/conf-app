@@ -1640,6 +1640,8 @@ describe('Attachment', () => {
     it('names the backup after the content found by draftKey when the config has no id', async () => {
       forgeGlobal.isForge = true;
       mockGetContext.mockResolvedValue({ extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } });
+      // The real viewer: the cached Forge context names no content id either.
+      (forgeGlobal as any).forgeContext = { extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } };
       mockResolveFlagged.mockResolvedValueOnce({ draftKey: 'abcdef0123456789abcd', flagged: true, foundId: 'found-77', lookup: 'found' } as any);
       vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
       mockApWrapper.getAttachmentsV2.mockResolvedValue([]);

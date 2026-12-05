@@ -665,7 +665,7 @@ describe('Header — silent automatic save retry', () => {
     await flushPromises()
 
     ;(wrapper.vm as any).startSaving()
-    EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 15000 })
+    EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 8000 })
     await wrapper.vm.$nextTick()
     const button = wrapper.get('button[aria-label="Publish"]')
     expect(button.text()).toBe('Publishing…')

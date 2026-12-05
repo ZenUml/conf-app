@@ -1399,7 +1399,7 @@ EventBus.$on('save', async () => {
   let id: string;
   try {
     // A create refused with the transient-access shape (bare Not Found + host
-    // page unreachable) is retried automatically for about a minute while the
+    // page unreachable) is retried automatically for about 15 s while the
     // Publish button stays "Publishing…"; every other failure lands in the
     // catch below at once. See model/saveFailureDiagnosis.ts.
     id = await saveWithTransientRetry(

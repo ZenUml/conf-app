@@ -360,7 +360,7 @@ describe('saveWithTransientRetry', () => {
     }));
   });
 
-  it('spends about a minute over three retries, then throws with the diagnosed message', async () => {
+  it('spends at most about 15 s over three retries, then throws with the diagnosed message', async () => {
     const save = vi.fn().mockRejectedValue(bare404());
     const probe = vi.fn().mockResolvedValue(unreachable);
     const sleep = vi.fn().mockResolvedValue(undefined);
@@ -370,8 +370,10 @@ describe('saveWithTransientRetry', () => {
 
     expect(AUTO_RETRY_DELAYS_MS).toHaveLength(3);
     const total = AUTO_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThanOrEqual(45_000);
-    expect(total).toBeLessThanOrEqual(75_000);
+    // Owner 2026-12-05: a user watching "Publishing…" should not wait a minute;
+    // longer outages go to the background sync (release 3).
+    expect(total).toBeLessThanOrEqual(15_000);
+    expect(AUTO_RETRY_DELAYS_MS).toEqual([2_000, 4_000, 8_000]);
     expect(save).toHaveBeenCalledTimes(4);
     expect(sleep).toHaveBeenCalledTimes(3);
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(4);

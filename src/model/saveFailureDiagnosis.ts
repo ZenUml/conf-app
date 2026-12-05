@@ -270,10 +270,11 @@ export async function diagnoseSaveFailure(
 }
 
 /**
- * Pauses before each automatic retry: three retries, about a minute in all.
- * The production bursts this targets cleared within minutes.
+ * Pauses before each automatic retry: three retries, about 15 s in all with
+ * the requests. The user is watching "Publishing…", so the editor is not kept
+ * busy longer; longer outages are left to the background sync (release 3).
  */
-export const AUTO_RETRY_DELAYS_MS: readonly number[] = [15_000, 20_000, 25_000];
+export const AUTO_RETRY_DELAYS_MS: readonly number[] = [2_000, 4_000, 8_000];
 
 export interface SaveRetryNotice {
   /** 1-based number of the retry about to run. */

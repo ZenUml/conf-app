@@ -904,6 +904,9 @@ export type AnalyticsProperties = {
   // `draft_age_ms` = Date.now() − draft.savedAt at event time — how stale the
   // recovered work was when the user chose what to do with it.
   draft_scope_kind?: 'new' | 'edit';
+  // ADR-0013 (review item 3): the restore banner offered a draft whose base is
+  // older than the published version (or that predates release 3).
+  is_conflict?: boolean;
   draft_age_ms?: number;
   // Staleness hint (staleness_hint_*). `drift_count` = page versions newer
   // than the diagram's last update at decision time; `is_diagram_author` =

@@ -120,3 +120,20 @@ describe('restoreDraftBanner visibility', () => {
     EventBus.$off('draft-banner-visibility', listener);
   });
 });
+
+// Review item 3: the banner honours the conflict mark (someone else published
+// a newer version since the draft's base, or the draft predates release 3).
+describe('restoreDraftBanner conflict', () => {
+  it('says a newer version was published and that Restore replaces it', () => {
+    EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() - 120_000 }, conflict: true });
+    const text = document.querySelector('[data-zenuml-draft-banner]')!.textContent || '';
+    expect(text).toContain('A newer version was published');
+    expect(document.querySelector('[data-zenuml-draft-banner]')!.getAttribute('data-conflict')).toBe('true');
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('draft_banner_shown', expect.objectContaining({ is_conflict: true }));
+  });
+
+  it('keeps the plain copy for an ordinary draft', () => {
+    EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() } });
+    expect(document.querySelector('[data-zenuml-draft-banner]')!.textContent).toContain('Unsaved changes from');
+  });
+});

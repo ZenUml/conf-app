@@ -8,10 +8,14 @@ import { decideDraftOnOpen, loadDraft, primeCloudId, onDraftWriteFailed, resetDr
 describe('decideDraftOnOpen', () => {
   it.each([
     ['differs, newer than saved', { savedAt: 2_000 }, { differs: true, savedUpdatedAt: 1_000 }, { action: 'offer', conflict: false }],
-    ['differs, OLDER than saved (was deleted before)', { savedAt: 1_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: false }],
+    ['differs, OLDER than saved (was deleted before)', { savedAt: 1_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: true }],
     ['same content', { savedAt: 2_000 }, { differs: false, savedUpdatedAt: 1_000 }, { action: 'discard', conflict: false }],
     ['someone published after the draft\'s base', { savedAt: 1_000, baseVersion: 3 }, { differs: true, currentVersion: 5 }, { action: 'offer', conflict: true }],
     ['same base version', { savedAt: 1_000, baseVersion: 5 }, { differs: true, currentVersion: 5 }, { action: 'offer', conflict: false }],
+    // Review item 8: a draft from before release 3 has no base version; when it
+    // is older than the saved version it is offered WITH the conflict mark.
+    ['pre-release draft older than saved, no base', { savedAt: 1_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: true }],
+    ['pre-release draft newer than saved, no base', { savedAt: 3_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: false }],
   ] as const)('%s', (_label, draft, opts, expected) => {
     expect(decideDraftOnOpen({ code: '', title: '', ...draft } as any, opts as any)).toEqual(expected);
   });

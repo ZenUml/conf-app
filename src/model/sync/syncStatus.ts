@@ -25,6 +25,7 @@ export const SYNC_COPY = {
   notSyncedEdit: 'Your latest changes are saved in this browser. Will retry later.',
   failedTitle: 'Not synced',
   failedNoPermission: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.',
+  conflict: 'A newer version was published. Open the diagram to choose.',
 } as const;
 
 /**
@@ -48,8 +49,10 @@ export function syncTooltip(status: SyncStatus): SyncTooltip | null {
   switch (status.state) {
     case 'syncing':
       return { icon: 'syncing', title: SYNC_COPY.syncing };
-    case 'not_synced':
     case 'conflict':
+      // Review item 3: only the author can resolve it, so it says so.
+      return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.conflict };
+    case 'not_synced':
       return {
         icon: 'not-synced',
         title: SYNC_COPY.notSyncedTitle,

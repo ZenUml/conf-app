@@ -127,11 +127,20 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
   // Review B1: a newer copy may have been kept (a later failed Publish in
   // this browser) while this attempt's request was in flight. Never write
   // over it or clear it: report `superseded` and let the next view sync it.
-  const supersededBy = (): LocalCopy | null => {
+  // A copy that is gone was cleared by a successful Publish meanwhile: also
+  // superseded (writing the old copy back would show a false conflict).
+  const GONE = Symbol('gone');
+  const supersededBy = (): LocalCopy | typeof GONE | null => {
     const stored = readLocalCopy(deps.cloudId, targetOf(copy), copy.accountId);
-    return stored && stored.keptAt !== copy.keptAt ? stored : null;
+    if (!stored) return GONE;
+    return stored.keptAt !== copy.keptAt ? stored : null;
   };
-  const superseded = (newer: LocalCopy): SyncResult => {
+  const superseded = (newer: LocalCopy | typeof GONE): SyncResult => {
+    if (newer === GONE) {
+      deps.onState?.('synced', copy);
+      track('diagram_sync_superseded', { ...base, sync_attempt_count: copy.attemptCount, local_copy_age_ms: Math.max(0, now() - copy.keptAt) });
+      return { outcome: 'superseded', state: 'synced', copy };
+    }
     deps.onState?.(newer.state, newer);
     track('diagram_sync_superseded', {
       ...base,

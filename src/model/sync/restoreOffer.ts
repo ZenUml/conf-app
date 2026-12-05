@@ -20,6 +20,7 @@ export function draftFromLocalCopy(copy: LocalCopy): Omit<Draft, 'savedAt'> {
       title: copy.title || body.title || '',
       ...(body.graphEditorMode ? { graphEditorMode: body.graphEditorMode } : {}),
       ...(copy.baseVersion !== undefined ? { baseVersion: copy.baseVersion } : {}),
+      ...(copy.state === 'conflict' ? { conflict: true } : {}),
     };
   }
   const type = (body.diagramType || DiagramType.Sequence) as DiagramType;
@@ -34,6 +35,7 @@ export function draftFromLocalCopy(copy: LocalCopy): Omit<Draft, 'savedAt'> {
     diagramType: type,
     buffers,
     ...(copy.baseVersion !== undefined ? { baseVersion: copy.baseVersion } : {}),
+    ...(copy.state === 'conflict' ? { conflict: true } : {}),
   };
 }
 

@@ -14,7 +14,7 @@ describe('conflict offered through the restore banner', () => {
 
   it('puts the copy in the empty editor draft slot, with its base version (so the banner marks the conflict)', () => {
     expect(offerLocalCopyThroughRestoreBanner('edit:42', 'c1', copy)).toBe(true);
-    expect(JSON.parse(localStorage.getItem(slot)!)).toMatchObject({ code: 'mine', title: 'Mine', baseVersion: 3 });
+    expect(JSON.parse(localStorage.getItem(slot)!)).toMatchObject({ code: 'mine', title: 'Mine', baseVersion: 3, conflict: true });
   });
 
   // Review item 4: never overwrite what the author was typing.

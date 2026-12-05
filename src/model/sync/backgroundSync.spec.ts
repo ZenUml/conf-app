@@ -221,6 +221,20 @@ describe('background sync vs a newer local copy (B1)', () => {
     expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')?.body.code).toBe('B');
   });
 
+  it('a copy cleared mid-flight (the author published successfully) is not written back', async () => {
+    const a = createCopy({ keptAt: T0 });
+    writeLocalCopySync(CLOUD, a);
+    const pending = deferred<string>();
+    const d = deps({ createContent: vi.fn(() => pending.promise) });
+    const run = runBackgroundSync(a, d);
+    await new Promise((r) => setTimeout(r, 0));
+    localStorage.clear();
+    pending.reject(Object.assign(new Error('timeout'), { status: 504 }));
+    const r = await run;
+    expect(r.outcome).toBe('superseded');
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toBeNull();
+  });
+
   it('a conflict found after a newer copy was kept does not mark the newer copy', async () => {
     const a = editCopy({ keptAt: T0 });
     writeLocalCopySync(CLOUD, a);

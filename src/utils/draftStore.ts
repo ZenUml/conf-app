@@ -29,6 +29,8 @@ export interface Draft {
    * a conflict, and the draft is kept.
    */
   baseVersion?: number;
+  /** ADR-0013: a local copy offered because it conflicts with what is saved. */
+  conflict?: boolean;
 }
 
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -71,12 +73,12 @@ export interface DraftOpenInput {
  */
 export function decideDraftOnOpen(draft: Draft, input: DraftOpenInput): { action: 'offer' | 'discard'; conflict: boolean } {
   if (!input.differs) return { action: 'discard', conflict: false };
-  const conflict = typeof draft.baseVersion === 'number'
+  const conflict = draft.conflict === true || (typeof draft.baseVersion === 'number'
     ? typeof input.currentVersion === 'number' && input.currentVersion > draft.baseVersion
     // Review item 8: a draft from before release 3 records no base version.
     // Older than the saved version means it may predate someone's publish:
     // offer it with the conflict mark, never as a plain restore.
-    : !isDraftNewerThanSaved(draft, input.savedUpdatedAt);
+    : !isDraftNewerThanSaved(draft, input.savedUpdatedAt));
   return { action: 'offer', conflict };
 }
 

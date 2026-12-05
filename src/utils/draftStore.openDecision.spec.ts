@@ -15,6 +15,7 @@ describe('decideDraftOnOpen', () => {
     // Review item 8: a draft from before release 3 has no base version; when it
     // is older than the saved version it is offered WITH the conflict mark.
     ['pre-release draft older than saved, no base', { savedAt: 1_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: true }],
+    ['a local copy offered as a conflict keeps the mark', { savedAt: 9_000, conflict: true }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: true }],
     ['pre-release draft newer than saved, no base', { savedAt: 3_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: false }],
   ] as const)('%s', (_label, draft, opts, expected) => {
     expect(decideDraftOnOpen({ code: '', title: '', ...draft } as any, opts as any)).toEqual(expected);

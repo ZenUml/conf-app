@@ -33,6 +33,16 @@
 | B14 | 恢复草稿横幅："Unsaved changes from {time}. Choose Not now to keep them for next time."，按钮 Restore / Discard / Not now | `src/utils/restoreDraftBanner.ts:81` |
 | B15 | 内容校验类拒绝：内联编辑 `name_exists`（"A participant with that name already exists."）、`empty` | `src/features/mermaidInlineEdit/ui/copy.ts:6-8` |
 
+### 2.1 现状录屏（真实产品，staging，用请求覆盖强制失败）
+
+![Before：真实产品，full-stg，用请求覆盖强制失败](0013-assets/before-save-failure-forced-404.gif)
+
+在 full-stg 上用 robot 账号、真实页面和真实编辑器录制，main `dae5de236`（含 #1432）。用 Playwright 覆盖请求，返回生产签名（HTTP 404，`{"errors":[{"status":404,"code":"NOT_FOUND","title":"Not Found"}]}`）：只拦创建 POST 时，每次 Publish 都弹 "Failed to save. Please try again."，编辑器保持打开，作者只能一遍遍点；页面探测 GET 也返回 404 时，toast 变成 "…If the page is an unpublished draft, publish it first, then try again."（B6 的第一种提示）。覆盖方法和脚本见 [forced-failure-recording.md](0013-assets/forced-failure-recording.md)，实现 PR 的 "after" 录屏复用同一个覆盖。MP4：[before-save-failure-forced-404.mp4](0013-assets/before-save-failure-forced-404.mp4)。
+
+| 发布前 | 只拦创建：通用 toast | 创建和探测都 404：toast 说出原因 |
+|---|---|---|
+| ![](0013-assets/before-1-editor-before-publish.png) | ![](0013-assets/before-2-create-404-generic-toast.png) | ![](0013-assets/before-3-create-and-probe-404-toast.png) |
+
 ## 3. 原则（主人确认）
 
 **P1. 用户的操作立即生效，不被拒绝。** 同步到 Confluence 是系统的责任，在后台完成。没同步时，状态安静地放在对象上（图标 + tooltip）：不打断，不说原因。
@@ -65,9 +75,9 @@
 
 本节是决定，不是 as-built。PR #1418 合并前，main 上的行为见第 2 节。
 
-![保存与同步流程（设计动画，由 Figma 03.08 画板生成，不是产品录屏）](0013-assets/save-sync-flow.gif)
+![After（设计动画，尚未实现）：由 Figma 03.08 画板生成，不是产品录屏](0013-assets/save-sync-flow.gif)
 
-上图是设计动画：作者点 Publish，"Publishing…"，对话框关闭，宏在页面上带 cloud-arrow-up 图标，悬停显示 "Not synced yet…"；之后再看页面时旋转的 "Syncing…"，同步后图标消失；最后是其他人看到的同一个宏：同步前什么也没有，同步后正常显示。机制尚未实现，这不是产品录屏。MP4 版本：[save-sync-flow.mp4](0013-assets/save-sync-flow.mp4)。
+上图是 **After（设计，尚未实现）** 的设计动画：作者点 Publish，"Publishing…"，对话框关闭，宏在页面上带 cloud-arrow-up 图标，悬停显示 "Not synced yet…"；之后再看页面时旋转的 "Syncing…"，同步后图标消失；最后是其他人看到的同一个宏：同步前什么也没有，同步后正常显示。机制尚未实现，这不是产品录屏。MP4 版本：[save-sync-flow.mp4](0013-assets/save-sync-flow.mp4)。
 
 ### 5.1 Publish 的顺序
 

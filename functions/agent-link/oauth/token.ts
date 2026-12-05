@@ -5,6 +5,7 @@ import { handleToken } from './authServer';
 import { loadGrantStore, type OAuthEnv } from './appConfig';
 import { mixpanelTrack } from '../../service/mixpanelService';
 import { createRefreshLedger } from './refreshLedger';
+import { loadGrant } from './tokenStore';
 import { issuerFor } from './asMetadata';
 import type { D1Database } from '@cloudflare/workers-types';
 import { json } from '../../OkResponse';
@@ -34,6 +35,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
   return handleToken(request, {
     store,
     refreshLedger: createRefreshLedger(env.DB as never, secret, issuerFor(request.url)),
+    // loadGrant, not a bare key lookup: a grant that no longer decrypts also
+    // answers 'no_grant' at tool time (tokenStore.getAccessToken).
+    hasUpstreamGrant: async (userId) => (await loadGrant(store, secret, userId)) !== null,
     onRefreshCompleted: ({ outcome, reason, userId, reuseAgeMs }) => {
       if (!env.MIXPANEL_TOKEN) return;
       waitUntil(mixpanelTrack({

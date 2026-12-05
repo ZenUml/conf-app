@@ -45,3 +45,16 @@ export function mermaidDslKindOf(dsl: string): string {
 export function keptPct(currentNonWs: number, newNonWs: number): number | undefined {
   return currentNonWs > 0 ? Math.round((newNonWs / currentNonWs) * 100) : undefined;
 }
+
+/**
+ * Which diagram a write targeted, without its content and without the raw id:
+ * the first 16 hex characters of SHA-256 over `cloudId:contentId`. Lets a
+ * refusal be joined to the next write on the same diagram (did the agent fix
+ * the source, or go elsewhere?). Undefined without a contentId.
+ */
+export async function contentIdHash(cloudId: unknown, contentId: unknown): Promise<string | undefined> {
+  if (typeof contentId !== 'string' || !contentId) return undefined;
+  const site = typeof cloudId === 'string' ? cloudId : '';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${site}:${contentId}`));
+  return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}

@@ -1355,13 +1355,23 @@ export type AnalyticsProperties = {
   // (2026-11: 10% of headless update_diagram calls were refused and the
   // reason alone could not separate false alarms from real ones).
   // `guardrail_kept_pct` = new non-whitespace length as a % of the current
-  // (data_loss only; the threshold is 80). `guardrail_error_kind` = class of
+  // (data_loss only; the threshold is 80, and only when 300 or more
+  // non-whitespace characters are removed). `guardrail_error_kind` = class of
   // the first parse error (parse_error only). `guardrail_dsl_kind` = the
   // Mermaid diagram keyword of the refused source (Mermaid only). Sizes ride
   // the shared `input_len` (current) / `output_len` (proposed) above.
   guardrail_kept_pct?: number;
   guardrail_error_kind?: AgentLinkGuardrailErrorKind;
   guardrail_dsl_kind?: AgentLinkGuardrailDslKind;
+  // Accepted headless update_diagram / update_page calls carry the same sizes
+  // and `guardrail_kept_pct` (2026-12), so a refusal can be compared with the
+  // write that followed it. `guardrail_overridden` = the data-loss check would
+  // have refused and the agent sent `confirmLargeRemoval: true`.
+  // `custom_content_id_hash` (update_diagram only, refused or accepted) = the
+  // first 16 hex characters of SHA-256 over `cloudId:contentId`: joins calls on
+  // one diagram without sending its id or content.
+  guardrail_overridden?: boolean;
+  custom_content_id_hash?: string;
   // agent_link_diagram_updated only: true when the call renamed the diagram
   // (a non-blank `title` that differs from the stored one, #789).
   title_changed?: boolean;

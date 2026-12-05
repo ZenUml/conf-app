@@ -2030,7 +2030,9 @@ export type AnalyticsEventName =
   // `mcp_tool_outcome`, the closed-vocabulary error code (if any) in `reason`,
   // why the guard refused in `guardrail_reason` (with `guardrail_kept_pct`,
   // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
-  // saying how), the host in `oauth_client_id` /
+  // saying how; an accepted update carries the sizes and `guardrail_kept_pct`
+  // too, plus `guardrail_overridden` when `confirmLargeRemoval` let a suspected
+  // truncation through; update_diagram carries `custom_content_id_hash`), the host in `oauth_client_id` /
   // `oauth_client_name`, the site in `client_domain`, and server-side latency in
   // `duration_ms`. A `reason: 'upstream'` failure also names the step that
   // failed in `failure_step`, the HTTP status Confluence/Atlassian answered in
@@ -2369,8 +2371,10 @@ export type AgentLinkRenderOutcome = "rendered" | "failed" | "timeout";
 // union in types.ts. 'parse_error' = the DSL didn't parse in the
 // real parser (ZenUML/Mermaid/best-effort PlantUML — see charter §4-C);
 // 'data_loss' = the replacement kept under 80% of the current content's
-// non-whitespace length (updateDiagramGuard.ts DATA_LOSS_MIN_RATIO; the page
-// guard uses the same test) — a length check, not a semantic diff;
+// non-whitespace length (updateDiagramGuard.ts DATA_LOSS_MIN_RATIO) while
+// removing at least 300 of them (DATA_LOSS_MIN_REMOVED_NONWS); the page guard
+// uses the same test, and `confirmLargeRemoval: true` lets either through
+// (recorded as `guardrail_overridden`) — a length check, not a semantic diff;
 // 'other' = any other pre-persist guardrail rejection not covered above.
 export type AgentLinkGuardrailRejectReason = "parse_error" | "data_loss" | "other";
 

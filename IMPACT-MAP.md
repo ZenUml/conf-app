@@ -265,7 +265,7 @@
 
 **交互面**：`page-editor` ↗；`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-dashboard` ↗；`byline-diagrams` ↗；`byline-activation` ●；`external-agent` G。
 
-**契约与边界**：原生插入/配置能够回写宏的 content ID；byline 和 Dashboard 先打开真实编辑器。Dashboard/Get Started 的教程卡片本身没有已绑定的创建动作；Aide 也不会直接创建宏内容。MCP 创建须解析安装变体与对应宏能力。宿主可以是页面或博客文章：宿主为博客文章（Forge 上下文 `content.type = blogpost`）时，新建请求以 `blogPostId` 指定父内容，页面仍用 `pageId`，草稿占位 id `0` 仍退回 `spaceId`；博客文章里的已有内容按 `blogPostId` 判断同一宿主，原地更新，不复制分叉。**验证状态**：单元测试覆盖请求体与同宿主判断；博客文章宿主的实际 UI 结果见本 PR 的回归矩阵，此前（2026-12-04 lite-stg）博客文章里新建一律 404 `container_not_found`。 **本地优先（ADR-0013）**：Dashboard 只在编辑器以“已保存”关闭时（`view.close({ action: 'saved', customContentId })`，或 `view.submit` 带回 content ID）显示 "Your document has been saved…"；取消、模态框 X、保存失败都不显示，列表照常刷新。byline 创建后重读页面失败时先静默重试两次（1.5 s、4 s），仍失败才显示安静状态 "The list hasn't refreshed yet" / "If you saved a diagram, it will show here when the list refreshes."，不再声称图表已在页面上。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：原生插入/配置能够回写宏的 content ID；byline 和 Dashboard 先打开真实编辑器。Dashboard/Get Started 的教程卡片本身没有已绑定的创建动作；Aide 也不会直接创建宏内容。MCP 创建须解析安装变体与对应宏能力。宿主可以是页面或博客文章：宿主为博客文章（Forge 上下文 `content.type = blogpost`）时，新建请求以 `blogPostId` 指定父内容，页面仍用 `pageId`，草稿占位 id `0` 仍退回 `spaceId`；博客文章里的已有内容按 `blogPostId` 判断同一宿主，原地更新，不复制分叉。**验证状态**：单元测试覆盖请求体与同宿主判断；博客文章宿主的实际 UI 结果见本 PR 的回归矩阵，此前（2026-12-04 lite-stg）博客文章里新建一律 404 `container_not_found`。 **本地优先（ADR-0013）**：Dashboard 只在编辑器以“已保存”关闭时（`view.close({ action: 'saved', customContentId })`，或 `view.submit` 带回 content ID）显示 "Your document has been saved…"；取消、模态框 X、保存失败都不显示，列表照常刷新。byline 创建后重读页面失败时先静默重试两次（1.5 s、4 s），仍失败才显示安静状态 "The list hasn't refreshed yet" / "If you saved a diagram, it will show here when the list refreshes."，不再声称图表已在页面上。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（Dashboard 只在 AsyncAPI 变体，PR CI 不部署该变体；byline 重读失败无法在 PR 环境触发。编辑器把 payload 传给 onClose 的桥接方式与 openCreateGuide.ts 相同）。
 
 **代码证据**：[src/model/ApWrapper2.ts:350](src/model/ApWrapper2.ts#L350)；[src/utils/customContentContainer.ts:6](src/utils/customContentContainer.ts#L6)；[src/model/ContentProvider/CustomContentStorageProvider.ts:34](src/model/ContentProvider/CustomContentStorageProvider.ts#L34)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:557](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L557)；[src/components/Byline/BylineDiagrams.vue:1062](src/components/Byline/BylineDiagrams.vue#L1062)；[src/components/Byline/BylineActivationDialog.vue:158](src/components/Byline/BylineActivationDialog.vue#L158)；[functions/agent-link/oauth/headlessTools.ts:900](functions/agent-link/oauth/headlessTools.ts#L900)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:586](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L586)；[src/utils/editorClosePayload.ts:19](src/utils/editorClosePayload.ts#L19)；[src/forge-asyncapi-editor.ts:235](src/forge-asyncapi-editor.ts#L235)；[src/forge-swagger-editor.ts:281](src/forge-swagger-editor.ts#L281)；[src/components/Byline/BylineDiagrams.vue:1146](src/components/Byline/BylineDiagrams.vue#L1146)。
 
@@ -276,7 +276,7 @@
 
 **交互面**：`inline-viewer` ↗；`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-document-viewer` G；`api-dashboard` ↗；`byline-activation` ↗；`external-agent` G；`page-editor-preview` G。
 
-**契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
 **代码证据**：[src/forgeIndex.ts:1271](src/forgeIndex.ts#L1271)；[src/components/Viewer/GenericViewer.vue:339](src/components/Viewer/GenericViewer.vue#L339)；[src/forge-asyncapi-viewer.ts:117](src/forge-asyncapi-viewer.ts#L117)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:621](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L621)；[functions/agent-link/oauth/headlessTools.ts:226](functions/agent-link/oauth/headlessTools.ts#L226)。
 
@@ -298,7 +298,7 @@
 
 **交互面**：`inline-viewer` G；`editor` G；`fullscreen-editor` G。
 
-**契约与边界**：原生配置可创建独立内容并回写 ID；查看器 Edit 模态框不能持久化重绑，因此同页复制等危险状态会拒绝该路径。跨页副本、孤儿和快照恢复态另有只读限制。 编辑器被 publishBlock 拦住时（同页副本、跨页副本），打开编辑器即在工具栏下显示一行安静说明：拦截原因 + "Your changes are kept in this browser."；本地草稿照常写入（`edit:<id>`）。悬停 Publish 的提示保留。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：原生配置可创建独立内容并回写 ID；查看器 Edit 模态框不能持久化重绑，因此同页复制等危险状态会拒绝该路径。跨页副本、孤儿和快照恢复态另有只读限制。 编辑器被 publishBlock 拦住时（同页副本、跨页副本），打开编辑器即在工具栏下显示一行安静说明：拦截原因 + "Your changes are kept in this browser."；本地草稿照常写入（`edit:<id>`）。悬停 Publish 的提示保留。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过（1440、1728）；实站未复现（未找到能在编辑器里触发 publishBlock 的普通路径）。
 
 **代码证据**：[src/forgeIndex.ts:912](src/forgeIndex.ts#L912)；[src/forgeIndex.ts:1283](src/forgeIndex.ts#L1283)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/components/Header/Header.vue:56](src/components/Header/Header.vue#L56)。
 
@@ -419,7 +419,7 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`syntax-error-panel` G。
 
-**契约与边界**：迁移原文到匹配标签并清除旧错误；关闭提示只针对当前精确源文本。它不是任意格式的自动语义转换。 目标标签已有作者内容时，切换把源码追加在原内容下方（空行分隔），不再静默覆盖；目标为空、为新宏的示例种子（`Example.Mermaid`/`Example.PlantUml`）或已是同一源码时直接写入。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：迁移原文到匹配标签并清除旧错误；关闭提示只针对当前精确源文本。它不是任意格式的自动语义转换。 目标标签已有作者内容时，切换把源码追加在原内容下方（空行分隔），不再静默覆盖；目标为空、为新宏的示例种子（`Example.Mermaid`/`Example.PlantUml`）或已是同一源码时直接写入。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过（1440，2026-12-05）。
 
 **代码证据**：[src/components/ForeignDialectHint.vue:76](src/components/ForeignDialectHint.vue#L76)；[src/components/ForeignDialectHint.vue:122](src/components/ForeignDialectHint.vue#L122)；[src/components/Workspace.vue:73](src/components/Workspace.vue#L73)；[src/components/ForeignDialectHint.vue:129](src/components/ForeignDialectHint.vue#L129)。
 
@@ -441,7 +441,7 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`ai-chat-panel` ●。
 
-**契约与边界**：Vue 文字编辑器和 React OpenAPI 编辑器分别接线；支持 ZenUML/Mermaid/PlantUML/OpenAPI。绑定远端 Diagramly 文档、轮询、取消、超时和错误处理，与普通 Publish 分开；开关代码存在不代表某租户已开启。 应用失败时显示固定文案 "AI Chat couldn't make this change. Try again."，不显示原始报错；遥测只记分类后的 failure_phase / failure_reason（原有测试禁止把原始报错写进事件）。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：Vue 文字编辑器和 React OpenAPI 编辑器分别接线；支持 ZenUML/Mermaid/PlantUML/OpenAPI。绑定远端 Diagramly 文档、轮询、取消、超时和错误处理，与普通 Publish 分开；开关代码存在不代表某租户已开启。 应用失败时显示固定文案 "AI Chat couldn't make this change. Try again."，不显示原始报错；遥测只记分类后的 failure_phase / failure_reason（原有测试禁止把原始报错写进事件）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要 AI Chat 失败）。
 
 **代码证据**：[src/components/Header/Header.vue:206](src/components/Header/Header.vue#L206)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/react/SwaggerEditor.tsx:21](src/components/react/SwaggerEditor.tsx#L21)；[src/services/GenerateService.ts:103](src/services/GenerateService.ts#L103)；[src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/AIChat/aiChatPrototype.ts:47](src/components/AIChat/aiChatPrototype.ts#L47)。
 
@@ -452,7 +452,7 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`ai-chat-panel` ●；`openapi-editor` G。
 
-**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。通用查看器菜单的 Versions 只打印控制台，且只对开发者（`localStorage.zenumlDebug`）显示，见 F70。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。通用查看器菜单的 Versions 只打印控制台，且只对开发者（`localStorage.zenumlDebug`）显示，见 F70。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；实站未验证（需要恢复失败）。
 
 **代码证据**：[src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243)；[src/components/AIChat/AIChatPanel.vue:912](src/components/AIChat/AIChatPanel.vue#L912)；[src/components/AIChat/AIChatPanel.vue:1001](src/components/AIChat/AIChatPanel.vue#L1001)；[src/components/react/SwaggerEditor.tsx:120](src/components/react/SwaggerEditor.tsx#L120)。
 
@@ -661,7 +661,7 @@
 
 **交互面**：`export-workspace` ●。
 
-**契约与边界**：图像剪贴板与 DSL/URL 文本复制是不同契约；权限拒绝不会改变原始图表。 引擎返回 `clipboard_denied` 时显示 "Couldn't copy the image — the browser blocked clipboard access. Download the image instead."；截图失败仍显示 "Export failed — couldn't capture the diagram…"。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：图像剪贴板与 DSL/URL 文本复制是不同契约；权限拒绝不会改变原始图表。 引擎返回 `clipboard_denied` 时显示 "Couldn't copy the image — the browser blocked clipboard access. Download the image instead."；截图失败仍显示 "Export failed — couldn't capture the diagram…"。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要浏览器拒绝剪贴板）。
 
 **代码证据**：[src/components/ExportModal/ExportWorkspace.vue:2](src/components/ExportModal/ExportWorkspace.vue#L2)；[src/components/ExportModal/useExportEngine.ts:17](src/components/ExportModal/useExportEngine.ts#L17)；[src/components/ExportModal/ExportModal.vue:191](src/components/ExportModal/ExportModal.vue#L191)；[src/components/ExportModal/exportErrorMessages.ts:9](src/components/ExportModal/exportErrorMessages.ts#L9)。
 
@@ -672,7 +672,7 @@
 
 **交互面**：`document-export` ●；`inline-viewer` A；`editor` A；`fullscreen-editor` A；`embedded-viewer` A；`page-editor-preview` A；`forge-remote-api` A。
 
-**契约与边界**：普通 Diagram/Graph/OpenAPI/Embed 的 adfExport 使用 Confluence PNG 附件作为 native media；缺图、未发布、生成/权限失败用占位状态。AsyncAPI 分支导出规范内容。图像附件由渲染/保存路径维护；不等于用户下载的标注 PNG。PEP 在仅 extension.isEditing、无 configuring/inserting 的条件下仍是 display 模式，可触发 PNG 维护；EV 也有独立 afterLoad PNG 路径。两者均受模式、正文、权限及附件上传结果限制，存在调用不等于附件生成成功。MCP 创建／更新不直接维护这些附件，见 F67。 FRA 表示 PNG 附件上传契约：先按用户身份验证页面可读，再使用 app/system credential 写附件。上传 API 的很多失败以 HTTP 200 内嵌 ok:false／status 返回；缺少用户凭证则可直接返回 HTTP 403。传输成功不代表附件上传或 PDF／Word 导出成功。新建附件遇到 v1 "same file name" 400 时按"已存在、改为更新"处理：前端先用 v1、再用 v2（立即一次、1.5 秒后一次）按文件名重读，再 POST 新版本（Forge bridge 对 PUT /child/attachment 返回 404，所以前端不用 PUT）；后端重读不到时改用 v1 集合 PUT（create-or-update）。博客文章里的宏按 /api/v2/blogposts/{id}/attachments 查已有 PNG（/pages/ 对博客返回 404，会让每次浏览都撞同名 400）。浏览时的 PNG 备份上传若用户和 app 兜底都被拒（403 PermissionException），同一站点、页面、账号 24 小时内不再重试，只发抽样 10% 的 attachment_upload_suppressed；首次失败照常上报；保存时的写入不受影响。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。E2E 覆盖缺口：document-export × inline-viewer 没有登记的 E2E；PNG 备份的 403 负缓存路径只有在用户和 app 都被拒时才走到，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试（Conf App 事业部负责人阿朱批准，2026-12-04）。同名 400 的恢复：单元测试 + lite-stg 直连 REST（含 api.atlassian.com 网关 PUT）已验证，生产效果待发布后看 recovered_read_via。E2E 覆盖缺口：document-export × inline-viewer / forge-remote-api 没有登记的 E2E；同名 400 只在 Confluence 拒绝新建时出现，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试与 lite-stg REST 探测（Conf App 事业部负责人阿朱批准，2026-12-04）。后端集合 PUT 只用 API token 经网关验证过，未用 app 自身 token 验证；浏览器路径是主修复。 **占位文案（ADR-0013 P1/E1）**：没有可用 PNG 附件时，导出文档只写一句中性的 "Diagram image isn't available in this export yet."，不写原因、不叫读者去做事；具体状态只进 `png_export_placeholder_reason`。有附件（含旧版本）时照常使用附件。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：普通 Diagram/Graph/OpenAPI/Embed 的 adfExport 使用 Confluence PNG 附件作为 native media；缺图、未发布、生成/权限失败用占位状态。AsyncAPI 分支导出规范内容。图像附件由渲染/保存路径维护；不等于用户下载的标注 PNG。PEP 在仅 extension.isEditing、无 configuring/inserting 的条件下仍是 display 模式，可触发 PNG 维护；EV 也有独立 afterLoad PNG 路径。两者均受模式、正文、权限及附件上传结果限制，存在调用不等于附件生成成功。MCP 创建／更新不直接维护这些附件，见 F67。 FRA 表示 PNG 附件上传契约：先按用户身份验证页面可读，再使用 app/system credential 写附件。上传 API 的很多失败以 HTTP 200 内嵌 ok:false／status 返回；缺少用户凭证则可直接返回 HTTP 403。传输成功不代表附件上传或 PDF／Word 导出成功。新建附件遇到 v1 "same file name" 400 时按"已存在、改为更新"处理：前端先用 v1、再用 v2（立即一次、1.5 秒后一次）按文件名重读，再 POST 新版本（Forge bridge 对 PUT /child/attachment 返回 404，所以前端不用 PUT）；后端重读不到时改用 v1 集合 PUT（create-or-update）。博客文章里的宏按 /api/v2/blogposts/{id}/attachments 查已有 PNG（/pages/ 对博客返回 404，会让每次浏览都撞同名 400）。浏览时的 PNG 备份上传若用户和 app 兜底都被拒（403 PermissionException），同一站点、页面、账号 24 小时内不再重试，只发抽样 10% 的 attachment_upload_suppressed；首次失败照常上报；保存时的写入不受影响。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。E2E 覆盖缺口：document-export × inline-viewer 没有登记的 E2E；PNG 备份的 403 负缓存路径只有在用户和 app 都被拒时才走到，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试（Conf App 事业部负责人阿朱批准，2026-12-04）。同名 400 的恢复：单元测试 + lite-stg 直连 REST（含 api.atlassian.com 网关 PUT）已验证，生产效果待发布后看 recovered_read_via。E2E 覆盖缺口：document-export × inline-viewer / forge-remote-api 没有登记的 E2E；同名 400 只在 Confluence 拒绝新建时出现，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试与 lite-stg REST 探测（Conf App 事业部负责人阿朱批准，2026-12-04）。后端集合 PUT 只用 API token 经网关验证过，未用 app 自身 token 验证；浏览器路径是主修复。 **占位文案（ADR-0013 P1/E1）**：没有可用 PNG 附件时，导出文档只写一句中性的 "Diagram image isn't available in this export yet."，不写原因、不叫读者去做事；具体状态只进 `png_export_placeholder_reason`。有附件（含旧版本）时照常使用附件。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要缺 PNG 附件的页面导出）。
 
 **代码证据**：[manifest.yml:211](manifest.yml#L211)；[manifest.yml:332](manifest.yml#L332)；[src/export.js:373](src/export.js#L373)；[src/export.js:585](src/export.js#L585)；[src/asyncapi-export.js:30](src/asyncapi-export.js#L30)；[src/model/Attachment.ts:432](src/model/Attachment.ts#L432)；[src/forge-embed-viewer.ts:140](src/forge-embed-viewer.ts#L140)。[src/model/ApWrapper2.ts:1510](src/model/ApWrapper2.ts#L1510)；[src/forgeIndex.ts:1224](src/forgeIndex.ts#L1224)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)；[functions/utils/forgeUserToken.ts:16](functions/utils/forgeUserToken.ts#L16)；[src/export.js:589](src/export.js#L589)。
 
@@ -694,7 +694,7 @@
 
 **交互面**：`inline-viewer` G；`page-editor-preview` G；`editor` G；`fullscreen-editor` G；`embedded-viewer` G。
 
-**契约与边界**：缓存/恢复所得内容与可编辑实时正文不同；复制、孤儿和未验证旧源状态会限制编辑。原生页面编辑器负责部分重绑定修复；Persistence 拒绝把未验证的 legacy-loaded 源直接保存。 孤儿恢复的标记改为只有图标，tooltip / aria-label 为 "Recovered copy. Save it from the page editor."（原为大写 READ-ONLY 文字）；快照后备的 Edit 提示改为 "Recovered copy from {date}. Save it from the page editor."，不再写 "may have been deleted"。Edit 拒绝本身保留（ADR-0013 E2）；"Recovered from backup." 状态行未改。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：缓存/恢复所得内容与可编辑实时正文不同；复制、孤儿和未验证旧源状态会限制编辑。原生页面编辑器负责部分重绑定修复；Persistence 拒绝把未验证的 legacy-loaded 源直接保存。 孤儿恢复的标记改为只有图标，tooltip / aria-label 为 "Recovered copy. Save it from the page editor."（原为大写 READ-ONLY 文字）；快照后备的 Edit 提示改为 "Recovered copy from {date}. Save it from the page editor."，不再写 "may have been deleted"。Edit 拒绝本身保留（ADR-0013 E2）；"Recovered from backup." 状态行未改。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过（1440、1728）；实站未验证（需要孤儿恢复的宏）。
 
 **代码证据**：[src/forgeIndex.ts:458](src/forgeIndex.ts#L458)；[src/forgeIndex.ts:678](src/forgeIndex.ts#L678)；[src/components/Viewer/GenericViewer.vue:46](src/components/Viewer/GenericViewer.vue#L46)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/model/ContentProvider/Persistence.ts:40](src/model/ContentProvider/Persistence.ts#L40)；[src/forge-embed-viewer.ts:87](src/forge-embed-viewer.ts#L87)；[src/components/Viewer/GenericViewer.vue:47](src/components/Viewer/GenericViewer.vue#L47)；[src/components/Viewer/GenericViewer.vue:975](src/components/Viewer/GenericViewer.vue#L975)；[src/components/Viewer/GenericViewer.vue:994](src/components/Viewer/GenericViewer.vue#L994)。
 
@@ -705,7 +705,7 @@
 
 **交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` ●；`asyncapi-editor` ●；`api-dashboard` ●；`diagram-locations` ●；`byline-diagrams` ●；`page-editor-preview` G。
 
-**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要数据已不存在的宏）。
 
 **代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
 
@@ -793,7 +793,7 @@
 
 **交互面**：`byline-activation` ●。
 
-**契约与边界**：支持 ZenUML/Mermaid/PlantUML；其他格式显式报错。只读预览不允许图上编辑。Edit prepared 会先保存再打开编辑器；代码本身注明嵌套 modal 行为尚待 UI 验证。接受成功不等于已向页面插入类型化宏。完成链接及票据的 bare fallback 均使用三段 Embed 链接，粘贴匹配引用宏；源宏放置、引用重定向与源正文编辑分别判断。mintDeeplink 对 AsyncAPI 返回 undefined，不能扩展此处支持格式。 **保存失败（ADR-0013 P1）**：Use this diagram 或 Edit diagram 的保存失败都留在预览页，标题改为 "The diagram wasn’t saved"，主按钮变为 Retry（重做上次的动作）；不再进入完成页显示 "Your diagram is ready"（Edit diagram，此前链接为空），也不再显示 "Couldn't load a diagram" + 只有 Close（Use this diagram）。保存成功但编辑器打不开时仍进入完成页，链接可用。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。
+**契约与边界**：支持 ZenUML/Mermaid/PlantUML；其他格式显式报错。只读预览不允许图上编辑。Edit prepared 会先保存再打开编辑器；代码本身注明嵌套 modal 行为尚待 UI 验证。接受成功不等于已向页面插入类型化宏。完成链接及票据的 bare fallback 均使用三段 Embed 链接，粘贴匹配引用宏；源宏放置、引用重定向与源正文编辑分别判断。mintDeeplink 对 AsyncAPI 返回 undefined，不能扩展此处支持格式。 **保存失败（ADR-0013 P1）**：Use this diagram 或 Edit diagram 的保存失败都留在预览页，标题改为 "The diagram wasn’t saved"，主按钮变为 Retry（重做上次的动作）；不再进入完成页显示 "Your diagram is ready"（Edit diagram，此前链接为空），也不再显示 "Couldn't load a diagram" + 只有 Close（Use this diagram）。保存成功但编辑器打不开时仍进入完成页，链接可用。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
 **代码证据**：[src/components/Byline/BylineActivationDialog.vue:74](src/components/Byline/BylineActivationDialog.vue#L74)；[src/components/Byline/BylineActivationDialog.vue:108](src/components/Byline/BylineActivationDialog.vue#L108)；[src/components/Byline/BylineActivationDialog.vue:158](src/components/Byline/BylineActivationDialog.vue#L158)；[src/components/Byline/BylineActivationDialog.vue:187](src/components/Byline/BylineActivationDialog.vue#L187)。[src/components/Byline/BylineActivationDialog.vue:243](src/components/Byline/BylineActivationDialog.vue#L243)；[src/utils/embedDeeplink.ts:28](src/utils/embedDeeplink.ts#L28)；[src/utils/embedDeeplink.ts:85](src/utils/embedDeeplink.ts#L85)；[src/components/Byline/BylineActivationDialog.vue:192](src/components/Byline/BylineActivationDialog.vue#L192)；[src/components/Byline/BylineActivationDialog.vue:218](src/components/Byline/BylineActivationDialog.vue#L218)。
 
@@ -1021,7 +1021,7 @@
 
 **交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` G；`page-editor-preview` G。
 
-**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；UI 结果见本 PR 的回归矩阵。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。
+**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。
 
 **代码证据**：[src/utils/viewerHeaderLayout.ts:163](src/utils/viewerHeaderLayout.ts#L163)；[src/components/Viewer/GenericViewer.vue:2029](src/components/Viewer/GenericViewer.vue#L2029)；[src/components/Viewer/GenericViewer.vue:2454](src/components/Viewer/GenericViewer.vue#L2454)；[src/components/Viewer/ForgeEmbedViewer.vue:12](src/components/Viewer/ForgeEmbedViewer.vue#L12)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12)。[src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92)；[src/forge-asyncapi-viewer.ts:155](src/forge-asyncapi-viewer.ts#L155)；[src/forge-asyncapi-viewer.ts:171](src/forge-asyncapi-viewer.ts#L171)；[src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630)；[src/utils/viewerHeaderLayout.ts:165](src/utils/viewerHeaderLayout.ts#L165)；[src/components/Viewer/GenericViewer.vue:607](src/components/Viewer/GenericViewer.vue#L607)。
 

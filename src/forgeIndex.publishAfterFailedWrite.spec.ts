@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// ADR-0013 5.1, release 3: when the content write fails after the silent
+// retries, Publish still takes effect. Order: local copy written and read
+// back -> view.submit (draftKey, no content id) -> nothing after. Only a
+// local copy that cannot be kept stops the commit (P3). E1 (proven missing
+// permission) and E2 (legacy load blocked) keep the editor open. Harness from
+// forgeIndex.publishDraftCommit.spec.ts.
+const h = vi.hoisted(() => ({
+  saveToPlatform: vi.fn(),
+  toast: vi.fn(),
+  createAttachment: vi.fn(),
+  trackAnalyticsEvent: vi.fn(),
+  isInserting: vi.fn(),
+  isConfiguring: vi.fn(),
+  view: { close: vi.fn(), submit: vi.fn() },
+}));
+
+vi.mock('@/model/globals', () => ({
+  default: {
+    apWrapper: {
+      initializeContext: vi.fn(async () => undefined),
+      getMacroData: vi.fn(async () => ({})),
+      isLite: vi.fn(() => false),
+      isDisplayMode: vi.fn(() => true),
+      loadCustomContentWithOrphanRecovery: vi.fn(),
+    },
+  },
+}));
+vi.mock('@/model/globals/forgeGlobal', () => ({
+  default: { forgeContext: { localId: 'macro-1', cloudId: 'cloud-1', accountId: 'acc-author', moduleKey: 'zenuml-sequence-macro-lite' } },
+  getContext: vi.fn(async () => ({
+    moduleKey: 'zenuml-graph-macro-lite',
+    cloudId: 'cloud-1',
+    accountId: 'acc-author',
+    extension: { type: 'confluence:macro', content: { id: '100' }, config: {} },
+  })),
+  isEditorMode: vi.fn(async () => false),
+  isFullscreenMode: vi.fn(async () => false),
+  isExportEntry: vi.fn(async () => false),
+  isInserting: h.isInserting,
+  isConfiguring: h.isConfiguring,
+  getView: vi.fn(async () => h.view),
+  openModal: vi.fn(),
+  openUrl: vi.fn(),
+}));
+vi.mock('@/utils/window', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/window')>()),
+  trackEvent: vi.fn(),
+}));
+vi.mock('@/services/MacroMetrics', () => ({
+  default: { getMacroMetrics: vi.fn(async () => ({})), reportMacroMetrics: vi.fn(async () => ({})) },
+}));
+vi.mock('@/utils/analytics/renderPerf', () => ({
+  markAppEntry: vi.fn(),
+  markContentSource: vi.fn(),
+  time: vi.fn(async (_phase, action) => action()),
+}));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent }));
+vi.mock('@/utils/cohorts/userCohorts', () => ({ refreshUserCohortsIfStale: vi.fn() }));
+vi.mock('@/utils/whatsNew/state', () => ({ markWhatsNewAudience: vi.fn() }));
+vi.mock('@/utils/renderGate/maybeGateViewerRender', () => ({
+  maybeGateViewerRender: vi.fn(async () => undefined),
+  awaitGateBlocking: vi.fn(async () => undefined),
+  getGateMode: vi.fn(() => 'load'),
+}));
+vi.mock('@/utils/orphanTelemetry', () => ({
+  reportOrphanObserved: vi.fn(),
+  reportOrphanMacroRepaired: vi.fn(),
+}));
+vi.mock('@/model/ContentProvider/Persistence', () => ({
+  saveToPlatform: h.saveToPlatform,
+  LegacyLoadBlockedSaveError: class extends Error {},
+  InvalidSavedContentIdError: class extends Error {},
+}));
+vi.mock('@/model/Attachment', () => ({ default: h.createAttachment }));
+vi.mock('@/mount-root', () => ({ mountRoot: vi.fn() }));
+vi.mock('@/components/DiagramPortal.vue', () => ({ default: {} }));
+vi.mock('@/forge-graph-viewer', () => ({ default: Promise.resolve() }));
+vi.mock('@/features/feedback/mountFeedback', () => ({ installFeedbackHost: vi.fn() }));
+vi.mock('@/utils/byline/revealDiagram', () => ({
+  claimReveal: vi.fn(() => null),
+  revealThisMacro: vi.fn(),
+  followThisMacro: vi.fn(),
+}));
+vi.mock('@/utils/toast', () => ({ toast: h.toast }));
+vi.mock('@/model/saveFailureDiagnosis', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/model/saveFailureDiagnosis')>()),
+  // No real pauses in tests.
+  saveWithTransientRetry: (save: () => Promise<unknown>) => save(),
+  diagnoseSaveFailure: vi.fn(async (error: any) => {
+    if (error?.permissionGap) error.saveFailureDiagnosis = { probe_status: 'ok', can_create_cc_type: false };
+    return error?.permissionGap ? 'Failed to save: you don\'t have the "Add attachments" permission' : 'Failed to save. Please try again.';
+  }),
+}));
+vi.mock('@/EventBus', () => ({
+  default: { $on: vi.fn(), $emit: vi.fn() },
+}));
+
+// Import forgeIndex fresh and return its registered Publish handler.
+async function loadSaveHandler(): Promise<() => Promise<void>> {
+  const { default: initialized } = await import('@/forgeIndex');
+  await initialized;
+  const { default: EventBus } = await import('@/EventBus');
+  const call = vi.mocked(EventBus.$on).mock.calls.find(([name]) => name === 'save');
+  if (!call) throw new Error("forgeIndex did not register a 'save' handler");
+  return call[1] as () => Promise<void>;
+}
+
+const emitted = async () => {
+  const { default: EventBus } = await import('@/EventBus');
+  return vi.mocked(EventBus.$emit).mock.calls.map(([name]) => name);
+};
+
+const KEY = 'abcdef0123456789abcd';
+const localCopyKeys = () => Object.keys(localStorage).filter((k) => k.startsWith('zenuml.sync.'));
+
+describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { timeout: 30_000 }, () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    localStorage.clear();
+    sessionStorage.clear();
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, errorShape: 'bare_not_found' }));
+    h.isInserting.mockResolvedValue(true);
+    h.isConfiguring.mockResolvedValue(false);
+    h.view.submit.mockResolvedValue(undefined);
+    h.view.close.mockResolvedValue(undefined);
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.diagramType = 'sequence' as any;
+    store.state.diagram.id = '';
+    (store.state.diagram as any).source = undefined;
+    (store.state.diagram as any).code = 'A->B: order';
+    (store.state.diagram as any).title = 'Checkout';
+    (store.state.diagram as any).draftKey = KEY;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the local copy, then commits a flagged macro (draftKey, no id, no uuid) and closes', async () => {
+    let copyAtSubmit: string[] = [];
+    h.view.submit.mockImplementation(async () => { copyAtSubmit = localCopyKeys(); });
+    const save = await loadSaveHandler();
+    await save();
+
+    expect(h.view.submit).toHaveBeenCalledTimes(1);
+    const config = h.view.submit.mock.calls[0][0].config;
+    expect(config.draftKey).toBe(KEY);
+    expect(config.customContentId).toBeUndefined();
+    expect(config.uuid).toBeUndefined();
+    expect(copyAtSubmit).toEqual([`zenuml.sync.cloud-1.dk:${KEY}`]);
+    const copy = JSON.parse(localStorage.getItem(`zenuml.sync.cloud-1.dk:${KEY}`)!);
+    expect(copy).toMatchObject({ operation: 'create', accountId: 'acc-author', pageId: '100', state: 'not_synced' });
+    expect(copy.body).toMatchObject({ code: 'A->B: order', draftKey: KEY });
+    expect(h.toast).not.toHaveBeenCalled();
+    const names = await emitted();
+    expect(names).toContain('publish-committing');
+    expect(names).not.toContain('save-error');
+    expect(names).not.toContain('save-failed-transient');
+    expect(h.trackAnalyticsEvent).toHaveBeenCalledWith('diagram_sync_deferred', expect.objectContaining({ operation_mode: 'create', sync_state: 'not_synced' }));
+  });
+
+  it('does not commit and interrupts when the local copy cannot be kept (P3)', async () => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith('zenuml.sync.')) throw new DOMException('quota');
+      return original.call(this, k, v);
+    };
+    try {
+      const save = await loadSaveHandler();
+      await save();
+    } finally {
+      Storage.prototype.setItem = original;
+    }
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.view.close).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Couldn't save your changes") }));
+    expect(await emitted()).toContain('save-error');
+  });
+
+  it('keeps the editor open with the cause when the probe proves the permission is missing (E1)', async () => {
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, errorShape: 'bare_not_found', permissionGap: true }));
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.view.close).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Add attachments') }));
+    expect(localCopyKeys()).toEqual([]);
+  });
+
+  it('a failed edit of an existing diagram keeps a copy keyed by content id with its base version, then closes', async () => {
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.id = '42';
+    (store.state.diagram as any).source = 'custom-content';
+    h.isInserting.mockResolvedValue(false);
+    h.isConfiguring.mockResolvedValue(false);
+    const { rememberLoadedCustomContentVersion } = await import('@/features/feedback/loadedCustomContentVersion');
+    rememberLoadedCustomContentVersion('42', 7);
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.close).toHaveBeenCalledTimes(1);
+    expect(h.view.submit).not.toHaveBeenCalled();
+    const copy = JSON.parse(localStorage.getItem('zenuml.sync.cloud-1.cc:42')!);
+    expect(copy).toMatchObject({ operation: 'update', contentId: '42', baseVersion: 7 });
+  });
+});

@@ -1,0 +1,48 @@
+[08:16:15 +6.4s] draft page 254050377 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254050377?draftShareId=46e8735e-a8be-4f67-ac23-6309805ee6da
+[08:16:21 +12.3s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[08:16:32 +23.5s] shot 01-editor-before-publish.png
+[08:16:32 +23.5s] CAPTION E1 at Publish: create 404 and the probe proves the page is readable but the author cannot create
+[08:16:32 +23.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:32 +23.5s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:38 +29.6s] shot 02-e1-publish-stays-open-with-cause.png
+[08:16:38 +29.6s] CAPTION editor still open: true cause shown: "Failed to save: you don't have the \"Add attachments\" permission in this space, which Confluence requires to create a diagram. Ask a space admin to grant it — retrying will not help."
+[08:16:38 +29.6s] CAPTION now the transient shape (probe 404): Publish commits; the later view proves E1
+[08:16:38 +29.6s] forcing on: create POST 404 + page probe 404
+[08:16:38 +29.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:38 +29.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:38 +29.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true&get-draft=t
+[08:16:41 +32.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:41 +32.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:41 +32.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true&get-draft=t
+[08:16:41 +32.7s] shot 03-publishing-retrying.png
+[08:16:45 +36.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:45 +36.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:45 +36.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true&get-draft=t
+[08:16:54 +45.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:54 +45.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:54 +45.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true&get-draft=t
+[08:16:54 +45.6s] editor closed: true
+[08:16:55 +46.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:16:55 +46.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:16:55 +46.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true&get-draft=t
+[08:17:00 +51.7s] shot 04-editor-closed-macro-on-page.png
+[08:17:00 +51.7s] icon present: true not_synced
+[08:17:01 +52.6s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[08:17:01 +52.6s] shot 05-page-editor-not-synced-tooltip.png
+[08:17:03 +54.2s] shot 06-page-publish-dialog.png
+[08:17:08 +59.5s] published page 254050377 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/254050377/ADR-0013+r3+e1+2026-12-05T08+16
+[08:17:08 +59.5s] probe now proves: readable page, no create permission
+[08:17:18 +69.6s] shot 07-author-view.png
+[08:17:18 +69.6s] icon present: true not_synced
+[08:17:19 +70.5s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[08:17:19 +70.5s] shot 08-author-not-synced-tooltip.png
+[08:17:19 +70.5s] local copies ["zenuml.sync.b6618abb-8246-4660-9608-aaa016ece320.dk:6339dabe-b1a1-4ba9-a4e9-70126c874ba3"]
+[08:17:19 +70.5s] CAPTION waiting 315 s real time for the next background attempt (at most once per 5 minutes)
+[08:22:38 +389.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:22:38 +389.5s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254050377?include-operations=true
+[08:22:48 +398.8s] shot 09-e1-later-view.png
+[08:22:48 +398.9s] icon present: true failed
+[08:22:48 +399.7s] tooltip: "Not synced\nYou don't have the \"Add attachments\" permission in this space. Ask a space admin."
+[08:22:48 +399.7s] shot 10-e1-failed-tooltip.png
+[08:22:48 +399.7s] override hits 7
+[08:23:03 +414.2s] video page@16abbbe58907ab70c85d38fbfaa80d32.webm

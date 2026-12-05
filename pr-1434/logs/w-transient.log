@@ -1,0 +1,19 @@
+[08:13:58 +6.1s] draft page 254214267 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254214267?draftShareId=7d123c51-8fdb-4cf4-9530-e8128560e89c
+[08:14:04 +11.9s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1434 (Dev)Create diagrams with Me
+[08:14:14 +22.0s] forcing on: first 2 create POSTs 404, then real
+[08:14:14 +22.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:14:14 +22.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254214267?include-operations=true
+[08:14:14 +22.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254214267?include-operations=true&get-draft=t
+[08:14:17 +24.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:14:17 +24.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254214267?include-operations=true
+[08:14:17 +24.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254214267?include-operations=true&get-draft=t
+[08:14:17 +25.1s] shot 01-transient-publishing.png
+[08:14:21 +29.1s] pass POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:14:25 +33.0s] editor closed: true
+[08:14:27 +34.7s] shot 02-page-publish-dialog.png
+[08:14:32 +40.0s] published page 254214267 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/254214267/ADR-0013+r3+transient+2026-12-05T08+13
+[08:14:42 +49.9s] shot 03-transient-author-view.png
+[08:14:42 +49.9s] icon count (expect 0): 0
+[08:14:42 +49.9s] local copies []
+[08:14:42 +49.9s] override hits 2
+[08:14:43 +50.5s] video page@e27cc5e2c4534fbfed4cdd2623468574.webm

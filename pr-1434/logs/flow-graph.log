@@ -1,0 +1,46 @@
+[08:08:25 +6.5s] draft page 254148718 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254148718?draftShareId=d4e3db9d-1653-4415-85d4-a3ec839ba7ab
+[08:08:31 +12.2s] option Graph (DrawIO) Lite - pr-1434 (Dev)Create a Graph powered by DrawIO. ZenUML for 
+[08:08:43 +24.1s] shot 01-graph-picker.png
+[08:08:46 +27.7s] shot 02-A1-editor-before-publish.png
+[08:08:46 +27.7s] CAPTION forcing ON: create POST + page probe answer 404 (production signature)
+[08:08:46 +27.7s] CAPTION Graph title left empty: Publish names it automatically
+[08:08:46 +27.7s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:08:46 +27.7s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true
+[08:08:46 +27.7s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true&get-draft=t
+[08:08:49 +30.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:08:49 +30.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true
+[08:08:49 +30.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true&get-draft=t
+[08:08:49 +30.7s] shot 03-A2-publishing-silent-retries.png
+[08:08:53 +34.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:08:53 +34.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true
+[08:08:53 +34.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true&get-draft=t
+[08:09:02 +43.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:09:02 +43.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true
+[08:09:02 +43.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true&get-draft=t
+[08:09:02 +43.6s] CAPTION editor closed after retries: true
+[08:09:04 +45.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:09:04 +45.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true
+[08:09:04 +45.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254148718?include-operations=true&get-draft=t
+[08:09:08 +49.7s] shot 04-A3-editor-closed-macro-on-page.png
+[08:09:10 +51.3s] shot 05-page-publish-dialog.png
+[08:09:15 +56.6s] published page 254148718 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/254148718/ADR-0013+r3+graph+flow+2026-12-05T08+08
+[08:09:25 +66.5s] shot 06-A4-author-view.png
+[08:09:25 +66.5s] icon present: true not_synced
+[08:09:26 +67.4s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[08:09:26 +67.4s] shot 07-A5-author-not-synced-tooltip.png
+[08:09:26 +67.4s] local copies ["zenuml.sync.b6618abb-8246-4660-9608-aaa016ece320.dk:ad857fe9-89e4-4fc8-acff-1314b4d9829b"]
+[08:09:40 +80.9s] shot B1-other-browser-before-sync.png
+[08:09:40 +80.9s] CAPTION waiting 315 s real time (sync runs at most once per 5 minutes per diagram per browser)
+[08:14:55 +395.9s] CAPTION forcing OFF (Confluence accepts writes; create answer delayed 4 s so Syncing… is visible)
+[08:14:59 +400.0s] delay create 4000
+[08:15:01 +402.2s] shot 08-C1-author-later-view.png
+[08:15:01 +402.2s] icon present: true syncing
+[08:15:02 +403.1s] tooltip: "Syncing…"
+[08:15:02 +403.1s] shot 09-C2-author-syncing-tooltip.png
+[08:15:03 +404.0s] pass POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[08:15:14 +415.2s] shot 10-C3-author-synced.png
+[08:15:14 +415.2s] icon count after sync (expect 0): 0
+[08:15:14 +415.2s] local copies after sync []
+[08:15:29 +430.3s] shot B2-other-browser-after-sync.png
+[08:15:29 +430.4s] override hits 5
+[08:15:34 +435.3s] video page@96ec06965acd3c342d10abed50627672.webm

@@ -9,6 +9,7 @@ const CREATE_GUIDE_FLAG_ID = 'create-guide-enabled'
 const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
+const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -208,4 +209,39 @@ export function resetFeatureFlagsForTests(): void {
   featureFlags?.shutdown()
   featureFlags = undefined
   initializePromise = undefined
+}
+
+/**
+ * ADR-0013 release 3 kill switch (review B2): commit after a failed content
+ * write, flagged macros (draftKey without content id) and NEW background
+ * syncs. Off = release 2 behaviour. Readers of flagged macros and the sync of
+ * copies that already exist are NOT behind it, so nothing already committed
+ * is stranded and an older-looking path never treats a flagged macro as new.
+ * Fail-closed. `localStorage['zenuml.localFirstSync'] = 'on' | 'off'` overrides
+ * it outside production only (PR environments, recordings).
+ */
+export async function isLocalFirstSyncEnabled(): Promise<boolean> {
+  let ctx: any
+  try {
+    ctx = await getContext()
+  } catch {
+    ctx = undefined
+  }
+  if (!forgeGlobal.isForge || environmentFromContext(ctx) !== 'production') {
+    try {
+      const override = localStorage.getItem('zenuml.localFirstSync')
+      if (override === 'on') return true
+      if (override === 'off') return false
+    } catch {
+      // no override
+    }
+    if (!forgeGlobal.isForge) return false
+  }
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(LOCAL_FIRST_SYNC_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load local-first sync feature flag:', error)
+    return false
+  }
 }

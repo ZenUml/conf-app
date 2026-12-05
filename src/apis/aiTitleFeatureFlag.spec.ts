@@ -45,6 +45,7 @@ import {
   isArchitectureTokensEnabled,
   isInsertHintEnabled,
   isNoLicenseNoticeEnabled,
+  isLocalFirstSyncEnabled,
   resetFeatureFlagsForTests,
 } from './aiTitleFeatureFlag'
 
@@ -302,3 +303,47 @@ describe('isInsertHintEnabled', () => {
     await expect(isInsertHintEnabled()).resolves.toBe(true)
   })
 })
+
+// Review B2: release 3 of ADR-0013 (commit after a failed write, flagged
+// macros, new background syncs) is behind 'local-first-sync-enabled'. Missing
+// or failing flag = OFF (release 2). A localStorage override exists for PR
+// environments and is ignored in production.
+describe('isLocalFirstSyncEnabled', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'PRODUCTION' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = false
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    localStorage.clear()
+  })
+
+  it('reads local-first-sync-enabled with a false default', async () => {
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+    expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('local-first-sync-enabled', false)
+    featureFlagsState.nextValue = true
+    resetFeatureFlagsForTests()
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
+  })
+
+  it('fails closed', async () => {
+    featureFlagsState.checkError = new Error('boom')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+
+  it('ignores the local override in production', async () => {
+    localStorage.setItem('zenuml.localFirstSync', 'on')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+
+  it('honours the local override outside production (PR environments)', async () => {
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'DEVELOPMENT' }
+    localStorage.setItem('zenuml.localFirstSync', 'on')
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
+    localStorage.setItem('zenuml.localFirstSync', 'off')
+    featureFlagsState.nextValue = true
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
+  })
+});

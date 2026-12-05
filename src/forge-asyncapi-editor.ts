@@ -20,6 +20,7 @@ import { trackAuthoringStarted } from '@/utils/analytics/authoringStarted'
 import { markEditorAuthoringStarted, registerEditorCloseTracking, trackEditorClosedWithoutSave } from '@/utils/analytics/editorCloseOutcome'
 import { buildAsyncApiSaveDiagram } from '@/model/asyncapi/buildSaveDiagram'
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId'
+import { savedClosePayload } from '@/utils/editorClosePayload'
 // info.title → custom-content title mirroring now lives in
 // buildAsyncApiSaveDiagram (it parses the spec when no explicit title is
 // passed), so every save path stays in sync without each entry re-parsing.
@@ -227,10 +228,11 @@ async function initializeMacro() {
         })
       } catch (err) {
         console.warn('view.submit unavailable; closing modal instead', err)
-        try { await view.close() } catch { /* best-effort */ }
+        try { await view.close(savedClosePayload(savedId)) } catch { /* best-effort */ }
       }
     } else {
-      await view.close()
+      // The payload tells a dashboard opener that this close followed a save.
+      await view.close(savedClosePayload(savedId))
     }
   }
 

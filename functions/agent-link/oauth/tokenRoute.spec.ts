@@ -60,4 +60,14 @@ describe('OAuth token route configuration', () => {
     }), 'test-mixpanel-token', env);
     expect(waitUntil).toHaveBeenCalledOnce();
   });
+
+  it('checks the Atlassian grant in the same KV the tool calls read', async () => {
+    let checked: boolean | undefined;
+    vi.mocked(handleToken).mockImplementationOnce(async (_request, deps) => {
+      checked = await deps.hasUpstreamGrant?.('acct-1');
+      return new Response('{"ok":true}', { status: 200 });
+    });
+    await onRequestPost({ request: refreshRequest(), env, waitUntil: () => undefined } as never);
+    expect(checked).toBe(false);
+  });
 });

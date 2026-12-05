@@ -69,6 +69,32 @@ vi.mock('@zenuml/core', () => ({
 vi.mock('@zenuml/core/fonts/IBMPlexSans-Regular-Latin1.woff2?url', () => ({ default: 'https://view.example/mcp-app/assets/plex.woff2' }));
 vi.mock('@zenuml/core/fonts/MS-Sans-Serif.ttf?url', () => ({ default: 'https://view.example/mcp-app/assets/mssans.ttf' }));
 
+// `start()` binds its listeners (message, keydown, wheel, pointer*, resize, the
+// Safari pinch) to the window and <html> for the life of the iframe, and never
+// removes them. Unit files share one jsdom window per worker, so each listener
+// would outlive this file: a later file's Escape on window ran the stale
+// keydown handler, which, with the module still in fullscreen, asked the host
+// to leave it and started two timers (jsdom postMessage + the 10 s answer
+// deadline) inside that file's fake clock. Remove every listener a test adds.
+type AddedListener = [EventTarget, string, EventListenerOrEventListenerObject, boolean | EventListenerOptions | undefined];
+const addedListeners: AddedListener[] = [];
+beforeEach(() => {
+  for (const target of [window, document.documentElement] as EventTarget[]) {
+    const add = target.addEventListener;
+    vi.spyOn(target, 'addEventListener').mockImplementation(function (this: EventTarget, type, listener, options) {
+      if (listener) addedListeners.push([target, type, listener, options]);
+      return add.call(this, type, listener, options);
+    });
+  }
+});
+afterEach(() => {
+  for (const [target, type, listener, options] of addedListeners.splice(0)) {
+    target.removeEventListener(type, listener, options);
+  }
+  vi.mocked(window.addEventListener).mockRestore?.();
+  vi.mocked(document.documentElement.addEventListener).mockRestore?.();
+});
+
 describe('extractDiagram', () => {
   // The host decides which of these shapes it hands us, and the answer has
   // differed per host in practice, so all three are supported deliberately

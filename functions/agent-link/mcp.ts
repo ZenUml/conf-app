@@ -559,7 +559,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
       }
     }
 
+    // MCP's keepalive; receivers must answer it (see headlessMcp.ts).
+    case 'ping':
+      return jsonRpcResult(id, {});
+
+    // An unimplemented method is a JSON-RPC error, not a bad HTTP request.
     default:
-      return jsonRpcError(400, id, RPC_METHOD_NOT_FOUND, `Unknown method: ${body.method}`);
+      return jsonRpcError(200, id, RPC_METHOD_NOT_FOUND, `Method not found: ${body.method}`);
   }
 };

@@ -136,6 +136,31 @@ describe('Header', () => {
     expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_chat_button_shown', expect.anything())
   })
 
+  // F04 (ADR-0013 E2): the publish block is visible when the editor opens,
+  // not only on Publish hover, and it says the changes stay in this browser.
+  describe('the publish block note', () => {
+    afterEach(() => { store.commit('setPublishBlock', null) })
+
+    it('shows the block reason as a quiet line without hovering Publish', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      store.commit('setPublishBlock', 'cross-page')
+      const wrapper = mount(Header, { global: { plugins: [store] } })
+      await flushPromises()
+
+      const note = wrapper.get('[data-testid="publish-block-note"]')
+      expect(note.attributes('role')).toBe('status')
+      expect(note.text()).toContain('This diagram lives on another page.')
+      expect(note.text()).toContain('Your changes are kept in this browser.')
+    })
+
+    it('shows no note when Publish is not blocked', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(Header, { global: { plugins: [store] } })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="publish-block-note"]').exists()).toBe(false)
+    })
+  })
+
   describe('the remembered diagram type', () => {
     function mountWith(diagram: Record<string, unknown>) {
       store.state.diagram = { ...store.state.diagram, ...diagram } as any;

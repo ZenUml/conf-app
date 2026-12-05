@@ -858,7 +858,7 @@ describe('Forge export resolver (src/export.js)', () => {
     vi.mocked(fetch).mockClear();
 
     const placeholder = await handler(payload) as any;
-    expect(placeholder.content[0].content[0].text).toContain('missing');
+    expect(placeholder.content[0].content[0].text).toBe("Diagram image isn't available in this export yet.");
     rows = mixpanelBodiesFromFetch(fetch) as typeof rows;
     expect(rows.filter(r => r.event === 'macro_export_placeholder_shown')).toHaveLength(1);
     expect(rows.filter(r => r.event === 'macro_export_failed')).toHaveLength(0);

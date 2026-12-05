@@ -42,6 +42,11 @@ export type AIChatVersion = {
   code?: string
 }
 
+// Fixed failure copy (IMPACT-MAP F17/F18, ADR-0013 P1): the raw error is never
+// shown. Telemetry keeps the classified failure_phase / failure_reason.
+export const AI_CHAT_APPLY_FAILED_MESSAGE = "AI Chat couldn't make this change. Try again."
+export const AI_CHAT_RESTORE_FAILED_MESSAGE = "AI Chat couldn't restore this version. Try again."
+
 export const AI_CHAT_SUGGESTIONS: AIChatSuggestion[] = [
   {
     id: 'add-error-path',

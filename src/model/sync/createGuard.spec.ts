@@ -52,3 +52,10 @@ describe('guardCreateRetries', () => {
     expect(none.findByDraftKey).not.toHaveBeenCalled();
   });
 });
+
+describe('a failed pre-create lookup is transient', () => {
+  it('is retried in the silent window like a 5xx', async () => {
+    const { isTransientServerOrNetworkFailure } = await import('@/model/saveFailureDiagnosis');
+    expect(isTransientServerOrNetworkFailure(new DraftKeyLookupFailedError('503'))).toBe(true);
+  });
+});

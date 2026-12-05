@@ -99,4 +99,17 @@ describe('Graph editor: Publish after a failed content write', { timeout: 30_000
     expect(h.view.submit).not.toHaveBeenCalled();
     expect(copies()).toEqual([]);
   });
+
+  // Review B2 ("flag off = release 2"): a new Graph macro writes no draftKey
+  // with the flag off; with the flag on body and config carry one.
+  it.each([[false, false], [true, true]])('successful create, flag %s: draftKey written = %s', async (flag, written) => {
+    h.flagOn = flag as boolean;
+    let body: any;
+    h.saveToPlatform.mockImplementation(async (d: any) => { body = { ...d }; return '42'; });
+    const save = await saveGraphAndExit();
+    await save({ graphXml: '<mxGraphModel/>' });
+    await vi.waitFor(() => expect(h.view.submit).toHaveBeenCalled());
+    expect(!!h.view.submit.mock.calls[0][0].config.draftKey).toBe(written);
+    expect(!!body?.draftKey).toBe(written);
+  });
 });

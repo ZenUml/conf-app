@@ -270,4 +270,20 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(localCopyKeys()).toEqual([]);
     (store.state.diagram as any).isCopy = false;
   });
+
+  // Review (B2, "flag off = release 2"): a new macro gets no draftKey with the
+  // flag off; with the flag on the create carries one in body and config.
+  it.each([[false, false], [true, true]])('successful create, flag %s: draftKey written = %s', async (flag, written) => {
+    h.flagOn = flag as boolean;
+    h.saveToPlatform.mockImplementation(async (d: any) => { (h as any).savedBody = { ...d }; return '42'; });
+    const { default: store } = await import('@/model/store2');
+    (store.state.diagram as any).draftKey = undefined;
+    h.view.submit.mockResolvedValue(undefined);
+    const save = await loadSaveHandler();
+    await save();
+    await new Promise((r) => setTimeout(r, 0));
+    const config = h.view.submit.mock.calls[0]?.[0]?.config ?? {};
+    expect(!!config.draftKey).toBe(written);
+    expect(!!(h as any).savedBody?.draftKey).toBe(written);
+  });
 });

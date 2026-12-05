@@ -323,6 +323,9 @@ function statusOf(error: any): number | undefined {
  * a Forge bridge timeout. A 4xx validation answer is not one of them.
  */
 export function isTransientServerOrNetworkFailure(error: any): boolean {
+  // ADR-0013: the draftKey lookup before a create failed (listing 5xx,
+  // network). Retry it in the same window rather than committing at once.
+  if (error?.name === 'DraftKeyLookupFailedError') return true;
   const status = statusOf(error);
   if (status !== undefined) return status === 429 || status >= 500;
   const name = String(error?.name ?? '');

@@ -110,6 +110,13 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
   const sourceId = diagram?.id ? String(diagram.id) : '';
   // Review B2: release 3 behind local-first-sync-enabled.
   const localFirstOn = await isLocalFirstSyncEnabled();
+  // Flag OFF = release 2: a new macro writes no draftKey (body or config).
+  // A macro that already carries one (flagged, or found by it) keeps it.
+  const writesDraftKey = localFirstOn || macroIsFlagged;
+  if (!diagram.id) {
+    if (!writesDraftKey) delete (diagram as any).draftKey;
+    else if (!(diagram as any).draftKey && macroDraftKey) (diagram as any).draftKey = macroDraftKey;
+  }
 
   let id: string;
   try {
@@ -214,7 +221,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     recoveredFromOrphan: !!(window.diagram as any)?.recoveredFromOrphan,
     boundByDraftKey,
   };
-  const configDraftKey: string | undefined = (diagram as any)?.draftKey || macroDraftKey;
+  const configDraftKey: string | undefined = writesDraftKey ? ((diagram as any)?.draftKey || macroDraftKey) : undefined;
 
   setTimeout(async () => {
     const [inserting, configuring] = await Promise.all([isInserting(), isConfiguring()]);

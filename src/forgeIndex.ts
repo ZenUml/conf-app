@@ -1532,6 +1532,14 @@ EventBus.$on('save', async () => {
   const sourceId = store.state.diagram.id ? String(store.state.diagram.id) : '';
   // Review B2: release 3 behind local-first-sync-enabled.
   const localFirstOn = await isLocalFirstSyncEnabled();
+  // Flag OFF = release 2: a new macro writes no draftKey (body or config).
+  // A macro that already carries one (flagged, or found by it) keeps it.
+  const writesDraftKey = localFirstOn || macroIsFlagged;
+  if (!store.state.diagram.id) {
+    const diagram = store.state.diagram as any;
+    if (!writesDraftKey) delete diagram.draftKey;
+    else if (!diagram.draftKey && macroDraftKey) diagram.draftKey = macroDraftKey;
+  }
 
   let id: string;
   try {
@@ -1767,7 +1775,7 @@ EventBus.$on('save', async () => {
       } else if (needsWriteback) {
         // ADR-0013 5.2: the draftKey stays in the config of every create;
         // binding a macro found by draftKey also clears its flag here.
-        const configDraftKey = (store.state.diagram as any)?.draftKey || macroDraftKey;
+        const configDraftKey = writesDraftKey ? ((store.state.diagram as any)?.draftKey || macroDraftKey) : undefined;
         if (boundByDraftKey) {
           trackAnalyticsEvent('diagram_draft_key_bound', {
             feature_area: 'macro',

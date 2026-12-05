@@ -134,6 +134,9 @@ export function extractExportContext(payload) {
   const customContentId = payload.context?.config?.customContentId
     ?? payload.extensionPayload?.config?.customContentId
     ?? null;
+  // ADR-0013: a flagged macro names its content by draftKey until it is Bound.
+  const rawDraftKey = payload.context?.config?.draftKey ?? payload.extensionPayload?.config?.draftKey ?? null;
+  const draftKey = typeof rawDraftKey === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(rawDraftKey) ? rawDraftKey : null;
 
   const attachmentName = customContentId ? `zenuml-${customContentId}.png` : null;
 
@@ -142,7 +145,7 @@ export function extractExportContext(payload) {
   // the first trackExportEvent call; default to 'none' ("not yet resolved")
   // so a caller that forgets the step still emits an explicit sentinel
   // instead of a silently absent property.
-  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, attachmentName, macroType: 'none' };
+  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, attachmentName, macroType: 'none' };
 }
 
 // ---------------------------------------------------------------------------
@@ -366,12 +369,60 @@ async function fetchPngDimensions(linksBase, downloadLink, attachmentName, pageI
   }
 }
 
+
+// ADR-0013 (review item 11): diagram content types of every variant, so a
+// flagged macro's draftKey can be resolved without knowing which app runs.
+const DRAFT_KEY_CONTENT_TYPES = [
+  'ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence',
+  'ac:com.zenuml.confluence-addon-lite:zenuml-content-graph',
+  'ac:com.zenuml.confluence-addon:zenuml-content-sequence',
+  'ac:com.zenuml.confluence-addon:zenuml-content-graph',
+  'ac:gptdock-confluence:gpt-custom-content-key',
+];
+
+/**
+ * The content a flagged macro (draftKey, no content id) names, looked up on
+ * the host page only (ADR-0013 5.4), newest when there are two. Null when not
+ * found or unreadable. Only runs for flagged macros, which are rare.
+ */
+export async function resolveDraftKeyContentId(pageId, draftKey) {
+  let best = null;
+  for (const type of DRAFT_KEY_CONTENT_TYPES) {
+    try {
+      const response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`);
+      if (!response.ok) continue;
+      const json = await response.json();
+      for (const child of json?.results ?? []) {
+        const raw = child?.body?.raw?.value;
+        if (typeof raw !== 'string' || !raw.includes(draftKey)) continue;
+        let body;
+        try { body = JSON.parse(raw); } catch { continue; }
+        if (body?.draftKey !== draftKey || !child?.id) continue;
+        const at = Date.parse(child?.version?.createdAt ?? '') || 0;
+        if (!best || at > best.at) best = { id: String(child.id), at };
+      }
+    } catch (error) {
+      console.warn(`Export: draftKey lookup failed for ${type}`, error?.message ?? error);
+    }
+  }
+  return best?.id ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Export handler
 // ---------------------------------------------------------------------------
 
 export const handler = async (payload) => {
   const ctx = extractExportContext(payload);
+  // ADR-0013 (review item 11): a flagged macro exports the content its
+  // draftKey names on the host page.
+  if (!ctx.customContentId && ctx.draftKey && ctx.pageId) {
+    const found = await resolveDraftKeyContentId(ctx.pageId, ctx.draftKey);
+    if (found) {
+      ctx.customContentId = found;
+      ctx.attachmentName = `zenuml-${found}.png`;
+    }
+  }
   const { pageId, customContentId, attachmentName } = ctx;
 
   // #554 diagnostic — see redactPayloadShape above. Sampled, shape only.

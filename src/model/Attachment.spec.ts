@@ -87,6 +87,9 @@ vi.mock('@/utils/plantuml/engine', () => ({
   renderPlantUmlLocally: (...args: any[]) => mockRenderPlantUmlLocally(...args),
 }));
 
+const { mockResolveFlagged } = vi.hoisted(() => ({ mockResolveFlagged: vi.fn(async () => ({ draftKey: null, flagged: false, lookup: 'skipped' })) }));
+vi.mock('@/model/sync/authorSync', () => ({ resolveFlaggedMacroForContext: (...a: any[]) => mockResolveFlagged(...a) }));
+
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -1630,6 +1633,20 @@ describe('Attachment', () => {
       expect(mockGetContext).toHaveBeenCalled();
       expect(mockRequestConfluence).toHaveBeenCalled();
       expect(mockForgeRequest).toHaveBeenCalled(); // updateAttachmentProperties
+    });
+
+    // Review item 11 (ADR-0013): a flagged macro's backup PNG is named after
+    // the content its draftKey names, so export finds it.
+    it('names the backup after the content found by draftKey when the config has no id', async () => {
+      forgeGlobal.isForge = true;
+      mockGetContext.mockResolvedValue({ extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } });
+      mockResolveFlagged.mockResolvedValueOnce({ draftKey: 'abcdef0123456789abcd', flagged: true, foundId: 'found-77', lookup: 'found' } as any);
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+      mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+      mockRequestConfluence.mockResolvedValue({ ok: true, status: 200, text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att' }] })) });
+      mockForgeRequest.mockResolvedValue({});
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.objectContaining({ attachment_name: 'zenuml-found-77.png' }));
     });
 
     // ── #212: save-path override (opts.customContentId / opts.fromSave) ──────

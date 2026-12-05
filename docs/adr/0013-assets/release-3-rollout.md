@@ -16,7 +16,7 @@ Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships
 
 | # | Precondition | How to check |
 |---|---|---|
-| P1 | A build that contains `38d7d51e5` is released on the variant **and** serves its production views | Mixpanel `macro_viewed`, breakdown `app_version`, last 24 h, external domains: ≥ 95 % of views on a tag at or after the release. The reader code (draftKey lookup, render-or-nothing) must be everywhere **before** any flagged macro exists. |
+| P1 | A build that contains `38d7d51e5` is released on the variant **and** serves its production views | Mixpanel `macro_viewed`, breakdown `app_version`, last 24 h, external domains, measured as the **sum of `event_weight`** (repeat views are sampled at 1 %, so a plain count over-weights first views): ≥ 95 % on a tag at or after the release. The reader code (draftKey lookup, render-or-nothing) must be everywhere **before** any flagged macro exists. |
 | P2 | Staging E2E with the flag ON is green for that variant | Full + Diagramly: main staging validation of `38d7d51e5` (flag ON in development + staging). Lite: no flag yet; see P4. |
 | P3 | Real recordings on staging are reviewed | `docs/adr/0013-assets/` release-3 staging recordings (Full, Diagramly). |
 | P4 | **Lite only:** a free flag slot | Lite is at 10/10. #1444 fixes the `ai-chat-repair-enabled` code gate to false. After #1444 is released to Lite production and P1 holds for it, the division deletes `ai-chat-repair-enabled` in the Console and creates `local-first-sync-enabled` (ID type `installContext`, Everyone → development + staging, production off). Then one Lite staging E2E run with the flag ON. |
@@ -39,6 +39,8 @@ Rules:
 
 ## 3. What to watch in Mixpanel
 
+The stop thresholds below are **proposals** for the owner to confirm. Volumes are small (Lite: about 18 `save_failed` a week), so read them as counts, not rates, and look at the replays behind any spike.
+
 Project `3373228`, filter `product_type = <variant>`, exclude internal domains (`zenuml`, `whimet`, `-stg`, `lite-dev`, `diagramly`). None of these events is sampled (census counts).
 
 | Event | Meaning | Expected after ON | Stop signal |
@@ -51,7 +53,7 @@ Project `3373228`, filter `product_type = <variant>`, exclude internal domains (
 | `diagram_sync_conflict_detected` | someone published a newer version; nothing overwritten | rare | any spike (> 5 / day) |
 | `diagram_draft_key_bound` | a flagged macro got its content id written back | follows reopen of flagged macros | — |
 | `local_copy_write_failed` | Publish could not keep even a local copy (P3 interruption) | ~0 | **any** external occurrence: read the replay |
-| also from the review round | `diagram_sync_superseded`, `diagram_sync_conflict_resolved`, `diagram_draft_key_lookup_failed` | lookup failures near 0 | `diagram_draft_key_lookup_failed` > 1 % of `macro_viewed` of flagged macros |
+| also from the review round | `diagram_sync_superseded`, `diagram_sync_conflict_resolved`, `diagram_draft_key_lookup_failed` | lookup failures near 0 | `diagram_draft_key_lookup_failed` > 5 a day, or more than `diagram_sync_deferred` in the same window (no event marks a view of a flagged macro, so there is no exact denominator) |
 
 Also watch:
 
@@ -86,12 +88,12 @@ Rollback is reversible (two-way door). Do not delete the flag during the rollout
 | Check | Full staging | Diagramly staging | Lite |
 |---|---|---|---|
 | Full regression E2E, real flag ON (staging validation run 47556239545, mode `all`) | 97 passed, 22 skipped, 0 flaky, 0 failed | 97 / 22 / 0 / 0 | lite-dev, override ON, selected specs: 44 passed, 1 failed (`graph-edit:7`, a pre-existing race that also fails on Lite staging with the flag OFF; fixed in #1445) |
-| Recording: Publish fails → closes → icon/tooltip → Syncing… → synced → failed edit | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-code-fail-close-sync-edit.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-code-fail-close-sync-edit.mp4) | earlier PR-env recordings in #1434 |
-| Another account before / after | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-other-account.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-other-account.mp4) | #1434 |
-| Graph editor | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-graph-fail-close-sync.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-graph-fail-close-sync.mp4) | #1434 |
-| Conflict | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-conflict.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-conflict.mp4) | #1434 |
-| E1 | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-full-e1.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/video/stg-dia-e1.mp4) | #1434 |
+| Recording: Publish fails → closes → icon/tooltip → Syncing… → synced → failed edit | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-full-code-fail-close-sync-edit.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-dia-code-fail-close-sync-edit.mp4) | earlier PR-env recordings in #1434 |
+| Another account before / after | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-full-other-account.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-dia-other-account.mp4) | #1434 |
+| Graph editor | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-full-graph-fail-close-sync.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-dia-graph-fail-close-sync.mp4) | #1434 |
+| Conflict | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-full-conflict.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-dia-conflict.mp4) | #1434 |
+| E1 | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-full-e1.mp4) | [MP4](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video/stg-dia-e1.mp4) | #1434 |
 | Anonymous reader | SKIPPED: login redirect, no anonymous access | SKIPPED: same | — |
 | Forge tunnel stage | SKIPPED: the code is merged and CI-deployed; the tunnel would run the same build that the staging recordings test | same | — |
 
-Flag ON was proven, not assumed: no override in the iframes (`null`), editor closes after a forced failure, and new macro configs carry `draftKey`. Bundle: [8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3](https://github.com/ZenUml/conf-app/blob/8e7571a7bad6e075dd941e1009d11b8c4356736f/adr-0013-release3/README.md).
+Flag ON was proven, not assumed: no override in the iframes (`null`), editor closes after a forced failure, and new macro configs carry `draftKey`. Bundle: [713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/README.md).

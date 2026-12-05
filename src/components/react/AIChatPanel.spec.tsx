@@ -316,7 +316,7 @@ describe("React AIChatPanel core flow", () => {
     expect(container.textContent).toContain(
       "No changes were needed for the current diagram.",
     );
-    expect(container.textContent).not.toContain("could not apply the change");
+    expect(container.textContent).not.toContain("couldn't make this change");
     const noChangeMessage = container.querySelectorAll(
       '[data-testid="react-ai-chat-message"]',
     ).item(1);
@@ -687,6 +687,9 @@ describe("React AIChatPanel core flow", () => {
       ([eventName]) => eventName === "ai_chat_version_restore_failed",
     );
     expect(JSON.stringify(failureCall?.[1])).not.toContain("Sensitive backend detail");
+    // F18: fixed copy on screen, no raw detail.
+    expect(container.textContent).toContain("AI Chat couldn't restore this version. Try again.");
+    expect(container.textContent).not.toContain("Sensitive backend detail");
   });
 
   it("aborts active work when closing or unmounting", () => {
@@ -735,9 +738,9 @@ describe("React AIChatPanel core flow", () => {
     submit("Update");
     await flushAsyncWork();
 
-    expect(container.textContent).toContain(
-      "AI Chat could not apply the change: Diagramly unavailable",
-    );
+    // F17: fixed copy; the raw error stays in telemetry, not on screen.
+    expect(container.textContent).toContain("AI Chat couldn't make this change. Try again.");
+    expect(container.textContent).not.toContain("Diagramly unavailable");
     expect(container.querySelectorAll(
       '[data-testid="react-ai-chat-message"]',
     ).item(1).classList.contains("is-error")).toBe(true);

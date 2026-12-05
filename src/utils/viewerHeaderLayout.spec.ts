@@ -180,7 +180,7 @@ describe('viewerHeaderLayout', () => {
   })
 
   describe('moreMenuItems', () => {
-    const base = { hasSource: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }
+    const base = { hasSource: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, developer: true }
 
     it('lists the former bottom-pill actions, then debug info, below stage 3', () => {
       for (const stage of [0, 1, 2] as HeaderStage[]) {
@@ -220,6 +220,15 @@ describe('viewerHeaderLayout', () => {
       expect(moreMenuItems({ ...base, hasDeeplinkHost: false, stage: 0 })).toEqual([
         'export-png', 'versions', 'separator', 'debug',
       ])
+    })
+
+    // F70: Versions only prints to the developer console, a dead end for an
+    // author who looks for history. It is listed for developers only.
+    it('hides Versions from non-developers, inline and in Fullscreen', () => {
+      expect(moreMenuItems({ ...base, developer: false, stage: 0 })).toEqual([
+        'copy-diagram-link', 'export-png', 'separator', 'debug',
+      ])
+      expect(moreMenuItems({ ...base, developer: false, fullscreen: true, stage: 3 })).toEqual(['debug'])
     })
 
     it('puts Versions before a divider and debug in Fullscreen for custom content', () => {

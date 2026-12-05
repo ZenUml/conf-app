@@ -109,7 +109,6 @@ export const IMPACT = [
   { glob: 'src/components/{SyntaxErrorBox,ForeignDialectHint,Workspace,PublishButton,DiagramPortal}.vue', tags: ['@editor'] },
   { glob: 'src/editorPreview.ts', tags: ['@editor'] },
   { glob: 'src/utils/{closeGuard,guardEditClick,draftStore,restoreDraftBanner}.ts', tags: ['@editor'] },
-  { glob: 'src/utils/modalService.ts', tags: ['@fullscreen', '@modal'] },
   { glob: 'src/components/ExportModal/**', tags: ['@export', '@modal'] },
   { glob: 'src/export.js', tags: ['@export', '@modal'] },
   { glob: 'src/lib/**', tags: ['@export'] },

@@ -50,9 +50,7 @@ import type { FeedbackContext } from '@/features/feedback/feedbackSession';
 import { getContext } from '@/model/globals/forgeGlobal';
 import store from '@/model/store2';
 import { useTransientFlag } from '@/composables/useTransientFlag';
-
-const EXPORT_ERROR_MESSAGE =
-  "Export failed — couldn't capture the diagram. Try Refresh, then export again.";
+import { EXPORT_ERROR_MESSAGE, copyErrorMessage } from './exportErrorMessages';
 
 export default defineComponent({
   name: 'ExportModal',
@@ -434,11 +432,13 @@ export default defineComponent({
           copied.trigger();
         } else {
           trackFailed(result.reason);
-          state.exportError.value = EXPORT_ERROR_MESSAGE;
+          state.exportError.value = copyErrorMessage(result.reason);
         }
       } catch (e) {
         console.error('[ExportModal] copy failed:', e);
         trackFailed('clipboard_denied');
+        // A throw here is not a proven clipboard refusal (the engine already
+        // turns those into reason 'clipboard_denied'); keep the capture copy.
         state.exportError.value = EXPORT_ERROR_MESSAGE;
       } finally {
         state.isCopying.value = false;

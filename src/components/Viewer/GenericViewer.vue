@@ -46,14 +46,13 @@
                 v-if="diagram.recoveredFromOrphan"
                 class="viewer-recovered-chip"
                 role="status"
-                aria-label="Diagram recovered from a backup, read-only until you re-save via the page editor."
+                :aria-label="recoveredFromOrphanMessage"
                 tabindex="0"
                 :title="recoveredFromOrphanMessage"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="viewer-recovered-chip-icon" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
                 </svg>
-                READ-ONLY
               </span>
               <!-- Inline title rename: the title itself is the affordance.
                    Click swaps it for a plain input (Enter / blur commit, Esc
@@ -360,7 +359,7 @@
                   Other people on this page might still see it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support — or, if you manage this page, remove and recreate this macro.
+                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
                 </template>
               </p>
 
@@ -603,6 +602,11 @@ import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/s
 import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
 
 const DEFAULT_TITLE = 'Untitled diagram'
+// Developer-only menu items (Versions) follow the same switch as the Debug
+// panel (components/Debug/Debug.vue). Storage can throw in a sandboxed iframe.
+function readDeveloperMode() {
+  try { return !!localStorage.getItem('zenumlDebug') } catch { return false }
+}
 // Where the click that opened an inline rename landed (rename_trigger).
 // A click synthesised by Enter/Space on the focused button has detail 0.
 function renameTriggerFromClick(event) {
@@ -676,6 +680,7 @@ export default {
   },
   emits: ['capture-mode-change', 'magic-highlight-ready', 'magic-highlight-used'],
   data: () => ({
+    developerMode: readDeveloperMode(),
     zoomHeaderTarget: null,
     canUserEdit: true,
     isHovering: false,
@@ -857,6 +862,7 @@ export default {
         isCustomContent: this.isCustomContent,
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
+        developer: this.developerMode,
       });
     },
     moreMenuMeta() {
@@ -965,7 +971,8 @@ export default {
       return this.canUserEdit && (isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback);
     },
     recoveredFromOrphanMessage() {
-      return 'This diagram was recovered from a backup. To save changes, click Edit on the page (top right), then click Edit on this macro.';
+      // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
+      return 'Recovered copy. Save it from the page editor.';
     },
     editDisabledReason() {
       // ZEN-1170 Defect 2b / Defect 1: when the diagram was loaded via
@@ -984,7 +991,7 @@ export default {
       // the honest cached-copy notice (not a cross-page-copy message).
       if (this.diagram.snapshotFallback) {
         const when = this.diagram.snapshotAt ? new Date(this.diagram.snapshotAt).toLocaleDateString() : '';
-        return `Showing a cached copy${when ? ` from ${when}` : ''}. The original diagram is unavailable — it may have been deleted, or you may not have permission to view its source page.`;
+        return `Recovered copy${when ? ` from ${when}` : ''}. Save it from the page editor.`;
       }
       if (!this.diagram.isCopy) return null;
       return this.diagram.copyReason === 'cross-page'
@@ -2052,6 +2059,8 @@ export default {
     },
     onMoreMenuOpened() {
       this.moreMenuOpen = true;
+      // Re-read on every open so setting zenumlDebug needs no reload.
+      this.developerMode = readDeveloperMode();
       trackAnalyticsEvent('viewer_more_menu_opened', {
         feature_area: 'macro',
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
@@ -3176,24 +3185,19 @@ export default {
    header. The previous amber alert read like a critical error; "recovered"
    is informational, so it should look like metadata, not a warning. */
 .viewer-recovered-chip {
+  /* Icon + tooltip only (IMPACT-MAP F41): a quiet status, not a label. */
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  padding: 2px 7px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: #4B5563;
-  background: #F3F4F6;
-  border: 1px solid #E5E7EB;
+  padding: 3px;
+  color: #6B7280;
   border-radius: 4px;
-  text-transform: uppercase;
   outline-offset: 2px;
+  cursor: help;
 }
 .viewer-recovered-chip-icon {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
 }
 .viewer-recovered-chip:focus-visible {

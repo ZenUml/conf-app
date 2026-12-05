@@ -191,6 +191,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import yaml from 'js-yaml'
 import globals from '@/model/globals'
 import { openModal, openUrl } from '@/model/globals/forgeGlobal'
+import { isSavedClose } from '@/utils/editorClosePayload'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import { derivePageUrl } from '@/model/asyncapi/derivePageUrl'
 import { docMatchesSearch } from './docMatchesSearch'
@@ -579,8 +580,10 @@ async function createNew(format: 'asyncapi' | 'openapi' = 'asyncapi') {
         // Read by the editor iframe for macro_create_* (#614).
         creationOrigin: 'dashboard',
       },
-      onClose: async () => {
-        showIndexingNotice()
+      onClose: async (payload: unknown) => {
+        // Only a completed save says "saved" (F01); Cancel and a failed save
+        // close the modal with no payload.
+        if (isSavedClose(payload)) showIndexingNotice()
         await loadDocuments(true)
       },
     })
@@ -634,8 +637,10 @@ async function openEdit(doc: AsyncApiDoc) {
         diagramType: doc.format || 'asyncapi',
         customContentId: doc.contentId,
       },
-      onClose: async () => {
-        showIndexingNotice()
+      onClose: async (payload: unknown) => {
+        // Only a completed save says "saved" (F01); Cancel and a failed save
+        // close the modal with no payload.
+        if (isSavedClose(payload)) showIndexingNotice()
         await loadDocuments(true)
       },
     })

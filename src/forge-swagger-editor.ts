@@ -52,6 +52,7 @@ import {
   type OpenApiEditorBaseline,
 } from '@/model/OpenApi/OpenApiEditorState';
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
+import { savedClosePayload } from '@/utils/editorClosePayload';
 
 // Captured at editor open from extension.config.uuid; forwarded back through
 // view.submit's replace-semantics so Connect-era guestParams.uuid survives.
@@ -276,7 +277,8 @@ async function saveOpenApiAndExit() {
           reportOrphanMacroRepaired(capturedOrigin.recoveryPageId, capturedOrigin.originalCustomContentId, id, 'openapi');
         }
       } else {
-        await (await getView()).close();
+        // The payload tells a dashboard opener that this close followed a save.
+        await (await getView()).close(savedClosePayload(id));
       }
       // Notify draft listeners (react/Header.tsx subscribes to 'saved')
       // only after the macro state is durable. If submit throws below, the

@@ -380,6 +380,8 @@ import {
   XMarkIcon,
 } from '@heroicons/vue/24/outline'
 import {
+  AI_CHAT_APPLY_FAILED_MESSAGE,
+  AI_CHAT_RESTORE_FAILED_MESSAGE,
   AI_CHAT_SUGGESTIONS,
   buildDiffLines,
   createCodePreview,
@@ -978,12 +980,11 @@ async function submitPrompt(
       generation_source: kind === 'syntax_repair' ? 'syntax_repair' : 'chat_panel',
       ...(requestedModel ? { ai_model: requestedModel } : {}),
     })
-    const detail = error instanceof Error ? error.message : 'Unknown error'
     messages.value.push({
       id: nextMessageId('assistant'),
       role: 'assistant',
       tone: 'error',
-      text: `AI Chat could not apply the change: ${detail}`,
+      text: AI_CHAT_APPLY_FAILED_MESSAGE,
     })
     return false
   } finally {
@@ -1087,12 +1088,11 @@ async function restoreTargetVersion(
       change_kind: kind,
       version_id: targetVersionId,
     })
-    const detail = error instanceof Error ? error.message : 'Unknown error'
     messages.value.push({
       id: nextMessageId('assistant'),
       role: 'assistant',
       tone: 'error',
-      text: `AI Chat could not restore the version: ${detail}`,
+      text: AI_CHAT_RESTORE_FAILED_MESSAGE,
     })
     return false
   } finally {

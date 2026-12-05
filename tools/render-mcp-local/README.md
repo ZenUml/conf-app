@@ -1,6 +1,6 @@
 # ZenUML render MCP, local
 
-A stdio MCP server with the same `render_diagram` tool as `https://zenuml.com/mcp`. It runs on the user's machine, so a diagram's source is checked and returned locally and is **not sent to ZenUML**.
+A stdio MCP server with the same `render_diagram` tool as `https://zenuml.com/mcp?via=readme`. It runs on the user's machine, so a diagram's source is checked and returned locally and is **not sent to ZenUML**.
 
 The host draws the result with the MCP Apps view loaded from `https://zenuml.com`. That is the same view the public server uses.
 

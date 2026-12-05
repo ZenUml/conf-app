@@ -1,6 +1,20 @@
 # Render MCP: attribute connections to the channel that published the URL
 
-Status: step 1 in progress (2026-11-28).
+Status (2026-12-05): steps 1–2 done; production `/mcp/health` reports commit
+`87c8535b1` (the #1349 merge). Steps 3 and 5 not started, so every real
+connection still uses the bare URL and records `mcp_channel: none`.
+
+Production check, 2026-12-05 08:15 UTC: a raw `initialize` and a `tools/call`
+POSTed to `https://zenuml.com/mcp?via=internal` both reached Mixpanel with
+`mcp_channel: internal` and `internal_probe: true` (client `via-tag-probe`).
+The tag survives the zone route, the Worker and the handler. Step 4 (each
+real host keeps the query string) is still open.
+
+In this repo the only published copy of the URL a reader would paste is
+`tools/render-mcp-local/README.md` (the `@zenuml/render-mcp` npm README); it
+carries `?via=readme` and reaches npm with the next package release. The other
+mentions are runbooks, comments, tests and the CI smoke (which already sets
+`internal_probe` by header).
 
 ## Problem
 

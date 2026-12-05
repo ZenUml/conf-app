@@ -640,6 +640,34 @@ export type AnalyticsEventName =
   // `probe_http_status`) so the cause is read off the event instead of
   // inferred. One probe per failure; never fired on success.
   | "save_failed_diagnosed"
+  // ADR-0013 (release 3) sync-state transitions, one event per transition (P6).
+  // Fired only from the author's own browser, which holds the local copy; low
+  // volume (a failed Publish, then at most one attempt per diagram per
+  // browser per 5 minutes while it is unsynced). `operation_mode` create|edit,
+  // `sync_state` the state entered (not_synced|failed), `sync_outcome`
+  // created|updated|found_existing, `sync_attempt_count` 1-based,
+  // `local_copy_age_ms` since Publish kept the copy.
+  // - diagram_sync_deferred: Publish committed the macro although the content
+  //   write failed after the silent retries; the local copy is kept (editor).
+  // - diagram_sync_started: a background sync attempt began (-> Syncing).
+  // - diagram_sync_succeeded: Confluence holds the content (-> Synced); the
+  //   local copy is cleared.
+  // - diagram_sync_failed: the attempt failed (-> Not synced yet, or Failed
+  //   when the probe proved the create permission is missing, E1).
+  // - diagram_sync_conflict_detected: someone else published a newer version,
+  //   or the content found by draftKey differs; nothing is overwritten and
+  //   the copy is kept (`conflict_reason`).
+  // - diagram_draft_key_bound: a macro found by draftKey got its content id
+  //   written back from the page editor (Bound).
+  // - local_copy_write_failed: Publish could not keep even a local copy (P3);
+  //   the editor stays open and interrupts the user.
+  | "diagram_sync_deferred"
+  | "diagram_sync_started"
+  | "diagram_sync_succeeded"
+  | "diagram_sync_failed"
+  | "diagram_sync_conflict_detected"
+  | "diagram_draft_key_bound"
+  | "local_copy_write_failed"
   // Terminal event for ONE authoring session, emitted exactly once per
   // startEditJourney. This is the event the create funnel was missing: before
   // it, an attempt that did not save produced no event at all, so

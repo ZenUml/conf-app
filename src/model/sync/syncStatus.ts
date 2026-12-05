@@ -27,6 +27,13 @@ export const SYNC_COPY = {
   failedNoPermission: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.',
 } as const;
 
+/**
+ * P3, the one interruption: Publish could not keep even a local copy, so the
+ * editor stays open with the work in it.
+ */
+export const LOCAL_COPY_FAILED_MESSAGE =
+  "Couldn't save your changes to Confluence or in this browser. Keep this editor open and publish again, or copy your changes.";
+
 export interface SyncTooltip {
   icon: 'syncing' | 'not-synced';
   title: string;

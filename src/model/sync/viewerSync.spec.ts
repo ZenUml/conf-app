@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { runViewerSync } from './viewerSync';
+import { writeLocalCopySync, readLocalCopy, type LocalCopy } from './localCopy';
+import { syncStatus, setSyncStatus } from './syncStatus';
+
+const KEY = 'abcdef0123456789abcd';
+const context = { cloudId: 'c1', accountId: 'me', extension: { content: { id: '100', type: 'page' } } };
+
+function copy(o: Partial<LocalCopy> = {}): LocalCopy {
+  return {
+    v: 1, operation: 'create', draftKey: KEY, accountId: 'me', pageId: '100', macroType: 'sequence', title: 'T',
+    body: { code: 'A->B', diagramType: 'sequence', draftKey: KEY }, keptAt: 1, attemptCount: 0, state: 'not_synced', ...o,
+  };
+}
+
+function api(o: any = {}) {
+  return {
+    request: vi.fn(async () => ({ results: [] })),
+    getMacroContentTypes: () => ['ac:x:zenuml-content-sequence'],
+    createCustomContentV2: vi.fn(async () => ({ id: '901' })),
+    getCustomContentRawById: vi.fn(async () => ({ id: '42', version: { number: 3 }, type: 't', pageId: '100' })),
+    putCustomContentAtVersion: vi.fn(async () => ({ id: '42' })),
+    diagnoseCreateNotFound: vi.fn(async () => ({ probe_status: 'page_unreachable' })),
+    ...o,
+  };
+}
+
+describe('runViewerSync', () => {
+  beforeEach(() => { localStorage.clear(); setSyncStatus(null, null); });
+
+  it('shows nothing and does nothing without this account\'s local copy (P4)', async () => {
+    writeLocalCopySync('c1', copy({ accountId: 'someone-else' }));
+    const a = api();
+    expect(await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() })).toBeNull();
+    expect(syncStatus.state).toBeNull();
+    expect(a.request).not.toHaveBeenCalled();
+  });
+
+  it('creates with the draftKey in the body, clears the copy and the icon', async () => {
+    writeLocalCopySync('c1', copy());
+    const a = api();
+    const onCreated = vi.fn();
+    const r = await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn(), onCreated });
+    expect(r?.state).toBe('synced');
+    expect(a.createCustomContentV2).toHaveBeenCalledWith(expect.objectContaining({ draftKey: KEY, title: 'T' }));
+    expect(onCreated).toHaveBeenCalledWith('901', expect.anything());
+    expect(syncStatus.state).toBeNull();
+    expect(readLocalCopy('c1', { draftKey: KEY }, 'me')).toBeNull();
+  });
+
+  it('marks Failed only on a proven missing create permission (E1)', async () => {
+    writeLocalCopySync('c1', copy());
+    const err = Object.assign(new Error('x'), { status: 404, errorShape: 'bare_not_found' });
+    const a = api({
+      createCustomContentV2: vi.fn(async () => { throw err; }),
+      diagnoseCreateNotFound: vi.fn(async () => ({ probe_status: 'ok', can_create_cc_type: false })),
+    });
+    await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() });
+    expect(syncStatus.state).toBe('failed');
+  });
+
+  it('PUTs an edit at the next version of the same content', async () => {
+    writeLocalCopySync('c1', copy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined }));
+    const a = api();
+    const r = await runViewerSync({ context, apWrapper: a as any, target: { contentId: '42' }, track: vi.fn() });
+    expect(r?.outcome).toBe('updated');
+    expect(a.putCustomContentAtVersion).toHaveBeenCalledWith(expect.objectContaining({ id: '42' }), expect.objectContaining({ code: 'A->B' }), 4);
+  });
+
+  it('keeps Not synced yet when the content cannot be read', async () => {
+    writeLocalCopySync('c1', copy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined }));
+    const a = api({ getCustomContentRawById: vi.fn(async () => ({ errors: [{ status: 503 }] })) });
+    await runViewerSync({ context, apWrapper: a as any, target: { contentId: '42' }, track: vi.fn() });
+    expect(syncStatus).toMatchObject({ state: 'not_synced', operation: 'update' });
+  });
+});

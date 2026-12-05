@@ -23,6 +23,8 @@ export interface WritebackSignals {
   /** the macro already referenced a custom content before this save
    *  (!!originalCustomContentId). False for a macro that has never been saved. */
   hasSourceId?: boolean;
+  /** ADR-0013 5.5: the content was found by draftKey; the macro config does not name it yet. */
+  draftKeyUnbound?: boolean;
 }
 
 export interface WritebackDecision {
@@ -58,7 +60,7 @@ export function decideWriteback(s: WritebackSignals): WritebackDecision {
   // customContentId — i.e. every save orphaned its own content.
   const firstBind = !s.hasSourceId && s.hasId;
   const needsWriteback =
-    repairWillPersist && (s.inserting || firstBind || s.idChanged || attemptRepair || attemptLegacyMigration);
+    repairWillPersist && (s.inserting || firstBind || s.idChanged || attemptRepair || attemptLegacyMigration || !!s.draftKeyUnbound);
   return { repairWillPersist, attemptRepair, attemptLegacyMigration, needsWriteback };
 }
 
@@ -79,6 +81,8 @@ export interface WritebackDerivationInput {
   docSource?: DataSource | string;
   /** the mounted doc came through the uuid/orphan recovery chain. */
   recoveredFromOrphan?: boolean;
+  /** ADR-0013 5.5: the content was found by draftKey and the macro is not Bound yet. */
+  boundByDraftKey?: boolean;
 }
 
 export function deriveWritebackSignals(i: WritebackDerivationInput): WritebackSignals {
@@ -107,5 +111,6 @@ export function deriveWritebackSignals(i: WritebackDerivationInput): WritebackSi
     // hasId, which fires a writeback on every ordinary save from a configuring
     // surface.
     hasSourceId: !!(i.sourceId || i.originalCustomContentId),
+    draftKeyUnbound: !!i.boundByDraftKey && !!i.newId,
   };
 }

@@ -1,0 +1,85 @@
+// The author's browser on page view (ADR-0013 5.3): read this account's local
+// copy for the macro, show its state on the macro, and sync it in the
+// background. Runs only where a local copy exists, so nobody else ever sees a
+// sync state (P4).
+
+import type ApWrapper2 from '@/model/ApWrapper2';
+import type { Diagram } from '@/model/Diagram/Diagram';
+import { runBackgroundSync, type SyncResult } from './backgroundSync';
+import { findContentByDraftKey } from './draftKeyLookup';
+import { readLocalCopy, type LocalCopy, type LocalCopyTarget } from './localCopy';
+import { setSyncStatus } from './syncStatus';
+import { classifyCreateNotFound } from '@/model/saveFailureDiagnosis';
+
+export type SyncTrack = (event: any, props: any) => void;
+
+export interface ViewerSyncInput {
+  context: any;
+  apWrapper: Pick<ApWrapper2, 'request' | 'getMacroContentTypes' | 'createCustomContentV2' | 'getCustomContentRawById' | 'putCustomContentAtVersion' | 'diagnoseCreateNotFound'>;
+  target: LocalCopyTarget;
+  track: SyncTrack;
+  /** Called after a successful create with the new content id (D1 mirror, funnel event). */
+  onCreated?: (contentId: string, copy: LocalCopy) => void;
+}
+
+/** This account's local copy for the macro, or null. Never deletes. */
+export function readOwnLocalCopy(context: any, target: LocalCopyTarget): LocalCopy | null {
+  return readLocalCopy(context?.cloudId, target, context?.accountId);
+}
+
+/**
+ * Show the state of this account's local copy and sync it once (at most
+ * every 5 minutes). Resolves with the sync result, or null when there is no
+ * local copy. Never rejects.
+ */
+export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | null): Promise<SyncResult | null> {
+  const own = copy ?? readOwnLocalCopy(input.context, input.target);
+  if (!own) {
+    setSyncStatus(null, null);
+    return null;
+  }
+  setSyncStatus(own.state, own.operation);
+  const api = input.apWrapper;
+  let current: any = null;
+  try {
+    const result = await runBackgroundSync(own, {
+      cloudId: input.context.cloudId,
+      findByDraftKey: (pageId, draftKey) => findContentByDraftKey(pageId, draftKey, {
+        request: (url) => api.request(url),
+        contentTypes: api.getMacroContentTypes(),
+        hostCollection: input.context?.extension?.content?.type === 'blogpost' ? 'blogposts' : 'pages',
+      }),
+      createContent: async (c) => {
+        const saved: any = await api.createCustomContentV2({ ...(c.body as Diagram), title: c.title || (c.body as any).title });
+        const id = String(saved.id);
+        try { input.onCreated?.(id, c); } catch { /* telemetry only */ }
+        return id;
+      },
+      getVersion: async (contentId) => {
+        current = await api.getCustomContentRawById(contentId);
+        if (current?.errors) {
+          const first = current.errors[0];
+          throw Object.assign(new Error(`read before sync failed: ${JSON.stringify(current.errors).slice(0, 200)}`), { status: first?.status });
+        }
+        const n = current?.version?.number;
+        return typeof n === 'number' ? n : undefined;
+      },
+      updateContent: async (c, nextVersion) => {
+        await api.putCustomContentAtVersion(current, { ...(c.body as Diagram), title: c.title || (c.body as any).title }, nextVersion);
+      },
+      provesNoCreatePermission: async (error) => {
+        if (!(error as any)?.errorShape && !classifyCreateNotFound(error)) return false;
+        const d: any = await api.diagnoseCreateNotFound();
+        return d?.probe_status === 'ok' && d?.can_create_cc_type === false;
+      },
+      onState: (state, c) => setSyncStatus(state, c.operation),
+      track: input.track,
+      surface: 'viewer',
+    });
+    return result;
+  } catch (e) {
+    console.warn('[sync] background sync crashed', e);
+    setSyncStatus(own.state, own.operation);
+    return null;
+  }
+}

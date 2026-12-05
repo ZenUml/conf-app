@@ -29,7 +29,8 @@ export interface FailedPublishInput {
   commit: () => Promise<unknown>;
   /** Called after the local copy is proven, before the commit (sync draft clear). */
   beforeCommit?: () => void;
-  track?: (event: string, props: Record<string, unknown>) => void;
+  /** trackAnalyticsEvent in the app; injected for tests. */
+  track?: (event: any, props: any) => void;
   now?: () => number;
   error?: unknown;
 }
@@ -38,6 +39,8 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
   const track = input.track ?? (() => {});
   const operationMode = input.operation === 'create' ? 'create' : 'edit';
   const base = {
+    feature_area: 'macro',
+    surface: 'editor',
     macro_type: input.macroType,
     operation_mode: operationMode,
     ...(input.contentId ? { custom_content_id: input.contentId } : {}),

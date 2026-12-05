@@ -1493,6 +1493,17 @@ export type AnalyticsProperties = {
   // spot check on 2026-09-11 read 410 off the v1 route, which is why the
   // probe moved to v2.
   error_shape?: CreateNotFoundShape;
+  // ADR-0013 sync-state events (diagram_sync_*, local_copy_write_failed).
+  // `sync_state`/`from_sync_state`: not_synced | failed | conflict | syncing.
+  // `sync_outcome`: created | updated | found_existing. `conflict_reason`:
+  // newer_version | found_different | version_conflict.
+  sync_state?: string;
+  from_sync_state?: string;
+  sync_outcome?: string;
+  sync_attempt_count?: number;
+  local_copy_age_ms?: number;
+  sync_duration_ms?: number;
+  conflict_reason?: string;
   probe_status?: SaveFailureProbeStatus;
   page_reachable?: boolean;
   page_status?: string;

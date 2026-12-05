@@ -143,6 +143,18 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // ADR-0013 sync-state transitions (P6). Only the author's browser of a
+  // diagram whose Publish could not reach Confluence emits them, at most one
+  // attempt per diagram per browser per 5 minutes. save_failed volume bounds
+  // diagram_sync_deferred (a few hundred a month); started/succeeded/failed
+  // follow it. Failure-class, never reduced.
+  "diagram_sync_deferred",
+  "diagram_sync_started",
+  "diagram_sync_succeeded",
+  "diagram_sync_failed",
+  "diagram_sync_conflict_detected",
+  "diagram_draft_key_bound",
+  "local_copy_write_failed",
   // By-id custom content fetch failed without proving the content absent
   // (#1014), rate 1. Carved out of customcontent_orphan_observed, where it was
   // `recoverable: probe_skipped_no_probe_result`: 290 weighted events in the 7

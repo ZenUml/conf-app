@@ -20,7 +20,9 @@
 | E1: at Publish (editor stays open, cause named); background attempt → Failed tooltip | `video/r3-e1-permission.*` | `shots/e1-0*.png` |
 | Graph (draw.io) editor, title left empty (auto-named) | `video/r3-graph-create-fail-sync.*` | `shots/graph-0*.png` |
 | Storybook: every icon state, hovered | — | `shots/sb-*.png` |
+| **Bound**: flagged macro found by draftKey, opened from the page editor and published; ADF config before `{draftKey, updatedAt}`, after `{draftKey, customContentId, updatedAt}` (`logs/bind.log`) — build `fcd5a2a` | `video/r3-bind.*` | `shots/bind-0*.png` |
+| Failed edit of a Bound diagram → Fullscreen shows the icon → 5 min later the view PUTs the edit, reloads with the new version; another browser sees the new version — build `fcd5a2a` | `video/r3-edit-sync.*` | `shots/editsync-0*.png`, `shots/fullscreen-01…` |
 
 Scripts: `scripts/rec3.mjs` (driver: `flow`, `transient`, `e1`, `cleanup`), `scripts/cut.py` + `scripts/caps.mjs` (cut + caption).
 
-Not covered by a recording: Bound (id written back on the next page-editor Publish) and the conflict banner — unit tests only (`writebackGate.spec.ts`, `editorSeed.spec.ts`, `restoreOffer.spec.ts`).
+Not covered by a recording: the conflict banner — unit tests only (`editorSeed.spec.ts`, `restoreOffer.spec.ts`).

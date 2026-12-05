@@ -165,7 +165,7 @@ async function publishMacro(fr, waitClose = 90000) {
 }
 
 async function publishPage() {
-  const btn = page.locator('[data-testid="publish-button"], button:has-text("Publish")').first();
+  const btn = page.locator('[data-testid="publish-button"], button:has-text("Publish"), button:has-text("Update")').first();
   await btn.click({ timeout: 30000 });
   await page.waitForTimeout(1500);
   const dlgBtn = page.locator('[role=dialog] button:has-text("Publish")').last();
@@ -229,9 +229,16 @@ async function localCopies() {
 
 async function deletePage(id) {
   if (!id) return;
-  const r1 = await page.evaluate(async (id) => (await fetch(`/wiki/api/v2/pages/${id}`, { method: 'DELETE', headers: { 'X-Atlassian-Token': 'no-check' } })).status, id);
-  const r2 = await page.evaluate(async (id) => (await fetch(`/wiki/api/v2/pages/${id}?purge=true`, { method: 'DELETE', headers: { 'X-Atlassian-Token': 'no-check' } })).status, id);
-  log('delete page', id, r1, r2);
+  const r = await page.evaluate(async (id) => {
+    const h = { 'X-Atlassian-Token': 'no-check' };
+    const cc = await fetch(`/wiki/api/v2/pages/${id}/custom-content?type=${encodeURIComponent('x')}`).then(() => null).catch(() => null);
+    const a = (await fetch(`/wiki/api/v2/pages/${id}`, { method: 'DELETE', headers: h })).status;
+    const b = (await fetch(`/wiki/api/v2/pages/${id}?purge=true`, { method: 'DELETE', headers: h })).status;
+    const c = (await fetch(`/wiki/api/v2/pages/${id}?draft=true`, { method: 'DELETE', headers: h })).status;
+    const g = (await fetch(`/wiki/api/v2/pages/${id}`)).status;
+    return { trash: a, purge: b, draft: c, getAfter: g };
+  }, id);
+  log('delete page', id, JSON.stringify(r));
 }
 
 // ---- scenarios ----------------------------------------------------------------
@@ -426,6 +433,106 @@ try {
       await hoverIcon('D4-edit-not-synced');
       log('local copies', JSON.stringify(await localCopies()));
     }
+  } else if (scenario === 'flow2') {
+    const waitMs = Number(process.env.WAIT_MS || 5 * 60 * 1000 + 15000);
+    let id = pageArg;
+    if (!id) {
+    await page.goto(`https://${SITE}/wiki`, { waitUntil: 'domcontentloaded' });
+    const draft = await newPage(`ADR-0013 r3 bind+edit ${new Date().toISOString().slice(0, 16)}`);
+    saveState({ flow2Draft: draft });
+    const fr = await insertMacro('zenuml');
+    await authorCode(fr, 'Payment sequence', '// first version');
+    force.create = true; force.probe = true;
+    log('CAPTION forcing ON: create 404');
+    await fr.getByRole('button', { name: /Publish/ }).first().click({ timeout: 30000 });
+    await page.locator('[data-testid="custom-ui-fullscreen-modal-dialog"]').waitFor({ state: 'detached', timeout: 90000 });
+    id = await publishPage();
+    saveState({ flow2PageId: id });
+    force.create = false; force.probe = false;
+    log(`CAPTION waiting ${Math.round(waitMs / 1000)} s; then the author's view syncs the create`);
+    await page.waitForTimeout(waitMs);
+    }
+    await viewPage(id);
+    await page.waitForTimeout(8000);
+    log('icon count after create sync (expect 0):', await iconCount());
+    const adf1 = await page.evaluate(async (id) => (await (await fetch(`/wiki/api/v2/pages/${id}?body-format=atlas_doc_format`)).json()).body.atlas_doc_format.value, id);
+    const params1 = (adf1.match(/"guestParams":\{[^}]*\}/) || [''])[0];
+    log('CAPTION macro config before Bound:', params1);
+
+    if (!process.env.SKIP_BIND) {
+    // Bound: open the macro in the page editor and Publish.
+    await page.goto(`https://${SITE}/wiki/spaces/${SPACE}/pages/edit-v2/${id}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="ak-editor-fp-content-area"] .ProseMirror', { timeout: 90000 });
+    await page.waitForTimeout(9000);
+    // The macro's own config button (beside its label in the page editor).
+    const label = page.getByText(/Diagram \(Mermaid, PlantUML & ZenUML\)/).first();
+    await label.scrollIntoViewIfNeeded().catch(() => {});
+    await label.click().catch(() => {});
+    await page.waitForTimeout(1200);
+    await shot('bind-01-macro-selected');
+    // Selecting the macro shows Confluence's extension toolbar; its Edit opens
+    // the native macro-config editor (configuring = submittable).
+    const tbEdit = page.locator('[data-testid="extension-toolbar-edit-button"]').first();
+    await tbEdit.scrollIntoViewIfNeeded().catch(() => {});
+    await page.waitForTimeout(800);
+    await shot('bind-01b-toolbar');
+    await tbEdit.click({ timeout: 15000 }).catch((e) => log('toolbar edit failed', e.message.split('\n')[0]));
+    const bfr = page.frameLocator('[data-testid="custom-ui-fullscreen-modal-dialog"] [data-testid="hosted-resources-iframe"]');
+    await bfr.locator('text=Publish').first().waitFor({ timeout: 60000 });
+    await page.waitForTimeout(3000);
+    await shot('bind-02-editor-on-found-content');
+    await bfr.getByRole('button', { name: /Publish/ }).first().click();
+    await page.locator('[data-testid="custom-ui-fullscreen-modal-dialog"]').waitFor({ state: 'detached', timeout: 90000 });
+    await page.waitForTimeout(2000);
+    await publishPage();
+    const adf2 = await page.evaluate(async (id) => (await (await fetch(`/wiki/api/v2/pages/${id}?body-format=atlas_doc_format`)).json()).body.atlas_doc_format.value, id);
+    const params2 = (adf2.match(/"guestParams":\{[^}]*\}/) || [''])[0];
+    log('CAPTION macro config after Bound:', params2);
+    await shot('bind-03-after-publish');
+    }
+
+    // Failed edit through the viewer, fullscreen shot, then sync.
+    await viewPage(id);
+    const edit = await findInFrames('button[aria-label="Edit"]', 30000);
+    await edit.handle.click();
+    const efr = page.frameLocator('[data-testid="custom-ui-fullscreen-modal-dialog"] [data-testid="hosted-resources-iframe"]');
+    await efr.locator('text=Publish').first().waitFor({ timeout: 60000 });
+    await page.waitForTimeout(3000);
+    await efr.locator('.cm-content').first().click(); await page.keyboard.press('Meta+End');
+    await page.keyboard.type('\nPaymentService -> Ledger: record(refund)', { delay: 30 });
+    await page.waitForTimeout(1500);
+    force.put = true; force.create = true; force.probe = true;
+    log('CAPTION forcing ON: PUT + POST 404 for the edit');
+    await efr.getByRole('button', { name: /Publish/ }).first().click();
+    await page.locator('[data-testid="custom-ui-fullscreen-modal-dialog"]').waitFor({ state: 'detached', timeout: 90000 });
+    await page.waitForTimeout(10000);
+    await hoverIcon('edit-01-not-synced');
+    const fs = await findInFrames('button[aria-label="Fullscreen"], button:has-text("Fullscreen")', 20000);
+    if (fs) {
+      await fs.handle.click();
+      await page.locator('[data-testid="custom-ui-fullscreen-modal-dialog"]').waitFor({ timeout: 60000 }).catch(() => {});
+      await page.waitForTimeout(8000);
+      await shot('fullscreen-01-author-not-synced');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(4000);
+    } else log('no Fullscreen button found');
+    force.put = false; force.create = false; force.probe = false; force.delayCreateMs = 0;
+    log(`CAPTION waiting ${Math.round(waitMs / 1000)} s; override OFF; the next view PUTs the edit`);
+    await page.waitForTimeout(waitMs);
+    await viewPage(id);
+    await page.waitForTimeout(2000);
+    await shot('edit-02-later-view');
+    await page.waitForTimeout(15000);
+    await shot('edit-03-after-sync-reloaded');
+    log('icon count after edit sync (expect 0):', await iconCount());
+    const fresh = await page.evaluate(async (id) => (await (await fetch(`/wiki/api/v2/pages/${id}/custom-content?type=${encodeURIComponent('x')}`)).status), id);
+    const ctx2 = await browser.newContext({ storageState: path.join(os.homedir(), '.agent-browser/sessions/stg-conf-app.json'), viewport: { width: 1440, height: 900 } });
+    const p2 = await ctx2.newPage();
+    await p2.goto(`https://${SITE}/wiki/spaces/${SPACE}/pages/${id}`, { waitUntil: 'domcontentloaded' });
+    await p2.waitForTimeout(14000);
+    await p2.screenshot({ path: path.join(outDir, 'edit-04-other-browser-new-version.png') });
+    log('shot edit-04-other-browser-new-version.png');
+    await ctx2.close();
   } else if (scenario === 'cleanup') {
     await page.goto(`https://${SITE}/wiki`, { waitUntil: 'domcontentloaded' });
     for (const id of process.argv.slice(4)) await deletePage(id);

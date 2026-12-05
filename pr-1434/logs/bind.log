@@ -1,0 +1,35 @@
+[09:09:03 +18.5s] icon count after create sync (expect 0): 0
+[09:09:03 +18.7s] CAPTION macro config before Bound: "guestParams":{"draftKey":"9be63867-1033-41b5-960f-f3ecc08bac76","updatedAt":"2026-12-05T08:55:06.191Z"}
+[09:09:17 +32.7s] shot 01-bind-01-macro-selected.png
+[09:09:18 +33.6s] shot 02-bind-01b-toolbar.png
+[09:09:22 +38.1s] shot 03-bind-02-editor-on-found-content.png
+[09:09:22 +38.4s] pass PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:09:33 +48.7s] published page 253919388 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/253919388/ADR-0013+r3+bind+edit+2026-12-05T08+54
+[09:09:33 +48.8s] CAPTION macro config after Bound: "guestParams":{"draftKey":"9be63867-1033-41b5-960f-f3ecc08bac76","customContentId":"253919412","updatedAt":"2026-12-05T09:07:55.416Z"}
+[09:09:33 +48.9s] shot 04-bind-03-after-publish.png
+[09:09:50 +66.0s] CAPTION forcing ON: PUT + POST 404 for the edit
+[09:09:51 +66.5s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:09:51 +66.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[09:09:51 +66.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true
+[09:09:51 +66.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true&get-draft=t
+[09:09:53 +69.2s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:09:53 +69.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[09:09:53 +69.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true
+[09:09:53 +69.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true&get-draft=t
+[09:09:58 +73.6s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:09:58 +73.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[09:09:58 +73.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true
+[09:09:58 +73.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true&get-draft=t
+[09:10:06 +82.1s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:10:06 +82.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[09:10:06 +82.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true
+[09:10:06 +82.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/253919388?include-operations=true&get-draft=t
+[09:10:07 +82.8s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/253919412
+[09:10:17 +93.0s] icon present: true not_synced
+[09:10:18 +93.8s] tooltip: "Not synced yet\nYour latest changes are saved in this browser. Will retry later."
+[09:10:18 +93.9s] shot 05-edit-01-not-synced-tooltip.png
+[09:10:26 +102.0s] icon present: true not_synced
+[09:10:56 +132.0s] ERROR elementHandle.hover: Timeout 30000ms exceeded.
+[09:10:56 +132.1s] shot 06-error.png
+[09:10:56 +132.1s] override hits 9
+[09:10:56 +132.2s] video page@c79e430c288a28cd37935d96cbc0d1c3.webm

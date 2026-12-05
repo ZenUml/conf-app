@@ -20,6 +20,14 @@ def make(name, src, segs):
     subprocess.run(['ffmpeg','-y','-loglevel','error','-i',mp4,'-vf','setpts=PTS/2,fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse','-loop','0',gif],check=True)
     print(name, os.path.getsize(mp4)//1024,'KB mp4', os.path.getsize(gif)//1024,'KB gif')
 def src(d): return glob.glob(os.path.join(D,d,'*.webm'))[0]
+import sys
+if len(sys.argv) > 1 and sys.argv[1] == 'edit-sync':
+    make('r3-edit-sync', src('flow2c'), [
+     (36,76,'Failed edit of a Bound diagram (PUT + POST 404): closes - edit tooltip - Fullscreen shows the icon too'),
+     (395,434,'5-minute wait cut. Override OFF: the view PUTs the edit at the base version - reload - new version, no icon')])
+    make('r3-bind', src('flow2b-bind'), [
+     (0,50,'Flagged macro found by draftKey; opened from the page editor and published - config gains customContentId (Bound)')])
+    sys.exit(0)
 make('r3-code-create-fail-sync', src('flow-code'), [
  (0,78,'Code editor: Publish with forced 404 (create + probe) - silent retries ~15 s - closes - icon on macro'),
  (385,425,'5-minute wait cut. Override OFF: author view - Syncing... - icon gone (synced)')])

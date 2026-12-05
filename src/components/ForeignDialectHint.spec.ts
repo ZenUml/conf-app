@@ -41,6 +41,10 @@ describe("ForeignDialectHint (#373)", () => {
     vi.mocked(trackAnalyticsEvent).mockClear();
     store.commit("updateDiagramType", DiagramType.Sequence);
     store.commit("updateCode2", "");
+    // The append tests fill the shared store's PlantUML and Mermaid tabs; a
+    // switch test that runs after them would append to that leftover text.
+    store.commit("updatePlantUmlCode", "");
+    store.commit("updateMermaidCode", "");
   });
 
   afterEach(() => {

@@ -1698,6 +1698,14 @@ export type AnalyticsProperties = {
   probe_error_message?: string;
   /** Present (true) only when the page-children listing was cut short. */
   truncated?: true;
+  /** searchCustomContent: custom-content records read across all pages (before the orphan filter). */
+  search_record_count?: number;
+  /** searchCustomContent: `/wiki/api/v2/custom-content` calls made (250 records each). */
+  search_page_count?: number;
+  /** searchCustomContent: more records existed past the 2000-record cap. */
+  is_search_truncated?: boolean;
+  /** searchCustomContent: a later page failed, so the list holds only the pages read before it. */
+  is_search_partial?: boolean;
   /** Custom content id the orphan or legacy macro was recovered to. */
   recovered_custom_content_id?: string;
   /** Opened macro is a page copy. */

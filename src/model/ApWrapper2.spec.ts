@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import ApWrapper2 from './ApWrapper2';
+import ApWrapper2, { customContentNextUrl, SEARCH_CUSTOM_CONTENT_MAX_ITEMS } from './ApWrapper2';
 import { trackEvent, connectKeyOverride } from '@/utils/window';
 import { forgeRequest } from '@/utils/requestUtil';
 import { withResponseMeta } from '@/utils/responseMeta';
@@ -2034,6 +2034,135 @@ describe('ApWrapper2', () => {
       // ` and ` only joins the type clause to the text clause (the injected
       // `type="x` did NOT become its own top-level clause).
       expect((cql.match(/ and /g) ?? []).length).toBe(1);
+    });
+  });
+
+  describe('searchCustomContent pagination', () => {
+    // A site with more than 250 docs: the v2 endpoint returns one page of 250
+    // and a cursor in `_links.next`. Reading only the first page hid every
+    // newer doc from the AsyncAPI dashboard and the embed picker.
+    const record = (id: number) => ({
+      id: String(id),
+      title: `Doc ${id}`,
+      body: { raw: { value: JSON.stringify({ diagramType: 'AsyncAPI', code: 'asyncapi: 3.0.0' }) } },
+    });
+    const page = (ids: number[], next?: string) => ({
+      results: ids.map(record),
+      _links: next ? { next } : {},
+    });
+    const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+
+    // clearAllMocks keeps queued Once values; an unread page from one test
+    // must not leak into the next.
+    beforeEach(() => vi.mocked(forgeRequest).mockReset());
+    afterEach(() => vi.mocked(forgeRequest).mockReset());
+
+    it('asks for the newest-modified first, 250 per call, with raw bodies', async () => {
+      vi.mocked(forgeRequest).mockResolvedValueOnce(page([1]));
+      await wrapper.searchCustomContent();
+      const url = new URL(String(vi.mocked(forgeRequest).mock.calls[0][0]), 'https://x');
+      expect(url.pathname).toBe('/wiki/api/v2/custom-content');
+      expect(url.searchParams.get('sort')).toBe('-modified-date');
+      expect(url.searchParams.get('limit')).toBe('250');
+      expect(url.searchParams.get('body-format')).toBe('raw');
+      expect(url.searchParams.getAll('type').length).toBeGreaterThan(0);
+    });
+
+    it('follows _links.next until the last page', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce(page(range(1, 250), '/wiki/api/v2/custom-content?cursor=a'))
+        .mockResolvedValueOnce(page(range(251, 250), '/wiki/api/v2/custom-content?cursor=b'))
+        .mockResolvedValueOnce(page([501, 502]));
+
+      const results = await wrapper.searchCustomContent();
+
+      expect(forgeRequest).toHaveBeenCalledTimes(3);
+      expect(vi.mocked(forgeRequest).mock.calls[1][0]).toBe('/wiki/api/v2/custom-content?cursor=a');
+      expect(vi.mocked(forgeRequest).mock.calls[2][0]).toBe('/wiki/api/v2/custom-content?cursor=b');
+      expect(results).toHaveLength(502);
+      expect(results.map(r => r.id)).toContain('502');
+      expect(trackEvent).toHaveBeenCalledWith(
+        'found 502 content in Forge mode', 'searchCustomContent', 'info',
+        { search_record_count: 502, search_page_count: 3, is_search_truncated: false, is_search_partial: false },
+      );
+    });
+
+    it('stops at the cap and reports the read as truncated', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce(page(range(1, 2), '/wiki/api/v2/custom-content?cursor=a'))
+        .mockResolvedValueOnce(page(range(3, 2), '/wiki/api/v2/custom-content?cursor=b'))
+        .mockResolvedValueOnce(page(range(5, 2)));
+
+      const results = await wrapper.searchCustomContent(3);
+
+      expect(forgeRequest).toHaveBeenCalledTimes(2);
+      expect(new URL(String(vi.mocked(forgeRequest).mock.calls[0][0]), 'https://x').searchParams.get('limit')).toBe('3');
+      expect(results.map(r => r.id)).toEqual(['1', '2', '3']);
+      expect(trackEvent).toHaveBeenCalledWith(
+        'found 3 content in Forge mode', 'searchCustomContent', 'info',
+        { search_record_count: 3, search_page_count: 2, is_search_truncated: true, is_search_partial: false },
+      );
+    });
+
+    it('defaults to a cap of 2000 records (8 calls)', async () => {
+      expect(SEARCH_CUSTOM_CONTENT_MAX_ITEMS).toBe(2000);
+      let n = 0;
+      vi.mocked(forgeRequest).mockImplementation(async () => {
+        n += 1;
+        return page(range((n - 1) * 250 + 1, 250), `/wiki/api/v2/custom-content?cursor=${n}`);
+      });
+      const results = await wrapper.searchCustomContent();
+      expect(forgeRequest).toHaveBeenCalledTimes(8);
+      expect(results).toHaveLength(2000);
+    });
+
+    it('keeps the pages already read when a later page fails', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce(page([1, 2], '/wiki/api/v2/custom-content?cursor=a'))
+        .mockRejectedValueOnce(new Error('429'));
+
+      const results = await wrapper.searchCustomContent();
+
+      expect(results.map(r => r.id)).toEqual(['1', '2']);
+      expect(trackEvent).toHaveBeenCalledWith(
+        'found 2 content in Forge mode', 'searchCustomContent', 'info',
+        { search_record_count: 2, search_page_count: 1, is_search_truncated: false, is_search_partial: true },
+      );
+    });
+
+    it('returns an empty list when the first page fails', async () => {
+      vi.mocked(forgeRequest).mockRejectedValueOnce(new Error('boom'));
+      await expect(wrapper.searchCustomContent()).resolves.toEqual([]);
+      expect(trackEvent).toHaveBeenCalledWith(expect.any(String), 'searchCustomContent', 'error');
+    });
+
+    it('drops a record repeated across pages and stops on a repeated cursor', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce(page([1, 2], '/wiki/api/v2/custom-content?cursor=a'))
+        .mockResolvedValueOnce(page([2, 3], '/wiki/api/v2/custom-content?cursor=a'));
+
+      const results = await wrapper.searchCustomContent();
+
+      expect(forgeRequest).toHaveBeenCalledTimes(2);
+      expect(results.map(r => r.id)).toEqual(['1', '2', '3']);
+    });
+  });
+
+  describe('customContentNextUrl', () => {
+    it('keeps a /wiki-relative next link', () => {
+      expect(customContentNextUrl('/wiki/api/v2/custom-content?cursor=a')).toBe('/wiki/api/v2/custom-content?cursor=a');
+    });
+    it('adds /wiki to an /api/v2 link', () => {
+      expect(customContentNextUrl('/api/v2/custom-content?cursor=a')).toBe('/wiki/api/v2/custom-content?cursor=a');
+    });
+    it('reduces an absolute link to its path', () => {
+      expect(customContentNextUrl('https://example.atlassian.net/wiki/api/v2/custom-content?cursor=a'))
+        .toBe('/wiki/api/v2/custom-content?cursor=a');
+    });
+    it('rejects missing or foreign links', () => {
+      expect(customContentNextUrl(undefined)).toBeUndefined();
+      expect(customContentNextUrl('')).toBeUndefined();
+      expect(customContentNextUrl('/rest/api/content')).toBeUndefined();
     });
   });
 

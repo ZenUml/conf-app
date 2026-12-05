@@ -90,6 +90,7 @@ import type {
   CopySource,
   CreateNotFoundShape,
   SaveFailureProbeStatus,
+  SpaceProbeStatus,
   ArchitectureTokenLookupOutcome,
   ArchitectureTokenStaleReason,
   ArchitectureTokenIndexSource,
@@ -1500,6 +1501,29 @@ export type AnalyticsProperties = {
   can_create_attachment?: boolean;
   can_create_page?: boolean;
   can_update_page?: boolean;
+  // Host page createdAt (ISO) when the probe could read the page.
+  page_created_at?: string;
+  // Space control read, made only when the page probe answered
+  // page_unreachable: tells "caller lost the whole space" (not_visible) from
+  // a page-level cause (ok). space_probe_http_status carries the error status.
+  space_probe_status?: SpaceProbeStatus;
+  space_probe_http_status?: number;
+  // saveWithTransientRetry: 0-based attempt that failed, and whether another
+  // automatic attempt follows. Only the bare Not Found + page_unreachable
+  // shape is ever scheduled.
+  auto_retry_attempt?: number;
+  auto_retry_scheduled?: boolean;
+  // Real HTTP status and Atlassian trace id (first of atl-traceid,
+  // x-trace-id, atl-request-id, x-arequestid, x-b3-traceid) of a failed
+  // custom-content write and of the two save-failure probe GETs. Lets
+  // Atlassian support find the request. No user content.
+  response_http_status?: number;
+  trace_id?: string;
+  trace_header?: string;
+  probe_response_status?: number;
+  probe_trace_id?: string;
+  draft_probe_response_status?: number;
+  draft_probe_trace_id?: string;
   // Attachment upload failures (#392). `via_app_fallback` is true when the
   // user-side write 401/403'd and the app-authenticated fallback
   // (/forge-upload-attachment) was attempted before this failure — so the

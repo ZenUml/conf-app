@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ApWrapper2 from './ApWrapper2';
 import { trackEvent, connectKeyOverride } from '@/utils/window';
 import { forgeRequest } from '@/utils/requestUtil';
+import { withResponseMeta } from '@/utils/responseMeta';
 import { requestConfluence } from '@forge/bridge';
 
 vi.mock('@/utils/window', () => ({
@@ -2275,8 +2276,114 @@ describe('ApWrapper2', () => {
 
       const diagnosis = await wrapper.diagnoseCreateNotFound();
 
-      expect(forgeRequest).toHaveBeenCalledTimes(2);
-      expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+      // Two page reads; a third (space control read) follows only when the
+      // context names a space — covered in the describe block below.
+      expect(forgeRequest).toHaveBeenNthCalledWith(1, '/wiki/api/v2/pages/456?include-operations=true', 'GET', undefined);
+      expect(forgeRequest).toHaveBeenNthCalledWith(2, '/wiki/api/v2/pages/456?include-operations=true&get-draft=true', 'GET', undefined);
+      expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+    });
+
+    it('records the real HTTP status and trace id of both probe GETs', async () => {
+      const page = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'p-1', trace_header: 'atl-traceid' });
+      const draft = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'd-2', trace_header: 'atl-traceid' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(page).mockResolvedValueOnce(draft);
+
+      const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+      expect(diagnosis).toMatchObject({
+        probe_response_status: 404, probe_trace_id: 'p-1',
+        draft_probe_response_status: 404, draft_probe_trace_id: 'd-2',
+      });
+    });
+
+    it('records the HTTP status and trace id of the failed create on the thrown error and on create_custom_content_no_id', async () => {
+      const body = withResponseMeta({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] },
+        { http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(body);
+      let thrown: any;
+      try { await wrapper.createCustomContentV2(buildDiagram()); } catch (e) { thrown = e; }
+      expect(thrown).toMatchObject({ errorShape: 'bare_not_found', responseHttpStatus: 200, traceId: 'c-9', traceHeader: 'x-trace-id' });
+      const { trackEvent } = await import('@/utils/window');
+      expect(trackEvent).toHaveBeenCalledWith('create_custom_content_no_id', 'create_custom_content_no_id', 'error',
+        expect.objectContaining({ response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' }));
+    });
+
+    describe('space-level control read when the host page is unreachable', () => {
+      let forgeGlobalMod: any;
+      beforeEach(async () => {
+        forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+      });
+      afterEach(() => {
+        (forgeGlobalMod.default as any).forgeContext = null;
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      });
+      function setSpace(space: Record<string, unknown>) {
+        (forgeGlobalMod.default as any).forgeContext = {
+          extension: { content: { id: '456', type: 'page' }, space },
+        };
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      }
+
+      it('reads the space by id and records ok when the caller can still see the space', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ id: '789', key: 'S', type: 'global' });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces/789', 'GET', undefined);
+        expect(diagnosis).toEqual({
+          probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404,
+          space_probe_status: 'ok',
+        });
+      });
+
+      it('records not_visible with the status when the space read 404s too', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible', space_probe_http_status: 404 });
+      });
+
+      it('falls back to a ?keys= listing when the context has only the space key', async () => {
+        setSpace({ key: 'S K' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ results: [] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces?keys=S%20K&limit=1', 'GET', undefined);
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible' });
+      });
+
+      it('does not read the space when the page probe succeeded', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest).mockResolvedValueOnce(pageOnlyBody);
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(forgeRequest).toHaveBeenCalledTimes(1);
+        expect(diagnosis.space_probe_status).toBeUndefined();
+      });
+
+      it('keeps the page verdict and records failed when the space read throws', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', space_probe_status: 'failed' });
+      });
     });
 
     it('does not retry on a non-404 error envelope and keeps its status (the v1 route answered 410 Gone)', async () => {

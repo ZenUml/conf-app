@@ -13,6 +13,7 @@
 // shared at *.cdn.prod.atlassian-dev.net/<app-id>/ across tenants).
 
 import { view } from '@forge/bridge';
+import { isUsablePageId } from '@/utils/pageId';
 
 export interface Draft {
   code: string;
@@ -78,7 +79,9 @@ async function getCloudId(): Promise<string> {
     _cloudId = (ctx as any)?.cloudId || 'unknown-cloud';
     _savedVersionUpdatedAt = (ctx as any)?.extension?.config?.updatedAt ?? null;
     const pageId = (ctx as any)?.extension?.content?.id;
-    _pageId = pageId ? String(pageId) : null;
+    // conf-app#523: an unpublished page may report the sentinel "0"; keying
+    // drafts by it would share one slot across every such page.
+    _pageId = isUsablePageId(pageId) ? String(pageId) : null;
   } catch {
     _cloudId = 'unknown-cloud';
     _savedVersionUpdatedAt = null;
@@ -138,6 +141,29 @@ export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft,
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
     // noop
+  }
+}
+
+/**
+ * Write the draft synchronously at a save failure and report whether the
+ * NEXT editor mount will offer it back: the write must succeed, read back
+ * identically, and the scope must be one an editor restores (`edit:<id>` or
+ * a page-bound `new:<kind>:page:<id>`; the site-wide `new:<kind>` keys are
+ * never read). The transient save-failure notice claims "kept as a draft"
+ * only on `true`.
+ */
+export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'savedAt'>): boolean {
+  if (!scope || !_cloudId) return false;
+  const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
+  if (!restorable) return false;
+  const key = keyFor(scope, _cloudId);
+  const payload: Draft = { ...draft, savedAt: Date.now() };
+  try {
+    const serialized = JSON.stringify(payload);
+    localStorage.setItem(key, serialized);
+    return localStorage.getItem(key) === serialized;
+  } catch {
+    return false;
   }
 }
 

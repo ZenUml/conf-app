@@ -18,6 +18,7 @@
 
 import {
   clearLocalCopy,
+  readLocalCopy,
   isSyncDue,
   targetOf,
   updateLocalCopy,
@@ -27,7 +28,7 @@ import {
 import type { DraftKeyLookupResult } from './draftKeyLookup';
 
 export type SyncState = 'syncing' | 'synced' | 'not_synced' | 'failed' | 'conflict';
-export type SyncOutcome = 'throttled' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed';
+export type SyncOutcome = 'throttled' | 'locked' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed' | 'superseded';
 
 export interface SyncDeps {
   cloudId: string;
@@ -118,7 +119,26 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
     local_copy_age_ms: Math.max(0, attemptStartedAt - copy.keptAt),
   });
 
+  // Review B1: a newer copy may have been kept (a later failed Publish in
+  // this browser) while this attempt's request was in flight. Never write
+  // over it or clear it: report `superseded` and let the next view sync it.
+  const supersededBy = (): LocalCopy | null => {
+    const stored = readLocalCopy(deps.cloudId, targetOf(copy), copy.accountId);
+    return stored && stored.keptAt !== copy.keptAt ? stored : null;
+  };
+  const superseded = (newer: LocalCopy): SyncResult => {
+    deps.onState?.(newer.state, newer);
+    track('diagram_sync_superseded', {
+      ...base,
+      sync_attempt_count: copy.attemptCount,
+      local_copy_age_ms: Math.max(0, now() - copy.keptAt),
+    });
+    return { outcome: 'superseded', state: newer.state, copy: newer };
+  };
+
   const succeed = (outcome: SyncOutcome, contentId: string): SyncResult => {
+    const newer = supersededBy();
+    if (newer) return superseded(newer);
     clearLocalCopy(deps.cloudId, targetOf(copy));
     deps.onState?.('synced', copy);
     track('diagram_sync_succeeded', {
@@ -133,6 +153,8 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
   };
 
   const conflict = (reason: string, contentId?: string): SyncResult => {
+    const newer = supersededBy();
+    if (newer) return superseded(newer);
     copy = updateLocalCopy(deps.cloudId, copy, { state: 'conflict' });
     deps.onState?.('conflict', copy);
     track('diagram_sync_conflict_detected', {
@@ -175,6 +197,8 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
       }
     }
     if (error?.isVersionConflict === true) return conflict('version_conflict', copy.contentId);
+    const newer = supersededBy();
+    if (newer) return superseded(newer);
     const state: SyncState = failure ? 'failed' : 'not_synced';
     copy = updateLocalCopy(deps.cloudId, copy, { state, failure });
     deps.onState?.(state, copy);

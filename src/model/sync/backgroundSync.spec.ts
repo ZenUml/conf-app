@@ -180,3 +180,57 @@ describe('sameDiagramContent vs the stored body', () => {
     expect(sameDiagramContent(stored, copyBody)).toBe(true);
   });
 });
+
+// Review B1: a background attempt must never overwrite or clear a NEWER local
+// copy kept while its request was in flight (a later failed Publish).
+describe('background sync vs a newer local copy (B1)', () => {
+  beforeEach(() => localStorage.clear());
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void; let reject!: (e: any) => void;
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  }
+
+  it('a hung create that then FAILS leaves the newer copy untouched', async () => {
+    const a = createCopy({ keptAt: T0, body: { code: 'A', draftKey: KEY } });
+    writeLocalCopySync(CLOUD, a);
+    const pending = deferred<string>();
+    const d = deps({ createContent: vi.fn(() => pending.promise) });
+    const run = runBackgroundSync(a, d);
+    await new Promise((r) => setTimeout(r, 0));
+    const b = createCopy({ keptAt: T0 + 60_000, body: { code: 'B', draftKey: KEY } });
+    writeLocalCopySync(CLOUD, b);
+    pending.reject(Object.assign(new Error('timeout'), { status: 504 }));
+    const r = await run;
+    expect(r.outcome).toBe('superseded');
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')?.body.code).toBe('B');
+  });
+
+  it('a hung create that then SUCCEEDS does not clear the newer copy', async () => {
+    const a = createCopy({ keptAt: T0, body: { code: 'A', draftKey: KEY } });
+    writeLocalCopySync(CLOUD, a);
+    const pending = deferred<string>();
+    const d = deps({ createContent: vi.fn(() => pending.promise) });
+    const run = runBackgroundSync(a, d);
+    await new Promise((r) => setTimeout(r, 0));
+    writeLocalCopySync(CLOUD, createCopy({ keptAt: T0 + 60_000, body: { code: 'B', draftKey: KEY } }));
+    pending.resolve('555');
+    const r = await run;
+    expect(r.outcome).toBe('superseded');
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')?.body.code).toBe('B');
+  });
+
+  it('a conflict found after a newer copy was kept does not mark the newer copy', async () => {
+    const a = editCopy({ keptAt: T0 });
+    writeLocalCopySync(CLOUD, a);
+    const pending = deferred<number>();
+    const d = deps({ getVersion: vi.fn(() => pending.promise) });
+    const run = runBackgroundSync(a, d);
+    await new Promise((r) => setTimeout(r, 0));
+    writeLocalCopySync(CLOUD, editCopy({ keptAt: T0 + 60_000, body: { code: 'newer' } }));
+    pending.resolve(9);
+    await run;
+    expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')).toMatchObject({ state: 'not_synced', body: { code: 'newer' } });
+  });
+});

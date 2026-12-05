@@ -59,8 +59,9 @@ const open = ref(false);
 .sync-status-tip {
   position: absolute;
   top: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
+  /* Left-anchored: the icon sits near the macro's left edge, and a centred
+     tooltip was clipped by the iframe (Graph, staging 2026-12-05). */
+  left: 0;
   z-index: 50;
   display: flex;
   flex-direction: column;

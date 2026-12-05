@@ -14,7 +14,13 @@ vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/apis/aiTitleFeatureFlag')>()
   return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true) }
 })
+vi.mock('@/utils/draftStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/draftStore')>()
+  return { ...actual, flushDraftForSaveFailure: vi.fn(() => true) }
+})
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
+import {flushDraftForSaveFailure} from '@/utils/draftStore'
+import {resetSyncFailedLine, SYNC_FAILED_LINE} from '@/utils/syncFailedLine'
 import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
 import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
 
@@ -641,3 +647,93 @@ describe('Markdown tab discovery and draft restore', () => {
     wrapper.unmount();
   });
 });
+
+
+// Release 2 (owner 2026-12-05): forgeIndex.ts retries the transient-access
+// create failure silently. The Publish button keeps its normal "Publishing…"
+// state through the pauses, and the 20 s safety net must not release it
+// mid-retry (a second click would start a parallel save).
+describe('Header — silent automatic save retry', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps "Publishing…" and stays busy through a retry pause, with no retry count', async () => {
+    vi.useFakeTimers()
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Retry test'
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 8000 })
+    await wrapper.vm.$nextTick()
+    const button = wrapper.get('button[aria-label="Publish"]')
+    expect(button.text()).toBe('Publishing…')
+
+    vi.advanceTimersByTime(25000)
+    await wrapper.vm.$nextTick()
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.text()).toBe('Publishing…')
+    expect(wrapper.text()).not.toMatch(/Retrying/)
+
+    EventBus.$emit('save-error', new Error('still failing'))
+    await wrapper.vm.$nextTick()
+    expect(button.text()).toBe('Publish')
+  })
+})
+
+// When the retries give up, the editor stays open and shows one neutral line,
+// only after the draft write is proven.
+describe('Header — save failed after the retries', () => {
+  afterEach(() => {
+    resetSyncFailedLine()
+    document.body.querySelectorAll('[data-testid="toast"]').forEach((n) => n.remove())
+  })
+
+  async function mountWithCode(code: string) {
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    store.state.diagram.id = ''
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Order flow'
+    store.state.diagram.mermaidCode = code
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    return wrapper
+  }
+  const toastTexts = () => [...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent)
+
+  it('flushes the current code to the draft first, then shows the neutral line', async () => {
+    const order: string[] = []
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockImplementation(() => {
+      order.push(`flush:${toastTexts().length}`)
+      return true
+    })
+    const wrapper = await mountWithCode('graph TD; A-->Kept')
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-failed-transient')
+    await wrapper.vm.$nextTick()
+
+    expect(order).toEqual(['flush:0'])
+    const [scope, draft] = vi.mocked(flushDraftForSaveFailure).mock.calls[0] as any[]
+    expect(scope).toBe((wrapper.vm as any)._draftScope)
+    expect(draft.code).toBe('graph TD; A-->Kept')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
+  })
+
+  it('does not claim the changes are kept when the draft write failed', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    expect(toastTexts()).toEqual(['Failed to save. Please try again.'])
+  })
+
+  it('does not stack the line on repeated failures', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
+  })
+})

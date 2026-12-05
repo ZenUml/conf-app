@@ -1361,7 +1361,7 @@ import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from '@/model/saveFailureDiagnosis';
+import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 installRestoreDraftBanner();
 
 EventBus.$on('save', async () => {
@@ -1398,7 +1398,16 @@ EventBus.$on('save', async () => {
 
   let id: string;
   try {
-    id = await saveToPlatform(store.state.diagram);
+    // A create refused with the transient-access shape (bare Not Found + host
+    // page unreachable) is retried automatically for about 15 s while the
+    // Publish button stays "Publishing…"; every other failure lands in the
+    // catch below at once. See model/saveFailureDiagnosis.ts.
+    id = await saveWithTransientRetry(
+      () => saveToPlatform(store.state.diagram),
+      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      globals.apWrapper,
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+    );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
     const failureReason = error instanceof LegacyLoadBlockedSaveError
@@ -1433,6 +1442,13 @@ EventBus.$on('save', async () => {
       error_shape: (error as any)?.errorShape,
       macro_type: store.state.diagram.diagramType as MacroTypeValue,
     });
+    // The automatic retries gave up on the transient-access shape: Header.vue
+    // writes the draft and shows the sticky notice (Try again / Copy code)
+    // instead of the timed toast.
+    if (isTransientAccessGiveUp(error)) {
+      EventBus.$emit('save-failed-transient');
+      return;
+    }
     // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
     // name a missing space permission instead of inviting a retry that cannot
     // succeed — see model/saveFailureDiagnosis.ts. Any other failure keeps the

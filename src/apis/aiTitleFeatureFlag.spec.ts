@@ -46,6 +46,7 @@ import {
   isInsertHintEnabled,
   isNoLicenseNoticeEnabled,
   isLocalFirstSyncEnabled,
+  resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
 } from './aiTitleFeatureFlag'
 
@@ -311,6 +312,7 @@ describe('isInsertHintEnabled', () => {
 describe('isLocalFirstSyncEnabled', () => {
   beforeEach(() => {
     resetFeatureFlagsForTests()
+    resetLocalFirstSyncFlagForTests()
     forgeState.isForge = true
     forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'PRODUCTION' }
     featureFlagsState.instances = []
@@ -325,6 +327,7 @@ describe('isLocalFirstSyncEnabled', () => {
     expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('local-first-sync-enabled', false)
     featureFlagsState.nextValue = true
     resetFeatureFlagsForTests()
+    resetLocalFirstSyncFlagForTests()
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
   })
 
@@ -344,6 +347,27 @@ describe('isLocalFirstSyncEnabled', () => {
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(true)
     localStorage.setItem('zenuml.localFirstSync', 'off')
     featureFlagsState.nextValue = true
+    resetLocalFirstSyncFlagForTests()
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(false)
   })
+
+  it('reads OFF when the flag client does not answer in time (Publish never waits on it)', async () => {
+    vi.useFakeTimers();
+    try {
+      featureFlagsState.initializeError = undefined;
+      const { FeatureFlags } = await import('@forge/bridge');
+      vi.mocked(FeatureFlags).mockImplementationOnce(() => ({ initialize: () => new Promise(() => {}), checkFlag: vi.fn(() => true), shutdown: vi.fn() }) as any);
+      const p = isLocalFirstSyncEnabled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(p).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores the override when the environment is unknown', async () => {
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1' } as any;
+    localStorage.setItem('zenuml.localFirstSync', 'on');
+    await expect(isLocalFirstSyncEnabled()).resolves.toBe(false);
+  });
 });

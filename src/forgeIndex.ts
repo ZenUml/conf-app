@@ -965,6 +965,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // Start journey tracking for editor mode
   const editable = await isEditorMode();
   if (editable) {
+    // Prime the release-3 flag now, so Publish never waits on it (review B2).
+    void isLocalFirstSyncEnabled();
     // Refresh the macro-count cache while the editor is open. This is the safe
     // place for the full enumeration (~10s for a large space): the editing
     // session keeps the iframe alive long enough to finish and write KV,

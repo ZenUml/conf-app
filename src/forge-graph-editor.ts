@@ -308,6 +308,8 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
 
 async function initializeMacro() {
   const context = await initForgeContext();
+  // Prime the release-3 flag now, so Publish never waits on it (review B2).
+  void isLocalFirstSyncEnabled();
 
   // Snapshot the legacy guestParams.uuid (if any) so saveGraphAndExit can
   // forward it back through view.submit's replace-semantics.

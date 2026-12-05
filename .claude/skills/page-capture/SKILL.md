@@ -92,7 +92,7 @@ node .claude/skills/page-capture/scripts/edit_allowlist.mjs --env production --a
 ```
 
 Same staging-executes / production-needs-`--confirm` rule as the kill switch. A
-domain is the bare subdomain prefix (`airwallex`, not `airwallex.atlassian.net`).
+domain is the bare subdomain prefix (`example-tenant`, not `example-tenant.atlassian.net`).
 
 ### Read a captured snapshot by domain
 
@@ -110,8 +110,8 @@ captured page body can be large (Confluence storage-format HTML), so it's only
 included with `--full`:
 
 ```bash
-node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex --content-id 141000755 --full
-node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex --content-id 141000755 --version 5
+node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant --content-id 141000755 --full
+node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant --content-id 141000755 --version 5
 ```
 
 ## Known design gaps (not re-checked by health_check.mjs — static, not time-varying)

@@ -6,259 +6,167 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
+import layout
+from sources import aws
 
-from layout import WIDTH, HEIGHT, Canvas, _chart, render_page, updated_label
-
-SAMPLE = json.loads((Path(__file__).parent / "fixtures" / "sample.json").read_text())
+SAMPLE = json.loads((Path(__file__).parent / "fixtures/sample.json").read_text())
 NOW = datetime(2026, 11, 6, 17, 30)
 
 
-def open_png(data):
-    return Image.open(io.BytesIO(data))
-
-
-def long(n):
-    return "Extraordinarily-long-" * n
-
-
-def long_fixture():
-    d = json.loads(json.dumps(SAMPLE))
-    for r in d["customers"]["rows"]:
-        r.update(name=long(4), status=long(2), note=long(8), seats="1,234,567")
-    for r in d["sites"]["rows"]:
-        r["name"] = long(4)
-    for r in d["revenue"]["rows"]:
-        r.update(name=long(4), seats=long(2), type=long(2))
-    for s in d["gcp"]["servers"]:
-        s.update(name=long(3), machine=long(2), status=long(2), up=True)
-    for c in d["tokens"]["cells"]:
-        c.update(name=long(2), countdown=long(2), reset=long(2))
-    return d
-
-
-class UpdatedLabelTest(unittest.TestCase):
-    def test_recent_sample_shows_plain_time(self):
-        ts = NOW.timestamp() - 5 * 60
-        self.assertEqual(updated_label(ts, NOW), ("17:25", False))
-
-    def test_sample_over_30_minutes_old_is_stale(self):
-        ts = NOW.timestamp() - 31 * 60
-        self.assertEqual(updated_label(ts, NOW), ("STALE 16:59", True))
-
-    def test_missing_sample_has_no_label(self):
-        self.assertEqual(updated_label(None, NOW), ("", False))
+def image(data=SAMPLE, battery=80, stale=()):
+    return Image.open(io.BytesIO(layout.render_page(data, battery, NOW, set(stale))))
 
 
 class LayoutTest(unittest.TestCase):
     def test_full_fixture_is_8_bit_grayscale_page(self):
-        image = open_png(render_page(SAMPLE, 80, NOW, set()))
-        self.assertEqual((image.mode, image.size), ("L", (WIDTH, HEIGHT)))
-        self.assertEqual((WIDTH, HEIGHT), (1404, 1872))
+        page = image()
+        self.assertEqual((page.mode, page.size), ("L", (1404, 1872)))
+        self.assertEqual(list(layout.SECTIONS), ["tokens", "signals", "sites", "revenue", "aws", "gcp"])
+        self.assertEqual([(t, h) for _, t, h in layout.SECTIONS.values()],
+                         [(0, 210), (210, 353), (563, 330), (893, 436), (1329, 403), (1732, 140)])
+        tops = [t for _, t, _ in layout.SECTIONS.values()]
+        ends = [t + h for _, t, h in layout.SECTIONS.values()]
+        self.assertEqual(tops[1:], ends[:-1])  # sections are contiguous
+        self.assertEqual(ends[-1], 1872)  # GCP ends at the bottom of the page
+        for y in (208, 561, 891, 1327, 1730, 1870):
+            self.assertEqual(page.getpixel((1400, y)), 0)
 
-    def test_side_tabs_use_the_dark_rail_gray(self):
-        page = open_png(render_page(SAMPLE, 80, NOW, set()))
-        self.assertEqual(page.getpixel((2, 700)), 0x22)
+    def test_tokens_keep_all_three_diagonals_and_real_history(self):
+        page = image({"tokens": {"cells": [{}, {}, {}]}})
+        for x in (226, 676, 1126):
+            column = [page.getpixel((x + 3, y)) for y in range(36, 153)]
+            self.assertGreaterEqual(column.count(0), 2)
+        empty = image({"tokens": {"cells": [{}]}})
+        observed = image({"tokens": {"cells": [{"chart": [50, 40, None], "max": 50}]}})
+        self.assertNotEqual(empty.crop((226, 36, 456, 156)).tobytes(),
+                            observed.crop((226, 36, 456, 156)).tobytes())
 
-    def test_even_use_diagonal_is_two_px_black(self):
-        c = Canvas()
-        _chart(c, {}, 0)
-        column = [c.image.getpixel((173, y)) for y in range(36, 153)]
-        self.assertGreaterEqual(column.count(0), 2)
+    def test_five_sites_and_ten_transactions_are_not_clipped(self):
+        values = []
+        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((x, y, str(v)))):
+            layout.render_page(SAMPLE, 80, NOW, set())
+        text = [v for _, _, v in values]
+        self.assertIn("60 DAYS / 5 LATEST SITES", text)
+        self.assertEqual(sum(v == "$23.20" for v in text), 9)
+        self.assertIn("-$5.00", text)
+        self.assertIn("5 Commercial", text)
+        self.assertNotIn("CUSTOMERS", text)
+        self.assertEqual(len([y for x, y, v in values if x == 776 and 563 < y < 893 and v.endswith("seats")]), 5)
+        self.assertTrue(all(893 < y < 1329 for x, y, v in values if v in ("$23.20", "-$5.00")))
+        sites = [y for x, y, v in values if 563 < y < 893]
+        self.assertLess(max(sites), 893 - 8)  # funnel and site rows stay inside the shorter section
 
-    def test_revenue_replaces_prs_with_totals_and_ten_transactions(self):
-        import layout
-        drawn = []
-        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: drawn.append(str(v))):
-            render_page(SAMPLE, 80, NOW, set())
-        self.assertEqual(layout.SECTIONS["revenue"], ("REVENUE", 1022, 468))
-        self.assertNotIn("prs", layout.SECTIONS)
-        self.assertIn("$2,316", drawn)
-        self.assertIn("$9,494", drawn)
-        self.assertIn("$31,077", drawn)
-        self.assertIn("YEAR TO DATE", drawn)
-        self.assertEqual(drawn.count("$23.20"), 9)
-        self.assertEqual(drawn.count("-$5.00"), 1)
+    def test_previous_week_uses_gray_only_for_nonzero_steps(self):
+        page = image({"sites": {"funnel": {"now": [2, 1, 1, 1, 0], "before": [3, 2, 2, 0, 0]}}})
+        self.assertEqual([page.getpixel((235, 657 + i * 52)) for i in range(5)], [119, 119, 119, 255, 255])
+        self.assertEqual(page.getpixel((235, 649 + 3 * 52)), 0)
 
-    def test_revenue_header_totals_fit_in_three_columns(self):
-        import layout
+    def test_step_squares_follow_individual_steps(self):
+        data = json.loads(json.dumps(SAMPLE))
+        data["sites"]["rows"][0]["steps"] = [True, False, False, True, False]
+        page = image(data)
+        self.assertEqual([page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)],
+                         [True, False, False, True, False])
+
+    def test_gcp_keeps_a_compact_cost_summary_without_the_server_table(self):
+        cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
+                 "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",
+                 "daily": [{"day": str(d), "cost": d} for d in range(1, 15)]}
+        page = image({"gcp": cloud, "aws": cloud})
+        # left half only; the right half is the Mixpanel burn-down
+        self.assertEqual(page.crop((layout.DIV + 2, 1732, 1404, 1870)).tobytes(),
+                         image({"aws": cloud}).crop((layout.DIV + 2, 1732, 1404, 1870)).tobytes())
+        self.assertNotEqual(page.crop((41, 1732, layout.DIV - 2, 1870)).tobytes(),
+                            image({"aws": cloud}).crop((41, 1732, layout.DIV - 2, 1870)).tobytes())
+        values = []
+        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((y, str(v)))):
+            layout.render_page({"gcp": cloud, "aws": cloud}, 80, NOW, set())
+        self.assertEqual([y for y, v in values if v == "SERVER"], [1329 + 164])
+        self.assertEqual([y for y, v in values if v == "sample-vm"], [1329 + 210])
+        self.assertTrue(all(not 1732 < y < 1872 for y, v in values if v in ("sample-vm", "SERVER", "USD/H")))
+        # Missing daily data must not draw the chart baseline/axes.
+        self.assertEqual(image({"gcp": {"credit": "$1"}}).getpixel((500, 1732 + 101)), 255)
+        self.assertEqual(image({"gcp": cloud}).getpixel((500, 1732 + 101)), 0)
+        missing = image({})
+        zero = image({"aws": {"today": "$0.00"}})
+        self.assertNotEqual(missing.crop((56, 1370, 240, 1430)).tobytes(),
+                            zero.crop((56, 1370, 240, 1430)).tobytes())
+
+    def test_aws_shows_every_runner_beyond_five_in_two_columns(self):
+        def cloud(n, up=()):
+            return {"servers": [{"name": f"runner-{i}", "machine": "m6i.8xlarge", "disk": "200 GB",
+                                 "status": "running 3h" if i in up else "stopped", "up": i in up, "rate": "—"}
+                                for i in range(n)]}
+        top, height = layout.SECTIONS["aws"][1:]
+        band = (41, top + 130, 1404, top + 362)
+        six, seven = image({"aws": cloud(6)}), image({"aws": cloud(7)})
+        self.assertNotEqual(six.crop(band).tobytes(), seven.crop(band).tobytes())  # the 7th row is drawn
+        self.assertEqual(layout.MAX_SERVER_ROWS, 10)
+        self.assertEqual(layout.MAX_SERVER_ROWS, aws.MAX_SERVERS)  # the footer count matches what is drawn
+        nine, ten = image({"aws": cloud(9)}), image({"aws": cloud(10)})
+        self.assertNotEqual(nine.crop(band).tobytes(), ten.crop(band).tobytes())  # so is the 10th
+        # Running rows come first and keep a black bar; stopped rows stay white.
+        page = image({"aws": cloud(7, up={0, 1})}).convert("L")
+        rows = [y for y in range(top + 170, top + 362) if page.getpixel((60, y)) < 128]
+        self.assertTrue(rows)
+        self.assertEqual(page.getpixel((60, rows[-1] + 40)), 255)
+        # Footer and bottom border stay clear.
+        footer = (56, top + 362, 1404, top + height - 2)
+        self.assertEqual(image({"aws": cloud(10, up=set(range(10)))}).crop(footer).tobytes(),
+                         image({"aws": cloud(0)}).crop(footer).tobytes())
+
+    def test_five_runners_keep_the_single_table(self):
+        servers = [{"name": f"runner-{i}", "machine": "m6i.8xlarge", "disk": "200 GB", "status": "stopped",
+                    "rate": "—"} for i in range(5)]
+        page = image({"aws": {"servers": servers}}).convert("L")
+        top = layout.SECTIONS["aws"][1]
+        self.assertLess(min(page.getpixel((x, top + 164 - 8)) for x in range(520, 640)), 128)  # MACHINE header
+
+    def test_revenue_summary_fits_large_values(self):
         spans = []
-        orig = layout.Canvas.text
-
-        def spy(self, x, y, value, size=24, bold=False, *a, **k):
-            if 1022 < y < 1022 + 86:
+        original = layout.Canvas.text
+        def spy(c, x, y, value, size=24, bold=False, *a, **k):
+            if y == 953:
                 spans.append((x, x + layout.tlen(str(value), size, bold)))
-            return orig(self, x, y, value, size, bold, *a, **k)
-        d = json.loads(json.dumps(SAMPLE))
-        d["revenue"].update({"d30": "-$12,345", "d90": "$123,456", "ytd": "$1,234,567"})
+            return original(c, x, y, value, size, bold, *a, **k)
         with mock.patch.object(layout.Canvas, "text", spy):
-            render_page(d, 80, NOW, set())
+            image({"revenue": {"d30": "-$12,345", "d90": "$123,456", "ytd": "$1,234,567"}})
         spans.sort()
         self.assertEqual(len(spans), 6)
         self.assertLessEqual(spans[-1][1], layout.R)
         self.assertTrue(all(a[1] < b[0] for a, b in zip(spans, spans[1:])))
 
-    def test_very_long_names_and_titles_render(self):
-        image = open_png(render_page(long_fixture(), 5, NOW, {"revenue"}))
-        self.assertEqual((image.mode, image.size), ("L", (WIDTH, HEIGHT)))
+    def test_stale_aws_does_not_change_other_sections(self):
+        fresh, stale = image(), image(stale={"aws"})
+        self.assertEqual(fresh.crop((0, 0, 1404, 1329)).tobytes(), stale.crop((0, 0, 1404, 1329)).tobytes())
+        self.assertEqual(fresh.crop((0, 1732, 1404, 1872)).tobytes(), stale.crop((0, 1732, 1404, 1872)).tobytes())
+        self.assertNotEqual(fresh.crop((0, 1329, 40, 1732)).tobytes(), stale.crop((0, 1329, 40, 1732)).tobytes())
 
     def test_missing_sections_and_no_battery_render(self):
-        image = open_png(render_page({}, None, NOW, set()))
-        self.assertEqual(image.size, (WIDTH, HEIGHT))
+        self.assertEqual(image({}, None).size, (1404, 1872))
 
-    def test_stale_tab_label_changes_the_tab(self):
-        fresh = open_png(render_page(SAMPLE, 80, NOW, set())).crop((0, 686, 40, 1022))
-        stale = open_png(render_page(SAMPLE, 80, NOW, {"sites"})).crop((0, 686, 40, 1022))
-        self.assertNotEqual(fresh.tobytes(), stale.tobytes())
+    def test_sample_time_and_battery_still_update(self):
+        ts = NOW.timestamp()
+        self.assertEqual(layout.updated_label(ts - 60, NOW), ("17:29", False))
+        self.assertEqual(layout.updated_label(ts - 31 * 60, NOW), ("STALE 16:59", True))
+        self.assertEqual(layout.updated_label(None, NOW), ("", False))
+        self.assertNotEqual(image(battery=10).crop((1290, 30, 1360, 60)).tobytes(),
+                            image(battery=100).crop((1290, 30, 1360, 60)).tobytes())
 
-    def test_stale_label_is_longer_text_on_the_tab(self):
-        def white(img):
-            return sum(1 for p in img.getdata() if p > 200)
-        fresh = open_png(render_page(SAMPLE, 80, NOW, set())).crop((0, 1022, 40, 1490))
-        stale = open_png(render_page(SAMPLE, 80, NOW, {"revenue"})).crop((0, 1022, 40, 1490))
-        self.assertGreater(white(stale), white(fresh))
+    def test_battery_fill_spans_the_whole_inside_of_the_outline(self):
+        # Outline: x 1293..1348, 3 px wide, so the inside is x 1296..1345. The fill keeps a 2 px gap on both sides.
+        def fill_columns(level):
+            img = image(battery=level).convert("L")
+            return [x for x in range(1296, 1346) if img.getpixel((x, 45)) < 128]
 
-    def test_sample_time_is_drawn_on_the_reset_row_right_edge(self):
-        def ink(sampled_at):
-            d = json.loads(json.dumps(SAMPLE))
-            for c in d["tokens"]["cells"]:
-                c["sampled_at"] = sampled_at
-            img = open_png(render_page(d, 50, NOW, set())).convert("L")
-            box = img.crop((380, 157, 457, 184))  # Claude cell, right of the reset text
-            return sum(1 for v in box.getdata() if v < 200)
-        self.assertEqual(ink(None), 0)
-        self.assertGreater(ink(NOW.timestamp() - 60), 20)
-
-    def test_fresh_sample_time_is_black(self):
-        d = json.loads(json.dumps(SAMPLE))
-        for c in d["tokens"]["cells"]:
-            c["sampled_at"] = NOW.timestamp() - 60
-        img = open_png(render_page(d, 50, NOW, set())).convert("L")
-        self.assertEqual(min(img.crop((380, 157, 457, 184)).getdata()), 0)
-
-    def test_fresh_sample_time_is_24_bold_like_the_reset_text(self):
-        import layout
-        calls = []
-        orig = layout.Canvas.text
-
-        def spy(self, x, y, value, size=24, bold=False, fill=0, anchor="ls"):
-            if anchor == "rs" and y == 177:
-                calls.append((value, size, bold))
-            return orig(self, x, y, value, size, bold, fill, anchor)
-        d = json.loads(json.dumps(SAMPLE))
-        for c in d["tokens"]["cells"]:
-            c["sampled_at"] = NOW.timestamp() - 60
-        layout.Canvas.text = spy
-        try:
-            render_page(d, 50, NOW, set())
-        finally:
-            layout.Canvas.text = orig
-        self.assertEqual(len(calls), len(d["tokens"]["cells"]))
-        self.assertTrue(all(size == 24 and bold for _, size, bold in calls), calls)
-
-    def test_seat_counts_are_24_bold_black_in_customers_and_new_customers(self):
-        import layout
-        seats = {str(r["seats"]) for k in ("customers", "sites") for r in SAMPLE[k]["rows"] if r.get("seats")}
-        calls = []
-        orig = layout.Canvas.text
-
-        def spy(self, x, y, value, size=24, bold=False, fill=0, anchor="ls"):
-            if str(value) in seats and 210 <= y < 1022 and x > 100:
-                calls.append((value, size, bold, fill))
-            return orig(self, x, y, value, size, bold, fill, anchor)
-        layout.Canvas.text = spy
-        try:
-            render_page(SAMPLE, 50, NOW, set())
-        finally:
-            layout.Canvas.text = orig
-        self.assertTrue(calls)
-        self.assertTrue(all(c[1:] == (24, True, 0) for c in calls), calls)
-
-    def test_place_label_keeps_the_country_shortcode(self):
-        import layout
-        self.assertEqual(layout.place_label("Americas / US", 400), "Americas / US")
-        self.assertEqual(layout.place_label("EMEA / UK", 400), "EMEA / UK")
-
-    def test_place_is_drawn_after_the_name_and_before_the_seats(self):
-        import layout
-        wanted = {
-            ("coho-winery", "EMEA / DE", "1,918"),
-        }
-        calls = []
-        orig = layout.Canvas.text
-
-        def spy(self, x, y, value, size=24, bold=False, fill=0, anchor="ls"):
-            calls.append((str(value), x, y, size, bold))
-            return orig(self, x, y, value, size, bold, fill, anchor)
-
-        layout.Canvas.text = spy
-        try:
-            render_page(SAMPLE, 50, NOW, set())
-        finally:
-            layout.Canvas.text = orig
-        for name, place, seats in wanted:
-            lines = {}
-            for value, x, y, size, bold in calls:
-                lines.setdefault(y, []).append((value, x, size, bold))
-            line = next(items for items in lines.values()
-                        if any(v == seats for v, *_ in items)
-                        and any(v.startswith(name[:6]) for v, *_ in items))
-            ordered = sorted(line, key=lambda item: item[1])
-            name_i = next(i for i, item in enumerate(ordered) if item[0].startswith(name[:6]))
-            place_i = next(i for i, item in enumerate(ordered) if item[0].startswith(place.split(" / ")[0]))
-            seat_i = next(i for i, item in enumerate(ordered) if item[0] == seats)
-            self.assertLess(name_i, place_i)
-            self.assertLess(place_i, seat_i)
-            self.assertEqual((ordered[place_i][2], ordered[place_i][3]), (24, False))
-            self.assertEqual((ordered[seat_i][2], ordered[seat_i][3]), (24, True))
-
-    def test_sites_section_is_labelled_new_customers(self):
-        import layout
-        self.assertEqual(layout.SECTIONS["sites"][0], "NEW CUSTOMERS")
-
-    def test_dashed_line_marks_where_the_last_7_days_end(self):
-        def strip(split):
-            d = json.loads(json.dumps(SAMPLE))
-            for i, r in enumerate(d["sites"]["rows"]):
-                r["recent"] = i < split
-            img = open_png(render_page(d, 50, NOW, set())).convert("L")
-            b = 686 + 46 + (split - 1) * 44  # baseline of the last recent row
-            return [v for v in img.crop((728, b + 8, 1348, b + 14)).getdata()]
-        all_recent = strip(7)
-        self.assertEqual(min(all_recent), 255)  # nothing older shown: no line
-        line = strip(3)
-        dark = sum(1 for v in line if v < 200)
-        self.assertGreater(dark, 300)
-        self.assertGreater(sum(1 for v in line if v == 255), 300)  # dashed, not solid
-
-    def test_new_customers_shows_seven_rows(self):
-        import layout
-        names = []
-        orig = layout.Canvas.badge
-
-        def spy(self, x, baseline, product):
-            if x == layout.COL2 and 686 < baseline < 1022:
-                names.append(baseline)
-            return orig(self, x, baseline, product)
-        layout.Canvas.badge = spy
-        try:
-            render_page(SAMPLE, 50, NOW, set())
-        finally:
-            layout.Canvas.badge = orig
-        self.assertEqual(len(names), 7)
-
-    def test_row_squares_follow_the_steps_not_a_count(self):
-        d = json.loads(json.dumps(SAMPLE))
-        d["sites"]["rows"][0]["steps"] = [True, False, False, True, False]
-        img = open_png(render_page(d, 50, NOW, set())).convert("L")
-        b = 686 + 46
-        bx0 = 1348 - 5 * 24 - 4 * 8
-        filled = [img.getpixel((bx0 + j * 32 + 12, b - 10)) < 128 for j in range(5)]
-        self.assertEqual(filled, [True, False, False, True, False])
-
-    def test_battery_level_changes_the_header(self):
-        low = open_png(render_page(SAMPLE, 10, NOW, set())).crop((1290, 30, 1360, 60))
-        high = open_png(render_page(SAMPLE, 100, NOW, set())).crop((1290, 30, 1360, 60))
-        self.assertNotEqual(low.tobytes(), high.tobytes())
+        self.assertEqual(fill_columns(0), [])
+        full = fill_columns(100)
+        self.assertEqual((full[0], full[-1]), (1298, 1343))
+        self.assertEqual(len(fill_columns(50)), 23)
+        widths = [len(fill_columns(level)) for level in range(0, 101, 5)]
+        self.assertEqual(widths, sorted(widths))
+        # Charging from 90% to 100% must be visible: at least four columns more.
+        self.assertGreaterEqual(len(fill_columns(100)) - len(fill_columns(90)), 4)
 
 
 if __name__ == "__main__":

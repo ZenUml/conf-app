@@ -6,8 +6,9 @@ from sources import credits, FETCHERS
 
 
 class CreditsTest(unittest.TestCase):
-    def test_registered_independently(self):
-        self.assertIs(FETCHERS['credits'], credits.fetch)
+    def test_superseded_credit_card_is_not_polled(self):
+        self.assertNotIn('credits', FETCHERS)
+        self.assertIn('aws', FETCHERS)
 
     def test_snapshot_preserves_observation_time_and_has_no_invented_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

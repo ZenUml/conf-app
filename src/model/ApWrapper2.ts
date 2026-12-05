@@ -1,4 +1,5 @@
 import {trackEvent, addonKey, connectKeyOverride} from '@/utils/window';
+import { httpStatusProp } from '@/utils/analytics/legacyErrorProps';
 import time from '@/utils/timer';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { describeThrownFetchError } from '@/utils/fetchErrorDiagnostics';
@@ -25,7 +26,9 @@ import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { isUsablePageId } from '@/utils/pageId';
-import { classifyCreateNotFound, parseContentOperations, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { customContentContainerId } from '@/utils/customContentContainer';
+import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { responseMetaOf } from '@/utils/responseMeta';
 
 export enum VersionType {
   Lite = 'lite',
@@ -410,9 +413,19 @@ export default class ApWrapper2 {
     // conf-app#523: an unpublished (draft) page reports its id as the sentinel
     // "0", which is truthy but is not a parent Confluence can resolve (404
     // "parent page 0 not found"). Treat it like "no page" and use the space.
+    //
+    // A macro in a blog post reports the blog post's id as content.id with
+    // type 'blogpost'. That id must go out as `blogPostId`: sent as `pageId`,
+    // Confluence answers 404 "Unable to find container content. Container
+    // content type is page" (lite-stg, 2026-12-04), so no diagram could be
+    // created in a blog post at all.
     const pageId = await this._getCurrentPageId();
     if (isUsablePageId(pageId)) {
-      data.pageId = pageId;
+      if (this._isBlogPostHost()) {
+        data.blogPostId = pageId;
+      } else {
+        data.pageId = pageId;
+      }
     } else {
       const space = await this.getCurrentSpace();
       if (space?.id) {
@@ -452,16 +465,56 @@ export default class ApWrapper2 {
       if (!pageId) return { probe_status: 'failed' };
       const ccType = this.getCustomContentType();
       const encodedPageId = encodeURIComponent(pageId);
-      const body = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true`);
-      const diagnosis = parseContentOperations(body, ccType);
+      // A blog post is not addressable under /pages (404 for every caller),
+      // so a blog host is probed under /blogposts or it always reads as
+      // page_unreachable.
+      const collection = this._isBlogPostHost() ? 'blogposts' : 'pages';
+      const body = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true`);
+      const pageMeta = responseMetaOf(body);
+      const pageIdentity = {
+        ...(pageMeta?.http_status !== undefined ? { probe_response_status: pageMeta.http_status } : {}),
+        ...(pageMeta?.trace_id ? { probe_trace_id: pageMeta.trace_id } : {}),
+      };
+      const diagnosis = { ...parseContentOperations(body, ccType), ...pageIdentity };
       if (diagnosis.probe_status !== 'page_unreachable' || diagnosis.probe_http_status !== 404) {
         return diagnosis;
       }
-      const draftBody = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true&get-draft=true`);
-      return parseContentOperations(draftBody, ccType);
+      const draftBody = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true&get-draft=true`);
+      const draftMeta = responseMetaOf(draftBody);
+      const draftDiagnosis = {
+        ...parseContentOperations(draftBody, ccType),
+        ...pageIdentity,
+        ...(draftMeta?.http_status !== undefined ? { draft_probe_response_status: draftMeta.http_status } : {}),
+        ...(draftMeta?.trace_id ? { draft_probe_trace_id: draftMeta.trace_id } : {}),
+      };
+      if (draftDiagnosis.probe_status !== 'page_unreachable') return draftDiagnosis;
+      return { ...draftDiagnosis, ...(await this._probeSpaceVisibility()) };
     } catch (e) {
       console.warn('diagnoseCreateNotFound: probe failed', (e as Error)?.message ?? e);
       return { probe_status: 'failed' };
+    }
+  }
+
+  /**
+   * Control read for diagnoseCreateNotFound, made only after the host page
+   * answered page_unreachable: can the caller still see the host SPACE? A
+   * visible space points at a page-level cause; an invisible one says
+   * Confluence refused the caller the whole space at that moment. Never
+   * throws.
+   */
+  async _probeSpaceVisibility(): Promise<Pick<SaveFailureDiagnosis, 'space_probe_status' | 'space_probe_http_status'>> {
+    try {
+      const space = await this.getCurrentSpace();
+      if (space?.id) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces/${encodeURIComponent(String(space.id))}`));
+      }
+      if (space?.key) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces?keys=${encodeURIComponent(space.key)}&limit=1`));
+      }
+      return { space_probe_status: 'failed' };
+    } catch (e) {
+      console.warn('diagnoseCreateNotFound: space probe failed', (e as Error)?.message ?? e);
+      return { space_probe_status: 'failed' };
     }
   }
 
@@ -483,8 +536,19 @@ export default class ApWrapper2 {
     const detail = errorsArr
       ? JSON.stringify(errorsArr).substring(0, 500)
       : `no id in response (id=${JSON.stringify(response?.id)})`;
-    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', { detail });
+    // Real HTTP status and Atlassian trace id of the failed write (no user
+    // content), so a refusal can be traced with Atlassian.
+    const meta = responseMetaOf(response);
+    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', {
+      error_message: detail,
+      response_http_status: meta?.http_status,
+      trace_id: meta?.trace_id,
+      trace_header: meta?.trace_header,
+    });
     const err: any = new Error(`${op}CustomContentV2: save returned no usable customContentId: ${detail}`);
+    err.responseHttpStatus = meta?.http_status;
+    err.traceId = meta?.trace_id;
+    err.traceHeader = meta?.trace_header;
     // Surface the Atlassian error envelope on the thrown Error so downstream
     // telemetry (buildStructuredErrorProps) and recovery routing
     // (saveCustomContentV2's 404 create-fallback) can read the real status/code
@@ -511,10 +575,11 @@ export default class ApWrapper2 {
     return msg.includes('Version must be incremented');
   }
 
-  private buildStructuredErrorProps(error: any): { error_message: string; http_status: string | number; error_code?: string } {
+  private buildStructuredErrorProps(error: any): { error_message: string; http_status?: number; error_code?: string } {
     return {
       error_message: String(error?.message || error?.responseText || error).substring(0, 500),
-      http_status: error?.status || error?.statusCode || error?.xhr?.status || 'unknown',
+      // Omitted when unknown (rule N8, docs/analytics/property-naming.md), never the string 'unknown'.
+      ...httpStatusProp(error),
       // Atlassian error envelope code (e.g. INVALID_REQUEST_BODY, NOT_FOUND),
       // surfaced by assertSavedCustomContent. Lets the update_custom_content_error
       // dashboard segment failure classes without regex on error_message — the
@@ -764,9 +829,10 @@ export default class ApWrapper2 {
     let diagram = JSON.parse(rawValue);
     diagram.source = DataSource.CustomContent;
 
+    const containerId = customContentContainerId(customContent);
     const verdict = opts?.copyCheckMode === 'cross-page-only'
-      ? await this.detectCrossPageCopy(customContent?.pageId)
-      : await this.detectCopy(id, customContent?.pageId);
+      ? await this.detectCrossPageCopy(containerId)
+      : await this.detectCopy(id, containerId);
     diagram.isCopy = verdict.isCopy;
     diagram.copyReason = verdict.copyReason;
     if (verdict.isCopy) {
@@ -1488,7 +1554,7 @@ export default class ApWrapper2 {
       );
       trackEvent('save_existence_check_failed', 'save_existence_check_failed', 'error', {
         custom_content_id: customContentId,
-        detail: direct.errorDetail || '',
+        error_message: direct.errorDetail || '',
       });
       throw err;
     }
@@ -1519,7 +1585,8 @@ export default class ApWrapper2 {
     // view.submit doesn't land. recoveredFromOrphanId itself is also
     // stripped here so future direct fetches don't re-derive the flag.
     const recoveredFromOrphanId = value.recoveredFromOrphanId;
-    const samePage = !pageId || String(pageId) === String(existing?.pageId);
+    const existingContainerId = customContentContainerId(existing);
+    const samePage = !pageId || String(pageId) === String(existingContainerId);
     // ZEN-#169: `count` comes from AtlasPage.countMacros, which reads the
     // PUBLISHED atlas_doc_format (the Forge iframe can't see the editor's
     // draft). A macro whose customContentId binding lives only in an
@@ -1564,8 +1631,8 @@ export default class ApWrapper2 {
       if (count > 1) {
         console.warn(`Detected copied macro on the same page ${pageId}.`);
       }
-      if (String(pageId) !== String(existing?.pageId)) {
-        console.warn(`Detected copied macro on page ${pageId} (current) and ${existing?.pageId}.`);
+      if (String(pageId) !== String(existingContainerId)) {
+        console.warn(`Detected copied macro on page ${pageId} (current) and ${existingContainerId}.`);
       }
       result = await this.createCustomContentV2(saveValue);
     }
@@ -1593,10 +1660,15 @@ export default class ApWrapper2 {
   }
 
   async getAttachmentsV2(pageId?: string, queryParameters?: any): Promise<Array<Attachment>> {
-    pageId = pageId || await this._getCurrentPageId();
+    const hostId = await this._getCurrentPageId();
+    pageId = pageId || hostId;
     queryParameters = queryParameters || {};
     const param = Object.keys(queryParameters).reduce((acc, i) => `${acc}${acc ? '&' : ''}${i}=${queryParameters[i]}`, '');
-    const url = `/api/v2/pages/${pageId}/attachments${param ? `?${param}` : ''}`;
+    // A blog post's attachments are under /blogposts/; /pages/{blogId} answers
+    // 404, so the backup-PNG existence check never saw the PNG and every view
+    // re-POSTed it into a "same file name" 400 (zenuml prod, 2026-12-04).
+    const collection = this._isBlogPostHost() && String(pageId) === String(hostId) ? 'blogposts' : 'pages';
+    const url = `/api/v2/${collection}/${pageId}/attachments${param ? `?${param}` : ''}`;
     const response = await this.request(url);
     const base = await this._getBaseUrl();
     return response?.results && response?.results.map((a: any) => Object.assign(a, {
@@ -1621,6 +1693,11 @@ export default class ApWrapper2 {
 
   async _getCurrentPageId(): Promise<string> {
     return this.currentPageId || (this.currentPageId = forgeGlobal.forgeContext?.extension?.content?.id || await this._page.getPageId());
+  }
+
+  /** True when the macro's host content is a blog post rather than a page. */
+  _isBlogPostHost(): boolean {
+    return forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost';
   }
 
   async _getCurrentPageUrl(): Promise<string> {

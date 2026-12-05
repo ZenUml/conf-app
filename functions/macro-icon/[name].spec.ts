@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent } from './[name]';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
@@ -139,6 +139,29 @@ describe('macro icon endpoint', () => {
 
 describe('macro_icon_requested (Mixpanel)', () => {
   const sent = () => vi.mocked(mixpanelImportServiceEvents).mock.calls;
+  // Outside the December 2026 emergency window; that window is tested below.
+  beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-11-20T03:00:00Z'), toFake: ['Date'] }) });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() });
+
+  describe('December 2026 emergency window', () => {
+    beforeEach(() => { vi.setSystemTime(Date.parse('2026-12-10T03:00:00Z')) });
+
+    it('keeps 10% of icon requests, stamped sample_rate 0.1', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.05);
+      await call('/macro-icon/mermaid.png', { headers: ref });
+      await flush();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0][0][0].properties).toMatchObject({ sample_rate: 0.1 });
+    });
+
+    it('drops the other 90%, but still logs the D1 row', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      await call('/macro-icon/mermaid.png', { headers: ref });
+      await flush();
+      expect(sent()).toHaveLength(0);
+      expect(insertFirst).toHaveBeenCalled();
+    });
+  });
 
   it('sends one service event after a successful insert, with site-scoped identity and coarse properties', async () => {
     const res = await call('/macro-icon/drawio.png?v=lite', {

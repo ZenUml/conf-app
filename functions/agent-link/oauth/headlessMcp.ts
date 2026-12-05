@@ -235,14 +235,14 @@ async function trackViewRead(
         // attributed by lining their hour up against git history.
         oauth_client_id: token.clientId,
         oauth_client_name: await clientNameFor(store, token.clientId),
-        // `detail` names the cause: the URI asked for on unknown_uri, the
+        // `reason_detail` names the cause: the URI asked for on unknown_uri, the
         // guard's message or upstream status on fetch_failed. `reason` alone
         // said only which of two buckets, which left the 09-29 burst a guess.
         ...(outcome.ok
           ? {}
           : {
               reason: outcome.reason,
-              ...(outcome.detail ? { detail: outcome.detail.slice(0, VIEW_DETAIL_MAX) } : {}),
+              ...(outcome.detail ? { reason_detail: outcome.detail.slice(0, VIEW_DETAIL_MAX) } : {}),
             }),
       },
       env.MIXPANEL_TOKEN,
@@ -305,8 +305,8 @@ async function trackWriteRefusal(
         guardrail_rejected: failure.code === 'guardrail_rejected' || undefined,
         guardrail_reason: guardrailReasonOf(failure),
         macro_type: refusedMacroType(failure),
-        input_len: guard.inputLen,
-        output_len: guard.outputLen,
+        input_source_length: guard.inputLen,
+        output_source_length: guard.outputLen,
         guardrail_kept_pct: guard.keptPct,
         guardrail_error_kind: guard.errorKind,
         guardrail_dsl_kind: guard.dslKind,
@@ -522,8 +522,8 @@ async function trackToolCall(
       mcp_tool_outcome: call.outcome,
       reason: call.reason,
       guardrail_reason: call.guardrailReason,
-      input_len: call.guardrail?.inputLen,
-      output_len: call.guardrail?.outputLen,
+      input_source_length: call.guardrail?.inputLen,
+      output_source_length: call.guardrail?.outputLen,
       guardrail_kept_pct: call.guardrail?.keptPct,
       guardrail_error_kind: call.guardrail?.errorKind,
       guardrail_dsl_kind: call.guardrail?.dslKind,

@@ -15,6 +15,7 @@ vi.mock('@/utils/draftStore', () => ({
   saveDraftSync: vi.fn(),
   clearDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  newDraftScope: vi.fn((kind: string) => `new:${kind}`),
 }))
 vi.mock('@/EventBus', () => ({ default: { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() } }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))

@@ -671,7 +671,7 @@ describe('Attachment', () => {
       });
       mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'rescued-456', versionNumber: 1 });
 
-      await expect(createAttachmentIfContentChanged('test content')).resolves.toBeUndefined();
+      await expect(createAttachmentIfContentChanged('test content', 'sequence')).resolves.toBeUndefined();
 
       // The fallback was invoked against the right endpoint with a new-attachment
       // payload (no attachmentId) and the PNG transported as base64.
@@ -694,14 +694,30 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',
         'attachment_upload_app_fallback_succeeded',
         'export',
-        expect.objectContaining({ recovered_from_status: 403, fallback_attachment_id: 'rescued-456' }),
+        expect.objectContaining({ fallback_from_status: 403, fallback_attachment_id: 'rescued-456' }),
       );
+      // docs/analytics/property-naming.md G1 + G3: one name for the status that
+      // triggered the fallback, and macro_type sent beside diagram_type.
+      for (const action of ['attachment_upload_app_fallback_started', 'attachment_upload_app_fallback_succeeded']) {
+        const props = mockTrackEvent.mock.calls.find((c) => c[1] === action)![3] as Record<string, unknown>;
+        expect(props).not.toHaveProperty('recovered_from_status');
+        expect(typeof props.fallback_from_status).toBe('number');
+        expect(props.macro_type).toBe('sequence');
+        expect(props.diagram_type).toBe('sequence');
+      }
+
+      // macro_type is the canonical lowercase value; diagram_type stays raw for saved reports.
+      mockTrackEvent.mockClear();
+      await expect(createAttachmentIfContentChanged('test content', 'OpenAPI')).resolves.toBeUndefined();
+      const openApiProps = mockTrackEvent.mock.calls.find((c) => c[1] === 'attachment_upload_app_fallback_started')![3] as Record<string, unknown>;
+      expect(openApiProps.macro_type).toBe('openapi');
+      expect(openApiProps.diagram_type).toBe('OpenAPI');
       // Overall outcome is success — and flagged as a fallback so analysts can
       // measure recovery rate.
       expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -770,7 +786,7 @@ describe('Attachment', () => {
         'http_403',
         'attachment_upload_app_fallback_started',
         'export',
-        expect.objectContaining({ recovered_from_status: 403 }),
+        expect.objectContaining({ fallback_from_status: 403 }),
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'http_403',
@@ -903,6 +919,109 @@ describe('Attachment', () => {
             confluence_error_class: 'PermissionException',
           }),
         );
+      });
+
+      // Production, 7 days to 2026-12-04: 638 `http_403` PermissionException
+      // failures, every one after the app fallback was denied too. The view-time
+      // backup retried on every view (one account bursts daily). A 24 h
+      // negative memo per site + page + account stops the repeats.
+      describe('403 PermissionException negative memo', () => {
+        const permissionBody = JSON.stringify({
+          statusCode: 403,
+          message: 'com.atlassian.confluence.api.service.exceptions.api.PermissionException: denied',
+        });
+        const suppressedEvents = () =>
+          mockTrackAnalyticsEvent.mock.calls.filter((c: unknown[]) => c[0] === 'attachment_upload_suppressed');
+        const failedEvents = () =>
+          mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_failed');
+        const attachmentWrites = () =>
+          mockRequestConfluence.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/child/attachment'));
+
+        beforeEach(() => {
+          (forgeGlobal as any).forgeContext = {
+            cloudId: 'cloud-1',
+            accountId: 'acc-1',
+            extension: { config: { customContentId: 'test-uuid' } },
+          };
+        });
+
+        it('reports the first denial, then skips the upload on the next view and records the suppression', async () => {
+          setUpFallbackFailure(403, permissionBody);
+
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(failedEvents()).toHaveLength(1);
+          expect(failedEvents()[0][3]).toMatchObject({ denial_memoized: true });
+
+          vi.clearAllMocks();
+          await createAttachmentIfContentChanged('test content');
+          await createAttachmentIfContentChanged('test content');
+
+          expect(attachmentWrites()).toHaveLength(0);
+          expect(mockCallRemote).not.toHaveBeenCalled();
+          expect(captureBlob).not.toHaveBeenCalled();
+          expect(failedEvents()).toHaveLength(0);
+          expect(suppressedEvents()).toHaveLength(2);
+          expect(suppressedEvents()[0][1]).toMatchObject({
+            suppress_reason: 'permission_denied',
+            page_id: 'page-123',
+            custom_content_id: 'test-uuid',
+            http_status: 403,
+            suppressed_count: 1,
+          });
+          expect(suppressedEvents()[1][1]).toMatchObject({ suppressed_count: 2 });
+        });
+
+        it('tries again once the memo is 24 hours old', async () => {
+          vi.useFakeTimers({ toFake: ['Date'] });
+          try {
+            vi.setSystemTime(new Date('2026-12-04T00:00:00Z'));
+            setUpFallbackFailure(403, permissionBody);
+            await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+            vi.setSystemTime(new Date('2026-12-05T00:00:00Z'));
+            vi.clearAllMocks();
+            await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(suppressedEvents()).toHaveLength(0);
+          } finally {
+            vi.useRealTimers();
+          }
+        });
+
+        it('does not suppress another account on the same page', async () => {
+          setUpFallbackFailure(403, permissionBody);
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          (forgeGlobal as any).forgeContext.accountId = 'acc-2';
+          vi.clearAllMocks();
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+          expect(suppressedEvents()).toHaveLength(0);
+        });
+
+        it('does not memo a 403 that is not a PermissionException', async () => {
+          setUpFallbackFailure(403, 'app forbidden');
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(failedEvents()[0][3]).not.toHaveProperty('denial_memoized');
+
+          vi.clearAllMocks();
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+        });
+
+        it('never suppresses the save-time write', async () => {
+          setUpFallbackFailure(403, permissionBody);
+          await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
+
+          vi.clearAllMocks();
+          mockCallRemote.mockResolvedValue({ ok: true, queued: true });
+          await createAttachmentIfContentChanged('test content', undefined, { fromSave: true });
+
+          expect(mockCallRemote).toHaveBeenCalledTimes(1);
+          expect(suppressedEvents()).toHaveLength(0);
+        });
       });
 
       it('marks a plain user-side failure as via_app_fallback: false', async () => {
@@ -1110,20 +1229,101 @@ describe('Attachment', () => {
         }));
       });
 
-      it('still fails with the original error when v1 cannot find the attachment', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        uploadResponses = [sameName()];
+      // Production (2026-11-27..12-04): 59 same-name 400s, one per macro, none
+      // recovered. The v1 re-read returned nothing, so the old code re-threw.
+      // The fallback re-reads through v2 (the existence gate's read, proven
+      // through the Forge bridge) and posts a new version of what it finds.
+      // The v1 collection PUT is not used: the bridge 404s PUT /child/attachment.
+      const uploadMethods = () =>
+        mockRequestConfluence.mock.calls
+          .filter((c: unknown[]) => (c[0] as string).includes('/child/attachment'))
+          .map((c: unknown[]) => (c[1] as { method?: string })?.method);
+      const failedEvents = () =>
+        mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_failed');
+
+      it('falls back to a v2 re-read and posts a new version when v1 cannot find the attachment', async () => {
+        uploadResponses = [sameName(), resp(true, 200, 'success')];
         mockForgeRequest.mockResolvedValue({ results: [] });
+        mockApWrapper.getAttachmentsV2
+          .mockResolvedValueOnce([]) // existence gate: miss
+          .mockResolvedValueOnce([{ id: 'att-v2', title: 'zenuml-test-uuid.png', version: { number: 6 }, comment: 'old' }]);
 
-        await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/same file name/);
+        await createAttachmentIfContentChanged('test content');
 
-        expect(uploadUrls()).toHaveLength(1);
+        expect(uploadUrls()).toEqual([
+          '/wiki/rest/api/content/page-123/child/attachment',
+          '/wiki/rest/api/content/page-123/child/attachment/att-v2/data',
+        ]);
+        expect(uploadMethods()).toEqual(['POST', 'POST']);
         expect(mockTrackEvent).toHaveBeenCalledWith(
-          'http_400',
-          'attachment_upload_failed',
+          'updated',
+          'attachment_upload_succeeded',
           'export',
-          expect.anything(),
+          expect.objectContaining({
+            version_number: 7,
+            attachment_id: 'att-v2',
+            recovered_from: 'same_name_400',
+            recovered_read_via: 'v2',
+          }),
         );
+        expect(failedEvents()).toHaveLength(0);
+      });
+
+      it('falls back to the v2 re-read when the v1 re-read throws, and skips a stored duplicate', async () => {
+        uploadResponses = [sameName()];
+        mockForgeRequest.mockImplementation(async (url: string) => {
+          if (url === v1ReadUrl) throw new Error('read failed');
+          return {};
+        });
+        mockApWrapper.getAttachmentsV2
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ id: 'att-v2', title: 'zenuml-test-uuid.png', version: { number: 2 }, comment: 'hash-test content' }]);
+
+        await createAttachmentIfContentChanged('test content');
+
+        expect(uploadMethods()).toEqual(['POST']);
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'updated',
+          'attachment_upload_succeeded',
+          'export',
+          expect.objectContaining({ attachment_id: 'att-v2', skipped_duplicate: true, recovered_read_via: 'v2' }),
+        );
+        expect(failedEvents()).toHaveLength(0);
+      });
+
+      it('marks a v1-resolved recovery as read via v1', async () => {
+        uploadResponses = [sameName(), resp(true, 200, 'success')];
+        mockForgeRequest.mockImplementation(async (url: string) =>
+          url === v1ReadUrl ? { results: [{ id: 'att-old', version: { number: 4 } }] } : {},
+        );
+
+        await createAttachmentIfContentChanged('test content');
+
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'updated', 'attachment_upload_succeeded', 'export',
+          expect.objectContaining({ recovered_read_via: 'v1' }),
+        );
+      });
+
+      it('still fails with the original error when neither v1 nor v2 finds the attachment', async () => {
+        vi.useFakeTimers();
+        try {
+          vi.spyOn(console, 'error').mockImplementation(() => {});
+          uploadResponses = [sameName()];
+          mockForgeRequest.mockResolvedValue({ results: [] });
+          mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+
+          const run = expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/same file name/);
+          await vi.runAllTimersAsync();
+          await run;
+
+          expect(uploadUrls()).toHaveLength(1);
+          // gate + immediate v2 re-read + delayed v2 re-read
+          expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledTimes(3);
+          expect(mockTrackEvent).toHaveBeenCalledWith('http_400', 'attachment_upload_failed', 'export', expect.anything());
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('retries only once when the new-version upload also fails', async () => {

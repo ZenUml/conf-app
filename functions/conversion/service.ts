@@ -370,7 +370,7 @@ export async function handleReport(
       emitConversionEvent(env, 'macro_convert_job_completed', jobId, context.cloudId, {
         convert_status: status,
         convert_failure_stage: failureStage,
-        ...merged,
+        ...conversionStatsProps(merged),
       }, waitUntil);
     }
 
@@ -410,6 +410,27 @@ export function mergeStats(
     }
   }
   return out;
+}
+
+/**
+ * The job's stats as Mixpanel properties. `statsJson` in D1 keeps the
+ * executor's camelCase keys; the event uses snake_case with the `convert_`
+ * prefix (docs/analytics/property-naming.md, G14). `dryRun` becomes
+ * `convert_dry_run`, the name `macro_convert_job_claimed` already uses.
+ * A key the stats do not carry is left out.
+ */
+export function conversionStatsProps(stats: Record<string, number | boolean>): Record<string, number | boolean> {
+  return {
+    ...(typeof stats.pagesTotal === 'number' && { convert_pages_total: stats.pagesTotal }),
+    ...(typeof stats.pagesSucceeded === 'number' && { convert_pages_succeeded: stats.pagesSucceeded }),
+    ...(typeof stats.pagesFailed === 'number' && { convert_pages_failed: stats.pagesFailed }),
+    ...(typeof stats.macrosConverted === 'number' && { convert_macros_converted: stats.macrosConverted }),
+    ...(typeof stats.macrosSkippedEmbed === 'number' && { convert_macros_skipped_embed: stats.macrosSkippedEmbed }),
+    ...(typeof stats.macrosSkippedAsyncApi === 'number' && { convert_macros_skipped_asyncapi: stats.macrosSkippedAsyncApi }),
+    ...(typeof stats.macrosSkippedUnknownKey === 'number' && { convert_macros_skipped_unknown_key: stats.macrosSkippedUnknownKey }),
+    ...(typeof stats.macrosSkippedBodyMissing === 'number' && { convert_macros_skipped_body_missing: stats.macrosSkippedBodyMissing }),
+    ...(typeof stats.dryRun === 'boolean' && { convert_dry_run: stats.dryRun }),
+  };
 }
 
 /** Counts only — the report path must never persist content, titles, or raw errors. */

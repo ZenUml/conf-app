@@ -29,6 +29,7 @@
       corner="bottom-right"
       :inset-side="264"
       :inset-bottom="48"
+      :lift-feedback="false"
     />
     <!-- Publishing overlay. The graph macro's Publish button lives INSIDE the
          DrawIO iframe (Save & Exit, relabeled), so unlike the other editors it
@@ -58,9 +59,13 @@ import "@/components/DrawIoExtension/graphEditor.css";
 import { getView, getContext as initForgeContext, isInserting } from '@/model/globals/forgeGlobal';
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { showSyncFailedLine } from "@/utils/syncFailedLine";
+import { toast } from "@/utils/toast";
+import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
 import { notifyAiTitleSaved } from "@/composables/useAutoTitle";
 import { createEditorIconLoader } from "@/utils/graph/editorExternalIcons";
 import {
@@ -151,7 +156,7 @@ export default {
     },
     draftScopeBase() {
       const diagramId = this.$store?.state?.diagram?.id;
-      return diagramId ? `edit:${diagramId}` : 'new:graph';
+      return diagramId ? `edit:${diagramId}` : newDraftScope('graph');
     },
     draftScopeForMode(mode) {
       return `${this.draftScopeBase()}:${normalizeGraphEditorMode(mode)}`;
@@ -227,6 +232,7 @@ export default {
       this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
       setGraphEditorMode(to);
       this.editorMode = to;
+      setFeedbackDock(graphFeedbackDock(to));
       // The target mode may hold a draft from an earlier session. Without this
       // it was never offered, and the next publish deleted it.
       void this.offerDraftForScope(this.draftScope, to);
@@ -288,6 +294,7 @@ export default {
       // modifying autosave, then each modified autosave's xml.
       mcpPromoXml: '',
       publishing: false,
+      saveFailedTransientListener: null,
       closeGuardOff: null,
       closeOutcomeOff: null,
       diagramXml: this.graphXml || '',
@@ -409,17 +416,22 @@ export default {
   },
   beforeUnmount() {
     this.isUnmounted = true;
+    clearFeedbackDock();
     this.mountTimers.forEach((id) => clearTimeout(id));
     this.closeGuardOff?.();
     this.closeOutcomeOff?.();
     this.draftSaver?.flush();
     if (this.savedListener) EventBus.$off('saved', this.savedListener);
     if (this.publishCommittingListener) EventBus.$off('publish-committing', this.publishCommittingListener);
+    if (this.saveFailedTransientListener) EventBus.$off('save-failed-transient', this.saveFailedTransientListener);
     if (this.publishCommitFailedListener) EventBus.$off('publish-commit-failed', this.publishCommitFailedListener);
     if (this.restoreListener) EventBus.$off('draft-restore', this.restoreListener);
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
   },
   async mounted() {
+    // The feedback button sits in draw.io's footer strip (Diagram) or above
+    // its zoom bar (Board), clear of the Format panel on the right edge.
+    setFeedbackDock(graphFeedbackDock(this.editorMode));
     await primeCloudId();
     this.draftScope = this.draftScopeForMode(this.editorMode);
     this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
@@ -492,6 +504,22 @@ export default {
       publishedDraftScopes().forEach((scope) => clearDraftSync(scope));
     };
     EventBus.$on('publish-committing', this.publishCommittingListener);
+
+    // The automatic retries gave up on the transient-access shape
+    // (forge-graph-editor.ts). The editor stays open. Write the draft
+    // synchronously first; the neutral line claims the changes are kept only
+    // when that write is proven. Release 2 (owner 2026-12-05).
+    this.saveFailedTransientListener = () => {
+      this.publishing = false;
+      const kept = flushDraftForSaveFailure(this.draftScope, {
+        code: this.xmlForMode(this.editorMode) || this.diagramXml || '',
+        title: this.$store?.state?.diagram?.title || this.doc?.title || '',
+        graphEditorMode: this.editorMode,
+      });
+      if (kept) showSyncFailedLine();
+      else toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
+    };
+    EventBus.$on('save-failed-transient', this.saveFailedTransientListener);
 
     // view.submit / view.close threw after commit: the macro still points at
     // the old content, so write the published XML back as the retry anchor.

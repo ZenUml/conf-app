@@ -90,6 +90,16 @@ describe('POST /mcp/render', () => {
     }
   });
 
+  // docs/analytics/property-naming.md G4: the failure cause rides as reason_detail, not detail.
+  it('agent_link_app_view_failed carries the cause as reason_detail', async () => {
+    const events = captureEvents();
+    const fetchImpl = vi.fn(async () => new Response('down', { status: 503 }));
+    await rpc('resources/read', { uri: DIAGRAM_VIEW_URI }, { MIXPANEL_TOKEN: 'tok' }, { fetchImpl });
+    const failed = events.find((e) => e.event === 'agent_link_app_view_failed');
+    expect(failed?.properties).toMatchObject({ reason: 'fetch_failed', reason_detail: 'asset returned 503' });
+    expect(failed?.properties).not.toHaveProperty('detail');
+  });
+
   it('serves the view from its own origin, with absolute asset URLs', async () => {
     const fetchImpl = vi.fn(async () => new Response(VIEW_HTML, { status: 200 }));
     const { body } = await rpc('resources/read', { uri: DIAGRAM_VIEW_URI }, {}, { fetchImpl });

@@ -51,6 +51,11 @@
       </div>
     </div>
   </header>
+  <!-- F04 (ADR-0013 E2): Publish is refused here, so say so when the editor
+       opens instead of only on Publish hover, and say the work is not lost. -->
+  <div v-if="publishBlockNote" class="publish-block-note" role="status" data-testid="publish-block-note">
+    {{ publishBlockNote }} Your changes are kept in this browser.
+  </div>
   <TemplateGallery
     :visible="isTemplateGalleryOpen"
     :diagram-type="diagramType"
@@ -65,13 +70,15 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, saveDraft, isDraftNewerThanSaved, clearDraftSync } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { showSyncFailedLine } from "@/utils/syncFailedLine";
+import { toast } from "@/utils/toast";
+import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
-import { getEditJourneyId, getOrCreateSession } from "@/utils/journeyTracking";
 import { openUrl } from "@/model/globals/forgeGlobal";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
@@ -124,7 +131,6 @@ export default {
   data() {
     return {
       helpUrl: "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin",
-      originalCode: "",
       diagramOptions: getEditorDiagramOptions(),
       // Drives the Publish button's spinner + disabled state while the async
       // save/publish chain (saveToPlatform → attachment upload → view.submit)
@@ -191,30 +197,13 @@ export default {
         EventBus.$emit("save");
       };
     },
-    exit: function () {
-      return () => {
-        const codeChanged = this.currentCode !== this.originalCode;
-
-        // Determine if creating new or editing existing
-        const isNew = !this.$store.state.diagram.id;
-        const eventAction = isNew ? 'before_create_macro_exit' : 'before_edit_macro_exit';
-
-        // Track exit button click with journey context
-        trackEvent("", eventAction, this.diagramType, {
-          had_changes: codeChanged,
-          title_provided: !!this.$store.state.diagram.title,
-          source: "header_exit_button",
-          journey_id: getEditJourneyId(),
-          session_id: getOrCreateSession(),
-          initial_code_length: this.originalCode?.length || 0,
-          current_code_length: this.currentCode?.length || 0,
-        });
-
-        EventBus.$emit("exit", codeChanged);
-      };
-    },
     isPublishDisabled: function () {
       return !this.$store.state.diagram.title || !!this.$store.state.publishBlock;
+    },
+    publishBlockNote: function () {
+      const block = this.$store.state.publishBlock;
+      if (!block) return '';
+      return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
     },
     publishDisabledHint: function () {
       // publishBlock (model/editDupGate.ts): this editor surface cannot link
@@ -233,18 +222,21 @@ export default {
   },
   methods: {
     draftDiffers(draft) {
-      return draft.code !== this.currentCode
-        || draft.title !== this.$store.state.diagram.title
+      // Content only: a title alone (the AI auto-title sets one on open) or a
+      // trailing newline the editor adds is not an unsaved change.
+      return !sameDraftText(draft.code, this.currentCode)
         || (draft.diagramType && draft.diagramType !== this.diagramType)
         || (typeof draft.buffers?.markdown === 'string' && this.$store.state.diagram.markdownCode === undefined)
         || this.diagramOptions.some(option => typeof draft.buffers?.[option.value] === 'string'
-          && draft.buffers[option.value] !== getCodeFromDiagram(this.$store.state.diagram, option.value));
+          && !sameDraftText(draft.buffers[option.value], getCodeFromDiagram(this.$store.state.diagram, option.value)));
     },
-    // A draft worth keeping: differs from what was loaded and from what was
-    // just published, and no Publish is mid-commit.
-    isUnsavedDraft(draftJson) {
+    // A draft worth keeping: its content differs from what was loaded and
+    // from what was just published, and no Publish is mid-commit. Content
+    // only — see draftContentSignature.
+    isUnsavedDraft(draft) {
       if (this._publishCommitting) return false;
-      return draftJson !== this._originalDraft && draftJson !== this._savedDraft;
+      const content = draftContentSignature(draft);
+      return content !== this._originalContent && content !== this._savedContent;
     },
     currentDraft() {
       const buffers = {};
@@ -269,6 +261,28 @@ export default {
     stopSaving() {
       this.isSaving = false;
       clearTimeout(this._savingTimeout);
+    },
+    // The automatic retries gave up on the transient-access shape
+    // (forgeIndex.ts). The editor stays open. Write the draft synchronously
+    // first; the neutral line claims the changes are kept only when that
+    // write is proven. Release 2 (owner 2026-12-05).
+    onSaveFailedTransient() {
+      this.stopSaving();
+      if (flushDraftForSaveFailure(this._draftScope, this.currentDraft())) {
+        showSyncFailedLine();
+      } else {
+        toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
+      }
+    },
+    // An automatic retry is scheduled: keep the button busy through the pause
+    // plus the usual 20 s budget for the attempt itself, so the safety net
+    // cannot release it mid-retry and allow a parallel save.
+    // The button keeps its normal "Publishing…" state; no retry count is
+    // shown (owner 2026-12-05).
+    onSaveRetrying({ delayMs } = {}) {
+      this.isSaving = true;
+      clearTimeout(this._savingTimeout);
+      this._savingTimeout = setTimeout(() => this.stopSaving(), (Number(delayMs) || 0) + 20000);
     },
     // #334: opens the starter-template gallery panel. Keeps the pre-existing
     // "template click" legacy signal (unknown downstream consumers) and adds
@@ -402,9 +416,8 @@ export default {
       }
     }
 
-    // Store original code for change detection on exit
-    this.originalCode = this.currentCode;
     this._originalDraft = JSON.stringify(this.currentDraft());
+    this._originalContent = draftContentSignature(this.currentDraft());
 
     // Pre-resolve cloudId so the synchronous onClose path has it.
     await primeCloudId();
@@ -433,23 +446,19 @@ export default {
       }
     }
 
-    // New diagrams share a scope so changing the preferred tab cannot hide
-    // an unsaved document; existing content remains scoped by its id.
+    // New diagrams share one scope per page (not per type) so changing the
+    // preferred tab cannot hide an unsaved document; existing content remains
+    // scoped by its id.
     this._draftScope = this.$store.state.diagram.id
       ? `edit:${this.$store.state.diagram.id}`
-      : 'new:diagram';
+      : newDraftScope('diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
 
     // Restore if a newer draft exists than the loaded diagram.
-    let draft = await loadDraft(this._draftScope);
-    if (!draft && !this.$store.state.diagram.id) {
-      const legacyScope = `new:${this.diagramType}`;
-      draft = await loadDraft(legacyScope);
-      if (draft) {
-        await saveDraft(this._draftScope, draft);
-        await clearDraft(legacyScope);
-      }
-    }
+    // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not
+    // read: they cannot tell which page wrote them. They expire after
+    // DRAFT_MAX_AGE_MS.
+    const draft = await loadDraft(this._draftScope);
     if (draft) {
       const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
       if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
@@ -467,7 +476,7 @@ export default {
     this._unwatchDraft = this.$watch(
       () => this.currentDraft(),
       (val) => {
-        if (this.isUnsavedDraft(JSON.stringify(val))) {
+        if (this.isUnsavedDraft(val)) {
           this._draftSaver?.save(val);
         }
       },
@@ -489,7 +498,7 @@ export default {
     // sometimes destroyed before view.onClose finishes, so we keep the body
     // synchronous: flush the pending debounced write directly to localStorage.
     this._closeGuardOff = setupCloseGuard(() => {
-      if (!this.isUnsavedDraft(JSON.stringify(this.currentDraft()))) return;
+      if (!this.isUnsavedDraft(this.currentDraft())) return;
       const cloudId = getCachedCloudId();
       if (cloudId) {
         saveDraftSync(this._draftScope, cloudId, this.currentDraft());
@@ -502,7 +511,7 @@ export default {
     this._onPublished = () => {
       this.stopSaving();
       this._draftSaver?.cancel();
-      if (!this._savedDraft) this._savedDraft = JSON.stringify(this.currentDraft());
+      if (!this._savedContent) this._savedContent = draftContentSignature(this.currentDraft());
       this._publishCommitting = false;
       clearDraft(this._draftScope);
     };
@@ -515,7 +524,7 @@ export default {
     // a late auto-title change.
     this._onPublishCommitting = () => {
       this._publishCommitting = true;
-      this._savedDraft = JSON.stringify(this.currentDraft());
+      this._savedContent = draftContentSignature(this.currentDraft());
       this._draftSaver?.cancel();
       clearDraftSync(this._draftScope);
     };
@@ -526,10 +535,10 @@ export default {
     this._onPublishCommitFailed = () => {
       if (!this._publishCommitting) return;
       this._publishCommitting = false;
-      this._savedDraft = null;
+      this._savedContent = null;
       const draft = this.currentDraft();
       const cloudId = getCachedCloudId();
-      if (cloudId && JSON.stringify(draft) !== this._originalDraft) {
+      if (cloudId && draftContentSignature(draft) !== this._originalContent) {
         saveDraftSync(this._draftScope, cloudId, draft);
       }
     };
@@ -539,6 +548,10 @@ export default {
     // dialog open for retry, so without this the spinner would never clear.
     this._onSaveError = () => this.stopSaving();
     EventBus.$on('save-error', this._onSaveError);
+    this._onSaveRetrying = (notice) => this.onSaveRetrying(notice);
+    EventBus.$on('save-retrying', this._onSaveRetrying);
+    this._onSaveFailedTransient = () => this.onSaveFailedTransient();
+    EventBus.$on('save-failed-transient', this._onSaveFailedTransient);
 
     // Restore handler: load the draft into the store + clear it. Uses the
     // diagram-type-specific update action (sequence → updateCode2,
@@ -556,7 +569,6 @@ export default {
       const action = getStoreUpdateAction(this.diagramType);
       if (action) this.$store.dispatch(action, draft.code);
       if (draft.title) this.$store.dispatch("updateTitle", draft.title);
-      this.originalCode = ''; // force the restored code to be considered dirty
       clearDraft(this._draftScope);
     };
     EventBus.$on('draft-restore', this._onRestore);
@@ -571,12 +583,23 @@ export default {
     if (this._onPublishCommitting) EventBus.$off('publish-committing', this._onPublishCommitting);
     if (this._onPublishCommitFailed) EventBus.$off('publish-commit-failed', this._onPublishCommitFailed);
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
+    if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
+    if (this._onSaveFailedTransient) EventBus.$off('save-failed-transient', this._onSaveFailedTransient);
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };
 </script>
 
 <style scoped>
+/* Quiet status line under the toolbar (F04): neutral text, no alert colour. */
+.publish-block-note {
+  padding: 6px 24px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #44546F;
+  background: #F7F8F9;
+  border-bottom: 1px solid #DCDFE4;
+}
 /* Diagram-type tabs raised into a notch straddling the header's top edge,
    concave shoulders cut into the divider — see Claude Design
    preview/toolbar-header-notch.html. */

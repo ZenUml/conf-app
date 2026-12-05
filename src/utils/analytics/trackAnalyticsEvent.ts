@@ -13,6 +13,7 @@ import { isCurrentPageDemoPage } from "./demoPageStatus";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface } from "./clarityReplay";
 import { decideSample } from "./eventSampling";
+import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
 import {
   isNovemberReplayBudgetActive,
@@ -620,9 +621,13 @@ export async function _awaitableTrackAnalyticsEvent(
 
     const contentIds = _getContentIdentifiers();
 
+    // Final keep probability = emit-site stage (caller's sample_rate) x the
+    // name-level stage, so a count always extrapolates as sum(1 / sample_rate).
+    const callerRate = typeof callerProps.sample_rate === "number" ? callerProps.sample_rate : 1;
+    const finalRate = roundSampleRate(callerRate * sample.rate);
     const enriched: Record<string, unknown> = {
       ...callerProps,
-      ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
+      ...(finalRate < 1 ? { sample_rate: finalRate } : {}),
       user_account_id:
         callerProps.user_account_id ?? _getCurrentUserAccountId(),
       client_domain:

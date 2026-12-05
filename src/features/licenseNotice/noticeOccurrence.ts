@@ -1,5 +1,14 @@
 /**
- * First-vs-repeat sampling for the license notice events.
+ * Volume control for the license notice events.
+ *
+ * `license_notice_shown` (licenseNoticeShownOfDay): once per user x site x UTC
+ * day. On 2026-12-01..03 it was ~4,050 events a day, 97% from one enforced Lite
+ * site, over ~250 user x day pairs: a reader sees the notice on every diagram
+ * they open. "Did this person see the notice on this site today" needs one
+ * event. The notice itself still shows on every diagram.
+ *
+ * `license_notice_evaluated` (licenseNoticeOccurrence) keeps the first-vs-repeat
+ * sampling described below.
  *
  * Every macro iframe that shows the notice sends `license_notice_evaluated`
  * (outcome `shown`) and `license_notice_shown`. On 2026-11-16 one enforced
@@ -20,6 +29,7 @@ import { LICENSE_NOTICE_REPEAT_SAMPLE_RATE } from '@/utils/analytics/eventSampli
 import { classifyMacroView, defaultStorage, type MacroViewScope } from '@/utils/analytics/macroViewOfDay'
 
 const KEY_PREFIX = 'zenuml.licenseNoticeToday'
+const SHOWN_KEY_PREFIX = 'zenuml.licenseNoticeShownToday'
 
 export type LicenseNoticeEventKind = 'shown' | 'evaluated'
 
@@ -70,4 +80,58 @@ export function currentLicenseNoticeOccurrence(
     return {}
   }
   return licenseNoticeOccurrence(kind, scope)
+}
+
+/**
+ * Stamped on every `license_notice_shown` sent under the once per user x site x
+ * UTC day rule, so reports can tell its events (user-days) from older ones
+ * (absent: per macro view, first per day plus sampled repeats).
+ * See docs/analytics/events-catalog.md.
+ */
+export const LICENSE_NOTICE_SHOWN_DEDUPE_VERSION = 2
+
+export interface LicenseNoticeViewerScope {
+  clientDomain?: string | null
+  accountId?: string | null
+}
+
+function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, 10)
+}
+
+/**
+ * Props for `license_notice_shown`, or null when this user already reported the
+ * notice on this site today. Keyed by site and account in localStorage, shared
+ * by every macro iframe of the app (same origin). No account: one record per
+ * browser. Cannot remember: send at full rate, unmarked.
+ */
+export function licenseNoticeShownOfDay(
+  scope: LicenseNoticeViewerScope,
+  deps: Pick<Deps, 'storage' | 'clock'> = {},
+): LicenseNoticeOccurrenceProps | null {
+  const storage = deps.storage === undefined ? defaultStorage() : deps.storage
+  if (!storage) return {}
+  try {
+    const key = `${SHOWN_KEY_PREFIX}:${scope.clientDomain || '-'}:${scope.accountId || '-'}`
+    const today = utcDay((deps.clock ?? Date.now)())
+    if (storage.getItem(key) === today) return null
+    storage.setItem(key, today)
+    return { view_of_day: 'first' }
+  } catch {
+    return {}
+  }
+}
+
+/** The same decision for the viewer of this iframe. */
+export function currentLicenseNoticeShownOfDay(): LicenseNoticeOccurrenceProps | null {
+  let scope: LicenseNoticeViewerScope
+  try {
+    scope = {
+      clientDomain: getClientDomain(),
+      accountId: forgeGlobal?.forgeContext?.accountId,
+    }
+  } catch {
+    return {}
+  }
+  return licenseNoticeShownOfDay(scope)
 }

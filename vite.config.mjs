@@ -463,7 +463,7 @@ export default defineConfig(({ command }) => ({
     environment: './tests/setup/persistent-jsdom-environment.ts',
     globals: true,
     // One module graph and one jsdom per worker; see "Unit test cleanup rules"
-    // in AGENTS.md. Random order exposes leaks between files and tests.
+    // in docs/reference/project-orientation.md. Random order exposes leaks between files and tests.
     // Vitest prints the seed; reproduce a failure with `--sequence.seed=<seed>`.
     isolate: false,
     sequence: { shuffle: { files: true, tests: true } },

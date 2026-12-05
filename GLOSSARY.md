@@ -107,22 +107,22 @@ _Avoid_: treating triage as a synonym for running all tests.
 These entries cover Features whose meaning or boundary needs a shared definition. General operations use “macro”; “diagram” is reserved for graphical content, a specific product name, or an existing identifier. They reference the IDs registered in `IMPACT-MAP.md`; straightforward actions remain described in the map.
 
 **Creating macro content（创建宏内容，`feature:create-diagram`）**:
-Creating a new content document for a macro. Saving that document and placing a macro that displays it on a Confluence page are separate outcomes.
-_Avoid_: using “create” to imply successful page placement.
+Creating a new content document for a macro. Under ADR-0013 a created macro is always committed to the page; whether Confluence holds its content is a separate outcome, shown as a **Sync state**.
+_Avoid_: using “create” to imply that the content is **Synced**.
 
 **Editing macro content（编辑宏内容，`feature:editing`）**:
 Changing a macro's existing source content, whether a diagram, API specification, or other supported document. Selecting a different document for an Embed reference is a change to the reference, not an edit of the referenced source.
 
 **Publishing macro content（保存与发布宏内容，`feature:publishing`）**:
-Committing macro content or its selected reference through the current authoring flow. Saved content, an updated macro binding, and a macro placed on a page are distinct completion conditions.
-_Avoid_: confusing macro Publish with publishing the Confluence page or a software release.
+The user's intent to save macro content and sync it to Confluence (ADR-0013 P2). Publish always commits the macro to the page; its outcome is a **Sync state**, not success or failure of the button. The editor button stays "Publish" even when the sync has not succeeded yet.
+_Avoid_: confusing macro Publish with publishing the Confluence page or a software release; treating a Publish whose sync is pending as a failed Publish.
 
 **Copy independence（复制后的独立性，`feature:copy-independence`）**:
 The separation of a copied macro's editable content from its original. Copying a macro does not by itself establish an independent source document.
 
 **Unpublished draft（未发布草稿，`feature:unsaved-drafts`）**:
-An editor's retained working changes that have not been committed to the saved content document. A draft is distinct from a saved document that has not been placed on a page.
-_Avoid_: using “unsaved” to mean that no recoverable working copy exists.
+An editor's retained working changes that have not been committed to the saved content document. Keep this as the object name; where the draft is (**Kept locally**, **Synced**) is described by a **Sync state**. A draft that is the only copy of a Publish is never deleted by the 30-day expiry (ADR-0013 P5).
+_Avoid_: using “unsaved” to mean that no recoverable working copy exists; using “unsaved” as a state name.
 
 **Draft recovery（恢复未发布草稿，`feature:draft-recovery`）**:
 Restoring retained working changes when an authoring session is reopened. It is distinct from recovering a previously saved document whose normal loading path has failed.
@@ -137,10 +137,43 @@ Obtaining previously saved macro content through an available recovery path when
 Displaying an existing document through a reference, including choosing or redirecting that reference. It does not create an independent copy of the source document.
 
 **Placement recovery（已保存宏内容的放置恢复，`feature:placement-recovery`）**:
-Helping a user place a macro for an already saved but unplaced content document onto a Confluence page. It is distinct from draft recovery and does not imply discovery of every unreferenced document.
+Helping a user place a macro for an already saved but unplaced content document onto a Confluence page. It is distinct from draft recovery and does not imply discovery of every unreferenced document. "Placed" names this recovery case only; it is not a **Sync state**, because after Publish the macro is always on the page (ADR-0013).
 
 **Prepared diagram activation（接受预制图表，`feature:prepared-diagram-activation`）**:
 Accepting a prepared diagram as a saved document that the user can continue to work with. Acceptance and placement on a page are distinct outcomes.
+
+### Saving and syncing
+
+Defined by [ADR-0013](docs/adr/0013-saving-and-syncing-local-first-experience.md). A user's action takes effect at once; syncing to Confluence is the system's job, and its state sits quietly on the object.
+
+**Local-first experience（本地优先体验）**:
+The principle that a user's write always takes effect immediately and is not refused, while the system syncs it to Confluence in the background. Optimistic UI is only one technique for it.
+_Avoid_: calling the principle "optimistic UI".
+
+**Kept locally（已保存在本地）**:
+A copy of the content is in this browser's local storage. It is the minimum guarantee of every Publish; losing it is the only case that may interrupt the user (ADR-0013 P3).
+
+**Synced（已同步）**:
+Confluence holds the content: the custom content has been created or updated. Only synced content is ever shown to other people.
+
+**Bound（已绑定）**:
+The macro configuration holds the content id. Internal only; never shown in the UI. Anyone who opens the macro in the page editor binds it.
+
+**draftKey**:
+A key generated per macro, stored in the macro configuration and written into the content body on every create. It lets the author's browser sync without duplicates and lets other viewers find the synced content on the host page before the macro is **Bound**.
+
+**Sync state（同步状态）**:
+Where a content document or draft is, shown as an icon and tooltip on the object. Tooltips state the status only, never a cause or an instruction (except **Failed**).
+
+| State | Meaning | Author sees | Everyone else sees |
+|---|---|---|---|
+| **Synced** | Confluence has the latest content | no icon | the content |
+| **Syncing** | the system is writing it now | rotating sync icon, "Syncing…" | last synced content, or nothing |
+| **Not synced yet** | not synced, and the system is not trying at this moment | cloud-arrow-up icon, "Not synced yet" + "…saved in this browser. Will retry later." | last synced content, or nothing |
+| **Sync pending** | not synced, and the system will retry | not separately designed yet | last synced content, or nothing |
+| **Failed** | only when an admin must act (ADR-0013 E1) or no local copy can be kept | tooltip names the cause and who can fix it; copy not designed yet | last synced content, or nothing |
+
+_Avoid_: "unsaved", "save failed", or "placed" as state names; telling other viewers anything about someone's unsynced work.
 
 ### AI, validation, and presentation Features
 

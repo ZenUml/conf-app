@@ -8,6 +8,7 @@ import { hasPrCoverage } from '../e2e-tests/config/scenario-coverage.mjs';
 import { catalog } from '../../scripts/test-selection/pr-decision.mjs';
 import { resolveSelection } from '../../scripts/test-selection/resolve.mjs';
 import { scopedPlan } from '../../scripts/test-selection/scoped-plan.mjs';
+import { createPlan } from '../../scripts/test-selection/plan.mjs';
 import { POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from '../../scripts/test-selection/classify.mjs';
 import { CATEGORIES, CATEGORY_VERSION } from '../e2e-tests/config/categories.mjs';
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../e2e-tests/config/impact-map.mjs';
@@ -48,7 +49,8 @@ it('agent plans exact smoke, directly changed specs, helper dependencies and beh
   expect(resolved.agent_categories).toContain('@test:mermaid-render');
   for (const scope of ['all','render']) {
     const subset=plan(raw,scope);
-    const full=plan({...raw,mode:'all',source:'triage',full_reason:'Inventory reference for a verified full decision.'},scope);
+    // The complete configured inventory, for reference only: a PR never runs it.
+    const full=createPlan({selection:raw,variant:'lite',tree,policy:POLICY_VERSION,scope,shards:4,discovery:discover(scope)});
     const expected=full.tests.filter((test:any)=>test.tags.includes('@smoke') || resolved.direct_test_files.includes(test.file) || test.tags.some((tag:string)=>[...resolved.agent_categories, ...resolved.agent_scenario_tags].includes(tag)));
     expect(ids(subset.tests)).toEqual(ids(expected));
     expect(subset.tests.length).toBeGreaterThan(0);
@@ -67,14 +69,9 @@ it('agent plans exact smoke, directly changed specs, helper dependencies and beh
   }
 }, 15000);
 
-it('triage-approved full plans retain complete real regression and render inventories', () => {
+it('an agent full decision is refused for real regression and render inventories', () => {
   for (const scope of ['all','render']) {
-    const full=plan({...selection(),mode:'all',source:'triage',full_reason:'Cross-surface contract requires the complete Lite inventory.'},scope);
-    expect(full.tests.length).toBe(full.selection_metrics.full_count);
-    expect(full.tests.length).toBeGreaterThan(0);
-    expect(full.coverage).toBe('full');
-    expect(full.selection_metrics.mode).toBe('all');
-    expect(full.fallback_reason).toBeNull();
+    expect(()=>plan({...selection(),mode:'all',source:'triage',full_reason:'Cross-surface contract requires the complete Lite inventory.'},scope)).toThrow(/full-not-in-pr-flow/);
   }
 });
 
@@ -93,8 +90,8 @@ it('prepare-plan assigns a directly changed render spec to render and lets regre
   const temp=mkdtempSync(join(tmpdir(),'agent-render-direct-'));
   const changed=['tests/e2e-tests/tests/render/mermaid.spec.ts'];
   try {
-    for (const mode of ['selected','all']) {
-      const raw={...selection([]),source_paths:changed,mode,source:mode==='all'?'triage':'labeling',full_reason:mode==='all'?'Cross-surface rendering changes require full coverage.':null};
+    for (const mode of ['selected']) {
+      const raw={...selection([]),source_paths:changed,mode,source:'labeling',full_reason:null};
       const resolved=resolveSelection({selection:raw,files:changed,head,tree});
       writeFileSync(join(temp,'selection.json'),JSON.stringify(raw));
       writeFileSync(join(temp,'resolved.json'),JSON.stringify(resolved));
@@ -113,10 +110,10 @@ it('prepare-plan assigns a directly changed render spec to render and lets regre
 },15000);
 
 
-it('real AsyncAPI-only direct specs do not block Lite selected or triage-approved full plans', () => {
+it('real AsyncAPI-only direct specs do not block Lite selected plans', () => {
   const changed=['tests/e2e-tests/tests/asyncapi/create-edit.spec.ts'];
-  for (const mode of ['selected','all']) {
-    const raw={...selection([]),source_paths:changed,mode,source:mode==='all'?'triage':'labeling',full_reason:mode==='all'?'Full Lite validation remains required.':null};
+  for (const mode of ['selected']) {
+    const raw={...selection([]),source_paths:changed,mode,source:'labeling',full_reason:null};
     const resolved=resolveSelection({selection:raw,files:changed,head,tree});
     const planned=scopedPlan({discover:()=>discover('all'),selection:raw,resolved,head,tree,policy:POLICY_VERSION,variant:'lite',scope:'all',shards:4,grep:resolved.grep,sourcePaths:changed,selectionScope:'pr',requireAgentDecision:true,inventoryProjects:['auth','insert','feedback','syntax-validation','fullscreen','agent-link','asyncapi']});
     expect(planned.tests.length).toBeGreaterThan(0);

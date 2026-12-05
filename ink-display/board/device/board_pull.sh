@@ -12,9 +12,13 @@
 # Otherwise it does a full refresh on the first good pull at least six hours after the last full draw.
 # A failed fetch is retried FETCH_RETRIES times (default 2), FETCH_RETRY_WAIT seconds apart (default 5), in the same poll.
 # START_NET_WAIT= (seconds, default 90; 0 skips) is how long the service waits for Wi-Fi before the first fetch after boot.
-# LOW_BATTERY= (percent, default 15; 0 turns it off): at or below that level on battery the tablet stops polling,
+# LOW_BATTERY= (percent, default 0 = off: the board keeps pulling at its normal interval at any battery level and the
+# battery icon on the board shows the level). Opt-in: at or below that level on battery the tablet stops polling,
 # draws one "BATTERY n% - PLEASE CHARGE" notice (only when the display server is already running) and checks the
 # battery every LOW_INTERVAL= seconds (default 3600) until it charges. Polling then resumes with a full refresh.
+# System 3.29.1.0 (RELEASE_CONF has that exact version line): the old fbink and display server crash against the
+# newer C library, so both run inside a chroot of a 3.11.2.5 root file system, mounted at ROOT311 by display_compat_329.sh.
+# Any other version, or no release file, keeps the direct 3.11.2.5 mode.
 # BOARD_ONCE=1 runs a single iteration, BOARD_LOOPS=n runs n (tests).
 umask 077
 SOURCE="${BOARD_DIR:-/home/root/.local/share/remarkable-dashboard-runtime}"
@@ -26,6 +30,16 @@ TICK="${BOARD_TICK:-60}"
 BATTERY="${BOARD_BATTERY:-/sys/class/power_supply/max77818_battery/capacity}"
 OLD_LIB="$SOURCE/old-display-3.3.2.1666/usr/lib"
 NOTICE_FONT="${BOARD_NOTICE_FONT:-/usr/share/fonts/ttf/noto/NotoSans-Bold.ttf}"
+RELEASE_CONF="${BOARD_RELEASE_CONF:-/usr/share/remarkable/update.conf}"
+ROOT311="${BOARD_ROOT311:-/tmp/remarkable-root311}"
+if grep -qx 'REMARKABLE_RELEASE_VERSION=3.29.1.0' "$RELEASE_CONF" 2>/dev/null; then
+	COMPAT=display_compat_329.sh
+	FONT_CHECK="$ROOT311$NOTICE_FONT"
+	export ROOT311
+else
+	COMPAT=display_compat_311.sh
+	FONT_CHECK="$NOTICE_FONT"
+fi
 NEW="$B/board.new"
 SHOWN="$B/board.png"
 LAST_FULL="$B/board.lastfull"
@@ -57,19 +71,28 @@ log() {
 # display server the same way tablet_boot.sh does. Returns 0 when the display server is up.
 ensure_display() {
 	mkdir -p "$B" && chmod 700 "$B"
-	for n in device_display.sh display_compat_311.sh tablet_quota.sh fbink librm2fb_client.so.1.0.1 librm2fb_server.so.1.0.1; do
+	for n in device_display.sh "$COMPAT" tablet_quota.sh fbink librm2fb_client.so.1.0.1 librm2fb_server.so.1.0.1; do
 		[ -f "$B/$n" ] || cp "$SOURCE/$n" "$B/$n" 2>/dev/null
 	done
 	chmod 700 "$B"/*.sh "$B/fbink" 2>/dev/null
 	chmod 600 "$B"/*.so.1.0.1 2>/dev/null
 	systemctl is-active --quiet remarkable-dashboard-live.service && return 0
 	log "display server is down, starting it"
-	if sh "$B/display_compat_311.sh" start >/dev/null 2>&1; then
+	if sh "$B/$COMPAT" start >/dev/null 2>&1; then
 		FIRST=1
 		return 0
 	fi
 	log "display server failed to start (battery ${level:-unknown}%)"
 	return 1
+}
+
+# fb <fbink arguments>: run fbink with the old display client library; inside the 3.11.2.5 chroot on system 3.29.1.0.
+fb() {
+	if [ "$COMPAT" = display_compat_329.sh ]; then
+		chroot "$ROOT311" /usr/bin/env LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@"
+	else
+		LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@"
+	fi
 }
 
 # draw <full|partial>
@@ -80,7 +103,7 @@ draw() {
 	else
 		set -- -q -W GC16 -i "$NEW"
 	fi
-	LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@"
+	fb "$@"
 }
 
 # find_mac: scan the wlan0 /24 for the board server's /board-id answer. Returns 0 when it moved and the
@@ -194,7 +217,7 @@ poll() {
 	fi
 }
 
-# low_notice: draw the low-battery notice once. Never starts the display server: it needs 20% battery itself.
+# low_notice: draw the low-battery notice once. Never starts the display server: on 3.29 it needs 5% battery itself (20% on 3.11).
 low_notice() {
 	if ! systemctl is-active --quiet remarkable-dashboard-live.service; then
 		log "low-battery notice not drawn (display server down)"
@@ -203,12 +226,12 @@ low_notice() {
 	touch "$B/heartbeat"
 	# A black band 192 px high across the middle of the page, white text in the tablet's own Noto Sans Bold.
 	# Without that font file: one inverted line in fbink's builtin font.
-	if [ -f "$NOTICE_FONT" ]; then
+	if [ -f "$FONT_CHECK" ]; then
 		set -- -q -h -m -M -t "regular=$NOTICE_FONT,px=64,top=840,bottom=840,padding=BOTH"
 	else
 		set -- -q -m -M -p -h -S 4
 	fi
-	if LD_LIBRARY_PATH="$OLD_LIB" LD_PRELOAD="$B/librm2fb_client.so.1.0.1" "$B/fbink" "$@" "BATTERY ${level}% - PLEASE CHARGE"; then
+	if fb "$@" "BATTERY ${level}% - PLEASE CHARGE"; then
 		log "low-battery notice drawn"
 	else
 		log "low-battery notice not drawn (fbink failed)"
@@ -274,7 +297,7 @@ case "$night_interval" in "" | *[!0-9]*) night_interval=3600 ;; esac
 start_wait="$(conf_value START_NET_WAIT)"
 case "$start_wait" in "" | *[!0-9]*) start_wait=90 ;; esac
 low_battery="$(conf_value LOW_BATTERY)"
-case "$low_battery" in "" | *[!0-9]*) low_battery=15 ;; esac
+case "$low_battery" in "" | *[!0-9]*) low_battery=0 ;; esac
 low_interval="$(conf_value LOW_INTERVAL)"
 case "$low_interval" in "" | *[!0-9]*) low_interval=3600 ;; esac
 low_mode=0

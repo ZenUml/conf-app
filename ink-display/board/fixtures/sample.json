@@ -362,7 +362,8 @@
   ]
  },
  "revenue": {
-  "d30": "$2,316", "ytd": "$31,077",
+  "d30": "$2,316",
+  "ytd": "$31,077",
   "d90": "$9,494",
   "rows": [
    {
@@ -444,6 +445,192 @@
     "date": "8 Nov",
     "type": "Renewal",
     "seats": "40 users"
+   }
+  ]
+ },
+ "waiting": {
+  "count": 6,
+  "oldest_days": 31,
+  "generated_at": "2026-11-06T16:55:00+11:00",
+  "errors": 0,
+  "checked_at": "2026-11-06T17:28+11:00",
+  "rows": [
+   {
+    "customer": "acme-widgets",
+    "ask": "approve a reply draft",
+    "source": "jira",
+    "days": 31,
+    "marked": true
+   },
+   {
+    "customer": "globex",
+    "ask": "approve a renewal note",
+    "source": "email",
+    "days": 19,
+    "marked": true
+   },
+   {
+    "customer": "initech",
+    "ask": "renew an API key",
+    "source": "queue",
+    "days": 12,
+    "marked": true
+   },
+   {
+    "customer": "umbrella-corp",
+    "ask": "pick a discount",
+    "source": "email",
+    "days": 6,
+    "marked": false
+   },
+   {
+    "customer": "hooli",
+    "ask": "confirm a refund",
+    "source": "queue",
+    "days": 3,
+    "marked": false
+   },
+   {
+    "customer": "vandelay",
+    "ask": "approve a trial extension",
+    "source": "email",
+    "days": 3,
+    "marked": false
+   }
+  ],
+  "by_source": {
+   "jira": 1,
+   "email": 3,
+   "queue": 2
+  }
+ },
+ "figmamcp": {
+  "active_7d": 21,
+  "internal_7d": 1,
+  "checked_at": "2026-11-06T17:00+11:00",
+  "daily": [
+   {
+    "day": "10-24",
+    "active": 2
+   },
+   {
+    "day": "10-25",
+    "active": 1
+   },
+   {
+    "day": "10-26",
+    "active": 3
+   },
+   {
+    "day": "10-27",
+    "active": 6
+   },
+   {
+    "day": "10-28",
+    "active": 7
+   },
+   {
+    "day": "10-29",
+    "active": 11
+   },
+   {
+    "day": "10-30",
+    "active": 10
+   },
+   {
+    "day": "10-31",
+    "active": 12
+   },
+   {
+    "day": "11-01",
+    "active": 10
+   },
+   {
+    "day": "11-02",
+    "active": 9
+   },
+   {
+    "day": "11-03",
+    "active": 11
+   },
+   {
+    "day": "11-04",
+    "active": 14
+   },
+   {
+    "day": "11-05",
+    "active": 19
+   },
+   {
+    "day": "11-06",
+    "active": 12
+   }
+  ]
+ },
+ "diagramly": {
+  "includes_internal": true,
+  "checked_at": "2026-11-06T17:20+11:00",
+  "daily": [
+   {
+    "day": "10-23",
+    "users": 7
+   },
+   {
+    "day": "10-24",
+    "users": 6
+   },
+   {
+    "day": "10-25",
+    "users": 10
+   },
+   {
+    "day": "10-26",
+    "users": 5
+   },
+   {
+    "day": "10-27",
+    "users": 7
+   },
+   {
+    "day": "10-28",
+    "users": 1
+   },
+   {
+    "day": "10-29",
+    "users": 5
+   },
+   {
+    "day": "10-30",
+    "users": 0
+   },
+   {
+    "day": "10-31",
+    "users": 3
+   },
+   {
+    "day": "11-01",
+    "users": 4
+   },
+   {
+    "day": "11-02",
+    "users": 2
+   },
+   {
+    "day": "11-03",
+    "users": 0
+   },
+   {
+    "day": "11-04",
+    "users": 3
+   },
+   {
+    "day": "11-05",
+    "users": 6
+   },
+   {
+    "day": "11-06",
+    "users": 3,
+    "partial": true
    }
   ]
  },

@@ -1,6 +1,6 @@
 ---
 name: pr-labeling
-description: Decide and publish the E2E test scope when creating or updating a conf-app PR. Queue full-suite or unresolved decisions for manual test triage.
+description: Decide and publish the E2E test scope when creating or updating a conf-app PR. Queue unresolved decisions for manual test triage; a PR never runs the full suite.
 ---
 
 # PR Labeling
@@ -11,7 +11,7 @@ Create a current-commit E2E decision before waiting for PR E2E. Use the agent's 
 
 ## Trusted helper checkout
 
-Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for manual full decisions on catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
+Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
 
 Prepare the helper checkout without running candidate setup:
 
@@ -39,19 +39,11 @@ When the user explicitly asks to try labeling an existing PR before the trusted 
 
    Use its `decision_template`, current identity, changed files, product scenario catalog, uncovered scenarios and coverage floor. Retrieve the full patch with `gh pr diff <PR_NUMBER> --repo ZenUml/conf-app`, or read the complete local merge-base diff when GitHub cannot provide it. Read the changed code, callers and relevant tests. Explain the effect of every changed path, including renames and deletions. If the checkout does not match the PR head, use the correct isolated checkout before analyzing code.
 
-2. Choose `selected` only when a concrete subset covers the changed behavior. Retain smoke, directly changed E2E specs and the known dependency selectors in the reported floor. Read the relevant contracts and conditional boundaries in root [IMPACT-MAP.md](../../../IMPACT-MAP.md). Record exact `{feature, interface}` pairs from nonempty cells. A pair is AND; multiple pairs are OR. Never generate a Cartesian product from dimension labels or expand parent interfaces. Scenarios may be empty only for a justified floor-only decision. Check assertion-backed coverage, known dependencies, variants and actual PR suite applicability; a registered product relation alone is not E2E coverage. A declared pair without registered E2E coverage cannot authorize a subset. A path that reaches shared code needs its actual callers assessed; a filename alone does not establish the coverage.
+2. For a UI change, decide from the same pairs as the map update and the regression matrix ([rule](../../../docs/policies/pr-test-decisions.md#ui-changes-update-the-map-derive-the-matrix-select-from-it)). Choose `selected` only when a concrete subset covers the changed behavior. Retain smoke, directly changed E2E specs and the known dependency selectors in the reported floor. Read the relevant contracts and conditional boundaries in root [IMPACT-MAP.md](../../../IMPACT-MAP.md). Record exact `{feature, interface}` pairs from nonempty cells. A pair is AND; multiple pairs are OR. Never generate a Cartesian product from dimension labels or expand parent interfaces. Scenarios may be empty only for a justified floor-only decision. Check assertion-backed coverage, known dependencies, variants and actual PR suite applicability; a registered product relation alone is not E2E coverage. A declared pair without registered E2E coverage cannot authorize a subset. A path that reaches shared code needs its actual callers assessed; a filename alone does not establish the coverage.
 
-   A PR that changes the scenario catalog can still get `selected` when the change is additive only:
+   Map, test-catalog and selector changes all keep `selected`; what each adds to the run is in [No full run in the PR flow](../../../docs/policies/pr-test-decisions.md#no-full-run-in-the-pr-flow). Choose pairs that the trusted catalog covers (`inspect` shows them).
 
-   | PR change to the scenario catalog | `selected` decision |
-   | --- | --- |
-   | None | Valid |
-   | Only adds scenario-tagged tests and/or new pairs; every test entry and pair in the trusted (`main`) catalog is unchanged | Valid. Choose pairs that the trusted catalog covers (`inspect` shows them); the new spec runs through the direct-spec floor |
-   | Removes, renames or retags an existing scenario test, or changes `API_LANES`, `product-impact.mjs` (IMPACT-MAP.md) or `categories.mjs` | Invalid; choose `triage` |
-
-   A pair that only the PR's new test covers is still uncovered in the trusted catalog and cannot be selected. Details: [PR test-decision policy](../../../docs/policies/pr-test-decisions.md#activation-and-limits).
-
-3. When a product relation, test pairing, applicable variant/suite or dependency cannot be established, choose `triage`; do not invent tags or treat source-only/UI-unverified wiring as passed E2E. When full coverage appears necessary, or the diff, dependencies or evidence are incomplete, choose `triage` and explain the gap. Full coverage is always a manual triage decision. Do not invoke `pr-triage` automatically or extend an earlier full approval to a new commit.
+3. When a product relation, test pairing, applicable variant/suite or dependency cannot be established, choose `triage`; do not invent tags or treat source-only/UI-unverified wiring as passed E2E. When the diff, dependencies or evidence are incomplete, choose `triage` and explain the gap. Never choose `all`: a PR never runs the full suite ([rule](../../../docs/policies/pr-test-decisions.md#no-full-run-in-the-pr-flow)). Do not invoke `pr-triage` automatically.
 
 ## Publish the decision
 
@@ -73,9 +65,8 @@ The helper checks the current identity and publishes a new decision comment. Edi
 
 - `test:selected` plus `feature:<id>` / `interface:<id>` display labels: an executable subset.
 - `test:triage`: E2E blocked, PR remains or returns to Draft.
-- `test:all-approved`: only manual triage can issue this for the current commit.
 
-If publishing reports a stale identity, inspect the new diff and decide again. A push invalidates the previous decision; it does not inherit permission to run full coverage. A base change invalidates it only in the cases below.
+If publishing reports a stale identity, inspect the new diff and decide again. A push invalidates the previous decision. A base change invalidates it only in the cases below.
 
 ### Recover when the base branch moved
 

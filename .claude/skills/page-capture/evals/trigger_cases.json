@@ -13,10 +13,10 @@
     { "text": "check if page capture is working in production", "family": "en_direct" },
     { "text": "is the page-capture kill switch on for lite staging", "family": "en_direct" },
     { "text": "what's in PAGE_CAPTURE_ALLOWED_DOMAINS right now", "family": "en_env_var" },
-    { "text": "add airwallex to the page snapshot allowlist for production", "family": "en_write" },
+    { "text": "add example-tenant to the page snapshot allowlist for production", "family": "en_write" },
     { "text": "我们在哪配置哪些网站会截取页面内容", "family": "zh_config" },
     { "text": "看一下现在生产环境哪些网站我们会截取页面内容", "family": "zh_status" },
-    { "text": "有没有截取到airwallex最近的页面内容", "family": "zh_read" },
+    { "text": "有没有截取到example-tenant最近的页面内容", "family": "zh_read" },
     { "text": "read the captured snapshot for content id 141000755", "family": "en_read" },
     { "text": "turn off content capture for the full app in production", "family": "en_write_kill_switch" },
     { "text": "查一下page-capture的kill switch状态", "family": "zh_direct" }

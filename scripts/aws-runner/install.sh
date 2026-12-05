@@ -23,7 +23,7 @@ payload() {
 }
 
 for entry in "${POOL_INSTANCES[@]}"; do
-	read -r region _ prefix <<<"$entry"
+	read -r region _ prefix _ <<<"$entry"
 	[ -z "$ONLY" ] || [ "$ONLY" = "$region" ] || continue
 	id=$(pool_instance_id "$region")
 	[ -n "$id" ] || { echo "$region: no pool instance; run provision.sh" >&2; exit 1; }

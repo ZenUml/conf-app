@@ -105,11 +105,14 @@ test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant
   // view.submit tears the editor iframe down before its promise settles; the
   // draft used to be cleared only after that await, so the published diagram
   // stayed behind as a `new:diagram` draft and the next new macro offered it
-  // back in the "Unsaved changes" banner.
+  // back in the "Unsaved changes" banner. A new macro's draft key is
+  // `new:diagram:page:<pageId>` (site-wide `new:diagram` before it), and only
+  // a content change writes one — a title alone does not.
   test('sequence-edit:6 — Publish leaves no new:diagram draft behind', async ({ page }) => {
-    const isNewDiagramDraft = (key: string) => key.endsWith('.new:diagram');
+    const isNewDiagramDraft = (key: string) => /\.new:diagram(:page:[^.]+)?$/.test(key);
     const { editorPage } = await insertMacro(page, 'sequence');
     await fillEditorTitle(page, `seq-draft-clear-${Date.now()}`);
+    await dirtyEditor(page, 'sequence');
 
     await test.step('positive control: the create draft exists before Publish', async () => {
       await expect

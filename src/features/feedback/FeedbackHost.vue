@@ -3,16 +3,17 @@
     v-if="!shouldSuppressDuringExport || !exportOpen"
     data-testid="feedback-edge"
     class="feedback-edge"
-    :class="{ revealed, nudging }"
-    @mouseenter="revealed = true"
-    @mouseleave="revealed = false"
-    @focusin="revealed = true"
-    @focusout="revealed = false"
+    :class="{ revealed, nudging, round: inEditor }"
+    @mouseenter="reveal(true)"
+    @mouseleave="reveal(false)"
+    @focusin="reveal(true)"
+    @focusout="reveal(false)"
   >
     <button data-testid="feedback-trigger" class="edge-trigger" type="button" aria-label="Send feedback" @click="openFeedback">
       <ChatBubbleOvalLeftEllipsisIcon aria-hidden="true" />
-      <span>Feedback</span>
+      <span v-if="!inEditor">Feedback</span>
     </button>
+    <span v-if="inEditor" data-testid="feedback-tooltip" class="round-tooltip" aria-hidden="true">Send feedback</span>
   </div>
   <div v-if="dialogOpen && context.surface !== 'viewer'" class="feedback-overlay">
     <FeedbackDialog
@@ -45,6 +46,10 @@ const props = withDefaults(defineProps<{
   suppressDuringExport: true,
 })
 
+// Inside an editor the trigger is a small round button in the bottom-right
+// corner (Figma 03.06 v2, option C): it never grows over the editor's own
+// controls, and each editor moves it clear of its chrome (see feedbackDock.ts).
+const inEditor = props.context.surface === 'editor'
 const revealed = ref(false)
 const nudging = ref(false)
 const dialogOpen = ref(false)
@@ -57,7 +62,12 @@ let nudgeOpenTimer: ReturnType<typeof setTimeout> | undefined
 let nudgeCloseTimer: ReturnType<typeof setTimeout> | undefined
 const DISCOVERY_KEY = 'zenuml.feedback-trigger-discovered.v1'
 
+function reveal(value: boolean) {
+  if (!inEditor) revealed.value = value
+}
+
 function scheduleDiscoveryNudge() {
+  if (inEditor) return
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
   try {
     if (window.localStorage.getItem(DISCOVERY_KEY)) return
@@ -125,7 +135,15 @@ function closeDialog() { dialogOpen.value = false }
 .feedback-edge:hover .edge-trigger, .feedback-edge.revealed .edge-trigger, .feedback-edge.nudging .edge-trigger, .edge-trigger:focus-visible { width: 104px; }
 .feedback-edge:hover .edge-trigger span, .feedback-edge.revealed .edge-trigger span, .feedback-edge.nudging .edge-trigger span, .edge-trigger:focus-visible span { opacity: 1; }
 .edge-trigger:focus-visible { outline: 0; box-shadow: 0 2px 8px rgba(0,0,0,.20), inset 0 0 0 2px #fff, inset 0 0 0 4px #2563eb; }
+/* Editor: 32px round button in the bottom-right corner; the editor publishes the offsets (feedbackDock.ts). */
+.feedback-edge.round { top: auto; right: var(--zenuml-feedback-right, 16px); bottom: max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px)); height: 32px; transform: none; align-items: center; }
+.feedback-edge.round .edge-trigger { width: 32px; height: 32px; padding: 0; justify-content: center; border: 1px solid #dfe1e6; border-radius: 50%; background: #fff; color: #44546f; box-shadow: 0 1px 4px rgba(9,30,66,.18); box-sizing: border-box; transition: background-color 150ms ease; }
+.feedback-edge.round .edge-trigger svg { width: 18px; height: 18px; }
+.feedback-edge.round:hover .edge-trigger { width: 32px; background: #f1f2f4; }
+.feedback-edge.round .edge-trigger:focus-visible { width: 32px; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #2563eb; }
+.round-tooltip { position: absolute; right: 40px; top: 50%; transform: translateY(-50%); padding: 6px 8px; border-radius: 4px; background: #172b4d; color: #fff; font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease; }
+.feedback-edge.round:hover .round-tooltip, .feedback-edge.round:focus-within .round-tooltip { opacity: 1; }
 .feedback-overlay { position: fixed; z-index: 10001; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding: 24px clamp(24px, 6vw, 80px); box-sizing: border-box; background: rgba(0,0,0,.5); }
 @media (max-width: 760px) { .feedback-overlay { justify-content: center; padding: 16px; } }
-@media (prefers-reduced-motion: reduce) { .edge-trigger,.edge-trigger span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .edge-trigger,.edge-trigger span,.round-tooltip { transition: none; } }
 </style>

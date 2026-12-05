@@ -15,6 +15,7 @@ vi.mock('@/utils/draftStore', () => ({
   saveDraftSync: vi.fn(),
   clearDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  newDraftScope: vi.fn((kind: string) => `new:${kind}`),
 }))
 
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))

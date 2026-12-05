@@ -6,7 +6,7 @@ submodule. No commits from the former `~/workspaces/ink-display` repository are 
 
 ## Scope
 
-- `board/`: the running board server, section readers, Mixpanel billing sync,
+- `board/`: the running board server, section readers,
   renderer, device pull/install scripts, launchd templates and existing tests.
 - `kindle/frame_source.py` and `kindle/render.py`: dependencies of the board's
   token reader. The separate Kindle server, device packaging, jailbreak files,
@@ -49,7 +49,7 @@ The import does not copy these private files or external projects:
 | Marketplace credentials | Conf App's `.env.forge.local` (never copy into this directory) |
 | D1 query helper | `~/.claude/skills/conf-app/scripts/d1_query.sh` |
 | Cloud command-line readers | Existing authenticated `gcloud` and `bq` |
-| Mixpanel billing browser | Existing `agent-browser` and private `~/.agent-browser/profiles/mixpanel` profile |
+| AWS inventory and quotes | Existing AWS CLI profile `amp-runner`; private dated credit and pricing observations in the board data directory |
 | Tablet display runtime | Existing `/home/root/.local/share/remarkable-dashboard-runtime/` helpers and libraries; `device/install.sh` is not a fresh-device bootstrap |
 
 The allowlist in `.gitignore` prevents accidental inclusion of local state.
@@ -58,17 +58,18 @@ This local dashboard does not change the Confluence UI or add analytics events.
 
 ## Production path and adoption
 
-Intended source path after this change lands on Conf App's `main`:
+Canonical source path after changes land on Conf App's `main`:
 `~/workspaces/zenuml/conf-app/ink-display/board`.
-The two versioned launchd templates point to that path; they are not automatically
-installed. Existing installed jobs still run from `~/workspaces/ink-display/board`.
-Preparing this snapshot does not restart a service, install on the tablet, or
-change the separate Kindle job.
+The two versioned launchd templates point to that path; editing a template does not
+install it. Inspect `launchctl print gui/$(id -u)/com.pengxiao.remarkable-board` for
+the actual loaded working directory. Device validation may temporarily point only
+the board job at an isolated candidate worktree; retain its previous plist for rollback
+and keep that worktree while the job uses it. Do not modify the separate Kindle job.
 
-After the snapshot lands, adoption requires replacing and reloading the board and
-Mixpanel LaunchAgents with these templates, then checking `/board-id`, the served
-PNG and section refreshes. Keep the current installed plists as rollback copies.
+Adoption requires replacing and reloading the relevant LaunchAgent, then checking
+`/board-id`, the served PNG and section refreshes. A server PNG is not device proof:
+check the tablet's successful draw log and its `/tmp/remarkable-dashboard/board.png`.
+Keep the current installed plists as rollback copies.
 Do not remove the former checkout while the Kindle job or its worktrees use it.
 
-See `board/DESIGN.md` for section contracts and `board/BILLING_SYNC.md` for the
-existing billing ingestion workflow.
+See `board/DESIGN.md` for section contracts.

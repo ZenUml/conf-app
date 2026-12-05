@@ -1,7 +1,8 @@
 import globals from "@/model/globals";
+import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
+import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
 import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
@@ -28,6 +29,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { resolveGraphEditorMode } from "@/utils/graph/boardDocument";
@@ -90,7 +92,14 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
 
   let id: string;
   try {
-    id = await saveToPlatform(diagram);
+    // Transient-access create failures retry automatically (ForgeGraphEditor's
+    // Publishing overlay shows the attempt); see model/saveFailureDiagnosis.ts.
+    id = await saveWithTransientRetry(
+      () => saveToPlatform(diagram),
+      { surface: 'editor', macro_type: 'graph' },
+      globals.apWrapper,
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+    );
   } catch (error) {
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
     // content-property load failed. Retry won't help — direct the user to
@@ -103,9 +112,21 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       return false;
     }
     console.error('saveGraphAndExit failed', error);
+    // The automatic retries gave up on the transient-access shape:
+    // ForgeGraphEditor.vue writes the draft and shows the sticky notice.
+    if (isTransientAccessGiveUp(error)) {
+      trackEvent('save_failed', 'save_failed', 'error', {
+        error_message: String((error as any)?.message || error).substring(0, 500),
+        http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+        error_code: (error as any)?.code,
+        error_shape: (error as any)?.errorShape,
+      });
+      EventBus.$emit('save-failed-transient');
+      return false;
+    }
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
-      http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+      ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
     });
@@ -191,12 +212,12 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     } catch (error) {
       console.error('view.submit/close failed after graph save', error);
       EventBus.$emit('publish-commit-failed', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        new_custom_content_id: id,
-        writeback_required: String(needsWriteback),
-        macro_type: 'graph',
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        newCustomContentId: id,
+        writebackRequired: Boolean(needsWriteback),
+        macroType: 'graph',
+      }));
     }
   }, 500);
   // saveToPlatform succeeded and the redirect is queued — tell the caller to
@@ -350,13 +371,7 @@ async function initializeMacro() {
       // found a real CC on a different storage layer — saving creates a
       // new CC, it cannot overwrite the content property we couldn't read.
       legacyLoadBlocked = false;
-      trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-        surface: 'editor',
-        macro_type: 'graph',
-        recovered_id: String(recovered.id ?? ''),
-        is_copy: doc.isCopy ? 'true' : 'false',
-        ...(recoveryPageId && { page_id: recoveryPageId }),
-      });
+      reportLegacyCustomContentByUuidRestored(storageUuid, 'editor', 'graph', recovered.id, doc.isCopy, recoveryPageId);
     }
   }
 

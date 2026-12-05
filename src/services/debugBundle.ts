@@ -7,6 +7,7 @@
  */
 
 import { DiagramType } from '@/model/Diagram/Diagram';
+import { captureMacroType } from '@/model/captureFailure';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
 
 export interface AppVersion {
@@ -319,4 +320,27 @@ export async function buildAndDownloadDebugBundle(
 
 async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   try { return await fn(); } catch { return fallback; }
+}
+
+/**
+ * Properties of the `debug_bundle_downloaded` click event.
+ * `macro_type` is the canonical diagram-kind name (docs/analytics/property-naming.md, G3).
+ * TODO(property-naming G3): stop sending `diagram_type` on 2027-01-05
+ * (30 days after the release that added `macro_type`).
+ */
+export function debugBundleDownloadedProps(
+  bundle: DebugBundle,
+  serialisedSize: number,
+  actionLocation?: string,
+): Record<string, string | number | boolean | null> {
+  return {
+    macro_type: captureMacroType(String(bundle.identity.diagramType ?? '')),
+    diagram_type: bundle.identity.diagramType,
+    product_type: bundle.identity.productType,
+    had_custom_content_id: !!bundle.identity.customContentId,
+    latest_version_number: bundle.saved.latest?.versionNumber ?? null,
+    error_count: bundle.errors.length,
+    bundle_size_bytes: serialisedSize,
+    ...(actionLocation ? { action_location: actionLocation } : {}),
+  };
 }

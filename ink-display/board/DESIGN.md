@@ -2,6 +2,78 @@
 
 A 1404×1872 grayscale page for the reMarkable 2. The Mac renders it; the tablet pulls it over Wi-Fi.
 
+## Current layout (25 November 2026)
+
+Source: [Conf App Figma, frame 673:3608](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=673-3608).
+This layout supersedes the historical CUSTOMERS/card descriptions below; those readers and
+standalone drawing helpers remain available, not on the screen.
+
+| Screen section | Top | Height | Rows |
+|---|---:|---:|---:|
+| TOKENS | 0 | 210 | three providers |
+| SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
+| REVENUE | 893 | 436 | up to ten transactions, two columns of five |
+| AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
+| GCP + MIXPANEL | 1732 | 140 | left half: GCP cost summary (2x2 TODAY/YESTERDAY/month/credit, 14-day USD bars); right half: Mixpanel monthly event burn-down |
+
+SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP servers were removed; its cost
+summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
+`layout.SIGNAL_CELLS` (`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
+
+- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
+  written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
+  optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; under it the counts by source
+  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to three two-line rows 62 px apart, oldest first
+  (bold customer + right-aligned days, then the ask), `+N more` on the count line. A solid triangle marks rows waiting
+  over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
+  more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
+  CJK text is drawn with the macOS font Hiragino Sans GB, since Inter has no CJK glyphs.
+- FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel `px_usage`,
+  `product = figmamcp`, `calls_ok + calls_err > 0`, distinct `distinct_id` = the site-worker installId), last 14
+  Melbourne days including today, latest value labelled. Includes internal installs.
+- DIAGRAMLY (`sources/diagramly.py`, 15 min): daily bars of signed-in users who generated a diagram (Mixpanel
+  `diagram_generated`, `product_type = diagramly-web`, `environment = production`, `user_id` and `diagram_id`
+  non-empty; distinct `user_id` per Melbourne day). 14 full days plus today, drawn hollow and labelled `today`.
+  Includes internal accounts. The query is a callable `query(first_day, last_day) -> {date: count}`.
+  A cell whose data has `sample: true` prints SAMPLE in its corner.
+
+The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
+numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)
+and two-line rows (name, then place/seats); the independent list can fill from older installs.
+The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
+including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
+table and source timestamps. Up to five VMs use that one table. Six to ten VMs use two
+half-width SERVER/STATUS/USD/H tables, filled left column first, so MACHINE and DISK give way and
+running rows stay first, black-highlighted, at the top left. The ceiling is ten rows (`MAX_SERVER_ROWS`
+in `layout.py`, `MAX_SERVERS` in `sources/aws.py`); beyond it the footer reads `10 of N VMs`. Missing cost days are null, never manufactured zeroes; absent billing
+shows COST DATA UNAVAILABLE rather than a chart.
+
+AWS polls read-only EC2 inventory, EBS sizes and current AZ Spot quotes with profile `amp-runner`
+every five minutes. All enabled regions are queried. Only CI runners are listed: instances with a
+`conf-ci-pool` or `diagramly-ci-pool` tag key (so `amp-runner` stays off). Running instances sort first
+and read `running 3h` (uptime from LaunchTime); stopped ones read `stopped`. The footer states how many
+instances are shown. A runner that starts just after a poll shows as running on the next poll, up to
+5 minutes later, then on the tablet's next pull. Query failures retain the last good cache and eventually mark
+the rail stale. USD/H is a VM price quote, not total cost including disks/network.
+
+Private inputs in `~/.local/share/remarkable-board/` (not in Git):
+
+- `aws-billing.json`: aware ISO `checked_at`, `credits: [{name, remaining, total}]` from the AWS
+  console. Sum **all** credit types. Amount is an estimate; after 24 hours label CREDIT STALE and
+  retain the actual observation date. Missing/undated observations show unknown. No available
+  Cost Explorer access means TODAY/YESTERDAY/month/trend remain unknown, not zero.
+- `aws-prices.json`: aware ISO `checked_at`, `rates: {"region/instance-type": USD-per-hour}` from
+  official Linux On-Demand pricing. Quotes expire after 24 hours, then show unknown.
+- `gcp-prices.json`: same timestamp rule, keys `region/machine/provisioning-model` (STANDARD/SPOT).
+  This prevents applying On-Demand rates to Spot machines. Quotes are official catalog observations,
+  not Figma snapshot values. Missing/expired quotes show unknown.
+
+GCP spend stays on the BigQuery billing export, before credits. Credit still comes from the
+existing Kindle-owned `gcp_cost.json`; its observation time is preserved and stale credit is labelled.
+No Confluence UI is changed, so Storybook/tunnel/staging are not
+applicable; validation is Python tests, full-resolution rendering, and the tablet pull/draw path.
+
 ```
 Mac (launchd, port 8766)                          reMarkable 2
  sources/*.py  -> store (one JSON per section)
@@ -17,7 +89,7 @@ Mac (launchd, port 8766)                          reMarkable 2
 | revenue | 1 h | Marketplace sales transactions export; `vendorAmount` by `saleDate`, refunds negative |
 | gcp | 5 min | `gcloud compute instances list` + BigQuery billing export + `~/.local/share/kindle-quota/gcp_cost.json` (credit) |
 | customers | 12 h | notes file `~/.local/share/remarkable-board/customers.json` (hand-edited) + Marketplace licence export (seats, product, region/country) |
-| mixpanel | 5 min | private organization billing snapshot and observed-only history |
+| mixpanel | 1 h | Mixpanel JQL, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
 | sites | 24 h | Marketplace licence export + D1 `ForgeInstallation` + usage |
@@ -77,7 +149,7 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,
   y 36..152: dotted guides at 100% (y 36) and 50% (y 94), 2 px black dashed diagonal top-left to bottom-right (even use),
   solid baseline y 155, curve 4 px. Dividers x 482 and 932, y 30..178. Cursor's 100% guide stops at x 1281 for the
-  battery: outline 56×26 at (1293, 32), tip 5×12 at (1351, 39), fill width = 30 × level/100 at (1298, 37).
+  battery: outline 56×26 at (1293, 32), tip 5×12 at (1351, 39), fill width = 46 × level/100 at (1298, 37), so 100% fills the inside of the outline with a 2 px gap on each side.
   Available space on the Mac's data volume appears below the battery as a number followed by GB.
 - Per-provider update time: local HH:MM, 24 bold black (same size as the reset text, bold so it reads on e-ink),
   right-aligned to the chart's right edge (x0+400) on the reset row (baseline 177). Over 30 minutes old:
@@ -127,35 +199,64 @@ Bounced/failed are bold. Draft never means sent. Missing outbox means reply not 
 not proof no manual reply exists. Null support outcome means no outcome recorded, not proof
 the customer has not replied. An empty successful query says No requests recorded.
 
-## Mixpanel billing usage
+## Bottom row: GCP and Mixpanel event burn-down (4 December 2026)
 
-The CUSTOMERS left column shows organization-wide Mixpanel Events and Session Replay usage.
-Its stale rail marker follows the Mixpanel cache; right cards and other sections are unchanged.
-Private `~/.local/share/remarkable-board/mixpanel-usage.json` has `organization`, aware ISO
-`checked_at`, calendar `period_start` inclusive / `period_end` exclusive (`YYYY-MM-DD`),
-`events: {used,limit}`, `session_replay: {used,limit}`, and optional `source_url`. This is a
-browser billing snapshot, not a live API query. An external browser check refreshes this snapshot hourly. The local 300-second read preserves
-`checked_at`; rereading the file does not claim a new billing observation.
-Usage must be finite/nonnegative; limits finite/positive. Over-quota counts stay exact while
-remaining clamps to zero. Invalid/missing input raises and Store retains its last good cache.
-Snapshot age over three hours (three hourly checks) says STALE. At cycle end the cells show N/A / PERIOD EXPIRED
-and omit old counts. Calendar boundaries use Australia/Melbourne.
+The 140 px GCP row is split at `DIV`. The left half is the GCP cost summary in compact form
+(`layout.draw_gcp_compact`: TODAY/YESTERDAY over month/credit, 14 USD bars from x 420). AWS keeps the
+full-width `draw_cloud_summary`. The right half answers "will this month stay under the 1,000,000-event
+quota" (`layout.draw_mixpanel`, data from `sources/mixpanel.py`, hourly).
 
-Output has `checked_at`, `period_start`, `period_end`, both metrics with `used`, `limit`,
-`remaining`, and `history` points `{checked_at,events,session_replay}` (remaining percentages).
-Private `mixpanel-usage-history.json` stores `{cycle:[start,end],points:[...]}`. Advisory locking
-and atomic random 0600 files protect writes. Equal observation timestamps deduplicate; points
-sort by actual time and reset for a new cycle. No month-start point or past sample is invented.
-Real counter corrections may move usage up or down.
-
-Each cell shows percent LEFT, used / limit, period end and observation time. The dashed downward
-100%→0% diagonal spans the full cycle, with dotted 100%/50% guides and a baseline. Solid ink
-contains only actual observed history: the first snapshot produces a single point.
+- Source: one JQL query, read-only, service account from `.env.mixpanel` through the Mixpanel skill's
+  `mp_query.py`. It counts every event except `$mp_session_record` per UTC hour, from 7 days before the
+  month start to today. The project timezone is UTC and the billing month is the UTC calendar month.
+- Calibration (2026-12-04): the project's November total was 4,149,705 events, of which 3,136,621 were
+  `$mp_session_record` (session replay, billed on its own quota). Without them: 1,013,085. Each of the 20
+  distinct November billing readings (the last, 972,856, first shown 29 Nov 17:59 UTC and never updated)
+  was 0.1% to 0.8% above the project count up to the same moment, so the gap is under the 2% limit and
+  the cell is not marked "project only". November itself ended over the quota (about 1.01M to 1.02M).
+- Rate (estimate, not a billing verdict; the cell says `estimate (JQL, calibrated to billing)`): with a
+  change point in the past, events in complete UTC hours since the change point over those hours; once 24
+  complete hours have passed, the last 24 complete hours. The change point is `sources.mixpanel.CHANGE_POINT`
+  (2026-12-04T03:30Z: FigmaMCP `tool_called` stopped and conf-app event sampling rolled out), overridable with
+  `mixpanel_change_point` (aware ISO) in `~/.local/share/remarkable-board/config.json`. With no change point, or
+  no complete hour since it yet, the rate is the mean of the last 7 complete UTC days. Projection: from now to
+  the month end at that rate. A threshold already passed keeps the date it was actually passed; a threshold not
+  reached by the month end shows `—`.
+- Chart: x = day 1 to month end; y = cumulative events, scale top = max(quota, projected month end, used)
+  plus 8%. Thin dashed diagonal = even use from 0 to the quota at month end; dashed gray lines at 800K and
+  900K; solid line at 1M; solid thick line = actual; thick dashed line = projection; a short tick under the
+  axis labelled `cut 4 Dec` marks the change point. Beside it: used, projected month end with the
+  rate (`by 31 Dec · 19K/day`), headroom (or `over by`), and the CROSSES column for 1M/900K/800K (bold = already passed).
+- `cache/mixpanel-burn.json` (flat, atomic) is the same dict for other readers such as the finance bot:
+  `quota`, `month`, `days_in_month`, `daily[{date,events,partial}]`, `cumulative[{date,events}]`,
+  `used`, `rate{per_day,days,window}`, `projection[{date,events}]` (first point is now, with `at`),
+  `projected_month_end`, `headroom`, `crossings{"800000"|"900000"|"1000000": {date,kind}|null}`,
+  `change_point` (ISO or null), `rate_basis{kind: since_change_point|last_24h|last_7_days, from, to, hours,
+  events}`, `updated_at`. A failed query leaves both this file and the board cache unchanged; the cell heading
+  reads `STALE` after three hours.
+- Retired: the browser billing capture (`mixpanel_read.py`, `billing_sync.py`, `BILLING_SYNC.md`,
+  LaunchAgent `com.pengxiao.remarkable-mixpanel`), which failed from 1 December with
+  `verified_period_start_required`, and its snapshot-driven source and drawer.
 
 ## Start-up and low battery
 
 - After boot Wi-Fi can come up after the service. Before the first fetch the service waits up to `START_NET_WAIT` seconds (default 90, `0` skips) for `wlan0` to be up with a default route. The poll runs even if the network never came up.
-- `LOW_BATTERY` (percent, default 15, `0` turns it off) and `LOW_INTERVAL` (seconds, default 3600) set the low-battery rule. The tablet is low when the level is a number at or below `LOW_BATTERY` and it is not `Charging` or `Full`. A missing or non-numeric level is never low.
+- By default the board keeps pulling at its normal interval at any battery level: a board that stops updating is no use, and the battery icon in the top right corner already shows the level. The low-battery pause below is opt-in.
+- `LOW_BATTERY` (percent, default `0` = off; was 15 before 2026-12-03) and `LOW_INTERVAL` (seconds, default 3600) set the opt-in low-battery rule. The tablet is low when the level is a number at or below `LOW_BATTERY` and it is not `Charging` or `Full`. A missing or non-numeric level is never low.
 - While low, the service does not fetch and does not wake Wi-Fi more than once per `LOW_INTERVAL`: with `SLEEP=1` it suspends for that time, otherwise it waits awake.
-- On entering low mode it draws one notice, `BATTERY n% - PLEASE CHARGE`, with `fbink`: a black band 192 px high across the middle of the page (y 840 to 1032), white text 64 px in the tablet's own `NotoSans-Bold.ttf`. If that font file is missing it is one inverted line in `fbink`'s builtin font. It draws only when the display server is already running and never starts it, because the display server itself needs 20% battery to start. After a reboot below 20% the screen shows nothing new until the tablet has charged.
+- On entering low mode it draws one notice, `BATTERY n% - PLEASE CHARGE`, with `fbink`: a black band 192 px high across the middle of the page (y 840 to 1032), white text 64 px in the tablet's own `NotoSans-Bold.ttf`. If that font file is missing it is one inverted line in `fbink`'s builtin font. It draws only when the display server is already running and never starts it, because the display server needs a minimum battery level to start: 5% on system 3.29 (`MIN_BATTERY` in `display_compat_329.sh`, 20% until 2026-12-03) and 20% on 3.11 (`display_compat_311.sh`, kept in the separate remarkable repo). After a reboot below that level the screen shows nothing new until the tablet has charged.
 - When the tablet is charging or above the level again, polling resumes and the next good draw is a full refresh, even if the picture is unchanged. That removes the notice.
+
+## System 3.29.1.0
+
+The display server is the xochitl binary of system 3.3.2.1666 with the rm2fb server library loaded into it; `fbink` draws through the rm2fb client library. Both were proven on system 3.11.2.5. On 3.29.1.0 (C library 2.43, against 2.35 on 3.11.2.5) both end with a segmentation fault (measured 2026-12-02). Inside a chroot of a 3.11.2.5 root file system they work on the 3.29 kernel.
+
+| System (`REMARKABLE_RELEASE_VERSION` in `/usr/share/remarkable/update.conf`) | Display server start | `fbink` |
+|---|---|---|
+| `3.29.1.0` | `display_compat_329.sh start`: display server inside the chroot | through `chroot` |
+| any other value, or no file | `display_compat_311.sh start`, as before | direct, as before |
+
+- The 3.11.2.5 root file system is one image file on the tablet, `/home/root/.local/share/remarkable-dashboard-root311/root311.img` (283,115,520 bytes). It is a bit-for-bit copy of the tablet's 3.11.2.5 system slot, made with `dd` and checked by SHA-256; the hash is in `SHA256SUMS` beside it. It is not in this repository. Without that image or a system slot that still holds 3.11.2.5, this mode cannot be rebuilt.
+- `display_compat_329.sh` mounts the image read-only through a loop device at `/tmp/remarkable-root311` and binds `/dev`, `/proc`, `/sys`, `/tmp`, `/home`, `/run` and `/dev/shm` into it. Every mount is private. The mounts stay until the next reboot; never remove the mount point with `rm -r` while it is mounted, because `/home` is bound inside it.
+- The low-battery notice font is opened inside the chroot, so `board_pull.sh` checks for the font file under the chroot root.
+- A system update removes the board's unit from `/etc/systemd/system`, makes a new SSH host key, turns SSH over Wi-Fi off and overwrites the other system slot. On the tablet the update units (`update-engine.service`, `swupdate.service`, `swupdate.socket`) are masked. To allow updates again: `systemctl unmask` those three, then `systemctl start swupdate.socket swupdate.service update-engine.service`.

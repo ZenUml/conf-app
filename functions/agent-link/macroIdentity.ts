@@ -186,7 +186,7 @@ export function macroKeyFor(identity: MacroIdentity, diagramType: string): strin
     base = identity.variant === 'lite' || identity.variant === 'full' ? 'zenuml-graph-macro' : null;
   } else if (folded === 'openapi') {
     // Present on lite/full AND asyncapi — the asyncapi manifest strip keeps
-    // zenuml-openapi-macro (CLAUDE.md, Product variants).
+    // zenuml-openapi-macro (docs/reference/project-orientation.md, Product variants).
     base = identity.variant === 'diagramly' ? null : 'zenuml-openapi-macro';
   } else if (folded === 'asyncapi') {
     // The AsyncAPI app, plus Lite and Full since ADR-0005 (manifest.yml keeps

@@ -144,7 +144,7 @@ describe("workflows that install Playwright browsers", () => {
       .filter(([, job]) => (job.steps ?? []).some((step: any) => /playwright install/.test(step.run ?? "")))
       .map(([id, job]) => {
         // A reusable workflow may take the runner as an input. Its hosted default is
-        // what installs browsers; the gcp-conf pool skips the install and runs the
+        // what installs browsers; the aws-conf pool skips the install and runs the
         // shards in the Playwright noble (24.04) container instead.
         const fromInput = /^\$\{\{\s*inputs\.([\w-]+)\s*\}\}$/.exec(String(job["runs-on"]));
         const runner = fromInput

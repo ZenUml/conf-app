@@ -226,7 +226,7 @@ describe('macroKeyFor', () => {
   });
 
   it('keeps openapi on asyncapi, because that variant ships both API editors', () => {
-    // CLAUDE.md, Product variants: the asyncapi manifest strip keeps
+    // docs/reference/project-orientation.md, Product variants: the asyncapi manifest strip keeps
     // zenuml-openapi-macro alongside the asyncapi macros.
     expect(macroKeyFor(async, 'openapi')).toBe('zenuml-openapi-macro');
     expect(macroKeyFor(lite, 'openapi')).toBe('zenuml-openapi-macro-lite');

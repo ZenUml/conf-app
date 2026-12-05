@@ -1,3 +1,4 @@
+import { decideDecemberEmergencySample } from "../../src/lib/decemberEmergencySampling.js";
 import type { D1Database } from "@cloudflare/workers-types";
 import {
   isMixpanelDisabled,
@@ -114,6 +115,9 @@ async function logRequest(env: Env, db: D1Database, request: Request, icon: stri
     .bind(requestedDate)
     .first<{ n: number }>();
   if (!today || typeof today.n !== "number" || today.n > MIXPANEL_MAX_PER_DAY) return;
+  // December 2026 emergency window: keep 10%, stamped (src/lib/decemberEmergencySampling.js).
+  const sample = decideDecemberEmergencySample("macro_icon_requested");
+  if (!sample) return;
 
   const event: MixpanelServiceEvent = {
     event: "macro_icon_requested",
@@ -136,6 +140,7 @@ async function logRequest(env: Env, db: D1Database, request: Request, icon: stri
       $city: str(cf.city),
       $region: str(cf.region),
       mp_country_code: str(cf.country),
+      ...sample,
     },
   };
   // The Import API does not geolocate by request IP when no `ip` property is sent.

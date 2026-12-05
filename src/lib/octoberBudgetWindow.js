@@ -23,3 +23,12 @@ export function isEventBudgetActive(now = Date.now()) {
 export function isNovemberReplayBudgetActive(now = Date.now()) {
   return now >= NOVEMBER_START_UTC && now < DECEMBER_START_UTC;
 }
+
+// December 2026 emergency event budget (owner, 2026-12-04): cut the whole
+// Mixpanel project to about 20k events a day for the UTC month of December
+// 2026. Rates and events: src/lib/decemberEmergencySampling.js. From
+// 2027-01-01 UTC the earlier rates return without a deploy; review then.
+const JANUARY_2027_START_UTC = Date.UTC(2027, 0, 1);
+export function isDecemberEmergencyBudgetActive(now = Date.now()) {
+  return now >= DECEMBER_START_UTC && now < JANUARY_2027_START_UTC;
+}

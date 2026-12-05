@@ -90,6 +90,7 @@ import type {
   CopySource,
   CreateNotFoundShape,
   SaveFailureProbeStatus,
+  SpaceProbeStatus,
   ArchitectureTokenLookupOutcome,
   ArchitectureTokenStaleReason,
   ArchitectureTokenIndexSource,
@@ -416,6 +417,9 @@ export type AnalyticsProperties = {
   current_markdown_count?: number;
   previous_unknown_count?: number;
   current_unknown_count?: number;
+  // AsyncAPI member of the same COUNT_FIELDS family (registered 2026-12-05).
+  previous_asyncapi_count?: number;
+  current_asyncapi_count?: number;
   failure_stage?: string;
   completed_type_count?: number;
   last_completed_type?: string;
@@ -1098,6 +1102,14 @@ export type AnalyticsProperties = {
   // carries `sample_rate`. Absent when the browser cannot remember (no storage,
   // no macro id): that event is emitted.
   view_of_day?: "first" | "repeat";
+  // license_notice_shown: the dedupe rule the event was sent under. 2 = once per
+  // user x site x UTC day (from the release of PR #1401). Absent = earlier
+  // builds: first per browser x macro x UTC day plus 10% of repeats.
+  dedupe_version?: number;
+  // Marks a coverage event (one per unit, never sampled, no sample_rate), so
+  // it is not confused with sampled events. license_notice_shown:
+  // "user_site_utc_day".
+  coverage_unit?: "user_site_utc_day";
   // #113: body classification at render time (default starter / authored / empty). Wipe detection.
   content_state?: ContentState;
   // Full only: Forge `license.active` at render time. Absent on other variants
@@ -1291,8 +1303,9 @@ export type AnalyticsProperties = {
   // data-loss round-trip check), so a rejected op's size can be correlated with
   // the reject reason. Their dedicated event (agent_link_guardrail_rejected)
   // was deleted 2026-09-02 as never-emitted; these ride other agent_link events.
-  input_len?: number;
-  output_len?: number;
+  // Characters; named by rule N7 of docs/analytics/property-naming.md (were input_len / output_len).
+  input_source_length?: number;
+  output_source_length?: number;
   // G (agent_link_session_resumed only): elapsed ms between the paired
   // agent_link_session_suspended and this resume. Absent when the session
   // never actually suspended (e.g. a duplicate/no-op resume signal).
@@ -1488,6 +1501,29 @@ export type AnalyticsProperties = {
   can_create_attachment?: boolean;
   can_create_page?: boolean;
   can_update_page?: boolean;
+  // Host page createdAt (ISO) when the probe could read the page.
+  page_created_at?: string;
+  // Space control read, made only when the page probe answered
+  // page_unreachable: tells "caller lost the whole space" (not_visible) from
+  // a page-level cause (ok). space_probe_http_status carries the error status.
+  space_probe_status?: SpaceProbeStatus;
+  space_probe_http_status?: number;
+  // saveWithTransientRetry: 0-based attempt that failed, and whether another
+  // automatic attempt follows. Only the bare Not Found + page_unreachable
+  // shape is ever scheduled.
+  auto_retry_attempt?: number;
+  auto_retry_scheduled?: boolean;
+  // Real HTTP status and Atlassian trace id (first of atl-traceid,
+  // x-trace-id, atl-request-id, x-arequestid, x-b3-traceid) of a failed
+  // custom-content write and of the two save-failure probe GETs. Lets
+  // Atlassian support find the request. No user content.
+  response_http_status?: number;
+  trace_id?: string;
+  trace_header?: string;
+  probe_response_status?: number;
+  probe_trace_id?: string;
+  draft_probe_response_status?: number;
+  draft_probe_trace_id?: string;
   // Attachment upload failures (#392). `via_app_fallback` is true when the
   // user-side write 401/403'd and the app-authenticated fallback
   // (/forge-upload-attachment) was attempted before this failure — so the
@@ -1505,6 +1541,10 @@ export type AnalyticsProperties = {
   // another iframe, #75) and the upload then landed as a new version. Absent on
   // every ordinary create/update.
   recovered_from?: 'same_name_400';
+  // `attachment_upload_succeeded` with `recovered_from` only: which re-read
+  // resolved the existing attachment. 'v1' is the write's own API; 'v2' is the
+  // fallback read (now, then once after 1.5 s) used when v1 returned nothing.
+  recovered_read_via?: 'v1' | 'v2';
   // `attachment_upload_succeeded` with `recovered_from: 'same_name_400'` only:
   // the v1 re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
@@ -1544,6 +1584,16 @@ export type AnalyticsProperties = {
   retry_after_s?: number;
   cooldown_ms?: number;
   cooldown_remaining_ms?: number;
+  // attachment_upload_suppressed: why the view-time backup upload was skipped
+  // ('permission_denied': 403 PermissionException for the user and the app
+  // fallback on this page in the last 24 h), how many uploads this account has
+  // skipped on the page since that denial, and the denial's age.
+  // attachment_upload_failed: `denial_memoized` is true on the failure that
+  // started such a window.
+  suppress_reason?: 'permission_denied';
+  suppressed_count?: number;
+  denied_age_ms?: number;
+  denial_memoized?: boolean;
   // load_custom_content_v2_missing: why the custom content could not be
   // loaded. `load_status` is 'not_found' only for an all-404 NOT_FOUND
   // envelope (the case that triggers recovery), else 'other_error';
@@ -1562,8 +1612,8 @@ export type AnalyticsProperties = {
   // chars (utils/fetchErrorDiagnostics.ts).
   error_class?: 'thrown' | 'structured' | 'malformed';
   error_message?: string;
-  // customcontent_orphan_observed: the by-id GET (the "direct fetch") that ran
-  // before any probe. Without these, `recoverable: 'probe_skipped_no_probe_result'`
+  // customcontent_orphan_observed and customcontent_fetch_unavailable (#1014):
+  // the by-id GET (the "direct fetch") that ran before any probe. Without these, `recoverable: 'probe_skipped_no_probe_result'`
   // could not say whether the fetch hit a 403, a 5xx, a thrown request or a
   // malformed body — they all collapsed to "no probe result" (#148).
   // `direct_fetch_status` mirrors fetchCustomContentByIdV2WithStatus;
@@ -1583,4 +1633,161 @@ export type AnalyticsProperties = {
   // Build info — auto-enriched from VITE_APP_VERSION / VITE_APP_COMMIT
   app_version?: string;
   app_commit?: string;
+
+  // ---------------------------------------------------------------------------
+  // Registered 2026-12-05 from propertyRegistryBaseline.json: names sent before
+  // the registry check (#1412). Types follow the current call sites; names and
+  // values are unchanged. Several overlap with older names (see the PR); do not
+  // rename them here, renames break saved Mixpanel reports.
+
+  // Legacy trackEvent() envelope (src/utils/window.ts) and the backend export
+  // upload outcome (functions/forge-upload-attachment.ts).
+  /** trackEvent() category argument; "unknown" when none was passed. */
+  event_category?: string;
+  /** trackEvent() label argument; "" when none was passed. */
+  event_label?: string;
+
+  // Paywall / upgrade prompt (trackUpgradeEvent, mountPaywallGate).
+  /** Paywalled action. Same members as PaywallActionType (src/utils/paywall/mountPaywallGate.ts). */
+  action_type?: 'page_editor' | 'page_editor_create' | 'byline_create' | 'fullscreen_viewer';
+  /** Milliseconds the upgrade modal had been open (replaces time_spent / time_to_decision, which were seconds). */
+  modal_open_duration_ms?: number;
+  /** Advocacy draft preview toggled open (true) or closed (false). */
+  expanded?: boolean;
+  /** Extension request click: request details were copied to the clipboard. */
+  copied_request_details?: boolean;
+  /** Extension request click: the support request URL opened. */
+  request_url?: string;
+  /** "Continue editing" attempts left before / after this click. */
+  remaining_attempts_before?: number;
+  remaining_attempts_after?: number;
+  /** Where the continue-attempt counter is stored. */
+  storage_source?: 'local_storage';
+  /** Paywall warning banner severity. */
+  severity?: 'none' | 'warning' | 'critical';
+  /** Macros used as a percentage of the plan limit (rounded). */
+  macro_usage_pct?: number;
+
+  // Orphaned custom content recovery (src/utils/orphanTelemetry.ts and the
+  // per-macro open paths).
+  /**
+   * Same value as `macro_type`, sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
+  diagram_kind?: 'sequence' | 'graph' | 'openapi' | 'embed';
+  /**
+   * Probe verdict. An enum, not a string boolean: the two `probe_skipped_*`
+   * values mean no probe ran. Rule R5 lists it as the one permitted exception.
+   */
+  recoverable?: 'true' | 'false' | 'probe_failed' | 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result';
+  recovery_used?: boolean;
+  /** Same-page children that matched the orphan's diagram body. */
+  candidate_count?: number;
+  page_children_total?: number;
+  /** Probe exception message. */
+  probe_error_message?: string;
+  /** Present (true) only when the page-children listing was cut short. */
+  truncated?: true;
+  /** Custom content id the orphan or legacy macro was recovered to. */
+  recovered_custom_content_id?: string;
+  /** Opened macro is a page copy. */
+  is_copy?: boolean;
+  old_custom_content_id?: string;
+  /** Custom content id created by a save or repair. */
+  new_custom_content_id?: string;
+  /** Embed macro: the custom content id the user picked. */
+  selected_custom_content_id?: string;
+  /** Save needed a macro-config writeback. */
+  writeback_required?: boolean;
+
+  // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  legacy_uuid?: string;
+  value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
+
+  // Editor open / save (src/forgeIndex.ts, forge-*-editor.ts, Header.vue).
+  /** Macro editor opened to insert a new macro. */
+  inserting?: boolean;
+  /** Macro editor opened from the macro config panel. */
+  configuring?: boolean;
+
+  // Viewer (src/components/Viewer/GenericViewer.vue).
+  /** load_failed_shown: the failed load had a custom content id or not. */
+  state?: 'with_id' | 'no_id';
+  /**
+   * Diagnostic bundle and PNG attachment upload: same value as `macro_type`,
+   * sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
+  diagram_type?: string;
+  had_custom_content_id?: boolean;
+  latest_version_number?: number | null;
+  error_count?: number;
+  bundle_size_bytes?: number;
+
+  // PNG attachment upload (src/model/Attachment.ts, functions/forge-upload-attachment.ts).
+  /** Hash of the PNG content used to skip unchanged uploads. */
+  content_hash?: string;
+  attachment_id?: string;
+  /** Attachment id written by the app fallback. */
+  fallback_attachment_id?: string;
+  /** The upload ran as part of a save. */
+  from_save?: boolean;
+
+  // Forge export (src/export.js, src/asyncapi-export.js; Forge backend JavaScript).
+  /** Export requested by Confluence: 'word', 'pdf' or the host's exportType. */
+  format?: string;
+  /** AsyncAPI export path; only 'asyncapi_spec' is sent. */
+  export_path?: 'asyncapi_spec';
+  error_stack?: string;
+  media_width_px?: number | null;
+  media_height_px?: number | null;
+  /** The export retried the attachment read as the user. */
+  used_asuser_fallback?: true;
+  fallback_http_status?: number;
+  fallback_error_name?: string;
+
+  // Agent Link MCP (functions/agent-link/).
+  /** The MCP client declared the UI extension capability. */
+  client_declares_ui?: boolean;
+  /** Negotiated MCP protocol version string. */
+  protocol_version?: string;
+  oauth_client_id?: string;
+  oauth_client_name?: string;
+  /** Short detail beside `reason` on a failed MCP Apps view (truncated). */
+  reason_detail?: string;
+
+  // Backend (functions/).
+  /** app_installed: the installer account id was present. */
+  installer_known?: boolean;
+  /** Lite-to-Full conversion job. */
+  convert_scope?: 'space' | 'pages';
+  convert_page_count?: number;
+  /** Job status reported by the conversion worker. */
+  convert_status?: string;
+  /**
+   * macro_convert_job_completed: the job's merged stats, mapped from the D1
+   * camelCase keys by conversionStatsProps (functions/conversion/service.ts).
+   */
+  convert_pages_total?: number;
+  convert_pages_succeeded?: number;
+  convert_pages_failed?: number;
+  convert_macros_converted?: number;
+  convert_macros_skipped_embed?: number;
+  convert_macros_skipped_asyncapi?: number;
+  convert_macros_skipped_unknown_key?: number;
+  convert_macros_skipped_body_missing?: number;
+  /** Fullscreen recovery support command id (opaque). */
+  support_command_id?: string;
+
+  // Settings pages, document picker, analytics dashboard.
+  /** Global settings route. */
+  page_type?: 'global_settings_get_started' | 'ai_aide';
+  /** Get Started page content version, e.g. '2025.04'. */
+  version?: string;
+  /** Internal analytics dashboard: report id, saved-view slug, CSV export. */
+  report?: string;
+  slug?: string;
+  file_name?: string;
+  row_count?: number;
 };

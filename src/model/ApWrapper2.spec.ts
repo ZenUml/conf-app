@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ApWrapper2, { customContentNextUrl, SEARCH_CUSTOM_CONTENT_MAX_ITEMS } from './ApWrapper2';
 import { trackEvent, connectKeyOverride } from '@/utils/window';
 import { forgeRequest } from '@/utils/requestUtil';
+import { withResponseMeta } from '@/utils/responseMeta';
 import { requestConfluence } from '@forge/bridge';
 
 vi.mock('@/utils/window', () => ({
@@ -305,7 +306,7 @@ describe('ApWrapper2', () => {
       );
     });
 
-    it('should use unknown as http_status when error has no status property', async () => {
+    it('omits http_status when the error has no status (rule N8: never the string unknown)', async () => {
       const content = buildContent(5);
       const diagram = buildDiagram();
       const errorWithoutStatus = new Error('Something went wrong');
@@ -316,8 +317,27 @@ describe('ApWrapper2', () => {
 
       expect(trackEvent).toHaveBeenCalledWith(
         'update_custom_content_error', 'update_custom_content_error', 'error',
-        expect.objectContaining({ http_status: 'unknown' })
+        expect.objectContaining({ error_message: 'Something went wrong' })
       );
+      const props = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'update_custom_content_error')![3] as Record<string, unknown>;
+      expect(props).not.toHaveProperty('http_status');
+    });
+
+    // docs/analytics/property-naming.md G4: free-text error is error_message, not detail.
+    it('create_custom_content_no_id sends the cause as error_message', () => {
+      expect(() => (wrapper as any).assertSavedCustomContent({ errors: [{ status: 400 }] }, 'create')).toThrow();
+      const call = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'create_custom_content_no_id')!;
+      const props = call[3] as Record<string, unknown>;
+      expect(typeof props.error_message).toBe('string');
+      expect(props.error_message).toContain('"status":400');
+      expect(props).not.toHaveProperty('detail');
+    });
+
+    it('save_existence_check_failed sends the fetch detail as error_message', async () => {
+      vi.spyOn(wrapper as any, 'fetchCustomContentByIdV2WithStatus').mockResolvedValueOnce({ status: 'other_error', errorDetail: 'HTTP 429' });
+      await expect(wrapper.saveCustomContentV2('cc-1', buildDiagram())).rejects.toThrow(/existence check/);
+      const call = vi.mocked(trackEvent).mock.calls.find(([, action]) => action === 'save_existence_check_failed')!;
+      expect(call[3]).toEqual({ custom_content_id: 'cc-1', error_message: 'HTTP 429' });
     });
 
     // Regression: 2026-08 update_custom_content_error incident (issue #500). A macro
@@ -561,7 +581,7 @@ describe('ApWrapper2', () => {
       );
     });
 
-    // Customer ZEN-1170: gip-onshore page 5553291265 had orphan child CC
+    // Customer ZEN-1170: example-tenant page 5553291265 had orphan child CC
     // 5553291585 stored under the legacy `zenuml-content-graph` type. A
     // sequence-only probe would have reported recoverable=false on the
     // single case we already know is fixable. This test guards against
@@ -2385,8 +2405,114 @@ describe('ApWrapper2', () => {
 
       const diagnosis = await wrapper.diagnoseCreateNotFound();
 
-      expect(forgeRequest).toHaveBeenCalledTimes(2);
-      expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+      // Two page reads; a third (space control read) follows only when the
+      // context names a space — covered in the describe block below.
+      expect(forgeRequest).toHaveBeenNthCalledWith(1, '/wiki/api/v2/pages/456?include-operations=true', 'GET', undefined);
+      expect(forgeRequest).toHaveBeenNthCalledWith(2, '/wiki/api/v2/pages/456?include-operations=true&get-draft=true', 'GET', undefined);
+      expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+    });
+
+    it('records the real HTTP status and trace id of both probe GETs', async () => {
+      const page = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'p-1', trace_header: 'atl-traceid' });
+      const draft = withResponseMeta(structuredClone(notFound), { http_status: 404, trace_id: 'd-2', trace_header: 'atl-traceid' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(page).mockResolvedValueOnce(draft);
+
+      const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+      expect(diagnosis).toMatchObject({
+        probe_response_status: 404, probe_trace_id: 'p-1',
+        draft_probe_response_status: 404, draft_probe_trace_id: 'd-2',
+      });
+    });
+
+    it('records the HTTP status and trace id of the failed create on the thrown error and on create_custom_content_no_id', async () => {
+      const body = withResponseMeta({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] },
+        { http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce(body);
+      let thrown: any;
+      try { await wrapper.createCustomContentV2(buildDiagram()); } catch (e) { thrown = e; }
+      expect(thrown).toMatchObject({ errorShape: 'bare_not_found', responseHttpStatus: 200, traceId: 'c-9', traceHeader: 'x-trace-id' });
+      const { trackEvent } = await import('@/utils/window');
+      expect(trackEvent).toHaveBeenCalledWith('create_custom_content_no_id', 'create_custom_content_no_id', 'error',
+        expect.objectContaining({ response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id' }));
+    });
+
+    describe('space-level control read when the host page is unreachable', () => {
+      let forgeGlobalMod: any;
+      beforeEach(async () => {
+        forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+      });
+      afterEach(() => {
+        (forgeGlobalMod.default as any).forgeContext = null;
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      });
+      function setSpace(space: Record<string, unknown>) {
+        (forgeGlobalMod.default as any).forgeContext = {
+          extension: { content: { id: '456', type: 'page' }, space },
+        };
+        (wrapper as any).currentSpace = undefined;
+        (wrapper as any).currentPageId = undefined;
+      }
+
+      it('reads the space by id and records ok when the caller can still see the space', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ id: '789', key: 'S', type: 'global' });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces/789', 'GET', undefined);
+        expect(diagnosis).toEqual({
+          probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404,
+          space_probe_status: 'ok',
+        });
+      });
+
+      it('records not_visible with the status when the space read 404s too', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found', detail: null }] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible', space_probe_http_status: 404 });
+      });
+
+      it('falls back to a ?keys= listing when the context has only the space key', async () => {
+        setSpace({ key: 'S K' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ results: [] });
+
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+        expect(forgeRequest).toHaveBeenNthCalledWith(3, '/wiki/api/v2/spaces?keys=S%20K&limit=1', 'GET', undefined);
+        expect(diagnosis).toMatchObject({ space_probe_status: 'not_visible' });
+      });
+
+      it('does not read the space when the page probe succeeded', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest).mockResolvedValueOnce(pageOnlyBody);
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(forgeRequest).toHaveBeenCalledTimes(1);
+        expect(diagnosis.space_probe_status).toBeUndefined();
+      });
+
+      it('keeps the page verdict and records failed when the space read throws', async () => {
+        setSpace({ id: '789', key: 'S' });
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce(notFound)
+          .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        const diagnosis = await wrapper.diagnoseCreateNotFound();
+        expect(diagnosis).toMatchObject({ probe_status: 'page_unreachable', space_probe_status: 'failed' });
+      });
     });
 
     it('does not retry on a non-404 error envelope and keeps its status (the v1 route answered 410 Gone)', async () => {
@@ -2396,6 +2522,156 @@ describe('ApWrapper2', () => {
 
       expect(forgeRequest).toHaveBeenCalledTimes(1);
       expect(diagnosis).toEqual({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 410 });
+    });
+  });
+  // A macro hosted in a Confluence BLOG POST: the Forge context reports
+  // extension.content = { id, type: 'blogpost' }. The v2 custom-content POST
+  // must name the blog post as `blogPostId` — `pageId` with a blog post id
+  // answers 404 "Unable to find container content. Container content type is
+  // page" (lite-stg, 2026-12-04), so no diagram could ever be created in a
+  // blog post. Blog-hosted custom content comes back with `blogPostId` and no
+  // `pageId`, which the same-page and copy checks must treat as the container.
+  describe('blog post host', () => {
+    let forgeGlobalMod: any;
+    beforeEach(async () => {
+      forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+    });
+    afterEach(() => {
+      (forgeGlobalMod.default as any).forgeContext = null;
+    });
+
+    function setHost(content: Record<string, unknown>) {
+      (forgeGlobalMod.default as any).forgeContext = {
+        extension: { content, space: { id: '789', key: 'S' } },
+      };
+    }
+
+    function postedBody() {
+      const call = vi.mocked(forgeRequest).mock.calls.find(
+        (c) => c[0] === '/wiki/api/v2/custom-content' && c[1] === 'POST',
+      );
+      expect(call).toBeDefined();
+      return call![2] as Record<string, unknown>;
+    }
+
+    // Production spot check (zenuml, 2026-12-04, blog post 3210150070): the
+    // backup PNG existed, but every later view POSTed it again and got the v1
+    // "same file name" 400, because the existence read went to
+    // /api/v2/pages/{blogId}/attachments, which answers 404 for a blog post.
+    // /api/v2/blogposts/{id}/attachments returns it.
+    it('reads attachments from /blogposts/ when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      (forgeGlobalMod.default as any).forgeContext.extension.location = 'https://site.atlassian.net/wiki/spaces/S/blog/1';
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [{ id: 'att1', downloadLink: '/d' }] });
+
+      const found = await wrapper.getAttachmentsV2('901', { filename: 'zenuml-1.png' });
+
+      expect(vi.mocked(forgeRequest).mock.calls.map((c) => c[0])).toContain(
+        '/wiki/api/v2/blogposts/901/attachments?filename=zenuml-1.png',
+      );
+      expect(found.map((a: any) => a.id)).toEqual(['att1']);
+    });
+
+    it('still reads /pages/ for another content id than the blog-post host', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      (forgeGlobalMod.default as any).forgeContext.extension.location = 'https://site.atlassian.net/wiki/spaces/S/blog/1';
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      await wrapper.getAttachmentsV2('555', { filename: 'zenuml-1.png' });
+
+      expect(vi.mocked(forgeRequest).mock.calls.map((c) => c[0])).toContain(
+        '/wiki/api/v2/pages/555/attachments?filename=zenuml-1.png',
+      );
+    });
+
+    it('creates under blogPostId, not pageId, when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.blogPostId).toBe('901');
+      expect(body).not.toHaveProperty('pageId');
+      expect(body).not.toHaveProperty('spaceId');
+    });
+
+    it('still creates under pageId when the host is a page', async () => {
+      setHost({ id: '902', type: 'page' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.pageId).toBe('902');
+      expect(body).not.toHaveProperty('blogPostId');
+    });
+
+    it('falls back to the space for a blog post reporting the draft sentinel "0"', async () => {
+      setHost({ id: '0', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });
+
+      await wrapper.createCustomContentV2(buildDiagram());
+
+      const body = postedBody();
+      expect(body.spaceId).toBe('789');
+      expect(body).not.toHaveProperty('blogPostId');
+      expect(body).not.toHaveProperty('pageId');
+    });
+
+    it('updates blog-hosted content in place instead of forking it on every save', async () => {
+      const ccId = 'blog-cc-1';
+      (wrapper as any)._page.countMacros = vi.fn().mockResolvedValue(1);
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce({
+          id: ccId,
+          blogPostId: '456', // the AtlasPage mock's host id
+          type: 'ac:com.zenuml.confluence-addon:zenuml-content-sequence',
+          status: 'current',
+          version: { number: 2 },
+          body: { raw: { value: JSON.stringify({ code: 'old', diagramType: 'sequence' }) } },
+        })
+        .mockResolvedValueOnce({ id: ccId, version: { number: 3 } });
+
+      const result = await wrapper.saveCustomContentV2(ccId, {
+        id: ccId, code: 'edited', diagramType: 'sequence', source: 'custom-content',
+      } as any);
+
+      const writeCall = vi.mocked(forgeRequest).mock.calls[1];
+      expect(writeCall[0]).toBe(`/wiki/api/v2/custom-content/${ccId}`);
+      expect(writeCall[1]).toBe('PUT');
+      expect(result?.id).toBe(ccId);
+    });
+
+    it('flags blog-hosted content shown on another page as a cross-page copy', async () => {
+      vi.mocked(forgeRequest).mockResolvedValueOnce({
+        id: 'cc-1',
+        blogPostId: '456',
+        body: { raw: { value: JSON.stringify({ code: 'A.method', diagramType: 'sequence' }) } },
+      });
+      vi.spyOn(wrapper._page, 'getPageId').mockResolvedValue('page-1');
+
+      const result = await wrapper.loadCustomContentWithOrphanRecovery(
+        'page-1', 'cc-1', { copyCheckMode: 'cross-page-only' });
+
+      expect(result.customContent?.value.isCopy).toBe(true);
+      expect(result.customContent?.value.copyReason).toBe('cross-page');
+    });
+
+    it('probes the blog post operations, not the page endpoint, after a failed create', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({
+        id: '901', status: 'current',
+        operations: { results: [
+          { operation: 'read', targetType: 'blogpost' },
+          { operation: 'create', targetType: 'blogpost' },
+        ] },
+      });
+
+      const diagnosis = await wrapper.diagnoseCreateNotFound();
+
+      expect(forgeRequest).toHaveBeenCalledWith('/wiki/api/v2/blogposts/901?include-operations=true', 'GET', undefined);
+      expect(diagnosis).toMatchObject({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false });
     });
   });
 });

@@ -8,9 +8,28 @@ Every PR starts Draft. The creating or updating agent uses `pr-labeling` to insp
 | --- | --- | --- |
 | `test:triage` | Missing, stale, incomplete or unresolved decision | Blocked; return to Draft |
 | `test:selected` and Feature/Interface labels | Evidence supports explicit scenario pairs | Smoke, direct specs, known dependencies and exact paired tests |
-| `test:all-approved` | Manual triage justified full coverage for this commit | Full configured PR suites |
 
-All proposed full-suite decisions enter the manual queue. Invoke `pr-triage` explicitly to investigate a named PR or the queue. It can approve a subset, approve full coverage with concrete affected behaviors and an explanation of why a subset is insufficient, or leave the decision unresolved. Shared paths, unknown paths and absent model output do not by themselves justify full approval.
+A PR never needs a full E2E run. See [No full run in the PR flow](#no-full-run-in-the-pr-flow). `pr-triage` resolves a blocked decision into a pair-based one; it cannot approve full coverage. The retired `test:all-approved` label is removed by synchronization.
+
+## No full run in the PR flow
+
+Owner decision, 2026-12-04. The full suite runs on `main` and in the daily regression (`daily-regression.yml`), which stay the safety net; the nightly smoke keeps the full suite. In a PR, an `all` decision is refused (`full-not-in-pr-flow`) and every change type has a pair-based path:
+
+| PR change | What runs (always plus `@smoke`, directly changed specs and known dependencies of the decision's pairs) | Who computes it |
+| --- | --- | --- |
+| Product code only | The decision's exact pairs | Trusted controller; the candidate reproduces it |
+| IMPACT-MAP.md prose or evidence only | The decision's pairs; no extra pair | Controller parses the candidate map with trusted code: the pair diff is empty |
+| IMPACT-MAP.md adds, removes or re-marks a pair (matrix or contract) | The decision's pairs plus the tests registered for each changed pair (`@scenario:` tag) | Controller embeds `product_impact_changed_pairs`; the candidate must reproduce the same diff from the embedded trusted structure, or it is blocked |
+| Scenario tests added, removed, renamed or retagged | The decision's pairs, resolved against the verified trusted coverage catalog; each changed spec runs through the direct-spec floor | Controller |
+| Selector code or E2E config (`scripts/test-selection/**`, `scripts/e2e-select.mjs`, `tests/e2e-tests/config/**`) | The controller's resolution, used as is by the candidate planner | Controller; validated by the selector's unit tests and the replay check below |
+
+### Selector changes
+
+`PR checks` runs `scripts/test-selection/pr-replay.mjs compare` when the selector files differ from the default branch. It replays the corpus `scripts/test-selection/replay-corpus.json` (30 merged PRs: changed paths and decision pairs, read from the trusted checkout once it exists there) through both selectors over a static inventory of the E2E specs, and fails when the candidate selects fewer tests than the default branch for any entry. Selecting more is allowed; a test that no longer exists is ignored. Refresh the corpus with `node scripts/test-selection/pr-replay.mjs corpus --out scripts/test-selection/replay-corpus.json`. An intended narrowing fails this check; who may accept one is not decided yet.
+
+### Blocked decisions
+
+A missing, stale or unresolved decision still blocks PR E2E on the current head. The remedy is a pair-based decision published with `pr-labeling` (or `pr-triage` when the pairs need investigation), never a full approval.
 
 Neither workflow invokes Jev for PR classification. Main, nightly and production workflows retain their existing test policies and model configuration.
 
@@ -29,6 +48,14 @@ The trusted `config/api-lanes.mjs` registry binds `oauth-token` to `agent-author
 The OAuth suite uses a local HTTP server and Cloudflare storage. It does not verify browser consent, live Atlassian SSO, a production deployment, or the Cloudflare edge. It is introduced by the separate OAuth integration PR: until that suite is present in the candidate, selecting either API pair will fail; full mode omits the wholly absent suite. Land and activate the trusted policy before relying on the authorized lane, then validate the OAuth candidate against it. The OAuth PR's separate path-triggered workflow is an independent, low-cost integration check; it can run without a PR test decision and does not authorize or replace the selected child workflow or browser E2E. Once the suite lands, changes matching its path filters can run both checks.
 
 Labeling must inspect applicable variants and configured PR suites: a test tagged for another variant or lane is not evidence that this PR ran it. Resolving triage must preserve the verified lesson in IMPACT-MAP.md and test coverage metadata so later agents can reuse it. Source-only or unverified UI behavior stays marked accordingly.
+
+## UI changes: update the map, derive the matrix, select from it
+
+A PR that changes UI behavior uses its changed Feature × Interface pairs from root [IMPACT-MAP.md](../../IMPACT-MAP.md) three times:
+
+1. **Map.** Update IMPACT-MAP.md for those pairs in the same change set: the contract (what each interface now does), code evidence as `file:line`, and a verification status limited to what was observed. Change pairs, marks or applicability only when the relation itself changes. The map edit goes in the UI PR itself: with [#1407](https://github.com/ZenUml/conf-app/pull/1407) a prose or evidence edit adds nothing to the E2E run, a changed pair adds its registered tests, and no change needs a full run. *Until #1407 is on `main`:* a map edit invalidates a `selected` decision, so put it in a follow-up docs PR that merges right after the UI PR, and link the two.
+2. **Regression matrix.** Rows: every Interface paired with each changed Feature, plus the Interfaces whose code the PR touched. Columns: the variants the map's applicability conditions allow, at each viewport the change affects (Confluence desktop: at least 1440×900 and 1728×1117). Each cell is PASS, FAIL or NOT RUN with a reviewer-accessible screenshot or output; a NOT RUN cell says why. Run a cell on the CI-deployed PR slot when its variant is deployed there, otherwise through the Forge tunnel; Storybook alone does not pass a live cell. Changed cells assert the new behavior, unchanged cells that the old behavior holds. Put the matrix in the PR body ([pr-review-support-materials](../../.claude/skills/pr-review-support-materials/SKILL.md)); fix a FAIL with a failing test first.
+3. **CI scope.** Publish the `pr-labeling` decision from the same pairs: select those with registered E2E coverage (the floor is added automatically), and name the pairs without coverage together with the matrix cells that cover them.
 
 ## Authorization record
 
@@ -68,15 +95,9 @@ When the user explicitly asks to try labeling an existing PR before the trusted 
 
 ## Activation and limits
 
-Schema v2 supersedes category-only v1 records. A newer trusted legacy or malformed record blocks older approval. Changes to IMPACT-MAP.md (including conditions/evidence) or coverage metadata require a fresh decision. The metadata controller continues to load trusted default-branch code and catalogs; do not load candidate map code with its privileged token. A narrowed plan requires the candidate's scenario catalog to equal the trusted catalog or to be a pure superset of it:
+Schema v2 supersedes category-only v1 records. A newer trusted legacy or malformed record blocks older approval. A map or coverage change in the PR keeps its `selected` decision; what it adds to the run is in [No full run in the PR flow](#no-full-run-in-the-pr-flow). The metadata controller continues to load trusted default-branch code and catalogs; do not load candidate map code with its privileged token. A narrowed plan requires the candidate's scenario catalog to equal the trusted catalog or to be a pure superset of it:
 
-| PR change to the scenario catalog | `selected` decision |
-| --- | --- |
-| None | Valid |
-| Only adds scenario-tagged tests and/or new pairs; every test entry and pair in the trusted (`main`) catalog is unchanged in the candidate | Valid. Selected pairs, coverage and dependencies are resolved against the trusted catalog; a new spec runs through the directly-changed-spec floor |
-| Removes, renames or retags an existing scenario test, or changes `API_LANES`, `product-impact.mjs` (IMPACT-MAP.md) or `categories.mjs` | Invalid; needs triage (manual full approval) |
-
-The equality check stops a PR from shrinking its own scope, and the superset rule keeps that protection. The trusted controller embeds the exact preimage of `scenario_coverage_fingerprint` (`trusted_scenario_coverage`) in the raw selection artifact. The candidate planner accepts it only when it hashes to the approved fingerprint, the category catalog and API lanes are equal, the category list is identical, and every trusted test entry (file, title, all tags, variants, scenarios, categories) occurs unchanged in the candidate catalog. Dependency categories come from that trusted catalog, so candidate-only tests cannot add or remove selectors; they only add tests that match a selected pair. A new spec's own `@test:` dependencies are not added; the decision's evidence must cover them. Catalog-changing PRs that fail this rule can use an explicitly requested, current-commit manual full approval against the existing trusted catalog; full planning retains the controller fingerprints and discovers the complete candidate inventory without interpreting a new subset. This allows reviewed catalog upgrades to land. Initial installation uses the two stages below so the activation PR can be validated without self-authorization.
+The trusted controller embeds the exact preimage of `scenario_coverage_fingerprint` (`trusted_scenario_coverage`) in the raw selection artifact; the candidate planner uses it when it hashes to the approved fingerprint and the category catalog, API lanes and category list are equal. Dependency categories come from that trusted catalog, so candidate-only tests cannot add or remove selectors. The decision itself binds the full `product_impact_fingerprint` of the trusted map, so a map change merged to `main` makes open decisions stale (`stale-policy-or-catalog`); republish them. Initial installation used the two stages below so the activation PR could be validated without self-authorization.
 
 
 The controller and guarded execution interfaces must exist on the trusted default branch before they can authorize the activation candidate. Initial installation uses two separately validated PRs:

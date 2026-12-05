@@ -66,6 +66,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]  # conf-app project root
 
 sys.path.insert(0, str(PROJECT_ROOT / ".claude/skills/mixpanel/scripts"))
 import mp_query  # noqa: E402  (shared Mixpanel credentials: service account first, API secret as fallback)
+from sampling_boundary import boundary_note  # noqa: E402
 
 
 def load_api_secret() -> str:
@@ -550,6 +551,13 @@ def main(argv: list[str]) -> int:
         out = run_per_space_all(secret, args.domains, args.window_days)
     elif args.cmd == "ab-metrics":
         out = run_ab_metrics(secret, args.window_days)
+        # macro_viewed totals here are raw rows and __unique counts users; from
+        # the December 2026 release both cover only the 10% user cohort.
+        frm, to = date_range(args.window_days)
+        note = boundary_note(AB_EVENTS_TOTAL + AB_EVENTS_UNIQUE, frm, to)
+        if note:
+            print(note + " macro_viewed raw counts and users are not comparable across the boundary;"
+                  " compare arms only within one side of it.", file=sys.stderr)
     else:
         parser.print_help()
         return 1

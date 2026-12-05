@@ -563,6 +563,11 @@ export type CreateNotFoundShape = "bare_not_found" | "container_not_found" | "ot
 
 /** Outcome of the operations probe behind save_failed_diagnosed. */
 export type SaveFailureProbeStatus = "ok" | "page_unreachable" | "failed";
+// Space control read made only when the page probe says page_unreachable:
+// "ok" = the caller still sees the space, "not_visible" = the space read was
+// refused too (empty ?keys= listing or an error envelope), "failed" = no
+// answer (request threw, no space context, unknown body).
+export type SpaceProbeStatus = "ok" | "not_visible" | "failed";
 
 /** How an optional screenshot was added to an in-product support request. */
 export type FeedbackCaptureMethod = "current_view" | "upload";
@@ -1677,6 +1682,13 @@ export type AnalyticsEventName =
   // site's rate-limit cooldown is still running. Properties: page_id,
   // custom_content_id, cooldown_remaining_ms.
   | "attachment_upload_deferred"
+  // A view-time backup upload skipped without any request because this
+  // account's upload on this page, and the app fallback after it, was refused
+  // with a 403 PermissionException in the last 24 h
+  // (utils/attachment/permissionDenialMemo.ts). Properties: page_id,
+  // custom_content_id, attachment_name, suppress_reason, http_status,
+  // suppressed_count, denied_age_ms.
+  | "attachment_upload_suppressed"
   // Daily macro-count inventory snapshots. These are emitted by the
   // Cloudflare snapshot service, not by the browser tracker. Registering them
   // here keeps the shared analytics vocabulary explicit before the scheduled
@@ -1725,6 +1737,16 @@ export type AnalyticsEventName =
   | "draft_restored"
   | "draft_discarded"
   | "draft_banner_dismissed"
+  // The by-id GET of a macro's custom content failed without proving it absent
+  // (429, 403, 5xx, a thrown request or a malformed body), so no orphan probe
+  // ran. Emitted by orphanTelemetry.reportOrphanObserved (legacy trackEvent,
+  // category 'warning') INSTEAD of `customcontent_orphan_observed`, which now
+  // means only "the content is confirmed gone" (#1014). Before this event
+  // existed the same case went out as an orphan with
+  // `recoverable: 'probe_skipped_no_probe_result'`. Properties: diagram_kind,
+  // page_id, direct_fetch_status, direct_fetch_http_status,
+  // direct_fetch_error_code, direct_fetch_error_class.
+  | "customcontent_fetch_unavailable"
   // In-viewer Edit gate for same-page shared-id macros (view-fork silent
   // orphan: view-editing a macro whose customContentId is shared by N>1
   // macros on the page forks a new CC on save, but the in-viewer modal cannot
@@ -2007,7 +2029,7 @@ export type AnalyticsEventName =
   // for list_sites / get_status, which take none), how the call ended in
   // `mcp_tool_outcome`, the closed-vocabulary error code (if any) in `reason`,
   // why the guard refused in `guardrail_reason` (with `guardrail_kept_pct`,
-  // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_len`, `output_len`
+  // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
   // saying how), the host in `oauth_client_id` /
   // `oauth_client_name`, the site in `client_domain`, and server-side latency in
   // `duration_ms`. A `reason: 'upstream'` failure also names the step that

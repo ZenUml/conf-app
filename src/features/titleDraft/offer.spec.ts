@@ -153,7 +153,35 @@ describe('maybeOfferTitleDraft gates', () => {
 
   describe('title_draft_requested sampling', () => {
     const requested = () => m.trackAnalyticsEvent.mock.calls.filter(([name]) => name === 'title_draft_requested')
-    afterEach(() => vi.restoreAllMocks())
+    // Outside the December 2026 emergency window unless a test says otherwise.
+    beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-11-20T03:00:00Z'), toFake: ['Date'] }) })
+    afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+
+    describe('December 2026 emergency window', () => {
+      beforeEach(() => { vi.setSystemTime(Date.parse('2026-12-10T03:00:00Z')) })
+
+      it.each(['pending', 'no_diagram'])('keeps 1%% of %s lookups, stamped sample_rate 0.01', async (status) => {
+        m.callRemote.mockResolvedValue({ status })
+        vi.spyOn(Math, 'random').mockReturnValue(0.009)
+        await maybeOfferTitleDraft('lite')
+        expect(requested()).toHaveLength(1)
+        expect(requested()[0][1]).toMatchObject({ title_draft_status: status, sample_rate: 0.01 })
+      })
+
+      it.each(['pending', 'no_diagram'])('drops a %s lookup that the old 10%% would have kept', async (status) => {
+        m.callRemote.mockResolvedValue({ status })
+        vi.spyOn(Math, 'random').mockReturnValue(0.05)
+        await maybeOfferTitleDraft('lite')
+        expect(requested()).toHaveLength(0)
+      })
+
+      it('leaves ready lookups unsampled', async () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.99)
+        await maybeOfferTitleDraft('lite')
+        expect(requested()).toHaveLength(1)
+        expect(requested()[0][1]).not.toHaveProperty('sample_rate')
+      })
+    })
 
     it('sends every ready lookup, unsampled', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0.99)

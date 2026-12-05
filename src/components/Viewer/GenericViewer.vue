@@ -46,14 +46,13 @@
                 v-if="diagram.recoveredFromOrphan"
                 class="viewer-recovered-chip"
                 role="status"
-                aria-label="Diagram recovered from a backup, read-only until you re-save via the page editor."
+                :aria-label="recoveredFromOrphanMessage"
                 tabindex="0"
                 :title="recoveredFromOrphanMessage"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="viewer-recovered-chip-icon" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
                 </svg>
-                READ-ONLY
               </span>
               <!-- Inline title rename: the title itself is the affordance.
                    Click swaps it for a plain input (Enter / blur commit, Esc
@@ -360,7 +359,7 @@
                   Other people on this page might still see it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support — or, if you manage this page, remove and recreate this macro.
+                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
                 </template>
               </p>
 
@@ -555,12 +554,12 @@ import ExportModal from '@/components/ExportModal/ExportModal.vue'
 import OverflowMenu from '@/components/Viewer/OverflowMenu.vue'
 import ViewSourcePanel from '@/components/Viewer/ViewSourcePanel.vue'
 import { toast } from '@/utils/toast'
-import { buildAndDownloadDebugBundle } from '@/services/debugBundle'
+import { buildAndDownloadDebugBundle, debugBundleDownloadedProps } from '@/services/debugBundle'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
-import { createConnectMcpShownRecord } from '@/composables/agentLink/connectMcpShown'
+import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
 import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
 import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
@@ -603,6 +602,11 @@ import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/s
 import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
 
 const DEFAULT_TITLE = 'Untitled diagram'
+// Developer-only menu items (Versions) follow the same switch as the Debug
+// panel (components/Debug/Debug.vue). Storage can throw in a sandboxed iframe.
+function readDeveloperMode() {
+  try { return !!localStorage.getItem('zenumlDebug') } catch { return false }
+}
 // Where the click that opened an inline rename landed (rename_trigger).
 // A click synthesised by Enter/Space on the focused button has detail 0.
 function renameTriggerFromClick(event) {
@@ -676,6 +680,7 @@ export default {
   },
   emits: ['capture-mode-change', 'magic-highlight-ready', 'magic-highlight-used'],
   data: () => ({
+    developerMode: readDeveloperMode(),
     zoomHeaderTarget: null,
     canUserEdit: true,
     isHovering: false,
@@ -857,6 +862,7 @@ export default {
         isCustomContent: this.isCustomContent,
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
+        developer: this.developerMode,
       });
     },
     moreMenuMeta() {
@@ -965,7 +971,8 @@ export default {
       return this.canUserEdit && (isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback);
     },
     recoveredFromOrphanMessage() {
-      return 'This diagram was recovered from a backup. To save changes, click Edit on the page (top right), then click Edit on this macro.';
+      // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
+      return 'Recovered copy. Save it from the page editor.';
     },
     editDisabledReason() {
       // ZEN-1170 Defect 2b / Defect 1: when the diagram was loaded via
@@ -984,7 +991,7 @@ export default {
       // the honest cached-copy notice (not a cross-page-copy message).
       if (this.diagram.snapshotFallback) {
         const when = this.diagram.snapshotAt ? new Date(this.diagram.snapshotAt).toLocaleDateString() : '';
-        return `Showing a cached copy${when ? ` from ${when}` : ''}. The original diagram is unavailable — it may have been deleted, or you may not have permission to view its source page.`;
+        return `Recovered copy${when ? ` from ${when}` : ''}. Save it from the page editor.`;
       }
       if (!this.diagram.isCopy) return null;
       return this.diagram.copyReason === 'cross-page'
@@ -1313,10 +1320,13 @@ export default {
       this.$nextTick(() => raf(() => raf(() => {
         if (this.connectMcpUnmounted || !this.connectMcpShownEligible) return;
         if (!this.connectMcpShownRecord?.recordShown()) return;
+        const sample = mcpButtonShownSample(this.connectMcpPlacement);
+        if (!sample.keep) return;
         trackAnalyticsEvent('agent_link_mcp_button_shown', this.connectMcpAnalytics({
           mcp_button_placement: this.connectMcpPlacement,
           mcp_button_reveal: this.connectMcpEffectiveReveal,
           ...(this.isFullscreenMode ? {} : { header_stage: this.headerStage }),
+          ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
         }));
       })));
     },
@@ -2049,6 +2059,8 @@ export default {
     },
     onMoreMenuOpened() {
       this.moreMenuOpen = true;
+      // Re-read on every open so setting zenumlDebug needs no reload.
+      this.developerMode = readDeveloperMode();
       trackAnalyticsEvent('viewer_more_menu_opened', {
         feature_area: 'macro',
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
@@ -2709,15 +2721,7 @@ export default {
             getMacroUuid:       () => globals.apWrapper.getMacroData().then(m => m?.uuid ?? null),
           },
         );
-        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, {
-          diagram_type:           bundle.identity.diagramType,
-          product_type:           bundle.identity.productType,
-          had_custom_content_id:  !!bundle.identity.customContentId,
-          latest_version_number:  bundle.saved.latest?.versionNumber ?? null,
-          error_count:            bundle.errors.length,
-          bundle_size_bytes:      serialisedSize,
-          ...(actionLocation ? { action_location: actionLocation } : {}),
-        });
+        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, debugBundleDownloadedProps(bundle, serialisedSize, actionLocation));
       } catch (err) {
         console.error('[debug-bundle] failed', err);
         toast({ message: 'Could not produce debug bundle. Please retry.', duration: 3000 });
@@ -2935,6 +2939,25 @@ export default {
   display: block;
   width: max-content;
   min-width: 100%;
+}
+/* Fullscreen ZenUML pans and zooms inside the 1000px column above, but the reader
+   looks through the whole canvas. Clipping at the column cut a zoomed diagram off
+   at the column's edges while the canvas beside it stayed empty (Clarity replay,
+   2026-12-03). The column still sets the opening size and the pan limits; only
+   the side clip moves out to the canvas. `.zenuml`'s own overflow is the next
+   clipper inside the viewport, so it goes too. Top and bottom still clip at the
+   viewport box (the inset's 0), so a tall zoomed diagram never paints over the
+   header or the byline row under it. The export-entry host has no interactive
+   viewport and keeps the scroll rule above. */
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive),
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive .zenuml) {
+  overflow: visible;
+}
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive) {
+  clip-path: inset(0 -100vw);
+}
+.viewer-frame--fullscreen .viewer-canvas:has(.transform-viewport--interactive) {
+  overflow: hidden;
 }
 /* PlantUML gets the same treatment as .zenuml above, for the same reason
    (conf-app#626). Normalising the server SVG makes it scale proportionally, but a
@@ -3162,24 +3185,19 @@ export default {
    header. The previous amber alert read like a critical error; "recovered"
    is informational, so it should look like metadata, not a warning. */
 .viewer-recovered-chip {
+  /* Icon + tooltip only (IMPACT-MAP F41): a quiet status, not a label. */
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  padding: 2px 7px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: #4B5563;
-  background: #F3F4F6;
-  border: 1px solid #E5E7EB;
+  padding: 3px;
+  color: #6B7280;
   border-radius: 4px;
-  text-transform: uppercase;
   outline-offset: 2px;
+  cursor: help;
 }
 .viewer-recovered-chip-icon {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
 }
 .viewer-recovered-chip:focus-visible {

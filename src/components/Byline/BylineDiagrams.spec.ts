@@ -18,6 +18,8 @@ const apWrapper = vi.hoisted(() => ({
   referencedCustomContentIds: vi.fn(async () => undefined as string[] | undefined),
 }));
 vi.mock('@/model/globals', () => ({ default: { apWrapper } }));
+// The quiet re-read retries wait on real timers; zero delays keep specs fast.
+vi.mock('@/utils/byline/rereadRetry', () => ({ REREAD_RETRY_DELAYS_MS: [0, 0] }));
 
 // The cross-user store. Its own REST behaviour is covered in
 // unplacedProperty.spec.ts; here only the byline's use of it is in scope.
@@ -105,7 +107,16 @@ async function mountByline() {
 async function closeEditor() {
   const opts = vi.mocked(openModal).mock.calls.at(-1)?.[0] as any;
   await opts.onClose();
-  await flushPromises();
+  await settleRereads();
+}
+
+/** Let the quiet re-read retries (zero-delay timers in specs) run out. */
+async function settleRereads() {
+  for (let i = 0; i < 4; i++) {
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise((r) => setTimeout(r, 0));
+    await flushPromises();
+  }
 }
 
 describe('BylineDiagrams', () => {
@@ -357,6 +368,42 @@ describe('BylineDiagrams', () => {
       expect(wrapper.find('[data-testid="byline-create-unresolved"]').exists()).toBe(true);
     });
 
+    // F47 (ADR-0013 P1): a failed re-read is retried quietly before anything
+    // is shown, and what is shown then is a quiet status, not a "Couldn't"
+    // headline, and it does not claim the diagram is on the page.
+    it('retries a failed re-read quietly and shows the saved diagram when a retry succeeds', async () => {
+      apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
+      const wrapper = await mountByline();
+      await openEditorFrom(wrapper);
+
+      apWrapper.listPageDiagramContents
+        .mockResolvedValueOnce([forbidden])
+        .mockResolvedValue([ok(child('99', 'New', DiagramType.Sequence))]);
+      await closeEditor();
+
+      expect(wrapper.find('[data-testid="byline-create-unresolved"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="byline-created"]').exists()).toBe(true);
+      expect(events('byline_diagram_created')).toHaveLength(1);
+      expect(events('byline_diagram_created')[0][1]).toMatchObject({ result: 'linked' });
+    });
+
+    it('after the quiet retries, shows a quiet status that does not claim the diagram is on the page', async () => {
+      apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
+      const wrapper = await mountByline();
+      await openEditorFrom(wrapper);
+      const readsBefore = apWrapper.listPageDiagramContents.mock.calls.length;
+
+      apWrapper.listPageDiagramContents.mockResolvedValue([forbidden]);
+      await closeEditor();
+
+      expect(apWrapper.listPageDiagramContents.mock.calls.length - readsBefore).toBe(3);
+      expect(events('byline_diagram_created')).toHaveLength(1);
+      const status = wrapper.find('[data-testid="byline-create-unresolved"]');
+      expect(status.exists()).toBe(true);
+      expect(status.text()).not.toMatch(/couldn.t/i);
+      expect(status.text()).not.toContain('on the page');
+    });
+
     it('a found id proves the save even when another type failed', async () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('1', 'Existing', DiagramType.Sequence)),
@@ -388,7 +435,7 @@ describe('BylineDiagrams', () => {
         ok(child('1', 'Existing', DiagramType.Sequence), child('99', 'New', DiagramType.Sequence)),
       ]);
       await wrapper.find('[data-testid="byline-retry-create"]').trigger('click');
-      await flushPromises();
+      await settleRereads();
 
       // '99' is only new relative to the pre-editor snapshot, so the retry has
       // to reuse it rather than re-baseline against the failed read.

@@ -11,10 +11,18 @@ export type LockedResult = { locked: true };
 export async function withSyncLock<T>(name: string, fn: () => Promise<T>): Promise<T | LockedResult> {
   const locks: any = (globalThis.navigator as any)?.locks;
   if (locks?.request) {
-    return locks.request(name, { ifAvailable: true }, async (lock: unknown) => {
-      if (!lock) return { locked: true } as LockedResult;
-      return fn();
-    });
+    let ran = false;
+    try {
+      return await locks.request(name, { ifAvailable: true }, async (lock: unknown) => {
+        if (!lock) return { locked: true } as LockedResult;
+        ran = true;
+        return fn();
+      });
+    } catch (e) {
+      // Web Locks refused (sandboxed iframe): fall back to the storage lock,
+      // unless the work itself ran and failed.
+      if (ran) throw e;
+    }
   }
   const key = `zenuml.syncLock.${name}`;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;

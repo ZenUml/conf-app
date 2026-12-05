@@ -389,8 +389,8 @@ export async function resolveDraftKeyContentId(pageId, draftKey) {
   let best = null;
   for (const type of DRAFT_KEY_CONTENT_TYPES) {
     try {
-      const response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`);
-      if (!response.ok) continue;
+      let response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`);
+      for (let page = 0; response?.ok && page < 20; page++) {
       const json = await response.json();
       for (const child of json?.results ?? []) {
         const raw = child?.body?.raw?.value;
@@ -400,6 +400,12 @@ export async function resolveDraftKeyContentId(pageId, draftKey) {
         if (body?.draftKey !== draftKey || !child?.id) continue;
         const at = Date.parse(child?.version?.createdAt ?? '') || 0;
         if (!best || at > best.at) best = { id: String(child.id), at };
+      }
+      // Follow pagination (review: the 250 cap must not hide content).
+      const next = json?._links?.next;
+      const base = json?._links?.base ?? '';
+      if (!next) break;
+      response = await api.asApp().requestConfluence(routeFromAbsolute(next.startsWith('http') ? next : `${base.replace(/\/wiki$/, '')}${next.startsWith('/wiki') ? next : `/wiki${next}`}`));
       }
     } catch (error) {
       console.warn(`Export: draftKey lookup failed for ${type}`, error?.message ?? error);

@@ -125,3 +125,15 @@ describe('runViewerSync: one attempt at a time across tabs', () => {
     }
   });
 });
+
+describe('withSyncLock fallback', () => {
+  it('falls back to the storage lock when navigator.locks.request rejects', async () => {
+    const { withSyncLock } = await import('./syncLock');
+    (globalThis.navigator as any).locks = { request: vi.fn(async () => { throw new DOMException('SecurityError'); }) };
+    try {
+      expect(await withSyncLock('n', async () => 'ran')).toBe('ran');
+    } finally {
+      delete (globalThis.navigator as any).locks;
+    }
+  });
+});

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { handleHeadlessRpc, looksLikeRelayToken, clientDeclaresUi, macroTypeOf, clientDomainOf, embeddedDiagramCountOf } from './headlessMcp';
 import { authenticateHeadless, challengeFor } from './headlessAuth';
 import { issueAccessToken, saveClient, type GrantStoreLike } from './asStore';
-import { saveGrant } from './tokenStore';
+import { loadGrant, saveGrant } from './tokenStore';
 import { resourceFor } from './asMetadata';
 import type { FetchLike } from './atlassianClient';
 
@@ -582,6 +582,16 @@ describe('tool usage analytics', () => {
     const called = events.find((e) => e.event === 'agent_link_mcp_tool_called');
     expect(called?.properties).toMatchObject({ mcp_tool_outcome: 'tool_error', reason: 'no_grant' });
     expect(called?.properties.failure_step).toBeUndefined();
+  });
+
+  it('spends the refused Atlassian access token so the next call refreshes the grant', async () => {
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const before = await loadGrant(env.store, 'grant-key', ACCOUNT);
+    const { fetchImpl } = atlassianFetch({ sites: () => new Response('nope', { status: 401 }) });
+    await call(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, fetchImpl);
+    const after = await loadGrant(env.store, 'grant-key', ACCOUNT);
+    expect(after).toEqual({ ...before, accessTokenExpiresAtMs: 0 });
   });
 
   it('keeps any other site-listing failure upstream, naming the step and status', async () => {

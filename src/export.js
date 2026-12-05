@@ -495,7 +495,7 @@ export const handler = async (payload) => {
           png_export_placeholder_reason: stored.value.state,
           ...fallbackProps(fallbackInfo),
         });
-        return createErrorDocument(pngPlaceholderMessage(stored.value.state));
+        return createErrorDocument(PNG_PLACEHOLDER_MESSAGE);
       }
 
       // Failure telemetry still needs the real diagram type. The removed
@@ -519,7 +519,7 @@ export const handler = async (payload) => {
           ...joinKeyProps(ctx), png_export_state: 'missing', surface: 'backend',
         });
       }
-      return createErrorDocument("Diagram image not yet generated. Please open the Confluence page containing this diagram to generate it, then export again.");
+      return createErrorDocument(PNG_PLACEHOLDER_MESSAGE);
     }
 
     const attachment = attachmentsData.results[0];
@@ -582,16 +582,12 @@ export const handler = async (payload) => {
   }
 };
 
-export function pngPlaceholderMessage(state) {
-  switch (state) {
-    case 'generating': return 'Diagram image is being generated. Please export again shortly.';
-    case 'waiting_for_publish': return 'Diagram image is waiting for the Confluence page to be published. Publish the page, then export again.';
-    case 'generation_failed': return 'Diagram image generation failed. Open the diagram page to retry, then export again.';
-    case 'upload_denied': return 'Diagram image could not be attached because permission was denied. Ask a page editor to open the diagram, then export again.';
-    case 'upload_failed': return 'Diagram image upload failed. Open the diagram page to retry, then export again.';
-    default: return 'Diagram image is missing. Open the diagram page to generate it, then export again.';
-  }
-}
+// The reader of an exported PDF or Word file cannot act on a cause, and none
+// of these states is a proven admin-only cause (ADR-0013 E1; upload_denied is
+// any 401/403). One neutral line for every state; the state itself is in
+// telemetry (png_export_placeholder_reason). IMPACT-MAP F39.
+export const PNG_PLACEHOLDER_MESSAGE = "Diagram image isn't available in this export yet.";
+
 
 // ---------------------------------------------------------------------------
 // ADF helpers

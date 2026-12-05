@@ -29,6 +29,7 @@ const { mockTrackEvent, mockTrackAnalyticsEvent, mockApWrapper, mockGetContext, 
 
 // Mock the DOM->PNG capture (model/captureBlob), which replaced the direct
 // htmlToImage.toBlob() call — see model/captureBlob.ts for why.
+vi.mock('@/utils/toast', () => ({ toast: vi.fn() }));
 vi.mock('@/model/captureBlob', () => ({
   captureBlob: vi.fn(),
   default: vi.fn()
@@ -161,6 +162,50 @@ describe('Attachment', () => {
   });
 
   describe('createAttachmentIfContentChanged', () => {
+    // ADR-0013 batch 1 (G4, B7): a background write never interrupts anyone
+    // (P1, P4): no backup toast. A failed capture is retried in the
+    // background once before giving up.
+    it('retries a failed PNG capture in the background and never shows a toast', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { toast } = await import('@/utils/toast');
+        const mockBlob = new Blob(['test'], { type: 'image/png' });
+        vi.mocked(captureBlob).mockResolvedValueOnce(null as any).mockResolvedValue(mockBlob);
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockRequestConfluence.mockResolvedValue({
+          ok: true,
+          status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'attachment-123' }] })),
+        });
+        mockForgeRequest.mockResolvedValue({});
+        const done = createAttachmentIfContentChanged('test content');
+        await done;
+        await vi.advanceTimersByTimeAsync(31_000);
+        await done;
+        await vi.waitFor(() => expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.anything()));
+        expect(captureBlob).toHaveBeenCalledTimes(2);
+        expect(toast).not.toHaveBeenCalled();
+        expect(mockTrackEvent).toHaveBeenCalledWith('created', 'attachment_upload_succeeded', 'export', expect.anything());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives up quietly (no toast) when the retry also fails', async () => {
+      const { toast } = await import('@/utils/toast');
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(captureBlob).mockResolvedValue(null as any);
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        const done = createAttachmentIfContentChanged('test content').catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(31_000);
+        await done;
+        expect(toast).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should create new attachment when none exists', async () => {
       const mockBlob = new Blob(['test'], { type: 'image/png' });
       vi.mocked(captureBlob).mockResolvedValue(mockBlob);

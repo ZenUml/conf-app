@@ -2,7 +2,6 @@ import { captureBlob } from '@/model/captureBlob';
 import { captureMacroType, captureStageOf, describeCaptureError } from '@/model/captureFailure';
 import md5 from 'md5';
 import {trackEvent} from '@/utils/window';
-import { toast } from '@/utils/toast';
 import global from '@/model/globals';
 import forgeGlobal, { getContext as initForgeContext } from '@/model/globals/forgeGlobal';
 import {forgeRequest, callRemote} from '@/utils/requestUtil';
@@ -502,6 +501,9 @@ function buildPostRequestToUploadAttachment(uri: string, hash: string, file: Fil
  * share ONE render — the fallback can't drift from what the user attempted,
  * and we don't pay for a second screen capture on the recovery path.
  */
+/** Pause before the one background re-capture of a failed backup PNG. */
+export const BACKUP_CAPTURE_RETRY_MS = 30_000;
+
 async function renderAttachmentPng(
   hash: string,
   content?: string,
@@ -518,11 +520,9 @@ async function renderAttachmentPng(
     }
   }
   if (!blob) {
-    // Show a toast only when the diagram has content — an empty diagram is already
-    // surfaced by the Viewer's empty state, so no redundant message needed there.
-    if (content?.trim()) {
-      toast({ message: 'Diagram backup could not be saved — try re-saving.', duration: 4000 });
-    }
+    // ADR-0013 P1/P4 (G4): never a toast. The backup is a background write,
+    // and whoever is viewing (often a reader) can do nothing about it; the
+    // next view retries because no hash was written.
     throw new ToPngError();
   }
   // Always store metaKey as the comment — iTXt injection is best-effort.
@@ -990,7 +990,7 @@ async function updateAttachmentProperties(attachmentMeta: AttachmentMeta): Promi
 async function createAttachmentIfContentChanged(
   content: string,
   diagramType?: string,
-  opts?: { customContentId?: string; fromSave?: boolean },
+  opts?: { customContentId?: string; fromSave?: boolean; backgroundRetry?: boolean },
 ): Promise<void> {
   const hash = md5(content);
   const ctx = await buildUploadContext(hash, diagramType);
@@ -1359,11 +1359,18 @@ async function createAttachmentIfContentChanged(
       return;
     }
     // ToPngError: diagram is empty or not yet rendered. The Viewer already shows
-    // an empty state for blank diagrams; for non-empty diagrams a toast was shown
-    // in uploadAttachment. Either way, skip the upload — don't count as a failure.
+    // an empty state for blank diagrams. Skip the upload — don't count as a
+    // failure.
     if (e instanceof ToPngError) {
       if (pngAttemptStarted) await recordPngState(attachmentPageId, macroCustomContentId,
         'generation_failed', pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
+      // ADR-0013 batch 1 (G4): no toast; retry once in the background after
+      // the render has had time to settle. A later view retries again.
+      if (!opts?.backgroundRetry && content?.trim()) {
+        setTimeout(() => {
+          void createAttachmentIfContentChanged(content, diagramType, { ...opts, backgroundRetry: true }).catch(() => undefined);
+        }, BACKUP_CAPTURE_RETRY_MS);
+      }
       return;
     }
     if (pngAttemptStarted) await recordPngState(attachmentPageId, macroCustomContentId,

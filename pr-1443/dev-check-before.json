@@ -1,0 +1,118 @@
+{
+ "label": "before",
+ "manager": {
+  "errors": []
+ },
+ "stories": {
+  "editor-diagram-header--sequence-with-title": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 6,
+   "errors": []
+  },
+  "editor-diagram-diagrampaste--fenced-paste-into-mermaid-tab": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 13,
+   "errors": [
+    "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1",
+    "Error in calling mixpanel.track TypeError: Cannot read properties of undefined (reading 'before_track')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1c3385a",
+    "❌ Error loading space paid status: Error: HTTP 404: no stub for https://conf-stg-lite.zenuml.com/api/space-status?spaceKey=\n    at callRemote (http://localhost:6007/src/utils/requestUtil.ts:114:23)\n  ",
+    "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1",
+    "Error in calling mixpanel.track TypeError: Cannot read properties of undefined (reading 'before_track')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1c3385a",
+    "TypeError: Failed to construct 'URL': Invalid URL\n    at baseOf (http://localhost:6007/src/model/ApWrapper2.ts:1510:14)\n    at ApWrapper2._getBaseUrl (http://localhost:6007/src/model/ApWrapper2.ts:151",
+    "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1",
+    "Error in calling mixpanel.track TypeError: Cannot read properties of undefined (reading 'before_track')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1c3385a"
+   ]
+  },
+  "viewer-genericviewer--mermaid-editor-pan-zoom": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 4,
+   "errors": []
+  },
+  "viewer-viewportwheel--sequence-editor": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 19,
+   "errors": []
+  },
+  "viewer-viewportwheel--graph-editor": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 7,
+   "errors": [
+    "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1",
+    "Error in calling mixpanel.track TypeError: Cannot read properties of undefined (reading 'before_track')\n    at MixpanelLib._run_hook (http://localhost:6007/node_modules/.cache/storybook/10.4.1/1c3385a"
+   ]
+  },
+  "editor-diagram-aichatpanel--syntax-issue": {
+   "ok": true,
+   "mermaidFetchError": false,
+   "svgs": 11,
+   "errors": []
+  }
+ },
+ "docs": {
+  "editor-diagram-aichatpanel--docs": {
+   "ok": true,
+   "argRows": 18,
+   "textLen": 3349,
+   "errors": 0
+  },
+  "page-banner-csatbanner--docs": {
+   "ok": true,
+   "argRows": 0,
+   "textLen": 1427,
+   "errors": 0
+  },
+  "page-banner-inserthintbanner--docs": {
+   "ok": true,
+   "argRows": 14,
+   "textLen": 4259,
+   "errors": 0
+  },
+  "page-banner-inserthintstrip--docs": {
+   "ok": true,
+   "argRows": 15,
+   "textLen": 1748,
+   "errors": 0
+  },
+  "page-banner-teamsharebanner--docs": {
+   "ok": true,
+   "argRows": 2,
+   "textLen": 1636,
+   "errors": 0
+  },
+  "page-banner-paywallwarningbanner--docs": {
+   "ok": true,
+   "argRows": 2,
+   "textLen": 2930,
+   "errors": 5
+  },
+  "page-banner-whatsnewbanner--docs": {
+   "ok": true,
+   "argRows": 2,
+   "textLen": 824,
+   "errors": 0
+  },
+  "homepage-feed-homepagefeedcard--docs": {
+   "ok": true,
+   "argRows": 14,
+   "textLen": 3342,
+   "errors": 12
+  },
+  "get-started-getstarted--docs": {
+   "ok": false,
+   "argRows": 0,
+   "textLen": 1072,
+   "errors": 4
+  },
+  "plan-and-usage-planusage--docs": {
+   "ok": true,
+   "argRows": 0,
+   "textLen": 10366,
+   "errors": 0
+  }
+ }
+}

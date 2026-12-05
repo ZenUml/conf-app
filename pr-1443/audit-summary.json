@@ -1,0 +1,31 @@
+{
+ "before": [
+  {
+   "info": 0,
+   "low": 40,
+   "moderate": 171,
+   "high": 129,
+   "critical": 6
+  },
+  [
+   [
+    "GHSA-f2ph-cmg5-wxc8",
+    "critical"
+   ],
+   [
+    "GHSA-px85-f4q5-jh77",
+    "high"
+   ]
+  ]
+ ],
+ "after": [
+  {
+   "info": 0,
+   "low": 40,
+   "moderate": 171,
+   "high": 128,
+   "critical": 5
+  },
+  []
+ ]
+}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { decideDraftOnOpen, loadDraft, saveDraftSync, setDraftBaseVersion, DRAFT_MAX_AGE_MS } from './draftStore';
+import { decideDraftOnOpen, loadDraft, primeCloudId, onDraftWriteFailed, resetDraftWriteFailureNotice, saveDraft, saveDraftSync, setDraftBaseVersion, DRAFT_MAX_AGE_MS } from './draftStore';
 
 // ADR-0013 batch 1 (G2 / B3): a draft is no longer deleted just because it is
 // older than the saved version. It records the version it was based on; a
@@ -30,10 +30,31 @@ describe('draft base version', () => {
 describe('draft expiry (P5)', () => {
   beforeEach(() => localStorage.clear());
 
-  it('still expires an ordinary typing draft after 30 days', async () => {
-    const key = 'zenuml.draft.unknown-cloud.edit:9';
+  // ADR-0013 batch 1 (B2 / G2 / F57×E3): the draft may be the only copy of
+  // the work — a gated (paywall) author never reaches Publish — so age never
+  // deletes it.
+  it('never deletes a draft for its age, however old', async () => {
+    const key = `zenuml.draft.${await primeCloudId()}.edit:9`;
     localStorage.setItem(key, JSON.stringify({ code: 'x', title: '', savedAt: Date.now() - DRAFT_MAX_AGE_MS - 1 }));
-    // cloudId resolves to unknown-cloud without a Forge context in tests
-    expect(await loadDraft('edit:9')).toBeNull();
+    expect((await loadDraft('edit:9'))?.code).toBe('x');
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+});
+
+describe('draft write failure (G1)', () => {
+  beforeEach(() => { localStorage.clear(); resetDraftWriteFailureNotice(); });
+
+  it('reports a failed keystroke draft write once per editor session', async () => {
+    const seen: number[] = [];
+    onDraftWriteFailed(() => seen.push(1));
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw new DOMException('quota'); };
+    try {
+      await saveDraft('edit:1', { code: 'a', title: '' });
+      await saveDraft('edit:1', { code: 'b', title: '' });
+    } finally {
+      Storage.prototype.setItem = original;
+    }
+    expect(seen).toEqual([1]);
   });
 });

@@ -205,4 +205,19 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     const copy = JSON.parse(localStorage.getItem('zenuml.sync.cloud-1.cc:42')!);
     expect(copy).toMatchObject({ operation: 'update', contentId: '42', baseVersion: 7 });
   });
+
+  it('does not replace the config of a copied macro with a flagged one: stays open, neutral line', async () => {
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.id = '7';
+    (store.state.diagram as any).source = 'custom-content';
+    (store.state.diagram as any).isCopy = true;
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.view.close).not.toHaveBeenCalled();
+    const names = await emitted();
+    expect(names).toContain('save-failed-transient');
+    expect(localCopyKeys()).toEqual([]);
+    (store.state.diagram as any).isCopy = false;
+  });
 });

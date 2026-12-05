@@ -9,6 +9,7 @@ vi.mock('@/utils/draftStore', () => ({
   // ADR-0013 batch 1: age never deletes; identical drafts are discarded.
   decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
   setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
   makeDebouncedDraftSaver: () => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() }),
   loadDraft: vi.fn(async () => null),
   clearDraft: vi.fn(async () => undefined),

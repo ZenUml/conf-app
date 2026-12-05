@@ -25,15 +25,25 @@ export interface EditorFailedPublishInput {
   baseVersion?: number;
   /** Extra macro config the editor keeps on every submit (Graph: editor mode). */
   extraConfig?: Record<string, string | undefined>;
+  /**
+   * The macro config already names content (a customContentId or a legacy
+   * uuid). A failed create there (a copy, a legacy migration) must not be
+   * committed as a flagged macro: replacing the config would drop what other
+   * people see today (P4).
+   */
+  configReferencesContent: boolean;
   error: unknown;
 }
 
-export async function commitEditorPublishAfterFailedWrite(input: EditorFailedPublishInput): Promise<FailedPublishResult> {
+export type EditorFailedPublishResult = FailedPublishResult | 'not-committable';
+
+export async function commitEditorPublishAfterFailedWrite(input: EditorFailedPublishInput): Promise<EditorFailedPublishResult> {
   const diagram = input.diagram ?? {};
   const contentId = diagram.id && diagram.source === DataSource.CustomContent && !diagram.isCopy
     ? String(diagram.id)
     : undefined;
   const operation: 'create' | 'update' = contentId ? 'update' : 'create';
+  if (operation === 'create' && (input.configReferencesContent || diagram.isCopy)) return 'not-committable';
   const draftKey: string | undefined = diagram.draftKey || input.draftKey;
   const [inserting, configuring] = await Promise.all([isInserting(), isConfiguring()]);
   const submittable = !!(inserting || configuring);

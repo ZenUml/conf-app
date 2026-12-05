@@ -1447,8 +1447,16 @@ async function commitSequencePublishAfterFailedWrite(error: unknown): Promise<vo
     boundByDraftKey,
     pageId: recoveryPageId,
     baseVersion: loadedCustomContentVersion(contentId),
+    configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
     error,
   });
+  if (result === 'not-committable') {
+    // A copied or legacy macro: stay open with the neutral line (Header.vue
+    // keeps the draft), as before release 3.
+    EventBus.$emit('save-error', error);
+    EventBus.$emit('save-failed-transient');
+    return;
+  }
   if (result === 'local-copy-failed') {
     EventBus.$emit('save-error', error);
     toast({ message: LOCAL_COPY_FAILED_MESSAGE, duration: 15000 });

@@ -145,8 +145,29 @@ export async function saveDraft(scope: string, draft: Omit<Draft, 'savedAt'>): P
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
-    // localStorage full / disabled — silently skip
+    // localStorage full / disabled. ADR-0013 G1 (P3): losing the only copy is
+    // the one case that may interrupt, so the editor is told — once.
+    notifyDraftWriteFailed();
   }
+}
+
+let _draftWriteFailureListener: (() => void) | null = null;
+let _draftWriteFailureNotified = false;
+
+/** The editor's handler for a failed draft write (called at most once per session). */
+export function onDraftWriteFailed(listener: () => void): void {
+  _draftWriteFailureListener = listener;
+}
+
+export function resetDraftWriteFailureNotice(): void {
+  _draftWriteFailureNotified = false;
+  _draftWriteFailureListener = null;
+}
+
+function notifyDraftWriteFailed(): void {
+  if (_draftWriteFailureNotified) return;
+  _draftWriteFailureNotified = true;
+  try { _draftWriteFailureListener?.(); } catch { /* the notice is best effort */ }
 }
 
 export async function loadDraft(scope: string): Promise<Draft | null> {
@@ -157,10 +178,9 @@ export async function loadDraft(scope: string): Promise<Draft | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Draft;
     if (typeof parsed?.savedAt !== 'number') return null;
-    if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
-      localStorage.removeItem(key);
-      return null;
-    }
+    // ADR-0013 batch 1 (B2 / P5): a draft may be the only copy of the work —
+    // a gated (paywall) author never reaches Publish — so its age never
+    // deletes it. DRAFT_MAX_AGE_MS only describes how old a draft is.
     return parsed;
   } catch {
     return null;

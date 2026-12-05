@@ -154,9 +154,15 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       pageId: recoveryPageId,
       baseVersion: loadedBaseVersion,
       extraConfig: { [GRAPH_EDITOR_MODE_CONFIG_KEY]: getGraphEditorMode() },
+      configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
       error,
     });
     if (result === 'committed') return true;
+    if (result === 'not-committable') {
+      // A copied or legacy macro: stay open with the neutral line.
+      EventBus.$emit('save-failed-transient');
+      return false;
+    }
     if (result === 'local-copy-failed') {
       toast({ message: LOCAL_COPY_FAILED_MESSAGE, duration: 15000 });
       return false;

@@ -70,9 +70,10 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, onDraftWriteFailed, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { autoTitleFromCode } from "@/model/sync/autoTitle";
+import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -456,6 +457,9 @@ export default {
       ? `edit:${this.$store.state.diagram.id}`
       : newDraftScope('diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
+    // ADR-0013 G1 (P3): a draft that cannot be written is the one case that
+    // may interrupt; said once per editor session.
+    onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
 
     // Restore if a newer draft exists than the loaded diagram.
     // Site-wide new-macro keys (`new:diagram`, older `new:<type>`) are not

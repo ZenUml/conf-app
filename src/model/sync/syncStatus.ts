@@ -34,6 +34,10 @@ export const SYNC_COPY = {
 export const LOCAL_COPY_FAILED_MESSAGE =
   "Couldn't save your changes to Confluence or in this browser. Keep this editor open and publish again, or copy your changes.";
 
+/** P3 (G1): the typing draft could not be written; shown once per editor session. */
+export const DRAFT_WRITE_FAILED_MESSAGE =
+  "This browser isn't keeping a copy of your changes (its storage is full or blocked). Publish to save them.";
+
 export interface SyncTooltip {
   icon: 'syncing' | 'not-synced';
   title: string;

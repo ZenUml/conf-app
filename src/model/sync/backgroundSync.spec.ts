@@ -172,3 +172,11 @@ describe('sameDiagramContent', () => {
     expect(sameDiagramContent({ code: 'a' }, { code: 'b' })).toBe(false);
   });
 });
+
+describe('sameDiagramContent vs the stored body', () => {
+  it('treats our own create (sanitised on write) as the same content', () => {
+    const copyBody = { code: 'A->B', title: 'T', draftKey: 'k', isNew: false, typeRequested: true, titleDraftPristine: true, source: 'custom-content' };
+    const stored = { code: 'A->B', title: 'T', draftKey: 'k' };
+    expect(sameDiagramContent(stored, copyBody)).toBe(true);
+  });
+});

@@ -71,7 +71,8 @@ import {
 } from '@/components/ExportModal/exportSession';
 import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSessionHandoff';
 import { newDraftKey } from '@/model/sync/draftKey';
-import { findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
+import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
+import { guardCreateRetries } from '@/model/sync/createGuard';
 import { renderNothingForUnsyncedMacro } from '@/model/sync/unsyncedMacroView';
 import { seedEditorDocFromLocalCopy } from '@/model/sync/editorSeed';
 import { offerLocalCopyThroughRestoreBanner } from '@/model/sync/restoreOffer';
@@ -443,7 +444,10 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   recoveryPageId = context.extension?.content?.id;
   // The author's own browser: show the sync state of its local copy and sync
   // it in the background (ADR-0013 5.3). Viewer surfaces only.
-  if (!(await isEditorMode())) startAuthorSync(context, customContentId, flaggedMacro.draftKey);
+  // Graph runs its own (forge-graph-viewer.ts); other kinds are out of scope.
+  if (isSequenceFamilyEntry(context.moduleKey, context.extension.modal?.diagramType) && !(await isEditorMode())) {
+    startAuthorSync(context, customContentId, flaggedMacro.draftKey);
+  }
   // ZEN-1170 Defect 1: see forge-graph-editor.ts for why this uses
   // config.uuid and not forgeGlobal.localId.
   const storageUuid: string | undefined = context.extension?.config?.uuid;
@@ -1513,7 +1517,14 @@ EventBus.$on('save', async () => {
     // button stays "Publishing…"; anything else lands in the catch below at
     // once. See model/saveFailureDiagnosis.ts.
     id = await saveWithTransientRetry(
-      () => saveToPlatform(store.state.diagram),
+      // A retried create first looks up by draftKey: an earlier attempt may
+      // have landed although its answer was lost (ADR-0013 5.5).
+      guardCreateRetries(() => saveToPlatform(store.state.diagram), {
+        isCreate: () => !store.state.diagram.id,
+        draftKey: () => (store.state.diagram as any).draftKey || macroDraftKey,
+        pageId: () => recoveryPageId,
+        findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
+      }),
       { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
       globals.apWrapper,
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
@@ -1785,6 +1796,7 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
       || uuidv4();
 
     const exportSession = readExportSession();
+    const flaggedForFullscreen = await resolveFlaggedMacroForContext(context);
 
     // The listener's lifetime lives in openWithExportSessionHandoff, which is
     // unit-tested: the bridge resolves openModal() when the modal has OPENED,
@@ -1802,6 +1814,10 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
         size: 'fullscreen',
         context: {
           macroMode: 'fullscreen',
+          // ADR-0013 5.4: a flagged macro forwards its draftKey and the
+          // content found by it, so the modal renders the same thing.
+          ...(flaggedForFullscreen.draftKey ? { draftKey: flaggedForFullscreen.draftKey } : {}),
+          ...(flaggedForFullscreen.foundId && !resolveEffectiveCustomContentId(context) ? { customContentId: flaggedForFullscreen.foundId } : {}),
           macro_uuid: macroUuid,
           session_id: getOrCreateSession(),
           ...(exportSession ? { exportSession } : {}),

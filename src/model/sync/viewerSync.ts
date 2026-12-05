@@ -20,6 +20,8 @@ export interface ViewerSyncInput {
   track: SyncTrack;
   /** Called after a successful create with the new content id (D1 mirror, funnel event). */
   onCreated?: (contentId: string, copy: LocalCopy) => void;
+  /** Called once the copy is synced (e.g. re-render an edit that was PUT). */
+  onSynced?: (result: SyncResult) => void;
 }
 
 /** This account's local copy for the macro, or null. Never deletes. */
@@ -33,11 +35,17 @@ export function readOwnLocalCopy(context: any, target: LocalCopyTarget): LocalCo
  * local copy. Never rejects.
  */
 export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | null): Promise<SyncResult | null> {
-  const own = copy ?? readOwnLocalCopy(input.context, input.target);
-  if (!own) {
+  const found = copy ?? readOwnLocalCopy(input.context, input.target);
+  if (!found) {
     setSyncStatus(null, null);
     return null;
   }
+  // The page the macro is viewed on now, not the id the editor saw: an editor
+  // on a never-published page reports the sentinel "0".
+  const viewingPageId = input.context?.extension?.content?.id;
+  const own: LocalCopy = viewingPageId && String(viewingPageId) !== '0'
+    ? { ...found, pageId: String(viewingPageId) }
+    : found;
   setSyncStatus(own.state, own.operation);
   const api = input.apWrapper;
   let current: any = null;
@@ -76,6 +84,9 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
       track: input.track,
       surface: 'viewer',
     });
+    if (result.state === 'synced') {
+      try { input.onSynced?.(result); } catch { /* follow-up only */ }
+    }
     return result;
   } catch (e) {
     console.warn('[sync] background sync crashed', e);

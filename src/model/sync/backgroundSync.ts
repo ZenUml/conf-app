@@ -54,7 +54,14 @@ export interface SyncResult {
   copy: LocalCopy;
 }
 
-const VOLATILE_KEYS = new Set(['id', 'updatedAt', 'isNew', 'version', 'savedAt']);
+// Ids, timestamps and the editor/load-time fields the persistence layer
+// strips before writing (ApWrapper2.sanitizeCustomContentBody), so a body we
+// created ourselves compares equal to the copy it came from.
+const VOLATILE_KEYS = new Set([
+  'id', 'updatedAt', 'isNew', 'version', 'savedAt', 'source', 'isCopy', 'copyReason',
+  'recoveredFromOrphan', 'recoveredFromOrphanId', 'legacyLoadBlocked', 'loadError',
+  'typeRequested', 'titleDraftPristine', 'compressed',
+]);
 
 function stable(value: any): any {
   if (Array.isArray(value)) return value.map(stable);

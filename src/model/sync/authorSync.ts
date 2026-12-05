@@ -10,11 +10,29 @@ import type { DiagramType } from '@/model/Diagram/Diagram';
 import { readOwnLocalCopy, runViewerSync } from './viewerSync';
 import type { LocalCopy, LocalCopyTarget } from './localCopy';
 import { resolveFlaggedMacro, type FlaggedMacroResolution } from './flaggedMacro';
+import { findContentByDraftKey, type DraftKeyLookupResult } from './draftKeyLookup';
 
 export function resolveFlaggedMacroForContext(context: any): Promise<FlaggedMacroResolution> {
   return resolveFlaggedMacro(context, {
     request: (url) => globals.apWrapper.request(url),
     contentTypes: () => globals.apWrapper.getMacroContentTypes(),
+  });
+}
+
+function reloadMacro(): void {
+  try {
+    globalThis.location?.reload();
+  } catch {
+    // the next view shows it
+  }
+}
+
+/** Look up content by draftKey among the host page's custom content (all diagram types). */
+export function findByDraftKeyOnHostPage(context: any) {
+  return (pageId: string, draftKey: string): Promise<DraftKeyLookupResult> => findContentByDraftKey(pageId, draftKey, {
+    request: (url) => globals.apWrapper.request(url),
+    contentTypes: globals.apWrapper.getMacroContentTypes(),
+    hostCollection: context?.extension?.content?.type === 'blogpost' ? 'blogposts' : 'pages',
   });
 }
 
@@ -60,6 +78,11 @@ export function startAuthorSync(context: any, contentId: string | undefined, dra
         });
         const macroUuid = forgeGlobal.forgeContext?.localId || '';
         void syncCustomContent({ id }, copy.body.diagramType as DiagramType, macroUuid);
+      },
+      onSynced: (result) => {
+        // An edit was PUT: this view still shows the version before it.
+        // Reload the macro so it renders what Confluence holds now.
+        if (result.outcome === 'updated') reloadMacro();
       },
     }, own.copy);
   } catch (e) {

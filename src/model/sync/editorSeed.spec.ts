@@ -31,3 +31,25 @@ describe('seedEditorDocFromLocalCopy', () => {
     expect(seedEditorDocFromLocalCopy({ context, doc, contentId: '42', draftKey: null, loadedVersion: 3 }).seeded).toBeNull();
   });
 });
+
+describe('seedEditorDocFromLocalCopy: flagged macro found by draftKey', () => {
+  const KEY = 'abcdef0123456789abcd';
+  const created = (body: any): LocalCopy => ({
+    v: 1, operation: 'create', draftKey: KEY, accountId: 'me', macroType: 'sequence', title: 'T',
+    body, keptAt: 1, attemptCount: 0, state: 'not_synced',
+  });
+  beforeEach(() => localStorage.clear());
+
+  it('clears the kept create when the found content is the same', () => {
+    writeLocalCopySync('c1', created({ code: 'same', draftKey: KEY }));
+    const r = seedEditorDocFromLocalCopy({ context, doc: { id: '9', code: 'same', draftKey: KEY }, contentId: '9', draftKey: KEY, loadedVersion: 1 });
+    expect(r.seeded).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('offers a different kept create as a conflict', () => {
+    writeLocalCopySync('c1', created({ code: 'mine', draftKey: KEY }));
+    const r = seedEditorDocFromLocalCopy({ context, doc: { id: '9', code: 'theirs', draftKey: KEY }, contentId: '9', draftKey: KEY, loadedVersion: 2 });
+    expect(r.seeded).toBe('conflict');
+  });
+});

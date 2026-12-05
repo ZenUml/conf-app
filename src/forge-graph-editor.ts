@@ -4,7 +4,8 @@ import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isCo
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
 import { diagnoseSaveFailure, provesNoCreatePermission, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
 import { newDraftKey } from "@/model/sync/draftKey";
-import { findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext } from "@/model/sync/authorSync";
+import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext } from "@/model/sync/authorSync";
+import { guardCreateRetries } from "@/model/sync/createGuard";
 import { seedEditorDocFromLocalCopy } from "@/model/sync/editorSeed";
 import { offerLocalCopyThroughRestoreBanner } from "@/model/sync/restoreOffer";
 import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPublish";
@@ -111,7 +112,13 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     // timeout) retry silently for about 15 s behind the Publishing overlay;
     // see model/saveFailureDiagnosis.ts.
     id = await saveWithTransientRetry(
-      () => saveToPlatform(diagram),
+      // A retried create first looks up by draftKey (ADR-0013 5.5).
+      guardCreateRetries(() => saveToPlatform(diagram), {
+        isCreate: () => !diagram.id,
+        draftKey: () => (diagram as any).draftKey || macroDraftKey,
+        pageId: () => recoveryPageId,
+        findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
+      }),
       { surface: 'editor', macro_type: 'graph' },
       globals.apWrapper,
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },

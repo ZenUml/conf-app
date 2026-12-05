@@ -9,7 +9,8 @@
 //   copy as the doc.
 
 import { findOwnLocalCopy, localCopyTargets } from './authorSync';
-import type { LocalCopy } from './localCopy';
+import { clearLocalCopy, type LocalCopy } from './localCopy';
+import { sameDiagramContent } from './backgroundSync';
 
 const NOT_CONTENT = new Set(['id', 'source', 'isCopy', 'copyReason', 'recoveredFromOrphan', 'recoveredFromOrphanId', 'legacyLoadBlocked', 'loadError', 'isNew']);
 
@@ -34,7 +35,18 @@ export function seedEditorDocFromLocalCopy<T extends Record<string, any>>(input:
 }): EditorSeedResult<T> {
   if (!input.contentId) return { doc: input.doc, seeded: null };
   const own = findOwnLocalCopy(input.context, localCopyTargets(input.contentId, null));
-  if (!own || own.copy.operation !== 'update') return { doc: input.doc, seeded: null };
+  if (!own || own.copy.operation !== 'update') {
+    // A flagged macro whose content was found by draftKey, while this browser
+    // still holds the create it kept: the same content is simply synced; a
+    // different one is a conflict, offered and never applied.
+    const created = input.draftKey ? findOwnLocalCopy(input.context, localCopyTargets(undefined, input.draftKey)) : null;
+    if (!created || created.copy.operation !== 'create') return { doc: input.doc, seeded: null };
+    if (sameDiagramContent(input.doc, created.copy.body)) {
+      clearLocalCopy(input.context?.cloudId, created.target);
+      return { doc: input.doc, seeded: null };
+    }
+    return { doc: input.doc, seeded: 'conflict', copy: created.copy };
+  }
   const copy = own.copy;
   const unchanged = copy.state !== 'conflict'
     && copy.baseVersion !== undefined

@@ -73,4 +73,18 @@ describe('runViewerSync', () => {
     await runViewerSync({ context, apWrapper: a as any, target: { contentId: '42' }, track: vi.fn() });
     expect(syncStatus).toMatchObject({ state: 'not_synced', operation: 'update' });
   });
+
+  it('looks up and creates under the page the macro is viewed on, not the editor\'s sentinel "0"', async () => {
+    writeLocalCopySync('c1', copy({ pageId: '0' }));
+    const a = api();
+    await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() });
+    expect(a.request.mock.calls[0][0]).toMatch(/^\/api\/v2\/pages\/100\/custom-content\?/);
+  });
+
+  it('tells the viewer once an edit was PUT, so it can show the new version', async () => {
+    writeLocalCopySync('c1', copy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined }));
+    const onSynced = vi.fn();
+    await runViewerSync({ context, apWrapper: api() as any, target: { contentId: '42' }, track: vi.fn(), onSynced });
+    expect(onSynced).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'updated' }));
+  });
 });

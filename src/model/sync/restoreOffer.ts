@@ -6,7 +6,8 @@
 import { saveDraftSync, type Draft } from '@/utils/draftStore';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
-import type { LocalCopy } from './localCopy';
+import EventBus from '@/EventBus';
+import { clearLocalCopy, targetOf, type LocalCopy } from './localCopy';
 
 const TEXT_TYPES = [DiagramType.Sequence, DiagramType.Mermaid, DiagramType.PlantUml, DiagramType.Markdown];
 
@@ -28,7 +29,20 @@ export function draftFromLocalCopy(copy: LocalCopy): Omit<Draft, 'savedAt'> {
   return { code: getCodeFromDiagram(body, type), title: copy.title || body.title || '', diagramType: type, buffers };
 }
 
+/**
+ * Offer the copy in the banner of `scope`. Restore or Discard settles it:
+ * either way the local copy is cleared (a restored copy goes out with the next
+ * Publish; a discarded one is the author's decision), so the icon clears too.
+ */
 export function offerLocalCopyThroughRestoreBanner(scope: string, cloudId: string | undefined, copy: LocalCopy): void {
   if (!cloudId) return;
   saveDraftSync(scope, cloudId, draftFromLocalCopy(copy));
+  const settle = (payload: any) => {
+    if (payload?.scope !== scope) return;
+    clearLocalCopy(cloudId, targetOf(copy));
+    EventBus.$off('draft-restore', settle);
+    EventBus.$off('draft-discard', settle);
+  };
+  EventBus.$on('draft-restore', settle);
+  EventBus.$on('draft-discard', settle);
 }

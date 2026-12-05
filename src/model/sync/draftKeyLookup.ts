@@ -48,6 +48,18 @@ function nextPath(response: any): string | null {
   return at >= 0 ? next.slice(at) : null;
 }
 
+/** The parsed body of `child` when it carries exactly this draftKey. */
+function bodyWithDraftKey(child: any, draftKey: string): Record<string, any> | null {
+  const raw = child?.body?.raw?.value;
+  if (!child?.id || typeof raw !== 'string' || !raw.includes(draftKey)) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value?.draftKey === draftKey ? value : null;
+  } catch {
+    return null; // malformed body: not a match
+  }
+}
+
 export async function findContentByDraftKey(
   pageId: string,
   draftKey: string,
@@ -67,14 +79,8 @@ export async function findContentByDraftKey(
         }
         const results: any[] = Array.isArray(response?.results) ? response.results : [];
         for (const child of results) {
-          const raw = child?.body?.raw?.value;
-          if (typeof raw !== 'string' || !raw.includes(draftKey)) continue;
-          try {
-            const value = JSON.parse(raw);
-            if (value?.draftKey === draftKey && child?.id) matches.push({ child, value });
-          } catch {
-            // malformed body: not a match
-          }
+          const value = bodyWithDraftKey(child, draftKey);
+          if (value) matches.push({ child, value });
         }
         url = nextPath(response);
       }

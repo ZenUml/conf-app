@@ -1416,7 +1416,7 @@ import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, provesNoCreatePermission, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
+import { diagnoseSaveFailure, provesNoCreatePermission, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
 import { clearLocalCopy } from '@/model/sync/localCopy';

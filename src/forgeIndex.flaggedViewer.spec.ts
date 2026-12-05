@@ -81,6 +81,9 @@ vi.mock('@/model/ContentProvider/Persistence', () => ({
 }));
 vi.mock('@/model/Attachment', () => ({ default: h.createAttachment }));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
+vi.mock('@/components/ExportModal/exportSessionHandoff', () => ({
+  openWithExportSessionHandoff: vi.fn(async (o: any) => o.open(() => {})),
+}));
 vi.mock('@/components/DiagramPortal.vue', () => ({ default: {} }));
 vi.mock('@/forge-graph-viewer', () => ({ default: Promise.resolve() }));
 vi.mock('@/features/feedback/mountFeedback', () => ({ installFeedbackHost: vi.fn() }));
@@ -162,5 +165,18 @@ describe('forgeIndex viewer — flagged macro (ADR-0013 5.4)', { timeout: 30_000
     expect(h.mountRoot.mock.calls[0][0].code).not.toMatch(/A->B: mine/);
     const { trackAnalyticsEvent } = await import('@/utils/analytics/trackAnalyticsEvent');
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('diagram_draft_key_lookup_failed', expect.objectContaining({ surface: 'viewer' }));
+  });
+
+  // Review test gap: Fullscreen on a flagged macro forwards the draftKey and
+  // the content found by it, so the modal renders the same diagram.
+  it('Fullscreen forwards the draftKey and the found content id', async () => {
+    h.request.mockResolvedValue({ results: [{ id: '77', version: { number: 1 }, body: { raw: { value: JSON.stringify({ draftKey: KEY, code: 'x' }) } } }] });
+    h.load.mockResolvedValue({ customContent: { id: '77', value: { code: 'A->B: synced', diagramType: 'sequence', draftKey: KEY }, version: { number: 1 } }, directFetchStatus: 'ok' });
+    await boot();
+    const { default: EventBus } = await import('@/EventBus');
+    const call = vi.mocked(EventBus.$on).mock.calls.find(([n]) => n === 'fullscreen');
+    await (call![1] as any)();
+    const { openModal } = await import('@/model/globals/forgeGlobal');
+    expect(vi.mocked(openModal).mock.calls[0][0].context).toMatchObject({ macroMode: 'fullscreen', draftKey: KEY, customContentId: '77' });
   });
 });

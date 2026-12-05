@@ -10,7 +10,7 @@ import { guardCreateRetries } from "@/model/sync/createGuard";
 import { seedEditorDocFromLocalCopy } from "@/model/sync/editorSeed";
 import { offerLocalCopyThroughRestoreBanner } from "@/model/sync/restoreOffer";
 import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPublish";
-import { clearLocalCopy } from "@/model/sync/localCopy";
+import { clearCopiesAfterPublish } from "@/model/sync/publishedCopies";
 import { setDraftBaseVersion } from "@/utils/draftStore";
 import { normalizeGraphEditorMode } from "@/utils/graph/graphEditorMode";
 import { LOCAL_COPY_FAILED_MESSAGE } from "@/model/sync/syncStatus";
@@ -230,11 +230,13 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     });
     // ADR-0013: Confluence now holds the content; any local copy this browser
     // kept for the macro is synced.
-    const cloudId = (forgeGlobal.forgeContext as any)?.cloudId;
-    if (cloudId) {
-      clearLocalCopy(cloudId, { contentId: String(id) });
-      if (configDraftKey) clearLocalCopy(cloudId, { draftKey: configDraftKey });
-    }
+    clearCopiesAfterPublish({
+      cloudId: (forgeGlobal.forgeContext as any)?.cloudId,
+      accountId: (forgeGlobal.forgeContext as any)?.accountId,
+      contentId: String(id),
+      draftKey: configDraftKey,
+      macroType: 'graph',
+    });
     if (needsWriteback && boundByDraftKey) {
       trackAnalyticsEvent('diagram_draft_key_bound', {
         feature_area: 'macro',

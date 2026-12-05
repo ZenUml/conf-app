@@ -168,15 +168,16 @@ interface UploadContext {
  * not this one.
  */
 async function getIdentifier(): Promise<string | undefined> {
-  const ctx = await initForgeContext();
-  const id = resolveEffectiveCustomContentId(ctx);
-  if (id) return id;
   // ADR-0013 (review item 11): a flagged macro names its content by draftKey
   // until it is Bound; its backup PNG is named after that content so PDF/Word
-  // export finds it. The lookup is memoized per iframe.
+  // export finds it (foundIdForThisMacro, memoized per iframe).
+  return resolveEffectiveCustomContentId(await initForgeContext()) || (await foundIdForThisMacro());
+}
+
+async function foundIdForThisMacro(): Promise<string | undefined> {
   try {
-    const { resolveFlaggedMacroForContext } = await import('@/model/sync/authorSync');
-    return (await resolveFlaggedMacroForContext(ctx))?.foundId;
+    const { foundIdForCurrentMacro } = await import('@/model/sync/authorSync');
+    return await foundIdForCurrentMacro();
   } catch {
     return undefined;
   }

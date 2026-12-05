@@ -1517,6 +1517,7 @@ export type AnalyticsProperties = {
   local_copy_age_ms?: number;
   sync_duration_ms?: number;
   conflict_reason?: string;
+  conflict_resolution?: 'discarded' | 'published';
   probe_status?: SaveFailureProbeStatus;
   page_reachable?: boolean;
   page_status?: string;

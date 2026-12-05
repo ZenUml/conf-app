@@ -155,6 +155,9 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "diagram_sync_conflict_detected",
   "diagram_draft_key_bound",
   "local_copy_write_failed",
+  "diagram_sync_superseded",
+  "diagram_sync_conflict_resolved",
+  "diagram_draft_key_lookup_failed",
   // By-id custom content fetch failed without proving the content absent
   // (#1014), rate 1. Carved out of customcontent_orphan_observed, where it was
   // `recoverable: probe_skipped_no_probe_result`: 290 weighted events in the 7

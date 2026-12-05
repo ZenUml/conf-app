@@ -1437,15 +1437,19 @@ import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAG
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
-import { clearLocalCopy } from '@/model/sync/localCopy';
+import { clearCopiesAfterPublish } from '@/model/sync/publishedCopies';
 import { LOCAL_COPY_FAILED_MESSAGE } from '@/model/sync/syncStatus';
 installRestoreDraftBanner();
 
 function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | undefined): void {
-  const cloudId = (forgeGlobal.forgeContext as any)?.cloudId;
-  if (!cloudId) return;
-  if (contentId) clearLocalCopy(cloudId, { contentId: String(contentId) });
-  if (draftKey) clearLocalCopy(cloudId, { draftKey });
+  const ctx: any = forgeGlobal.forgeContext;
+  clearCopiesAfterPublish({
+    cloudId: ctx?.cloudId,
+    accountId: ctx?.accountId,
+    contentId,
+    draftKey,
+    macroType: (store.state.diagram?.diagramType as string) || 'sequence',
+  });
 }
 
 /**

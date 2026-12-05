@@ -668,6 +668,16 @@ export type AnalyticsEventName =
   | "diagram_sync_conflict_detected"
   | "diagram_draft_key_bound"
   | "local_copy_write_failed"
+  // Review of PR #1434:
+  // - diagram_sync_superseded: a background attempt finished after a NEWER
+  //   local copy was kept (a later failed Publish); it left that copy alone.
+  // - diagram_sync_conflict_resolved: the author settled a conflict
+  //   (`conflict_resolution` discarded | published).
+  // - diagram_draft_key_lookup_failed: the draftKey lookup of a flagged macro
+  //   failed (or hit the page cap); the viewer shows the load-failed state.
+  | "diagram_sync_superseded"
+  | "diagram_sync_conflict_resolved"
+  | "diagram_draft_key_lookup_failed"
   // Terminal event for ONE authoring session, emitted exactly once per
   // startEditJourney. This is the event the create funnel was missing: before
   // it, an attempt that did not save produced no event at all, so

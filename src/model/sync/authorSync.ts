@@ -27,6 +27,12 @@ function reloadMacro(): void {
   }
 }
 
+/** The content a flagged macro's draftKey names on the host page (memoized), or undefined. */
+export async function foundIdForCurrentMacro(): Promise<string | undefined> {
+  const { getContext } = await import('@/model/globals/forgeGlobal');
+  return (await resolveFlaggedMacroForContext(await getContext())).foundId;
+}
+
 /** Look up content by draftKey among the host page's custom content (all diagram types). */
 export function findByDraftKeyOnHostPage(context: any) {
   return (pageId: string, draftKey: string): Promise<DraftKeyLookupResult> => findContentByDraftKey(pageId, draftKey, {

@@ -85,7 +85,15 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
   try {
     await input.commit();
     return 'committed';
-  } catch {
+  } catch (e: any) {
+    // Review F3: the deferred event above was followed by a commit that did
+    // not land; the copy is kept and the editor stays open.
+    track('diagram_sync_failed', {
+      ...base,
+      sync_state: copy.state,
+      failure_reason: 'commit_failed',
+      error_message: String(e?.message ?? e).slice(0, 300),
+    });
     return 'commit-failed';
   }
 }

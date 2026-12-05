@@ -88,7 +88,7 @@ vi.mock('@/utils/plantuml/engine', () => ({
 }));
 
 const { mockResolveFlagged } = vi.hoisted(() => ({ mockResolveFlagged: vi.fn(async () => ({ draftKey: null, flagged: false, lookup: 'skipped' })) }));
-vi.mock('@/model/sync/authorSync', () => ({ resolveFlaggedMacroForContext: (...a: any[]) => mockResolveFlagged(...a) }));
+vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => (await mockResolveFlagged())?.foundId }));
 
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';

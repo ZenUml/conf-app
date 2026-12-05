@@ -11,6 +11,7 @@
 import { findOwnLocalCopy, localCopyTargets } from './authorSync';
 import { clearLocalCopy, type LocalCopy } from './localCopy';
 import { sameDiagramContent } from './backgroundSync';
+import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 
 const NOT_CONTENT = new Set(['id', 'source', 'isCopy', 'copyReason', 'recoveredFromOrphan', 'recoveredFromOrphanId', 'legacyLoadBlocked', 'loadError', 'isNew']);
 
@@ -43,6 +44,13 @@ export function seedEditorDocFromLocalCopy<T extends Record<string, any>>(input:
     if (!created || created.copy.operation !== 'create') return { doc: input.doc, seeded: null };
     if (sameDiagramContent(input.doc, created.copy.body)) {
       clearLocalCopy(input.context?.cloudId, created.target);
+      try {
+        trackAnalyticsEvent('diagram_sync_succeeded', {
+          feature_area: 'macro', surface: 'editor', macro_type: created.copy.macroType as any,
+          operation_mode: 'create', sync_outcome: 'found_existing', from_sync_state: created.copy.state,
+          custom_content_id: String(input.contentId),
+        });
+      } catch { /* telemetry only */ }
       return { doc: input.doc, seeded: null };
     }
     return { doc: input.doc, seeded: 'conflict', copy: created.copy };

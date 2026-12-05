@@ -102,6 +102,15 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
     return result;
   } catch (e) {
     console.warn('[sync] background sync crashed', e);
+    // Review F3: a started attempt always gets an end event.
+    try {
+      input.track('diagram_sync_failed', {
+        feature_area: 'macro', surface: 'viewer', macro_type: own.macroType,
+        operation_mode: own.operation === 'create' ? 'create' : 'edit',
+        sync_state: own.state, failure_reason: 'crashed',
+        error_message: String((e as any)?.message ?? e).slice(0, 300),
+      });
+    } catch { /* telemetry only */ }
     setSyncStatus(own.state, own.operation);
     return null;
   }

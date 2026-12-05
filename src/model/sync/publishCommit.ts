@@ -1,0 +1,84 @@
+// ADR-0013 5.1, release 3. The content write failed after the silent retries.
+// Publish still takes effect:
+//   1. content write (with retries)        <- already failed when this runs
+//   2. local copy written synchronously and read back
+//   3. commit the macro (view.submit, or view.close on a surface that cannot
+//      submit)
+//   nothing after the commit: it can destroy the iframe.
+// Only when step 2 fails (no local copy can be kept) does Publish NOT close:
+// the user's work could be lost, which is the one case that may interrupt
+// (P3).
+
+import { writeLocalCopySync, type LocalCopy } from './localCopy';
+
+export type FailedPublishResult = 'committed' | 'local-copy-failed' | 'commit-failed';
+
+export interface FailedPublishInput {
+  cloudId: string | null | undefined;
+  accountId: string | null | undefined;
+  pageId?: string;
+  macroType: string;
+  operation: 'create' | 'update';
+  draftKey?: string;
+  contentId?: string;
+  baseVersion?: number;
+  title: string;
+  /** The diagram body the editor tried to save. */
+  body: Record<string, any>;
+  /** Commit the macro: view.submit(config) or view.close(). Called last. */
+  commit: () => Promise<unknown>;
+  /** Called after the local copy is proven, before the commit (sync draft clear). */
+  beforeCommit?: () => void;
+  track?: (event: string, props: Record<string, unknown>) => void;
+  now?: () => number;
+  error?: unknown;
+}
+
+export async function commitFailedPublish(input: FailedPublishInput): Promise<FailedPublishResult> {
+  const track = input.track ?? (() => {});
+  const operationMode = input.operation === 'create' ? 'create' : 'edit';
+  const base = {
+    macro_type: input.macroType,
+    operation_mode: operationMode,
+    ...(input.contentId ? { custom_content_id: input.contentId } : {}),
+  };
+  const keyed = input.operation === 'create' ? !!input.draftKey : !!input.contentId;
+  const copy: LocalCopy = {
+    v: 1,
+    operation: input.operation,
+    ...(input.draftKey ? { draftKey: input.draftKey } : {}),
+    ...(input.contentId ? { contentId: input.contentId } : {}),
+    ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+    accountId: input.accountId ?? '',
+    ...(input.pageId ? { pageId: input.pageId } : {}),
+    macroType: input.macroType,
+    title: input.title,
+    body: input.body,
+    keptAt: (input.now ?? Date.now)(),
+    attemptCount: 0,
+    state: 'not_synced',
+  };
+  const kept = keyed && !!input.cloudId && !!input.accountId && writeLocalCopySync(input.cloudId, copy);
+  if (!kept) {
+    track('local_copy_write_failed', {
+      ...base,
+      failure_reason: !keyed ? 'no_key' : !input.cloudId ? 'no_cloud_id' : !input.accountId ? 'no_account' : 'storage_write_failed',
+    });
+    return 'local-copy-failed';
+  }
+  const err: any = input.error;
+  const status = err?.status ?? err?.statusCode;
+  track('diagram_sync_deferred', {
+    ...base,
+    sync_state: 'not_synced',
+    ...(typeof status === 'number' ? { http_status: status } : {}),
+    ...(err?.errorShape ? { error_shape: err.errorShape } : {}),
+  });
+  input.beforeCommit?.();
+  try {
+    await input.commit();
+    return 'committed';
+  } catch {
+    return 'commit-failed';
+  }
+}

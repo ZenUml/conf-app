@@ -70,7 +70,8 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, setDraftBaseVersion, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -459,15 +460,25 @@ export default {
     // read: they cannot tell which page wrote them. They expire after
     // DRAFT_MAX_AGE_MS.
     const draft = await loadDraft(this._draftScope);
+    // ADR-0013 batch 1 (G2): age never deletes a draft. It is offered unless
+    // it is identical to what loaded; a draft based on an older version than
+    // the loaded one is a conflict, kept and offered, never applied.
+    const loadedVersion = loadedCustomContentVersion(this.$store.state.diagram.id ? String(this.$store.state.diagram.id) : undefined);
+    setDraftBaseVersion(loadedVersion);
     if (draft) {
-      const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
-      if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
+      const decision = decideDraftOnOpen(draft, {
+        differs: this.draftDiffers(draft),
+        currentVersion: loadedVersion,
+        savedUpdatedAt: getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt,
+      });
+      if (decision.action === 'offer') {
         EventBus.$emit("draft-available", {
           scope: this._draftScope,
           draft,
+          conflict: decision.conflict,
         });
       } else {
-        // Draft is older than the saved diagram — discard it.
+        // Identical to the loaded diagram: nothing to keep.
         await clearDraft(this._draftScope);
       }
     }

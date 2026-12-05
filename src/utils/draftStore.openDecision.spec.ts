@@ -1,0 +1,39 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { decideDraftOnOpen, loadDraft, saveDraftSync, setDraftBaseVersion, DRAFT_MAX_AGE_MS } from './draftStore';
+
+// ADR-0013 batch 1 (G2 / B3): a draft is no longer deleted just because it is
+// older than the saved version. It records the version it was based on; a
+// newer publish by someone else marks a conflict and the draft is kept and
+// offered. Only a draft identical to the saved content is discarded.
+describe('decideDraftOnOpen', () => {
+  it.each([
+    ['differs, newer than saved', { savedAt: 2_000 }, { differs: true, savedUpdatedAt: 1_000 }, { action: 'offer', conflict: false }],
+    ['differs, OLDER than saved (was deleted before)', { savedAt: 1_000 }, { differs: true, savedUpdatedAt: 2_000 }, { action: 'offer', conflict: false }],
+    ['same content', { savedAt: 2_000 }, { differs: false, savedUpdatedAt: 1_000 }, { action: 'discard', conflict: false }],
+    ['someone published after the draft\'s base', { savedAt: 1_000, baseVersion: 3 }, { differs: true, currentVersion: 5 }, { action: 'offer', conflict: true }],
+    ['same base version', { savedAt: 1_000, baseVersion: 5 }, { differs: true, currentVersion: 5 }, { action: 'offer', conflict: false }],
+  ] as const)('%s', (_label, draft, opts, expected) => {
+    expect(decideDraftOnOpen({ code: '', title: '', ...draft } as any, opts as any)).toEqual(expected);
+  });
+});
+
+describe('draft base version', () => {
+  beforeEach(() => { localStorage.clear(); setDraftBaseVersion(undefined); });
+
+  it('stamps the base version onto every draft written', () => {
+    setDraftBaseVersion(7);
+    saveDraftSync('edit:1', 'c1', { code: 'x', title: '' });
+    expect(JSON.parse(localStorage.getItem('zenuml.draft.c1.edit:1')!).baseVersion).toBe(7);
+  });
+});
+
+describe('draft expiry (P5)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('still expires an ordinary typing draft after 30 days', async () => {
+    const key = 'zenuml.draft.unknown-cloud.edit:9';
+    localStorage.setItem(key, JSON.stringify({ code: 'x', title: '', savedAt: Date.now() - DRAFT_MAX_AGE_MS - 1 }));
+    // cloudId resolves to unknown-cloud without a Forge context in tests
+    expect(await loadDraft('edit:9')).toBeNull();
+  });
+});

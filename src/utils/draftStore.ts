@@ -23,6 +23,12 @@ export interface Draft {
   diagramType?: string;
   /** Independent buffers in the shared text editor. */
   buffers?: Record<string, string>;
+  /**
+   * Version number of the saved content this draft started from (ADR-0013
+   * batch 1). A newer saved version means someone else published meanwhile:
+   * a conflict, and the draft is kept.
+   */
+  baseVersion?: number;
 }
 
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -45,6 +51,45 @@ export function savedVersionTimestamp(updatedAt: unknown): number {
 
 export function isDraftNewerThanSaved(draft: Draft, updatedAt: unknown): boolean {
   return draft.savedAt > savedVersionTimestamp(updatedAt);
+}
+
+export interface DraftOpenInput {
+  /** The draft differs from what the editor loaded. */
+  differs: boolean;
+  /** Version number of the content the editor loaded, when known. */
+  currentVersion?: number;
+  savedUpdatedAt?: unknown;
+}
+
+/**
+ * What an editor does with a draft it finds on open (ADR-0013 batch 1, G2).
+ * Age never deletes a draft any more: a draft older than the saved version is
+ * still the user's unsaved work. Only a draft identical to the loaded content
+ * is discarded. `conflict` marks a draft whose base version is older than the
+ * loaded one (someone else published meanwhile); it is kept and offered, never
+ * applied automatically.
+ */
+export function decideDraftOnOpen(draft: Draft, input: DraftOpenInput): { action: 'offer' | 'discard'; conflict: boolean } {
+  if (!input.differs) return { action: 'discard', conflict: false };
+  const conflict = typeof draft.baseVersion === 'number'
+    && typeof input.currentVersion === 'number'
+    && input.currentVersion > draft.baseVersion;
+  return { action: 'offer', conflict };
+}
+
+let _draftBaseVersion: number | undefined;
+
+/** The saved version the open editor started from; stamped on every draft it writes. */
+export function setDraftBaseVersion(version: number | undefined): void {
+  _draftBaseVersion = typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : undefined;
+}
+
+function stamp(draft: Omit<Draft, 'savedAt'>): Draft {
+  return {
+    ...draft,
+    ...(_draftBaseVersion !== undefined && draft.baseVersion === undefined ? { baseVersion: _draftBaseVersion } : {}),
+    savedAt: Date.now(),
+  };
 }
 
 /** Draft text equality that ignores trailing whitespace the editor adds. */
@@ -96,7 +141,7 @@ function keyFor(scope: string, cloudId: string): string {
 
 export async function saveDraft(scope: string, draft: Omit<Draft, 'savedAt'>): Promise<void> {
   const cloudId = await getCloudId();
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
@@ -136,7 +181,7 @@ export async function clearDraft(scope: string): Promise<void> {
 // timing report on the Forge EAP thread). The onClose handler MUST have
 // pre-resolved cloudId so this can run synchronously.
 export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft, 'savedAt'>): void {
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
@@ -157,7 +202,7 @@ export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'save
   const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
   if (!restorable) return false;
   const key = keyFor(scope, _cloudId);
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     const serialized = JSON.stringify(payload);
     localStorage.setItem(key, serialized);

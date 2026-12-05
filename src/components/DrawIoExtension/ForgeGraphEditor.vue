@@ -59,10 +59,7 @@ import "@/components/DrawIoExtension/graphEditor.css";
 import { getView, getContext as initForgeContext, isInserting } from '@/model/globals/forgeGlobal';
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
-import { showSyncFailedLine } from "@/utils/syncFailedLine";
-import { toast } from "@/utils/toast";
-import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { clearFeedbackDock, graphFeedbackDock, setFeedbackDock } from "@/features/feedback/feedbackDock";
@@ -104,6 +101,8 @@ export default {
     doc: Object,
     customContentId: { type: String, default: undefined },
     graphEditorMode: { type: String, default: 'diagram' },
+    // Version number of the loaded content (ADR-0013 batch 1: draft base).
+    loadedVersion: { type: Number, default: undefined },
   },
   computed: {
     // Live diagram content for the AI auto-title watcher: the latest DrawIO
@@ -177,13 +176,16 @@ export default {
       const draft = await loadDraft(scope);
       if (!draft) return false;
       const baseline = this.xmlForMode(mode) || '';
-      const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store?.state?.diagram?.updatedAt;
-      if (
-        (!draft.graphEditorMode || draft.graphEditorMode === mode)
-        && isDraftNewerThanSaved(draft, savedVersionUpdatedAt)
-        && draft.code !== baseline
-      ) {
-        EventBus.$emit('draft-available', { scope, draft });
+      // ADR-0013 batch 1 (G2): age never deletes a draft; only one identical
+      // to the loaded XML is discarded. An older base version is a conflict,
+      // kept and offered.
+      const decision = decideDraftOnOpen(draft, {
+        differs: (!draft.graphEditorMode || draft.graphEditorMode === mode) && draft.code !== baseline,
+        currentVersion: this.loadedVersion,
+        savedUpdatedAt: getCachedSavedVersionUpdatedAt() ?? this.$store?.state?.diagram?.updatedAt,
+      });
+      if (decision.action === 'offer') {
+        EventBus.$emit('draft-available', { scope, draft, conflict: decision.conflict });
         return true;
       }
       await clearDraft(scope);
@@ -294,7 +296,6 @@ export default {
       // modifying autosave, then each modified autosave's xml.
       mcpPromoXml: '',
       publishing: false,
-      saveFailedTransientListener: null,
       closeGuardOff: null,
       closeOutcomeOff: null,
       diagramXml: this.graphXml || '',
@@ -423,7 +424,6 @@ export default {
     this.draftSaver?.flush();
     if (this.savedListener) EventBus.$off('saved', this.savedListener);
     if (this.publishCommittingListener) EventBus.$off('publish-committing', this.publishCommittingListener);
-    if (this.saveFailedTransientListener) EventBus.$off('save-failed-transient', this.saveFailedTransientListener);
     if (this.publishCommitFailedListener) EventBus.$off('publish-commit-failed', this.publishCommitFailedListener);
     if (this.restoreListener) EventBus.$off('draft-restore', this.restoreListener);
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
@@ -505,21 +505,6 @@ export default {
     };
     EventBus.$on('publish-committing', this.publishCommittingListener);
 
-    // The automatic retries gave up on the transient-access shape
-    // (forge-graph-editor.ts). The editor stays open. Write the draft
-    // synchronously first; the neutral line claims the changes are kept only
-    // when that write is proven. Release 2 (owner 2026-12-05).
-    this.saveFailedTransientListener = () => {
-      this.publishing = false;
-      const kept = flushDraftForSaveFailure(this.draftScope, {
-        code: this.xmlForMode(this.editorMode) || this.diagramXml || '',
-        title: this.$store?.state?.diagram?.title || this.doc?.title || '',
-        graphEditorMode: this.editorMode,
-      });
-      if (kept) showSyncFailedLine();
-      else toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
-    };
-    EventBus.$on('save-failed-transient', this.saveFailedTransientListener);
 
     // view.submit / view.close threw after commit: the macro still points at
     // the old content, so write the published XML back as the retry anchor.

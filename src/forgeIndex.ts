@@ -63,7 +63,7 @@ import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/l
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
 import { trackEditorMutationLifecycleEvent } from '@/utils/analytics/editorMutationTelemetry';
-import { markEditorAuthoringStarted, markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
+import { markEditorAuthoringStarted } from '@/utils/analytics/editorCloseOutcome';
 import {
   EXPORT_SESSION_EVENT,
   readExportSession,
@@ -1418,7 +1418,7 @@ import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, provesNoCreatePermission, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { commitFailedPublish } from '@/model/sync/publishCommit';
+import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
 import { clearLocalCopy } from '@/model/sync/localCopy';
 import { LOCAL_COPY_FAILED_MESSAGE } from '@/model/sync/syncStatus';
 installRestoreDraftBanner();
@@ -1431,61 +1431,23 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
 }
 
 /**
- * ADR-0013 5.1, sequence family: the content write failed after the silent
- * retries. Keep a proven local copy, then commit the macro (view.submit with
- * the draftKey for a new diagram; view.close where the surface cannot submit)
- * and let the editor close. Only a local copy that cannot be kept stops the
- * commit (P3) and interrupts the user.
+ * ADR-0013 5.1, sequence family: Publish still takes effect after a failed
+ * content write (model/sync/editorFailedPublish.ts). Only a local copy that
+ * cannot be kept stops the commit (P3) and interrupts the user.
  */
 async function commitSequencePublishAfterFailedWrite(error: unknown): Promise<void> {
   const diagram: any = store.state.diagram;
-  const context: any = forgeGlobal.forgeContext ?? (await initForgeContext());
-  const contentId = diagram?.id && diagram?.source === DataSource.CustomContent && !diagram?.isCopy
-    ? String(diagram.id)
-    : undefined;
-  const operation: 'create' | 'update' = contentId ? 'update' : 'create';
-  const draftKey: string | undefined = diagram?.draftKey || macroDraftKey;
-  const [inserting, configuring] = await Promise.all([isInserting(), isConfiguring()]);
-  const submittable = !!(inserting || configuring);
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
-  let body: Record<string, any>;
-  try {
-    body = JSON.parse(JSON.stringify({ ...diagram, ...(operation === 'create' && draftKey ? { draftKey } : {}) }));
-  } catch {
-    body = { ...diagram };
-  }
-  const result = await commitFailedPublish({
-    cloudId: context?.cloudId,
-    accountId: context?.accountId,
-    pageId: recoveryPageId,
+  const contentId = diagram?.id ? String(diagram.id) : undefined;
+  const result = await commitEditorPublishAfterFailedWrite({
+    diagram,
+    context: forgeGlobal.forgeContext ?? (await initForgeContext()),
     macroType,
-    operation,
-    draftKey,
-    contentId,
+    draftKey: macroDraftKey,
+    boundByDraftKey,
+    pageId: recoveryPageId,
     baseVersion: loadedCustomContentVersion(contentId),
-    title: diagram?.title || '',
-    body,
     error,
-    track: trackAnalyticsEvent,
-    beforeCommit: () => {
-      // The local copy now holds the work: clear the typing draft and stop
-      // the close-outcome tracker from calling this a cancel.
-      markEditorSaved();
-      if (getEditJourneyId()) endEditJourney('saved');
-      EventBus.$emit('publish-committing', contentId ?? '');
-    },
-    commit: async () => {
-      const view = await getView();
-      if (submittable && operation === 'create' && draftKey) {
-        // Flagged macro: a draftKey and no content id. No uuid (it would send
-        // the viewers into the legacy content-property lookup).
-        return view.submit({ config: { draftKey, updatedAt: new Date().toISOString() } });
-      }
-      if (submittable && operation === 'update' && boundByDraftKey && contentId) {
-        return view.submit({ config: { customContentId: contentId, ...(draftKey ? { draftKey } : {}), updatedAt: new Date().toISOString() } });
-      }
-      return view.close();
-    },
   });
   if (result === 'local-copy-failed') {
     EventBus.$emit('save-error', error);
@@ -1498,7 +1460,7 @@ async function commitSequencePublishAfterFailedWrite(error: unknown): Promise<vo
     trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
       error,
       newCustomContentId: contentId ?? '',
-      writebackRequired: submittable,
+      writebackRequired: true,
       macroType,
     }));
   }

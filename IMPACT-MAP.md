@@ -290,7 +290,7 @@
 
 **契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
 
-本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`）：
+本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`；受 Forge 开关 `local-first-sync-enabled` 控制，关闭时等于发布 2；读取带标记宏和同步已存在副本的代码不受开关控制，决定见 ADR-0013 5.8）：
 - 写正文的短暂失败（裸 `Not Found` + 宿主页不可达、429、5xx、网络失败、bridge 超时）静默重试 3 次（2/4/8 s，约 15 s），只显示 `Publishing…`；4xx 校验错误不重试。
 - 仍失败时 Publish 照样生效：先同步写本地副本（`zenuml.sync.<cloudId>.dk:<draftKey>` 或 `cc:<contentId>`，记录作者 accountId 和基线版本）并读回，再提交宏（新建：`view.submit({draftKey})`，不写 id、不写 uuid；不可提交的界面：`view.close()`），提交之后不再做事。只有本地副本写不进去才不关闭并打断（P3）。宏配置已指向内容（副本或旧 uuid 宏）时不会改写成带标记的宏（会让其他人看到的内容消失，P4），编辑器保持打开并显示中性一行。每次创建前都按 draftKey 查找；查找失败或找到不同内容时不盲目创建，而是提交宏、保留本地副本，由后台同步解决（Publish 从不被拒绝）。查找失败时查看器显示加载失败并重试，不当作“没找到”。冲突是独立状态（tooltip “A newer version was published. Open the diagram to choose.”），恢复横幅标出冲突，提供副本时不覆盖正在输入的草稿。后台写回前重新读副本，副本已更新就不动它（superseded）。未绑定宏的备份 PNG 以找到的内容 id 命名，导出在宿主页按 draftKey 查找。探测证明缺 "Add attachments" 权限（E1）时同样提交并关闭，状态 Failed。其他 4xx（400、403、413、422、容器不存在的 404）是拒绝（E2）：不提交，编辑器保持打开显示中性一行；后台遇到这类回答时状态 Refused，不再重试。byline 编辑器没有宏可提交：保持打开，显示发布 2 的中性一行。
 - 每次 create 把 draftKey 写进宏配置和正文。带 draftKey、没有 id 的宏只在宿主页 custom content 中按 draftKey 查找（两种内容类型、跟随分页，取最新）；找到则正常渲染和编辑，下一次从页面编辑器 Publish 时回写 id（Bound）；byline 和未放置横幅把这类宏算作已放置（`AtlasPage.referencedCustomContentIds` 的 `draftkey:` 标记）；找不到时只有持有本地副本的作者浏览器渲染，其他人什么也看不到（P4）。

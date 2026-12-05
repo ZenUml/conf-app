@@ -208,6 +208,33 @@ describe('headless RPC', () => {
     }
   });
 
+  it('answers ping with an empty result', async () => {
+    // Copilot CLI pings every 30s and backs off when a ping fails.
+    const env = makeEnv();
+    const token = await tokenFor(env.store);
+    const res = await call(env, token, 'ping');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
+  });
+
+  it('answers an unimplemented method with HTTP 200 and method-not-found', async () => {
+    // Clients probe newer methods (Copilot CLI opens with `server/discover`)
+    // and fall back on -32601; a 400 reads as a broken request.
+    const env = makeEnv();
+    const token = await tokenFor(env.store);
+    const res = await call(env, token, 'server/discover');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.error.code).toBe(-32601);
+    expect(body.error.message).toBe('Method not found: server/discover');
+  });
+
+  it('still requires a token for ping', async () => {
+    const env = makeEnv();
+    const res = await call(env, null, 'ping');
+    expect(res.status).toBe(401);
+  });
+
   it('answers initialize without an Atlassian round trip', async () => {
     const env = makeEnv();
     const token = await tokenFor(env.store);

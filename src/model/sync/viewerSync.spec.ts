@@ -88,3 +88,40 @@ describe('runViewerSync', () => {
     expect(onSynced).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'updated' }));
   });
 });
+
+// Review item 6: two iframes of the same macro in one browser (a pasted copy,
+// a view tab plus an editor tab) must not both create.
+describe('runViewerSync: one attempt at a time across tabs', () => {
+  beforeEach(() => { localStorage.clear(); setSyncStatus(null, null); });
+
+  it('two concurrent syncs of the same copy create once (localStorage lock fallback)', async () => {
+    writeLocalCopySync('c1', copy());
+    let release!: (v: any) => void;
+    const a = api({ createCustomContentV2: vi.fn(() => new Promise((r) => { release = r; })) });
+    const first = runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() });
+    await new Promise((r) => setTimeout(r, 0));
+    const second = await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() });
+    release({ id: '901' });
+    await first;
+    expect(a.createCustomContentV2).toHaveBeenCalledTimes(1);
+    expect(second?.outcome).toMatch(/locked|throttled/);
+  });
+
+  it('uses navigator.locks when available', async () => {
+    writeLocalCopySync('c1', copy());
+    const held = new Set<string>();
+    const request = vi.fn(async (name: string, opts: any, cb: any) => {
+      if (held.has(name)) return cb(null);
+      held.add(name);
+      try { return await cb({ name }); } finally { held.delete(name); }
+    });
+    (globalThis.navigator as any).locks = { request };
+    try {
+      const a = api();
+      await runViewerSync({ context, apWrapper: a as any, target: { draftKey: KEY }, track: vi.fn() });
+      expect(request).toHaveBeenCalledWith(`zenuml-sync:c1.dk:${KEY}`, { ifAvailable: true }, expect.any(Function));
+    } finally {
+      delete (globalThis.navigator as any).locks;
+    }
+  });
+});

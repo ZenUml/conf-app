@@ -10,6 +10,8 @@ import { findContentByDraftKey } from './draftKeyLookup';
 import { readLocalCopy, type LocalCopy, type LocalCopyTarget } from './localCopy';
 import { setSyncStatus } from './syncStatus';
 import { classifyCreateNotFound } from '@/model/saveFailureDiagnosis';
+import { isLocked, withSyncLock } from './syncLock';
+import { localCopyStorageKey } from './localCopy';
 
 export type SyncTrack = (event: any, props: any) => void;
 
@@ -50,7 +52,13 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
   const api = input.apWrapper;
   let current: any = null;
   try {
-    const result = await runBackgroundSync(own, {
+    const lockName = `zenuml-sync:${localCopyStorageKey(input.context?.cloudId, input.target).replace(/^zenuml\.sync\./, '')}`;
+    const locked = await withSyncLock(lockName, async () => {
+      // Re-read inside the lock: another tab may have attempted meanwhile.
+      const fresh = readOwnLocalCopy(input.context, input.target);
+      if (!fresh) return null;
+      const latest: LocalCopy = viewingPageId && String(viewingPageId) !== '0' ? { ...fresh, pageId: String(viewingPageId) } : fresh;
+      return runBackgroundSync(latest, {
       cloudId: input.context.cloudId,
       findByDraftKey: (pageId, draftKey) => findContentByDraftKey(pageId, draftKey, {
         request: (url) => api.request(url),
@@ -84,6 +92,10 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
       track: input.track,
       surface: 'viewer',
     });
+    });
+    if (locked === null) return null;
+    if (isLocked(locked)) return { outcome: 'locked', state: own.state, copy: own };
+    const result = locked;
     if (result.state === 'synced') {
       try { input.onSynced?.(result); } catch { /* follow-up only */ }
     }

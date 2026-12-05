@@ -2,7 +2,7 @@ import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
+import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
 import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
@@ -92,7 +92,14 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
 
   let id: string;
   try {
-    id = await saveToPlatform(diagram);
+    // Transient-access create failures retry automatically (ForgeGraphEditor's
+    // Publishing overlay shows the attempt); see model/saveFailureDiagnosis.ts.
+    id = await saveWithTransientRetry(
+      () => saveToPlatform(diagram),
+      { surface: 'editor', macro_type: 'graph' },
+      globals.apWrapper,
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice) },
+    );
   } catch (error) {
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
     // content-property load failed. Retry won't help — direct the user to
@@ -105,6 +112,18 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       return false;
     }
     console.error('saveGraphAndExit failed', error);
+    // The automatic retries gave up on the transient-access shape:
+    // ForgeGraphEditor.vue writes the draft and shows the sticky notice.
+    if (isTransientAccessGiveUp(error)) {
+      trackEvent('save_failed', 'save_failed', 'error', {
+        error_message: String((error as any)?.message || error).substring(0, 500),
+        http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+        error_code: (error as any)?.code,
+        error_shape: (error as any)?.errorShape,
+      });
+      EventBus.$emit('save-failed-transient');
+      return false;
+    }
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
       ...httpStatusProp(error),

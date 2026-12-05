@@ -6,6 +6,11 @@ import {
   userMessageForSaveFailure,
   diagnoseSaveFailure,
   GENERIC_SAVE_FAILED_MESSAGE,
+  isTransientAccessFailure,
+  parseSpaceProbe,
+  saveWithTransientRetry,
+  AUTO_RETRY_DELAYS_MS,
+  isTransientAccessGiveUp,
 } from './saveFailureDiagnosis';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -163,10 +168,12 @@ describe('userMessageForSaveFailure', () => {
       .toBe('Failed to save. Please try again.');
   });
 
-  it('explains an unreachable host page without blaming permissions', () => {
+  // Drafts are supported (lite-stg 2026-12-05): an unreachable page never
+  // tells the user to publish it first; it keeps the generic copy.
+  it('never tells the user to publish the page first when the page is unreachable', () => {
     const msg = userMessageForSaveFailure({ probe_status: 'page_unreachable', page_reachable: false });
-    expect(msg).toMatch(/page/i);
-    expect(msg).not.toMatch(/Add attachments/);
+    expect(msg).toBe(GENERIC_SAVE_FAILED_MESSAGE);
+    expect(msg).not.toMatch(/publish/i);
   });
 });
 
@@ -238,5 +245,233 @@ describe('diagnoseSaveFailure', () => {
   it('never rejects when the probe itself throws', async () => {
     const probe = vi.fn().mockRejectedValue(new Error('boom'));
     await expect(diagnoseSaveFailure(bare404(), ctx, { diagnoseCreateNotFound: probe })).resolves.toBe(GENERIC_SAVE_FAILED_MESSAGE);
+  });
+});
+
+// The bare "Not Found" create 404 whose host-page probe ALSO 404s is the
+// signature Confluence gives while it cannot settle the caller's permissions
+// (a page the caller cannot see answers "Unable to find container content"
+// instead — lite-stg, 2026-12-05). Production data: a tenant-wide hour on
+// 2026-10-29 and the fleet-wide 2026-11-23 auth incident, both recovering on
+// their own within minutes. Only that shape is retried automatically.
+describe('isTransientAccessFailure', () => {
+  const unreachable = { probe_status: 'page_unreachable' as const, page_reachable: false, probe_http_status: 404 };
+
+  it('is true for a bare Not Found whose host page probe is unreachable', () => {
+    expect(isTransientAccessFailure('bare_not_found', unreachable)).toBe(true);
+  });
+
+  it('is false for the container_not_found shape even when the page is unreachable', () => {
+    expect(isTransientAccessFailure('container_not_found', unreachable)).toBe(false);
+  });
+
+  it('is false for a bare Not Found on a readable page (missing Add attachments permission)', () => {
+    expect(isTransientAccessFailure('bare_not_found', {
+      probe_status: 'ok', page_reachable: true, can_create_cc_type: false,
+    })).toBe(false);
+  });
+
+  it('is false when the probe could not answer', () => {
+    expect(isTransientAccessFailure('bare_not_found', { probe_status: 'failed' })).toBe(false);
+    expect(isTransientAccessFailure(undefined, unreachable)).toBe(false);
+  });
+});
+
+describe('parseSpaceProbe', () => {
+  it('reads a v2 space body as ok', () => {
+    expect(parseSpaceProbe({ id: '65802', key: 'SD', type: 'global' })).toEqual({ space_probe_status: 'ok' });
+  });
+
+  it('reads an empty ?keys= listing as not_visible', () => {
+    expect(parseSpaceProbe({ results: [] })).toEqual({ space_probe_status: 'not_visible' });
+  });
+
+  it('reads a non-empty ?keys= listing as ok', () => {
+    expect(parseSpaceProbe({ results: [{ id: '65802', key: 'SD' }] })).toEqual({ space_probe_status: 'ok' });
+  });
+
+  it('reads a v2 error envelope as not_visible with its HTTP status', () => {
+    expect(parseSpaceProbe({ errors: [{ status: 404, code: 'NOT_FOUND', title: 'Not Found' }] }))
+      .toEqual({ space_probe_status: 'not_visible', space_probe_http_status: 404 });
+    expect(parseSpaceProbe({ statusCode: 403, message: 'Forbidden' }))
+      .toEqual({ space_probe_status: 'not_visible', space_probe_http_status: 403 });
+  });
+
+  it('reads anything else as failed', () => {
+    expect(parseSpaceProbe(undefined)).toEqual({ space_probe_status: 'failed' });
+    expect(parseSpaceProbe('nope')).toEqual({ space_probe_status: 'failed' });
+  });
+});
+
+describe('parseContentOperations page_created_at', () => {
+  it('records the host page createdAt when the page is reachable', () => {
+    const d = parseContentOperations({
+      id: '1', status: 'draft', createdAt: '2026-12-04T09:29:00.000Z',
+      operations: { results: [{ operation: 'read', targetType: 'page' }] },
+    }, CC_TYPE);
+    expect(d.page_created_at).toBe('2026-12-04T09:29:00.000Z');
+  });
+});
+
+describe('saveWithTransientRetry', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'mermaid' as const };
+  const unreachable = { probe_status: 'page_unreachable' as const, page_reachable: false, probe_http_status: 404 };
+  const permissionGap = {
+    probe_status: 'ok' as const, page_reachable: true, page_status: 'current',
+    can_create_cc_type: false, can_create_attachment: false,
+  };
+  function bare404(): any {
+    const err: any = new Error('createCustomContentV2: save returned no usable customContentId: […]');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'bare_not_found';
+    return err;
+  }
+  function container404(): any {
+    const err: any = new Error('createCustomContentV2: container');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'container_not_found';
+    return err;
+  }
+  const noSleep = () => Promise.resolve();
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('returns the first result without probing when the save succeeds', async () => {
+    const save = vi.fn().mockResolvedValue('cc-1');
+    const probe = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep })).resolves.toBe('cc-1');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
+  it('retries a bare Not Found + page_unreachable after a pause and returns the retry result', async () => {
+    const save = vi.fn().mockRejectedValueOnce(bare404()).mockResolvedValueOnce('cc-2');
+    const probe = vi.fn().mockResolvedValue(unreachable);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const onRetry = vi.fn();
+
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep, onRetry })).resolves.toBe('cc-2');
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(AUTO_RETRY_DELAYS_MS[0]);
+    expect(onRetry).toHaveBeenCalledWith({ attempt: 1, maxAttempts: AUTO_RETRY_DELAYS_MS.length, delayMs: AUTO_RETRY_DELAYS_MS[0] });
+    expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1);
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('save_failed_diagnosed', expect.objectContaining({
+      error_shape: 'bare_not_found', probe_status: 'page_unreachable', auto_retry_attempt: 0, auto_retry_scheduled: true,
+    }));
+  });
+
+  it('spends about a minute over three retries, then throws with the diagnosed message', async () => {
+    const save = vi.fn().mockRejectedValue(bare404());
+    const probe = vi.fn().mockResolvedValue(unreachable);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+
+    let thrown: any;
+    try { await saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep }); } catch (e) { thrown = e; }
+
+    expect(AUTO_RETRY_DELAYS_MS).toHaveLength(3);
+    const total = AUTO_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(45_000);
+    expect(total).toBeLessThanOrEqual(75_000);
+    expect(save).toHaveBeenCalledTimes(4);
+    expect(sleep).toHaveBeenCalledTimes(3);
+    expect(trackAnalyticsEvent).toHaveBeenCalledTimes(4);
+    expect(trackAnalyticsEvent).toHaveBeenLastCalledWith('save_failed_diagnosed', expect.objectContaining({
+      auto_retry_attempt: 3, auto_retry_scheduled: false,
+    }));
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown.diagnosedSaveFailureMessage).toBe(userMessageForSaveFailure(unreachable));
+  });
+
+  it('does not retry the container_not_found shape', async () => {
+    const save = vi.fn().mockRejectedValue(container404());
+    const probe = vi.fn().mockResolvedValue(unreachable);
+    const sleep = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep })).rejects.toBeInstanceOf(Error);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('save_failed_diagnosed', expect.objectContaining({
+      error_shape: 'container_not_found', auto_retry_attempt: 0, auto_retry_scheduled: false,
+    }));
+  });
+
+  it('does not retry a bare Not Found on a readable page (permission gap)', async () => {
+    const save = vi.fn().mockRejectedValue(bare404());
+    const probe = vi.fn().mockResolvedValue(permissionGap);
+    const sleep = vi.fn();
+    let thrown: any;
+    try { await saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep }); } catch (e) { thrown = e; }
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(thrown.diagnosedSaveFailureMessage).toBe(userMessageForSaveFailure(permissionGap));
+  });
+
+  it('does not probe or retry an error that is not a create 404', async () => {
+    const err = new TypeError('Failed to fetch');
+    const save = vi.fn().mockRejectedValue(err);
+    const probe = vi.fn();
+    const sleep = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep })).rejects.toBe(err);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying when a later attempt fails with a different shape', async () => {
+    const save = vi.fn().mockRejectedValueOnce(bare404()).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const probe = vi.fn().mockResolvedValue(unreachable);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep })).rejects.toBeInstanceOf(TypeError);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('diagnoseSaveFailure reuses an already diagnosed message without probing or tracking again', async () => {
+    const save = vi.fn().mockRejectedValue(bare404());
+    const probe = vi.fn().mockResolvedValue(permissionGap);
+    let thrown: any;
+    try { await saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep }); } catch (e) { thrown = e; }
+    vi.clearAllMocks();
+    const message = await diagnoseSaveFailure(thrown, ctx, { diagnoseCreateNotFound: probe });
+    expect(message).toBe(userMessageForSaveFailure(permissionGap));
+    expect(probe).not.toHaveBeenCalled();
+    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('isTransientAccessGiveUp', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'mermaid' as const };
+  function bare404(): any {
+    const err: any = new Error('bare');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'bare_not_found';
+    return err;
+  }
+  const noSleep = () => Promise.resolve();
+
+  it('marks the error when the retries gave up on the transient-access shape', async () => {
+    const probe = vi.fn().mockResolvedValue({ probe_status: 'page_unreachable', page_reachable: false, probe_http_status: 404 });
+    let thrown: any;
+    try { await saveWithTransientRetry(vi.fn().mockRejectedValue(bare404()), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep }); } catch (e) { thrown = e; }
+    expect(isTransientAccessGiveUp(thrown)).toBe(true);
+  });
+
+  it('does not mark a permission gap, a container_not_found, or an unrelated error', async () => {
+    const gap = vi.fn().mockResolvedValue({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false });
+    let thrown: any;
+    try { await saveWithTransientRetry(vi.fn().mockRejectedValue(bare404()), ctx, { diagnoseCreateNotFound: gap }, { sleep: noSleep }); } catch (e) { thrown = e; }
+    expect(isTransientAccessGiveUp(thrown)).toBe(false);
+    expect(isTransientAccessGiveUp(new TypeError('x'))).toBe(false);
+    expect(isTransientAccessGiveUp(undefined)).toBe(false);
+  });
+});
+
+describe('save_failed_diagnosed carries the failed request identity', () => {
+  it('records the real HTTP status and trace id of the failed save', async () => {
+    const err: any = new Error('bare');
+    err.status = 404; err.code = 'NOT_FOUND'; err.errorShape = 'bare_not_found';
+    err.responseHttpStatus = 200; err.traceId = 'c-9'; err.traceHeader = 'x-trace-id';
+    vi.mocked(trackAnalyticsEvent).mockClear();
+    await diagnoseSaveFailure(err, { surface: 'editor', macro_type: 'mermaid' }, { diagnoseCreateNotFound: vi.fn().mockResolvedValue({ probe_status: 'failed' }) });
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('save_failed_diagnosed', expect.objectContaining({
+      response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id',
+    }));
   });
 });

@@ -65,7 +65,10 @@ import PublishButton from "@/components/PublishButton.vue";
 import TabSwitcher from "@/components/TabSwitcher/TabSwitcher.vue";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
+import { showSyncFailedLine } from "@/utils/syncFailedLine";
+import { toast } from "@/utils/toast";
+import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import EventBus from "@/EventBus";
@@ -248,6 +251,28 @@ export default {
     stopSaving() {
       this.isSaving = false;
       clearTimeout(this._savingTimeout);
+    },
+    // The automatic retries gave up on the transient-access shape
+    // (forgeIndex.ts). The editor stays open. Write the draft synchronously
+    // first; the neutral line claims the changes are kept only when that
+    // write is proven. Release 2 (owner 2026-12-05).
+    onSaveFailedTransient() {
+      this.stopSaving();
+      if (flushDraftForSaveFailure(this._draftScope, this.currentDraft())) {
+        showSyncFailedLine();
+      } else {
+        toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
+      }
+    },
+    // An automatic retry is scheduled: keep the button busy through the pause
+    // plus the usual 20 s budget for the attempt itself, so the safety net
+    // cannot release it mid-retry and allow a parallel save.
+    // The button keeps its normal "Publishing…" state; no retry count is
+    // shown (owner 2026-12-05).
+    onSaveRetrying({ delayMs } = {}) {
+      this.isSaving = true;
+      clearTimeout(this._savingTimeout);
+      this._savingTimeout = setTimeout(() => this.stopSaving(), (Number(delayMs) || 0) + 20000);
     },
     // #334: opens the starter-template gallery panel. Keeps the pre-existing
     // "template click" legacy signal (unknown downstream consumers) and adds
@@ -513,6 +538,10 @@ export default {
     // dialog open for retry, so without this the spinner would never clear.
     this._onSaveError = () => this.stopSaving();
     EventBus.$on('save-error', this._onSaveError);
+    this._onSaveRetrying = (notice) => this.onSaveRetrying(notice);
+    EventBus.$on('save-retrying', this._onSaveRetrying);
+    this._onSaveFailedTransient = () => this.onSaveFailedTransient();
+    EventBus.$on('save-failed-transient', this._onSaveFailedTransient);
 
     // Restore handler: load the draft into the store + clear it. Uses the
     // diagram-type-specific update action (sequence → updateCode2,
@@ -544,6 +573,8 @@ export default {
     if (this._onPublishCommitting) EventBus.$off('publish-committing', this._onPublishCommitting);
     if (this._onPublishCommitFailed) EventBus.$off('publish-commit-failed', this._onPublishCommitFailed);
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
+    if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
+    if (this._onSaveFailedTransient) EventBus.$off('save-failed-transient', this._onSaveFailedTransient);
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };

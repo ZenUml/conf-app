@@ -3,7 +3,7 @@
 **状态：** 已接受（2026-12-05，主人确认）
 **范围：** 用户发起的所有写入（保存图表、编辑 API 规范、查看器内重命名、Embed 选择等），以及后台写入（PNG 备份、Magic writeback 等）。现在落地的是"保存图表"（Diagram 编辑器、Graph 编辑器），由 PR #1418 实现；其他界面按第 6 节排期跟进。
 **依赖：** [ADR-0012](0012-content-document-belongs-to-a-page.md)（内容文档属于一个页面；同页重复在编辑前拦截）。
-**设计：** Figma Conf App，画板 03.08 · Save failure（node `812:592`）。
+**设计：** [Figma Conf App，画板 03.08 · Save failure（node `812:592`）](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=812-592)；截图见 5.7，流程动画见 [save-sync-flow.gif](0013-assets/save-sync-flow.gif)。
 
 ## 1. 为什么需要这份决定
 
@@ -65,6 +65,10 @@
 
 本节是决定，不是 as-built。PR #1418 合并前，main 上的行为见第 2 节。
 
+![保存与同步流程（设计动画，由 Figma 03.08 画板生成，不是产品录屏）](0013-assets/save-sync-flow.gif)
+
+上图是设计动画：作者点 Publish，"Publishing…"，对话框关闭，宏在页面上带 cloud-arrow-up 图标，悬停显示 "Not synced yet…"；之后再看页面时旋转的 "Syncing…"，同步后图标消失；最后是其他人看到的同一个宏：同步前什么也没有，同步后正常显示。机制尚未实现，这不是产品录屏。MP4 版本：[save-sync-flow.mp4](0013-assets/save-sync-flow.mp4)。
+
 ### 5.1 Publish 的顺序
 
 ```
@@ -112,6 +116,22 @@
 | Synced | 图标消失 | — |
 
 tooltip 只说状态，不给操作指示。
+
+### 5.7 设计截图（Figma 03.08，1x）
+
+来源：[Figma 画板 812:592](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=812-592)。图中页面和图表都是示例内容。
+
+| 状态 | 截图 |
+|---|---|
+| 作者在编辑器点 Publish："Publishing…"，静默重试后提交并关闭 | ![S1](0013-assets/S1-editor-publishing.png) |
+| 作者再看页面，后台同步中：旋转图标，"Syncing…" | ![S2](0013-assets/S2-author-syncing.png) |
+| 作者，同步失败：cloud-arrow-up 图标，"Not synced yet / This diagram is saved in this browser. Will retry later." | ![S3](0013-assets/S3-author-sync-failed.png) |
+| 作者，已同步：图标消失 | ![S4](0013-assets/S4-author-synced.png) |
+| 其他人，同步前：什么也不显示 | ![S5](0013-assets/S5-others-not-synced-nothing-visible.png) |
+| 其他人，同步后（按 draftKey 在宿主页面找到）：正常显示，没有图标 | ![S6](0013-assets/S6-others-synced-by-draftKey.png) |
+| 编辑已有图表失败，作者：显示最后同步的版本加图标，"Not synced yet / Your latest changes are saved in this browser. Will retry later." | ![编辑失败，作者](0013-assets/E1-failed-edit-author.png) |
+| 编辑已有图表失败，其他人：最后同步的版本，没有图标 | ![编辑失败，其他人](0013-assets/E2-failed-edit-others.png) |
+| 状态图标的选定方案（D）和同步中图标 | ![状态图标](0013-assets/status-icon-decided-D.png) |
 
 ## 6. 已知缺口与排期
 

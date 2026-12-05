@@ -129,6 +129,60 @@ tooltip 只说状态，不给操作指示。
 | G8 | 用自动载入草稿取代 Restore / Discard / Not now 横幅（B14）。前提是草稿已记录基线版本（G2），否则会把旧草稿盖到别人的新版本上 | P1、P4 | 目标，未排期 | 码 |
 | G9 | 如果查看器能读到每个实例的键（Forge `localId`），用它取代同页重复的 Edit 拦截（B8） | P1 | 目标，未排期 | 推（查看器能否读到 `localId` 未验证） |
 
+### 6.1 全功能审查的新发现（未排期，由主人定优先级）
+
+逐项审查了 `IMPACT-MAP.md` 的 F01–F77（F29 缺号），只读代码。下面只列上表 G1–G9 没有覆盖的发现，按原则分组；同一条发现只放在最主要的原则下。行号已对到 main `a4c6c1fa9`。"核实"含义同上。
+
+**P1 操作立即生效、不说原因、状态安静地放在对象上**
+
+| Feature | 发现 | 出处 | 核实 |
+|---|---|---|---|
+| F03 | 内容已写入 Confluence、但 `view.submit`/`close` 失败时，只释放 Publish 按钮，没有任何状态（#1418 不涵盖这条路径） | `src/forgeIndex.ts:1612-1616`；`src/forge-swagger-editor.ts:286-290`；`src/forge-embed-editor.ts:150-153` | 码 |
+| F31 | Embed 的 Publish 失败后只调用 `stopSaving()`，没有提示；选中的 id 不合法时直接关闭编辑器 | `src/components/DocumentList/DocumentList.vue:207-210`；`forge-embed-editor.ts:67-76` | 码 |
+| F17 | AI Chat 返回后用整段结果替换缓冲，作者等待期间敲的字被覆盖；失败时把原始报错显示给作者 | `src/components/AIChat/AIChatPanel.vue:960, 986` | 覆盖：码；能否撤销：推 |
+| F15 | "Switch to Mermaid/PlantUML" 直接覆盖目标标签里原有的源码 | `src/components/ForeignDialectHint.vue:123-131` | 码 |
+| F48 | 归档先等写入完成；失败时 `window.alert` 弹出原始错误 | `src/components/AsyncApiDashboard/AsyncApiDashboard.vue:745` | 码 |
+| F49 | 放置失败（`conflict`、`failed`）不自动重试，要作者 "Reload and try again" | `src/utils/byline/placeDiagram.ts:52-54` | 码 |
+| F47 | 创建后重读列表失败时标题写 "Couldn't check what you saved"，让作者怀疑没存上；byline 打不开编辑器时只写控制台 | `src/components/Byline/BylineDiagrams.vue:104-105, 1125` | 码 |
+| F57 | 编辑/创建申请门：查询失败时放行，申请提交失败时仍拦住作者（"We could not save your request. Please try again."），两种失败处理不一致。门本身属 E3，不动 | `src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:216`；`src/utils/paywall/fullscreenRecoveryGate.ts:56-58` | 码 |
+| F67 | Agent `create_diagram` 放置时遇到页面版本冲突就放弃，并尝试删除已存好的正文（缺 scope，删不掉，留下孤儿） | `functions/agent-link/oauth/headlessTools.ts:1126-1155` | 码 |
+| F39 | PDF/Word 导出的占位文字说出原因并要读者去做事；`upload_denied` 只是 401/403，达不到 E1 的证明标准 | `src/export.js:522, 588-592`；`src/model/Attachment.ts:1370` | 码 |
+| F41 | 恢复副本上的大写 "READ-ONLY" 标签和 "…it may have been deleted…" 文案过重（拒绝本身属 E2，保留） | `src/components/Viewer/GenericViewer.vue:56, 987` | 码 |
+| F38 | 剪贴板权限被拒时显示 "couldn't capture the diagram"，原因说错 | `src/components/ExportModal/ExportModal.vue:440-442` | 码 |
+| F54 | 付费横幅 "before it affects your team" 没说影响什么，作者可能以为内容会出事（门属 E3，只涉及文案） | `src/components/UpgradePrompt/PaywallWarningBanner.vue:15, 19` | 码 |
+
+**P2 名称表达意图，结果只由状态表达（假成功）**
+
+| Feature | 发现 | 出处 | 核实 |
+|---|---|---|---|
+| F50 / F02 | "Edit diagram" 保存失败时仍进入完成页，显示 "Your diagram is ready"，"Copy diagram link" 没有作用；"Use this diagram" 失败时标题写 "Couldn't load a diagram"，只有 Close，预览消失 | `src/components/Byline/BylineActivationDialog.vue:35, 45, 179, 205-210` | 码 |
+| F01 | Dashboard 关闭弹窗后不论结果都显示 "Your document has been saved…"，取消或失败时也显示 | `AsyncApiDashboard.vue:68`（触发点 `:583`、`:638`） | 码 |
+
+**P3 只有可能丢工作时才打断；不引导作者做会丢东西的动作**
+
+| Feature | 发现 | 出处 | 核实 |
+|---|---|---|---|
+| F59 | 反馈文字没有本地副本；按 Esc、Cancel 或 X，或提交失败后关闭，最多 10000 字直接丢失 | `src/features/feedback/FeedbackDialog.vue:9, 13, 117`；`src/features/feedback/feedbackSession.ts:149` | 码 |
+| F42 | 加载失败文案建议 "remove and recreate this macro"，可能让作者删掉还能恢复的引用 | `GenericViewer.vue:363` | 文案：码；是否真的不可恢复：推 |
+| F70 | 查看器菜单里的 `Versions` 只在控制台打印历史，作者担心丢稿时走到死路 | `GenericViewer.vue:2631` | 码 |
+| F13 | "All changes will be lost!" / "Discard Changes" 对话框目前到不了；如果重新接上会违反 P3 | `src/utils/modalService.ts:66` | 码 |
+| F35 | 导出标注没有落盘，刷新后丢失且不提示（不是 Confluence 写入，在原则范围外，可选） | `src/components/ExportModal/`（无 storage 调用） | 无 storage：码；丢失场景：推 |
+
+**P4 其他人只看到已同步的内容**
+
+| Feature | 发现 | 出处 | 核实 |
+|---|---|---|---|
+| F49 | "…is saved on this page but isn't placed on it." 横幅对所有打开页面的人显示，作者没做完的状态被读者看到 | `src/components/Byline/UnplacedDiagramsBanner.vue:19-25, 160` | 码 |
+| F24 | 图上直接改参与者时立即写 Confluence，不走 Publish，也不经过付费门：`canUserEdit()` 写死返回 `true`；失败时没有状态也没有事件（P6）；副本或新图每改一次都新建一份没人引用的 custom content；在 Embed 里会不会写到另一页的源内容未验证 | `src/components/Sequence.vue:149, 193`；`forgeIndex.ts:1688-1694`；`src/model/ApWrapper2.ts:1597-1600`；`src/model/ContentProvider/Persistence.ts:64-66` | 代码路径：码；真实 UI 能否触发、Embed 写入：推 |
+
+**P5 未同步的本地副本不因过期被删除**
+
+| Feature | 发现 | 出处 | 核实 |
+|---|---|---|---|
+| F11 | 页面上的查看器不读草稿，对象上没有"本地有未同步改动"的状态（也是 P1 的核心缺口） | `draftStore` 只被编辑器、`restoreDraftBanner.ts` 和 `DocumentList` 引用 | 码 |
+| F19 | AsyncAPI Studio 所有文档共用一个 `localStorage['document']`，挂载时用 `initialSpec` 覆盖；没发布就关闭的改动，下次打开任何 AsyncAPI 文档时被冲掉（G5 的一部分，补充具体机制） | `AsyncApiStudioEditor.tsx:166, 227` | 码 |
+| F57 × E3 | 处于 `block_edit`/`block_create` 的作者进不了编辑器，看不到恢复横幅，而草稿在 `loadDraft` 时按 30 天删除；G2 落地时这类作者要一并覆盖 | `draftStore.ts:112-114` | 码 |
+
 ## 7. 后果
 
 - 好处：保存失败不再打断用户，也不再给出错误的原因；作者的工作至少保留在本地；其他人看到的内容始终一致。

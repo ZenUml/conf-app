@@ -46,6 +46,7 @@ test-results/
 *.png
 !public/image/*.png
 !public/drawio/**/*.png
+!docs/adr/*-assets/*.png
 .harness/
 .worktrees/
 .worktree/

@@ -2083,7 +2083,7 @@ describe('ApWrapper2', () => {
       expect(results.map(r => r.id)).toContain('502');
       expect(trackEvent).toHaveBeenCalledWith(
         'found 502 content in Forge mode', 'searchCustomContent', 'info',
-        { records_read: 502, pages_read: 3, truncated: false, partial: false },
+        { search_record_count: 502, search_page_count: 3, is_search_truncated: false, is_search_partial: false },
       );
     });
 
@@ -2100,7 +2100,7 @@ describe('ApWrapper2', () => {
       expect(results.map(r => r.id)).toEqual(['1', '2', '3']);
       expect(trackEvent).toHaveBeenCalledWith(
         'found 3 content in Forge mode', 'searchCustomContent', 'info',
-        { records_read: 3, pages_read: 2, truncated: true, partial: false },
+        { search_record_count: 3, search_page_count: 2, is_search_truncated: true, is_search_partial: false },
       );
     });
 
@@ -2126,7 +2126,7 @@ describe('ApWrapper2', () => {
       expect(results.map(r => r.id)).toEqual(['1', '2']);
       expect(trackEvent).toHaveBeenCalledWith(
         'found 2 content in Forge mode', 'searchCustomContent', 'info',
-        { records_read: 2, pages_read: 1, truncated: false, partial: true },
+        { search_record_count: 2, search_page_count: 1, is_search_truncated: false, is_search_partial: true },
       );
     });
 

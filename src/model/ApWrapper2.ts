@@ -1351,10 +1351,10 @@ export default class ApWrapper2 {
 
       // Paging facts ride on the existing event (no new event name, same volume).
       trackEvent(`found ${live.length} content in Forge mode`, 'searchCustomContent', 'info', {
-        records_read: records.length,
-        pages_read: pages,
-        truncated,
-        partial,
+        search_record_count: records.length,
+        search_page_count: pages,
+        is_search_truncated: truncated,
+        is_search_partial: partial,
       });
       return live;
     } catch (e) {

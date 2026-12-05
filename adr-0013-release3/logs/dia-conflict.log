@@ -1,0 +1,35 @@
+[19:42:46 +7.6s] draft page 339443780 https://dia-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/339443780?draftShareId=f8a098d2-2d3e-4f64-a8eb-74148f7e77d4
+[19:42:52 +13.5s] option Diagram (Mermaid, PlantUML & ZenUML) (Staging)Create diagrams with Mermaid, Plan
+[19:43:02 +23.0s] pass POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:43:06 +27.0s] shot 01-page-publish-dialog.png
+[19:43:19 +39.7s] published page 339443780 https://dia-stg.atlassian.net/wiki/spaces/SD/pages/339443780/ADR-0013+r3+conflict+2026-12-05T19+42
+[19:43:19 +39.8s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"eada0c9d-c8e4-4bbe-9a24-08cb780e1302\",\"customContentId\":\"339117569\",\"updatedAt\":\"2026-12-05T19:43:04.505Z\"}"] draftKey present: true
+[19:43:29 +49.6s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null"]
+[19:43:29 +49.8s] content id 339117569
+[19:43:33 +53.9s] pass PUT https://dia-stg.atlassian.net/wiki/api/v2/custom-content/339117569
+[19:43:33 +54.2s] CAPTION another person published a newer version meanwhile: 200 v2
+[19:43:33 +54.6s] CAPTION forcing ON: the author's PUT + POST answer 404
+[19:43:34 +54.9s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content/339117569
+[19:43:34 +54.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:43:34 +54.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true
+[19:43:34 +54.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true&get-draft=t
+[19:43:36 +57.4s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content/339117569
+[19:43:36 +57.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:43:36 +57.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true
+[19:43:36 +57.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true&get-draft=t
+[19:43:41 +61.9s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content/339117569
+[19:43:41 +61.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:43:41 +61.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true
+[19:43:41 +61.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true&get-draft=t
+[19:43:49 +70.3s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content/339117569
+[19:43:49 +70.3s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:43:49 +70.3s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true
+[19:43:49 +70.3s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339443780?include-operations=true&get-draft=t
+[19:43:50 +71.1s] CAPTION forcing OFF; the background sync finds the newer version
+[19:44:02 +83.1s] icon present: true conflict
+[19:44:03 +83.9s] tooltip: "Not synced\nA newer version was published. Open the diagram to choose."
+[19:44:03 +84.0s] shot 02-01-conflict-tooltip-tooltip.png
+[19:44:11 +92.3s] shot 03-02-editor-conflict-banner.png
+[19:44:11 +92.3s] CAPTION banner: "A newer version was published after your changes from just now. Restore yours to replace it, or Discard to keep the published one.\nRestore\nDiscard\nNot now"
+[19:44:11 +92.3s] override hits 8
+[19:44:12 +93.2s] video page@0008589ad977ea02ad8d8fa68240719d.webm

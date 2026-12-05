@@ -1,0 +1,21 @@
+[19:44:18 +6.8s] draft page 325322383 https://full-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/325322383?draftShareId=fa5db53a-037a-479d-9cb3-8c391d351fda
+[19:44:24 +12.8s] option Diagram (Mermaid, PlantUML & ZenUML) (Staging)Create diagrams with Mermaid, Plan
+[19:44:33 +21.9s] shot 01-01-editor-before-publish.png
+[19:44:33 +21.9s] CAPTION flag ON; create 404 and the probe proves no create permission (E1)
+[19:44:33 +22.3s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:44:33 +22.3s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325322383?include-operations=true
+[19:44:34 +23.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:44:34 +23.1s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325322383?include-operations=true
+[19:44:36 +25.0s] shot 02-02-publishing.png
+[19:44:36 +25.0s] CAPTION editor closed: true
+[19:44:36 +25.1s] shot 03-03-closed.png
+[19:45:06 +55.1s] CAPTION visible text: "Confluence"
+[19:45:07 +56.6s] shot 04-page-publish-dialog.png
+[19:45:19 +68.6s] published page 325322383 https://full-stg.atlassian.net/wiki/spaces/SD/pages/325322383/ADR-0013+r3+e1c+2026-12-05T19+44
+[19:45:20 +68.8s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"a2dc7e71-41a0-493a-9987-e12ccad57859\",\"updatedAt\":\"2026-12-05T19:44:33.597Z\"}"] draftKey present: true
+[19:45:30 +78.7s] shot 05-04-author-view.png
+[19:45:30 +78.8s] icon present: true failed
+[19:45:30 +79.6s] tooltip: "Not synced\nYou don't have the \"Add attachments\" permission in this space. Ask a space admin."
+[19:45:31 +79.7s] shot 06-05-author-tooltip.png
+[19:45:31 +79.7s] override hits 2
+[19:45:31 +79.9s] video page@7e42096a6854c03083da0edc41146228.webm

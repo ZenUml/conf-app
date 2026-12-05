@@ -1,0 +1,21 @@
+[19:44:19 +6.9s] draft page 339248544 https://dia-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/339248544?draftShareId=879f8f61-05d4-4f79-ac03-54a17bbd20ac
+[19:44:25 +12.9s] option Diagram (Mermaid, PlantUML & ZenUML) (Staging)Create diagrams with Mermaid, Plan
+[19:44:34 +22.1s] shot 01-01-editor-before-publish.png
+[19:44:34 +22.1s] CAPTION flag ON; create 404 and the probe proves no create permission (E1)
+[19:44:35 +22.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:44:35 +22.2s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339248544?include-operations=true
+[19:44:35 +22.7s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/custom-content
+[19:44:35 +22.7s] OVERRIDE probe: readable, no create permission https://api.atlassian.com/ex/confluence/b7d7879b-4fd3-4e94-88dc-f956c83a4484/wiki/api/v2/pages/339248544?include-operations=true
+[19:44:37 +25.2s] shot 02-02-publishing.png
+[19:44:37 +25.2s] CAPTION editor closed: true
+[19:44:38 +25.2s] shot 03-03-closed.png
+[19:45:08 +55.2s] CAPTION visible text: "Confluence | Confluence administration"
+[19:45:09 +56.9s] shot 04-page-publish-dialog.png
+[19:45:22 +69.6s] published page 339248544 https://dia-stg.atlassian.net/wiki/spaces/SD/pages/339248544/ADR-0013+r3+e1c+2026-12-05T19+44
+[19:45:22 +69.7s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"2b168c3b-8254-4ccf-8918-af6eaf8b6352\",\"updatedAt\":\"2026-12-05T19:44:35.023Z\"}"] draftKey present: true
+[19:45:32 +79.6s] shot 05-04-author-view.png
+[19:45:32 +79.6s] icon present: true failed
+[19:45:33 +80.5s] tooltip: "Not synced\nYou don't have the \"Add attachments\" permission in this space. Ask a space admin."
+[19:45:33 +80.5s] shot 06-05-author-tooltip.png
+[19:45:33 +80.5s] override hits 2
+[19:45:33 +80.7s] video page@581123b64589250fa784d1c39e725631.webm

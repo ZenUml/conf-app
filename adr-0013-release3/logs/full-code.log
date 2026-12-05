@@ -1,0 +1,73 @@
+[19:10:47 +7.2s] draft page 325615705 https://full-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/325615705?draftShareId=a93fa6f2-ee7d-41c7-9d63-8a34b9aac82a
+[19:10:53 +13.1s] option Diagram (Mermaid, PlantUML & ZenUML) (Staging)Create diagrams with Mermaid, Plan
+[19:11:04 +24.2s] shot 01-A1-editor-before-publish.png
+[19:11:04 +24.2s] CAPTION forcing ON: create POST + page probe answer 404 (production signature)
+[19:11:05 +24.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:11:05 +24.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:11:05 +24.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:11:07 +26.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:11:07 +26.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:11:07 +26.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:11:08 +27.3s] shot 02-A2-publishing-silent-retries.png
+[19:11:11 +31.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:11:11 +31.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:11:11 +31.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:11:20 +39.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:11:20 +39.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:11:20 +39.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:11:20 +40.1s] CAPTION editor closed after retries: true
+[19:11:21 +40.7s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:11:21 +40.7s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:11:21 +40.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:11:27 +46.2s] shot 03-A3-editor-closed-macro-on-page.png
+[19:11:28 +47.9s] shot 04-page-publish-dialog.png
+[19:11:40 +60.2s] published page 325615705 https://full-stg.atlassian.net/wiki/spaces/SD/pages/325615705/ADR-0013+r3+code+flow+2026-12-05T19+10
+[19:11:41 +60.3s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"4d6ac169-266a-427b-a5d4-e8f68755de8a\",\"updatedAt\":\"2026-12-05T19:11:20.512Z\"}"] draftKey present: true
+[19:11:50 +70.1s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null"]
+[19:11:50 +70.2s] shot 05-A4-author-view.png
+[19:11:51 +70.2s] icon present: true not_synced
+[19:11:51 +71.1s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[19:11:51 +71.1s] shot 06-A5-author-not-synced-tooltip.png
+[19:11:51 +71.1s] local copies ["zenuml.sync.9aa6bf17-897d-42ef-b67d-07c14b0ce3a9.dk:4d6ac169-266a-427b-a5d4-e8f68755de8a"]
+[19:11:52 +71.3s] CAPTION other account: support@ (org admin profile), separate browser
+[19:12:05 +84.4s] shot B1-other-browser-before-sync.png
+[19:12:05 +84.4s] CAPTION waiting 315 s real time (sync runs at most once per 5 minutes per diagram per browser)
+[19:17:20 +399.4s] CAPTION forcing OFF (Confluence accepts writes; create answer delayed 4 s so Syncing… is visible)
+[19:17:23 +403.1s] delay create 4000
+[19:17:26 +405.9s] shot 07-C1-author-later-view.png
+[19:17:26 +406.1s] icon present: true syncing
+[19:17:27 +407.1s] tooltip: "Syncing…"
+[19:17:27 +407.2s] pass POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:17:27 +407.2s] shot 08-C2-author-syncing-tooltip.png
+[19:17:40 +419.3s] shot 09-C3-author-synced.png
+[19:17:40 +419.3s] icon count after sync (expect 0): 0
+[19:17:40 +419.3s] local copies after sync []
+[19:17:55 +434.5s] shot B2-other-browser-after-sync.png
+[19:18:47 +486.5s] shot 10-D1-edit-before-publish.png
+[19:18:47 +486.5s] CAPTION forcing ON: PUT + POST custom-content answer 404
+[19:18:47 +486.9s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content/325453134
+[19:18:47 +486.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:18:47 +486.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:18:47 +486.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:18:50 +489.3s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content/325453134
+[19:18:50 +489.3s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:18:50 +489.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:18:50 +489.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:18:50 +489.7s] shot 11-D2-edit-publishing.png
+[19:18:54 +494.0s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content/325453134
+[19:18:54 +494.0s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:18:54 +494.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:18:54 +494.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:19:03 +502.5s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content/325453134
+[19:19:03 +502.5s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content
+[19:19:03 +502.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true
+[19:19:03 +502.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/pages/325615705?include-operations=true&get-draft=t
+[19:19:03 +503.1s] CAPTION edit dialog closed: true
+[19:19:04 +503.6s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/9aa6bf17-897d-42ef-b67d-07c14b0ce3a9/wiki/api/v2/custom-content/325453134
+[19:19:13 +513.1s] shot 12-D3-edit-after-close-last-synced-version.png
+[19:19:14 +513.2s] icon present: true not_synced
+[19:19:14 +514.1s] tooltip: "Not synced yet\nYour latest changes are saved in this browser. Will retry later."
+[19:19:14 +514.1s] shot 13-D4-edit-not-synced-tooltip.png
+[19:19:14 +514.1s] local copies ["zenuml.sync.9aa6bf17-897d-42ef-b67d-07c14b0ce3a9.cc:325453134"]
+[19:19:14 +514.1s] override hits 14
+[19:19:15 +514.9s] video page@7638cfd34380eb626a118963ba096bb7.webm

@@ -1,0 +1,12 @@
+[21:08:36 +6.5s] draft page 447874919 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/447874919?draftShareId=981d051b-dd3c-4eeb-b5eb-997cbeb1c2e6
+[21:08:42 +12.5s] option Diagram (Mermaid, PlantUML & ZenUML) Lite (Staging)Create diagrams with Mermaid,
+[21:08:52 +21.8s] pass POST https://api.atlassian.com/ex/confluence/c78e721e-957f-402c-9b70-1df2227c2739/wiki/api/v2/custom-content
+[21:08:56 +26.7s] shot 01-page-publish-dialog.png
+[21:09:11 +40.9s] published page 447874919 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/447874919/ADR-0013+gate+old+draft+2026-12-05T21+08
+[21:09:21 +51.0s] CAPTION a 31-day-old unsaved draft is in this browser for content 448462912 written: true
+[21:09:21 +51.0s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null","null"]
+[21:09:28 +58.0s] shot 02-olddraft-01-editor-open.png
+[21:09:28 +58.0s] CAPTION restore banner on open: "A newer version was published after your changes from 31 days ago. Restore yours to replace it, or Discard to keep the published one.\nRestore\nDiscard\nNot now"
+[21:09:28 +58.0s] CAPTION old draft still stored after open: true
+[21:09:28 +58.0s] override hits 0
+[21:09:28 +58.4s] video page@c57f84e216fff99591f4dcfa335f18fd.webm

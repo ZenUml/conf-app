@@ -1,0 +1,14 @@
+[21:07:46 +6.5s] draft page 447940466 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/447940466?draftShareId=3515548b-0fa7-49bd-a12e-45d0940b326c
+[21:07:51 +12.2s] option Graph (DrawIO) Lite (Staging)Create a Graph powered by DrawIO. ZenUML for Conflu
+[21:08:02 +22.4s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null","null","null"]
+[21:08:02 +22.4s] shot 01-graph-notitle-01-empty.png
+[21:08:02 +22.4s] CAPTION empty Graph, no title: Publish
+[21:08:02 +22.5s] pass POST https://api.atlassian.com/ex/confluence/c78e721e-957f-402c-9b70-1df2227c2739/wiki/api/v2/custom-content
+[21:08:03 +24.3s] CAPTION editor closed: true
+[21:08:03 +24.3s] shot 02-graph-notitle-02-after-publish.png
+[21:08:05 +25.9s] shot 03-page-publish-dialog.png
+[21:08:19 +40.2s] published page 447940466 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/447940466/ADR-0013+gate+graph+notitle+2026-12-05T21+07
+[21:08:19 +40.3s] CAPTION page has the macro; title shown on view follows
+[21:08:29 +50.1s] shot 04-graph-notitle-03-view.png
+[21:08:29 +50.1s] override hits 0
+[21:08:30 +50.5s] video page@727284c194056017412017a43bdcc883.webm

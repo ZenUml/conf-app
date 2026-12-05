@@ -1,0 +1,10 @@
+[21:29:39 +6.6s] draft page 143366395 https://lite-dev.atlassian.net/wiki/spaces/SD/pages/edit-v2/143366395?draftShareId=030789ed-a1c6-4482-bdc3-325fc1c7dab8
+[21:29:45 +12.6s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr (Dev)Create diagrams with Mermaid
+[21:29:56 +22.9s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null"]
+[21:29:56 +22.9s] CAPTION title empty, AI title unavailable. Publish disabled: true
+[21:29:56 +22.9s] CAPTION hint: "Add a diagram title to publish"
+[21:29:56 +23.0s] shot 01-notitle-01-empty-title.png
+[21:30:16 +43.0s] CAPTION after clicking Publish, editor closed: false
+[21:30:16 +43.1s] shot 02-notitle-02-after-publish-click.png
+[21:30:16 +43.1s] override hits 0
+[21:30:17 +44.1s] video page@a55364adee63adaaeafa5a53fe6272bc.webm

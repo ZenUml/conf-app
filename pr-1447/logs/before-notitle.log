@@ -1,0 +1,14 @@
+[21:07:03 +7.1s] draft page 447874898 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/edit-v2/447874898?draftShareId=2cf26b84-2715-4765-9623-7627f6b80982
+[21:07:09 +13.0s] option Diagram (Mermaid, PlantUML & ZenUML) Lite (Staging)Create diagrams with Mermaid,
+[21:07:19 +23.7s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null","null"]
+[21:07:19 +23.7s] CAPTION title empty, AI title unavailable. Publish disabled: false
+[21:07:19 +23.7s] CAPTION hint: ""
+[21:07:19 +23.8s] shot 01-notitle-01-empty-title.png
+[21:07:19 +23.8s] pass POST https://api.atlassian.com/ex/confluence/c78e721e-957f-402c-9b70-1df2227c2739/wiki/api/v2/custom-content
+[21:07:22 +26.6s] CAPTION after clicking Publish, editor closed: true
+[21:07:22 +26.7s] shot 02-notitle-02-after-publish-click.png
+[21:07:24 +28.4s] shot 03-page-publish-dialog.png
+[21:07:39 +43.2s] published page 447874898 https://lite-stg.atlassian.net/wiki/spaces/SD/pages/447874898/ADR-0013+gate+notitle+2026-12-05T21+06
+[21:07:39 +43.3s] CAPTION macro config (guestParams): ["\"guestParams\":{\"customContentId\":\"448006238\",\"updatedAt\":\"2026-12-05T21:07:22.227Z\"}"] draftKey present: false
+[21:07:39 +43.3s] override hits 0
+[21:07:39 +43.4s] video page@ba04f948a472c7867afa264f7847f424.webm

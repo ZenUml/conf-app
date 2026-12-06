@@ -82,13 +82,32 @@ describe('Graph editor: Publish after a failed content write', { timeout: 30_000
     expect(copies()).toHaveLength(1);
   });
 
-  it('refuses a permanent 400: editor open, neutral line, nothing committed', async () => {
+  it('refuses a permanent 400: editor open, refused notice (Figma 03.09 R1), nothing committed', async () => {
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Bad'), { status: 400 }));
     const save = await saveGraphAndExit();
     expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
     expect(h.view.submit).not.toHaveBeenCalled();
-    expect(h.emit).toHaveBeenCalledWith('save-failed-transient');
+    expect(h.emit).toHaveBeenCalledWith('save-refused');
+    expect(h.emit).not.toHaveBeenCalledWith('save-failed-transient');
     expect(copies()).toEqual([]);
+  });
+
+  it('no local copy can be kept: editor open, P3a notice (Figma 03.09), no toast', async () => {
+    h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Server'), { status: 503 }));
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith('zenuml.sync.')) throw new DOMException('quota');
+      return original.call(this, k, v);
+    };
+    try {
+      const save = await saveGraphAndExit();
+      expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
+    } finally {
+      Storage.prototype.setItem = original;
+    }
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.emit).toHaveBeenCalledWith('local-copy-failed');
+    expect(h.toast).not.toHaveBeenCalled();
   });
 
   it('with the flag OFF: release 2 (no commit, no copy)', async () => {

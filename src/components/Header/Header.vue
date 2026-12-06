@@ -73,7 +73,7 @@ import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcom
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, setDraftBaseVersion, setLocalFirstDraftRules, onDraftWriteFailed, resetDraftWriteFailureNotice, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { autoTitleFromCode } from "@/model/sync/autoTitle";
-import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
+import { dismissSaveFailureNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -263,6 +263,7 @@ export default {
     ...mapMutations(["updateDiagramType"]),
     startSaving() {
       this.isSaving = true;
+      dismissSaveFailureNotice();
       // Safety net: if neither `saved` nor `save-error` comes back (e.g. an
       // unexpected hang), release the button so the user isn't stranded on a
       // spinner. Set comfortably above the worst-case happy path: saveToPlatform
@@ -286,6 +287,20 @@ export default {
       } else {
         toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
       }
+    },
+    // ADR-0013 release 3, Figma 03.09 (owner 2026-12-06). Refused at
+    // Publish (R1): the notice claims the changes are kept only when the draft
+    // write is proven; otherwise nothing is kept anywhere (P3a).
+    onSaveRefused() {
+      this.stopSaving();
+      const kept = flushDraftForSaveFailure(this._draftScope, this.currentDraft());
+      this.showFailureNotice(kept ? 'refused' : 'local-copy-failed');
+    },
+    showFailureNotice(kind) {
+      showSaveFailureNotice(kind, {
+        publish: () => this.saveAndExit(),
+        copyCode: () => this.currentCode || '',
+      });
     },
     // An automatic retry is scheduled: keep the button busy through the pause
     // plus the usual 20 s budget for the attempt itself, so the safety net
@@ -475,7 +490,7 @@ export default {
     if (this.localFirstOn) {
       // ADR-0013 G1 (P3): a draft that cannot be written is the one case that
       // may interrupt; said once per editor session.
-      onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+      onDraftWriteFailed(() => this.showFailureNotice('draft-write-failed'));
     } else {
       // Release 2: no notice for a failed draft write.
       resetDraftWriteFailureNotice();
@@ -604,6 +619,14 @@ export default {
     EventBus.$on('save-retrying', this._onSaveRetrying);
     this._onSaveFailedTransient = () => this.onSaveFailedTransient();
     EventBus.$on('save-failed-transient', this._onSaveFailedTransient);
+    // Release 3 only: forgeIndex.ts emits these with local-first-sync-enabled ON.
+    this._onSaveRefused = () => this.onSaveRefused();
+    EventBus.$on('save-refused', this._onSaveRefused);
+    this._onLocalCopyFailed = () => {
+      this.stopSaving();
+      this.showFailureNotice('local-copy-failed');
+    };
+    EventBus.$on('local-copy-failed', this._onLocalCopyFailed);
 
     // Restore handler: load the draft into the store + clear it. Uses the
     // diagram-type-specific update action (sequence → updateCode2,
@@ -637,6 +660,9 @@ export default {
     if (this._onSaveError) EventBus.$off('save-error', this._onSaveError);
     if (this._onSaveRetrying) EventBus.$off('save-retrying', this._onSaveRetrying);
     if (this._onSaveFailedTransient) EventBus.$off('save-failed-transient', this._onSaveFailedTransient);
+    if (this._onSaveRefused) EventBus.$off('save-refused', this._onSaveRefused);
+    if (this._onLocalCopyFailed) EventBus.$off('local-copy-failed', this._onLocalCopyFailed);
+    dismissSaveFailureNotice();
     if (this._onRestore) EventBus.$off('draft-restore', this._onRestore);
   },
 };

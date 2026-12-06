@@ -193,6 +193,19 @@ describe('FeedbackHost', () => {
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1)
   })
 
+  // ADR-0013 release 3, Figma 03.09 R1: the refused notice's "Send feedback".
+  it('opens the editor dialog when the save-failure notice asks for feedback', async () => {
+    const { default: EventBus } = await import('@/EventBus')
+    const wrapper = show({ props: { context: { ...context, surface: 'editor' } } })
+    EventBus.$emit('open-feedback')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    wrapper.unmount()
+    wrappers.splice(wrappers.indexOf(wrapper), 1)
+    EventBus.$emit('open-feedback')
+    expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1)
+  })
+
   it('hides the default surface trigger while PNG Export provides its own trigger', async () => {
     const wrapper = show({
       props: { context, openViewModal: vi.fn() },

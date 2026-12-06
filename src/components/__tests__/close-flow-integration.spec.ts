@@ -529,7 +529,7 @@ describe('flag OFF = release 2', () => {
     expect(w.html()).toContain('Add a diagram title to publish');
   });
 
-  it('shows no toast when the typing draft cannot be written', async () => {
+  it('shows no toast and no notice when the typing draft cannot be written', async () => {
     const toastMod = await import('@/utils/toast');
     const spy = vi.spyOn(toastMod, 'toast');
     const store = makeStore();
@@ -538,7 +538,9 @@ describe('flag OFF = release 2', () => {
     try {
       store.dispatch('updateCode2', 'A->B: typed while storage is full');
       await new Promise((r) => setTimeout(r, 700));
-      expect(spy.mock.calls.filter(([o]: any[]) => /isn't keeping a copy/.test(o?.message ?? ''))).toHaveLength(0);
+      // Release 2 had no P3 notice; release 3 shows Figma 03.09 P3b.
+      expect(spy).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-zenuml-save-failure-notice]')).toBeNull();
     } finally {
       setItem.mockRestore();
       spy.mockRestore();

@@ -2,7 +2,7 @@
 
 Status: **plan, not started.** The flag is OFF in production on every variant. Turning it on is the division's action; this file is what it needs.
 
-Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order").
+Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order"); #1447 (`b1a594516`) moved every release-3 UX change behind the flag. Failure copy: ADR-0013 §5.9, #1453.
 
 ```
  release 38d7d51e5+ (flag OFF)        flag ON in production, one variant at a time
@@ -20,7 +20,7 @@ Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships
 | P2 | Staging E2E with the flag ON is green for that variant | Full + Diagramly: main staging validation of `38d7d51e5` (flag ON in development + staging). Lite: no flag yet; see P4. |
 | P3 | Real recordings on staging are reviewed | `docs/adr/0013-assets/` release-3 staging recordings (Full, Diagramly). |
 | P4 | **Lite only:** a free flag slot | Lite is at 10/10. #1444 fixes the `ai-chat-repair-enabled` code gate to false. After #1444 is released to Lite production and P1 holds for it, the division deletes `ai-chat-repair-enabled` in the Console and creates `local-first-sync-enabled` (ID type `installContext`, Everyone → development + staging, production off). Then one Lite staging E2E run with the flag ON. |
-| P5 | Copy for Conflict, Refused and the two P3 interruptions is agreed (Figma 03.09) | Owner decision. Not blocking the flag technically; see §6. |
+| P5 | A build that contains the release-3 failure copy (#1453) is released on the variant | Copy decided 2026-12-06: the four states of Figma 03.09 (ADR-0013 §5.9). Check P1's way with the #1453 merge commit in place of `38d7d51e5`. |
 
 ## 2. Order and per-variant enable
 
@@ -80,8 +80,8 @@ Rollback is reversible (two-way door). Do not delete the flag during the rollout
 
 ## 6. Open items for the owner
 
-1. **Ungated copy reaches production with the release, flag OFF.** The conflict mark and conflict banner, and the keystroke draft-write P3 interruption, are not behind the flag (#1434 "Not gated"). Their copy is not agreed yet (Figma 03.09). Releasing `38d7d51e5` ships that copy to production regardless of the flag.
-2. Copy for Refused (editor line and tooltip) and the Publish-time P3 interruption are behind the flag; agree them before step 1, or accept the as-built copy.
+1. Settled: #1447 put the conflict mark, conflict banner and keystroke P3 behind the flag, so flag OFF ships release-2 behaviour only.
+2. Settled 2026-12-06: Conflict, Refused and both P3 states use the Figma 03.09 copy (ADR-0013 §5.9, #1453). Two drawn details remain for the owner to confirm or change: R2 tells the author to "publish it again" while R1 says the same version will not help; the conflict banner reads "5 mins ago" where Figma has "5 minutes ago".
 
 ## 7. Evidence gathered on staging (2026-12-05, build `38d7d51e5`)
 

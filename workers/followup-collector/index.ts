@@ -10,6 +10,9 @@ import {
   alertEmail, evaluate, mime, missingSecrets, shouldAlert,
 } from "./logic";
 
+import { collectFeedback } from "./feedback";
+import { gmailAccessToken } from "./gmail";
+
 export { SECRET_NAMES } from "./logic";
 
 export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string } & Partial<Record<SecretName, string>>;
@@ -63,16 +66,9 @@ export const PROBES: Record<string, Probe> = {
     return judge(await get(doFetch, "https://mixpanel.com/api/app/me", basic(env.MIXPANEL_SA_USER, env.MIXPANEL_SA_SECRET)));
   },
   async gmail(env, doFetch) {
-    const token = await doFetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "refresh_token", client_id: env.GMAIL_CLIENT_ID ?? "", client_secret: env.GMAIL_CLIENT_SECRET ?? "", refresh_token: env.GMAIL_REFRESH_TOKEN ?? "",
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (token.status !== 200) return judge(token, undefined, "token: ");
-    const { access_token } = (await token.json()) as { access_token?: string };
-    if (!access_token) return { ok: false, httpStatus: 200, detail: "HTTP 200 token: no access_token" };
+    const token = await gmailAccessToken(env, doFetch, TIMEOUT_MS);
+    if (!token.ok) return { ok: false, httpStatus: token.status, detail: `HTTP ${token.status} ${clip("token: " + token.body)}`.trim() };
+    const access_token = token.token;
     return judge(await get(doFetch, "https://gmail.googleapis.com/gmail/v1/users/me/profile", `Bearer ${access_token}`), undefined, "profile: ");
   },
   async airtable(env, doFetch) {
@@ -81,15 +77,9 @@ export const PROBES: Record<string, Probe> = {
 };
 
 async function sendAlert(env: Env, doFetch: Fetch, rows: AlertRow[], nowIso: string): Promise<void> {
-  const token = await doFetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "refresh_token", client_id: env.GMAIL_CLIENT_ID ?? "", client_secret: env.GMAIL_CLIENT_SECRET ?? "", refresh_token: env.GMAIL_REFRESH_TOKEN ?? "",
-    }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (token.status !== 200) throw new Error(`Gmail token: HTTP ${token.status}`);
-  const { access_token } = (await token.json()) as { access_token: string };
+  const token = await gmailAccessToken(env, doFetch, TIMEOUT_MS);
+  if (!token.ok) throw new Error(`Gmail token: HTTP ${token.status}`);
+  const access_token = token.token;
   const { subject, text } = alertEmail(rows, nowIso);
   const res = await doFetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
@@ -166,8 +156,13 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
   return { runId, counts, alerted: alerting.map((r) => r.name) };
 }
 
+export const HOURLY_CRON = "0 * * * *";
+export const DAILY_FEEDBACK_CRON = "15 22 * * *";
+
 export default {
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(run(env));
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === HOURLY_CRON) ctx.waitUntil(run(env));
+    else if (event.cron === DAILY_FEEDBACK_CRON) ctx.waitUntil(collectFeedback(env));
+    else console.log(JSON.stringify({ event: "followup_collector_unknown_cron", cron: event.cron }));
   },
 } satisfies ExportedHandler<Env>;

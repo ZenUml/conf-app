@@ -1,6 +1,6 @@
 # conf-followup-collector
 
-Step 1 of the follow-up collector: an hourly credential self-check. It holds no tenant or customer data.
+Step 1 of the follow-up collector: an hourly credential self-check, plus (slice 1) a daily feedback snapshot. The credential check holds no tenant or customer data; the feedback snapshot is described below.
 
 Every hour (cron `0 * * * *`) the Worker runs one probe per credential in `credentials.manifest.json`, records the result in its own D1 database (`conf-followup-ops`), and emails `REPORT_TO` through Gmail when a credential breaks. It has no HTTP route.
 
@@ -40,6 +40,52 @@ SELECT name,status,http_status,detail,checked_at FROM credential_health WHERE ru
 ```
 
 Rows older than 90 days are deleted on each run. `detail` holds only `HTTP <status>` and at most 120 characters of an error body or message, never a header, token or successful response.
+
+## Feedback snapshot (slice 1)
+
+A daily job (cron `15 22 * * *`, 22:15 UTC) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
+
+Window: the last 35 days ending today, as UTC dates (`window_from`, `window_to`). Each run re-reads the whole window; upserts make that idempotent (`first_seen_at` is kept, `last_seen_at`, `kind`, `text`, `meta` are refreshed). Each source runs in its own try/catch, has a 15 s timeout per request and a cap of 30 pages per run.
+
+| Source | Secrets | Request | Stored | Deliberately not stored |
+|---|---|---|---|---|
+| `marketplace_feedback` | `MARKETPLACE_EMAIL`, `MARKETPLACE_TOKEN` | One call to the feedback `details/export` endpoint for the window | `source_id` (SHA-256 of `addonKey\|date\|appEntitlementNumber\|feedbackType\|reasonKey`), `occurred_at` = date, `product` = addonKey, `cloud_id`, `kind` = feedbackType, `text` = the customer's message, `meta` = `{reasonKey, reason, appEntitlementNumber}` | nothing else is returned |
+| `jsm_zen` | `JSM_EMAIL`, `JSM_API_TOKEN` | `/rest/api/3/search/jql` on the ZEN project, `updated >= window_from`, 100 per page, `nextPageToken` until `isLast` | `source_id` = issue key, `occurred_at` = updated, `kind` = status name, `meta` = `{created, issuetype}` | summary, description, reporter, comments (never requested) |
+| `gmail_support` | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | `users/me/threads` list for the window, 100 per page, `nextPageToken` to the end; `threads.get` is never called | `source_id` = thread id, `occurred_at` = time of first sight (the list gives no thread date), `meta` = `{historyId}`; `source_status.detail` holds the first page's `resultSizeEstimate` (an estimate only) | snippet, subject, sender, body |
+
+`text` is NULL for JSM and Gmail. Because Gmail `occurred_at` is first sight, a thread's real date is not in the snapshot.
+
+`source_status` has one row per source per run. `status` values:
+
+| Status | Meaning |
+|---|---|
+| `ok` | Last page read, at least one record |
+| `empty` | Last page read, no records |
+| `partial` | Page cap hit, or a page failed after earlier pages succeeded; records read so far are stored, `complete = 0` |
+| `failed` | The first request failed; `detail` holds `HTTP <status>` and at most 120 characters of the error body |
+| `missing` | A needed secret is absent; no request was made |
+
+Latest status per source:
+
+```sql
+SELECT source,status,record_count,pages_read,complete,newest_record_at,detail,window_from,window_to,checked_at FROM source_status WHERE (source,checked_at) IN (SELECT source,MAX(checked_at) FROM source_status GROUP BY source)
+```
+
+Items for a window:
+
+```sql
+SELECT source,source_id,occurred_at,product,cloud_id,kind,text,meta FROM feedback_item WHERE occurred_at >= '2026-11-02' AND occurred_at < '2026-12-08' ORDER BY occurred_at
+```
+
+`source_status` rows older than 90 days are deleted on each daily run; `feedback_item` rows are kept.
+
+Not collected yet:
+
+| Source | Why |
+|---|---|
+| Mixpanel | The Mixpanel endpoint is not verified from a Worker (the credential probe itself is still unverified) |
+| D1 `FeedbackReport` | Needs a decision on giving this Worker read access to the production database |
+| Fullscreen recovery | Its operator token can also send mail and record outcomes, so it is not given to this Worker |
 
 ## Deploy
 

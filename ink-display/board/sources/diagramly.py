@@ -40,9 +40,10 @@ def build(counts: dict, now: dt.datetime) -> dict:
     return {"daily": daily, "includes_internal": True, "checked_at": now.isoformat(timespec="minutes")}
 
 
-def query(first: dt.date, last: dt.date) -> dict:
-    # One day of slack before the first Melbourne day; days are cut in Python.
-    return {"from_date": (first - dt.timedelta(days=1)).isoformat(), "to_date": last.isoformat(),
+def query(first: dt.date, last: dt.date, now: dt.datetime) -> dict:
+    # UTC export days around the Melbourne days (mpapi.export_dates); days are cut in Python.
+    from_date, to_date = mpapi.export_dates(first, last, now)
+    return {"from_date": from_date, "to_date": to_date,
             "events": ["diagram_generated"],
             "where": 'properties["product_type"]=="diagramly-web" and properties["environment"]=="production"'}
 
@@ -69,7 +70,7 @@ def distinct_per_day(rows: list[dict]) -> dict:
 
 
 def mixpanel_query(first: dt.date, last: dt.date) -> dict:
-    counts = distinct_per_day(rows_from_events(mpapi.export(**query(first, last))))
+    counts = distinct_per_day(rows_from_events(mpapi.export(**query(first, last, dt.datetime.now(MEL)))))
     return {day: n for day, n in counts.items() if first <= day <= last}
 
 

@@ -86,6 +86,18 @@ def request(url: str, params: dict, post: bool = False) -> bytes:
         raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": ")) from None
 
 
+def export_dates(first_local: dt.date, last_local: dt.date, now: dt.datetime) -> tuple[str, str]:
+    """(from_date, to_date) for the Export API covering local days first_local..last_local (a zone ahead of UTC).
+
+    Export dates are UTC days (measured 2026-12-06: a one-day export ran 00:13Z to 23:54Z), and to_date may not
+    pass Mixpanel's today, the UTC date (400 "to_date cannot be later than today"). A local day starts on the UTC
+    day before it and ends on its own UTC date, so from_date is one day earlier and to_date is the local last day,
+    clamped to the UTC date of `now`, which still holds every event up to now.
+    """
+    utc_today = now.astimezone(dt.timezone.utc).date()
+    return (first_local - dt.timedelta(days=1)).isoformat(), min(last_local, utc_today).isoformat()
+
+
 def export(from_date: str, to_date: str, events: list[str], where: str | None = None) -> list[dict]:
     """Raw events, one dict per event: {"event": name, "properties": {"time": epoch seconds, ...}}."""
     params = {"from_date": from_date, "to_date": to_date, "event": json.dumps(events)}

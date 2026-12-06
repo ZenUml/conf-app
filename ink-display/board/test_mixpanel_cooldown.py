@@ -13,7 +13,7 @@ import store as store_module
 from store import Store
 
 T0 = datetime(2026, 12, 6, 12, 0)
-MIXPANEL_SOURCES = ("figmamcp", "diagramly", "mixpanel", "sites")
+MIXPANEL_SOURCES = ("figmamcp", "diagramly", "mixpanel")
 
 
 class MixpanelUnavailable(RuntimeError):
@@ -84,13 +84,25 @@ class SharedCooldownTest(unittest.TestCase):
         self.assertTrue(self.store.stale("figmamcp", later))
         self.assertEqual(len(self.store.errors), 1)
 
-    def test_a_d1_rate_limit_in_sites_keeps_the_normal_60_second_retry(self):
-        def d1_limited():
+    def test_sites_is_not_held_by_the_mixpanel_cooldown_and_does_not_clear_it(self):
+        """sites reads installs from the Forge CLI and catches its own Mixpanel failure (a partial save), so the
+        cooldown must neither skip it nor be reset by its success."""
+        def sites():
             self.calls.append("sites")
-            raise RuntimeError("D1 query failed: d1_query: D1 API returned HTTP 429")
-        self.store.refresh_due({"sites": d1_limited}, T0)
+            return {"rows": [], "partial": True, "mixpanel_error": "MixpanelUnavailable: Mixpanel HTTP 429"}
+        self.store.refresh_due(self.fetchers(MIXPANEL_SOURCES), T0)
+        until = self.store.cooldown_until("mixpanel")
+        self.store.refresh_due({"sites": sites}, T0 + timedelta(minutes=1))
+        self.assertEqual(self.calls[-1], "sites")
+        self.assertEqual(self.store.cooldown_until("mixpanel"), until)
+
+    def test_a_forge_failure_in_sites_keeps_the_normal_60_second_retry(self):
+        def forge_failed():
+            self.calls.append("sites")
+            raise RuntimeError("every forge install list read failed")
+        self.store.refresh_due({"sites": forge_failed}, T0)
         self.assertIsNone(self.store.cooldown_until("mixpanel"))
-        self.store.refresh_due({"sites": d1_limited}, T0 + timedelta(seconds=60))
+        self.store.refresh_due({"sites": forge_failed}, T0 + timedelta(seconds=60))
         self.assertEqual(self.calls, ["sites", "sites"])
 
     def test_the_cooldown_group_comes_from_the_store(self):

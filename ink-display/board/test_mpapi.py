@@ -130,6 +130,35 @@ class ExportTest(Base):
         self.assertEqual(mpapi.export("2026-12-04", "2026-12-04", ["px_usage"]), [])
 
 
+class ExportDatesTest(unittest.TestCase):
+    """Export from_date/to_date are UTC days, and to_date may not pass Mixpanel's today (the UTC date):
+    `400 to_date cannot be later than today` (seen 2026-12-06 with a +1 day pad)."""
+    SYDNEY = mpapi.ZoneInfo("Australia/Sydney")
+
+    def test_cases(self):
+        cases = [
+            # local window, now (Sydney), expected (from_date, to_date)
+            ((dt.date(2026, 11, 23), dt.date(2026, 12, 7)), dt.datetime(2026, 12, 7, 8, 0), ("2026-11-22", "2026-12-06")),
+            ((dt.date(2026, 11, 22), dt.date(2026, 12, 6)), dt.datetime(2026, 12, 6, 20, 0), ("2026-11-21", "2026-12-06")),
+            ((dt.date(2026, 6, 17), dt.date(2026, 7, 1)), dt.datetime(2026, 7, 1, 9, 30), ("2026-06-16", "2026-06-30")),
+            ((dt.date(2026, 12, 7), dt.date(2026, 12, 7)), dt.datetime(2026, 12, 7, 0, 5), ("2026-12-06", "2026-12-06")),
+        ]
+        for (first, last), now, expected in cases:
+            with self.subTest(now=now):
+                self.assertEqual(mpapi.export_dates(first, last, now.replace(tzinfo=self.SYDNEY)), expected)
+
+    def test_the_last_local_hours_stay_inside_the_utc_range(self):
+        for now in (dt.datetime(2026, 12, 7, 8, 0), dt.datetime(2026, 12, 7, 23, 59), dt.datetime(2026, 7, 1, 9, 30)):
+            now = now.replace(tzinfo=self.SYDNEY)
+            first = now.date() - dt.timedelta(days=6)
+            start = dt.datetime.combine(first, dt.time(), self.SYDNEY)
+            from_date, to_date = mpapi.export_dates(first, now.date(), now)
+            for moment in (start, now):
+                with self.subTest(now=now, moment=moment):
+                    day = moment.astimezone(UTC).date().isoformat()
+                    self.assertTrue(from_date <= day <= to_date, (from_date, day, to_date))
+
+
 class HourlyTotalsTest(Base):
     def test_names_are_fetched_once_a_day_and_a_full_page_is_refused(self):
         self.answer(json.dumps(["a", "b"]))

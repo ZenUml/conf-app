@@ -35,6 +35,15 @@ class StoreTest(unittest.TestCase):
         self.store.refresh_due({"mixpanel": fail}, later + timedelta(seconds=60))
         self.assertEqual(len(calls), 2)
 
+    def test_partial_data_is_fetched_again_after_an_hour(self):
+        from store import PARTIAL_RETRY_SECONDS
+        self.assertEqual(PARTIAL_RETRY_SECONDS, 3600)
+        self.store.save("sites", {"rows": [], "partial": True}, T0)
+        self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3599)))
+        self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=3600)))
+        self.store.save("sites", {"rows": []}, T0)
+        self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3600)))
+
     def test_intervals(self):
         self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600})
 

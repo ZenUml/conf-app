@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import manifest from './credentials.manifest.json';
-import { type Env, PROBES, SECRET_NAMES, run } from './index';
+import { type Env, PROBES, SECRET_NAMES, handleRun, run } from './index';
 import { type ManifestEntry, alertEmail, evaluate, mime, shouldAlert } from './logic';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
@@ -17,6 +17,8 @@ const withSecret = { AIRTABLE_PAT: 'secret-value' };
 const TODAY = '2026-12-07';
 
 afterEach(() => vi.restoreAllMocks());
+
+const env = (db: D1Database, extra: Partial<Env> = {}): Env => ({ DB: db, REPORT_TO: 'peng@zenuml.com', ATLASSIAN_SITE: 'example.atlassian.net', ...extra });
 
 describe('evaluate', () => {
   it('is missing when any listed secret is absent or empty, whatever the probe says', () => {
@@ -116,7 +118,6 @@ function fakeD1() {
 }
 
 describe('run', () => {
-  const env = (db: D1Database, extra: Partial<Env> = {}): Env => ({ DB: db, REPORT_TO: 'peng@zenuml.com', ATLASSIAN_SITE: 'example.atlassian.net', ...extra });
 
   it('with no secrets marks every probed credential missing, calls no API and sends no email', async () => {
     const { sqlite, db } = fakeD1();
@@ -178,5 +179,38 @@ describe('run', () => {
     await run(env(db), new Date('2026-12-07T10:00:00Z'), vi.fn() as unknown as typeof fetch);
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM credential_health WHERE run_id='old'").get()).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM collector_run WHERE run_id='old'").get()).toEqual({ n: 0 });
+  });
+});
+
+describe('POST /run (force a run)', () => {
+  const post = (path: string, token?: string, method = 'POST') =>
+    new Request(`https://example.workers.dev${path}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+
+  it('answers 404 to anything but POST /run, and 401 without the right token', async () => {
+    const { db } = fakeD1();
+    const e = env(db, { RUN_TOKEN: 'right' });
+    expect((await handleRun(post('/run?job=credentials', 'right', 'GET'), e)).status).toBe(404);
+    expect((await handleRun(post('/', 'right'), e)).status).toBe(404);
+    expect((await handleRun(post('/run?job=credentials'), e)).status).toBe(401);
+    expect((await handleRun(post('/run?job=credentials', 'wrong'), e)).status).toBe(401);
+    expect((await handleRun(post('/run?job=credentials', 'anything'), env(db))).status).toBe(401);
+  });
+
+  it('runs the credential check and returns each status without details of secrets', async () => {
+    const { sqlite, db } = fakeD1();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const fetchImpl = vi.fn();
+    const res = await handleRun(post('/run?job=credentials', 'right'), env(db, { RUN_TOKEN: 'right' }), fetchImpl as unknown as typeof fetch);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { job: string; rows: { name: string; status: string }[] };
+    expect(body.job).toBe('credentials');
+    expect(body.rows).toHaveLength(7);
+    expect(body.rows.find((r) => r.name === 'gmail')?.status).toBe('missing');
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM collector_run').get()).toEqual({ n: 1 });
+  });
+
+  it('rejects an unknown job', async () => {
+    const { db } = fakeD1();
+    expect((await handleRun(post('/run?job=other', 'right'), env(db, { RUN_TOKEN: 'right' }))).status).toBe(400);
   });
 });

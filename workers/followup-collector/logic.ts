@@ -108,3 +108,80 @@ export function mime(from: string, to: string, subject: string, text: string): s
   ].join("\r\n");
   return b64(msg).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+
+// ---- Feedback snapshot (slice 1): pure helpers ----
+
+export const WINDOW_DAYS = 35;
+export const PAGE_CAP = 30;
+export const RETENTION_DAYS_STATUS = 90;
+export type SourceStatusValue = "ok" | "empty" | "failed" | "missing" | "partial";
+
+export interface FeedbackItem {
+  source: string;
+  source_id: string;
+  occurred_at: string;
+  product: string | null;
+  cloud_id: string | null;
+  kind: string | null;
+  text: string | null;
+  meta: string | null;
+}
+
+// The last 35 days ending today, as UTC calendar dates.
+export function feedbackWindow(now: Date): { from: string; to: string } {
+  const to = now.toISOString().slice(0, 10);
+  const from = new Date(Date.parse(to + "T00:00:00Z") - WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10);
+  return { from, to };
+}
+
+// Gmail search wants YYYY/MM/DD. `before:` is exclusive, so the caller passes window_to + 1 day.
+export function gmailDate(isoDate: string, addDays = 0): string {
+  return new Date(Date.parse(isoDate + "T00:00:00Z") + addDays * DAY_MS).toISOString().slice(0, 10).replace(/-/g, "/");
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export interface MarketplaceRow {
+  addonKey?: string; date?: string; feedbackType?: string; reasonKey?: string; reason?: string;
+  message?: string; appEntitlementNumber?: string; cloudId?: string;
+}
+
+export async function marketplaceItem(row: MarketplaceRow): Promise<FeedbackItem> {
+  const id = [row.addonKey, row.date, row.appEntitlementNumber, row.feedbackType, row.reasonKey].map((v) => v ?? "").join("|");
+  return {
+    source: "marketplace_feedback", source_id: await sha256Hex(id), occurred_at: row.date ?? "",
+    product: row.addonKey ?? null, cloud_id: row.cloudId ?? null, kind: row.feedbackType ?? null,
+    text: row.message ?? null,
+    meta: JSON.stringify({ reasonKey: row.reasonKey ?? null, reason: row.reason ?? null, appEntitlementNumber: row.appEntitlementNumber ?? null }),
+  };
+}
+
+export interface JsmIssue { key: string; fields?: { updated?: string; created?: string; status?: { name?: string }; issuetype?: { name?: string } } }
+
+// Metadata only. Summary, description, reporter and comments are never requested or read.
+export function jsmItem(issue: JsmIssue): FeedbackItem {
+  const f = issue.fields ?? {};
+  return {
+    source: "jsm_zen", source_id: issue.key, occurred_at: f.updated ?? "", product: null, cloud_id: null,
+    kind: f.status?.name ?? null, text: null, meta: JSON.stringify({ created: f.created ?? null, issuetype: f.issuetype?.name ?? null }),
+  };
+}
+
+// Gmail gives no thread date without threads.get, so occurred_at is the time of first sight.
+export function gmailItem(thread: { id: string; historyId?: string }, firstSeenIso: string): FeedbackItem {
+  return {
+    source: "gmail_support", source_id: thread.id, occurred_at: firstSeenIso, product: null, cloud_id: null, kind: null, text: null,
+    meta: JSON.stringify({ historyId: thread.historyId ?? null }),
+  };
+}
+
+// firstPageFailed: nothing was read. laterFailure: a page failed after earlier pages succeeded. capHit: stopped at the page cap.
+export function decideStatus(o: { missing: boolean; firstPageFailed: boolean; laterFailure: boolean; capHit: boolean; count: number }): SourceStatusValue {
+  if (o.missing) return "missing";
+  if (o.firstPageFailed) return "failed";
+  if (o.laterFailure || o.capHit) return "partial";
+  return o.count > 0 ? "ok" : "empty";
+}

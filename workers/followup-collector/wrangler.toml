@@ -1,16 +1,19 @@
-# Credential self-check: probes each credential hourly, records health in its own D1, emails an alert on a break.
-# No tenant or customer data. Deploys from CI on merge to main (.github/workflows/followup-collector-deploy.yml).
+# Hourly credential self-check (emails an alert on a break) and a daily feedback snapshot (15 22 * * * UTC), both into its own D1.
+# Feedback snapshot stores customer text only for marketplace_feedback; JSM and Gmail are metadata only. Deploys from CI on merge to main (.github/workflows/followup-collector-deploy.yml).
 name = "conf-followup-collector"
 main = "index.ts"
 account_id = "8d5fc7ce04adc5096f52485cce7d7b3d"
 compatibility_date = "2026-01-20"
-workers_dev = false
+# workers.dev serves only POST /run (token required); everything else is 404.
+workers_dev = true
 preview_urls = false
 
 [observability]
 enabled = true
 
 [triggers]
+# Hourly credential check. The feedback snapshot has no cron yet: it runs only through POST /run?job=feedback,
+# until one snapshot has been compared with a live query. Add "15 22 * * *" here to make it daily.
 crons = ["0 * * * *"]
 
 [vars]

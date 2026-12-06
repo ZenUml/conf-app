@@ -10,9 +10,13 @@ import {
   alertEmail, evaluate, mime, missingSecrets, shouldAlert,
 } from "./logic";
 
+import { collectFeedback } from "./feedback";
+import { gmailAccessToken } from "./gmail";
+
 export { SECRET_NAMES } from "./logic";
 
-export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string } & Partial<Record<SecretName, string>>;
+// RUN_TOKEN guards POST /run. CI derives it at deploy time; see ci/sync-secrets.mjs.
+export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string; RUN_TOKEN?: string } & Partial<Record<SecretName, string>>;
 
 type Fetch = typeof fetch;
 type Probe = (env: Env, doFetch: Fetch) => Promise<ProbeResult>;
@@ -57,22 +61,18 @@ export const PROBES: Record<string, Probe> = {
     return res.status === 200 ? { ok: true, httpStatus: 200 } : { ok: false, httpStatus: res.status, detail: `HTTP ${res.status}` };
   },
   async jsm(env, doFetch) {
-    return judge(await get(doFetch, `https://${env.ATLASSIAN_SITE}/rest/api/3/myself`, basic(env.JSM_EMAIL, env.JSM_API_TOKEN)));
+    // The queue search itself, not /myself: a customer-level account passes /myself but gets a login page here.
+    const qs = new URLSearchParams({ jql: "project = ZEN ORDER BY updated DESC", maxResults: "1", fields: "status" });
+    const res = await get(doFetch, `https://${env.ATLASSIAN_SITE}/rest/api/3/search/jql?${qs}`, basic(env.JSM_EMAIL, env.JSM_API_TOKEN));
+    return judge(res, (body) => { try { return Array.isArray(JSON.parse(body).issues); } catch { return false; } });
   },
   async mixpanel(env, doFetch) {
     return judge(await get(doFetch, "https://mixpanel.com/api/app/me", basic(env.MIXPANEL_SA_USER, env.MIXPANEL_SA_SECRET)));
   },
   async gmail(env, doFetch) {
-    const token = await doFetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "refresh_token", client_id: env.GMAIL_CLIENT_ID ?? "", client_secret: env.GMAIL_CLIENT_SECRET ?? "", refresh_token: env.GMAIL_REFRESH_TOKEN ?? "",
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (token.status !== 200) return judge(token, undefined, "token: ");
-    const { access_token } = (await token.json()) as { access_token?: string };
-    if (!access_token) return { ok: false, httpStatus: 200, detail: "HTTP 200 token: no access_token" };
+    const token = await gmailAccessToken(env, doFetch, TIMEOUT_MS);
+    if (!token.ok) return { ok: false, httpStatus: token.status, detail: `HTTP ${token.status} ${clip("token: " + token.body)}`.trim() };
+    const access_token = token.token;
     return judge(await get(doFetch, "https://gmail.googleapis.com/gmail/v1/users/me/profile", `Bearer ${access_token}`), undefined, "profile: ");
   },
   async airtable(env, doFetch) {
@@ -81,15 +81,9 @@ export const PROBES: Record<string, Probe> = {
 };
 
 async function sendAlert(env: Env, doFetch: Fetch, rows: AlertRow[], nowIso: string): Promise<void> {
-  const token = await doFetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "refresh_token", client_id: env.GMAIL_CLIENT_ID ?? "", client_secret: env.GMAIL_CLIENT_SECRET ?? "", refresh_token: env.GMAIL_REFRESH_TOKEN ?? "",
-    }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (token.status !== 200) throw new Error(`Gmail token: HTTP ${token.status}`);
-  const { access_token } = (await token.json()) as { access_token: string };
+  const token = await gmailAccessToken(env, doFetch, TIMEOUT_MS);
+  if (!token.ok) throw new Error(`Gmail token: HTTP ${token.status}`);
+  const access_token = token.token;
   const { subject, text } = alertEmail(rows, nowIso);
   const res = await doFetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
@@ -110,6 +104,7 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
   const counts: Record<string, number> = { ok: 0, missing: 0, failed: 0, expiring: 0 };
   const statuses = new Map<string, Status>();
   const alerting: AlertRow[] = [];
+  const rows: Pick<AlertRow, "name" | "status" | "http_status" | "detail">[] = [];
   let allRan = true;
 
   for (const entry of MANIFEST) {
@@ -132,6 +127,7 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
       await env.DB.prepare("INSERT INTO credential_health (run_id, name, checked_at, status, http_status, detail, expires_on) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(runId, row.name, nowIso, row.status, row.http_status, row.detail, row.expires_on).run();
       statuses.set(entry.name, verdict.status);
+      rows.push({ name: row.name, status: row.status, http_status: row.http_status, detail: row.detail });
       counts[verdict.status]++;
       if (shouldAlert(verdict.status, previous, hourUtc)) alerting.push(row);
     } catch (err) {
@@ -163,11 +159,38 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
     .bind(new Date().toISOString(), allRan ? 1 : 0, JSON.stringify(counts), runId).run();
 
   console.log(JSON.stringify({ event: "followup_collector_run_ok", run_id: runId, counts }));
-  return { runId, counts, alerted: alerting.map((r) => r.name) };
+  return { runId, counts, alerted: alerting.map((r) => r.name), rows };
+}
+
+export const HOURLY_CRON = "0 * * * *";
+export const DAILY_FEEDBACK_CRON = "15 22 * * *";
+
+async function sameToken(given: string, expected: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(given)), crypto.subtle.digest("SHA-256", enc.encode(expected))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+// Force a run now: POST /run?job=credentials|feedback with the run token. Same code path as the cron.
+export async function handleRun(request: Request, env: Env, doFetch: Fetch = fetch): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method !== "POST" || url.pathname !== "/run") return new Response("Not found", { status: 404 });
+  const given = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
+  if (!env.RUN_TOKEN || !given || !(await sameToken(given, env.RUN_TOKEN))) return new Response("Unauthorized", { status: 401 });
+  const job = url.searchParams.get("job");
+  if (job === "credentials") return Response.json({ job, ...(await run(env, new Date(), doFetch)) });
+  if (job === "feedback") return Response.json({ job, ...(await collectFeedback(env, new Date(), doFetch)) });
+  return Response.json({ error: "job must be credentials or feedback" }, { status: 400 });
 }
 
 export default {
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(run(env));
+  fetch: (request: Request, env: Env) => handleRun(request, env),
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === HOURLY_CRON) ctx.waitUntil(run(env));
+    else if (event.cron === DAILY_FEEDBACK_CRON) ctx.waitUntil(collectFeedback(env));
+    else console.log(JSON.stringify({ event: "followup_collector_unknown_cron", cron: event.cron }));
   },
 } satisfies ExportedHandler<Env>;

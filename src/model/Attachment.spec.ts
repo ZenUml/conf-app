@@ -1162,6 +1162,27 @@ describe('Attachment', () => {
             expect(suppressedEvents()).toHaveLength(MACROS - 1);
           });
 
+          it('hands the flight to the next macro when the first attempt ends without a verdict', async () => {
+            // First user-side write: 503 (no fallback, says nothing about
+            // permission). Every later one: 403, and the app fallback 403s too.
+            setUpFallbackFailure(403, permissionBody);
+            let writes = 0;
+            mockRequestConfluence.mockImplementation(async (url: string) => {
+              const first = String(url).includes('/child/attachment') && writes++ === 0;
+              return first
+                ? { ok: false, status: 503, text: vi.fn().mockResolvedValue('unavailable') }
+                : { ok: false, status: 403, text: vi.fn().mockResolvedValue('Forbidden') };
+            });
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(failedEvents().map((c) => c[3].http_status).sort()).toEqual([403, 503]);
+            expect(suppressedEvents()).toHaveLength(MACROS - 2);
+          });
+
           it('lets every macro upload when the first attempt is not a permission denial', async () => {
             setUpFallbackFailure(500, 'boom');
             const iframes = [];

@@ -1111,6 +1111,7 @@ async function createAttachmentIfContentChanged(
   // (utils/attachment/permissionDenialFlight.ts); settled in the finally.
   let denialFlight: DenialFlight | undefined;
   let permissionDenied = false;
+  let uploadAllowed = false;
 
   window.createAttachmentInProgress = true;
 
@@ -1298,6 +1299,7 @@ async function createAttachmentIfContentChanged(
         }
       }
 
+      uploadAllowed = true;
       // Success path — gives us a denominator for `_failed` and tells the
       // `created` vs `updated` story. Emit only once the write (and its
       // properties PUT) really landed, whether via the user or the app path.
@@ -1454,9 +1456,9 @@ async function createAttachmentIfContentChanged(
     throw e;
   } finally {
     window.createAttachmentInProgress = false;
-    // Release the macros waiting on this attempt: they skip on a denial and
-    // run their own upload otherwise.
-    denialFlight?.settle(permissionDenied);
+    // Release the macros waiting on this attempt: they skip on a denial, run
+    // their own upload after a success, and pass the lead on otherwise.
+    denialFlight?.settle(permissionDenied ? 'denied' : uploadAllowed ? 'allowed' : 'none');
   }
 }
 

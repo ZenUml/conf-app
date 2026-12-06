@@ -21,44 +21,51 @@
  *    denial. Works when storage throws or is wiped between sessions.
  * 3. The localStorage memo (unchanged), which lasts 24 h across loads.
  *
- * Only a denial is shared. When the first upload succeeds or fails for any
- * other reason, every waiting macro runs its own upload: each macro has its
- * own attachment. Everything fails open: no Web Locks, a lock error, or a
- * wait longer than FLIGHT_WAIT_MS means "upload as before".
+ * The leader settles with a verdict. 'denied' (403 PermissionException after
+ * the app fallback): every other macro skips. 'allowed' (the upload worked):
+ * every other macro runs its own upload at once, since each macro has its own
+ * attachment. No verdict (capture error, 429, 5xx, 404): the flight passes to
+ * the next macro, so a 5xx on the first macro does not release a burst of
+ * 403s from the rest. Everything fails open: no Web Locks, a lock error, or
+ * waiting longer than FLIGHT_WAIT_MS in total means "upload as before".
  */
 import { DENIAL_TTL_MS, isUploadDenied, type DenialKey } from './permissionDenialMemo';
 
 const FLIGHT_PREFIX = 'zenuml:attachment:denial-flight:';
 const DENIED_PREFIX = 'zenuml:attachment:denied-this-load:';
-/** A capture plus user upload plus app fallback takes 3–10 s. */
+const ALLOWED_PREFIX = 'zenuml:attachment:allowed-this-load:';
+/** Total wait budget. A capture plus user upload plus app fallback takes 3–10 s. */
 export const FLIGHT_WAIT_MS = 20_000;
+
+export type FlightVerdict = 'denied' | 'allowed' | 'none';
 
 type Locks = Pick<LockManager, 'request' | 'query'>;
 
-/** Denials seen in this realm on this page load: lock name -> deniedAt. */
+/** Verdicts seen in this realm on this page load: key -> when. */
 const deniedThisLoad = new Map<string, number>();
-/** Attempt in flight in this realm: lock name -> settles when it ends. */
+const allowedThisLoad = new Set<string>();
+/** Attempt led by this realm: key -> settles when it ends. */
 const inFlight = new Map<string, Promise<void>>();
 
 export interface DenialFlight {
-  /** True when this call waited for another macro's attempt to finish. */
+  /** True when this call leads: upload, then settle with the verdict. */
+  lead: boolean;
+  /** True when this call waited for another macro's attempt. */
   waited: boolean;
-  /** Set when a denial for this key is known on this page load: skip the upload. */
+  /** Set when a denial is known on this page load: skip the upload. */
   deniedAt?: number;
   /**
-   * End this call's attempt. A leader shares `denied` with every waiting and
-   * later macro on the page; a follower's call does nothing. Call once, in a
-   * finally block. Never throws.
+   * End a leader's attempt and share its verdict with the other macros on the
+   * page. Does nothing for a non-leader. Call once, in a finally block.
+   * Never throws.
    */
-  settle(denied: boolean): void;
+  settle(verdict: FlightVerdict): void;
 }
 
-function flightName(key: DenialKey): string {
-  return `${FLIGHT_PREFIX}${key.siteKey}:${key.pageId}:${key.accountId}`;
-}
+const noop = () => {};
 
-function deniedPrefix(key: DenialKey): string {
-  return `${DENIED_PREFIX}${key.siteKey}:${key.pageId}:${key.accountId}@`;
+function keyId(key: DenialKey): string {
+  return `${key.siteKey}:${key.pageId}:${key.accountId}`;
 }
 
 function safeLocks(locks?: Locks): Locks | undefined {
@@ -87,130 +94,162 @@ function live(at: number | undefined): number | undefined {
 
 /** Denial already seen in this realm on this page load (sync, no storage). */
 export function deniedInThisLoad(key: DenialKey): number | undefined {
-  return live(deniedThisLoad.get(flightName(key)));
+  return live(deniedThisLoad.get(keyId(key)));
 }
 
-async function deniedOnPage(key: DenialKey, locks: Locks | undefined): Promise<number | undefined> {
+type PageVerdict = { denied: number } | { allowed: true } | undefined;
+
+function realmVerdict(key: DenialKey): PageVerdict {
   const local = deniedInThisLoad(key);
-  if (local !== undefined) return local;
+  if (local !== undefined) return { denied: local };
+  return allowedThisLoad.has(keyId(key)) ? { allowed: true } : undefined;
+}
+
+/** Verdict already reached on this page load, by this realm or another iframe. */
+async function pageVerdict(key: DenialKey, locks: Locks | undefined): Promise<PageVerdict> {
+  const id = keyId(key);
+  const local = realmVerdict(key);
+  if (local) return local;
   if (!locks || typeof locks.query !== 'function') return undefined;
   try {
-    const snapshot = await locks.query();
-    const prefix = deniedPrefix(key);
-    const marker = snapshot.held?.find((l) => l.name?.startsWith(prefix));
-    if (!marker?.name) return undefined;
-    const at = Number(marker.name.slice(prefix.length));
-    return Number.isFinite(at) ? live(at) : undefined;
+    const held = (await locks.query()).held ?? [];
+    const deniedPrefix = `${DENIED_PREFIX}${id}@`;
+    const denied = held.find((l) => l.name?.startsWith(deniedPrefix));
+    if (denied?.name) {
+      const at = live(Number(denied.name.slice(deniedPrefix.length)));
+      if (at !== undefined) return { denied: at };
+    }
+    if (held.some((l) => l.name === `${ALLOWED_PREFIX}${id}`)) return { allowed: true };
   } catch {
-    return undefined;
+    // fail open
+  }
+  return undefined;
+}
+
+/** Hold a marker lock until this iframe unloads: it lasts one page load. */
+function holdMarker(locks: Locks | undefined, name: string): void {
+  if (!locks) return;
+  try {
+    void locks.request(name, { mode: 'shared' }, () => new Promise<void>(() => {})).catch(() => undefined);
+  } catch {
+    // Memory and the localStorage memo still hold the verdict.
   }
 }
 
-function recordDenial(key: DenialKey, locks: Locks | undefined): void {
-  const at = Date.now();
-  deniedThisLoad.set(flightName(key), at);
-  if (!locks) return;
-  try {
-    // Held until this iframe unloads, so the marker lasts one page load.
-    void locks.request(`${deniedPrefix(key)}${at}`, { mode: 'shared' }, () => new Promise<void>(() => {}))
-      .catch(() => undefined);
-  } catch {
-    // Memory and the localStorage memo still hold the denial.
+function recordVerdict(key: DenialKey, verdict: FlightVerdict, locks: Locks | undefined): void {
+  const id = keyId(key);
+  if (verdict === 'denied') {
+    const at = Date.now();
+    deniedThisLoad.set(id, at);
+    holdMarker(locks, `${DENIED_PREFIX}${id}@${at}`);
+  } else if (verdict === 'allowed') {
+    allowedThisLoad.add(id);
+    holdMarker(locks, `${ALLOWED_PREFIX}${id}`);
   }
+}
+
+/** Try to take the flight lock without waiting; hold it until `ended`. */
+function tryLead(locks: Locks, name: string, ended: Promise<void>): Promise<boolean> {
+  return new Promise<boolean>((resolve, reject) => {
+    locks.request(name, { ifAvailable: true }, async (lock) => {
+      resolve(Boolean(lock));
+      if (lock) await ended;
+    }).catch(reject);
+  });
 }
 
 /**
- * Join the page's upload attempt for this key. The first caller on the page
- * is the leader and returns at once; the others wait until the leader settles
- * (or FLIGHT_WAIT_MS passes), then learn whether it was denied.
+ * Join the page's upload attempt for this key. Returns as leader (upload, then
+ * settle), with a known denial (skip), or as a non-leader that may upload (a
+ * leader was allowed, or the wait budget ran out).
  */
 export async function joinDenialFlight(
   key: DenialKey,
   opts: { locks?: Locks; waitMs?: number } = {},
 ): Promise<DenialFlight> {
-  const name = flightName(key);
-  const waitMs = opts.waitMs ?? FLIGHT_WAIT_MS;
+  const id = keyId(key);
+  const name = `${FLIGHT_PREFIX}${id}`;
+  const deadline = Date.now() + (opts.waitMs ?? FLIGHT_WAIT_MS);
   const locks = safeLocks(opts.locks);
-  const follower = async (): Promise<DenialFlight> => ({
-    waited: true,
-    deniedAt: await deniedOnPage(key, locks),
-    settle: () => {},
+  let waited = false;
+  const done = (v: PageVerdict): DenialFlight => ({
+    lead: false,
+    waited,
+    deniedAt: v && 'denied' in v ? v.denied : undefined,
+    settle: noop,
   });
 
-  const seen = deniedInThisLoad(key);
-  if (seen !== undefined) return { waited: false, deniedAt: seen, settle: () => {} };
+  for (;;) {
+    // This realm first, synchronously: its verdicts, then its own attempt.
+    const seen = realmVerdict(key);
+    if (seen) return done(seen);
+    const local = inFlight.get(id);
+    if (local) {
+      if (Date.now() >= deadline) return done(undefined); // fail open
+      waited = true;
+      await withTimeout(local, deadline - Date.now());
+      continue;
+    }
+    const known = await pageVerdict(key, locks);
+    if (known) return done(known);
+    if (Date.now() >= deadline) return done(undefined); // fail open
+    if (inFlight.has(id)) continue; // another call here started leading meanwhile
 
-  // Synchronous up to inFlight.set, so two calls in one realm cannot both lead.
-  const local = inFlight.get(name);
-  if (local) {
-    await withTimeout(local, waitMs);
-    return follower();
-  }
-
-  let end!: () => void;
-  const ended = new Promise<void>((resolve) => { end = resolve; });
-  inFlight.set(name, ended);
-  let settled = false;
-  const finish = () => {
-    if (inFlight.get(name) === ended) inFlight.delete(name);
-    end();
-  };
-
-  // A macro that loads after another iframe's denial on this page load
-  // (scrolled into view, lazy-loaded) needs no wait: the marker is held.
-  const known = await deniedOnPage(key, locks);
-  if (known !== undefined) {
-    finish();
-    return { waited: false, deniedAt: known, settle: () => {} };
-  }
-  const leader: DenialFlight = {
-    waited: false,
-    settle(denied: boolean) {
-      if (settled) return;
+    // Synchronous from here to inFlight.set: one leader per realm.
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    inFlight.set(id, ended);
+    let settled = false;
+    const finish = () => {
       settled = true;
-      if (denied) recordDenial(key, locks);
+      if (inFlight.get(id) === ended) inFlight.delete(id);
+      end();
+    };
+    const leader: DenialFlight = {
+      lead: true,
+      waited,
+      settle(verdict: FlightVerdict) {
+        if (settled) return;
+        recordVerdict(key, verdict, locks);
+        finish();
+      },
+    };
+    if (!locks) return leader;
+
+    let isLeader: boolean;
+    try {
+      isLeader = await tryLead(locks, name, ended);
+    } catch {
+      return leader; // lock manager refused: fail open, upload as before
+    }
+    if (isLeader) {
+      // A leader that just finished may have recorded its verdict between our
+      // look and our lock: look once more while holding the lock.
+      const after = await pageVerdict(key, locks);
+      if (!after) return leader;
       finish();
-    },
-  };
-  if (!locks) return leader;
+      return done(after);
+    }
+    finish();
 
-  let isLeader: boolean;
-  try {
-    isLeader = await new Promise<boolean>((resolve, reject) => {
-      locks.request(name, { ifAvailable: true }, async (lock) => {
-        resolve(Boolean(lock));
-        if (lock) await ended; // hold the flight lock until the leader settles
-      }).catch(reject);
-    });
-  } catch {
-    return leader; // lock manager refused: fail open, upload as before
+    // Another iframe leads. A shared request is granted once its exclusive
+    // hold ends; release it at once and look again.
+    waited = true;
+    await withTimeout(locks.request(name, { mode: 'shared' }, () => undefined), deadline - Date.now());
   }
-  if (isLeader) return leader;
-
-  // Another macro holds the flight lock. A shared request is granted once its
-  // exclusive hold ends; release it at once and read the outcome.
-  try {
-    await withTimeout(locks.request(name, { mode: 'shared' }, () => undefined), waitMs);
-  } catch {
-    // fall through: fail open
-  }
-  const result = await follower();
-  finish();
-  return result;
 }
 
 export interface UploadDenialCheck {
   /** Skip the upload: the denial is known, from where. */
   denial?: { deniedAt: number; source: 'memo' | 'in_flight' };
-  /** Upload: this call leads; settle it when the attempt ends. */
+  /** Upload and lead: settle it with the verdict when the attempt ends. */
   flight?: DenialFlight;
 }
 
 /**
  * Before a view-time backup upload: is a denial known for this key? Checks
  * this realm's memory, then the 24 h localStorage memo, then joins the page's
- * in-flight attempt. With neither field set, upload without leading (a
- * follower whose leader was not denied).
+ * flight. With neither field set, upload without leading.
  */
 export async function checkUploadDenial(key: DenialKey): Promise<UploadDenialCheck> {
   const seenAt = deniedInThisLoad(key);
@@ -219,12 +258,16 @@ export async function checkUploadDenial(key: DenialKey): Promise<UploadDenialChe
   if (memo) return { denial: { deniedAt: memo.deniedAt, source: 'memo' } };
   const flight = await joinDenialFlight(key);
   const deniedAt = flight.deniedAt ?? (flight.waited ? isUploadDenied(key)?.deniedAt : undefined);
-  if (deniedAt !== undefined) return { denial: { deniedAt, source: 'in_flight' } };
-  return flight.waited ? {} : { flight };
+  if (deniedAt !== undefined) {
+    flight.settle('none');
+    return { denial: { deniedAt, source: 'in_flight' } };
+  }
+  return flight.lead ? { flight } : {};
 }
 
-/** Test-only: forget this realm's denials and attempts. */
+/** Test-only: forget this realm's verdicts and attempts. */
 export function _resetForTesting(): void {
   deniedThisLoad.clear();
+  allowedThisLoad.clear();
   inFlight.clear();
 }

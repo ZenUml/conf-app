@@ -3,6 +3,7 @@ import { FakeLockManager } from '../../../tests/fakeLockManager';
 import { _resetForTesting, deniedInThisLoad, joinDenialFlight } from './permissionDenialFlight';
 
 const key = { siteKey: 'cloud-1', pageId: 'page-1', accountId: 'acc-1' };
+const FLIGHT = 'zenuml:attachment:denial-flight:cloud-1:page-1:acc-1';
 
 // Each macro iframe has its own copy of this module; load one per "iframe".
 async function loadIframe() {
@@ -14,45 +15,61 @@ describe('permissionDenialFlight', () => {
   beforeEach(() => _resetForTesting());
   afterEach(() => vi.useRealTimers());
 
-  it('makes the first caller on the page the leader and shares its denial with the waiting iframes', async () => {
+  it('makes the first caller the leader and shares its denial with the waiting iframes', async () => {
     const locks = new FakeLockManager();
     const [a, b, c] = [await loadIframe(), await loadIframe(), await loadIframe()];
 
     const leader = await a.joinDenialFlight(key, { locks });
-    expect(leader.waited).toBe(false);
+    expect(leader).toMatchObject({ lead: true, waited: false });
     const waiting = [b.joinDenialFlight(key, { locks }), c.joinDenialFlight(key, { locks })];
 
-    leader.settle(true);
-    const followers = await Promise.all(waiting);
+    leader.settle('denied');
 
-    for (const f of followers) {
-      expect(f.waited).toBe(true);
-      expect(f.deniedAt).toEqual(expect.any(Number));
+    for (const f of await Promise.all(waiting)) {
+      expect(f).toMatchObject({ lead: false, waited: true, deniedAt: expect.any(Number) });
     }
   });
 
   it('tells late iframes on the same page load about the denial without a wait', async () => {
     const locks = new FakeLockManager();
-    const a = await loadIframe();
-    (await a.joinDenialFlight(key, { locks })).settle(true);
+    (await (await loadIframe()).joinDenialFlight(key, { locks })).settle('denied');
 
     const late = await (await loadIframe()).joinDenialFlight(key, { locks });
-    expect(late).toMatchObject({ waited: false, deniedAt: expect.any(Number) });
-    expect(locks.heldCount('zenuml:attachment:denial-flight:cloud-1:page-1:acc-1')).toBe(0);
+    expect(late).toMatchObject({ lead: false, waited: false, deniedAt: expect.any(Number) });
+    expect(locks.heldCount(FLIGHT)).toBe(0);
   });
 
-  it('shares nothing but a denial: after any other outcome the waiting iframes upload', async () => {
+  it('after an allowed upload releases every waiting iframe to upload, none leading', async () => {
     const locks = new FakeLockManager();
-    const [a, b] = [await loadIframe(), await loadIframe()];
+    const [a, b, c] = [await loadIframe(), await loadIframe(), await loadIframe()];
     const leader = await a.joinDenialFlight(key, { locks });
-    const waiting = b.joinDenialFlight(key, { locks });
+    const waiting = [b.joinDenialFlight(key, { locks }), c.joinDenialFlight(key, { locks })];
 
-    leader.settle(false);
+    leader.settle('allowed');
 
-    expect(await waiting).toMatchObject({ waited: true, deniedAt: undefined });
+    for (const f of await Promise.all(waiting)) {
+      expect(f).toMatchObject({ lead: false, waited: true, deniedAt: undefined });
+    }
+    expect(locks.heldCount(FLIGHT)).toBe(0);
   });
 
-  it('does not wait longer than waitMs for a leader that never settles', async () => {
+  it('passes the lead to one waiting iframe when the leader ends without a verdict', async () => {
+    const locks = new FakeLockManager();
+    const [a, b, c] = [await loadIframe(), await loadIframe(), await loadIframe()];
+    const first = await a.joinDenialFlight(key, { locks });
+    const pending = [b.joinDenialFlight(key, { locks }), c.joinDenialFlight(key, { locks })];
+
+    first.settle('none');
+    const second = await Promise.race(pending);
+    expect(second).toMatchObject({ lead: true, waited: true });
+
+    second.settle('denied');
+    const results = await Promise.all(pending);
+    expect(results.filter((f) => f.lead)).toHaveLength(1);
+    expect(results.filter((f) => f.deniedAt !== undefined)).toHaveLength(1);
+  });
+
+  it('does not wait longer than waitMs in total for a leader that never settles', async () => {
     vi.useFakeTimers();
     const locks = new FakeLockManager();
     const [a, b] = [await loadIframe(), await loadIframe()];
@@ -61,7 +78,7 @@ describe('permissionDenialFlight', () => {
     const waiting = b.joinDenialFlight(key, { locks, waitMs: 1_000 });
     await vi.advanceTimersByTimeAsync(1_000);
 
-    expect(await waiting).toMatchObject({ waited: true, deniedAt: undefined });
+    expect(await waiting).toMatchObject({ lead: false, waited: true, deniedAt: undefined });
   });
 
   it('keeps keys apart: another page or account does not wait', async () => {
@@ -69,17 +86,17 @@ describe('permissionDenialFlight', () => {
     await joinDenialFlight(key, { locks });
     const otherPage = await (await loadIframe()).joinDenialFlight({ ...key, pageId: 'page-2' }, { locks });
     const otherAccount = await (await loadIframe()).joinDenialFlight({ ...key, accountId: 'acc-2' }, { locks });
-    expect(otherPage.waited).toBe(false);
-    expect(otherAccount.waited).toBe(false);
+    expect(otherPage).toMatchObject({ lead: true, waited: false });
+    expect(otherAccount).toMatchObject({ lead: true, waited: false });
   });
 
   it('without Web Locks still coordinates calls in one iframe and remembers the denial', async () => {
     const noLocks = { request: undefined } as unknown as LockManager;
     const leader = await joinDenialFlight(key, { locks: noLocks });
     const waiting = joinDenialFlight(key, { locks: noLocks });
-    leader.settle(true);
+    leader.settle('denied');
 
-    expect(await waiting).toMatchObject({ waited: true, deniedAt: expect.any(Number) });
+    expect(await waiting).toMatchObject({ lead: false, waited: true, deniedAt: expect.any(Number) });
     expect(deniedInThisLoad(key)).toEqual(expect.any(Number));
   });
 
@@ -89,8 +106,8 @@ describe('permissionDenialFlight', () => {
       query: () => Promise.reject(new Error('no')),
     } as unknown as LockManager;
     const flight = await joinDenialFlight(key, { locks: throwing });
-    expect(flight.waited).toBe(false);
-    expect(() => flight.settle(true)).not.toThrow();
+    expect(flight).toMatchObject({ lead: true, waited: false });
+    expect(() => flight.settle('denied')).not.toThrow();
     expect(deniedInThisLoad(key)).toEqual(expect.any(Number));
   });
 });

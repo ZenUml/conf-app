@@ -58,6 +58,7 @@ import type {
   AgentLinkOAuthChainRevokeReason,
   AgentLinkOAuthTokenRefreshOutcome,
   AgentLinkPaywallGate,
+  AgentLinkQuotaFullStatus,
   AgentLinkWriteResult,
   AgentLinkMcpButtonPlacement,
   AgentLinkMcpButtonReveal,
@@ -67,6 +68,8 @@ import type {
   AgentLinkMcpCloseSource,
   AgentLinkMcpMode,
   AgentLinkMcpToolOutcome,
+  McpProductType,
+  AgentLinkAppVariant,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -163,7 +166,8 @@ export type AnalyticsProperties = {
   // Auto-enriched by tracker (optional for callers)
   client_domain?: string;
   user_account_id?: string;
-  product_type?: ProductType;
+  /** MCP server events carry an McpProductType instead of a variant. */
+  product_type?: ProductType | McpProductType;
   /** Targeted survey campaign identifier; no target identity or answer text. */
   survey_uuid?: string;
   survey_revision?: number;
@@ -1378,6 +1382,18 @@ export type AnalyticsProperties = {
   // agent_link_diagram_updated only: true when the call renamed the diagram
   // (a non-blank `title` that differs from the stored one, #789).
   title_changed?: boolean;
+  // Shadow MCP write quota (functions/agent-link/oauth/writeQuota.ts), on the
+  // four headless write events when the write changed Confluence. Measured,
+  // never enforced. `quota_month_write_count` = this write's position in the
+  // site's UTC calendar month, itself included. `quota_in_trial` = within the
+  // trial days (default 30) of the site's first counted write.
+  // `quota_full_status` = the D1 approximation of "site has Full".
+  // `quota_would_block` = past the trial, over the monthly limit (default 30)
+  // and no Full; absent when that turns on a `quota_full_status` of 'unknown'.
+  quota_month_write_count?: number;
+  quota_in_trial?: boolean;
+  quota_full_status?: AgentLinkQuotaFullStatus;
+  quota_would_block?: boolean;
   // Z — Connect MCP dialog (agent_link_mcp_dialog_*). `mcp_mode` says how the
   // dialog connects the agent (headless only, for now); `mcp_copy_target` says
   // which block a Copy click targeted. The copy outcome rides the shared
@@ -1422,9 +1438,22 @@ export type AnalyticsProperties = {
   identity_failure?: AgentLinkIdentityFailure;
   mcp_client_name?: string;
   mcp_client_version?: string;
-  // Set by our own smoke checks on the public render endpoint, which has no
-  // user or site for `is_internal_client_domain` to read. Absent is not proof
-  // of a customer: a person on the team testing a connector looks the same.
+  // MCP tracking v1 (functions/agent-link/mcpAnalytics.ts), on both MCP
+  // servers' events. `mcp_session_id` = the first 16 hex digits of the SHA-256
+  // of the Mcp-Session-Id the server minted at initialize (never the id); on
+  // the render server it is also the distinct id, as `render:<mcp_session_id>`.
+  // `server_version` = package.json version of the deployed server. `country` =
+  // Cloudflare's two-letter CF-IPCountry (never the address). `app_variant`
+  // (headless only) = the targeted site's installed app (AgentLinkAppVariant).
+  mcp_session_id?: string;
+  server_version?: string;
+  country?: string;
+  app_variant?: AgentLinkAppVariant;
+  // True on calls from our own smoke checks (the x-zenuml-internal-probe
+  // header, or `?via=internal` on the render endpoint), which have no user or
+  // site for `is_internal_client_domain` to read. Since MCP tracking v1 both
+  // MCP servers send false otherwise. False is not proof of a customer: a
+  // person on the team testing a connector looks the same.
   internal_probe?: boolean;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.

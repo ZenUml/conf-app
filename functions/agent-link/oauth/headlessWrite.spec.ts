@@ -20,6 +20,7 @@ import { handleHeadlessRpc } from './headlessMcp';
 import { issueAccessToken } from './asStore';
 import { resourceFor } from './asMetadata';
 import type { FetchLike } from './atlassianClient';
+import { sqliteD1 } from '../../../tests/unit/fixtures/sqliteD1';
 
 const ACCOUNT = '712020:abc';
 const ORIGIN = 'https://conf-stg-lite.zenuml.com';
@@ -860,6 +861,63 @@ describe('write analytics', () => {
     expect(events[0].properties.result).toBe('added');
     expect(events[0].properties.paywall_gate).toBe('over_limit');
     expect(events[0].properties.cloud_id).toBe(CLOUD);
+  });
+
+  describe('shadow write quota', () => {
+    /** A Lite-only site 90 days past its first write, with `count` writes already this month. */
+    function quotaSite(count: number) {
+      const d1 = sqliteD1(['0006_add_forge_installation.sql', '0007_drop_unique_constraints.sql', '0009_add_forge_cloudid.sql', '0041_mcp_write_usage.sql']);
+      const now = Date.now();
+      const old = new Date(now - 90 * 24 * 60 * 60 * 1000).toISOString();
+      d1.sqlite.prepare(`INSERT INTO McpWriteUsage VALUES (?, ?, 1, ?, ?)`).run(CLOUD, old.slice(0, 7), old, old);
+      d1.sqlite.prepare(`INSERT INTO McpWriteUsage VALUES (?, ?, ?, ?, ?)`)
+        .run(CLOUD, new Date(now).toISOString().slice(0, 7), count, new Date(now).toISOString(), new Date(now).toISOString());
+      return d1;
+    }
+
+    it('lets a write the quota would block through, and answers the agent exactly as without it', async () => {
+      const without = await rpcCreate(emptyPage(), {});
+      vi.unstubAllGlobals();
+      const { db } = quotaSite(100);
+      const over = await rpcCreate(emptyPage(), { DB: db } as never);
+      expect(over.res.status).toBe(200);
+      expect(over.events[0].properties).toMatchObject({
+        result: 'added',
+        quota_month_write_count: 101,
+        quota_in_trial: false,
+        quota_full_status: 'not_installed',
+        quota_would_block: true,
+      });
+      const overText = await over.res.text();
+      expect(overText).toBe(await without.res.text());
+      expect(overText).not.toMatch(/quota/i);
+    });
+
+    it('counts an accepted update the same way', async () => {
+      const { db, sqlite } = quotaSite(5);
+      const { events } = await rpcCreate(emptyPage(), { DB: db } as never, {
+        name: 'update_diagram',
+        arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: CURRENT_DSL },
+      });
+      expect(events[0].properties).toMatchObject({ quota_month_write_count: 6, quota_would_block: false });
+      expect(sqlite.prepare('SELECT SUM(writeCount) AS n FROM McpWriteUsage').get()).toEqual({ n: 7 });
+    }, GUARD_TIMEOUT_MS);
+
+    it('does not count a refused write', async () => {
+      const { db, sqlite } = quotaSite(5);
+      await rpcCreate(emptyPage(), { DB: db } as never, {
+        name: 'update_diagram',
+        arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()' },
+      });
+      expect(sqlite.prepare('SELECT SUM(writeCount) AS n FROM McpWriteUsage').get()).toEqual({ n: 6 });
+    }, GUARD_TIMEOUT_MS);
+
+    it('still writes, without quota properties, when the count cannot be stored', async () => {
+      const { res, events } = await rpcCreate(emptyPage(), {});
+      expect(res.status).toBe(200);
+      expect(events[0].properties.result).toBe('added');
+      expect(Object.keys(events[0].properties).filter((k) => k.startsWith('quota_'))).toEqual([]);
+    });
   });
 });
 

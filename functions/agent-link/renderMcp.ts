@@ -14,9 +14,10 @@
 // never connected. Answering `initialize` without a token there would make
 // every host skip sign-in and then fail on the first Confluence tool.
 //
-// No diagram is stored. The only write is a per-address call counter in D1
-// (renderRateLimit.ts), and the only outbound call is fetching our own built
-// view. The diagram is drawn in the host's frame, by the
+// No diagram is stored. The only writes are a per-address call counter in D1
+// (renderRateLimit.ts) and a daily count of events sent without a session
+// (countUntracked below), and the only outbound calls are fetching our own
+// built view and Mixpanel. The diagram is drawn in the host's frame, by the
 // same view the headless tools use, PlantUML included: no diagram source
 // reaches a third party, and a diagram the engine cannot draw shows an error
 // rather than falling back to plantuml.com as the Confluence macro does.
@@ -48,17 +49,30 @@ import {
 } from './oauth/mcpApps';
 import { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from './mcpProtocol';
 import { checkRenderRate, RENDER_LIMIT, RENDER_WINDOW_SECONDS, type RateEnv } from './renderRateLimit';
-import { mixpanelTrack } from '../service/mixpanelService';
+import { mixpanelImportServiceEvents, type MixpanelPropertyValue } from '../service/mixpanelService';
 // The same version /mcp/health reports: workers/render-mcp/build.mjs writes this
-// package.json version into build-info.json. A named JSON import keeps only the
-// one field in the bundle.
-import { version as RENDER_SERVER_VERSION } from '../../package.json';
+// package.json version into build-info.json.
+import {
+  INTERNAL_PROBE_HEADER,
+  MCP_SERVER_VERSION as RENDER_SERVER_VERSION,
+  SESSION_HEADER,
+  clientInfoFromSessionId,
+  clientInfoOf,
+  countryOf,
+  hashSessionId,
+  isTimeout,
+  mintSessionId,
+  sessionIdOf,
+  type McpToolOutcome,
+} from './mcpAnalytics';
+import uuidv4 from '../utils/uuid';
 import { json } from '../OkResponse';
 
 export const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Protocol-Version',
+  'Access-Control-Allow-Headers': `Content-Type, Authorization, Mcp-Protocol-Version, ${SESSION_HEADER}`,
+  'Access-Control-Expose-Headers': SESSION_HEADER,
 };
 export const JSON_HEADERS = { ...CORS, 'Content-Type': 'application/json' };
 
@@ -91,8 +105,8 @@ export interface RenderMcpDeps {
   waitUntil?: (work: Promise<unknown>) => void;
 }
 
-function rpcResult(id: JsonRpcId, value: unknown): Response {
-  return json({ jsonrpc: '2.0', id, result: value }, { status: 200, headers: JSON_HEADERS });
+function rpcResult(id: JsonRpcId, value: unknown, headers: Record<string, string> = {}): Response {
+  return json({ jsonrpc: '2.0', id, result: value }, { status: 200, headers: { ...JSON_HEADERS, ...headers } });
 }
 
 export function rpcError(status: number, id: JsonRpcId, code: number, message: string, data?: unknown): Response {
@@ -102,7 +116,7 @@ export function rpcError(status: number, id: JsonRpcId, code: number, message: s
 }
 
 /** render_issues / render_warnings_returned, for ZenUML sources only. */
-function zenumlIssueProps(r: RenderResult): Record<string, unknown> {
+function zenumlIssueProps(r: RenderResult): Record<string, MixpanelPropertyValue> {
   if (r.diagramType !== 'sequence') return {};
   const codes = issueCodes(r);
   return {
@@ -112,27 +126,66 @@ function zenumlIssueProps(r: RenderResult): Record<string, unknown> {
   };
 }
 
-type ToolOutcome = 'success' | 'tool_error' | 'unknown_tool' | 'exception' | 'rate_limited';
+type RenderEventName = 'agent_link_mcp_initialized' | 'agent_link_mcp_tool_called' | 'agent_link_app_view_requested' | 'agent_link_app_view_failed';
 
-async function track(env: RenderEnv, props: Record<string, unknown>): Promise<void> {
-  if (!env.MIXPANEL_TOKEN) return;
+/**
+ * Count an event that could not be sent because the request carried no
+ * session id of ours (a client that skipped `initialize` or drops the header).
+ * One row per UTC day and event in McpRenderUntracked, so the gap is
+ * measurable instead of hidden under a shared constant distinct_id.
+ */
+async function countUntracked(env: RenderEnv, event: RenderEventName, nowMs: number): Promise<void> {
+  if (!env.DB) return;
   try {
-    // No user_account_id: there is no user on this path. mixpanelService then
-    // files the event under unknown_user_account_id without an identify call.
-    await withTimeout(
-      mixpanelTrack(
-        { feature_area: 'agent_link', surface: 'backend', mcp_mode: 'render', ...props } as never,
-        env.MIXPANEL_TOKEN,
-        env,
-      ),
-    );
-  } catch {
-    // analytics never fails a response
+    await env.DB.prepare(
+      `INSERT INTO McpRenderUntracked (day, event, count) VALUES (?1, ?2, 1)
+       ON CONFLICT(day, event) DO UPDATE SET count = count + 1`,
+    ).bind(new Date(nowMs).toISOString().slice(0, 10), event).run();
+  } catch (e) {
+    console.warn('[render-mcp] untracked counter failed', { reason: e instanceof Error ? e.name : 'unknown_error' });
   }
 }
 
-/** Sent by scripts/ci/check-render-mcp.mjs. Spoofing it only hides the sender's own calls. */
-const INTERNAL_PROBE_HEADER = 'x-zenuml-internal-probe';
+/**
+ * One event, filed under `render:<mcp_session_id>`. There is no user on this
+ * path, so the session is the distinct id; without one the event is counted,
+ * not sent. Import, not track: no Mixpanel profile per session.
+ */
+async function track(
+  env: RenderEnv,
+  sessionId: string | undefined,
+  nowMs: number,
+  event: RenderEventName,
+  props: Record<string, MixpanelPropertyValue>,
+): Promise<void> {
+  if (!sessionId) return countUntracked(env, event, nowMs);
+  if (!env.MIXPANEL_TOKEN) return;
+  const session = await hashSessionId(sessionId);
+  const client = clientInfoFromSessionId(sessionId);
+  await withTimeout(
+    mixpanelImportServiceEvents(
+      [{
+        event,
+        distinctId: `render:${session}`,
+        insertId: uuidv4(),
+        time: Math.floor(nowMs / 1000),
+        properties: {
+          feature_area: 'agent_link',
+          surface: 'mcp',
+          mcp_mode: 'render',
+          product_type: 'render-mcp',
+          mcp_session_id: session,
+          mcp_client_name: client?.name ?? 'unknown',
+          mcp_client_version: client?.version ?? 'unknown',
+          server_version: RENDER_SERVER_VERSION,
+          ...props,
+        },
+      }],
+      env.MIXPANEL_TOKEN,
+      { runtime: env },
+    ),
+  );
+}
 
 /**
  * The channels that publish this endpoint, each with its own `?via=` tag
@@ -148,10 +201,6 @@ export function mcpChannelOf(requestUrl: string): string {
   return MCP_CHANNELS.has(via) ? via : 'other';
 }
 
-function clip(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value.slice(0, 64) : undefined;
-}
-
 /** Handle one JSON-RPC request. No credential is read or required. */
 export async function handleRenderRpc(
   request: Request,
@@ -163,12 +212,19 @@ export async function handleRenderRpc(
   // A claude.ai connector cannot send a header, so our own connectors say so
   // with `?via=internal` instead. Spoofing either only hides the sender's calls.
   const channel = mcpChannelOf(request.url);
-  const internalProbe = request.headers.get(INTERNAL_PROBE_HEADER) || channel === 'internal' ? { internal_probe: true } : {};
-  const trackEvent = (props: Record<string, unknown>) => track(env, { ...internalProbe, mcp_channel: channel, ...props });
+  const internalProbe = Boolean(request.headers.get(INTERNAL_PROBE_HEADER)) || channel === 'internal';
+  const now = deps.nowMs ?? Date.now;
+  let sessionId = sessionIdOf(request);
+  const trackEvent = (event: RenderEventName, props: Record<string, MixpanelPropertyValue>) =>
+    track(env, sessionId, now(), event, {
+      internal_probe: internalProbe,
+      mcp_channel: channel,
+      country: countryOf(request),
+      ...props,
+    });
   const id = body.id ?? null;
   const origin = new URL(request.url).origin;
   const fetchImpl = deps.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init));
-  const now = deps.nowMs ?? Date.now;
   const defer = async (work: Promise<void>): Promise<void> => {
     const bounded = work.catch(() => undefined);
     if (deps.waitUntil) deps.waitUntil(bounded);
@@ -184,14 +240,12 @@ export async function handleRenderRpc(
       const negotiated = negotiateProtocolVersion(
         (body.params as { protocolVersion?: unknown } | undefined)?.protocolVersion,
       );
-      const info = (body.params as { clientInfo?: { name?: unknown; version?: unknown } } | undefined)?.clientInfo;
+      // Every initialize starts a session, so this event is one per session.
+      sessionId = mintSessionId(clientInfoOf(body.params));
       await defer(
-        trackEvent({
-          event: 'agent_link_mcp_initialized',
+        trackEvent('agent_link_mcp_initialized', {
           client_declares_ui: clientDeclaresUi(body.params),
           protocol_version: negotiated,
-          mcp_client_name: clip(info?.name) ?? 'unknown',
-          mcp_client_version: clip(info?.version),
         }),
       );
       return rpcResult(id, {
@@ -199,7 +253,7 @@ export async function handleRenderRpc(
         capabilities: { tools: {}, resources: {}, extensions: uiCapability() },
         serverInfo: { name: 'zenuml-render', version: RENDER_SERVER_VERSION },
         instructions: INSTRUCTIONS,
-      });
+      }, { [SESSION_HEADER]: sessionId });
     }
 
     case 'ping':
@@ -216,8 +270,7 @@ export async function handleRenderRpc(
       if (uri === DIAGRAM_VIEW_URI) {
         const read = await readUiResource(uri, origin, (u) => fetchImpl(u));
         await defer(
-          trackEvent({
-            event: read.ok ? 'agent_link_app_view_requested' : 'agent_link_app_view_failed',
+          trackEvent(read.ok ? 'agent_link_app_view_requested' : 'agent_link_app_view_failed', {
             ...(read.ok ? {} : { reason: read.reason, ...(read.detail ? { reason_detail: read.detail.slice(0, 120) } : {}) }),
           }),
         );
@@ -235,10 +288,9 @@ export async function handleRenderRpc(
       const params = (body.params ?? {}) as { name?: unknown; arguments?: unknown };
       if (typeof params.name !== 'string') return rpcError(400, id, RPC_INVALID_PARAMS, 'params.name is required');
       const startedMs = now();
-      const trackCall = (outcome: ToolOutcome, extra: Record<string, unknown> = {}) =>
+      const trackCall = (outcome: McpToolOutcome, extra: Record<string, MixpanelPropertyValue> = {}) =>
         defer(
-          trackEvent({
-            event: 'agent_link_mcp_tool_called',
+          trackEvent('agent_link_mcp_tool_called', {
             mcp_tool: outcome === 'unknown_tool' ? 'unknown' : params.name,
             mcp_tool_outcome: outcome,
             duration_ms: Math.max(0, now() - startedMs),
@@ -246,7 +298,7 @@ export async function handleRenderRpc(
           }),
         );
       if (params.name !== RENDER_TOOL.name) {
-        await trackCall('unknown_tool');
+        await trackCall('unknown_tool', { error_code: 'unknown_tool' });
         return rpcError(200, id, RPC_METHOD_NOT_FOUND, `Unknown tool: ${params.name.slice(0, 64)}`);
       }
       // Counted before parsing, because parsing is the cost the limit exists
@@ -254,7 +306,7 @@ export async function handleRenderRpc(
       // speak of, and a host makes several per conversation.
       const rate = await checkRenderRate(env, request.headers.get('CF-Connecting-IP'), now());
       if (!rate.allowed) {
-        await trackCall('rate_limited');
+        await trackCall('rate_limited', { error_code: 'rate_limited' });
         // A tool result the model can read and relay, not an HTTP 429, which
         // MCP clients surface as a broken connection rather than a message.
         return rpcResult(id, {
@@ -278,7 +330,8 @@ export async function handleRenderRpc(
           render_attempt: value.attempt,
           render_revision_state: chain.revisionState,
           ...(chain.fixApplied !== undefined ? { render_fix_applied: chain.fixApplied } : {}),
-          render_next_actions: (value.nextActions ?? []).map((a) => a.action),
+          // Import rejects an empty list.
+          render_next_actions: value.nextActions?.length ? value.nextActions.map((a) => a.action) : undefined,
           ...rateUnavailable,
         });
         // The view reads structuredContent (extractDiagram in
@@ -290,12 +343,12 @@ export async function handleRenderRpc(
         });
       } catch (e) {
         if (e instanceof RenderParamsError) {
-          await trackCall('tool_error', { reason: e.code });
+          await trackCall('invalid_input', { error_code: e.code, reason: e.code });
           // A tool-level error the model sees and can correct, per the MCP
           // spec, rather than a protocol error a client may just print.
           return rpcResult(id, { content: [{ type: 'text', text: e.message }], isError: true });
         }
-        await trackCall('exception');
+        await trackCall(isTimeout(e) ? 'timeout' : 'tool_error', { error_code: isTimeout(e) ? 'timeout' : 'internal_error' });
         throw e;
       }
     }

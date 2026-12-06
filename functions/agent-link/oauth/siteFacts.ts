@@ -1,0 +1,76 @@
+// What our own D1 knows about a Confluence site, for headless MCP analytics:
+// its domain when the call itself did not reveal one, and which of our apps
+// it has installed.
+//
+// One /agent-link/mcp endpoint serves every variant (Full uses the Lite
+// backend, ADR 0011), so the endpoint cannot say which app a site runs; the
+// site's install records can. A site with more than one of our apps is
+// 'multiple', one with none on record 'unknown'. Analytics only: a failed
+// read costs the two properties, never the call.
+
+import { VARIANTS, type Variant } from '../macroIdentity';
+
+export type AppVariant = Variant | 'multiple' | 'unknown';
+
+export interface SiteFacts {
+  /** Bare subdomain, the form `is_internal_client_domain` matches. */
+  clientDomain?: string;
+  appVariant: AppVariant;
+}
+
+interface SiteDb {
+  prepare(sql: string): {
+    bind(...values: unknown[]): { first<T = unknown>(): Promise<T | null> };
+  };
+}
+
+/** Per isolate: a site's domain and installs change rarely, and the lookup runs on every call. */
+const CACHE_LIMIT = 500;
+const cache = new Map<string, SiteFacts>();
+
+/** `acme.atlassian.net`, `https://acme.atlassian.net` or `acme` → `acme`. */
+export function bareDomain(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const host = value.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+  return host.replace(/\.atlassian\.net$/, '').slice(0, 80) || undefined;
+}
+
+function variantOf(appIds: string | null | undefined): AppVariant {
+  const found = new Set<Variant>();
+  for (const raw of (appIds ?? '').split(',')) {
+    const id = raw.split('/').pop()?.trim();
+    const profile = VARIANTS.find((v) => v.appId === id);
+    if (profile) found.add(profile.variant);
+  }
+  if (found.size === 0) return 'unknown';
+  return found.size === 1 ? [...found][0] : 'multiple';
+}
+
+export async function siteFactsFor(db: SiteDb | undefined, cloudId: string | undefined): Promise<SiteFacts> {
+  if (!db || !cloudId) return { appVariant: 'unknown' };
+  const cached = cache.get(cloudId);
+  if (cached) return cached;
+  try {
+    const row = await db.prepare(
+      `SELECT
+         COALESCE(
+           (SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ?1 AND clientDomain != ''),
+           (SELECT clientDomain FROM ForgeInstallation
+             WHERE cloudId = ?1 AND clientDomain IS NOT NULL AND clientDomain != ''
+             ORDER BY createdAt DESC LIMIT 1)
+         ) AS clientDomain,
+         (SELECT group_concat(DISTINCT appId) FROM ForgeInstallation WHERE cloudId = ?1) AS appIds`,
+    ).bind(cloudId).first<{ clientDomain?: string | null; appIds?: string | null }>();
+    const facts = { clientDomain: bareDomain(row?.clientDomain), appVariant: variantOf(row?.appIds) };
+    if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+    cache.set(cloudId, facts);
+    return facts;
+  } catch {
+    return { appVariant: 'unknown' };
+  }
+}
+
+/** Tests only. */
+export function clearSiteFactsCache(): void {
+  cache.clear();
+}

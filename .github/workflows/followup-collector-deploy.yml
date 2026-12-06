@@ -1,0 +1,40 @@
+name: Follow-up collector Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/followup-collector/**'
+      - '.github/workflows/followup-collector-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: followup-collector-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test
+        run: pnpm exec vitest run workers/followup-collector/index.spec.ts
+      - name: Apply database migrations
+        run: pnpm exec wrangler d1 migrations apply DB --remote --config workers/followup-collector/wrangler.toml
+      - name: Deploy
+        run: pnpm exec wrangler deploy --config workers/followup-collector/wrangler.toml

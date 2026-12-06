@@ -1,0 +1,33 @@
+[07:16:55 +7.0s] draft page 254312841 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254312841?draftShareId=6b8de74f-371a-42f7-9c52-94c51a0d8f38
+[07:17:01 +12.9s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1453 (Dev)Create diagrams with Me
+[07:17:11 +22.7s] pass POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:17:17 +28.7s] shot 01-page-publish-dialog.png
+[07:17:22 +33.8s] published page 254312841 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/254312841/ADR-0013+r3+conflict+2026-12-06T07+16
+[07:17:33 +44.4s] content id 254705699
+[07:17:37 +48.5s] pass PUT https://whimet6.atlassian.net/wiki/api/v2/custom-content/254705699
+[07:17:37 +48.7s] CAPTION another person published a newer version meanwhile: 200 v2
+[07:17:37 +49.1s] CAPTION forcing ON: the author's PUT + POST answer 404
+[07:17:38 +49.4s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254705699
+[07:17:38 +49.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:17:38 +49.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true
+[07:17:38 +49.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true&get-draft=t
+[07:17:40 +51.9s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254705699
+[07:17:40 +51.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:17:40 +51.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true
+[07:17:40 +51.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true&get-draft=t
+[07:17:45 +56.4s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254705699
+[07:17:45 +56.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:17:45 +56.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true
+[07:17:45 +56.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true&get-draft=t
+[07:17:53 +64.9s] OVERRIDE 404 PUT https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content/254705699
+[07:17:53 +64.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:17:53 +64.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true
+[07:17:53 +64.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254312841?include-operations=true&get-draft=t
+[07:17:54 +65.5s] CAPTION forcing OFF; the background sync finds the newer version
+[07:18:06 +77.5s] icon present: true conflict
+[07:18:06 +78.3s] tooltip: "Newer version on Confluence\nSomeone published this diagram after your change. Open it to keep yours or theirs."
+[07:18:07 +78.4s] shot 02-01-conflict-tooltip-tooltip.png
+[07:18:15 +86.7s] shot 03-02-editor-conflict-banner.png
+[07:18:15 +86.8s] CAPTION banner: "A newer version was published\nSomeone published this diagram after your changes from just now. Your changes are kept in this browser.\n\"Use my changes\" puts them in the editor; Publish then replaces the newer version. \"Keep published\" deletes your changes from this browser.\nUse my changes\nKeep published\nNot now"
+[07:18:15 +86.8s] override hits 8
+[07:18:15 +87.0s] video page@ea876da50ee92c7d273232cc1d362987.webm

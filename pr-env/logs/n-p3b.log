@@ -1,0 +1,13 @@
+[07:16:18 +6.4s] draft page 254705686 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254705686?draftShareId=2a663b95-6c39-4f62-ba9f-b99e08dea174
+[07:16:24 +12.2s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1453 (Dev)Create diagrams with Me
+[07:16:29 +17.8s] CAPTION storage failure for "zenuml.draft."
+[07:16:29 +17.8s] CAPTION flag ON; this browser cannot write the typing draft
+[07:16:38 +26.3s] CAPTION notice: "This browser isn't keeping a backup\nIts storage is full or blocked, so your changes exist only in this editor until you publish.\nPublish to save them to Confluence. If you close the editor first, your changes are lost.\nPublish\nCopy code\nDismiss"
+[07:16:39 +27.9s] shot 01-03-notice.png
+[07:16:39 +27.9s] CAPTION editor still open: true
+[07:16:39 +27.9s] CAPTION buttons: ["Publish","Copy code","Dismiss"]
+[07:16:41 +29.3s] CAPTION clicked Copy code
+[07:16:41 +29.3s] shot 02-04-after-copy.png
+[07:16:43 +31.4s] CAPTION storage failure for "none"
+[07:16:43 +31.4s] override hits 0
+[07:16:43 +31.5s] video page@cc0a92ebfd88f9e9fc8b1ef425a3951c.webm

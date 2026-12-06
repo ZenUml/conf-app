@@ -1,0 +1,27 @@
+[07:15:33 +7.2s] draft page 254574703 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254574703?draftShareId=b1e59a66-e35e-457f-ada7-50c9a1fe64e0
+[07:15:39 +13.1s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1453 (Dev)Create diagrams with Me
+[07:15:49 +23.0s] shot 01-01-editor-before-publish.png
+[07:15:49 +23.0s] CAPTION storage failure for "zenuml.sync.,zenuml.draft."
+[07:15:49 +23.0s] CAPTION flag ON; create + probe 404 and this browser cannot keep a copy
+[07:15:50 +23.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:15:50 +23.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true
+[07:15:50 +23.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true&get-draft=t
+[07:15:52 +25.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:15:52 +25.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true
+[07:15:52 +25.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true&get-draft=t
+[07:15:52 +26.1s] shot 02-02-publishing.png
+[07:15:57 +30.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:15:57 +30.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true
+[07:15:57 +30.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true&get-draft=t
+[07:16:05 +38.8s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:16:05 +38.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true
+[07:16:05 +38.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/pages/254574703?include-operations=true&get-draft=t
+[07:16:06 +39.6s] CAPTION notice: "Not saved anywhere yet\nYour changes didn't reach Confluence, and this browser can't keep a copy (its storage is full or blocked).\nKeep this editor open and publish again, or copy your code so you don't lose it. Closing the editor now loses your changes.\nPublish again\nCopy code\nKeep editing"
+[07:16:07 +41.2s] shot 03-03-notice.png
+[07:16:07 +41.2s] CAPTION editor still open: true
+[07:16:07 +41.2s] CAPTION buttons: ["Publish again","Copy code","Keep editing"]
+[07:16:09 +42.7s] CAPTION clicked Copy code
+[07:16:09 +42.8s] shot 04-04-after-copy.png
+[07:16:11 +44.8s] CAPTION storage failure for "none"
+[07:16:11 +44.8s] override hits 4
+[07:16:11 +45.0s] video page@2d14448a08d42dcf66dbeeeee2ee9a91.webm

@@ -1,0 +1,15 @@
+[07:14:57 +8.2s] draft page 254640174 https://whimet6.atlassian.net/wiki/spaces/WHIMET6/pages/edit-v2/254640174?draftShareId=4c78220c-1ff6-46b8-82be-21e6431d45f2
+[07:15:03 +14.1s] option Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1453 (Dev)Create diagrams with Me
+[07:15:13 +24.3s] shot 01-01-editor-before-publish.png
+[07:15:13 +24.3s] CAPTION flag ON; create answers 400 (Confluence refuses this version)
+[07:15:13 +24.6s] OVERRIDE 400 POST https://api.atlassian.com/ex/confluence/b6618abb-8246-4660-9608-aaa016ece320/wiki/api/v2/custom-content
+[07:15:16 +27.4s] shot 02-02-publishing.png
+[07:15:16 +27.5s] CAPTION notice: "Confluence didn't accept this version\nIt isn't saved to Confluence. Your changes are kept in this browser, and this editor stays open.\nPublishing the same version again will not help. Change the diagram and publish, or copy your code and send us feedback so we can see what Confluence refused.\nCopy code\nSend feedback\nKeep editing"
+[07:15:18 +29.0s] shot 03-03-notice.png
+[07:15:18 +29.0s] CAPTION editor still open: true
+[07:15:18 +29.1s] CAPTION buttons: ["Copy code","Send feedback","Keep editing"]
+[07:15:19 +30.5s] CAPTION clicked Copy code
+[07:15:20 +30.6s] shot 04-04-after-copy.png
+[07:15:22 +32.7s] CAPTION storage failure for "none"
+[07:15:22 +32.7s] override hits 1
+[07:15:22 +32.9s] video page@56ac5f7d2bf21b2dca1438af1bd69b46.webm

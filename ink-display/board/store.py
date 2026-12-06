@@ -16,6 +16,7 @@ from pathlib import Path
 
 INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
 STALE_FACTOR = 3
+PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
 COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel", "sites": "mixpanel"}
 COOLDOWN_SECONDS = 15 * 60
@@ -62,8 +63,12 @@ class Store:
         return None if record is None else (now - record[0]).total_seconds()
 
     def due(self, name: str, now: datetime) -> bool:
-        age = self._age(name, now)
-        return age is None or age >= INTERVALS[name]
+        record = self._read(name)
+        if record is None:
+            return True
+        age = (now - record[0]).total_seconds()
+        partial = isinstance(record[1], dict) and record[1].get("partial")
+        return age >= (min(INTERVALS[name], PARTIAL_RETRY_SECONDS) if partial else INTERVALS[name])
 
     def stale(self, name: str, now: datetime) -> bool:
         age = self._age(name, now)

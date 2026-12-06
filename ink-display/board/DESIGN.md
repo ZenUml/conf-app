@@ -92,7 +92,7 @@ Mac (launchd, port 8766)                          reMarkable 2
 | mixpanel | 1 h | Mixpanel Query API, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
-| sites | 24 h | Marketplace licence export + D1 `ForgeInstallation` + usage |
+| sites | 24 h (1 h while partial) | Marketplace licence export + D1 `ForgeInstallation` + Mixpanel Export (Opened, Created, Active 3d+ only; when it fails those steps are unknown, drawn as a dash, or kept from the last saved section, and the rest still shows) |
 
 Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": iso, "data": {...}}`.
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads

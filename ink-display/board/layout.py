@@ -335,13 +335,16 @@ def draw_sites(c: Canvas, data, top):
     now, before = list(funnel.get("now") or []), list(funnel.get("before") or [])
     steps = ["1 Installed", "2 Opened", "3 Created", "4 Active 3d+", "5 Commercial"]
     x0 = 230
-    peak = max([1] + now + before)
+    peak = max([1] + [v for v in now + before if v is not None])
     unit = 270 / peak
     for j, label in enumerate(steps):
         b = top + FUNNEL_FIRST + j * FUNNEL_PITCH
         n = now[j] if j < len(now) else 0
         p = before[j] if j < len(before) else 0
         c.text(L, b, label, 24)
+        if n is None:  # unknown: the Mixpanel call failed
+            c.text(550, b, "—", 24, fill=GRAY)
+            continue
         if n:
             c.rect(x0, b - 19, n * unit, 16)
         if p:
@@ -372,6 +375,9 @@ def draw_sites(c: Canvas, data, top):
             x = bx0 + j * (box + gap)
             if j < len(reached) and reached[j]:
                 c.rect(x, b - 22, box, box)
+            elif j < len(reached) and reached[j] is None:  # unknown: outline with a dash
+                c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
+                c.rect(x + 6, b - 11, box - 12, 3)
             else:
                 c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
     c.vline(DIV, top + 22, top + SECTIONS["sites"][2] - 22)

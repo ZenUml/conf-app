@@ -41,6 +41,7 @@ import json
 import os
 import re
 import subprocess
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import marketplace, mpapi
@@ -48,6 +49,7 @@ from . import marketplace, mpapi
 SYDNEY = ZoneInfo("Australia/Sydney")
 UTC = dt.timezone.utc
 CONF_APP = marketplace.CONF_APP
+CACHE_PATH = Path.home() / ".local/share/remarkable-board/cache/sites.json"  # store.Store's file for this section
 D1_SCRIPT = os.path.expanduser("~/.claude/skills/conf-app/scripts/d1_query.sh")
 MAX_ROWS = 7
 ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
@@ -136,17 +138,34 @@ def activity(mp_rows: list[dict]) -> dict:
     return out
 
 
-def steps(key: str, act: dict, lic: dict, start: dt.date, end: dt.date) -> list[bool]:
-    """[installed, opened, created, active 3d+, paid] for one site, events counted from start to end."""
+def steps(key: str, act: dict | None, lic: dict, start: dt.date, end: dt.date) -> list:
+    """[installed, opened, created, active 3d+, paid] for one site, events counted from start to end.
+
+    act None means the Mixpanel call failed: the three Mixpanel steps are None (unknown), not False.
+    """
+    paid = bool(lic.get(key, marketplace.SiteLicenses()).paid)
+    if act is None:
+        return [True, None, None, None, paid]
     events = act.get(key, {})
     in_window = lambda ev: {d for d in events.get(ev, ()) if start <= d <= end}  # noqa: E731
     days = set().union(*(in_window(ev) for ev in EVENTS))
-    return [True, bool(in_window("macro_viewed")), bool(in_window("macro_create_succeeded")), len(days) >= 3,
-            bool(lic.get(key, marketplace.SiteLicenses()).paid)]
+    return [True, bool(in_window("macro_viewed")), bool(in_window("macro_create_succeeded")), len(days) >= 3, paid]
 
 
-def funnel(cohort: dict, act: dict, lic: dict, start: dt.date, end: dt.date) -> list[int]:
-    return [sum(col) for col in zip(*(steps(key, act, lic, start, end) for key in cohort))] or [0] * 5
+def funnel(cohort: dict, act: dict | None, lic: dict, start: dt.date, end: dt.date) -> list:
+    """Sites per step; a step with any unknown site is None."""
+    columns = zip(*(steps(key, act, lic, start, end) for key in cohort))
+    return [None if None in col else sum(col) for col in columns] or [0] * 5
+
+
+def previous_steps(previous: dict | None) -> dict:
+    """{row name: steps} from the last saved section, keeping only rows whose Mixpanel steps were known."""
+    out = {}
+    for row in (previous or {}).get("rows") or []:
+        known = list(row.get("steps") or [])
+        if len(known) == 5 and None not in known[1:4]:
+            out[row.get("name")] = known
+    return out
 
 
 def query(domains: list[str], first_day: dt.date, last_day: dt.date, now: dt.datetime) -> dict:
@@ -201,7 +220,10 @@ def licence_starts(records: list[dict], first_day: dt.date, last_day: dt.date) -
 
 
 def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today: dt.date, clouds: dict | None = None,
-          starts: dict | None = None) -> dict:
+          starts: dict | None = None, previous=None) -> dict:
+    """The section. A failed Mixpanel call (mp_rows_for raises) keeps the install and licence parts: Opened, Created
+    and Active 3d+ become None (unknown), or the steps of the same row in `previous()` (the last saved section)
+    when it knew them; the result is marked partial so the store fetches it again sooner."""
     windows = {"now": (today - dt.timedelta(days=6), today), "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7))}
     cohorts = new_sites(installs, prior, windows, clouds)
     first = first_installs(installs, prior, clouds)
@@ -216,23 +238,42 @@ def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today
             events[key] = (at, st["date"], st["product"], st)
     newest = sorted(events, key=lambda k: (events[k][0], k), reverse=True)[:MAX_ROWS]
     domains = sorted(set(cohorts["now"]) | set(cohorts["before"]) | set(newest))
-    act = activity(mp_rows_for(domains)) if domains else {}
+    error = None
+    try:
+        act = activity(mp_rows_for(domains)) if domains else {}
+    except Exception as failure:  # Mixpanel only feeds three funnel steps; installs and licences still show
+        act, error = None, f"{type(failure).__name__}: {failure}"
+    kept = previous_steps(previous() if previous and error else None)
     result = {name: funnel(cohorts[name], act, lic, *windows[name]) for name in windows}
     rows = []
     for key in newest:
         _, day, app, st = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
+        name = f"{key} {st['kind']}" if st else key
+        reached = steps(key, act, lic, day, today)
+        if act is None and name in kept:
+            reached[1:4] = kept[name][1:4]
         rows.append({
             "product": st["product"] if st else info.product or PRODUCT_BY_APP.get(app, ""),
-            "name": f"{key} {st['kind']}" if st else key,
+            "name": name,
             "place": info.place, "seats": marketplace.fmt_seats(info.seats),
-            "steps": steps(key, act, lic, day, today),
+            "steps": reached,
             "recent": windows["now"][0] <= day <= today})
-    return {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows,
-            "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
+    out = {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows,
+           "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
+    if error:
+        out.update(partial=True, mixpanel_error=error[:200])
+    return out
 
 
-def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None) -> dict:
+def load_previous() -> dict | None:
+    try:
+        return json.loads(CACHE_PATH.read_text()).get("data")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None, previous=load_previous) -> dict:
     d1, mixpanel = d1 or run_d1, mixpanel or run_mixpanel
     now = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY)
     today = now.date()
@@ -247,4 +288,5 @@ def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None)
     lic = marketplace.index(records)
     first_day, last_day = today - dt.timedelta(days=ROW_DAYS - 1), today
     starts = licence_starts(records, first_day, last_day)
-    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day, now)), lic, today, clouds, starts)
+    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day, now)), lic, today, clouds, starts,
+                 previous)

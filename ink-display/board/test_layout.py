@@ -68,6 +68,24 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)],
                          [True, False, False, True, False])
 
+    def test_unknown_mixpanel_steps_are_dashes_not_zero(self):
+        values = []
+        data = json.loads(json.dumps(SAMPLE))
+        data["sites"]["funnel"] = {"now": [2, None, None, None, 1], "before": [1, None, None, None, 0]}
+        data["sites"]["rows"][0]["steps"] = [True, None, None, None, True]
+        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((x, y, str(v)))):
+            layout.render_page(data, 80, NOW, set())
+        funnel = {v for x, y, v in values if x == 550 and 563 < y < 893}
+        self.assertEqual(funnel, {"2", "—", "1 (50%)"})
+        page = image(data)
+        for j in (1, 2, 3):  # no bar, this week or before
+            self.assertEqual(page.getpixel((235, 649 + j * 52)), 255)
+            self.assertEqual(page.getpixel((235, 657 + j * 52)), 255)
+        centre = [page.getpixel((1196 + j * 32 + 12, 621)) < 128 for j in range(5)]
+        self.assertEqual(centre, [True, True, True, True, True])  # filled, dash, dash, dash, filled
+        corner = [page.getpixel((1196 + j * 32 + 4, 621 - 6)) < 128 for j in range(5)]
+        self.assertEqual(corner, [True, False, False, False, True])  # unknown boxes are not filled
+
     def test_gcp_keeps_a_compact_cost_summary_without_the_server_table(self):
         cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
                  "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",

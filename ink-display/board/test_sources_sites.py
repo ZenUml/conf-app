@@ -272,16 +272,15 @@ class Fetch(unittest.TestCase):
         self.assertEqual(scripts[0]["events"], list(sites.EVENTS))
         self.assertEqual((scripts[0]["from_date"], scripts[0]["to_date"]), ("2026-09-07", "2026-11-06"))  # UTC days, to_date = the UTC date
 
-    def test_runner_failures_raise(self):
+    def test_d1_and_licence_failures_raise(self):
         def boom(_):
             raise RuntimeError("down")
         d1, _ = self.d1([inst("new.atlassian.net", "2026-11-02T00:00:00.000Z")], [])
         with self.assertRaises(RuntimeError):
             sites.fetch(d1=boom, mixpanel=lambda s: [], licenses=lambda: [], now=NOW)
         with self.assertRaises(RuntimeError):
-            sites.fetch(d1=d1, mixpanel=boom, licenses=lambda: [], now=NOW)
-        with self.assertRaises(RuntimeError):
             sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: boom(0), now=NOW)
+
 
     def test_unsafe_site_key_is_refused_in_the_query(self):
         with self.assertRaises(ValueError):
@@ -309,6 +308,62 @@ class Fetch(unittest.TestCase):
         expected = events("new", macro_viewed=["2026-11-03T01:00"], macro_create_succeeded=["2026-11-04T02:00"])
         expected[0]["value"] = 2
         self.assertEqual(sorted(sites.rows_from_events(raw, ["new"]), key=str), sorted(expected, key=str))
+
+
+class MixpanelDown(unittest.TestCase):
+    """The site list comes from D1 and the licence export; Mixpanel only gives Opened, Created and Active 3d+.
+    When the Mixpanel call fails, those three steps are unknown (None, not zero) and the rest still shows."""
+    INSTALLS = [inst("new.atlassian.net", "2026-11-02T00:00:00.000Z"),
+                inst("paid.atlassian.net", "2026-11-03T00:00:00.000Z"),
+                inst("older.atlassian.net", "2026-10-26T00:00:00.000Z")]
+    LICENCES = [lic("new.atlassian.net", tier="12 Users"), lic("paid.atlassian.net", kind="COMMERCIAL")]
+
+    def fetch(self, error, previous=None):
+        def d1(sql):
+            return self.INSTALLS if "NOT LIKE 'backfill%'" in sql else []
+
+        def mixpanel(_):
+            raise error
+        return sites.fetch(d1=d1, mixpanel=mixpanel, licenses=lambda: self.LICENCES, now=NOW,
+                           previous=lambda: previous)
+
+    def errors(self):
+        import io
+        import urllib.error
+        from sources import mpapi
+        yield mpapi.MixpanelUnavailable("Mixpanel HTTP 429: query_api.request.resource_exhausted")
+        yield mpapi.MixpanelUnavailable("Mixpanel HTTP 403: query_api.request.jql_identity_not_allowed")
+        yield urllib.error.HTTPError("https://data.mixpanel.com/api/2.0/export", 400, "Bad Request", {},
+                                     io.BytesIO(b"to_date cannot be later than today"))
+        yield TimeoutError("timed out")
+
+    def test_installs_installed_and_paid_survive_and_mixpanel_steps_are_unknown(self):
+        for error in self.errors():
+            with self.subTest(error=type(error).__name__):
+                out = self.fetch(error)
+                self.assertEqual(out["funnel"]["now"], [2, None, None, None, 1])
+                self.assertEqual(out["funnel"]["before"], [1, None, None, None, 0])
+                self.assertEqual([r["name"] for r in out["rows"]], ["paid", "new", "older"])
+                self.assertEqual(out["rows"][0]["steps"], [True, None, None, None, True])
+                self.assertEqual(out["rows"][1]["seats"], "12")
+                self.assertTrue(out["partial"])
+                self.assertIn(type(error).__name__, out["mixpanel_error"])
+
+    def test_earlier_good_steps_for_the_same_site_are_kept(self):
+        previous = {"rows": [{"name": "new", "steps": [True, True, True, False, False]},
+                             {"name": "older", "steps": [True, None, None, None, False]},  # unknown last time too
+                             {"name": "gone", "steps": [True, True, True, True, True]}]}
+        out = self.fetch(TimeoutError("timed out"), previous)
+        steps = {r["name"]: r["steps"] for r in out["rows"]}
+        self.assertEqual(steps["new"], [True, True, True, False, False])
+        self.assertEqual(steps["older"], [True, None, None, None, False])
+        self.assertEqual(steps["paid"], [True, None, None, None, True])  # paid is never taken from the cache
+
+    def test_a_good_fetch_is_not_partial(self):
+        d1 = lambda sql: self.INSTALLS if "NOT LIKE 'backfill%'" in sql else []  # noqa: E731
+        out = sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: self.LICENCES, now=NOW)
+        self.assertNotIn("partial", out)
+        self.assertEqual(out["funnel"]["now"], [2, 0, 0, 0, 1])
 
 
 if __name__ == "__main__":

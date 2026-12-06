@@ -15,7 +15,8 @@ import { gmailAccessToken } from "./gmail";
 
 export { SECRET_NAMES } from "./logic";
 
-export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string } & Partial<Record<SecretName, string>>;
+// RUN_TOKEN guards POST /run. CI derives it at deploy time; see ci/sync-secrets.mjs.
+export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string; RUN_TOKEN?: string } & Partial<Record<SecretName, string>>;
 
 type Fetch = typeof fetch;
 type Probe = (env: Env, doFetch: Fetch) => Promise<ProbeResult>;
@@ -100,6 +101,7 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
   const counts: Record<string, number> = { ok: 0, missing: 0, failed: 0, expiring: 0 };
   const statuses = new Map<string, Status>();
   const alerting: AlertRow[] = [];
+  const rows: Pick<AlertRow, "name" | "status" | "http_status" | "detail">[] = [];
   let allRan = true;
 
   for (const entry of MANIFEST) {
@@ -122,6 +124,7 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
       await env.DB.prepare("INSERT INTO credential_health (run_id, name, checked_at, status, http_status, detail, expires_on) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(runId, row.name, nowIso, row.status, row.http_status, row.detail, row.expires_on).run();
       statuses.set(entry.name, verdict.status);
+      rows.push({ name: row.name, status: row.status, http_status: row.http_status, detail: row.detail });
       counts[verdict.status]++;
       if (shouldAlert(verdict.status, previous, hourUtc)) alerting.push(row);
     } catch (err) {
@@ -153,13 +156,35 @@ export async function run(env: Env, now = new Date(), doFetch: Fetch = fetch) {
     .bind(new Date().toISOString(), allRan ? 1 : 0, JSON.stringify(counts), runId).run();
 
   console.log(JSON.stringify({ event: "followup_collector_run_ok", run_id: runId, counts }));
-  return { runId, counts, alerted: alerting.map((r) => r.name) };
+  return { runId, counts, alerted: alerting.map((r) => r.name), rows };
 }
 
 export const HOURLY_CRON = "0 * * * *";
 export const DAILY_FEEDBACK_CRON = "15 22 * * *";
 
+async function sameToken(given: string, expected: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(given)), crypto.subtle.digest("SHA-256", enc.encode(expected))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+// Force a run now: POST /run?job=credentials|feedback with the run token. Same code path as the cron.
+export async function handleRun(request: Request, env: Env, doFetch: Fetch = fetch): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method !== "POST" || url.pathname !== "/run") return new Response("Not found", { status: 404 });
+  const given = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
+  if (!env.RUN_TOKEN || !given || !(await sameToken(given, env.RUN_TOKEN))) return new Response("Unauthorized", { status: 401 });
+  const job = url.searchParams.get("job");
+  if (job === "credentials") return Response.json({ job, ...(await run(env, new Date(), doFetch)) });
+  if (job === "feedback") return Response.json({ job, ...(await collectFeedback(env, new Date(), doFetch)) });
+  return Response.json({ error: "job must be credentials or feedback" }, { status: 400 });
+}
+
 export default {
+  fetch: (request: Request, env: Env) => handleRun(request, env),
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === HOURLY_CRON) ctx.waitUntil(run(env));
     else if (event.cron === DAILY_FEEDBACK_CRON) ctx.waitUntil(collectFeedback(env));

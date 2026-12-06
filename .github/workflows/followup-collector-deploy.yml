@@ -38,3 +38,16 @@ jobs:
         run: pnpm exec wrangler d1 migrations apply DB --remote --config workers/followup-collector/wrangler.toml
       - name: Deploy
         run: pnpm exec wrangler deploy --config workers/followup-collector/wrangler.toml
+      - name: Sync the Worker secrets that GitHub already holds
+        env:
+          FORGE_EMAIL: ${{ vars.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+          MARKETPLACE_EMAIL: ${{ vars.FORGE_EMAIL }}
+          MARKETPLACE_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+          JSM_EMAIL: support@zenuml.com
+          JSM_API_TOKEN: ${{ secrets.JSM_API_TOKEN }}
+          MIXPANEL_SA_USER: ${{ vars.MIXPANEL_SA_USER }}
+          MIXPANEL_SA_SECRET: ${{ secrets.MIXPANEL_SA_SECRET }}
+        run: node workers/followup-collector/ci/sync-secrets.mjs
+      - name: Run the credential check once
+        run: node workers/followup-collector/ci/run-now.mjs credentials

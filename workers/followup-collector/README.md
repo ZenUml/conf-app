@@ -90,3 +90,27 @@ Not collected yet:
 ## Deploy
 
 CI deploys on merge to `main` (`.github/workflows/followup-collector-deploy.yml`): tests, D1 migrations, then `wrangler deploy`. Pull requests do not deploy.
+
+## Force a run now
+
+The cron is not the only way to run it. `POST /run?job=credentials|feedback` on the Worker's `workers.dev`
+address runs the same code at once and returns the result. It needs the run token; every other request gets 404.
+
+| How | Command |
+|---|---|
+| From a terminal | `gh workflow run followup-collector-run.yml -f job=credentials` then `gh run watch` |
+| From a browser or phone | GitHub → Actions → "Follow-up collector, run now" → Run workflow |
+| After every deploy | The deploy workflow runs the credential check once by itself |
+
+The result table (name, status, HTTP code) is in the run summary. The Actions log of this repository is public,
+so error details and record counts are not printed there; read them from the database with the queries above.
+
+The run token is derived, not stored: HMAC-SHA256 of a fixed label keyed with the CI deploy token
+(`ci/run-token.mjs`). The deploy workflow sets it as the Worker secret `RUN_TOKEN`. Rotating the CI deploy token
+rotates the run token at the next deploy.
+
+## Which secrets CI sets
+
+The deploy workflow copies the secrets GitHub already holds into the Worker (`ci/sync-secrets.mjs`): the Atlassian
+token (used for both `atlassian_forge` and `marketplace`), the JSM token and the Mixpanel service account.
+Gmail and Airtable are not in GitHub: a person sets those in the Cloudflare dashboard, and CI leaves them alone.

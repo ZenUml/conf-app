@@ -21,7 +21,7 @@ A Worker with no secrets set is therefore quiet: read the status table (below) a
 |---|---|---|---|
 | `atlassian_forge` | `FORGE_EMAIL`, `FORGE_API_TOKEN` | Forge GraphQL, list one production installation | Worker secret |
 | `marketplace` | `MARKETPLACE_EMAIL`, `MARKETPLACE_TOKEN` | Licence export status (body not read) | Worker secret |
-| `jsm` | `JSM_EMAIL`, `JSM_API_TOKEN` | `/rest/api/3/myself` on `ATLASSIAN_SITE` | Worker secret |
+| `jsm` | `JSM_EMAIL`, `JSM_API_TOKEN` | one-issue queue search (`/rest/api/3/search/jql`, project ZEN) on `ATLASSIAN_SITE` | Worker secret |
 | `mixpanel` | `MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET` | `mixpanel.com/api/app/me` (not yet verified from a Worker) | Worker secret |
 | `gmail` | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Refresh-token exchange, then mailbox profile | Worker secret |
 | `airtable` | `AIRTABLE_PAT` | `/v0/meta/whoami` | Worker secret |
@@ -43,7 +43,7 @@ Rows older than 90 days are deleted on each run. `detail` holds only `HTTP <stat
 
 ## Feedback snapshot (slice 1)
 
-A daily job (cron `15 22 * * *`, 22:15 UTC) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
+A job (forced with `job=feedback` for now; the daily cron `15 22 * * *` is not switched on yet) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
 
 Window: the last 35 days ending today, as UTC dates (`window_from`, `window_to`). Each run re-reads the whole window; upserts make that idempotent (`first_seen_at` is kept, `last_seen_at`, `kind`, `text`, `meta` are refreshed). Each source runs in its own try/catch, has a 15 s timeout per request and a cap of 30 pages per run.
 
@@ -114,3 +114,13 @@ rotates the run token at the next deploy.
 The deploy workflow copies the secrets GitHub already holds into the Worker (`ci/sync-secrets.mjs`): the Atlassian
 token (used for both `atlassian_forge` and `marketplace`), the JSM token and the Mixpanel service account.
 Gmail and Airtable are not in GitHub: a person sets those in the Cloudflare dashboard, and CI leaves them alone.
+
+**Where to rotate.** For the CI-synced secrets, GitHub is the source: change the GitHub secret (or variable), then
+run the deploy workflow. A value pasted in the Cloudflare dashboard for one of them is overwritten at the next deploy.
+For Gmail and Airtable the Cloudflare dashboard is the source.
+
+The identities GitHub holds are the CI ones, which can differ from the accounts used on a laptop. A `failed` probe
+right after a deploy can mean "this account has no access to that API", not "the token expired"; read `detail`.
+
+**The feedback snapshot has no cron yet.** It runs only when forced (`job=feedback`), until one snapshot has been
+compared with a live query for the same window.

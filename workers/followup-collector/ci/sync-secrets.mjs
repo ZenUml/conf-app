@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runToken } from './run-token.mjs';
 
 export const SYNCED = [
@@ -18,7 +19,7 @@ export function collect(env = process.env) {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const secrets = collect();
   const dir = mkdtempSync(join(tmpdir(), 'collector-secrets-'));
   const file = join(dir, 'secrets.json');

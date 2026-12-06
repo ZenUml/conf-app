@@ -61,7 +61,10 @@ export const PROBES: Record<string, Probe> = {
     return res.status === 200 ? { ok: true, httpStatus: 200 } : { ok: false, httpStatus: res.status, detail: `HTTP ${res.status}` };
   },
   async jsm(env, doFetch) {
-    return judge(await get(doFetch, `https://${env.ATLASSIAN_SITE}/rest/api/3/myself`, basic(env.JSM_EMAIL, env.JSM_API_TOKEN)));
+    // The queue search itself, not /myself: a customer-level account passes /myself but gets a login page here.
+    const qs = new URLSearchParams({ jql: "project = ZEN ORDER BY updated DESC", maxResults: "1", fields: "status" });
+    const res = await get(doFetch, `https://${env.ATLASSIAN_SITE}/rest/api/3/search/jql?${qs}`, basic(env.JSM_EMAIL, env.JSM_API_TOKEN));
+    return judge(res, (body) => { try { return Array.isArray(JSON.parse(body).issues); } catch { return false; } });
   },
   async mixpanel(env, doFetch) {
     return judge(await get(doFetch, "https://mixpanel.com/api/app/me", basic(env.MIXPANEL_SA_USER, env.MIXPANEL_SA_SECRET)));

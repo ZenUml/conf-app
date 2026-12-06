@@ -199,7 +199,7 @@ tooltip 只说状态，不给操作指示。
 | C1 冲突，作者看页面 | 图标 tooltip | "Newer version on Confluence" / "Someone published this diagram after your change. Open it to keep yours or theirs." | — |
 | C2 冲突，打开编辑器 | 左下角提示（ADS warning section message，替换原黄色横幅） | 标题 "A newer version was published"；"Someone published this diagram after your changes from {时间}. Your changes are kept in this browser."；"\"Use my changes\" puts them in the editor; Publish then replaces the newer version. \"Keep published\" deletes your changes from this browser." | Use my changes（= Restore）/ Keep published（= Discard）/ Not now |
 | R1 Publish 被拒绝（E2） | 编辑器顶部提示，持续到作者操作 | 标题 "Confluence didn't accept this version"；"It isn't saved to Confluence. Your changes are kept in this browser, and this editor stays open."；"Publishing the same version again will not help. Change the diagram and publish, or copy your code and send us feedback so we can see what Confluence refused." | Copy code / Send feedback / Keep editing |
-| R2 后台同步被拒绝 | 图标 tooltip | "Not synced" / "Confluence didn't accept this version. Open the diagram and publish it again." | — |
+| R2 后台同步被拒绝 | 图标 tooltip | "Not synced" / "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback." | — |
 | P3a Publish 失败且本地副本保不住 | 编辑器顶部提示，持续到作者操作（原为 15 秒 toast） | 标题 "Not saved anywhere yet"；"Your changes didn't reach Confluence, and this browser can't keep a copy (its storage is full or blocked)."；"Keep this editor open and publish again, or copy your code so you don't lose it. Closing the editor now loses your changes." | Publish again / Copy code / Keep editing |
 | P3b 输入时草稿写不进去（每个编辑器会话一次） | 编辑器顶部提示（原为 10 秒 toast） | 标题 "This browser isn't keeping a backup"；"Its storage is full or blocked, so your changes exist only in this editor until you publish."；"Publish to save them to Confluence. If you close the editor first, your changes are lost." | Publish / Copy code / Dismiss |
 
@@ -208,6 +208,8 @@ tooltip 只说状态，不给操作指示。
 - R1 只有在草稿已证明写入时才说 "Your changes are kept in this browser"；写不进去时显示 P3a。
 - "Copy code" 只在代码编辑器出现（画板标注 "code editors only"）；Graph 编辑器没有代码面板，不显示。"Send feedback" 只在装了反馈入口的编辑器出现，打开同一个反馈对话框。
 - 复制的或旧格式宏、byline 编辑器仍用发布 2 的中性一行（画板没有覆盖这两种情况）。
+- R2 与 Figma 不同（事业部 2026-12-06）：画板写 "publish it again"，但 R1 已说明重发同一版本无用，所以 R2 改为指向复制和反馈，与 R1 一致。
+- C2 的时间用共享的 `relativeTime`（"5 mins ago"），画板写 "5 minutes ago"；不为此改共享工具（事业部 2026-12-06）。
 - 代码：`src/utils/saveFailureNotice.ts`（R1、P3a、P3b），`src/utils/restoreDraftBanner.ts`（C2），`src/model/sync/syncStatus.ts`（C1、R2）。
 
 ## 6. 已知缺口与排期

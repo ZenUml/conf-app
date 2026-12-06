@@ -21,7 +21,7 @@ describe('syncTooltip', () => {
 
 describe('syncTooltip: refused', () => {
   // Copy: Figma 03.09 R2 (owner decision 2026-12-06).
-  it("says Confluence didn't accept it and that only the author can publish again", () => {
-    expect(syncTooltip({ state: 'refused', operation: 'create' } as any)).toEqual({ icon: 'not-synced', title: 'Not synced', body: "Confluence didn't accept this version. Open the diagram and publish it again." });
+  it("says Confluence didn't accept it and points to copy or feedback, not to publishing again (R1 says that will not help)", () => {
+    expect(syncTooltip({ state: 'refused', operation: 'create' } as any)).toEqual({ icon: 'not-synced', title: 'Not synced', body: "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback." });
   });
 });

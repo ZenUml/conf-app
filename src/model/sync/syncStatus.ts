@@ -28,7 +28,7 @@ export const SYNC_COPY = {
   // Figma 03.09 C1 and R2 (owner decision 2026-12-06).
   conflictTitle: 'Newer version on Confluence',
   conflict: 'Someone published this diagram after your change. Open it to keep yours or theirs.',
-  refused: "Confluence didn't accept this version. Open the diagram and publish it again.",
+  refused: "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback.",
 } as const;
 
 // The two P3 interruptions and the refusal at Publish are the editor notice

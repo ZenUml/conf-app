@@ -1449,9 +1449,10 @@ export type AnalyticsProperties = {
   server_version?: string;
   country?: string;
   app_variant?: AgentLinkAppVariant;
-  // True on calls from our own smoke checks (the x-zenuml-internal-probe
-  // header, or `?via=internal` on the render endpoint), which have no user or
-  // site for `is_internal_client_domain` to read. Since MCP tracking v1 both
+  // True on calls from our own checks (CI smoke, release verification, E2E),
+  // which have no user or site for `is_internal_client_domain` to read. The
+  // server decides: the x-zenuml-internal-probe header must equal its
+  // MCP_INTERNAL_PROBE_KEY secret; clientInfo and `?via=internal` never count. Since MCP tracking v1 both
   // MCP servers send false otherwise. False is not proof of a customer: a
   // person on the team testing a connector looks the same.
   internal_probe?: boolean;

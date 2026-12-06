@@ -31,6 +31,15 @@ export const AGENT_LINK_STG_BASE = process.env.E2E_BACKEND_BASE_URL
     : 'https://conf-stg-lite.zenuml.com');
 export const agentLinkMcpUrl = (base = AGENT_LINK_STG_BASE) => `${base}/agent-link/mcp`;
 
+/**
+ * Our own calls present the internal probe key, so the server records them as
+ * `internal_probe: true` (functions/agent-link/mcpAnalytics.ts). Without
+ * MCP_INTERNAL_PROBE_KEY in the environment nothing is sent.
+ */
+const probeHeaders = (): Record<string, string> => (process.env.MCP_INTERNAL_PROBE_KEY
+  ? { 'x-zenuml-internal-probe': process.env.MCP_INTERNAL_PROBE_KEY }
+  : {});
+
 export interface McpResult {
   status: number;
   // JSON-RPC result payload (`.result`) when the call succeeded, else null.
@@ -47,7 +56,7 @@ export async function agentLinkMcp(
 ): Promise<McpResult> {
   const res = await fetch(agentLinkMcpUrl(base), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...probeHeaders() },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
   let body: any = null;

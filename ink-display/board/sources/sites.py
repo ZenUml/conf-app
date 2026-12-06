@@ -30,27 +30,25 @@ rows: the newest new sites of the last 60 days, newest first install first, max 
   install day to today (one square per step on the board).
   product, seats, and region/country come from the licence index; without a licence the install's app name gives the product.
 
-Every external call goes through an injectable runner: d1(sql) -> list of dicts, mixpanel(jql) -> list of
-{"key": [...], "value": n}, licenses() -> raw export list. Failures raise.
+Every external call goes through an injectable runner: d1(sql) -> list of dicts, mixpanel(query spec) -> list of
+{"key": [domain, event, utc hour], "value": n}, licenses() -> raw export list. Failures raise. The default Mixpanel
+runner reads raw events for the listed domains (one Export call) and groups them as the retired JQL query did.
 """
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
 import subprocess
-import urllib.error
 from zoneinfo import ZoneInfo
 
-from . import marketplace
+from . import marketplace, mpapi
 
 SYDNEY = ZoneInfo("Australia/Sydney")
 UTC = dt.timezone.utc
 CONF_APP = marketplace.CONF_APP
 D1_SCRIPT = os.path.expanduser("~/.claude/skills/conf-app/scripts/d1_query.sh")
-MP_QUERY = os.path.join(CONF_APP, ".claude/skills/mixpanel/scripts/mp_query.py")
 MAX_ROWS = 7
 ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
 INTERNAL = ("zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg",
@@ -78,33 +76,14 @@ def run_d1(sql: str) -> list[dict]:
     return rows
 
 
-class MixpanelUnavailable(RuntimeError):
-    """Mixpanel refused a query for the whole project: quota spent (429) or JQL access denied (403).
-
-    The store puts every Mixpanel section on one shared backoff for it (store.COOLDOWN_GROUPS).
-    """
-    cooldown_group = "mixpanel"
+MixpanelUnavailable = mpapi.MixpanelUnavailable
 
 
-def run_mixpanel(script: str) -> list[dict]:
-    """One JQL query for every board section. Fails at once: no mp_query retry sleeps in the refresh loop."""
-    spec = importlib.util.spec_from_file_location("mp_query", MP_QUERY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    try:
-        return mod.run_jql(script, mod.load_api_secret(), retries=1, pace=0)
-    except urllib.error.HTTPError as error:
-        if error.code not in (403, 429):
-            raise
-        try:
-            body = json.loads(error.read().decode(errors="replace"))
-            reason = body.get("error_code") or body.get("error") or ""
-        except (OSError, ValueError, AttributeError):
-            reason = ""
-        raise MixpanelUnavailable(f"Mixpanel JQL HTTP {error.code}: {reason}".rstrip(": ")) from None
+def run_mixpanel(spec: dict) -> list[dict]:
+    return rows_from_events(mpapi.export(spec["from_date"], spec["to_date"], spec["events"], spec["where"]),
+                            spec["domains"])
 
 
-# ---- pure logic ------------------------------------------------------------------------------------------
 def _utc_iso(day: dt.date) -> str:
     """Sydney midnight of `day` as a D1 timestamp string (ISO, UTC, milliseconds)."""
     start = dt.datetime.combine(day, dt.time(), tzinfo=SYDNEY).astimezone(UTC)
@@ -148,7 +127,7 @@ def new_sites(rows: list[dict], prior: set[tuple], windows: dict, clouds: dict |
 
 
 def activity(mp_rows: list[dict]) -> dict:
-    """{site_key: {event: set(sydney dates)}} from JQL rows keyed [domain, event, utc-hour-number]."""
+    """{site_key: {event: set(sydney dates)}} from rows keyed [domain, event, utc-hour-number]."""
     out = {}
     for row in mp_rows:
         domain, event, hour = row["key"]
@@ -170,17 +149,28 @@ def funnel(cohort: dict, act: dict, lic: dict, start: dt.date, end: dt.date) -> 
     return [sum(col) for col in zip(*(steps(key, act, lic, start, end) for key in cohort))] or [0] * 5
 
 
-def jql(domains: list[str], first_day: dt.date, last_day: dt.date) -> str:
+def query(domains: list[str], first_day: dt.date, last_day: dt.date) -> dict:
     for d in domains:
         if not _SAFE.fullmatch(d):
             raise ValueError("unexpected site key")
-    wanted = json.dumps({d: 1 for d in domains})
-    events = ",".join(f'{{event:"{e}"}}' for e in EVENTS)
-    pad = dt.timedelta(days=1)  # Mixpanel dates are UTC-based; Sydney days are cut in Python
-    return (f'function main(){{var W={wanted};return Events({{from_date:"{first_day - pad}",to_date:"{last_day + pad}",'
-            f'event_selectors:[{events}]}}).filter(function(e){{var d=(e.properties.client_domain||"").toLowerCase();'
-            f'return W[d]===1;}}).groupBy([function(e){{return e.properties.client_domain.toLowerCase();}},"name",'
-            f'function(e){{return Math.floor(e.time/3600000);}}],mixpanel.reducer.count());}}')
+    pad = dt.timedelta(days=1)  # Mixpanel dates are project-timezone days; Sydney days are cut in Python
+    return {"from_date": (first_day - pad).isoformat(), "to_date": (last_day + pad).isoformat(),
+            "events": list(EVENTS), "domains": list(domains),
+            "where": f'lower(string(properties["client_domain"])) in {json.dumps(list(domains))}'}
+
+
+def rows_from_events(events: list[dict], domains: list[str]) -> list[dict]:
+    """{"key": [domain (lower case), event, utc hour index], "value": count}, as the old JQL rows."""
+    wanted = set(domains)
+    counts: dict[tuple, int] = {}
+    for event in events:
+        p = event.get("properties", {})
+        domain = str(p.get("client_domain") or "").lower()
+        if domain not in wanted:
+            continue
+        key = (domain, event.get("event"), int(p["time"]) // 3600)
+        counts[key] = counts.get(key, 0) + 1
+    return [{"key": list(key), "value": n} for key, n in counts.items()]
 
 
 def _date(value) -> dt.date | None:
@@ -256,4 +246,4 @@ def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None)
     lic = marketplace.index(records)
     first_day, last_day = today - dt.timedelta(days=ROW_DAYS - 1), today
     starts = licence_starts(records, first_day, last_day)
-    return build(installs, prior, lambda domains: mixpanel(jql(domains, first_day, last_day)), lic, today, clouds, starts)
+    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day)), lic, today, clouds, starts)

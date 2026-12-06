@@ -1,7 +1,10 @@
-"""MIXPANEL cell: this month's event usage against the 1,000,000-event quota, as a burn-down. Mixpanel JQL, read-only.
+"""MIXPANEL cell: this month's event usage against the 1,000,000-event quota, as a burn-down. Mixpanel Query API, read-only.
 
 Counts every event in project 3373228 except `$mp_session_record` (session replay is billed on its own quota), per UTC
-hour (summed to UTC days). The project timezone is UTC and the billing month is the UTC calendar month. Calibrated on 2026-12-04 against
+hour (summed to UTC days). The billing month is the UTC calendar month. The counts come from /api/query/events
+(hourly, every event name, 100 names a call: about 5 calls a fetch, plus the name list once a day; see mpapi).
+Its hour keys are in the project timezone (AEDT) and are converted to UTC. Against the retired JQL count the
+totals were 0.04% to 0.21% lower on 1-4 Dec 2026 (names unseen in the last 31 days are not asked for). Calibrated on 2026-12-04 against
 the organization billing page: each of the 20 distinct billing readings in November was 0.1% to 0.8% above the
 project's own count up to the same moment, so the project count is the quota count within 1%.
 
@@ -9,7 +12,7 @@ The projection runs from now to month end at a recent rate. With a change point 
 `mixpanel_change_point` in the board's config.json) in the past, the rate is the events in complete hours since the
 change point over those hours; once 24 complete hours have passed it is the last 24 complete hours. Otherwise (no
 change point, or no complete hour since it yet) it is the mean of the last 7 complete UTC days; the query starts 7
-days before the month so day 1 has a rate too. The figures are an estimate from JQL, not a billing verdict. A threshold already passed keeps the
+days before the month so day 1 has a rate too. The figures are an estimate, not a billing verdict. A threshold already passed keeps the
 date it was actually passed. The computed series is also written, flat, to cache/mixpanel-burn.json for other
 readers (the finance bot); a failed query leaves that file and the board's cache untouched.
 """
@@ -22,7 +25,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import sites
+from . import mpapi
 
 UTC = dt.timezone.utc
 PROJECT_ID = 3373228
@@ -41,18 +44,17 @@ def _utc(now: dt.datetime) -> dt.datetime:
     return now.astimezone(UTC) if now.tzinfo else now.replace(tzinfo=dt.datetime.now().astimezone().tzinfo).astimezone(UTC)
 
 
-def jql(now: dt.datetime) -> str:
+def query(now: dt.datetime) -> dict:
     current = _utc(now)
-    first = current.date().replace(day=1) - dt.timedelta(days=RATE_DAYS)
-    excluded = " && ".join(f"e.name!='{name}'" for name in EXCLUDED)
-    return ("function main(){return Events({from_date:'%s',to_date:'%s'})"
-            ".filter(function(e){return %s})"
-            ".groupBy([function(e){return Math.floor(e.time/3600000);}],mixpanel.reducer.count());}"
-            % (first, current.date(), excluded))
+    return {"first_day": current.date().replace(day=1) - dt.timedelta(days=RATE_DAYS), "now": now, "exclude": EXCLUDED}
+
+
+def run_query(spec: dict) -> list[dict]:
+    return mpapi.hourly_rows(spec["first_day"], _utc(spec["now"]), exclude=spec["exclude"])
 
 
 def parse(rows: list[dict]) -> dict[dt.datetime, int]:
-    """JQL rows keyed by UTC hour index (hours since the epoch) -> {hour start: count}."""
+    """Rows keyed by UTC hour index (hours since the epoch) -> {hour start: count}."""
     return {dt.datetime.fromtimestamp(int(row["key"][0]) * 3600, UTC): int(row["value"]) for row in rows}
 
 
@@ -126,7 +128,7 @@ def build(hourly: dict[dt.datetime, int], now: dt.datetime, change_point: dt.dat
             {"per_day": rate, "days": basis["hours"] / 24, "window": [basis["from"], basis["to"]]},
             "projection": projection, "projected_month_end": projected, "headroom": quota - projected,
             "crossings": crossings, "change_point": cut.isoformat() if cut else None, "rate_basis": basis,
-            "estimate": "JQL, calibrated to billing", "updated_at": current.isoformat()}
+            "estimate": "Query API, calibrated to billing", "updated_at": current.isoformat()}
 
 
 def write_flat(data: dict, path: Path) -> None:
@@ -142,7 +144,6 @@ def write_flat(data: dict, path: Path) -> None:
             os.unlink(temporary)
 
 
-run_jql = sites.run_mixpanel  # fails fast; a 429 or 403 raises sites.MixpanelUnavailable
 
 
 def change_point(config_path: Path = CONFIG_PATH) -> dt.datetime | None:
@@ -159,6 +160,6 @@ def change_point(config_path: Path = CONFIG_PATH) -> dt.datetime | None:
 def fetch(runner=None, now: dt.datetime | None = None, out_path: Path = BURN_PATH,
           config_path: Path = CONFIG_PATH) -> dict:
     now = now or dt.datetime.now(UTC)
-    data = build(parse((runner or run_jql)(jql(now))), now, change_point(config_path))
+    data = build(parse((runner or run_query)(query(now))), now, change_point(config_path))
     write_flat(data, Path(out_path))
     return data

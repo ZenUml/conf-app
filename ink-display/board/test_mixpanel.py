@@ -161,12 +161,11 @@ class ChangePointTest(unittest.TestCase):
 
 
 class FetchTest(unittest.TestCase):
-    def test_jql_starts_seven_days_before_the_month_and_drops_session_replay(self):
-        script = mixpanel.jql(NOW)
-        self.assertIn("from_date:'2026-11-24'", script)
-        self.assertIn("to_date:'2026-12-04'", script)
-        self.assertIn("$mp_session_record", script)
-        self.assertIn("3600000", script)  # hourly buckets, for the rate since the change point
+    def test_query_starts_seven_days_before_the_month_and_drops_session_replay(self):
+        spec = mixpanel.query(NOW)
+        self.assertEqual(spec["first_day"], date(2026, 11, 24))
+        self.assertEqual(spec["now"], NOW)
+        self.assertEqual(spec["exclude"], ("$mp_session_record",))
 
     def test_rows_are_utc_hour_indexes(self):
         index = int(datetime(2026, 12, 3, 5, tzinfo=UTC).timestamp() // 3600)
@@ -298,7 +297,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_number_area_says_it_is_an_estimate(self):
         values = [v for _, _, v in texts({"mixpanel": self.data})]
-        self.assertIn("estimate (JQL, calibrated to billing)", values)
+        self.assertIn("estimate (calibrated to billing)", values)
 
     def test_actual_line_is_solid_up_to_now(self):
         top = layout.SECTIONS["gcp"][1]

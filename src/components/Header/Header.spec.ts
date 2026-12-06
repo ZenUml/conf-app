@@ -16,12 +16,13 @@ vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => {
 })
 vi.mock('@/utils/draftStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/draftStore')>()
-  return { ...actual, flushDraftForSaveFailure: vi.fn(() => true) }
+  return { ...actual, flushDraftForSaveFailure: vi.fn(() => true), onDraftWriteFailed: vi.fn(actual.onDraftWriteFailed) }
 })
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
-import {flushDraftForSaveFailure} from '@/utils/draftStore'
+import {flushDraftForSaveFailure, onDraftWriteFailed} from '@/utils/draftStore'
+import {dismissSaveFailureNotice} from '@/utils/saveFailureNotice'
 import {resetSyncFailedLine, SYNC_FAILED_LINE} from '@/utils/syncFailedLine'
-import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
+import {isAiChatEnabled, isLocalFirstSyncEnabled} from '@/apis/aiTitleFeatureFlag'
 import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
 
 enableAutoUnmount(afterEach)
@@ -735,5 +736,86 @@ describe('Header — save failed after the retries', () => {
     EventBus.$emit('save-failed-transient')
     EventBus.$emit('save-failed-transient')
     expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
+  })
+})
+
+// ADR-0013 release 3 (local-first-sync-enabled ON), owner decision
+// 2026-12-06: the rare failures use Figma 03.09's notice (R1, P3a, P3b)
+// instead of the neutral line or a timed toast.
+describe('Header — release 3 failure notices (Figma 03.09)', () => {
+  beforeEach(() => {
+    vi.mocked(isLocalFirstSyncEnabled).mockResolvedValue(true)
+  })
+  afterEach(() => {
+    vi.mocked(isLocalFirstSyncEnabled).mockResolvedValue(false)
+    dismissSaveFailureNotice()
+    resetSyncFailedLine()
+    document.body.querySelectorAll('[data-testid="toast"]').forEach((n) => n.remove())
+  })
+
+  async function mountWithCode(code: string) {
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    store.state.diagram.id = ''
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Order flow'
+    store.state.diagram.mermaidCode = code
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    return wrapper
+  }
+  const notice = () => document.querySelector<HTMLElement>('[data-zenuml-save-failure-notice]')
+  const noticeButton = (label: string) =>
+    [...notice()!.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
+
+  it('refused at Publish: keeps the draft, shows R1, releases Publish, no neutral line', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const wrapper = await mountWithCode('graph TD; A-->Refused')
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-refused')
+    await wrapper.vm.$nextTick()
+    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(1)
+    expect(notice()?.getAttribute('data-kind')).toBe('refused')
+    expect(notice()?.textContent).toContain('Copy code')
+    expect(document.querySelectorAll('[data-testid="toast"]')).toHaveLength(0)
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
+  })
+
+  it('refused but the draft cannot be kept: shows P3a, never claims the changes are kept', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-refused')
+    expect(notice()?.getAttribute('data-kind')).toBe('local-copy-failed')
+  })
+
+  it('no local copy at Publish: shows P3a; Publish again publishes', async () => {
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    const saves = vi.fn()
+    EventBus.$on('save', saves)
+    EventBus.$emit('local-copy-failed')
+    expect(notice()?.getAttribute('data-kind')).toBe('local-copy-failed')
+    noticeButton('Publish again').click()
+    expect(saves).toHaveBeenCalledTimes(1)
+    expect(notice()).toBeNull()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('true')
+    EventBus.$off('save', saves)
+  })
+
+  it('typing draft not kept: shows P3b instead of the toast', async () => {
+    vi.mocked(onDraftWriteFailed).mockClear()
+    await mountWithCode('graph TD; A-->B')
+    const listener = vi.mocked(onDraftWriteFailed).mock.calls.at(-1)?.[0]
+    expect(listener).toBeTypeOf('function')
+    listener!()
+    expect(notice()?.getAttribute('data-kind')).toBe('draft-write-failed')
+    expect(document.querySelectorAll('[data-testid="toast"]')).toHaveLength(0)
+  })
+
+  it('a new Publish removes the notice', async () => {
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('local-copy-failed')
+    expect(notice()).not.toBeNull()
+    ;(wrapper.vm as any).startSaving()
+    expect(notice()).toBeNull()
   })
 })

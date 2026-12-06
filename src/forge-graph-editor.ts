@@ -13,7 +13,6 @@ import { commitEditorPublishAfterFailedWrite } from "@/model/sync/editorFailedPu
 import { clearCopiesAfterPublish } from "@/model/sync/publishedCopies";
 import { setDraftBaseVersion } from "@/utils/draftStore";
 import { normalizeGraphEditorMode } from "@/utils/graph/graphEditorMode";
-import { LOCAL_COPY_FAILED_MESSAGE } from "@/model/sync/syncStatus";
 import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
@@ -192,8 +191,10 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     await diagnoseSaveFailure(error, { surface: 'editor', macro_type: 'graph' }, globals.apWrapper);
     const failureClass = classifyPublishFailure(error);
     // Review item 5 (ADR E2): a permanent answer is refused, not committed.
+    // ForgeGraphEditor.vue keeps the proven draft and shows the refused
+    // notice (Figma 03.09 R1, owner 2026-12-06).
     if (failureClass === 'refused') {
-      EventBus.$emit('save-failed-transient');
+      EventBus.$emit('save-refused');
       return false;
     }
     // ADR-0013 5.1: Publish still takes effect — local copy (proven), commit
@@ -219,7 +220,8 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       return false;
     }
     if (result === 'local-copy-failed') {
-      toast({ message: LOCAL_COPY_FAILED_MESSAGE, duration: 15000 });
+      // Figma 03.09 P3a: ForgeGraphEditor.vue shows the persistent notice.
+      EventBus.$emit('local-copy-failed');
       return false;
     }
     EventBus.$emit('publish-commit-failed', error);

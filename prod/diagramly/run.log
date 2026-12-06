@@ -1,0 +1,21 @@
+[08:34:55 +9.0s] draft page 3213623324 https://zenuml.atlassian.net/wiki/spaces/ZEN/pages/edit-v2/3213623324?draftShareId=4d54e2ed-5e3d-497d-8d68-de0b0e1655c6
+[08:35:01 +14.8s] option Diagram (Mermaid, PlantUML & ZenUML)Create diagrams with Mermaid, PlantUML & Zen
+[08:35:11 +25.0s] shot 01-01-editor-before-publish.png
+[08:35:11 +25.0s] clicked Publish
+[08:35:11 +25.0s] pass POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[08:35:17 +30.4s] editor closed: true
+[08:35:17 +30.4s] CAPTION editor closed after Publish: true custom-content writes: ["POST 201"]
+[08:35:21 +34.4s] shot 02-02-after-publish-page-editor.png
+[08:35:21 +34.5s] CAPTION sync icons in page editor: 0
+[08:35:22 +36.0s] shot 03-page-publish-dialog.png
+[08:35:29 +42.7s] published page 3213623324 https://zenuml.atlassian.net/wiki/spaces/ZEN/pages/3213623324/Release+check+diagramly+2026-12-06T08+34
+[08:35:39 +53.0s] shot 04-03-page-view.png
+[08:35:39 +53.0s] CAPTION sync icons on page view: 0
+[08:35:39 +53.3s] CAPTION macro params: "guestParams":{"customContentId":"3212444030","updatedAt":"2026-12-06T08:35:16.738Z"} has draftKey: false
+[08:35:40 +53.5s] CAPTION custom content 3212444030 200 v1 code saved
+[08:35:40 +53.5s] CAPTION iframe localStorage [override, sync copies]: [[null,0],[null,0],[null,0],[null,0]]
+[08:35:53 +67.3s] CAPTION version labels: []
+[08:35:53 +67.3s] shot 05-04-page-view-debug.png
+[08:35:55 +69.0s] delete page 3213623324 {"trash":204,"purge":204,"draft":404,"getAfter":404}
+[08:35:55 +69.0s] override hits 0
+[08:35:55 +69.2s] video page@508c05e3c11daf28488b40a303fee0a6.webm

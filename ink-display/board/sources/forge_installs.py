@@ -3,6 +3,8 @@
 The CLI list has no install date (fields: id, environment, site, product, majorVersion, appVersion, status), so
 the board keeps a private ledger of every (site, app) pair it has seen in production, per app:
 
+- With no ledger yet, the forge-installs skill's saved successful reads (~/.claude/cache/forge-installs, same
+  validation) are replayed oldest first, then the live read is added, so the first pass already knows past weeks.
 - The first successful read of an app is its BASELINE: those pairs are history (first seen = None), not new.
 - A later read that shows a pair absent from every earlier successful read makes it NEW, first seen at this read
   and installed some time after the previous successful read ("after").
@@ -28,6 +30,7 @@ REGISTRY = Path(marketplace.CONF_APP) / ".claude/skills/customer-data/products.j
 CHECK = Path(marketplace.CONF_APP) / ".claude/skills/forge-installs/scripts/check.py"
 FORGE = Path.home() / ".volta/bin/forge"
 LEDGER_PATH = Path.home() / ".local/share/remarkable-board/forge-installs.json"
+SNAPSHOT_DIR = Path.home() / ".claude/cache/forge-installs"  # the forge-installs skill's saved successful reads
 BOARD_PRODUCT = {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"}
 TIMEOUT = 60  # per app; the board has one refresh loop (Lite, the largest, read in 19 s on 2026-12-06)
 
@@ -81,19 +84,62 @@ def _save(path: Path, ledger: dict) -> None:
     temp.replace(path)
 
 
+def _record(ledger: dict, key: str, seen: set[str], at: dt.datetime) -> None:
+    """One successful read of an app: the first is its baseline, later ones add the pairs never seen before."""
+    app = ledger["apps"].get(key)
+    if app is None:
+        ledger["apps"][key] = {"baseline_at": at.isoformat(), "last_ok_at": at.isoformat(),
+                               "sites": {site: None for site in sorted(seen)}}
+        return
+    for site in sorted(seen - set(app["sites"])):
+        app["sites"][site] = {"first_seen": at.isoformat(), "after": app["last_ok_at"]}
+    app["last_ok_at"] = at.isoformat()
+
+
+def snapshot_reads(product: dict, directory: Path) -> list[tuple[dt.datetime, set[str]]]:
+    """(queried_at, production site keys) of the skill's valid snapshots of this app, oldest first. A snapshot of
+    another schema, app or scope, a failed read, or rows the parser rejects is skipped."""
+    reads = []
+    for path in sorted(directory.glob(product["key"] + "-*.json")) if directory.is_dir() else []:
+        try:
+            snap = json.loads(path.read_text())
+            if (snap.get("schema_version"), snap.get("app_id"), snap.get("scope"), snap.get("read_status")) != (
+                    1, product["forge_app_id"], "all environments", "ok"):
+                continue
+            reads.append((dt.datetime.fromisoformat(snap["queried_at"]), production_sites(json.dumps(snap["rows"]))))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return sorted(reads, key=lambda read: read[0])
+
+
+def seed(ledger: dict, chosen: list[dict], directory: Path, before: dt.datetime) -> None:
+    """Replay the skill's saved reads into an empty ledger, so the first board pass is not a 7 to 14 day blank."""
+    for product in chosen:
+        reads = [read for read in snapshot_reads(product, directory) if read[0] < before]
+        for at, seen in reads:
+            _record(ledger, product["key"], seen, at)
+        if reads:
+            ledger.setdefault("seeded_from", {})[product["key"]] = [reads[0][0].date().isoformat(),
+                                                                     reads[-1][0].date().isoformat()]
+
+
 def _time(value: str | None) -> dt.datetime | None:
     return dt.datetime.fromisoformat(value) if value else None
 
 
-def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH) -> dict:
+def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, snapshots: Path | None = None) -> dict:
     """Read every app, update the ledger, and return
     {"installs": [{"site", "product", "first_seen", "after"}] (new pairs only),
      "tracked_since": the latest baseline time over the apps, None while any app has no successful read,
-     "errors": {app key: message}}. Raises RuntimeError when every read fails."""
+     "errors": {app key: message}, "seeded_from": {app key: [first, last snapshot date]}}.
+    With no ledger yet, the skill's saved snapshots seed it first (see seed). Raises RuntimeError when every
+    live read fails."""
     run = run or run_forge
     now = now or dt.datetime.now(dt.timezone.utc)
     ledger = _load(path)
     errors, chosen = {}, products()
+    if not ledger["apps"]:
+        seed(ledger, chosen, SNAPSHOT_DIR if snapshots is None else snapshots, now)
     for product in chosen:
         key = product["key"]
         try:
@@ -101,14 +147,7 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH) 
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as failure:
             errors[key] = f"{type(failure).__name__}: {failure}"[:200]
             continue
-        app = ledger["apps"].get(key)
-        if app is None:
-            ledger["apps"][key] = {"baseline_at": now.isoformat(), "last_ok_at": now.isoformat(),
-                                   "sites": {site: None for site in sorted(seen)}}
-            continue
-        for site in sorted(seen - set(app["sites"])):
-            app["sites"][site] = {"first_seen": now.isoformat(), "after": app["last_ok_at"]}
-        app["last_ok_at"] = now.isoformat()
+        _record(ledger, key, seen, now)
     if len(errors) == len(chosen):
         raise RuntimeError("every forge install list read failed: " + "; ".join(errors.values()))
     _save(path, ledger)
@@ -119,4 +158,5 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH) 
                 installs.append({"site": site, "product": BOARD_PRODUCT[product["key"]],
                                  "first_seen": _time(entry["first_seen"]), "after": _time(entry["after"])})
     baselines = [_time((ledger["apps"].get(p["key"]) or {}).get("baseline_at")) for p in chosen]
-    return {"installs": installs, "tracked_since": None if None in baselines else max(baselines), "errors": errors}
+    return {"installs": installs, "tracked_since": None if None in baselines else max(baselines), "errors": errors,
+            "seeded_from": ledger.get("seeded_from", {})}

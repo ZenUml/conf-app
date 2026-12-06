@@ -18,7 +18,8 @@ _patches = []
 def setUpModule():
     from unittest import mock
     _patches.extend([mock.patch.object(fi, "REGISTRY", WORKTREE / ".claude/skills/customer-data/products.json"),
-                     mock.patch.object(fi, "CHECK", WORKTREE / ".claude/skills/forge-installs/scripts/check.py")])
+                     mock.patch.object(fi, "CHECK", WORKTREE / ".claude/skills/forge-installs/scripts/check.py"),
+                     mock.patch.object(fi, "SNAPSHOT_DIR", Path("/nonexistent/forge-installs-cache"))])
     for patch in _patches:
         patch.start()
 
@@ -157,6 +158,93 @@ class Ledger(Base):
         out = self.observe(cli(lite=[row("a.atlassian.net")]), T0)
         self.assertEqual(out["installs"], [])
         self.assertEqual(out["tracked_since"], T0)
+
+
+def snapshot(directory, key, at, sites, **override):
+    """A forge-installs skill snapshot (check.py snapshot_report format) with fake sites."""
+    app_id = next(p["forge_app_id"] for p in fi.products() if p["key"] == key)
+    body = {"schema_version": 1, "app_id": app_id, "product": key, "queried_at": at.isoformat(),
+            "scope": "all environments", "read_status": "ok", "rows": [row(s) for s in sites]}
+    body.update(override)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{key}-{at:%Y%m%dT%H%M%S%f}Z.json").write_text(json.dumps(body))
+
+
+class Seed(Base):
+    """With no ledger yet, the earlier successful reads in the forge-installs skill's cache seed it, oldest first,
+    so the first board pass is not a 7 to 14 day blank."""
+    S0, S1, S2 = dt.datetime(2026, 9, 12, tzinfo=UTC), dt.datetime(2026, 11, 18, tzinfo=UTC), dt.datetime(2026, 11, 27, tzinfo=UTC)
+    LIVE = dt.datetime(2026, 12, 6, tzinfo=UTC)
+
+    def setUp(self):
+        super().setUp()
+        self.cache = self.path.parent / "cache"
+
+    def observe(self, run, now):
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+
+    def test_snapshots_seed_the_ledger_then_the_live_read_adds(self):
+        for key in fi.BOARD_PRODUCT:
+            snapshot(self.cache, key, self.S0, ["a.atlassian.net"])
+        snapshot(self.cache, "lite", self.S2, ["a.atlassian.net", "b.atlassian.net"])  # out of order on purpose
+        snapshot(self.cache, "lite", self.S1, ["a.atlassian.net"])
+        out = self.observe(cli(lite=[row("a.atlassian.net"), row("b.atlassian.net"), row("c.atlassian.net")],
+                               full=[row("a.atlassian.net")], diagramly=[row("a.atlassian.net")],
+                               asyncapi=[row("a.atlassian.net")]), self.LIVE)
+        got = {i["site"]: (i["first_seen"], i["after"]) for i in out["installs"]}
+        self.assertEqual(got, {"b": (self.S2, self.S1), "c": (self.LIVE, self.S2)})
+        self.assertEqual(out["tracked_since"], self.S0)
+        self.assertEqual(out["seeded_from"], {k: [self.S0.date().isoformat(), (self.S2 if k == "lite" else self.S0).date().isoformat()]
+                                              for k in fi.BOARD_PRODUCT})
+
+    def test_invalid_or_foreign_snapshots_are_ignored(self):
+        snapshot(self.cache, "lite", self.S0, ["a.atlassian.net"])
+        snapshot(self.cache, "lite", self.S1, ["x.atlassian.net"], read_status="failed")
+        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=1), ["y.atlassian.net"], schema_version=2)
+        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=2), ["z.atlassian.net"], app_id="another-app")
+        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=3), [], rows=[{"id": "1"}])
+        (self.cache / "lite-2026-05-16T19-19-09.tsv").write_text("old format")
+        (self.cache / "lite-20261119T000000000000Z.json").write_text("{broken")
+        out = self.observe(cli(lite=[row("a.atlassian.net")]), self.LIVE)
+        self.assertEqual(out["installs"], [])
+        self.assertEqual(out["seeded_from"]["lite"], [self.S0.date().isoformat()] * 2)
+
+    def test_a_missing_or_empty_cache_falls_back_to_a_live_baseline(self):
+        for make in (False, True):
+            with self.subTest(empty_dir=make):
+                if self.path.exists():
+                    self.path.unlink()
+                if make:
+                    self.cache.mkdir(exist_ok=True)
+                out = self.observe(cli(lite=[row("a.atlassian.net")]), self.LIVE)
+                self.assertEqual((out["installs"], out["tracked_since"], out["seeded_from"]), ([], self.LIVE, {}))
+
+    def test_an_existing_ledger_is_never_reseeded(self):
+        self.observe(cli(lite=[row("a.atlassian.net")]), self.LIVE)
+        snapshot(self.cache, "lite", self.S0, [])
+        out = self.observe(cli(lite=[row("a.atlassian.net")]), self.LIVE + dt.timedelta(days=1))
+        self.assertEqual((out["installs"], out["tracked_since"]), ([], self.LIVE))
+
+
+class SeededFirstPass(Base):
+    def test_the_first_board_pass_shows_both_weeks_and_the_latest_sites(self):
+        from sources import sites
+        cache = self.path.parent / "cache"
+        sydney = sites.SYDNEY
+        reads = [(dt.datetime(2026, 9, 1, 12, tzinfo=sydney), ["a"]),  # older than the 60-day list
+                 (dt.datetime(2026, 10, 20, 12, tzinfo=sydney), ["a", "f"]),
+                 (dt.datetime(2026, 10, 27, 12, tzinfo=sydney), ["a", "f", "b"]),
+                 (dt.datetime(2026, 11, 3, 12, tzinfo=sydney), ["a", "f", "b", "c", "d"])]
+        for key in fi.BOARD_PRODUCT:
+            for at, names in reads:
+                snapshot(cache, key, at, [f"{n}.atlassian.net" for n in names] if key == "lite" else [])
+        live = cli(lite=[row(f"{n}.atlassian.net") for n in "afbcde"])
+        now = dt.datetime(2026, 11, 6, 20, 0, tzinfo=sydney)  # this week 31 Oct..6 Nov, before 24..30 Oct
+        out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache),
+                          mixpanel=lambda spec: [], licenses=lambda: [], now=now, previous=lambda: None)
+        self.assertEqual(out["funnel"], {"now": [3, 0, 0, 0, 0], "before": [1, 0, 0, 0, 0]})
+        self.assertEqual([r["name"] for r in out["rows"]], ["e", "d", "c", "b", "f"])
+        self.assertNotIn("tracked_since", out)
 
 
 if __name__ == "__main__":

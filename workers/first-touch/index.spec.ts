@@ -44,8 +44,8 @@ describe("select", () => {
   it("excludes internal, test and inactive sites", () => {
     const rows = { lite: [
       lic({ host: "zenuml-demo.atlassian.net", start: "2026-11-22" }),
-      lic({ host: "acme-staging.atlassian.net", start: "2026-11-22" }),
-      lic({ host: "acme.atlassian.net", start: "2026-11-22", status: "inactive" }),
+      lic({ host: "example-staging.atlassian.net", start: "2026-11-22" }),
+      lic({ host: "example.atlassian.net", start: "2026-11-22", status: "inactive" }),
     ] };
     expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude[0])).toEqual(["dev/test host", "licence not active", "internal host"]);
   });

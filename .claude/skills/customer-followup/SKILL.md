@@ -66,8 +66,8 @@ Verify the result in the original system. An attempted or ambiguous send is **å¾
 
 ## Storage
 
-Use [customer-tracker](../customer-tracker/SKILL.md) for tracker writes and saved-result verification. Pass the authorised scope, stable opportunity IDs, verified facts/decisions, original source timestamps and links, and any missing evidence. This flow owns investigation and business decisions; `customer-tracker` owns applying them to the workbook without starting another investigation.
+Use [customer-tracker](../customer-tracker/SKILL.md) for tracker writes and saved-result verification. Pass the authorised scope, stable opportunity IDs, verified facts/decisions, original source timestamps and links, and any missing evidence. This flow owns investigation and business decisions; `customer-tracker` owns applying them to the tracker without starting another investigation.
 
-The [record contract](references/records.md) remains authoritative for record meanings; `private/operations/customer-followup-tracker.md` maps them to the current workbook. Keep real customer data and investigation archives in `private/`. Do not put tracker IDs, contacts or customer examples in public skill files.
+The [record contract](references/records.md) remains authoritative for record meanings; `private/operations/customer-airtable.md` maps them to the Airtable base of record, and `private/operations/customer-followup-tracker.md` to the older Google Sheets workbook, which follow-up runs do not write. Keep real customer data and investigation archives in `private/`. Do not put tracker IDs, contacts or customer examples in public skill files.
 
 If there is no storage connection, finish the investigation/draft and prepare an exact pending record privately; clearly distinguish it from a saved update. Do not claim the tracker changed until re-read verification succeeds.

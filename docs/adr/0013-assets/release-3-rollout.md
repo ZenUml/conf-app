@@ -81,7 +81,7 @@ Rollback is reversible (two-way door). Do not delete the flag during the rollout
 ## 6. Open items for the owner
 
 1. Settled: #1447 put the conflict mark, conflict banner and keystroke P3 behind the flag, so flag OFF ships release-2 behaviour only.
-2. Settled 2026-12-06: Conflict, Refused and both P3 states use the Figma 03.09 copy (ADR-0013 §5.9, #1453). Two drawn details remain for the owner to confirm or change: R2 tells the author to "publish it again" while R1 says the same version will not help; the conflict banner reads "5 mins ago" where Figma has "5 minutes ago".
+2. Settled 2026-12-06: Conflict, Refused and both P3 states use the Figma 03.09 copy (ADR-0013 §5.9, #1453), with two decided differences: the R2 tooltip points to copy or feedback instead of "publish it again" (R1 already says republishing will not help), and the conflict banner keeps the shared "5 mins ago" wording.
 
 ## 7. Evidence gathered on staging (2026-12-05, build `38d7d51e5`)
 

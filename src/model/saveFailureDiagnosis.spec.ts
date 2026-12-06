@@ -11,6 +11,8 @@ import {
   saveWithTransientRetry,
   AUTO_RETRY_DELAYS_MS,
   isTransientAccessGiveUp,
+  provesNoCreatePermission,
+  classifyPublishFailure,
 } from './saveFailureDiagnosis';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -407,8 +409,10 @@ describe('saveWithTransientRetry', () => {
     expect(thrown.diagnosedSaveFailureMessage).toBe(userMessageForSaveFailure(permissionGap));
   });
 
-  it('does not probe or retry an error that is not a create 404', async () => {
-    const err = new TypeError('Failed to fetch');
+  // Release 3: network failures are retried now (see "other transient
+  // classes" below); a 4xx validation answer is still neither probed nor retried.
+  it('does not probe or retry an error that is not a create 404 or a transient class', async () => {
+    const err = Object.assign(new Error('Bad Request'), { status: 400 });
     const save = vi.fn().mockRejectedValue(err);
     const probe = vi.fn();
     const sleep = vi.fn();
@@ -419,10 +423,11 @@ describe('saveWithTransientRetry', () => {
   });
 
   it('stops retrying when a later attempt fails with a different shape', async () => {
-    const save = vi.fn().mockRejectedValueOnce(bare404()).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const badRequest = Object.assign(new Error('Bad Request'), { status: 400 });
+    const save = vi.fn().mockRejectedValueOnce(bare404()).mockRejectedValueOnce(badRequest);
     const probe = vi.fn().mockResolvedValue(unreachable);
     const sleep = vi.fn().mockResolvedValue(undefined);
-    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep })).rejects.toBeInstanceOf(TypeError);
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep })).rejects.toBe(badRequest);
     expect(save).toHaveBeenCalledTimes(2);
   });
 
@@ -475,5 +480,87 @@ describe('save_failed_diagnosed carries the failed request identity', () => {
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('save_failed_diagnosed', expect.objectContaining({
       response_http_status: 200, trace_id: 'c-9', trace_header: 'x-trace-id',
     }));
+  });
+});
+
+// ADR-0013 release 3 (owner 2026-12-05): the same ~15 s silent window also
+// covers the other transient classes — 429, 5xx, a network failure and a Forge
+// bridge timeout — for creates and updates alike. A 4xx validation answer is
+// not retried.
+describe('saveWithTransientRetry: release 2 default (local-first-sync-enabled OFF)', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'graph' as const };
+  it('does not retry a network failure unless retryServerAndNetwork is true', async () => {
+    const err = new TypeError('Failed to fetch');
+    const save = vi.fn().mockRejectedValue(err);
+    const sleep = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep })).rejects.toBe(err);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+});
+
+describe('saveWithTransientRetry: other transient classes', () => {
+  const ctx = { surface: 'editor' as const, macro_type: 'graph' as const };
+  const noSleep = () => Promise.resolve();
+  const withStatus = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ['429', () => withStatus(429)],
+    ['500', () => withStatus(500)],
+    ['503', () => withStatus(503)],
+    ['502 non-JSON (ForgeRequestError)', () => Object.assign(new Error('Non-JSON response'), { name: 'ForgeRequestError', status: 502 })],
+    ['network', () => new TypeError('Failed to fetch')],
+    ['bridge timeout', () => new Error('The request timed out')],
+  ])('retries %s silently and returns the retry result, without a probe', async (_label, make) => {
+    const save = vi.fn().mockRejectedValueOnce(make()).mockResolvedValueOnce('cc-ok');
+    const probe = vi.fn();
+    const onRetry = vi.fn();
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep, onRetry, retryServerAndNetwork: true })).resolves.toBe('cc-ok');
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('gives up after the same three retries and rethrows the last error', async () => {
+    const save = vi.fn().mockRejectedValue(withStatus(503));
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep, retryServerAndNetwork: true })).rejects.toMatchObject({ status: 503 });
+    expect(save).toHaveBeenCalledTimes(AUTO_RETRY_DELAYS_MS.length + 1);
+  });
+
+  it.each([400, 403, 409, 413])('does not retry a %s', async (status) => {
+    const save = vi.fn().mockRejectedValue(withStatus(status));
+    await expect(saveWithTransientRetry(save, ctx, { diagnoseCreateNotFound: vi.fn() }, { sleep: noSleep, retryServerAndNetwork: true })).rejects.toMatchObject({ status });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the structured probe result so E1 can be proven, not guessed', async () => {
+    const err: any = Object.assign(new Error('x'), { status: 404, code: 'NOT_FOUND', errorShape: 'bare_not_found' });
+    const probe = vi.fn().mockResolvedValue({ probe_status: 'ok', page_reachable: true, can_create_cc_type: false, can_create_attachment: false });
+    const thrown = await saveWithTransientRetry(vi.fn().mockRejectedValue(err), ctx, { diagnoseCreateNotFound: probe }, { sleep: noSleep, retryServerAndNetwork: true }).catch((e) => e);
+    expect(provesNoCreatePermission(thrown)).toBe(true);
+    expect(provesNoCreatePermission(withStatus(500))).toBe(false);
+  });
+});
+
+// Review items 5 and 9: which failed Publish commits the macro.
+describe('classifyPublishFailure', () => {
+  const s = (status: number, extra: any = {}) => Object.assign(new Error(`HTTP ${status}`), { status, ...extra });
+  it.each([
+    ['bare 404 + page unreachable (transient access)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'page_unreachable' } }), 'commit'],
+    ['bare 404, probe failed (unproven)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'failed' } }), 'commit'],
+    ['bare 404 + proven missing permission (E1)', s(404, { errorShape: 'bare_not_found', saveFailureDiagnosis: { probe_status: 'ok', can_create_cc_type: false } }), 'commit-failed-permission'],
+    ['409', s(409), 'commit'],
+    ['429', s(429), 'commit'],
+    ['500', s(500), 'commit'],
+    ['network', new TypeError('Failed to fetch'), 'commit'],
+    ['no status (unknown)', new Error('weird'), 'commit'],
+    ['400', s(400), 'refused'],
+    ['403', s(403), 'refused'],
+    ['413', s(413), 'refused'],
+    ['422', s(422), 'refused'],
+    ['404 container not found', s(404, { errorShape: 'container_not_found' }), 'refused'],
+  ])('%s -> %s', (_l, err, expected) => {
+    expect(classifyPublishFailure(err)).toBe(expected);
   });
 });

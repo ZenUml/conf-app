@@ -374,6 +374,7 @@ import {
   summarizeDiagrams,
   summarizeListing,
   sortPageDiagrams,
+  resolvePlacedOrder,
   typeLabel,
   toMacroType,
   toModalDiagramType,
@@ -421,12 +422,15 @@ const thumbs = ref<Record<string, string>>({})
  *  be read. Unknown must NOT read as "nothing is placed": that would label every
  *  diagram on the page as stray. See `isUnplaced`. */
 const placedOrder = ref<string[] | undefined>(undefined)
-const placedIds = computed(() => (placedOrder.value ? new Set(placedOrder.value) : undefined))
+// ADR-0013 5.4: a flagged macro's draftKey token resolves to the content it
+// names, so synced-but-not-yet-Bound content is "on this page".
+const resolvedPlacedOrder = computed(() => (placedOrder.value ? resolvePlacedOrder(placedOrder.value, diagrams.value) : undefined))
+const placedIds = computed(() => (resolvedPlacedOrder.value ? new Set(resolvedPlacedOrder.value) : undefined))
 
 /** The list as the page reads it — macro order first, then anything unplaced by
  *  creation time. `diagrams` itself stays in API order: it is the snapshot the
  *  create-diff and every analytics count are taken from. */
-const orderedDiagrams = computed(() => sortPageDiagrams(diagrams.value, placedOrder.value))
+const orderedDiagrams = computed(() => sortPageDiagrams(diagrams.value, resolvedPlacedOrder.value))
 
 /**
  * Is this diagram absent from the page it is stored on?

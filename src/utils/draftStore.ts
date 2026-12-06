@@ -23,6 +23,14 @@ export interface Draft {
   diagramType?: string;
   /** Independent buffers in the shared text editor. */
   buffers?: Record<string, string>;
+  /**
+   * Version number of the saved content this draft started from (ADR-0013
+   * batch 1). A newer saved version means someone else published meanwhile:
+   * a conflict, and the draft is kept.
+   */
+  baseVersion?: number;
+  /** ADR-0013: a local copy offered because it conflicts with what is saved. */
+  conflict?: boolean;
 }
 
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -45,6 +53,48 @@ export function savedVersionTimestamp(updatedAt: unknown): number {
 
 export function isDraftNewerThanSaved(draft: Draft, updatedAt: unknown): boolean {
   return draft.savedAt > savedVersionTimestamp(updatedAt);
+}
+
+export interface DraftOpenInput {
+  /** The draft differs from what the editor loaded. */
+  differs: boolean;
+  /** Version number of the content the editor loaded, when known. */
+  currentVersion?: number;
+  savedUpdatedAt?: unknown;
+}
+
+/**
+ * What an editor does with a draft it finds on open (ADR-0013 batch 1, G2).
+ * Age never deletes a draft any more: a draft older than the saved version is
+ * still the user's unsaved work. Only a draft identical to the loaded content
+ * is discarded. `conflict` marks a draft whose base version is older than the
+ * loaded one (someone else published meanwhile); it is kept and offered, never
+ * applied automatically.
+ */
+export function decideDraftOnOpen(draft: Draft, input: DraftOpenInput): { action: 'offer' | 'discard'; conflict: boolean } {
+  if (!input.differs) return { action: 'discard', conflict: false };
+  const conflict = draft.conflict === true || (typeof draft.baseVersion === 'number'
+    ? typeof input.currentVersion === 'number' && input.currentVersion > draft.baseVersion
+    // Review item 8: a draft from before release 3 records no base version.
+    // Older than the saved version means it may predate someone's publish:
+    // offer it with the conflict mark, never as a plain restore.
+    : !isDraftNewerThanSaved(draft, input.savedUpdatedAt));
+  return { action: 'offer', conflict };
+}
+
+let _draftBaseVersion: number | undefined;
+
+/** The saved version the open editor started from; stamped on every draft it writes. */
+export function setDraftBaseVersion(version: number | undefined): void {
+  _draftBaseVersion = typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : undefined;
+}
+
+function stamp(draft: Omit<Draft, 'savedAt'>): Draft {
+  return {
+    ...draft,
+    ...(_draftBaseVersion !== undefined && draft.baseVersion === undefined ? { baseVersion: _draftBaseVersion } : {}),
+    savedAt: Date.now(),
+  };
 }
 
 /** Draft text equality that ignores trailing whitespace the editor adds. */
@@ -96,12 +146,44 @@ function keyFor(scope: string, cloudId: string): string {
 
 export async function saveDraft(scope: string, draft: Omit<Draft, 'savedAt'>): Promise<void> {
   const cloudId = await getCloudId();
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
-    // localStorage full / disabled — silently skip
+    // localStorage full / disabled. ADR-0013 G1 (P3): losing the only copy is
+    // the one case that may interrupt, so the editor is told — once.
+    notifyDraftWriteFailed();
   }
+}
+
+let _draftWriteFailureListener: (() => void) | null = null;
+let _draftWriteFailureNotified = false;
+
+/** The editor's handler for a failed draft write (called at most once per session). */
+export function onDraftWriteFailed(listener: () => void): void {
+  _draftWriteFailureListener = listener;
+}
+
+export function resetDraftWriteFailureNotice(): void {
+  _draftWriteFailureNotified = false;
+  _draftWriteFailureListener = null;
+}
+
+function notifyDraftWriteFailed(): void {
+  if (_draftWriteFailureNotified) return;
+  _draftWriteFailureNotified = true;
+  try { _draftWriteFailureListener?.(); } catch { /* the notice is best effort */ }
+}
+
+let _localFirstDraftRules = false;
+
+/**
+ * ADR-0013 batch 1 draft rules apply only with local-first-sync-enabled ON
+ * (division decision 2026-12-05). The editors set this from the flag before
+ * they load a draft; OFF (the default) = release 2: drafts expire.
+ */
+export function setLocalFirstDraftRules(on: boolean): void {
+  _localFirstDraftRules = on;
 }
 
 export async function loadDraft(scope: string): Promise<Draft | null> {
@@ -112,7 +194,10 @@ export async function loadDraft(scope: string): Promise<Draft | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Draft;
     if (typeof parsed?.savedAt !== 'number') return null;
-    if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+    // ADR-0013 batch 1 (B2 / P5), flag ON: a draft may be the only copy of
+    // the work — a gated (paywall) author never reaches Publish — so its age
+    // never deletes it. Flag OFF = release 2: it expires.
+    if (!_localFirstDraftRules && Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
       localStorage.removeItem(key);
       return null;
     }
@@ -136,7 +221,7 @@ export async function clearDraft(scope: string): Promise<void> {
 // timing report on the Forge EAP thread). The onClose handler MUST have
 // pre-resolved cloudId so this can run synchronously.
 export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft, 'savedAt'>): void {
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
@@ -157,7 +242,7 @@ export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'save
   const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
   if (!restorable) return false;
   const key = keyFor(scope, _cloudId);
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     const serialized = JSON.stringify(payload);
     localStorage.setItem(key, serialized);

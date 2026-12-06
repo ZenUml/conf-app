@@ -266,6 +266,9 @@ export async function diagnoseSaveFailure(
   const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
   if (!shape) return GENERIC_SAVE_FAILED_MESSAGE;
   const { diagnosis } = await probeAndRecord(error, shape, ctx, prober, opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
+  if (error && typeof error === 'object') {
+    try { error[SAVE_DIAGNOSIS_KEY] = diagnosis; } catch { /* frozen error */ }
+  }
   return userMessageForSaveFailure(diagnosis);
 }
 
@@ -289,9 +292,48 @@ export interface SaveWithTransientRetryOptions {
   /** Called before each pause, so the Publish button can say it is retrying. */
   onRetry?: (notice: SaveRetryNotice) => void;
   timeoutMs?: number;
+  /** Release 3: also retry 429 / 5xx / network / timeout. Default false = release 2. */
+  retryServerAndNetwork?: boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Structured probe result attached to a final save error (see provesNoCreatePermission). */
+export const SAVE_DIAGNOSIS_KEY = 'saveFailureDiagnosis';
+
+/**
+ * ADR-0013 E1: true only when the probe PROVED the caller cannot create our
+ * content type on a reachable page (no "Add attachments"). Every other cause
+ * is unproven and stays silent.
+ */
+export function provesNoCreatePermission(error: unknown): boolean {
+  const d = error && typeof error === 'object' ? (error as any)[SAVE_DIAGNOSIS_KEY] : undefined;
+  return !!d && d.probe_status === 'ok' && d.can_create_cc_type === false;
+}
+
+function statusOf(error: any): number | undefined {
+  const raw = error?.status ?? error?.statusCode ?? error?.responseHttpStatus;
+  const n = typeof raw === 'string' ? Number(raw) : raw;
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Release 3 (owner 2026-12-05): failure classes retried silently in the same
+ * ~15 s window as the transient-access 404 — 429, 5xx, a network failure and
+ * a Forge bridge timeout. A 4xx validation answer is not one of them.
+ */
+export function isTransientServerOrNetworkFailure(error: any): boolean {
+  // ADR-0013: the draftKey lookup before a create failed (listing 5xx,
+  // network). Retry it in the same window rather than committing at once.
+  if (error?.name === 'DraftKeyLookupFailedError') return true;
+  const status = statusOf(error);
+  if (status !== undefined) return status === 429 || status >= 500;
+  const name = String(error?.name ?? '');
+  const message = String(error?.message ?? error ?? '');
+  if (name === 'TypeError' && /failed to fetch|networkerror|load failed|network request failed/i.test(message)) return true;
+  if (name === 'TimeoutError' || /timed? ?out/i.test(message)) return true;
+  return false;
+}
 
 /**
  * Run `save`; when it fails with the transient-access shape
@@ -318,7 +360,15 @@ export async function saveWithTransientRetry<T>(
       return await save();
     } catch (error: any) {
       const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
-      if (!shape) throw error;
+      if (!shape) {
+        if (opts.retryServerAndNetwork === true && attempt < delays.length && isTransientServerOrNetworkFailure(error)) {
+          const delayMs = delays[attempt];
+          opts.onRetry?.({ attempt: attempt + 1, maxAttempts: delays.length, delayMs });
+          await sleep(delayMs);
+          continue;
+        }
+        throw error;
+      }
       const canRetry = attempt < delays.length;
       const { diagnosis, retry } = await probeAndRecord(
         error, shape, ctx, prober, timeoutMs,
@@ -330,6 +380,7 @@ export async function saveWithTransientRetry<T>(
           try {
             error[DIAGNOSED_MESSAGE_KEY] = userMessageForSaveFailure(diagnosis);
             error[TRANSIENT_GIVE_UP_KEY] = isTransientAccessFailure(shape, diagnosis);
+            error[SAVE_DIAGNOSIS_KEY] = diagnosis;
           } catch { /* frozen error */ }
         }
         throw error;
@@ -339,4 +390,33 @@ export async function saveWithTransientRetry<T>(
       await sleep(delayMs);
     }
   }
+}
+
+export type PublishFailureClass = 'commit' | 'commit-failed-permission' | 'refused';
+
+/**
+ * ADR-0013 release 3 (review items 5 and 9): what a failed Publish does after
+ * the silent retries.
+ * - `commit-failed-permission`: the probe PROVED the author cannot create our
+ *   type (E1). Commit and close; the macro shows Failed with the cause.
+ * - `refused`: a permanent answer (4xx other than the bare transient 404, 409
+ *   and 429; a 404 naming a missing container). The write is invalid, so it
+ *   is refused (E2): the editor stays open, nothing is committed, and nothing
+ *   retries it forever.
+ * - `commit`: everything else (transient access, 409, 429, 5xx, network,
+ *   timeout, unknown). Commit and close; the author's browser syncs later.
+ */
+export function classifyPublishFailure(error: unknown): PublishFailureClass {
+  if (provesNoCreatePermission(error)) return 'commit-failed-permission';
+  const e: any = error;
+  const raw = e?.status ?? e?.statusCode ?? e?.responseHttpStatus;
+  const status = typeof raw === 'string' ? Number(raw) : raw;
+  if (typeof status !== 'number' || !Number.isFinite(status)) return 'commit';
+  if (status === 404) {
+    const shape = e?.errorShape ?? classifyCreateNotFound(e);
+    return shape === 'container_not_found' ? 'refused' : 'commit';
+  }
+  if (status === 409 || status === 429) return 'commit';
+  if (status >= 400 && status < 500) return 'refused';
+  return 'commit';
 }

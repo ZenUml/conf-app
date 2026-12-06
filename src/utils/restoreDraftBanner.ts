@@ -21,6 +21,8 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 interface DraftPayload {
   scope: string;
   draft: { code: string; title: string; savedAt: number };
+  /** ADR-0013: a newer version was published after this draft's base. */
+  conflict?: boolean;
 }
 
 // Scope is `edit:<custom-content-id>` or `new:<diagram-type>` (Header.vue /
@@ -31,6 +33,7 @@ function draftProps(payload: DraftPayload) {
     surface: 'editor',
     draft_scope_kind: payload.scope.startsWith('edit:') ? 'edit' : 'new',
     draft_age_ms: Date.now() - payload.draft.savedAt,
+    ...(payload.conflict ? { is_conflict: true } : {}),
   } as const;
 }
 
@@ -78,7 +81,11 @@ function show(payload: DraftPayload) {
   const text = document.createElement('span');
   text.style.flex = '1';
   text.style.minWidth = '0';
-  text.textContent = `Unsaved changes from ${relativeTime(payload.draft.savedAt)}. Choose Not now to keep them for next time.`;
+  // Review item 3: a conflict says so — Restore replaces what was published.
+  text.textContent = payload.conflict
+    ? `A newer version was published after your changes from ${relativeTime(payload.draft.savedAt)}. Restore yours to replace it, or Discard to keep the published one.`
+    : `Unsaved changes from ${relativeTime(payload.draft.savedAt)}. Choose Not now to keep them for next time.`;
+  if (payload.conflict) root.setAttribute('data-conflict', 'true');
   root.appendChild(text);
 
   const btnBase = 'background:#fff;border:1px solid #d4a72c;color:#57460a;padding:4px 12px;border-radius:4px;cursor:pointer;font:inherit;font-size:12px;font-weight:500';

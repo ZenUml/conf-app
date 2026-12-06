@@ -688,6 +688,40 @@ export default class ApWrapper2 {
     }
   }
 
+  /**
+   * ADR-0013 background sync of an edit: one PUT at exactly `versionNumber`,
+   * with NO conflict retry. updateCustomContentV2 resolves a version conflict
+   * by refetching and overwriting, which would put an old local copy over
+   * someone else's newer publish; here a conflict is thrown with
+   * `isVersionConflict: true` and the caller keeps the local copy.
+   */
+  async putCustomContentAtVersion(current: ICustomContentV2, newBody: Diagram, versionNumber: number): Promise<ICustomContentResponseBodyV2> {
+    const sanitizedBody = this.sanitizeCustomContentBody(newBody);
+    const data = {
+      id: current.id,
+      type: current.type,
+      status: this.normalizeUpdatableStatus(current.status),
+      pageId: current.pageId,
+      title: sanitizedBody.title || current.title,
+      body: { value: JSON.stringify(sanitizedBody), representation: 'raw' },
+      version: { number: versionNumber },
+    };
+    try {
+      const response = await this.request(`/api/v2/custom-content/${current.id}`, 'PUT', data);
+      return this.assertSavedCustomContent(response, 'update');
+    } catch (error: any) {
+      if (this.isVersionConflict(error) && error && typeof error === 'object') {
+        try { error.isVersionConflict = true; } catch { /* frozen */ }
+      }
+      throw error;
+    }
+  }
+
+  /** Raw v2 custom content (with version and pageId), or the error envelope. */
+  async getCustomContentRawById(id: string): Promise<any> {
+    return this.request(`/api/v2/custom-content/${encodeURIComponent(id)}?body-format=raw`);
+  }
+
   async getCustomContentByIdV2(id: string, opts?: LoadCustomContentOpts): Promise<ICustomContentV2 | undefined> {
     const customContent = await this.request(`/api/v2/custom-content/${id}?body-format=raw`);
     return this.parseCustomContentByIdV2Response(id, customContent, opts);

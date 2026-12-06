@@ -13,6 +13,7 @@ import {
 vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({
   default: { name: 'DrawIoExtension', template: '<div class="drawio-title-overlay"><span>TITLE</span><input placeholder="Name your graph…" /></div>' },
 }))
+vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isLocalFirstSyncEnabled: vi.fn(async () => false) }))
 vi.mock('@/model/globals/forgeGlobal', () => ({
   getView: vi.fn(),
   getContext: vi.fn(),
@@ -20,6 +21,12 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
 }))
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))
 vi.mock('@/utils/draftStore', () => ({
+  // ADR-0013 batch 1: age never deletes; identical drafts are discarded.
+  decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
+  setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
+  resetDraftWriteFailureNotice: vi.fn(),
+  setLocalFirstDraftRules: vi.fn(),
   makeDebouncedDraftSaver: vi.fn(() => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() })),
   loadDraft: vi.fn(async () => null),
   clearDraft: vi.fn(),

@@ -239,3 +239,19 @@ describe('POST /run (force a run)', () => {
     expect((await handleRun(post('/run?job=other', 'right'), env(db, { RUN_TOKEN: 'right' }))).status).toBe(400);
   });
 });
+
+describe('POST /run?job=ping', () => {
+  const post = (token: string) => new Request('https://example.workers.dev/run?job=ping', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+
+  it('reports the deploy nonce of the answering version and runs nothing', async () => {
+    const { sqlite, db } = fakeD1();
+    const res = await handleRun(post('right'), env(db, { RUN_TOKEN: 'right', DEPLOY_NONCE: 'run-7-1' }));
+    expect(await res.json()).toEqual({ job: 'ping', deployNonce: 'run-7-1' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM collector_run').get()).toEqual({ n: 0 });
+  });
+
+  it('needs the run token', async () => {
+    const { db } = fakeD1();
+    expect((await handleRun(post('wrong'), env(db, { RUN_TOKEN: 'right' }))).status).toBe(401);
+  });
+});

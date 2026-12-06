@@ -1,7 +1,11 @@
 """Run: python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_*.py'"""
+import io
+import json
 import os
 import sys
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import soak_errors  # noqa: E402
@@ -51,6 +55,47 @@ class Decide(unittest.TestCase):
         blocked, _, findings = soak_errors.decide(rows(spec))
         self.assertTrue(blocked)
         self.assertIn("all errors", findings[0])
+
+
+def export_lines(events):
+    return io.BytesIO("".join(json.dumps(e) + "\n" for e in events).encode())
+
+
+class Main(unittest.TestCase):
+    """main() reads Mixpanel Raw Export (JQL is refused since 2026-12-02)."""
+    SINCE, NOW = "2026-12-06T08:00:00Z", "2026-12-06T16:00:00Z"
+
+    def run_main(self, export):
+        out = io.StringIO()
+        with mock.patch.object(soak_errors, "export", export), redirect_stdout(out):
+            code = soak_errors.main(["--since", self.SINCE, "--now", self.NOW])
+        return code, out.getvalue()
+
+    def test_export_rows_reach_decide(self):
+        t = int(soak_errors.parse_time("2026-12-06T09:00:00Z").timestamp())
+        events = [{"event": "save_failed", "properties": {
+            "time": t, "product_type": "lite", "client_domain": f"site{i}.atlassian.net",
+            "distinct_id": str(i), "$insert_id": str(i)}} for i in range(3)]
+        calls = []
+
+        def export(first_day, last_day, where):
+            calls.append((first_day.isoformat(), last_day.isoformat(), where))
+            return export_lines(events)
+
+        code, out = self.run_main(export)
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 errors in the soak window", out)
+        # Pads a day both sides of the 4-week lookback; filters to the variant server-side.
+        self.assertEqual(calls[0][:2], ("2026-11-07", "2026-12-07"))
+        self.assertIn('properties["product_type"] == "lite"', calls[0][2])
+
+    def test_export_failure_is_exit_2(self):
+        def export(*_):
+            raise RuntimeError("Export HTTP 403: nope")
+
+        code, out = self.run_main(export)
+        self.assertEqual(code, 2)
+        self.assertTrue(out.startswith("BLOCK: lite error check could not query Mixpanel"), out)
 
 
 if __name__ == "__main__":

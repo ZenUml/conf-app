@@ -29,8 +29,8 @@ post.
 ## Signature
 
 A signature is `event | error_name | http_status | confluence_error_class | message`
-(`scripts/signature.js`, the same code runs inside the JQL query and under
-`node --test`). The message is `error_message`, falling back to `event_label`
+(`scripts/signature.js`; `scripts/aggregate.js` applies it to the Raw Export
+rows, and both run under `node --test`). The message is `error_message`, falling back to `event_label`
 for legacy `trackEvent` events, with ids, numbers, uuids, hashes, URLs, Java
 package prefixes and HTML bodies replaced by placeholders. A 1xx-5xx code
 right after `status`, `code` or `HTTP` is kept (`{"status":403}`), because it
@@ -74,7 +74,7 @@ on 10-19. Re-run the backtest after changing a constant:
 S=.claude/skills/error-radar/scripts
 python3 $S/radar.py --backtest 2026-09-20 2026-10-19 --save-data /tmp/radar.json   # queries Mixpanel once
 python3 $S/radar.py --input /tmp/radar.json --backtest 2026-09-20 2026-10-19        # offline re-runs
-python3 -m unittest discover -s $S -p 'test_*.py' && node --test $S/signature_test.js
+python3 -m unittest discover -s $S -p 'test_*.py' && node --test $S/signature_test.js $S/aggregate_test.js
 ```
 
 ## Running it
@@ -87,8 +87,13 @@ python3 .claude/skills/error-radar/scripts/radar.py --state /tmp/last-day   # da
 ```
 
 Auth: `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET` (service account, sent with
-`project_id`), else `MIXPANEL_API_SECRET`, else `.env.mixpanel`. Two JQL
-queries per run, about 15 s.
+`project_id`), else `.env.mixpanel`. Use the query account `SA_Local_Query`:
+the older `SA_For_Claude` is limited to ingestion, and both get 403 on JQL
+(2026-12-02 onward), so the radar reads Raw Export. One export per run covers
+every day it reports plus the 34-day baseline, filtered server-side by
+`EXPORT_WHERE` (a substring superset of the error rule); `aggregate.js` applies
+the exact rule, the internal-domain filter, `$insert_id` dedupe and UTC days.
+Needs `node` on the path.
 
 The GitHub Action needs three values: `MIXPANEL_SA_USER`,
 `MIXPANEL_SA_SECRET`, `SLACK_ERROR_RADAR_WEBHOOK` (an incoming webhook for

@@ -1,8 +1,8 @@
 // Error signature for the error radar.
 //
-// This file is inlined verbatim into the JQL script that radar.py sends to
-// Mixpanel, and is also required by signature_test.js. Keep it ES5 — the JQL
-// runtime is not a module environment — and keep it free of tenant data.
+// aggregate.js applies it to every Raw Export row that radar.py streams in, and
+// signature_test.js tests it. It is the only implementation of the rule; keep
+// it free of tenant data.
 //
 // A signature groups occurrences that are "the same error": event name,
 // error_name, http_status, confluence_error_class and the error_message with

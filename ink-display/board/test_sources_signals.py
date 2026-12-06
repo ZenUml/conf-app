@@ -125,7 +125,7 @@ class FigmaMcpTest(unittest.TestCase):
 
     def test_query_asks_the_export_for_the_product_and_window(self):
         spec = figmamcp.query(NOW)
-        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-04"))  # 14 days plus one of slack
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-03"))  # UTC days; NOW is 3 Dec 23:00 UTC
         self.assertEqual(spec["events"], ["px_usage"])
         self.assertEqual(spec["where"], 'properties["product"]=="figmamcp"')
 
@@ -143,6 +143,10 @@ class FigmaMcpTest(unittest.TestCase):
         self.assertEqual(rows, [{"key": ["i1", hour(at), False], "value": 3},
                                 {"key": ["i1", hour(at) + 1, False], "value": 1},
                                 {"key": ["i2", hour(at), True], "value": 0}])
+
+    def test_to_date_is_never_after_the_utc_date(self):
+        early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=MEL)  # still 6 Dec in UTC
+        self.assertEqual(figmamcp.query(early)["to_date"], "2026-12-06")
 
     def test_fetch_runs_the_query_through_the_runner(self):
         specs = []
@@ -173,11 +177,16 @@ class DiagramlyTest(unittest.TestCase):
         self.assertEqual(out["daily"][-1]["users"], 5)
 
     def test_query_asks_the_export_for_the_confirmed_definition(self):
-        spec = diagramly.query(dt.date(2026, 11, 20), dt.date(2026, 12, 4))
-        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-04"))
+        spec = diagramly.query(dt.date(2026, 11, 20), dt.date(2026, 12, 4), NOW)
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-03"))  # NOW is 3 Dec in UTC
         self.assertEqual(spec["events"], ["diagram_generated"])
         self.assertIn('properties["product_type"]=="diagramly-web"', spec["where"])
         self.assertIn('properties["environment"]=="production"', spec["where"])
+
+    def test_to_date_is_never_after_the_utc_date(self):
+        early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=MEL)
+        spec = diagramly.query(dt.date(2026, 11, 23), dt.date(2026, 12, 7), early)
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-22", "2026-12-06"))
 
     def test_export_events_are_filtered_like_the_old_jql(self):
         def ev(user, at, diagram="d1", product_type="diagramly-web", environment="production"):

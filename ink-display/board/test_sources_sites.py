@@ -270,7 +270,7 @@ class Fetch(unittest.TestCase):
         self.assertEqual(len(scripts), 1)
         self.assertIn('["new"]', scripts[0]["where"])
         self.assertEqual(scripts[0]["events"], list(sites.EVENTS))
-        self.assertEqual((scripts[0]["from_date"], scripts[0]["to_date"]), ("2026-09-07", "2026-11-07"))  # one day of slack
+        self.assertEqual((scripts[0]["from_date"], scripts[0]["to_date"]), ("2026-09-07", "2026-11-06"))  # UTC days, to_date = the UTC date
 
     def test_runner_failures_raise(self):
         def boom(_):
@@ -285,10 +285,18 @@ class Fetch(unittest.TestCase):
 
     def test_unsafe_site_key_is_refused_in_the_query(self):
         with self.assertRaises(ValueError):
-            sites.query(['x"]) or true or ("'], TODAY, TODAY)
+            sites.query(['x"]) or true or ("'], TODAY, TODAY, NOW)
+
+    def test_fetch_early_in_the_sydney_day_asks_for_utc_today_at_most(self):
+        early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=SYDNEY)  # 6 Dec 21:00 UTC; Mixpanel's today is 6 Dec
+        d1, _ = self.d1([inst("new.atlassian.net", "2026-12-06T20:00:00.000Z")], [])
+        specs = []
+        sites.fetch(d1=d1, mixpanel=lambda s: specs.append(s) or [], licenses=lambda: [], now=early)
+        self.assertEqual(specs[0]["to_date"], "2026-12-06")
+        self.assertEqual(specs[0]["from_date"], "2026-10-08")  # 60 Sydney days from 9 Oct
 
     def test_query_matches_the_domain_case_insensitively(self):
-        spec = sites.query(["a-site", "b"], TODAY, TODAY)
+        spec = sites.query(["a-site", "b"], TODAY, TODAY, NOW)
         self.assertEqual(spec["where"], 'lower(string(properties["client_domain"])) in ["a-site", "b"]')
 
     def test_export_events_become_the_rows_the_old_jql_returned(self):

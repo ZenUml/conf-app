@@ -21,8 +21,8 @@ DAYS = 14
 
 def query(now: dt.datetime) -> dict:
     today = now.astimezone(MEL).date()
-    first = today - dt.timedelta(days=DAYS + 1)
-    return {"from_date": first.isoformat(), "to_date": today.isoformat(), "events": ["px_usage"],
+    from_date, to_date = mpapi.export_dates(today - dt.timedelta(days=DAYS), today, now)
+    return {"from_date": from_date, "to_date": to_date, "events": ["px_usage"],
             "where": 'properties["product"]=="figmamcp"'}
 
 

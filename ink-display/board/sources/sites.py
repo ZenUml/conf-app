@@ -149,12 +149,12 @@ def funnel(cohort: dict, act: dict, lic: dict, start: dt.date, end: dt.date) -> 
     return [sum(col) for col in zip(*(steps(key, act, lic, start, end) for key in cohort))] or [0] * 5
 
 
-def query(domains: list[str], first_day: dt.date, last_day: dt.date) -> dict:
+def query(domains: list[str], first_day: dt.date, last_day: dt.date, now: dt.datetime) -> dict:
     for d in domains:
         if not _SAFE.fullmatch(d):
             raise ValueError("unexpected site key")
-    pad = dt.timedelta(days=1)  # Mixpanel dates are project-timezone days; Sydney days are cut in Python
-    return {"from_date": (first_day - pad).isoformat(), "to_date": (last_day + pad).isoformat(),
+    from_date, to_date = mpapi.export_dates(first_day, last_day, now)  # UTC days; Sydney days are cut in Python
+    return {"from_date": from_date, "to_date": to_date,
             "events": list(EVENTS), "domains": list(domains),
             "where": f'lower(string(properties["client_domain"])) in {json.dumps(list(domains))}'}
 
@@ -234,7 +234,8 @@ def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today
 
 def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None) -> dict:
     d1, mixpanel = d1 or run_d1, mixpanel or run_mixpanel
-    today = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY).date()
+    now = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY)
+    today = now.date()
     since = _utc_iso(today - dt.timedelta(days=ROW_DAYS - 1))
     installs = d1("SELECT i.clientDomain, i.cloudId, a.name AS app, i.eventType, i.createdAt FROM ForgeInstallation i "
                   f"JOIN ForgeApp a ON a.appId=i.appId WHERE i.createdAt >= '{since}' AND i.eventType NOT LIKE 'backfill%'")
@@ -246,4 +247,4 @@ def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None)
     lic = marketplace.index(records)
     first_day, last_day = today - dt.timedelta(days=ROW_DAYS - 1), today
     starts = licence_starts(records, first_day, last_day)
-    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day)), lic, today, clouds, starts)
+    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day, now)), lic, today, clouds, starts)

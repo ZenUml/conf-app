@@ -8,7 +8,6 @@ internal ids (is_internal) are counted and also reported separately. daily = the
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 from zoneinfo import ZoneInfo
 
 from . import sites
@@ -47,11 +46,7 @@ def build(rows: list[dict], now: dt.datetime) -> dict:
             "checked_at": now.isoformat(timespec="minutes")}
 
 
-def run_jql(script: str) -> list[dict]:
-    spec = importlib.util.spec_from_file_location("mp_query", sites.MP_QUERY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.run_jql(script, mod.load_api_secret(), pace=0)
+run_jql = sites.run_mixpanel  # fails fast; a 429 or 403 raises sites.MixpanelUnavailable
 
 
 def fetch(runner=None, now: dt.datetime | None = None) -> dict:

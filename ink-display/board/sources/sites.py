@@ -41,6 +41,7 @@ import json
 import os
 import re
 import subprocess
+import urllib.error
 from zoneinfo import ZoneInfo
 
 from . import marketplace
@@ -77,11 +78,30 @@ def run_d1(sql: str) -> list[dict]:
     return rows
 
 
+class MixpanelUnavailable(RuntimeError):
+    """Mixpanel refused a query for the whole project: quota spent (429) or JQL access denied (403).
+
+    The store puts every Mixpanel section on one shared backoff for it (store.COOLDOWN_GROUPS).
+    """
+    cooldown_group = "mixpanel"
+
+
 def run_mixpanel(script: str) -> list[dict]:
+    """One JQL query for every board section. Fails at once: no mp_query retry sleeps in the refresh loop."""
     spec = importlib.util.spec_from_file_location("mp_query", MP_QUERY)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.run_jql(script, mod.load_api_secret(), pace=0)
+    try:
+        return mod.run_jql(script, mod.load_api_secret(), retries=1, pace=0)
+    except urllib.error.HTTPError as error:
+        if error.code not in (403, 429):
+            raise
+        try:
+            body = json.loads(error.read().decode(errors="replace"))
+            reason = body.get("error_code") or body.get("error") or ""
+        except (OSError, ValueError, AttributeError):
+            reason = ""
+        raise MixpanelUnavailable(f"Mixpanel JQL HTTP {error.code}: {reason}".rstrip(": ")) from None
 
 
 # ---- pure logic ------------------------------------------------------------------------------------------

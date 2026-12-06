@@ -743,7 +743,7 @@ def draw_mixpanel(c: Canvas, data, top, stale=False):
         c.text(x, top + 72, "no data yet", 24, fill=GRAY)
         return
     mon = f"{month:%b}"
-    c.text(x, top + 42, "estimate (JQL, calibrated to billing)", 14, fill=GRAY)
+    c.text(x, top + 42, "estimate (calibrated to billing)", 14, fill=GRAY)
     c.text(x, top + 78, _short(used), 36, True)
     c.text(x + tlen(_short(used), 36, True) + 8, top + 78, f"used of {_short(quota)}", 18, fill=GRAY)
     c.text(x, top + 104, _short(projected), 22, True)

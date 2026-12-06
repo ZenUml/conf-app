@@ -268,8 +268,9 @@ class Fetch(unittest.TestCase):
         self.assertIn("createdAt >= '2026-09-07T14:00:00.000Z'", calls[0])  # 8 Sep 00:00 Sydney
         self.assertIn("createdAt < '2026-09-07T14:00:00.000Z'", calls[1])
         self.assertEqual(len(scripts), 1)
-        self.assertIn('{"new": 1}', scripts[0])
-        self.assertIn("macro_create_succeeded", scripts[0])
+        self.assertIn('["new"]', scripts[0]["where"])
+        self.assertEqual(scripts[0]["events"], list(sites.EVENTS))
+        self.assertEqual((scripts[0]["from_date"], scripts[0]["to_date"]), ("2026-09-07", "2026-11-07"))  # one day of slack
 
     def test_runner_failures_raise(self):
         def boom(_):
@@ -282,9 +283,24 @@ class Fetch(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: boom(0), now=NOW)
 
-    def test_unsafe_site_key_is_refused_in_jql(self):
+    def test_unsafe_site_key_is_refused_in_the_query(self):
         with self.assertRaises(ValueError):
-            sites.jql(['x"});alert(1);//'], TODAY, TODAY)
+            sites.query(['x"]) or true or ("'], TODAY, TODAY)
+
+    def test_query_matches_the_domain_case_insensitively(self):
+        spec = sites.query(["a-site", "b"], TODAY, TODAY)
+        self.assertEqual(spec["where"], 'lower(string(properties["client_domain"])) in ["a-site", "b"]')
+
+    def test_export_events_become_the_rows_the_old_jql_returned(self):
+        def ev(name, domain, stamp):
+            at = dt.datetime.fromisoformat(stamp).replace(tzinfo=dt.timezone.utc)
+            return {"event": name, "properties": {"time": int(at.timestamp()), "client_domain": domain}}
+        raw = [ev("macro_viewed", "New", "2026-11-03T01:10"), ev("macro_viewed", "new", "2026-11-03T01:40"),
+               ev("macro_create_succeeded", "new", "2026-11-04T02:00"), ev("macro_viewed", "other", "2026-11-03T01:00"),
+               ev("macro_viewed", None, "2026-11-03T01:00")]
+        expected = events("new", macro_viewed=["2026-11-03T01:00"], macro_create_succeeded=["2026-11-04T02:00"])
+        expected[0]["value"] = 2
+        self.assertEqual(sorted(sites.rows_from_events(raw, ["new"]), key=str), sorted(expected, key=str))
 
 
 if __name__ == "__main__":

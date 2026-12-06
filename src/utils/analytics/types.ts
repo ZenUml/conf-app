@@ -58,6 +58,7 @@ import type {
   AgentLinkOAuthChainRevokeReason,
   AgentLinkOAuthTokenRefreshOutcome,
   AgentLinkPaywallGate,
+  AgentLinkQuotaFullStatus,
   AgentLinkWriteResult,
   AgentLinkMcpButtonPlacement,
   AgentLinkMcpButtonReveal,
@@ -1381,6 +1382,18 @@ export type AnalyticsProperties = {
   // agent_link_diagram_updated only: true when the call renamed the diagram
   // (a non-blank `title` that differs from the stored one, #789).
   title_changed?: boolean;
+  // Shadow MCP write quota (functions/agent-link/oauth/writeQuota.ts), on the
+  // four headless write events when the write changed Confluence. Measured,
+  // never enforced. `quota_month_write_count` = this write's position in the
+  // site's UTC calendar month, itself included. `quota_in_trial` = within the
+  // trial days (default 30) of the site's first counted write.
+  // `quota_full_status` = the D1 approximation of "site has Full".
+  // `quota_would_block` = past the trial, over the monthly limit (default 30)
+  // and no Full; absent when that turns on a `quota_full_status` of 'unknown'.
+  quota_month_write_count?: number;
+  quota_in_trial?: boolean;
+  quota_full_status?: AgentLinkQuotaFullStatus;
+  quota_would_block?: boolean;
   // Z — Connect MCP dialog (agent_link_mcp_dialog_*). `mcp_mode` says how the
   // dialog connects the agent (headless only, for now); `mcp_copy_target` says
   // which block a Copy click targeted. The copy outcome rides the shared

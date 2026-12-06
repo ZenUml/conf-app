@@ -12,9 +12,8 @@ preview_urls = false
 enabled = true
 
 [triggers]
-# Hourly credential check. The feedback snapshot has no cron yet: it runs only through POST /run?job=feedback,
-# until one snapshot has been compared with a live query. Add "15 22 * * *" here to make it daily.
-crons = ["0 * * * *"]
+# Hourly credential check; daily feedback snapshot at 22:15 UTC. The Worker dispatches on the cron string.
+crons = ["0 * * * *", "15 22 * * *"]
 
 [vars]
 REPORT_TO = "peng@zenuml.com"

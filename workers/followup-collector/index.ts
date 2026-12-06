@@ -41,7 +41,8 @@ async function judge(res: Response, okWhen: (body: string) => boolean = () => tr
 const get = (doFetch: Fetch, url: string, authorization: string) =>
   doFetch(url, { headers: { Authorization: authorization, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-const GRAPHQL = `query($filter: AppInstallationsByAppFilter!) {
+// Named operation: Atlassian answers an unnamed one with a warning in `errors` beside the data.
+const GRAPHQL = `query CollectorProbe($filter: AppInstallationsByAppFilter!) {
   ecosystem { appInstallationsByApp(filter: $filter, first: 1) { nodes { id } } }
 }`;
 
@@ -53,7 +54,8 @@ export const PROBES: Record<string, Probe> = {
       body: JSON.stringify({ query: GRAPHQL, variables: { filter: { apps: { ids: [FORGE_APP_ARI] }, appEnvironments: { types: ["PRODUCTION"] } } } }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return judge(res, (body) => { try { return !JSON.parse(body).errors; } catch { return false; } });
+    // The data decides, not `errors`: a warning can come with a full answer.
+    return judge(res, (body) => { try { return Array.isArray(JSON.parse(body).data?.ecosystem?.appInstallationsByApp?.nodes); } catch { return false; } });
   },
   async marketplace(env, doFetch) {
     const res = await get(doFetch, "https://marketplace.atlassian.com/rest/2/vendors/1215266/reporting/licenses/export?accept=json&addon=my-api", basic(env.MARKETPLACE_EMAIL, env.MARKETPLACE_TOKEN));

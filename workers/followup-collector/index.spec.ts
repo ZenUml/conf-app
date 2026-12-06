@@ -182,6 +182,31 @@ describe('run', () => {
   });
 });
 
+describe('atlassian_forge probe', () => {
+  const e = env({} as D1Database, { FORGE_EMAIL: 'a@example.com', FORGE_API_TOKEN: 't' } as Partial<Env>);
+  const data = { ecosystem: { appInstallationsByApp: { nodes: [{ id: 'x' }] } } };
+  const reply = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
+
+  it('names its GraphQL operation (Atlassian warns on unnamed ones)', async () => {
+    let sent = '';
+    await PROBES.atlassian_forge(e, async (_url, init) => {
+      sent = JSON.parse(String(init?.body)).query;
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    });
+    expect(sent).toMatch(/^query \w+\(/);
+  });
+
+  it('passes when the data is returned beside a warning in errors', async () => {
+    const result = await PROBES.atlassian_forge(e, reply({ errors: [{ message: 'Warning : You MUST provide a query operation name.' }], data }));
+    expect(result.ok).toBe(true);
+  });
+
+  it('fails when errors come without the installation data', async () => {
+    const result = await PROBES.atlassian_forge(e, reply({ errors: [{ message: 'Unauthorized' }], data: { ecosystem: null } }));
+    expect(result.ok).toBe(false);
+  });
+});
+
 describe('POST /run (force a run)', () => {
   const post = (path: string, token?: string, method = 'POST') =>
     new Request(`https://example.workers.dev${path}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {} });

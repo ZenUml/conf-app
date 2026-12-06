@@ -101,6 +101,15 @@ class InstallDates(unittest.TestCase):
         self.assertEqual(got[0]["at"], utc("2026-11-04T21:00:00Z"))
 
 
+class RowStepsStartAtTheInstallInterval(unittest.TestCase):
+    def test_a_view_on_the_install_day_before_the_daily_read_counts(self):
+        # installed and opened on 3 Nov after the 3 Nov 08:00 read; first seen by the 4 Nov 08:00 read (Sydney)
+        pair = seen("example-late.atlassian.net", "2026-11-03T21:00:00Z", "2026-11-02T21:00:00Z")
+        out = sites.fetch(forge=forge(pair), mixpanel=lambda s: events("example-late", macro_viewed=["2026-11-03T02:00"]),
+                          licenses=lambda: [], now=NOW)
+        self.assertEqual(out["rows"][0]["steps"][:2], [True, True])
+
+
 class BaselineGap(unittest.TestCase):
     """The first Forge read is a baseline, not a wave of new sites: windows before it are unknown, not zero."""
     def test_a_window_that_starts_before_the_baseline_is_unknown(self):
@@ -361,9 +370,9 @@ class MixpanelDown(unittest.TestCase):
     """The site list comes from the Forge CLI and the licence export; Mixpanel only gives Opened, Created and Active 3d+.
     When the Mixpanel call fails, those three steps are unknown (None, not zero) and the rest still shows."""
     INSTALLS = [seen("new.atlassian.net", "2026-11-02T00:00:00Z", "2026-11-01T00:00:00Z"),
-                seen("paid.atlassian.net", "2026-11-03T00:00:00Z", "2026-11-02T00:00:00Z"),
-                seen("older.atlassian.net", "2026-10-26T00:00:00Z", "2026-10-25T00:00:00Z")]
-    LICENCES = [lic("new.atlassian.net", tier="12 Users"), lic("paid.atlassian.net", kind="COMMERCIAL")]
+                seen("example-paid.atlassian.net", "2026-11-03T00:00:00Z", "2026-11-02T00:00:00Z"),
+                seen("example-older.atlassian.net", "2026-10-26T00:00:00Z", "2026-10-25T00:00:00Z")]
+    LICENCES = [lic("new.atlassian.net", tier="12 Users"), lic("example-paid.atlassian.net", kind="COMMERCIAL")]
 
     def fetch(self, error, previous=None):
         def mixpanel(_):
@@ -387,7 +396,7 @@ class MixpanelDown(unittest.TestCase):
                 out = self.fetch(error)
                 self.assertEqual(out["funnel"]["now"], [2, None, None, None, 1])
                 self.assertEqual(out["funnel"]["before"], [1, None, None, None, 0])
-                self.assertEqual([r["name"] for r in out["rows"]], ["paid", "new", "older"])
+                self.assertEqual([r["name"] for r in out["rows"]], ["example-paid", "new", "example-older"])
                 self.assertEqual(out["rows"][0]["steps"], [True, None, None, None, True])
                 self.assertEqual(out["rows"][1]["seats"], "12")
                 self.assertTrue(out["partial"])
@@ -395,13 +404,13 @@ class MixpanelDown(unittest.TestCase):
 
     def test_earlier_good_steps_for_the_same_site_are_kept(self):
         previous = {"rows": [{"name": "new", "steps": [True, True, True, False, False]},
-                             {"name": "older", "steps": [True, None, None, None, False]},  # unknown last time too
+                             {"name": "example-older", "steps": [True, None, None, None, False]},  # unknown last time too
                              {"name": "gone", "steps": [True, True, True, True, True]}]}
         out = self.fetch(TimeoutError("timed out"), previous)
         steps = {r["name"]: r["steps"] for r in out["rows"]}
         self.assertEqual(steps["new"], [True, True, True, False, False])
-        self.assertEqual(steps["older"], [True, None, None, None, False])
-        self.assertEqual(steps["paid"], [True, None, None, None, True])  # paid is never taken from the cache
+        self.assertEqual(steps["example-older"], [True, None, None, None, False])
+        self.assertEqual(steps["example-paid"], [True, None, None, None, True])  # paid is never taken from the cache
 
     def test_a_good_fetch_is_not_partial(self):
         out = sites.fetch(forge=forge(*self.INSTALLS), mixpanel=lambda s: [], licenses=lambda: self.LICENCES, now=NOW)

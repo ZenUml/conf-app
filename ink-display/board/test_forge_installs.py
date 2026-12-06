@@ -11,6 +11,21 @@ from pathlib import Path
 from sources import forge_installs as fi
 
 UTC = dt.timezone.utc
+WORKTREE = Path(__file__).resolve().parents[2]  # this checkout's registry and parser, not the main checkout's
+_patches = []
+
+
+def setUpModule():
+    from unittest import mock
+    _patches.extend([mock.patch.object(fi, "REGISTRY", WORKTREE / ".claude/skills/customer-data/products.json"),
+                     mock.patch.object(fi, "CHECK", WORKTREE / ".claude/skills/forge-installs/scripts/check.py")])
+    for patch in _patches:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _patches:
+        patch.stop()
 T0 = dt.datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 T1 = T0 + dt.timedelta(days=1)
 T2 = T0 + dt.timedelta(days=2)
@@ -61,10 +76,20 @@ class Products(unittest.TestCase):
         self.assertEqual(cwd, fi.marketplace.CONF_APP)  # forge refuses to run without manifest.yml in cwd
 
 
+class Timeout(unittest.TestCase):
+    def test_one_read_cannot_hold_the_refresh_loop_for_long(self):
+        from unittest import mock
+        with mock.patch("subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="[]")
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        self.assertLessEqual(run.call_args.kwargs["timeout"], 60)  # Lite, the largest, took 19 s on 2026-12-06
+        self.assertEqual(run.call_args.kwargs["env"]["APP_ID"], "fake-app")
+
+
 class Parse(unittest.TestCase):
     def test_only_production_sites_count_and_hosts_become_site_keys(self):
         raw = json.dumps([row("Alpha.atlassian.net"), row("beta.atlassian.net", "staging"),
-                          row("gamma.atlassian.net", "pr-12"), row("delta.atlassian.net", "development")])
+                          row("gamma.atlassian.net", "pr-12"), row("example-dev.atlassian.net", "development")])
         self.assertEqual(fi.production_sites(raw), {"alpha"})
 
     def test_incomplete_or_duplicate_records_reject_the_whole_read(self):

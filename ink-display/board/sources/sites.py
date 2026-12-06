@@ -100,7 +100,9 @@ def new_sites(installs: list[dict], windows: dict) -> dict:
 
 def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
     """Each new pair with "at": the Marketplace trial or first-purchase start of that site and app when it falls
-    between the previous read and the read that first saw the pair (Sydney days), else the first-seen time."""
+    between the previous read and the read that first saw the pair (Sydney days), else the first-seen time.
+    "since" is the earliest day it can have happened (that start, else the previous read's day): the row's steps
+    count from there, so a macro opened on the install day before the daily read still counts."""
     starts = {}
     for rec in records:
         key, product = marketplace.site_key(rec.get("cloudSiteHostname")), marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))
@@ -114,7 +116,7 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
         lo = r["after"].astimezone(SYDNEY).date() if r.get("after") else seen.date()
         days = sorted(d for d in starts.get((r["site"], r["product"]), ()) if lo <= d <= seen.date())
         at = dt.datetime.combine(days[-1], dt.time(), tzinfo=SYDNEY) if days and days[-1] < seen.date() else seen
-        out.append({**r, "at": at})
+        out.append({**r, "at": at, "since": days[-1] if days else lo})  # earliest day the install can have happened
     return out
 
 
@@ -231,11 +233,11 @@ def build(installs: list[dict], mp_rows_for, lic: dict, today: dt.date, starts: 
     events = {}
     for key, r in first.items():
         at = r["at"].astimezone(SYDNEY)
-        events[key] = (at, at.date(), r["product"], None)
+        events[key] = (at, at.date(), r["product"], None, r.get("since") or at.date())
     for key, st in (starts or {}).items():
         at = dt.datetime.combine(st["date"], dt.time(), tzinfo=SYDNEY)
         if key not in events or at > events[key][0]:
-            events[key] = (at, st["date"], st["product"], st)
+            events[key] = (at, st["date"], st["product"], st, st["date"])
     newest = sorted(events, key=lambda k: (events[k][0], k), reverse=True)[:MAX_ROWS]
     known = {name: covered(tracked_since, start) for name, (start, _) in windows.items()}
     domains = sorted(set(newest) | {k for name in windows if known[name] for k in cohorts[name]})
@@ -248,10 +250,10 @@ def build(installs: list[dict], mp_rows_for, lic: dict, today: dt.date, starts: 
     result = {name: funnel(cohorts[name], act, lic, *windows[name]) if known[name] else [None] * 5 for name in windows}
     rows = []
     for key in newest:
-        _, day, product, st = events[key]
+        _, day, product, st, since = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
         name = f"{key} {st['kind']}" if st else key
-        reached = steps(key, act, lic, day, today)
+        reached = steps(key, act, lic, since, today)
         if act is None and name in kept:
             reached[1:4] = kept[name][1:4]
         rows.append({

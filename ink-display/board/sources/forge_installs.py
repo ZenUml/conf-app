@@ -29,7 +29,7 @@ CHECK = Path(marketplace.CONF_APP) / ".claude/skills/forge-installs/scripts/chec
 FORGE = Path.home() / ".volta/bin/forge"
 LEDGER_PATH = Path.home() / ".local/share/remarkable-board/forge-installs.json"
 BOARD_PRODUCT = {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"}
-TIMEOUT = 300
+TIMEOUT = 60  # per app; the board has one refresh loop (Lite, the largest, read in 19 s on 2026-12-06)
 
 
 def products() -> list[dict]:

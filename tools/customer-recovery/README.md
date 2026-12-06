@@ -32,8 +32,8 @@ That is safe for *this README* but **not** for the code/data, because:
 - `emailGenerator.ts` / `gmailDrafts.ts` produce draft bodies that name real
   customers.
 
-The client-privacy hard rule (`CLAUDE.md` → "Client privacy — no client names
-in public files") forbids committing any of that to the public repo, and git
+The client-privacy hard rule (`docs/policies/client-privacy.md`, checked by
+`scripts/ci/agent-text/client-privacy.node-test.mjs`) forbids committing any of that to the public repo, and git
 history makes a leak irreversible.
 
 **Recommendation:** put the workflow under the private submodule, mirroring the

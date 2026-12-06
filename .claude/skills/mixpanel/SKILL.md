@@ -39,6 +39,39 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
 
+## Saved reports and custom events: what the MCP does not give you
+
+```bash
+python3 .claude/skills/mixpanel/scripts/mp_saved.py report 94360308       # stored query of a saved report
+python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id | name | member events
+```
+
+`Get-Report` returns a saved report's metadata and results, never its query. Before you add a
+report to a board, read a sibling's definition with `report` and mirror its filters, conversion
+window and date range. Read-only; same credentials as `mp_query.py`.
+
+**A funnel step takes one event.** The funnel schema says no all-events value is accepted there
+(read from the schema, not tested). For "A, then any of X, Y, Z", make X, Y and Z one Mixpanel
+custom event and use that as the step.
+
+- `Run-Query` accepts a custom event as `eventName` in the form `$custom_event:<id>`. Checked
+  2026-12-02 in a funnel step (`$custom_event:2080381`) and in an Insights metric
+  (`$custom_event:1768492` returned 120,504, the same as its one live member event). The custom
+  event's name also resolved in Insights; the by-name form is untested in a funnel.
+- No MCP tool creates a custom event. Create it in the UI: Lexicon > Custom Events > Create Custom
+  Event. Use the **mixpanel-agent-browser** skill. When its profile is signed out, the Claude in
+  Chrome extension in the signed-in Chrome does the same clicks.
+- The create dialog says "This will be private until you share with others". Before a report on a
+  shared board uses the custom event, open its share dialog and set "Give access to everyone in
+  the project" to Viewer.
+- An unrecognised event name returns zeros, not an error, so a number alone does not prove that
+  the step resolved. Check the bound: the union step's unique count is at least the largest
+  member's and at most the sum of the members', and step 1 equals a sibling funnel's step 1.
+
+Worked case (2026-12-02): `insert_hint_any_action` (id 2080381) is `insert_hint_tab_changed` OR
+`insert_hint_replayed` OR `insert_hint_dismissed`. The funnel `insert_hint_shown` to it gave
+1,197 to 553, inside the bound 534 to 571.
+
 ## Quota: will the month stay under the event allowance
 
 ```bash
@@ -61,7 +94,7 @@ sampling in #1095).
 ## Immutable facts (don't re-derive)
 
 - **Project:** `3373228` (conf-app + Diagramly + other apps are co-resident — always filter by domain/URL). The claude.ai MCP resolves it via `project_id=3373228`.
-- **JQL auth:** `.env.mixpanel` → `API_Secret`; Basic auth = `base64("{API_Secret}:")`. `mp_query.py` loads it from cwd first, then the conf-app root. **Never echo or commit the secret value.**
+- **JQL auth:** a Mixpanel service account, `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET`, from the environment or from `.env.mixpanel`; Basic auth = `base64("{user}:{secret}")` plus `project_id=3373228` on every request. `mp_query.py` (`request_auth`) reads the environment first, then `.env.mixpanel` in cwd, the repo root and the conf-app root. The project `API_Secret` is a fallback only: since 2026-12-02 Mixpanel answers it with `401 query_api.request.api_secret_auth_blocked`. **Never echo or commit a secret value.**
 - **Tracking starts 2026-04-18.** Any window starting earlier is empty/partial — never trust a 30/90d window blindly; check the earliest event date first.
 - **`isForge` / `isLite` are dead** — effectively always `false`, even on events fired from Forge. Filtering `isForge=true` returns ~**zero**. Use **`product_type`** (`lite`/`full`/`diagramly`) for the *variant*. `product_type` does **not** encode Connect-vs-Forge runtime (see below).
 - **`client_domain` = bare subdomain**, no `.atlassian.net` (e.g. `example-tenant`). D1's `clientDomain` is the full hostname — convert before joining the two stores.
@@ -215,7 +248,8 @@ unsampled**, which is exactly why mixing them with a sampled event in one ratio 
 **`macro_viewed` is sampled per occurrence, not per name (from the 2026-11 release carrying
 `src/utils/analytics/macroViewOfDay.ts`).** The first render of a macro on a surface per browser per
 UTC day is sent with `view_of_day: "first"` and no `sample_rate`; later renders that day are sent at
-10% with `view_of_day: "repeat"` and `sample_rate: 0.1`. Before that release (and from any browser
+10% with `view_of_day: "repeat"` and `sample_rate: 0.1` (1% and `sample_rate: 0.01` from the PR #1410 release;
+December 2026 cohort span in docs/analytics/events-catalog.md). Before that release (and from any browser
 without storage) the event has no `view_of_day` and is unsampled. So:
 - **Total renders**: `sum(1 / (sample_rate || 1))`, never a raw count, across the release date.
 - **Distinct viewers, macros, tenants**: count as before. Every first view is present.
@@ -289,7 +323,7 @@ Full catalog + properties → conf-app `docs/analytics/events-catalog.md` + `src
   ```
   ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg", "diagramly", "danshuitaihejie"]
   ```
-  `"zenuml"` as a contains-match already catches `zenuml-connect` and `zenuml-stg`. `danshuitaihejie` is ruixiang's internal dev site — not a customer. `asyncapi-stg` is the AsyncAPI variant's E2E staging site (analogous to `full-stg`/`lite-stg`/`dia-stg`, one per variant) — missing from earlier versions of this list; confirmed 2026-07-16 it was leaking into a new-tenant JQL query (`asyncapi-stg` showed up as a "new customer" with 202 core events). This **supersedes the old `["zenuml","zenuml-stg","dia-stg"]`**, which under-excluded. `lite-prod` (Lite production-environment internal site) added 2026-08-24, in both this baseline and the `is_internal_client_domain` custom property (id `5870902`).
+  `"zenuml"` as a contains-match already catches `zenuml-connect` and `zenuml-stg`. `danshuitaihejie` is ruixiang's internal dev site — not a customer. `asyncapi-stg` is the AsyncAPI variant's E2E staging site (analogous to `full-stg`/`lite-stg`/`dia-stg`, one per variant) — missing from earlier versions of this list; confirmed 2026-07-16 it was leaking into a new-tenant JQL query (`asyncapi-stg` showed up as a "new customer" with 202 core events). This **supersedes the old `["zenuml","zenuml-stg","dia-stg"]`**, which under-excluded. `lite-prod` (Lite production-environment internal site) added 2026-08-24, in both this baseline and the `is_internal_client_domain` custom property (id `5870902`). `d4c-forge` (internal Forge dev site) and `danshuitaihejie` added to the custom property 2026-11-30; it was counted as a customer before.
 
   **The two lists are not identical — check both when adding a domain.** As of 2026-08-24 the custom property carries `async-prd` (absent from this JQL baseline) and the JQL baseline carries `danshuitaihejie` (absent from the custom property). Neither gap has been closed; a domain added to one does not propagate to the other.
 
@@ -311,7 +345,7 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 | Join Mixpanel `client_domain` ↔ D1 `clientDomain` directly | Subdomain vs full hostname. Convert first. |
 | `macro_type='unknown'` = failure for graph/openapi/embed | Only valid for sequence/mermaid/plantuml. |
 | `space_key` as the space dimension on frontend events | Undefined on `macro_viewed` (0 of 81,878 fleet-wide, 7d). It belongs to backend macro-count snapshot events. Use **`confluence_space`**. Check with `mp_schema.py verify <event> <prop>`. |
-| Comparing a raw count across 2026-08-26, or ratioing a sampled event against an unsampled one | `diagram_attribution_shown` is 5%, `macro_export_*` 5–10%, `click` and friends 10%; the audience registration events are 1; `macro_viewed` repeats are 0.1 from the 2026-11 `view_of_day` release. Extrapolate `count / sample_rate` inside the query. See "Event sampling" above. |
+| Comparing a raw count across 2026-08-26, or ratioing a sampled event against an unsampled one | `diagram_attribution_shown` is 5%, `macro_export_*` 5–10%, `click` and friends 10%; the audience registration events are 1; `macro_viewed` repeats are 0.1 from the 2026-11 `view_of_day` release, 0.01 from the PR #1410 release. Extrapolate `count / sample_rate` inside the query. See "Event sampling" above. |
 | Validating a property against ONE tenant | A distinct count returns 1 both for an absent property (the value `undefined`) and for a real property at a one-space tenant. Always verify fleet-wide. |
 | `BooleanPropertyFilter` in MCP `Run-Query` when the output is a link or saved report | The executed query is correct, but the encoded state is malformed: the shared `report_url` re-runs with the filter flipped to `= true`, and a saved report (bookmark updated via query_id) renders the chip as `True` AND reverts every viewer edit — clicking 30D snaps back to the saved range because the UI cannot re-serialize the filter (hit 2026-07-23 and 2026-08-19, Coles board reports 91672617/91672628). Fix: string-encode boolean filters. For `tab_hidden`, use `{type:"string", propertyType:"string", operator:"equals", value:"false"}`; for customer-wide reports, use the `is_internal_client_domain` filter shown above. It returned the same 76,052-event seven-day population as the native boolean form on 2026-08-22. Results returned inline in the tool response are trustworthy either way. |
 | `viewer_load_failed` counts for `svg element not in render tree` across `v2026.09.220157` | Not comparable: that release carried PR #695, after which a hidden Mermaid macro waits instead of failing and emits nothing until `viewer_render_deferred` / `viewer_render_abandoned` / `macro_viewed.layout_wait_ms` (#706) ship. |

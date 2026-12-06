@@ -11,6 +11,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { bootstrapForgeViewer, type ViewerLoadDiagramResult } from '@/utils/viewerBootstrap';
 import { ensureDrawioViewerLoaded, whenDrawioMathSettled } from '@/utils/drawio/loadDrawioViewer';
@@ -23,6 +24,19 @@ import {
   normalizeGraphEditorMode,
 } from '@/utils/graph/graphEditorMode';
 import { getBoardDocumentLoadError, resolveGraphXml } from '@/utils/graph/boardDocument';
+import { findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
+import { draftKeyLookupLoadError, renderNothingForUnsyncedMacro, reportDraftKeyLookupFailed, scheduleDraftKeyLookupRetry } from '@/model/sync/unsyncedMacroView';
+
+// ADR-0013 5.4: content id found by draftKey for a flagged macro (draftKey,
+// no content id), resolved once in initializeMacro.
+let flaggedFoundId: string | undefined;
+let flaggedDraftKey: string | null = null;
+// Review item 7: the lookup failed (not "not found"): show the load-failed state.
+let flaggedLookupFailed = false;
+
+function effectiveContentId(context: any): string | undefined {
+  return resolveEffectiveCustomContentId(context) || flaggedFoundId;
+}
 
 async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
   const context = await initForgeContext();
@@ -33,9 +47,16 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
   // Includes the pasted-deeplink fallback: a graph macro created by
   // autoConvert has no config, and reading only config left it rendering an
   // empty canvas that stayed empty after editing.
-  const customContentId = resolveEffectiveCustomContentId(context);
+  const customContentId = effectiveContentId(context);
   const pageId = context.extension?.content?.id;
   if(!customContentId) {
+    // A flagged macro not on the page yet: the author's own local copy (the
+    // caller already hid the macro from everyone else).
+    if (flaggedDraftKey) {
+      const own = findOwnLocalCopy(context, localCopyTargets(undefined, flaggedDraftKey));
+      if (own) doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title } as Diagram;
+      else if (flaggedLookupFailed) loadError = draftKeyLookupLoadError();
+    }
   } else {
     // Viewer copy check is the zero-network cross-page comparison only. The
     // full-page ADF scan it replaces was ~15% of a graph render's p50
@@ -120,13 +141,7 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
         if (recovered?.value) {
           doc = recovered.value;
           doc.recoveredFromOrphan = true;
-          trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-            surface: 'viewer',
-            macro_type: 'graph',
-            recovered_id: String(recovered.id ?? ''),
-            is_copy: doc.isCopy ? 'true' : 'false',
-            ...(pageId && { page_id: pageId }),
-          });
+          reportLegacyCustomContentByUuidRestored(storageUuid, 'viewer', 'graph', recovered.id, doc.isCopy, pageId);
         }
       }
     }
@@ -192,8 +207,26 @@ function afterLoad(doc: Diagram | undefined) {
 }
 
 async function initializeMacro() {
-  await ensureDrawioViewerLoaded();
   const context = await initForgeContext();
+  // ADR-0013 5.4: a flagged macro is looked up by draftKey on the host page.
+  // Not found: only the author's browser (which holds the local copy) shows
+  // it; everyone else sees nothing (P4).
+  const flagged = await resolveFlaggedMacroForContext(context);
+  flaggedFoundId = flagged.foundId;
+  flaggedDraftKey = flagged.flagged ? flagged.draftKey : null;
+  if (flagged.flagged && !flagged.foundId
+    && !findOwnLocalCopy(context, localCopyTargets(undefined, flagged.draftKey))) {
+    if (flagged.lookup !== 'failed') {
+      renderNothingForUnsyncedMacro();
+      return;
+    }
+    flaggedLookupFailed = true;
+    reportDraftKeyLookupFailed('viewer', 'graph');
+    scheduleDraftKeyLookupRetry(flagged.draftKey);
+  }
+  // The author's own browser: sync state on the macro, background sync.
+  startAuthorSync(context, effectiveContentId(context), flagged.draftKey);
+  await ensureDrawioViewerLoaded();
   const graphEditorMode = normalizeGraphEditorMode(
     context.extension?.config?.[GRAPH_EDITOR_MODE_CONFIG_KEY],
   );
@@ -206,7 +239,7 @@ async function initializeMacro() {
     // Same id `loadDiagram` loads above, pasted-deeplink fallback included. It
     // is also the SWR cache key, so a raw config read here left a pasted graph
     // macro uncached (#561).
-    resolveContentId: resolveEffectiveCustomContentId,
+    resolveContentId: effectiveContentId,
     onError: (error) => {
       console.error('Error loading graph viewer', error);
     },
@@ -226,10 +259,12 @@ EventBus.$on('edit', async () => {
     // Resolved, not a raw config read (as forge-swagger-ui.ts does): a pasted
     // macro has no config id, and an undefined id makes the gate skip, so a
     // same-page duplicate of it was never caught.
-    customContentId: resolveEffectiveCustomContentId(ctx),
+    customContentId: effectiveContentId(ctx),
     macroType: 'graph',
   }))) return;
 
+  // A flagged macro forwards its draftKey and the content found by it.
+  const forwardedId = effectiveContentId(ctx);
   await openModal({
     resource: 'main',
     onClose: (payload: any) => {
@@ -239,6 +274,8 @@ EventBus.$on('edit', async () => {
     size: 'fullscreen',
     context: {
       macroMode: 'editor',
+      ...(forwardedId && !resolveEffectiveCustomContentId(ctx) ? { customContentId: forwardedId } : {}),
+      ...(flaggedDraftKey ? { draftKey: flaggedDraftKey } : {}),
     },
   });
 });

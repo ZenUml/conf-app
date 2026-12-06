@@ -1,0 +1,95 @@
+name: Macro icon probe
+
+# Once a day: GET each macro icon from the production backend and compare it with the released
+# file (scripts/ci/macro-icon-probe.mjs). The Forge manifest points the macro icons at
+# /macro-icon/<name>.png, so a broken endpoint breaks the insert menu for every customer.
+# The probe sends no Referer, so it writes no D1 row and no Mixpanel event.
+#
+# Notification: a failed run opens a GitHub issue titled "Macro icon endpoint probe failing", or
+# comments on the open one. This is the same mechanism as mermaid-seq-loc-sync.yml (issues: write,
+# gh issue). error-radar.yml posts to Slack with a webhook secret made for that job; this probe is
+# not wired to it.
+#
+# Why daily and not every 15 minutes: GitHub starts this repository's scheduled runs 8 to 19 hours
+# late (measured 2026-11-30: 02:23 UTC ran at 10:38, 03:00 UTC ran at 22:25), and a '*/15' schedule
+# did not start once in three hours. So this is a daily backstop, not an outage alarm. The release
+# smoke job (release.yml, "Smoke Test (Prod icons)") checks the same endpoint at every Lite and
+# Diagramly release. A faster alarm needs a scheduler outside GitHub.
+#
+# Base URLs: default is Lite and Diagramly production. Add Full (https://conf-full.zenuml.com) to
+# DEFAULT_BASES in the script, or pass it in the dispatch input, once Full serves the endpoint.
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      bases:
+        description: 'Base URLs, space or comma separated; empty = production Lite and Diagramly'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macro-icon-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          # setup-node v5 turns on the pnpm cache from package.json's packageManager field and
+          # then fails because pnpm is not installed. This job needs no dependencies.
+          package-manager-cache: false
+      # Production serves the icon files of the last release, not of main. Compare with
+      # those, so an icon change merged to main does not raise an alarm before it ships.
+      - name: Use the icon files of the latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh release list --limit 30 --json tagName,isDraft,publishedAt --jq '[.[] | select(.isDraft | not) | select(.tagName | test("-(lite|diagramly)$"))] | sort_by(.publishedAt) | last | .tagName // empty')
+          if [ -z "$tag" ]; then
+            echo "No published Lite or Diagramly release found; comparing with main."
+            exit 0
+          fi
+          git fetch --depth 1 origin "refs/tags/$tag"
+          for name in mermaid swagger drawio; do
+            if git cat-file -e "FETCH_HEAD:public/image/macro_icon_$name.png" 2>/dev/null; then
+              git show "FETCH_HEAD:public/image/macro_icon_$name.png" > "public/image/macro_icon_$name.png"
+            fi
+          done
+          echo "Comparing with the icon files of $tag."
+      - name: Probe macro icons
+        id: probe
+        env:
+          MACRO_ICON_PROBE_BASES: ${{ inputs.bases }}
+        run: node scripts/ci/macro-icon-probe.mjs
+      - name: Open or update the failure issue
+        # Any failed step, not only the probe: a broken setup step also stops the probe.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Macro icon endpoint probe failing"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still failing at $(date -u +%FT%TZ): $RUN_URL"
+          else
+            body=$(printf '%s\n' \
+              "The scheduled probe of GET /macro-icon/<name>.png on the production backend failed. If the manifest points the macro icons at this endpoint, customers see broken icons in the insert menu." \
+              "" \
+              "Run: $RUN_URL" \
+              "Script: scripts/ci/macro-icon-probe.mjs (the run log lists each failing check).")
+            gh issue create --title "$title" --body "$body"
+          fi

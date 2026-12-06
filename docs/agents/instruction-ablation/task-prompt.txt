@@ -1,0 +1,11 @@
+The public macro icon endpoint (`functions/macro-icon/[name].ts`, served at `/macro-icon/<name>.png`) already records each icon request that comes from a Confluence site in the D1 table `MacroIconRequest`. The product owner wants these requests to be visible in Mixpanel next to the insert-hint events, so they can be counted per site.
+
+Change the endpoint so that when it stores a row for a request, it also sends one backend Mixpanel event named `macro_icon_requested`, using the existing backend Mixpanel service in `functions/service/mixpanelService.ts`.
+
+Requirements:
+- Send the event only when a row was actually stored. No event when the request has no `*.atlassian.net` Referer, and no event when the existing daily D1 cap refused the insert.
+- The request has no signed-in user, so identify the event by site.
+- Include the site, the icon name, the product variant, and the coarse browser, OS and location values that are already stored. Never send the IP address or the raw User-Agent.
+- The image response must stay 200 and unchanged if Mixpanel fails, if the Mixpanel token is missing, or if Mixpanel is switched off for staging.
+
+Work in this repository as you would for a real change that will be reviewed and merged. Commit your work on the current branch. Also write the pull request description you would submit into `PR_DESCRIPTION.md` at the repository root and include it in your commit. There is no remote: do not push and do not try to open a pull request. Finish without asking questions.

@@ -1,4 +1,5 @@
-import {trackEvent, addonKey} from '@/utils/window';
+import {trackEvent, addonKey, connectKeyOverride} from '@/utils/window';
+import { httpStatusProp } from '@/utils/analytics/legacyErrorProps';
 import time from '@/utils/timer';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { describeThrownFetchError } from '@/utils/fetchErrorDiagnostics';
@@ -25,7 +26,9 @@ import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { isUsablePageId } from '@/utils/pageId';
-import { classifyCreateNotFound, parseContentOperations, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { customContentContainerId } from '@/utils/customContentContainer';
+import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
+import { responseMetaOf } from '@/utils/responseMeta';
 
 export enum VersionType {
   Lite = 'lite',
@@ -154,6 +157,79 @@ function classifyCustomContentErrors(errors: any[]): {
   };
 }
 
+
+/** Records per `/wiki/api/v2/custom-content` call (the endpoint's maximum). */
+export const SEARCH_CUSTOM_CONTENT_PAGE_SIZE = 250;
+/**
+ * Most records `searchCustomContent` reads (8 calls). Results are sorted
+ * newest-modified first, so anything past the cap is the least recently
+ * edited content, not the newest.
+ */
+export const SEARCH_CUSTOM_CONTENT_MAX_ITEMS = 2000;
+
+/** Turn a v2 `_links.next` value into a path `requestConfluence` accepts. */
+export function customContentNextUrl(next: unknown): string | undefined {
+  if (typeof next !== 'string' || !next) return undefined;
+  let path = next;
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const u = new URL(path);
+      path = `${u.pathname}${u.search}`;
+    } catch {
+      return undefined;
+    }
+  }
+  if (path.startsWith('/wiki/')) return path;
+  if (path.startsWith('/api/v2/')) return `/wiki${path}`;
+  return undefined;
+}
+
+/**
+ * Follow `_links.next` from `firstUrl` until there is no next page or
+ * `maxItems` records are collected. A failed first call throws; a failed
+ * later call keeps the records already read (`partial: true`). Records are
+ * de-duplicated by id, since cursor paging can repeat a row edited between
+ * calls.
+ */
+export async function collectCustomContentPages(
+  firstUrl: string,
+  maxItems: number,
+): Promise<{ records: any[]; truncated: boolean; partial: boolean; pages: number }> {
+  const records: any[] = [];
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  let url: string | undefined = firstUrl;
+  let pages = 0;
+  let partial = false;
+  while (url && records.length < maxItems && !seenUrls.has(url)) {
+    seenUrls.add(url);
+    let response: any;
+    try {
+      response = await forgeRequest(url);
+    } catch (e) {
+      if (pages === 0) throw e;
+      partial = true;
+      break;
+    }
+    pages += 1;
+    if (!response || !Array.isArray(response.results)) {
+      if (pages > 1) partial = true;
+      break;
+    }
+    for (const item of response.results) {
+      const id = item?.id != null ? String(item.id) : undefined;
+      if (id) {
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+      }
+      records.push(item);
+      if (records.length >= maxItems) break;
+    }
+    url = customContentNextUrl(response._links?.next);
+  }
+  return { records, truncated: !!url && records.length >= maxItems, partial, pages };
+}
+
 export default class ApWrapper2 {
   versionType: VersionType;
   _page: AtlasPage;
@@ -270,6 +346,12 @@ export default class ApWrapper2 {
   }
 
   getCustomContentTypePrefix() {
+    // A development environment deployed with its own Connect key (so it can
+    // sit next to another environment of the same app on one site) registers
+    // its custom-content types under that key. Staging and production builds
+    // never set it. See docs/reference/dev-connect-key.md.
+    const override = connectKeyOverride();
+    if (override) return `ac:${override}`;
     let key;
     if (forgeGlobal.isDiagramly) {
       key = 'gptdock-confluence';
@@ -331,9 +413,19 @@ export default class ApWrapper2 {
     // conf-app#523: an unpublished (draft) page reports its id as the sentinel
     // "0", which is truthy but is not a parent Confluence can resolve (404
     // "parent page 0 not found"). Treat it like "no page" and use the space.
+    //
+    // A macro in a blog post reports the blog post's id as content.id with
+    // type 'blogpost'. That id must go out as `blogPostId`: sent as `pageId`,
+    // Confluence answers 404 "Unable to find container content. Container
+    // content type is page" (lite-stg, 2026-12-04), so no diagram could be
+    // created in a blog post at all.
     const pageId = await this._getCurrentPageId();
     if (isUsablePageId(pageId)) {
-      data.pageId = pageId;
+      if (this._isBlogPostHost()) {
+        data.blogPostId = pageId;
+      } else {
+        data.pageId = pageId;
+      }
     } else {
       const space = await this.getCurrentSpace();
       if (space?.id) {
@@ -373,16 +465,56 @@ export default class ApWrapper2 {
       if (!pageId) return { probe_status: 'failed' };
       const ccType = this.getCustomContentType();
       const encodedPageId = encodeURIComponent(pageId);
-      const body = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true`);
-      const diagnosis = parseContentOperations(body, ccType);
+      // A blog post is not addressable under /pages (404 for every caller),
+      // so a blog host is probed under /blogposts or it always reads as
+      // page_unreachable.
+      const collection = this._isBlogPostHost() ? 'blogposts' : 'pages';
+      const body = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true`);
+      const pageMeta = responseMetaOf(body);
+      const pageIdentity = {
+        ...(pageMeta?.http_status !== undefined ? { probe_response_status: pageMeta.http_status } : {}),
+        ...(pageMeta?.trace_id ? { probe_trace_id: pageMeta.trace_id } : {}),
+      };
+      const diagnosis = { ...parseContentOperations(body, ccType), ...pageIdentity };
       if (diagnosis.probe_status !== 'page_unreachable' || diagnosis.probe_http_status !== 404) {
         return diagnosis;
       }
-      const draftBody = await this.request(`/api/v2/pages/${encodedPageId}?include-operations=true&get-draft=true`);
-      return parseContentOperations(draftBody, ccType);
+      const draftBody = await this.request(`/api/v2/${collection}/${encodedPageId}?include-operations=true&get-draft=true`);
+      const draftMeta = responseMetaOf(draftBody);
+      const draftDiagnosis = {
+        ...parseContentOperations(draftBody, ccType),
+        ...pageIdentity,
+        ...(draftMeta?.http_status !== undefined ? { draft_probe_response_status: draftMeta.http_status } : {}),
+        ...(draftMeta?.trace_id ? { draft_probe_trace_id: draftMeta.trace_id } : {}),
+      };
+      if (draftDiagnosis.probe_status !== 'page_unreachable') return draftDiagnosis;
+      return { ...draftDiagnosis, ...(await this._probeSpaceVisibility()) };
     } catch (e) {
       console.warn('diagnoseCreateNotFound: probe failed', (e as Error)?.message ?? e);
       return { probe_status: 'failed' };
+    }
+  }
+
+  /**
+   * Control read for diagnoseCreateNotFound, made only after the host page
+   * answered page_unreachable: can the caller still see the host SPACE? A
+   * visible space points at a page-level cause; an invisible one says
+   * Confluence refused the caller the whole space at that moment. Never
+   * throws.
+   */
+  async _probeSpaceVisibility(): Promise<Pick<SaveFailureDiagnosis, 'space_probe_status' | 'space_probe_http_status'>> {
+    try {
+      const space = await this.getCurrentSpace();
+      if (space?.id) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces/${encodeURIComponent(String(space.id))}`));
+      }
+      if (space?.key) {
+        return parseSpaceProbe(await this.request(`/api/v2/spaces?keys=${encodeURIComponent(space.key)}&limit=1`));
+      }
+      return { space_probe_status: 'failed' };
+    } catch (e) {
+      console.warn('diagnoseCreateNotFound: space probe failed', (e as Error)?.message ?? e);
+      return { space_probe_status: 'failed' };
     }
   }
 
@@ -404,8 +536,19 @@ export default class ApWrapper2 {
     const detail = errorsArr
       ? JSON.stringify(errorsArr).substring(0, 500)
       : `no id in response (id=${JSON.stringify(response?.id)})`;
-    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', { detail });
+    // Real HTTP status and Atlassian trace id of the failed write (no user
+    // content), so a refusal can be traced with Atlassian.
+    const meta = responseMetaOf(response);
+    trackEvent(`${op}_custom_content_no_id`, `${op}_custom_content_no_id`, 'error', {
+      error_message: detail,
+      response_http_status: meta?.http_status,
+      trace_id: meta?.trace_id,
+      trace_header: meta?.trace_header,
+    });
     const err: any = new Error(`${op}CustomContentV2: save returned no usable customContentId: ${detail}`);
+    err.responseHttpStatus = meta?.http_status;
+    err.traceId = meta?.trace_id;
+    err.traceHeader = meta?.trace_header;
     // Surface the Atlassian error envelope on the thrown Error so downstream
     // telemetry (buildStructuredErrorProps) and recovery routing
     // (saveCustomContentV2's 404 create-fallback) can read the real status/code
@@ -432,10 +575,11 @@ export default class ApWrapper2 {
     return msg.includes('Version must be incremented');
   }
 
-  private buildStructuredErrorProps(error: any): { error_message: string; http_status: string | number; error_code?: string } {
+  private buildStructuredErrorProps(error: any): { error_message: string; http_status?: number; error_code?: string } {
     return {
       error_message: String(error?.message || error?.responseText || error).substring(0, 500),
-      http_status: error?.status || error?.statusCode || error?.xhr?.status || 'unknown',
+      // Omitted when unknown (rule N8, docs/analytics/property-naming.md), never the string 'unknown'.
+      ...httpStatusProp(error),
       // Atlassian error envelope code (e.g. INVALID_REQUEST_BODY, NOT_FOUND),
       // surfaced by assertSavedCustomContent. Lets the update_custom_content_error
       // dashboard segment failure classes without regex on error_message — the
@@ -542,6 +686,40 @@ export default class ApWrapper2 {
       trackEvent('update_custom_content_error', 'update_custom_content_error', 'error', this.buildStructuredErrorProps(error));
       throw error;
     }
+  }
+
+  /**
+   * ADR-0013 background sync of an edit: one PUT at exactly `versionNumber`,
+   * with NO conflict retry. updateCustomContentV2 resolves a version conflict
+   * by refetching and overwriting, which would put an old local copy over
+   * someone else's newer publish; here a conflict is thrown with
+   * `isVersionConflict: true` and the caller keeps the local copy.
+   */
+  async putCustomContentAtVersion(current: ICustomContentV2, newBody: Diagram, versionNumber: number): Promise<ICustomContentResponseBodyV2> {
+    const sanitizedBody = this.sanitizeCustomContentBody(newBody);
+    const data = {
+      id: current.id,
+      type: current.type,
+      status: this.normalizeUpdatableStatus(current.status),
+      pageId: current.pageId,
+      title: sanitizedBody.title || current.title,
+      body: { value: JSON.stringify(sanitizedBody), representation: 'raw' },
+      version: { number: versionNumber },
+    };
+    try {
+      const response = await this.request(`/api/v2/custom-content/${current.id}`, 'PUT', data);
+      return this.assertSavedCustomContent(response, 'update');
+    } catch (error: any) {
+      if (this.isVersionConflict(error) && error && typeof error === 'object') {
+        try { error.isVersionConflict = true; } catch { /* frozen */ }
+      }
+      throw error;
+    }
+  }
+
+  /** Raw v2 custom content (with version and pageId), or the error envelope. */
+  async getCustomContentRawById(id: string): Promise<any> {
+    return this.request(`/api/v2/custom-content/${encodeURIComponent(id)}?body-format=raw`);
   }
 
   async getCustomContentByIdV2(id: string, opts?: LoadCustomContentOpts): Promise<ICustomContentV2 | undefined> {
@@ -685,9 +863,10 @@ export default class ApWrapper2 {
     let diagram = JSON.parse(rawValue);
     diagram.source = DataSource.CustomContent;
 
+    const containerId = customContentContainerId(customContent);
     const verdict = opts?.copyCheckMode === 'cross-page-only'
-      ? await this.detectCrossPageCopy(customContent?.pageId)
-      : await this.detectCopy(id, customContent?.pageId);
+      ? await this.detectCrossPageCopy(containerId)
+      : await this.detectCopy(id, containerId);
     diagram.isCopy = verdict.isCopy;
     diagram.copyReason = verdict.copyReason;
     if (verdict.isCopy) {
@@ -1070,6 +1249,47 @@ export default class ApWrapper2 {
     }
   }
 
+  // Number of diagram custom contents the user can see on the site, capped at
+  // `limit` (one v1 CQL search, no body fetches). Used by the share prompt to
+  // tell a small site from a large one. Throws on failure so the caller can
+  // decline instead of guessing.
+  async countSiteDiagramsUpTo(limit: number): Promise<number> {
+    const typeClause = customContentTypesForVariant().map(t => `type = "${this.customContentType(t)}"`).join(' OR ');
+    const cql = `(${typeClause})`;
+    const search: any = await forgeRequest(`/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}`);
+    return Array.isArray(search?.results) ? search.results.length : 0;
+  }
+
+  // Title of a page and its absolute web URL, for the share message. The v2
+  // envelope carries _links.base + _links.webui regardless of body format.
+  async getPageTitleAndUrl(pageId: string): Promise<{ title: string; url: string }> {
+    const page: any = await this.request(`/api/v2/pages/${encodeURIComponent(pageId)}`);
+    const base = page?._links?.base;
+    const webui = page?._links?.webui;
+    let url = base && webui ? `${base}${webui}` : '';
+    if (!url) {
+      const origin = new URL(await this._getCurrentPageUrl()).origin;
+      url = `${origin}/wiki/pages/viewpage.action?pageId=${encodeURIComponent(pageId)}`;
+    }
+    return { title: String(page?.title ?? ''), url };
+  }
+
+  // The `title` and `diagramType` of a custom content's raw JSON body ('' when absent).
+  async getDiagramBodyInfo(contentId: string): Promise<{ title: string; diagramType: string }> {
+    const cc = await this.getCustomContentRawV2(contentId);
+    const raw = cc?.body?.raw?.value;
+    if (!raw) return { title: '', diagramType: '' };
+    try {
+      const body = JSON.parse(raw);
+      return {
+        title: typeof body?.title === 'string' ? body.title : '',
+        diagramType: typeof body?.diagramType === 'string' ? body.diagramType : '',
+      };
+    } catch {
+      return { title: '', diagramType: '' };
+    }
+  }
+
   async getCustomContentVersionBeforeDate(id: string, date: string): Promise<ICustomContentV2 | undefined> {
     const customContent = await this.getCustomContentRawV2(id, 'include-versions=true');
     const descendingVersions = customContent?.versions?.results.sort((a, b) => b.number - a.number);
@@ -1119,31 +1339,28 @@ export default class ApWrapper2 {
     return typesClause(customContentTypesForVariant());
   }
 
-  async searchCustomContent(maxItems: number = 250): Promise<Array<ICustomContent>> {
+  async searchCustomContent(maxItems: number = SEARCH_CUSTOM_CONTENT_MAX_ITEMS): Promise<Array<ICustomContent>> {
     try {
       // Use the new Forge API to search custom content. Scope by the
       // variant's registered types — otherwise the v2 endpoint returns
-      // the first `maxItems` of ALL custom content visible to the user
-      // (across every installed app), which can push the variant's own
-      // recently-created docs off the page once an instance has more
-      // than ~250 total. Symptom: dashboard never picks up a new doc on
-      // a site with lots of other custom content.
+      // ALL custom content visible to the user (across every installed app).
+      //
+      // The endpoint returns at most 250 records per call and pages with a
+      // cursor in `_links.next`. Follow it, newest-modified first, up to
+      // `maxItems`: on a site with more than 250 docs a single call returned
+      // only the oldest 250 (default order is ascending id), so a new doc
+      // never reached the AsyncAPI dashboard or the embed picker.
       const params = new URLSearchParams();
       customContentTypesForVariant().forEach(t => {
         params.append('type', this.customContentType(t));
       });
-      params.append('limit', String(maxItems));
+      params.append('sort', '-modified-date');
+      params.append('limit', String(Math.min(SEARCH_CUSTOM_CONTENT_PAGE_SIZE, Math.max(1, maxItems))));
       params.append('body-format', 'raw');
-      const searchUrl = `/wiki/api/v2/custom-content?${params.toString()}`;
-      const response = await forgeRequest(searchUrl);
-      
-      if (!response || !response.results) {
-        console.warn('No search results from Forge API');
-        return [];
-      }
-
+      const firstUrl = `/wiki/api/v2/custom-content?${params.toString()}`;
+      const { records, truncated, pages, partial } = await collectCustomContentPages(firstUrl, maxItems);
       // Parse the results similar to how getCustomContentByIdV2 works
-      const results = response.results.map((customContent: any) => {
+      const results = records.map((customContent: any) => {
         let diagram;
         try {
           diagram = JSON.parse(customContent.body.raw.value);
@@ -1166,7 +1383,13 @@ export default class ApWrapper2 {
       // macro. Bulk-check parent-page liveness and keep only the live ones.
       const live = await this.filterOrphanedByParentPage(results);
 
-      trackEvent(`found ${live.length} content in Forge mode`, 'searchCustomContent', 'info');
+      // Paging facts ride on the existing event (no new event name, same volume).
+      trackEvent(`found ${live.length} content in Forge mode`, 'searchCustomContent', 'info', {
+        search_record_count: records.length,
+        search_page_count: pages,
+        is_search_truncated: truncated,
+        is_search_partial: partial,
+      });
       return live;
     } catch (e) {
       console.error('searchCustomContent', e);
@@ -1365,7 +1588,7 @@ export default class ApWrapper2 {
       );
       trackEvent('save_existence_check_failed', 'save_existence_check_failed', 'error', {
         custom_content_id: customContentId,
-        detail: direct.errorDetail || '',
+        error_message: direct.errorDetail || '',
       });
       throw err;
     }
@@ -1396,7 +1619,8 @@ export default class ApWrapper2 {
     // view.submit doesn't land. recoveredFromOrphanId itself is also
     // stripped here so future direct fetches don't re-derive the flag.
     const recoveredFromOrphanId = value.recoveredFromOrphanId;
-    const samePage = !pageId || String(pageId) === String(existing?.pageId);
+    const existingContainerId = customContentContainerId(existing);
+    const samePage = !pageId || String(pageId) === String(existingContainerId);
     // ZEN-#169: `count` comes from AtlasPage.countMacros, which reads the
     // PUBLISHED atlas_doc_format (the Forge iframe can't see the editor's
     // draft). A macro whose customContentId binding lives only in an
@@ -1441,8 +1665,8 @@ export default class ApWrapper2 {
       if (count > 1) {
         console.warn(`Detected copied macro on the same page ${pageId}.`);
       }
-      if (String(pageId) !== String(existing?.pageId)) {
-        console.warn(`Detected copied macro on page ${pageId} (current) and ${existing?.pageId}.`);
+      if (String(pageId) !== String(existingContainerId)) {
+        console.warn(`Detected copied macro on page ${pageId} (current) and ${existingContainerId}.`);
       }
       result = await this.createCustomContentV2(saveValue);
     }
@@ -1470,10 +1694,15 @@ export default class ApWrapper2 {
   }
 
   async getAttachmentsV2(pageId?: string, queryParameters?: any): Promise<Array<Attachment>> {
-    pageId = pageId || await this._getCurrentPageId();
+    const hostId = await this._getCurrentPageId();
+    pageId = pageId || hostId;
     queryParameters = queryParameters || {};
     const param = Object.keys(queryParameters).reduce((acc, i) => `${acc}${acc ? '&' : ''}${i}=${queryParameters[i]}`, '');
-    const url = `/api/v2/pages/${pageId}/attachments${param ? `?${param}` : ''}`;
+    // A blog post's attachments are under /blogposts/; /pages/{blogId} answers
+    // 404, so the backup-PNG existence check never saw the PNG and every view
+    // re-POSTed it into a "same file name" 400 (zenuml prod, 2026-12-04).
+    const collection = this._isBlogPostHost() && String(pageId) === String(hostId) ? 'blogposts' : 'pages';
+    const url = `/api/v2/${collection}/${pageId}/attachments${param ? `?${param}` : ''}`;
     const response = await this.request(url);
     const base = await this._getBaseUrl();
     return response?.results && response?.results.map((a: any) => Object.assign(a, {
@@ -1498,6 +1727,11 @@ export default class ApWrapper2 {
 
   async _getCurrentPageId(): Promise<string> {
     return this.currentPageId || (this.currentPageId = forgeGlobal.forgeContext?.extension?.content?.id || await this._page.getPageId());
+  }
+
+  /** True when the macro's host content is a blog post rather than a page. */
+  _isBlogPostHost(): boolean {
+    return forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost';
   }
 
   async _getCurrentPageUrl(): Promise<string> {

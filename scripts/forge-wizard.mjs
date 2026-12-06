@@ -6,6 +6,23 @@ import { spawn } from 'node:child_process'
 // (scripts/ci/manifest-edits.mjs) without installing dependencies.
 let confirm, input, select
 
+// Insert-menu icon counter: a variant with this edit loads the three macro icons
+// from GET /macro-icon/<name>.png on its own backend, so each load is one request
+// we can count (functions/macro-icon/[name].ts). ${BACKEND_API_BASE_URL} is the
+// Forge environment variable, so staging counts in staging and production in
+// production. An image URL in `icon` is not an egress entry, so this is not a
+// major version. Add it to a variant only when that variant's production backend
+// serves the endpoint; otherwise the insert menu shows a broken image.
+const macroIconEdit = (variant) => ({
+  description: 'Load the Mermaid, OpenAPI and Graph macro icons from the backend icon endpoint',
+  yqEvalExpr: ['mermaid', 'swagger', 'drawio']
+    .map(
+      (name) =>
+        `(.modules.macro[] | select(.icon == "resource:main;image/macro_icon_${name}.png")).icon = "\${BACKEND_API_BASE_URL}/macro-icon/${name}.png?v=${variant}"`,
+    )
+    .join(' | '),
+})
+
 /**
  * Single source of truth for all (app, environment) configuration required by Forge.
  * Keep this data local to this script so developers never need to memorize 28 scripts.
@@ -25,6 +42,7 @@ export const APPS = {
       production: 'https://conf-lite.zenuml.com',
     },
     manifestEdits: [
+      macroIconEdit('lite'),
       {
         description: 'Remove licensing (lite is free)',
         yqEvalExpr: 'del(.app.licensing)',
@@ -112,12 +130,14 @@ export const APPS = {
           'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page"))',
       },
       {
-        // Strip both `zenuml-asyncapi-macro` (page-rendered spec) and
-        // `zenuml-asyncapi-embed-macro` (embed reference) — only the
-        // asyncapi variant ships these.
-        description: 'Remove asyncapi macros (zenuml-asyncapi-macro + zenuml-asyncapi-embed-macro)',
+        // ADR-0005 "To lift" Half 1: Full ships the page-rendered AsyncAPI
+        // macro (`zenuml-asyncapi-macro`), stored under the shared
+        // `zenuml-content-sequence` type like Lite. Only the embed macro is
+        // stripped — it references `async-api-doc` documents, which stay
+        // asyncapi-variant-only along with the dashboard spacePage.
+        description: 'Remove asyncapi embed macro (zenuml-asyncapi-embed-macro; Full keeps zenuml-asyncapi-macro per ADR-0005)',
         yqEvalExpr:
-          'del(.modules.macro[] | select(.key | test("zenuml-asyncapi")))',
+          'del(.modules.macro[] | select(.key == "zenuml-asyncapi-embed-macro"))',
       },
       {
         description: 'Remove asyncapi custom content (async-api-doc)',
@@ -127,6 +147,12 @@ export const APPS = {
       {
         description: 'Remove asyncapi spacePage (zenuml-asyncapi-dashboard-page)',
         yqEvalExpr: 'del(.modules["confluence:spacePage"])',
+      },
+      {
+        // AsyncAPI Studio compiles JSON Schema validators at runtime via
+        // `new Function()`; same edit as Lite's and the asyncapi variant's.
+        description: "Allow 'unsafe-eval' in CSP (required by AsyncAPI Studio runtime schema compilation)",
+        yqEvalExpr: '.permissions.content.scripts = ["unsafe-eval"]',
       },
       {
         // Strip the Connect lifecycle module (connectModules) — kept in
@@ -206,6 +232,7 @@ export const APPS = {
     // NOT add a "remove embed macro" edit here. Staging and production CI
     // apply these same edits (scripts/ci/manifest-edits.mjs).
     manifestEdits: [
+      macroIconEdit('diagramly'),
       {
         // Diagramly keeps its own admin page (diagramly-admin-create-demo-page).
         description: 'Remove ZenUML-only globalSettings entry, globalPage and spacePage',
@@ -679,6 +706,12 @@ function getForgeEnvVarsForApp({ app, backendApiBaseUrl, appEnvironmentChoice, d
     if (devEnvVars.DIAGRAMLY_BACKEND_API_BASE_URL) {
       appEnvVars.DIAGRAMLY_BACKEND_API_BASE_URL =
         devEnvVars.DIAGRAMLY_BACKEND_API_BASE_URL
+    }
+    // A development environment that shares a site with another environment
+    // of the same app needs its own Connect key; build dist/ with the same
+    // CONNECT_KEY_OVERRIDE. See docs/reference/dev-connect-key.md.
+    if (devEnvVars.CONNECT_KEY_OVERRIDE) {
+      appEnvVars.CONNECT_KEY = devEnvVars.CONNECT_KEY_OVERRIDE
     }
   }
 

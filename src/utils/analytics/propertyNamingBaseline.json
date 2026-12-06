@@ -1,0 +1,30 @@
+{
+  "exceptions": [
+    {
+      "rule": "R5",
+      "name": "recoverable",
+      "reason": "An enum, not a string boolean: 'true' | 'false' | 'probe_failed' | 'probe_skipped_*'. Saved report 90507891 filters on \"false\". Decision G10, docs/analytics/property-naming.md."
+    }
+  ],
+  "baseline": [
+    {
+      "rule": "R6",
+      "name": "diagram_type",
+      "files": [
+        "src/model/Attachment.ts",
+        "src/services/debugBundle.ts"
+      ],
+      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05 so saved report 91344551 can move to macro_type. Remove on that date.",
+      "expires": "2027-01-05"
+    },
+    {
+      "rule": "R6",
+      "name": "diagram_kind",
+      "files": [
+        "src/utils/orphanTelemetry.ts"
+      ],
+      "reason": "G3 dual-write: sent beside macro_type until 2027-01-05. Remove on that date.",
+      "expires": "2027-01-05"
+    }
+  ]
+}

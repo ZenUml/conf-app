@@ -27,13 +27,47 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 
 ---
 
+## December 2026 emergency sampling
+
+**Boundary:** from the production release of PR #1401 (on or after 2026-12-04; each send path takes effect when its own deploy goes live) to `2027-01-01T00:00Z`. Code: `src/lib/decemberEmergencySampling.js`, window `isDecemberEmergencyBudgetActive()` in `src/lib/octoberBudgetWindow.js`. No remote switch; after the window the earlier rates return without a deploy. Goal: the whole Mixpanel project at about 20k events a day.
+
+Each rate multiplies the rate the event already had. Every kept event carries its final keep probability as `sample_rate`. Error and failure events are never sampled.
+
+| Event | Selection | Final `sample_rate` | Send paths |
+|---|---|---|---|
+| `macro_viewed` | stable 10% user cohort, after the per-day dedupe, **only from the #1401 release until the release that removed it** (owner ruling 2026-12-04: macro_viewed takes no sampling beyond its per-day dedupe) | in that span: first view `0.1`, repeat `0.01`; after it: first view none, repeat `0.01` | browser (`trackRenderTime.ts`) |
+| `page_editor_opened` | the same user cohort, after the 30-day dedupe | `0.1` | browser (`pageEditorOpened.ts`) |
+| `title_draft_requested` | `pending` / `no_diagram` 1% (was 10%); `ready` unchanged | `0.01`; `ready` none | browser (`titleDraft/offer.ts`) |
+| `agent_link_mcp_button_shown` | `toolbar` / `more_menu` 10% after the daily dedupe; promo placements unchanged | `0.1`; promo none | browser (`GenericViewer.vue`) |
+| `macro_icon_requested` | 10% | `0.1` | Pages function (`functions/macro-icon/[name].ts`) |
+| `png_export_state_changed` | 10% of current | browser `0.01`, Forge export `0.01`, Pages function `0.1` | browser (`model/Attachment.ts`), Forge function (`src/export.js`), Pages function (`functions/forge-upload-attachment.ts`) |
+| `related_diagrams_lookup_succeeded`, `related_token_indicators_shown`, `diagram_audience_registration_succeeded` | 10% of current | `0.01` | browser |
+| `license_notice_shown` | not sampled; once per user x site x UTC day (see its entry) | none; `coverage_unit: "user_site_utc_day"` | browser |
+
+**Stable user cohort.** A user is in the cohort when `userSampleBucket(accountId) < 0.1` (FNV-1a plus murmur3 finalizer over the Atlassian account id). Only the account id enters the decision: the same user is in or out for every macro, event, site, day and experiment arm. A viewer with no account id is sampled per occurrence at 10%. Python port for analysis: `.claude/skills/mixpanel/scripts/user_cohort.py`, checked against the same golden vectors (`tests/unit/fixtures/user-cohort-vectors.json`).
+
+**Rules for reports and scripts that span the boundary:**
+
+- Totals: weight each event by `1 / sample_rate` (JQL: `mixpanel.reducer.sum(function(e){var r=Number(e.properties.sample_rate);return r>0&&r<=1?1/r:1;})`; helper `sampling_boundary.py`). Raw row counts drop about 10x (or 100x for the 0.01 rows) at the boundary.
+- Exact user counts and per-macro coverage after the boundary are **not comparable** with before. For `macro_viewed` and `page_editor_opened` only 10% of users report, so distinct users, distinct macros viewed, "first view" dates and per-site activity are lower bounds; a small site can show zero viewers. Multiply cohort user counts by 10 only as an estimate.
+- Experiment arms (insert hint): both arms use the same cohort, so they share one denominator. Restrict any unsampled event joined with `page_editor_opened` or `macro_viewed` (for example `insert_hint_*`, `macro_create_succeeded`) to cohort users with `user_cohort.in_cohort(user_account_id)`.
+- Tell new data from old by date plus `sample_rate` and `app_version`; `license_notice_shown` also carries `dedupe_version: 2`.
+
+Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` already weights by `sample_rate`.
+
+---
+
 ## Macro lifecycle
 
 ### `macro_viewed`
 
 **Trigger:** Every time a diagram macro finishes rendering — both viewer (display mode) and editor mode. Fired by `trackRenderTime()` in `src/utils/analytics/trackRenderTime.ts`.
 
-**Sampling (from 2026-11):** the first render of a macro on a surface per browser per UTC day is always sent with `view_of_day: "first"`. Later renders that day are sent at 10% with `view_of_day: "repeat"` and `sample_rate: 0.1` (`src/utils/analytics/macroViewOfDay.ts`). Count total renders as `sum(1 / sample_rate)`; count distinct viewers, macros and tenants from the events as before. Events without `view_of_day` (older builds, or a browser without storage) are unsampled. Timing percentiles (`duration_ms`, `cache_state`) read from a mix of all first views and a 10% sample of repeats, so weight by `1 / sample_rate` when repeat renders matter.
+**Rule (owner, 2026-12-04):** the per-day dedupe below, with repeats at `0.01`, is the only sampling `macro_viewed` may take. No budget window, user cohort, name-keyed rate or emergency factor may cut it further; cut another event instead. Enforced by `src/utils/analytics/macroViewedSamplingRule.spec.ts`. The one exception in history: the December 2026 user cohort, from the #1401 release (2026-12-04) until the release that removed it.
+
+**Sampling (from 2026-11):** the first render of a macro on a surface per browser per UTC day is always sent with `view_of_day: "first"`. Later renders that day are sent at 10% with `view_of_day: "repeat"` and `sample_rate: 0.1` (`src/utils/analytics/macroViewOfDay.ts`); from the release of PR #1410 at 1% with `sample_rate: 0.01`. Count total renders as `sum(1 / sample_rate)`; count distinct viewers, macros and tenants from the events as before. Events without `view_of_day` (older builds, or a browser without storage) are unsampled. Timing percentiles (`duration_ms`, `cache_state`) read from a mix of all first views and a sample of repeats (10%, then 1%), so weight by `1 / sample_rate` when repeat renders matter.
+
+**December 2026:** only a stable 10% user cohort sends this event; first views carry `sample_rate: 0.1`, repeats `0.01`. See [December 2026 emergency sampling](#december-2026-emergency-sampling) before counting viewers or macros.
 
 | Property | Notes |
 |---|---|
@@ -411,7 +445,6 @@ Same properties as `paywall_triggered` with `action_type: "page_editor_create"`.
 
 | Property | Notes |
 |---|---|
-| `trigger_source` | `"header_badge"` (legacy compat field kept for saved Mixpanel queries) |
 | `action_type` | `"page_editor"`, `"page_editor_create"`, or `"fullscreen_viewer"` |
 | `macro_count` | Current space macro count |
 
@@ -424,7 +457,7 @@ Same properties as `paywall_triggered` with `action_type: "page_editor_create"`.
 | Property | Notes |
 |---|---|
 | `action_type` | Surface that triggered the modal |
-| `time_spent` | Seconds the modal was open (integer) |
+| `modal_open_duration_ms` | Milliseconds the modal was open. Replaced `time_spent` (seconds) from the release after 2026-12-05 |
 | `macro_count` | Current space macro count |
 
 ---
@@ -493,7 +526,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `surface` | `"modal"` or `"page_banner"` |
 | `ui_component` | `"modal"` or `"banner"` |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to copy click |
+| `modal_open_duration_ms` | Milliseconds from modal shown to copy click. Replaced `time_to_decision` (seconds) |
 | `macro_count` | Current space macro count |
 
 ---
@@ -509,7 +542,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `ui_component` | `"modal"` |
 | `expanded` | `true` when expanding, `false` when collapsing |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to toggle |
+| `modal_open_duration_ms` | Milliseconds from modal shown to toggle. Replaced `time_to_decision` (seconds) |
 
 ---
 
@@ -525,7 +558,31 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 | `copied_request_details` | Whether the user also copied the request details at the same time |
 | `request_url` | The admin request URL that was opened |
 | `action_type` | Which paywall surface opened the modal |
-| `time_to_decision` | Seconds from modal shown to click |
+| `modal_open_duration_ms` | Milliseconds from modal shown to click. Replaced `time_to_decision` (seconds) |
+
+---
+
+### `license_notice_shown`
+
+**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay (at most one per browser x site x UTC day).
+
+**Metric change, effective with the release of PR #1401 (2026-12):** the event is sent **once per user x site x UTC calendar day** (`licenseNoticeShownOfDay`, `src/features/licenseNotice/noticeOccurrence.ts`), carrying `dedupe_version: 2` and `view_of_day: "first"`. The notice still renders on every diagram; only the event is deduplicated. Count it as user-days or distinct users, **not** as times shown.
+
+| `dedupe_version` | Rule | What one event means |
+|---|---|---|
+| `2` | first notice per user (`accountId`) x site x UTC day; later notices that day send nothing | one user-day of exposure |
+| absent | earlier builds (2026-11-16 to the PR #1401 release): first per browser x macro x UTC day, repeats at 10% with `sample_rate: 0.1` | one diagram view (weight `1 / sample_rate`) |
+
+Deduplicated events also carry `coverage_unit: "user_site_utc_day"`, a marker that the event is a coverage record, not a sample (no `sample_rate`). A browser that cannot store the record sends the event on every mount with `dedupe_version: 2`, no `view_of_day` and no `coverage_unit`. Known limits: the record lives in the browser's `localStorage`, so the same user on two browsers or devices sends one event per browser per day, and a viewer without an account id shares one record per browser and site. A window that spans the release drops about 16x in raw events with no change in exposure (2026-12-01..03: ~4,050 events/day over ~250 user-days/day); compare by users across the boundary.
+
+| Property | Notes |
+|---|---|
+| `feature_area` | `"license_notice"` |
+| `surface` | `"viewer"` / `"fullscreen"` |
+| `license_notice_basis` | why the notice is shown, when known |
+| `enforcement_stage`, `macro_count` | Lite site-policy notice only |
+| `view_of_day` | `"first"`; absent when the browser cannot remember |
+| `dedupe_version` | `2`; absent on events from earlier builds |
 
 ---
 
@@ -665,8 +722,11 @@ The release-notes strip in the shared `confluence:pageBanner` host (`src/compone
 
 | Property | Notes |
 |---|---|
-| `diagram_kind` | `sequence \| graph \| openapi \| embed` |
-| `recoverable` | Probe verdict, or `probe_skipped_no_page_id` / `probe_skipped_no_probe_result` when no probe ran |
+| `macro_type` | `sequence \| graph \| openapi \| embed` (canonical name, sent from the release after 2026-12-05) |
+| `diagram_kind` | Same value as `macro_type`; dual-write until 2027-01-05, then removed |
+| `recoverable` | Enum, not a boolean: probe verdict `true`/`false`/`probe_failed`, or `probe_skipped_no_page_id` / `probe_skipped_no_probe_result` when no probe ran |
+| `probe_error_message` | Probe exception message (was `probe_error`) |
+| `recovered_custom_content_id` | Custom content the orphan was recovered to (was `recovered_id`) |
 | `recovery_used` | Whether a recovered sibling was used |
 | `direct_fetch_status` | Outcome of the by-id fetch that preceded any probe: `ok \| not_found \| other_error` |
 | `direct_fetch_http_status` | HTTP status from the first structured Confluence error (absent for thrown / malformed) |

@@ -6,7 +6,7 @@ Full no longer waits for Lite, and the optional Full lane switch is removed.
 See [ADR-0007's superseding decision](../adr/0007-release-order-aware-pipeline.md#superseding-decision--all-four-staging-variants-are-peers-2026-10-09)
 and [pipeline graphs](pipeline-graphs.md). The measurements below describe the
 historical configurations; the new main runtime needs observation after merge.
-Production release order remains Diagramly → Lite → Full after the seven-day soak.
+Production release order remains Diagramly → Lite → Full after the 8-hour Lite soak with an error-growth check.
 
 What a release costs in wall-clock, where the minutes go, and which of them
 were cut on 2026-09-11 (ADR-0006). Re-measure before changing anything here;
@@ -317,7 +317,7 @@ Each row lands as its own PR and gets its measurement added here.
 | Tag taxonomy (`tests/e2e-tests/config/tags.ts`: surface × diagram type × concern) on all 53 top-level blocks of the 52 specs, policed by `tests/unit/e2eTags.spec.ts` | landed (the PR after #673) | no timing change by itself — `--grep @smoke` still selects the same 7 tests |
 | Path→tag map (`impact-map.mjs`) + `scripts/e2e-select.mjs`; the `select` job narrows the Lite E2E on PR runs; `select-ai` logs only | landed (the PR after #674); see *PR test selection* below | 18 of the last 40 merged PRs would have run a selection instead of the full suite |
 | Release `@smoke` counts as PVT (release-app skill) | landed | one browser session fewer per release |
-| 7-day Full soak | unchanged | revisit with data |
+| Full soak | 7 days → 24 h → 8 h with an error-growth check (2026-11-25) | `release-app/scripts/soak_errors.py` |
 
 ## Open questions (not decided by ADR-0006)
 
@@ -357,3 +357,8 @@ pipeline would do next, not what it does now.
    job timings before changing the matrices; the gain is bounded at ~30s
    because the queue only delayed the DrawIO tail by that much past Lite
    shard 2/8.
+
+## Agent summary (moved from root CLAUDE.md, 2026-12-04)
+
+Where the minutes of a release go, what was cut and why: [docs/ops/release-pipeline-time-budget.md](../ops/release-pipeline-time-budget.md) and [ADR-0006](../adr/0006-release-pipeline-optimised-for-wall-clock.md) / [ADR-0007](../adr/0007-release-order-aware-pipeline.md). Two consequences that look like mistakes: the staging E2E jobs do **not** wait for the unit tests (the drafts do), and the production release smoke runs only the `@smoke` tier (the nightly smoke keeps the full suite) and is the PVT. All four staging E2E lanes on `main`, and all four daily regression transactions, run independently after one shared D1 migration gate; each main validator requires its own successful deploy and authentication. `main` and daily regression share the `conf-app-staging` concurrency group with `queue: max`: one run owns staging at a time, and up to 100 runs can wait. PR validation queues separately in `conf-app-pr-slot`. A run can start long after it was created; inspect the concurrency group and measure from its first job's `created_at`. `e2e-rerun.yml` can re-run a cancelled pending main push if it is still the tip and no other run covers that SHA. PR E2E requires a collaborator decision tied to the current head and complete diff (`docs/policies/pr-test-decisions.md`); a `selected` decision survives `main` commits that touch none of the PR's files, and `PR validation` deploys only after the decision check passes. Use `pr-labeling` at creation/update: select exact Feature × Interface pairs from `IMPACT-MAP.md`, retaining smoke, directly changed specs and known dependencies. Missing, stale or unresolved decisions enter `test:triage` and block PR E2E; the remedy is a pair-based decision, and a PR never runs the full suite ([rule](../policies/pr-test-decisions.md#no-full-run-in-the-pr-flow)). Labels display the decision and do not authorize execution. Unit/build checks remain independent; preview/export and staging E2E recheck trusted authorization. Main selects smoke, directly changed E2E specs and known helper dependencies, plus Jev-selected categories from each complete variant inventory. Public CI and selector paths also go to Jev on main; sensitive or incomplete diffs and missing or invalid decisions retain full coverage. Re-measure before changing shard counts — layouts are in the job comments, not derivable by hand.
+

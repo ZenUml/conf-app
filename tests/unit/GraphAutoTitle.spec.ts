@@ -20,7 +20,8 @@ vi.mock('@/model/store2', async () => {
   return { default: { state, dispatch } }
 })
 vi.mock('@/apis/aiGenerateTitle', () => ({ default: vi.fn() }))
-vi.mock('@/apis/aiTitleFeatureFlag', () => ({ resetFeatureFlagsForTests: vi.fn() }))
+const { localFirst } = vi.hoisted(() => ({ localFirst: { on: true } }))
+vi.mock('@/apis/aiTitleFeatureFlag', () => ({ resetFeatureFlagsForTests: vi.fn(), isLocalFirstSyncEnabled: vi.fn(async () => localFirst.on) }))
 vi.mock('@/utils/toast', () => ({ toast: vi.fn() }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
 
@@ -177,6 +178,35 @@ describe('Graph macro AI auto-title (DrawIoExtension + DrawIoHeader)', () => {
     expect(aiGenerateTitle).toHaveBeenCalledWith({ dsl: LABELLED_DSL, type: 'flowchart' })
     expect(store.dispatch).toHaveBeenCalledWith('updateTitle', TITLE)
     expect(resolved).toBe(TITLE)
+    void wrapper
+  })
+
+  // ADR-0013 batch 1 (G3): Publish is never held for a title. With nothing
+  // to name the graph from, it is "Untitled diagram" at once.
+  it('window.ensureTitle names an unlabelled graph "Untitled diagram" instead of waiting', async () => {
+    localFirst.on = true
+    const wrapper = mountGraphTitle(EMPTY_GRAPH)
+    await flushPromises()
+    ;(window as any).graphXml = EMPTY_GRAPH
+    const resolved = await (window as any).ensureTitle()
+    expect(resolved).toBe('Untitled diagram')
+    expect(store.dispatch).toHaveBeenCalledWith('updateTitle', 'Untitled diagram')
+    void wrapper
+  })
+
+  // Flag OFF = release 2 (division decision 2026-12-05): with nothing to name
+  // the graph from, Publish waits for a title and the input shows the error.
+  it('flag OFF: window.ensureTitle waits for a title instead of naming the graph', async () => {
+    localFirst.on = false
+    const wrapper = mountGraphTitle(EMPTY_GRAPH)
+    await flushPromises()
+    ;(window as any).graphXml = EMPTY_GRAPH
+    let settled = false
+    ;(window as any).ensureTitle().then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    expect(store.dispatch).not.toHaveBeenCalledWith('updateTitle', 'Untitled diagram')
+    localFirst.on = true
     void wrapper
   })
 })

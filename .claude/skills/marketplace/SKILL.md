@@ -102,6 +102,11 @@ Traps (all hit in the 2026-11 install-drop research; the script encodes the firs
 6. **The brand/generic split is a lens, not a finding.** It was chosen after the data was seen; small counts. Say so when you report it.
 7. **In-product rank has no API.** Read it as a site admin on a staging site: `https://<site>/wiki/marketplace/discover?q=<term>&page=N`, 24 results a page, app names are the level-4 headings (agent-browser `atlassian` profile). A click on a result opens `/wiki/marketplace/discover/objects/<productId>` inside the product.
 8. **GA4 of the listing (property 420159616) has two paths.** The website page `/apps/<appId>/...` and, from about 2026-09-21, the in-product page `/wiki/marketplace/discover/objects/<productId>`. A table search for the app id misses the second; search `discover` too.
+9. **GA4 "Traffic acquisition" cannot show Marketplace search as a source.** It has no `marketplace.atlassian.com / referral` row: navigation inside the Marketplace lands in `(direct) / (none)`. Google, customer `*.atlassian.net` sites, zenuml.com and ChatGPT (`chatgpt.com / referral` and `chatgpt.com / ai-assistant`) do show. `127.0.0.1` / `localhost` rows are our own tools: take them out of the total.
+10. **The previous page is the "Page referrer" dimension, and only an Exploration has it.** Free form, rows `Page referrer` (+ `Page path + query string`), value `Views`. Explorations on this property hold 2 months: an earlier start date is rejected with "Enter a day, month, and year". Rows whose referrer is the listing itself are tab switches (Overview, Pricing, Reviews), about a quarter of all views: remove them before you count entries. Saved example: "Listing page referrer (2026-11-28)".
+11. **A click on a search-result card is in-page navigation, so its referrer is `(not set)`.** Tested 2026-11-28: the page is not reloaded and `document.referrer` stays empty. Only a card opened in a new tab carries the `/search?...query=<term>` referrer. Report Marketplace search as a range: lower bound = views with a `/search` referrer; upper bound = that plus `(not set)` views whose landing URL has the card-link form `?hosting=cloud&tab=overview` (category and vendor pages use the same form). For 2026-09-27..11-27: 12 to 57 of 306 entry views (4% to 19%), Google 29. Not observed: the GA request itself (the test browser had no cookie consent).
+12. **Reading GA4 rows through the Chrome extension.** Tool output that contains a query string is blocked; classify the rows inside the page script and return counts only. With two row dimensions the Exploration prints a row in one of two shapes: `N<TAB>referrer<TAB>path` then the count, or `N<TAB>(not set)`, the path on the next line, then the count. Parse both and check that the parsed sum equals the Total row (a parser for one shape reads only part of the table).
+13. **Our own visits are in the listing data: filter Australia out, and say so.** Exploration filter `Country does not exactly match Australia`. For 2026-09-27..11-27 Australia was 94 of 417 views (23%): every landing URL of the form `?tab=overview&hosting=cloud`, most `/vendors/` and `/manage/` referrers, and the "zenuml lite" site search. The filter also removes real Australian customers, so report both readings. With it, Marketplace search is 11 to 46 of 228 entry views (5% to 20%), Google 22.
 
 ## Quick start
 
@@ -113,6 +118,7 @@ python3 $S --app full renewals --from 2026-07-01 --to 2026-07-31   # renewals du
 python3 $S --app full renewals --from 2026-07-01 --to 2026-07-15 --billing annual --paid-only
 python3 $S --app full overdue --paid-only                          # real payers past-due / lapsing
 python3 $S --app full revenue --period annual --top 20             # biggest annual customers
+python3 $S arr [--asof YYYY-MM-DD] [--app diagramly]               # run-rate ARR, all revenue apps by default
 python3 $S --app all client example-tenant-g                       # one client's full history
 python3 $S --app lite tier example-tenant-a                        # tier / license for a tenant
 python3 $S whois example-tenant-a                                  # domain -> cloudId, users, paying?, lifetime $ (one card)
@@ -134,12 +140,13 @@ Unit check (no network, no credentials): `python3 .claude/skills/marketplace/scr
 
 | command | what it answers |
 |---|---|
-| `renewals --from D --to D` | Licenses whose `maintenanceEndDate` falls in the window, joined with lifetime revenue, billing period, and paid-through date. Filter with `--billing annual\|monthly` and `--paid-only`. This is the "who renews / is due between X and Y" query. |
-| `overdue [--asof D]` | Clients whose paid coverage has lapsed, who are in grace, or who have no payment method. `--paid-only` restricts to real payers (lifetime vendor $ > 0). Sorted by lifetime value so the customers worth an email float to the top. |
+| `renewals --from D --to D` | Licenses whose `maintenanceEndDate` falls in the window, joined with lifetime revenue, billing period, and paid-through date. Filter with `--billing annual\|monthly` and `--paid-only`. This is the "who renews / is due between X and Y" query. Lifetime $ is per licence row: each transaction goes to the row with its entitlement number, else to one row of its (site, app), so a site with an ended paid row and a new trial or `LEGACY_FREE` row shows the money once. |
+| `overdue [--asof D]` | Clients whose paid coverage has lapsed, who are in grace, or who have no payment method. `--paid-only` restricts to real payers (lifetime vendor $ > 0). Sorted by lifetime value so the customers worth an email float to the top. Lifetime $ is per licence row, as in `renewals`. |
 | `client <name>` | Full license + transaction history for one tenant (text search on company/slug). Use for "did they ever pay / how much / what plan". |
 | `revenue [--period] [--top N]` | Top paying clients by lifetime vendor $, with billing period and paid-through. `--period annual\|monthly`. |
+| `arr [--asof D] [--top N]` | Run-rate ARR: one row per active (tenant, app) subscription, list and vendor amounts, totals by app, top-5/10 and monthly-billed share. All revenue apps unless `--app` is passed. Do not hand-roll ARR from "the latest transaction": a same-day true-up, a split annual invoice or a refunded duplicate each gave a wrong figure on 2026-12-01. The command values every charge covering the as-of date, net of refunds; a renewal up to 7 days late keeps its rate and is marked `pending`. Rows follow the active licence, so a site whose licence row lags (still `EVALUATION` after a purchase) is counted from its charges. |
 | `tier <domain>` | Quick tier + license-type + status for a tenant (the number that drives Full-plan pricing). |
-| `whois <domain>` | One card across installed apps: identity, users, license state and transaction-based summaries. Joins cloudId + product; verify entitlement, raw status and source IDs from exports before payment conclusions (see helper limitation above). Lite automatically checks remote Stripe/KV space licenses; `--no-kv` / `--local` leave that check undone. On 401 the card prints `FIX: npx wrangler login`. On a slug miss, suggests near-match hosts; cloudId can fall back to `_edge/tenant_info`. |
+| `whois <domain \| E-number>` | One card across installed apps (an entitlement number, host or app, as in a licence link, is resolved to its site first): identity, users, license state and transaction-based summaries. Joins each transaction to one licence row (entitlement number, else one row of the same cloudId + product), so `total_lifetime_vendor` counts it once; verify entitlement, raw status and source IDs from exports before payment conclusions (see helper limitation above). Lite automatically checks remote Stripe/KV space licenses; `--no-kv` / `--local` leave that check undone. On 401 the card prints `FIX: npx wrangler login`. On a slug miss, suggests near-match hosts; cloudId can fall back to `_edge/tenant_info`. |
 | `sync` | Snapshot **all** apps' licenses + transactions into a local SQLite DB (`scripts/marketplace.db`, ~1.7k licenses + ~5k tx, ~14s). Then add `--local` to ANY command to run against the snapshot (sub-100ms, offline, no creds). |
 
 ### Local snapshot (`sync` + `--local`) — for batch & cross-source joins
@@ -167,6 +174,10 @@ A refresh writes a separate database and replaces the current snapshot only afte
   stay `active` and keep using the app long after `paid_thru` — don't read `active` as "paid".
 
 An overdue-payment candidate needs historical reported settlement plus a dated coverage/payment-risk signal. A newer order may already complete the buying process while settlement remains unconfirmed. Keep that case separate from an absent renewal, and never infer missing purchase or failed payment from Open alone.
+
+### `LEGACY_FREE` is a lapsed subscription
+
+A `LEGACY_FREE` licence is an ended paid subscription whose app was not uninstalled; its `status` can still be `active`. Never read it as a paying customer or a valid free licence. Definition, cases and observed numbers: [docs/marketplace/legacy-free.md](../../../docs/marketplace/legacy-free.md).
 
 ### cloudId ≠ customer — the site-migration false-churn trap
 

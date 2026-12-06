@@ -95,16 +95,18 @@
       </p>
     </div>
 
-    <!-- The editor closed but the page could not be re-read, so we cannot say
-         whether a diagram was saved. Never fall through to the list: that would
-         wipe visible diagrams and report a save as a cancellation. -->
+    <!-- The editor closed but the page could not be re-read, even after quiet
+         retries, so we cannot say whether a diagram was saved. Never fall
+         through to the list: that would wipe visible diagrams and report a save
+         as a cancellation. A quiet status (ADR-0013 P1, IMPACT-MAP F47): no
+         "Couldn't" headline, and no claim about where the diagram is. -->
     <div v-else-if="createUnresolved" class="byline__body byline__body--stack" data-testid="byline-create-unresolved">
       <div class="banner">
         <div class="banner__text">
-          <div class="banner__title">Couldn't check what you saved</div>
-          <div class="banner__sub">If you saved {{ noun.aOne }} it's on the page — we just can't read the list right now.</div>
+          <div class="banner__title">The list hasn't refreshed yet</div>
+          <div class="banner__sub">If you saved {{ noun.aOne }}, it will show here when the list refreshes.</div>
         </div>
-        <button type="button" class="btn-secondary" data-testid="byline-retry-create" @click="onRetryCreate">Try again</button>
+        <button type="button" class="btn-secondary" data-testid="byline-retry-create" @click="onRetryCreate">Check again</button>
       </div>
     </div>
 
@@ -355,6 +357,7 @@
 </template>
 
 <script setup lang="ts">
+import { REREAD_RETRY_DELAYS_MS } from '@/utils/byline/rereadRetry'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import globals from '@/model/globals'
 import forgeGlobal, { openModal } from '@/model/globals/forgeGlobal'
@@ -371,6 +374,7 @@ import {
   summarizeDiagrams,
   summarizeListing,
   sortPageDiagrams,
+  resolvePlacedOrder,
   typeLabel,
   toMacroType,
   toModalDiagramType,
@@ -418,12 +422,15 @@ const thumbs = ref<Record<string, string>>({})
  *  be read. Unknown must NOT read as "nothing is placed": that would label every
  *  diagram on the page as stray. See `isUnplaced`. */
 const placedOrder = ref<string[] | undefined>(undefined)
-const placedIds = computed(() => (placedOrder.value ? new Set(placedOrder.value) : undefined))
+// ADR-0013 5.4: a flagged macro's draftKey token resolves to the content it
+// names, so synced-but-not-yet-Bound content is "on this page".
+const resolvedPlacedOrder = computed(() => (placedOrder.value ? resolvePlacedOrder(placedOrder.value, diagrams.value) : undefined))
+const placedIds = computed(() => (resolvedPlacedOrder.value ? new Set(resolvedPlacedOrder.value) : undefined))
 
 /** The list as the page reads it — macro order first, then anything unplaced by
  *  creation time. `diagrams` itself stays in API order: it is the snapshot the
  *  create-diff and every analytics count are taken from. */
-const orderedDiagrams = computed(() => sortPageDiagrams(diagrams.value, placedOrder.value))
+const orderedDiagrams = computed(() => sortPageDiagrams(diagrams.value, resolvedPlacedOrder.value))
 
 /**
  * Is this diagram absent from the page it is stored on?
@@ -1134,8 +1141,27 @@ async function onAddDiagram(macroType: MacroTypeValue, diagramType: string) {
 /**
  * Re-read the page after the editor closes. A new id means the user saved;
  * no new id means they cancelled, and the modal simply returns to the list.
+ * A re-read that cannot answer is retried quietly (REREAD_RETRY_DELAYS_MS)
+ * before the unresolved status is shown.
  */
 async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const final = attempt >= REREAD_RETRY_DELAYS_MS.length
+      const resolved = await resolveCreatedDiagram(before, macroType, final)
+      if (resolved || final) return
+      await new Promise((r) => setTimeout(r, REREAD_RETRY_DELAYS_MS[attempt]))
+    }
+  } finally {
+    creating.value = false
+  }
+}
+
+/** One re-read. Returns false when it could not answer and `final` is not set
+ *  (the caller retries quietly); on the final attempt it shows the status. */
+async function resolveCreatedDiagram(
+  before: string[], macroType: MacroTypeValue, final: boolean,
+): Promise<boolean> {
   try {
     const responses = await globals.apWrapper.listPageDiagramContents(pageId)
     const health = summarizeListing(responses)
@@ -1148,6 +1174,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
       // already counted against the Lite 100-macro limit — with no paste link.
       // That inverts the very funnel byline_create_cancelled exists to measure.
       // Hold the list, say so, and offer a retry.
+      if (!final) return false
       pendingCreate = { before, macroType }
       createUnresolved.value = true
       trackAnalyticsEvent('byline_diagram_created', {
@@ -1156,7 +1183,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
         ...health,
         result: 'listing_failed',
       })
-      return
+      return true
     }
     const after = parsePageDiagrams(responses)
     const newId = newlyCreatedId(before, after.map(d => d.id))
@@ -1167,6 +1194,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
     // proves the save regardless of other types failing, so only the
     // no-id-and-something-failed combination stays unresolved.
     if (!newId && health.failed_type_count > 0) {
+      if (!final) return false
       pendingCreate = { before, macroType }
       createUnresolved.value = true
       trackAnalyticsEvent('byline_diagram_created', {
@@ -1175,7 +1203,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
         ...health,
         result: 'listing_partial',
       })
-      return
+      return true
     }
     createUnresolved.value = false
     pendingCreate = null
@@ -1190,7 +1218,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
     void syncUnplacedState()
     if (!newId) {
       trackAnalyticsEvent('byline_create_cancelled', { ...baseProps(), macro_type: macroType })
-      return
+      return true
     }
     // Same accessor model/Attachment.ts uses — `globals` is the app singleton
     // (apWrapper etc.) and carries no Forge context.
@@ -1218,7 +1246,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
       // The diagram is saved and listed either way; we simply cannot offer the
       // paste link, so say nothing rather than hand over a broken one.
       console.error('[byline] no deeplink available for the created diagram', { cloudId: !!cloudId })
-      return
+      return true
     }
     createdId.value = newId
     createdTitle.value = created?.title || ''
@@ -1233,12 +1261,13 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
     // Copy for the user immediately — the next thing they do is paste — but
     // treat it as best-effort. The button below stays live either way.
     await copyCreatedLink('auto')
+    return true
   } catch (e) {
     console.error('[byline] failed to resolve the created diagram', e)
+    if (!final) return false
     pendingCreate = { before, macroType }
     createUnresolved.value = true
-  } finally {
-    creating.value = false
+    return true
   }
 }
 

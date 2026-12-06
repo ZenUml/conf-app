@@ -44,6 +44,19 @@ stop normal UI work. Refresh the profile with `scripts/refresh-profile.sh` only 
 the user asked to create or repair the persistent profile. The script imports only
 `mixpanel.com` state and never prints cookie values.
 
+If the script exits with `Source Chrome profile is not authenticated to Mixpanel.`, the
+profile it copies from is signed out too, so the script cannot repair this one. Open the
+login page in a visible window and let the user sign in. Never type the password yourself:
+
+```bash
+A --headed open 'https://mixpanel.com/login/'
+```
+
+When the user reports that they signed in, run `A close`. Then open a project URL in a new
+headless session and require that it does not redirect to `/request_access`. This repaired
+the profile on 2026-12-02. Until the profile works, the Claude in Chrome extension in the
+user's signed-in Chrome can do the same UI steps.
+
 ## Work with the UI
 
 Use compact snapshots for discovery and filter them before returning large output:

@@ -208,7 +208,7 @@ test.describe('Graph (DrawIO) — Edit flow', { tag: ['@test:graph-edit', '@vari
     // DrawIO emits `autosave` on model CHANGES, not on a programmatic load, so
     // the save payload is the observable that proves which document the Board
     // surface published.
-    await outerFrame.locator('body').evaluate((_el, xml) => {
+    await outerFrame.locator('body').evaluate(() => {
       const target = window as unknown as { __boardSave?: string };
       target.__boardSave = undefined;
       window.addEventListener('message', (event: MessageEvent) => {
@@ -221,13 +221,27 @@ test.describe('Graph (DrawIO) — Edit flow', { tag: ['@test:graph-edit', '@vari
           if (typeof saved === 'string') target.__boardSave = saved;
         }
       });
+    });
+
+    // The canvas is visible before the editor has finished loading its own
+    // document: ForgeGraphEditor answers DrawIO's `init` and the frame `load`
+    // event with its own `load` action, measured up to ~700 ms after the
+    // canvas appears (Lite staging and lite-dev, 2026-12-05). A Board document
+    // sent before those land is replaced by them. So send it, then require
+    // the marker to still be on the canvas after the editor has settled;
+    // otherwise send it again. A Publish that raced the load would persist an
+    // empty Board document.
+    const loadBoard = () => outerFrame.locator('body').evaluate((_el, xml) => {
       const frame = document.querySelector('iframe') as HTMLIFrameElement | null;
       frame?.contentWindow?.postMessage(JSON.stringify({ action: 'load', xml, autosave: 1 }), '*');
     }, boardXml);
-
-    // Wait for the loaded cell to reach the canvas before publishing; a
-    // Publish that raced the load would persist an empty Board document.
-    await expect(drawioFrame.locator('.geDiagramContainer')).toContainText(marker, { timeout: 30_000 });
+    const canvas = drawioFrame.locator('.geDiagramContainer');
+    await expect(async () => {
+      await loadBoard();
+      await expect(canvas).toContainText(marker, { timeout: 5_000 });
+      await page.waitForTimeout(1_500);
+      await expect(canvas).toContainText(marker, { timeout: 1_000 });
+    }).toPass({ timeout: 45_000 });
 
     await drawioFrame.locator('.geButtonContainer .geEmbedBtn').click();
 

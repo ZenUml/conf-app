@@ -3,6 +3,8 @@ import { PublishBlockReason } from '@/model/editDupGate';
 import type { DiagramAttribution } from '@/model/DiagramAttribution';
 
 export interface DiagramLoadError {
+  /** The content may exist; offer "Try again" even without a content id (ADR-0013). */
+  retryable?: boolean;
   directFetchStatus?: 'ok' | 'not_found' | 'other_error';
   httpStatus?: number;
   errorCode?: string;

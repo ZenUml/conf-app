@@ -7,6 +7,7 @@ import { getContext as initForgeContext, openModal } from './model/globals/forge
 import { Diagram } from "@/model/Diagram/Diagram";
 import { getDiagramData } from "@/model/Diagram/DiagramTypeConfig";
 import { reportOrphanObserved } from '@/utils/orphanTelemetry';
+import { reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import { bootstrapForgeViewer, type ViewerLoadDiagramResult } from '@/utils/viewerBootstrap';
 import { mapCustomContentLoadError } from '@/utils/viewerLoadOutcome';
 import { parseEmbedDeeplink } from '@/utils/embedDeeplink';
@@ -125,13 +126,7 @@ export async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
       if (recovered?.value) {
         doc = recovered.value;
         doc.recoveredFromOrphan = true;
-        trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-          surface: 'viewer',
-          macro_type: 'embed',
-          recovered_id: String(recovered.id ?? ''),
-          is_copy: doc.isCopy ? 'true' : 'false',
-          ...(pageId && { page_id: pageId }),
-        });
+        reportLegacyCustomContentByUuidRestored(storageUuid, 'viewer', 'embed', recovered.id, doc.isCopy, pageId);
       }
     }
   }

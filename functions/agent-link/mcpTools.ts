@@ -138,6 +138,11 @@ function updateDiagramDescriptor(hint: string | undefined): ToolDescriptor {
           type: 'string',
           description: 'Optional one-line description of the change, shown in the activity feed.',
         },
+        confirmLargeRemoval: {
+          type: 'boolean',
+          description:
+            'Optional. Set to true only when the user asked to remove a large part of the diagram. Without it, a replacement that drops more than 20% is refused as a likely truncation.',
+        },
       },
       required: ['dsl'],
     },
@@ -341,7 +346,7 @@ export async function dispatchTool(
     }
 
     case 'update_diagram': {
-      const { dsl, summary } = providedArgs;
+      const { dsl, summary, confirmLargeRemoval } = providedArgs;
       if (typeof dsl !== 'string') {
         throw new ToolError('bad_args', 'update_diagram requires a "dsl" string');
       }
@@ -352,7 +357,9 @@ export async function dispatchTool(
       // Guardrail (charter §4-C): parse-validate the DSL and check for
       // catastrophic data-loss BEFORE forwarding. A rejection short-circuits
       // here — nothing is forwarded, nothing is persisted.
-      const guard = await guardUpdateDiagram(dsl, ctx.diagramSnapshot);
+      const guard = await guardUpdateDiagram(dsl, ctx.diagramSnapshot, {
+        confirmLargeRemoval: confirmLargeRemoval === true,
+      });
       if (!guard.ok) {
         throw new ToolError('guardrail', guard.message, {
           code: 'guardrail',

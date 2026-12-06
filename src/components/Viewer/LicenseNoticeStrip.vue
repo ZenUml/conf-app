@@ -74,7 +74,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { navigateToAppPage, openUrl } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
-import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
+import { currentLicenseNoticeShownOfDay, LICENSE_NOTICE_SHOWN_DEDUPE_VERSION } from '@/features/licenseNotice/noticeOccurrence'
 import type { LicenseNoticeBasis } from '@/features/licenseNotice/licenseNotice'
 import { MARKETPLACE_UPGRADE_URL, SUPPORT_EMAIL, SUPPORT_TICKET_URL } from '@/features/licenseNotice/licenseNotice'
 
@@ -108,12 +108,21 @@ function baseProps() {
   }
 }
 
-// Once per mount: the parent mounts this only while the notice is visible.
-// The first mount per browser x macro x UTC day always reports; repeats are
-// sampled (features/licenseNotice/noticeOccurrence.ts).
+// The parent mounts this only while the notice is visible. The notice shows on
+// every mount; the event is sent once per user x site x UTC day
+// (features/licenseNotice/noticeOccurrence.ts).
 onMounted(() => {
-  const occurrence = currentLicenseNoticeOccurrence('shown', props.surface)
-  if (occurrence) trackAnalyticsEvent('license_notice_shown', { ...baseProps(), ...occurrence })
+  const occurrence = currentLicenseNoticeShownOfDay()
+  if (occurrence) {
+    trackAnalyticsEvent('license_notice_shown', {
+      ...baseProps(),
+      ...occurrence,
+      dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
+      // Coverage, not a sample: one event per user x site x UTC day. Absent
+      // when storage was unavailable and no dedupe happened.
+      ...(occurrence.view_of_day === 'first' ? { coverage_unit: 'user_site_utc_day' as const } : {}),
+    })
+  }
 })
 
 onBeforeUnmount(() => clearTimeout(copiedTimer))

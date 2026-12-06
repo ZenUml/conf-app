@@ -5,7 +5,14 @@ vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({
   default: { name: 'DrawIoExtension', template: '<div data-testid="title-overlay" />' },
 }))
 
+vi.mock('@/apis/aiTitleFeatureFlag', async (orig) => ({ ...(await orig<typeof import('@/apis/aiTitleFeatureFlag')>()), isLocalFirstSyncEnabled: vi.fn(async () => false) }))
 vi.mock('@/utils/draftStore', () => ({
+  // ADR-0013 batch 1: age never deletes; identical drafts are discarded.
+  decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
+  setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
+  resetDraftWriteFailureNotice: vi.fn(),
+  setLocalFirstDraftRules: vi.fn(),
   makeDebouncedDraftSaver: () => ({ save: vi.fn(), flush: vi.fn(), cancel: vi.fn() }),
   loadDraft: vi.fn(async () => null),
   clearDraft: vi.fn(async () => undefined),
@@ -15,6 +22,7 @@ vi.mock('@/utils/draftStore', () => ({
   saveDraftSync: vi.fn(),
   clearDraftSync: vi.fn(),
   isDraftNewerThanSaved: vi.fn(() => false),
+  newDraftScope: vi.fn((kind: string) => `new:${kind}`),
 }))
 
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: vi.fn(() => vi.fn()) }))

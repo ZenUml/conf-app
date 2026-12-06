@@ -41,7 +41,7 @@ aws iam put-role-policy --role-name "$WAKER_NAME" --policy-name wake-pool --poli
 		{Effect: "Allow", Action: "ssm:GetParameter", Resource: $param}]}')"
 ROLE_ARN=$(aws iam get-role --role-name "$WAKER_NAME" --query Role.Arn --output text)
 
-(cd "$HERE/waker" && zip -q -j "$tmp/waker.zip" index.mjs)
+(cd "$HERE/waker" && zip -q -j "$tmp/waker.zip" index.mjs core.mjs)
 jq -n --arg regions "$REGIONS" --arg lbl "$POOL_LABEL" --arg tag "$POOL_TAG" --arg p "$WEBHOOK_SECRET_PARAM" \
 	'{Variables: {RUNNER_LABEL: $lbl, POOL_TAG: $tag, POOL_REGIONS: $regions, WEBHOOK_SECRET_PARAM: $p}}' >"$tmp/env.json"
 if aws lambda get-function --region "$R" --function-name "$WAKER_NAME" >/dev/null 2>&1; then

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { callRemote, forgeRequest, loadPaginatedDataUntil } from './requestUtil';
 import { ForgeRequestError, templateUrl } from './forgeRequestError';
+import { responseMetaOf } from './responseMeta';
 
 const mockRequestConfluence = vi.fn();
 const mockInvokeRemote = vi.fn();
@@ -164,5 +165,39 @@ describe('templateUrl', () => {
     expect(templateUrl('/x/3f2b8c1e-1a2b-4c3d-8e9f-0123456789ab/y')).toBe('/x/{id}/y');
     expect(templateUrl('/wiki/api/v2/pages/12/attachments')).toBe('/wiki/api/v2/pages/{id}/attachments');
     expect(templateUrl('/wiki/rest/api/content/12/child/attachment/att345')).toBe('/wiki/rest/api/content/{id}/child/attachment/{id}');
+  });
+});
+
+// Owner 2026-12-05: to ask Atlassian what refused a save we need the real
+// HTTP status and their trace id, which callers lose once the body is parsed.
+describe('forgeRequest response meta', () => {
+  beforeEach(() => {
+    mockRequestConfluence.mockReset();
+    vi.spyOn(window, 'top', 'get').mockReturnValue({} as Window);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the HTTP status and the first trace header on the parsed body, hidden from JSON', async () => {
+    mockRequestConfluence.mockResolvedValue(new Response('{"errors":[{"status":404,"code":"NOT_FOUND","title":"Not Found"}]}', {
+      status: 404, headers: { 'content-type': 'application/json', 'atl-traceid': 'abc123' },
+    }));
+    const body = await forgeRequest('/wiki/api/v2/custom-content', 'POST', {});
+    expect(responseMetaOf(body)).toEqual({ http_status: 404, trace_id: 'abc123', trace_header: 'atl-traceid' });
+    expect(JSON.stringify(body)).toBe('{"errors":[{"status":404,"code":"NOT_FOUND","title":"Not Found"}]}');
+    expect(Object.keys(body)).toEqual(['errors']);
+  });
+
+  it('falls back through the known trace headers and reports none when absent', async () => {
+    mockRequestConfluence.mockResolvedValueOnce(new Response('{"id":"1"}', {
+      status: 200, headers: { 'content-type': 'application/json', 'x-trace-id': 't-2' },
+    }));
+    expect(responseMetaOf(await forgeRequest('/wiki/x'))).toEqual({ http_status: 200, trace_id: 't-2', trace_header: 'x-trace-id' });
+    mockRequestConfluence.mockResolvedValueOnce(new Response('{"id":"1"}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    expect(responseMetaOf(await forgeRequest('/wiki/x'))).toEqual({ http_status: 200 });
+  });
+
+  it('returns undefined for a value without meta', () => {
+    expect(responseMetaOf(undefined)).toBeUndefined();
+    expect(responseMetaOf({ a: 1 })).toBeUndefined();
   });
 });

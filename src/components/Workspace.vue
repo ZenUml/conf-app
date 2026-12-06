@@ -66,6 +66,7 @@
              while the starter code is untouched. -->
         <McpPromoCard
           v-if="mcpShowNewDiagramCard"
+          :ref="mcpNewCardFeedbackClearance"
           class="editor-mcp-new-card"
           title="Start from your code"
           body="Let Claude, Cursor or VS Code draft this diagram from your codebase, then paste it here."
@@ -153,6 +154,7 @@
   import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
   import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
   import { useEditorMcpPromo } from '@/composables/agentLink/useEditorMcpPromo'
+  import { useFeedbackClearance } from '@/features/feedback/feedbackDock'
   import { createPreviewClickTracker, type PreviewClickTracker } from '@/utils/viewport/previewClickTracker'
 
   // split.js reports pane sizes as percentages of the workspace width.
@@ -206,9 +208,13 @@
         covered: computed(() => showAIChat.value || templateGalleryOpen.value
           || promo.dialogVisible.value || paywallContinued?.value === false),
       })
+      // The new-diagram card holds the preview's bottom-right corner, where the
+      // editor's feedback button also sits: lift the button above the card.
+      const mcpNewCardFeedbackClearance = useFeedbackClearance()
       return {
         workspaceRoot,
         mermaidIntro,
+        mcpNewCardFeedbackClearance,
         showAIChat,
         templateGalleryOpen,
         mcpShowNewDiagramCard: promo.showNewDiagramCard,

@@ -99,11 +99,15 @@ export function trackRenderTime(
     scheduleRendererPrefetch(macroType);
     return;
   }
+  // The per-day dedupe above is the only sampling macro_viewed may take; no
+  // budget window or user cohort cuts it further
+  // (macroViewedSamplingRule.spec.ts).
+  const sampleRate = viewOfDay === 'repeat' ? MACRO_VIEWED_REPEAT_SAMPLE_RATE : 1;
   trackAnalyticsEvent('macro_viewed', {
     feature_area: 'macro',
     surface,
     ...(viewOfDay !== null ? { view_of_day: viewOfDay } : {}),
-    ...(viewOfDay === 'repeat' ? { sample_rate: MACRO_VIEWED_REPEAT_SAMPLE_RATE } : {}),
+    ...(sampleRate < 1 ? { sample_rate: sampleRate } : {}),
     macro_type: macroType,
     render_mode: renderMode,
     cache_source: cacheSource,

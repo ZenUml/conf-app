@@ -126,43 +126,32 @@ describe('SyntaxErrorBox AI Repair routing', () => {
     expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
   })
 
-  it('shows the repair action and routes through Chat when only Chat repair is enabled', async () => {
+  it('never delegates AI Repair to Chat: ai-chat-repair-enabled is retired', async () => {
+    // The flag was off in production on every variant from 2026-09-02; the code
+    // gate is replaced with false so its Lite Console slot can be freed.
+    featureFlags.isAiChatEnabled.mockResolvedValue(true)
+    featureFlags.isAiChatRepairEnabled.mockResolvedValue(true)
+    const { wrapper } = await mountArmed()
+
+    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
+
+    expect(featureFlags.isAiChatRepairEnabled).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
+    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
+  })
+
+  it('hides the repair action when only Chat is enabled and AI Repair is off', async () => {
     featureFlags.isAiRepairEnabled.mockResolvedValue(false)
     featureFlags.isAiChatEnabled.mockResolvedValue(true)
     featureFlags.isAiChatRepairEnabled.mockResolvedValue(true)
     const { wrapper } = await mountArmed()
 
-    expect(wrapper.find('[data-testid="legacy-ai-repair"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-
-    expect(wrapper.emitted('request-ai-chat-repair')).toHaveLength(1)
-  })
-
-  it('routes through Chat when all three flags are enabled', async () => {
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    featureFlags.isAiChatRepairEnabled.mockResolvedValue(true)
-    const { wrapper } = await mountArmed()
-
-    expect(wrapper.find('[data-testid="legacy-ai-repair"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-
-    expect(wrapper.emitted('request-ai-chat-repair')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
+    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
   })
 
   it('falls back to the legacy dialog when the Chat flag lookup fails', async () => {
     featureFlags.isAiChatEnabled.mockRejectedValue(new Error('flag unavailable'))
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { wrapper } = await mountArmed()
-
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
-    consoleError.mockRestore()
-  })
-
-  it('falls back to the legacy dialog when the Chat repair flag lookup fails', async () => {
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    featureFlags.isAiChatRepairEnabled.mockRejectedValue(new Error('flag unavailable'))
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { wrapper } = await mountArmed()
 

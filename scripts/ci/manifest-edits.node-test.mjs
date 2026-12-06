@@ -42,6 +42,31 @@ test('applying the script equals applying each forge-wizard edit', { skip: !hasY
   }
 })
 
+// The macro icons load from GET /macro-icon/<name>.png only where that variant's
+// production backend serves the endpoint: Lite and Diagramly (conf-lite). Full and
+// AsyncAPI production backends do not serve it yet, so a URL there is a broken
+// icon in the insert menu.
+test('only Lite and Diagramly load the macro icons from the backend endpoint', { skip: !hasYq && 'yq not installed' }, () => {
+  const base = fs.readFileSync(path.join(root, 'manifest.yml'), 'utf8')
+  const icons = {}
+  for (const variant of VARIANTS) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `manifest-icons-${variant}-`))
+    fs.writeFileSync(path.join(dir, 'manifest.yml'), base)
+    fs.writeFileSync(path.join(dir, 'manifest-edits.sh'), manifestEditsScript(variant))
+    execFileSync('sh', ['manifest-edits.sh'], { cwd: dir, stdio: 'ignore' })
+    const manifest = yaml.load(fs.readFileSync(path.join(dir, 'manifest.yml'), 'utf8'))
+    icons[variant] = manifest.modules.macro.map((macro) => macro.icon).filter((icon) => icon.includes('/macro-icon/'))
+  }
+  for (const variant of ['lite', 'diagramly']) {
+    assert.deepEqual(
+      icons[variant],
+      ['mermaid', 'swagger', 'drawio'].map((name) => `\${BACKEND_API_BASE_URL}/macro-icon/${name}.png?v=${variant}`),
+      variant,
+    )
+  }
+  for (const variant of ['full', 'asyncapi']) assert.deepEqual(icons[variant], [], variant)
+})
+
 // Staging, production and the personal whimet4 deploy used to carry hand
 // copies of these edits; they drifted (#383/#460, the Diagramly admin page,
 // whimet4's byline). Each workflow now writes the script from forge-wizard.mjs
@@ -49,7 +74,7 @@ test('applying the script equals applying each forge-wizard edit', { skip: !hasY
 for (const [file, variantExpr, allowed] of [
   ['staging-deploy.yml', '${{ needs.resolve.outputs.variant }}', ['Speed up the conversion trigger on staging']],
   ['release.yml', '${{ steps.properties.outputs.license }}', []],
-  ['deploy-whimet4.yml', 'lite', []],
+  ['deploy-whimet4.yml', '$VARIANT', []],
 ]) {
   test(`${file} applies the forge-wizard edits and carries no hand-copied ones`, () => {
     const all = steps(workflow(file))

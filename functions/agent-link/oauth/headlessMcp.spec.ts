@@ -1,8 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { handleHeadlessRpc, looksLikeRelayToken, clientDeclaresUi, macroTypeOf, clientDomainOf, embeddedDiagramCountOf } from './headlessMcp';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { handleHeadlessRpc, looksLikeRelayToken, clientDeclaresUi, macroTypeOf, clientDomainOf, embeddedDiagramCountOf, outcomeOfToolError } from './headlessMcp';
+import { HeadlessToolError } from './headlessTools';
+import { clearSiteFactsCache } from './siteFacts';
+import { MCP_TOOL_OUTCOMES, hashSessionId } from '../mcpAnalytics';
 import { authenticateHeadless, challengeFor } from './headlessAuth';
 import { issueAccessToken, saveClient, type GrantStoreLike } from './asStore';
-import { saveGrant } from './tokenStore';
+import { loadGrant, saveGrant } from './tokenStore';
 import { resourceFor } from './asMetadata';
 import type { FetchLike } from './atlassianClient';
 
@@ -215,6 +218,19 @@ describe('headless RPC', () => {
     const res = await call(env, token, 'initialize', undefined, fetchImpl);
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(0);
+  });
+
+  it('tells an agent without a Confluence site where to go to just draw a diagram', async () => {
+    const env = makeEnv();
+    const token = await tokenFor(env.store);
+    const res = await call(env, token, 'initialize');
+    const text: string = (await res.json()).result.instructions;
+    expect(text).toMatch(/need a Confluence site/);
+    expect(text).toMatch(/render_diagram/);
+    expect(text).toMatch(/without saving/);
+    // The list_sites sentence stays early.
+    expect(text.indexOf('list_sites')).toBeLessThan(text.indexOf('render_diagram'));
+    expect(text.indexOf('list_sites')).toBeLessThan(200);
   });
 
   it('declares the MCP Apps extension so a host knows a view exists', async () => {
@@ -437,6 +453,9 @@ describe('tool usage analytics', () => {
     return { ...env, env: { ...env.env, MIXPANEL_TOKEN: 'mp-token' } };
   }
 
+  // A test that does not capture still emits: keep it off the real network,
+  // where a late Mixpanel reply lands in a later test's capture.
+  beforeEach(() => vi.stubGlobal('fetch', async () => new Response('1', { status: 200 })));
   afterEach(() => vi.unstubAllGlobals());
 
   it('records a successful read, which the write events never see', async () => {
@@ -492,7 +511,7 @@ describe('tool usage analytics', () => {
     const token = await tokenFor(env.store);
     await call(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: 'not-mine', contentId: 'cc-1' } });
     const called = events.find((e) => e.event === 'agent_link_mcp_tool_called');
-    expect(called?.properties.client_domain).toBeUndefined();
+    expect(called?.properties.client_domain).toBe('unknown');
   });
 
   it('records a tool refusal with its closed-vocabulary code', async () => {
@@ -571,6 +590,16 @@ describe('tool usage analytics', () => {
     expect(called?.properties.failure_step).toBeUndefined();
   });
 
+  it('spends the refused Atlassian access token so the next call refreshes the grant', async () => {
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const before = await loadGrant(env.store, 'grant-key', ACCOUNT);
+    const { fetchImpl } = atlassianFetch({ sites: () => new Response('nope', { status: 401 }) });
+    await call(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, fetchImpl);
+    const after = await loadGrant(env.store, 'grant-key', ACCOUNT);
+    expect(after).toEqual({ ...before, accessTokenExpiresAtMs: 0 });
+  });
+
   it('keeps any other site-listing failure upstream, naming the step and status', async () => {
     const events = captureEvents();
     const env = await trackedEnv();
@@ -596,7 +625,7 @@ describe('tool usage analytics', () => {
     const env = await trackedEnv();
     const token = await tokenFor(env.store, 'diagram.write');
     await call(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
-    expect(events[0].properties).toMatchObject({ mcp_tool_outcome: 'scope_denied', reason: 'diagram.read' });
+    expect(events[0].properties).toMatchObject({ mcp_tool_outcome: 'tool_error', error_code: 'scope_denied', reason: 'diagram.read' });
   });
 
   it('never sends an unknown tool name, which is client free text', async () => {
@@ -629,6 +658,8 @@ describe('tool usage analytics', () => {
     });
     expect(res.status).toBe(200);
     expect(deferred).toHaveLength(1);
+    // Settle it here, or its event lands in whichever test runs next.
+    await Promise.all(deferred);
   });
 
   it('emits nothing without a Mixpanel token', async () => {
@@ -766,5 +797,184 @@ describe('embeddedDiagramCountOf', () => {
   it('is absent where embeds are not looked up', () => {
     expect(embeddedDiagramCountOf('list_diagrams', {}, { diagrams: [{ embedded: true }] })).toBeUndefined();
     expect(embeddedDiagramCountOf('read_diagram', { pageId: '9' }, {})).toBeUndefined();
+  });
+});
+
+// MCP tracking spec v1 §2.2 / §4.2.
+describe('MCP tracking v1 (headless)', () => {
+  const SITE = '11111111-2222-4333-8444-555555555555';
+  const LITE_APP = '8ad26115-211f-4216-971b-0540f606303d';
+  const FULL_APP = 'd9e4002b-120b-426b-834b-402a4a5adce7';
+
+  function captureEvents() {
+    const events: Array<{ event: string; properties: Record<string, any> }> = [];
+    vi.stubGlobal('fetch', async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('mixpanel.com/import')) {
+        for (const e of JSON.parse(String(init?.body ?? '[]'))) events.push(e);
+      }
+      return new Response('1', { status: 200 });
+    });
+    return events;
+  }
+
+  /** D1 as siteFacts.ts reads it: one row of domain and installed app ids. */
+  async function trackedEnv(site: { clientDomain?: string | null; appIds?: string | null } | null = null) {
+    const env = makeEnv();
+    await saveGrant(env.store, 'grant-key', ACCOUNT, {
+      accessToken: 'at-1',
+      refreshToken: 'rt-1',
+      accessTokenExpiresAtMs: Date.now() + 3_600_000,
+      scope: 'read:page:confluence',
+    });
+    const DB = { prepare: () => ({ bind: () => ({ first: async () => site }) }) };
+    return { ...env, env: { ...env.env, DB: DB as never, MIXPANEL_TOKEN: 'mp-token' } };
+  }
+
+  async function send(
+    env: Awaited<ReturnType<typeof trackedEnv>>,
+    token: string,
+    method: string,
+    params: unknown,
+    headers: Record<string, string> = {},
+    nowMs = Date.now(),
+  ) {
+    const request = rpc(token, method, params);
+    for (const [k, v] of Object.entries(headers)) request.headers.set(k, v);
+    return handleHeadlessRpc(request, env.env, await request.clone().json(), { fetchImpl: atlassianFetch().fetchImpl, nowMs: () => nowMs });
+  }
+
+  beforeEach(() => clearSiteFactsCache());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens a session on initialize and sends agent_link_mcp_initialized once for it', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 5, 9);
+    const info = { clientInfo: { name: 'claude-code', version: '2.1.3' } };
+    const first = await send(env, token, 'initialize', info, {}, t0);
+    const again = await send(env, token, 'initialize', info, {}, t0 + 5 * 60_000);
+    const session = first.headers.get('Mcp-Session-Id');
+    expect(session).toBeTruthy();
+    expect(again.headers.get('Mcp-Session-Id')).toBe(session);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(1);
+    expect(events[0].properties).toEqual(expect.objectContaining({
+      product_type: 'agent-link-mcp',
+      surface: 'mcp',
+      mcp_mode: 'headless',
+      mcp_client_name: 'claude-code',
+      mcp_client_version: '2.1.3',
+      mcp_session_id: await hashSessionId(session!),
+      server_version: expect.any(String),
+      internal_probe: false,
+    }));
+    expect(JSON.stringify(events)).not.toContain(session!);
+
+    // A new version, or the same client after the idle window, is a new session.
+    await send(env, token, 'initialize', { clientInfo: { name: 'claude-code', version: '2.1.4' } }, {}, t0 + 6 * 60_000);
+    await send(env, token, 'initialize', { clientInfo: { name: 'claude-code', version: '2.1.4' } }, {}, t0 + 60 * 60_000);
+    const ids = events.filter((e) => e.event === 'agent_link_mcp_initialized').map((e) => e.properties.mcp_session_id);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it('names the client and session on a tool call, from the header or the last session on record', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const init = await send(env, token, 'initialize', { clientInfo: { name: 'cursor', version: '1.0' } });
+    const session = init.headers.get('Mcp-Session-Id')!;
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { 'Mcp-Session-Id': session, 'CF-IPCountry': 'jp' });
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    const calls = events.filter((e) => e.event === 'agent_link_mcp_tool_called');
+    expect(calls).toHaveLength(2);
+    for (const c of calls) {
+      expect(c.properties).toEqual(expect.objectContaining({
+        distinct_id: ACCOUNT,
+        product_type: 'agent-link-mcp',
+        surface: 'mcp',
+        mcp_client_name: 'cursor',
+        mcp_client_version: '1.0',
+        mcp_session_id: await hashSessionId(session),
+        oauth_client_name: 'unknown',
+      }));
+    }
+    expect(calls[0].properties.country).toBe('JP');
+  });
+
+  it('sends unknown client and no session when none was ever opened', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { 'Mcp-Session-Id': 'forged' });
+    expect(events[0].properties).toEqual(expect.objectContaining({ mcp_client_name: 'unknown', mcp_client_version: 'unknown' }));
+    expect(events[0].properties.mcp_session_id).toBeUndefined();
+  });
+
+  it('falls back to the domain D1 holds for the cloud id, then to unknown', async () => {
+    const events = captureEvents();
+    const known = await trackedEnv({ clientDomain: 'acme.atlassian.net', appIds: LITE_APP });
+    await send(known, await tokenFor(known.store), 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } });
+    expect(events[0].properties).toEqual(expect.objectContaining({ cloud_id: SITE, client_domain: 'acme', app_variant: 'lite' }));
+
+    clearSiteFactsCache();
+    const unknown = await trackedEnv(null);
+    await send(unknown, await tokenFor(unknown.store), 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } });
+    expect(events[1].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown' }));
+  });
+
+  it('attributes a call that names no site to the grant’s only site', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'one', appIds: `${LITE_APP},ari:cloud:ecosystem::app/${FULL_APP}` });
+    await send(env, await tokenFor(env.store), 'tools/call', { name: 'list_sites', arguments: {} });
+    expect(events[0].properties).toEqual(expect.objectContaining({ cloud_id: 'cloud-1', client_domain: 'one', app_variant: 'multiple' }));
+  });
+
+  it('reports only the six outcome values, with an error code on every failure', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: 'cloud-1' } });
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: 'not-mine', contentId: 'cc-1' } });
+    await send(env, token, 'tools/call', { name: 'delete_everything', arguments: {} });
+    const readOnly = await tokenFor(env.store, 'diagram.read');
+    await send(env, readOnly, 'tools/call', { name: 'update_diagram', arguments: { cloudId: 'cloud-1', contentId: 'cc-1', dsl: 'x' } });
+    const calls = events.filter((e) => e.event === 'agent_link_mcp_tool_called').map((e) => e.properties);
+    expect(calls.map((p) => [p.mcp_tool_outcome, p.error_code])).toEqual([
+      ['success', undefined],
+      ['invalid_input', 'bad_params'],
+      ['tool_error', 'unknown_site'],
+      ['unknown_tool', 'unknown_tool'],
+      ['tool_error', 'scope_denied'],
+    ]);
+    for (const p of calls) expect(MCP_TOOL_OUTCOMES).toContain(p.mcp_tool_outcome);
+  });
+
+  it('maps a gateway timeout upstream to the timeout outcome', () => {
+    expect(outcomeOfToolError(new HeadlessToolError('slow', 'upstream', { status: 504 }))).toBe('timeout');
+    expect(outcomeOfToolError(new HeadlessToolError('down', 'upstream', { status: 503 }))).toBe('tool_error');
+    expect(outcomeOfToolError(new HeadlessToolError('bad', 'bad_params'))).toBe('invalid_input');
+  });
+
+  it('marks our own probes as internal', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    await send(env, await tokenFor(env.store), 'tools/call', { name: 'list_sites', arguments: {} }, { 'x-zenuml-internal-probe': 'smoke' });
+    expect(events[0].properties.internal_probe).toBe(true);
+  });
+
+  it('never sends diagram source, tokens, emails or addresses', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'acme', appIds: LITE_APP });
+    const token = await tokenFor(env.store);
+    const dsl = 'Alice->Bob: secret-diagram-text';
+    await send(env, token, 'initialize', { clientInfo: { name: 'c', version: '1' } }, { 'CF-Connecting-IP': '203.0.113.9' });
+    await send(env, token, 'tools/call', { name: 'update_diagram', arguments: { cloudId: SITE, contentId: 'cc-1', dsl, title: 'me@example.com' } }, { 'CF-Connecting-IP': '203.0.113.9' });
+    const sent = JSON.stringify(events);
+    expect(events.length).toBeGreaterThan(1);
+    for (const secret of ['secret-diagram-text', token, 'at-1', 'rt-1', 'me@example.com', '203.0.113.9']) {
+      expect(sent).not.toContain(secret);
+    }
   });
 });

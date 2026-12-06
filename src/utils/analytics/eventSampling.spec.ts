@@ -27,6 +27,25 @@ describe("eventSampling", () => {
     });
   });
 
+  describe("December 2026 emergency window", () => {
+    const december = Date.parse("2026-12-10T00:00:00Z");
+    const january = Date.parse("2027-01-01T00:00:00Z");
+    it("keeps a further 10% of the listed browser events on top of their current rate", () => {
+      for (const name of ["png_export_state_changed", "related_diagrams_lookup_succeeded",
+        "related_token_indicators_shown", "diagram_audience_registration_succeeded"]) {
+        expect(sampleRateFor(name, december)).toBe(0.01);
+        expect(sampleRateFor(name, january)).toBe(0.1);
+      }
+    });
+    it("leaves error events, per-occurrence events and everything else at their current rate", () => {
+      for (const name of ["related_diagrams_lookup_failed", "diagram_audience_registration_failed",
+        "macro_viewed", "page_editor_opened", "license_notice_shown", "title_draft_requested",
+        "agent_link_mcp_button_shown", "macro_save_succeeded", "viewport_control_used"]) {
+        expect(sampleRateFor(name, december)).toBe(sampleRateFor(name, january));
+      }
+    });
+  });
+
   describe("event budget (from October 2026, ongoing)", () => {
     const october = Date.parse("2026-10-12T00:00:00Z");
     const before = Date.parse("2026-09-30T23:59:59.999Z");

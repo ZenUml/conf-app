@@ -20,6 +20,7 @@ import { handleHeadlessRpc } from './headlessMcp';
 import { issueAccessToken } from './asStore';
 import { resourceFor } from './asMetadata';
 import type { FetchLike } from './atlassianClient';
+import { sqliteD1 } from '../../../tests/unit/fixtures/sqliteD1';
 
 const ACCOUNT = '712020:abc';
 const ORIGIN = 'https://conf-stg-lite.zenuml.com';
@@ -27,7 +28,6 @@ const ORIGIN = 'https://conf-stg-lite.zenuml.com';
 const CLOUD = '11111111-2222-4333-8444-555555555555';
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
 const ENV_ID = '26ad8f7e-aa24-4afe-83a3-e8216f9e5220';
-/** Long enough to clear the guard's DATA_LOSS_MIN_CURRENT_NONWS floor. */
 /**
  * The ZenUML parser's first call loads its grammar and can take several
  * seconds on a cold worker, which made the guard-touching tests flake against
@@ -35,7 +35,8 @@ const ENV_ID = '26ad8f7e-aa24-4afe-83a3-e8216f9e5220';
  */
 const GUARD_TIMEOUT_MS = 30_000;
 
-const CURRENT_DSL = Array.from({ length: 20 }, (_, i) => `A${i}.method${i}()`).join('\n');
+/** Long enough that a truncation removes more than the guard's DATA_LOSS_MIN_REMOVED_NONWS floor. */
+const CURRENT_DSL = Array.from({ length: 40 }, (_, i) => `A${i}.method${i}()`).join('\n');
 
 function memoryStore(): { store: GrantStore; kv: Map<string, string> } {
   const kv = new Map<string, string>();
@@ -756,14 +757,56 @@ describe('write analytics', () => {
         guardrail_reason: 'data_loss',
         macro_type: 'sequence',
         client_domain: 'one',
-        input_len: CURRENT_DSL.length,
-        output_len: 'A.one()'.length,
+        input_source_length: CURRENT_DSL.length,
+        output_source_length: 'A.one()'.length,
       });
       expect(e.properties.guardrail_kept_pct).toBeLessThan(80);
       expect(e.properties.guardrail_error_kind).toBeUndefined();
       expect(e.properties.guardrail_dsl_kind).toBeUndefined();
     }
     expect(toolCalls[0].properties.mcp_tool_outcome).toBe('tool_error');
+  }, GUARD_TIMEOUT_MS);
+
+  it('records how an accepted update compares, and which diagram, without the id', async () => {
+    const dsl = `${CURRENT_DSL}\nB.x()`;
+    const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl },
+    });
+    expect(toolCalls[0].properties.mcp_tool_outcome).toBe('success');
+    for (const e of [events[0], toolCalls[0]]) {
+      expect(e.properties).toMatchObject({
+        input_source_length: CURRENT_DSL.length,
+        output_source_length: dsl.length,
+        guardrail_kept_pct: expect.any(Number),
+        custom_content_id_hash: expect.stringMatching(/^[0-9a-f]{16}$/),
+      });
+      expect(e.properties.guardrail_kept_pct).toBeGreaterThanOrEqual(100);
+      expect(e.properties.guardrail_overridden).toBeUndefined();
+    }
+    expect(JSON.stringify([events, toolCalls])).not.toContain('cc-1');
+  }, GUARD_TIMEOUT_MS);
+
+  it('records a confirmed large removal as overridden, with the same diagram hash as its refusal', async () => {
+    const refused = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()' },
+    });
+    vi.unstubAllGlobals();
+    const confirmed = await rpcCreate(emptyPage(), {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()', confirmLargeRemoval: true },
+    });
+    expect(confirmed.toolCalls[0].properties.mcp_tool_outcome).toBe('success');
+    for (const e of [confirmed.events[0], confirmed.toolCalls[0]]) {
+      expect(e.properties).toMatchObject({
+        guardrail_overridden: true,
+        output_source_length: 'A.one()'.length,
+        custom_content_id_hash: refused.toolCalls[0].properties.custom_content_id_hash,
+      });
+      expect(e.properties.guardrail_kept_pct).toBeLessThan(80);
+    }
+    expect(refused.events[0].properties.custom_content_id_hash).toMatch(/^[0-9a-f]{16}$/);
   }, GUARD_TIMEOUT_MS);
 
   it('says a refusal was a parse error, and never sends the source', async () => {
@@ -775,7 +818,7 @@ describe('write analytics', () => {
     expect(toolCalls[0].properties.guardrail_reason).toBe('parse_error');
     expect(events[0].properties.guardrail_reason).toBe('parse_error');
     for (const e of [events[0], toolCalls[0]]) {
-      expect(e.properties).toMatchObject({ guardrail_error_kind: expect.any(String), output_len: dsl.length });
+      expect(e.properties).toMatchObject({ guardrail_error_kind: expect.any(String), output_source_length: dsl.length });
       expect(e.properties.guardrail_kept_pct).toBeUndefined();
     }
     expect(JSON.stringify([events, toolCalls])).not.toContain('secret-text');
@@ -818,6 +861,63 @@ describe('write analytics', () => {
     expect(events[0].properties.result).toBe('added');
     expect(events[0].properties.paywall_gate).toBe('over_limit');
     expect(events[0].properties.cloud_id).toBe(CLOUD);
+  });
+
+  describe('shadow write quota', () => {
+    /** A Lite-only site 90 days past its first write, with `count` writes already this month. */
+    function quotaSite(count: number) {
+      const d1 = sqliteD1(['0006_add_forge_installation.sql', '0007_drop_unique_constraints.sql', '0009_add_forge_cloudid.sql', '0041_mcp_write_usage.sql']);
+      const now = Date.now();
+      const old = new Date(now - 90 * 24 * 60 * 60 * 1000).toISOString();
+      d1.sqlite.prepare(`INSERT INTO McpWriteUsage VALUES (?, ?, 1, ?, ?)`).run(CLOUD, old.slice(0, 7), old, old);
+      d1.sqlite.prepare(`INSERT INTO McpWriteUsage VALUES (?, ?, ?, ?, ?)`)
+        .run(CLOUD, new Date(now).toISOString().slice(0, 7), count, new Date(now).toISOString(), new Date(now).toISOString());
+      return d1;
+    }
+
+    it('lets a write the quota would block through, and answers the agent exactly as without it', async () => {
+      const without = await rpcCreate(emptyPage(), {});
+      vi.unstubAllGlobals();
+      const { db } = quotaSite(100);
+      const over = await rpcCreate(emptyPage(), { DB: db } as never);
+      expect(over.res.status).toBe(200);
+      expect(over.events[0].properties).toMatchObject({
+        result: 'added',
+        quota_month_write_count: 101,
+        quota_in_trial: false,
+        quota_full_status: 'not_installed',
+        quota_would_block: true,
+      });
+      const overText = await over.res.text();
+      expect(overText).toBe(await without.res.text());
+      expect(overText).not.toMatch(/quota/i);
+    });
+
+    it('counts an accepted update the same way', async () => {
+      const { db, sqlite } = quotaSite(5);
+      const { events } = await rpcCreate(emptyPage(), { DB: db } as never, {
+        name: 'update_diagram',
+        arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: CURRENT_DSL },
+      });
+      expect(events[0].properties).toMatchObject({ quota_month_write_count: 6, quota_would_block: false });
+      expect(sqlite.prepare('SELECT SUM(writeCount) AS n FROM McpWriteUsage').get()).toEqual({ n: 7 });
+    }, GUARD_TIMEOUT_MS);
+
+    it('does not count a refused write', async () => {
+      const { db, sqlite } = quotaSite(5);
+      await rpcCreate(emptyPage(), { DB: db } as never, {
+        name: 'update_diagram',
+        arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: 'A.one()' },
+      });
+      expect(sqlite.prepare('SELECT SUM(writeCount) AS n FROM McpWriteUsage').get()).toEqual({ n: 6 });
+    }, GUARD_TIMEOUT_MS);
+
+    it('still writes, without quota properties, when the count cannot be stored', async () => {
+      const { res, events } = await rpcCreate(emptyPage(), {});
+      expect(res.status).toBe(200);
+      expect(events[0].properties.result).toBe('added');
+      expect(Object.keys(events[0].properties).filter((k) => k.startsWith('quota_'))).toEqual([]);
+    });
   });
 });
 

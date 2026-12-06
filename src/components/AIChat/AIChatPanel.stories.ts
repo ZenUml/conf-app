@@ -49,7 +49,7 @@ const errorMessages: AIChatMessage[] = [
     id: 'story-assistant-error',
     role: 'assistant',
     tone: 'error',
-    text: 'AI Chat could not apply the change: The generated diagram was not valid.',
+    text: "AI Chat couldn't make this change. Try again.",
   },
 ]
 
@@ -184,7 +184,7 @@ export const RequestFailed: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText(/could not apply the change/)).toBeVisible()
+    await expect(canvas.getByText(/couldn't make this change/)).toBeVisible()
     await expect(canvas.getByRole('textbox', { name: 'AI change request' })).toBeEnabled()
   },
 }

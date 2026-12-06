@@ -175,6 +175,9 @@ export async function clickVersionsAndCaptureLogs(
     }
   };
   page.on('console', listener);
+  // Versions is a developer-only item (IMPACT-MAP F70): the viewer lists it
+  // when the iframe's localStorage has zenumlDebug, re-read on each menu open.
+  await frame.locator('body').evaluate(() => localStorage.setItem('zenumlDebug', 'true'));
   try {
     await clickMoreMenuItem(frame, 'Versions');
     // Wait for the version-fetch + log roundtrip.

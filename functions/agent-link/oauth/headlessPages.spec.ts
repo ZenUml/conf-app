@@ -10,8 +10,8 @@ import type { FetchLike } from './atlassianClient';
 const ACCOUNT = '712020:abc';
 const CLOUD = 'cloud-1';
 const BASE = 'https://one.atlassian.net/wiki';
-/** Long enough to clear the guard's floor, so truncation is actually testable. */
-const CURRENT_BODY = `<p>${'Some existing prose that the page already carries. '.repeat(6)}</p>`;
+/** Long enough that a truncation removes more than the guard's floor, so it is actually testable. */
+const CURRENT_BODY = `<p>${'Some existing prose that the page already carries. '.repeat(10)}</p>`;
 
 interface FakePage {
   id: string;
@@ -259,6 +259,29 @@ describe('update_page', () => {
     });
     expect(calls).toHaveLength(0);
     expect(site.pages.get('page-1')!.body).toBe(CURRENT_BODY);
+  });
+
+  it('refuses a truncation with the same message as update_diagram, in page terms', async () => {
+    const site = oneParent();
+    const { ctx } = await contextFor(site);
+    await expect(
+      callHeadlessTool('update_page', { cloudId: CLOUD, pageId: 'page-1', body: '<p>Just my new bit.</p>' }, ctx),
+    ).rejects.toThrow(
+      /^Not saved\. The new body keeps \d+% of the current page .*update_page refuses anything under 80%.*do not create a new page instead.*confirmLargeRemoval: true\.$/,
+    );
+  });
+
+  it('saves a large removal the agent confirms', async () => {
+    const site = oneParent();
+    const { ctx } = await contextFor(site);
+    await expect(
+      callHeadlessTool(
+        'update_page',
+        { cloudId: CLOUD, pageId: 'page-1', body: '<p>Just my new bit.</p>', confirmLargeRemoval: true },
+        ctx,
+      ),
+    ).resolves.toMatchObject({ result: 'updated' });
+    expect(site.pages.get('page-1')!.body).toBe('<p>Just my new bit.</p>');
   });
 
   it('refuses when the caller\'s version is stale, before writing', async () => {

@@ -151,7 +151,9 @@ export function classifyViewerLoadOutcome(
     };
   }
 
-  if (customContentId) {
+  // ADR-0013: a retryable error without a content id (a flagged macro whose
+  // draftKey lookup failed) still offers "Try again".
+  if (customContentId || loadError?.retryable) {
     return {
       state: 'failed_with_source',
       diagram: input.doc ?? NULL_DIAGRAM,

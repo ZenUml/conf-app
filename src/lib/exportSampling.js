@@ -22,6 +22,7 @@
 // `macro_export_failed` keeps twice the rate of the success paths so the
 // failure-reason breakdown keeps usable counts in its smaller buckets.
 import { isEventBudgetActive } from './octoberBudgetWindow.js';
+import { decemberEmergencyFactor, roundSampleRate } from './decemberEmergencySampling.js';
 
 export const EXPORT_EVENT_SAMPLE_RATES = {
   macro_export_requested: 0.05,
@@ -47,9 +48,11 @@ const BUDGET_EXEMPT = new Set([
 export function exportSampleRateFor(eventName, now = Date.now()) {
   if (Object.prototype.hasOwnProperty.call(EXPORT_EVENT_SAMPLE_RATES, eventName)) {
     const currentRate = EXPORT_EVENT_SAMPLE_RATES[eventName];
-    return isEventBudgetActive(now) && !BUDGET_EXEMPT.has(eventName)
+    const budgeted = isEventBudgetActive(now) && !BUDGET_EXEMPT.has(eventName)
       ? currentRate / 10
       : currentRate;
+    // December 2026 emergency window: a further 10% for png_export_state_changed.
+    return roundSampleRate(budgeted * decemberEmergencyFactor(eventName, now));
   }
   return 1;
 }

@@ -33,6 +33,18 @@ describe('exportSampling', () => {
     }
     expect(exportSampleRateFor('png_export_state_persistence_failed', november)).toBe(1)
   })
+  it('December 2026: png_export_state_changed keeps a further 10% (0.1 x 0.1), failures untouched', () => {
+    const december = Date.parse('2026-12-10T00:00:00Z')
+    const january = Date.parse('2027-01-01T00:00:00Z')
+    expect(exportSampleRateFor('png_export_state_changed', december)).toBe(0.01)
+    expect(decideExportSample('png_export_state_changed', () => 0.009, december)).toEqual({ sample_rate: 0.01 })
+    expect(decideExportSample('png_export_state_changed', () => 0.011, december)).toBeNull()
+    expect(exportSampleRateFor('png_export_state_changed', january)).toBe(0.1)
+    expect(exportSampleRateFor('png_export_state_persistence_skipped', december)).toBe(0.1)
+    expect(exportSampleRateFor('png_export_state_persistence_failed', december)).toBe(1)
+    expect(exportSampleRateFor('macro_export_failed', december)).toBe(0.1)
+  })
+
   it('samples the three export events and leaves everything else alone', () => {
     expect(exportSampleRateFor('macro_export_requested')).toBe(0.05)
     expect(exportSampleRateFor('macro_export_succeeded')).toBe(0.05)

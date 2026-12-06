@@ -11,8 +11,9 @@ import type { AnalyticsProperties } from "./types";
 import type { SpaceAdmin } from "@/model/SpaceAdmin";
 import { isCurrentPageDemoPage } from "./demoPageStatus";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
-import { startClarityReplay } from "./clarityReplay";
+import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface } from "./clarityReplay";
 import { decideSample } from "./eventSampling";
+import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
 import {
   isNovemberReplayBudgetActive,
@@ -397,13 +398,11 @@ function _initMixpanel(): Promise<void> {
       // Clarity replay (editor + fullscreen, flag- and geo-gated). Not awaited:
       // its flag and geo checks must not delay Mixpanel. Events sent before it
       // settles carry no clarity_* property.
-      void startClarityReplay().then(({ outcome, sessionId }) => {
-        mixpanel.register(
-          sessionId
-            ? { clarity_replay_outcome: outcome, clarity_session_id: sessionId }
-            : { clarity_replay_outcome: outcome },
-        );
-      });
+      // Re-read after it settles: a host may have asked for a surface
+      // meanwhile (startClarityReplayFor), and its run is the one to report.
+      void startClarityReplay()
+        .then(() => startClarityReplay())
+        .then(_registerClarityOutcome);
       if (replayConfigTimedOut) {
         // Fired after init so it actually leaves; not awaited because it
         // awaits this very promise.
@@ -622,9 +621,13 @@ export async function _awaitableTrackAnalyticsEvent(
 
     const contentIds = _getContentIdentifiers();
 
+    // Final keep probability = emit-site stage (caller's sample_rate) x the
+    // name-level stage, so a count always extrapolates as sum(1 / sample_rate).
+    const callerRate = typeof callerProps.sample_rate === "number" ? callerProps.sample_rate : 1;
+    const finalRate = roundSampleRate(callerRate * sample.rate);
     const enriched: Record<string, unknown> = {
       ...callerProps,
-      ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
+      ...(finalRate < 1 ? { sample_rate: finalRate } : {}),
       user_account_id:
         callerProps.user_account_id ?? _getCurrentUserAccountId(),
       client_domain:
@@ -659,6 +662,31 @@ export async function _awaitableTrackAnalyticsEvent(
   } catch (e) {
     console.error("[analytics] trackAnalyticsEvent failed", e);
   }
+}
+
+function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityReplayResult): void {
+  // Super-properties persist per origin, so ids from another iframe's
+  // recording would otherwise ride on this iframe's events.
+  if (!sessionId) mixpanel.unregister("clarity_session_id");
+  if (!replayUrl) mixpanel.unregister("clarity_replay_url");
+  mixpanel.register({
+    clarity_replay_outcome: outcome,
+    ...(sessionId ? { clarity_session_id: sessionId } : {}),
+    ...(replayUrl ? { clarity_replay_url: replayUrl } : {}),
+  });
+}
+
+/**
+ * Asks for a Clarity recording of an iframe that is not recorded by default
+ * (the insert-hint page banner). Same flag and geo gates; never throws.
+ */
+export function startClarityReplayFor(surface: ClarityReplaySurface): void {
+  void startClarityReplay({ surface })
+    .then(async (result) => {
+      await _initMixpanel();
+      _registerClarityOutcome(result);
+    })
+    .catch((e) => console.debug("[analytics] clarity replay registration failed", e));
 }
 
 export function trackAnalyticsEvent(

@@ -186,7 +186,7 @@ export async function dirtyEditor(page: Page, kind: EditorKind): Promise<void> {
 
 /**
  * Sequence/Mermaid/PlantUML editor: type into the CodeMirror surface.
- * The Vue `Header.vue` component watches `currentCode` against `originalCode`.
+ * The Vue `Header.vue` close guard compares the current draft with the one captured at mount (`_originalDraft`).
  */
 async function dirtySequenceEditor(frame: FrameLocator): Promise<void> {
   const cm = frame.locator('.cm-content, .CodeMirror textarea').first();

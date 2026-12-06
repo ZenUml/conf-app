@@ -81,6 +81,14 @@ export interface AsDeps {
   /** Told when a refresh chain is revoked, for analytics. Must not throw into the response. */
   onChainRevoked?: (event: { reason: ChainRevokeReason; userId: string; clientId: string }) => void | Promise<void>;
   onRefreshCompleted?: (event: { outcome: 'rotated' | 'retried' | 'rejected' | 'unavailable'; reason?: string; userId?: string; reuseAgeMs?: number }) => void | Promise<void>;
+  /**
+   * Whether the user's Atlassian grant is still stored and usable. A refresh
+   * for a user without one is refused, or the client loops: every tool call
+   * answers 401 'no_grant', the client refreshes, the refresh succeeds, and
+   * the next call answers 401 again, so the client never reaches sign-in.
+   * Omitted in tests that do not exercise the upstream grant.
+   */
+  hasUpstreamGrant?: (userId: string) => Promise<boolean>;
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' };
@@ -500,6 +508,8 @@ export async function recordConsent(
 
 // -------------------------------------------------------------------- token
 
+const UPSTREAM_GRANT_MISSING = 'the Atlassian authorization has ended; sign in again';
+
 interface TokenBody {
   grant_type?: string;
   code?: string;
@@ -634,6 +644,10 @@ export async function handleToken(request: Request, deps: AsDeps): Promise<Respo
         const result = await deps.refreshLedger.rotate(body.refresh_token, body.client_id, resourceFor(request.url), now);
         if (result.status === 'rotated' || result.status === 'retried') {
           const pair = result.pair;
+          if (deps.hasUpstreamGrant && !(await deps.hasUpstreamGrant(pair.record.userId))) {
+            await completeRefresh({ outcome: 'rejected', reason: 'upstream_grant_missing', userId: pair.record.userId });
+            return oauthError(400, 'invalid_grant', UPSTREAM_GRANT_MISSING);
+          }
           await publishAccessToken(deps.store, pair.accessToken, {
             userId: pair.record.userId, clientId: pair.record.clientId, scope: pair.record.scope,
             resource: pair.record.resource, chainId: pair.record.chainId, ledger: true,
@@ -690,13 +704,16 @@ export async function handleToken(request: Request, deps: AsDeps): Promise<Respo
           : 'the refresh token was issued to a different client; this sign-in has been revoked',
       );
     }
+    if (deps.hasUpstreamGrant && !(await deps.hasUpstreamGrant(redeemed.record.userId))) {
+      return oauthError(400, 'invalid_grant', UPSTREAM_GRANT_MISSING);
+    }
     // The rotated token starts unused; JSON drops the undefined marker.
     const record = { ...redeemed.record, usedAtMs: undefined };
 
     // The upstream Atlassian grant is NOT refreshed here. It has its own
     // lifecycle in tokenStore.getAccessToken, driven by actual Confluence
     // calls; tying the two together would refresh Atlassian on a schedule set
-    // by an idle agent.
+    // by an idle agent. Only its presence is checked (hasUpstreamGrant).
     const { token, expiresInSeconds } = await issueAccessToken(
       deps.store,
       { userId: record.userId, clientId: record.clientId, scope: record.scope, resource: record.resource, chainId: record.chainId },

@@ -9,6 +9,7 @@ import {
   getSessionReplayId,
   registerAnalyticsSuperProperties,
   _resetForTesting,
+  startClarityReplayFor,
   SESSION_REPLAY_CONFIG_TIMEOUT_MS,
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
@@ -26,6 +27,7 @@ vi.mock("./mixpanelClient", () => ({
     identify: vi.fn(),
     track: vi.fn(),
     register: vi.fn(),
+    unregister: vi.fn(),
     start_session_recording: vi.fn(),
     stop_session_recording: vi.fn(),
     get_session_recording_properties: vi.fn(),
@@ -557,6 +559,54 @@ describe("trackAnalyticsEvent", () => {
         expect.objectContaining({ sample_rate: 0.1 }),
       );
       rnd.mockRestore();
+    });
+
+    it("stamps the product when a caller-sampled event is also sampled by name", async () => {
+      // Every emitted event carries its final keep probability: an emit-site
+      // stage (0.1) times the name-level stage (0.1) is 0.01, never either alone.
+      const rnd = vi.spyOn(Math, "random").mockReturnValue(0.01);
+      await _awaitableTrackAnalyticsEvent("space_admin_active", {
+        feature_area: "upgrade",
+        surface: "page_banner",
+        is_space_admin: true,
+        sample_rate: 0.1,
+      });
+      const call = vi.mocked(mixpanel.track).mock.calls.find(([n]) => n === "space_admin_active");
+      expect((call![1] as any).sample_rate).toBe(0.01);
+      rnd.mockRestore();
+    });
+
+    it.each([
+      "related_diagrams_lookup_succeeded",
+      "related_token_indicators_shown",
+      "diagram_audience_registration_succeeded",
+      "png_export_state_changed",
+    ] as const)("December 2026: browser %s keeps 10%% of its current 10%% (final 0.01), failures untouched", async (name) => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T03:00:00Z"));
+      const rnd = vi.spyOn(Math, "random");
+      try {
+        const props = { feature_area: "diagram_impact", surface: "viewer" } as any;
+        // All four are at 10% today, so December keeps 1%.
+        const expected = 0.01;
+        rnd.mockReturnValue(expected - 0.0001);
+        await _awaitableTrackAnalyticsEvent(name, props);
+        const kept = vi.mocked(mixpanel.track).mock.calls.filter(([n]) => n === name);
+        expect(kept).toHaveLength(1);
+        expect((kept[0][1] as any).sample_rate).toBe(expected);
+        rnd.mockReturnValue(expected);
+        await _awaitableTrackAnalyticsEvent(name, props);
+        expect(vi.mocked(mixpanel.track).mock.calls.filter(([n]) => n === name)).toHaveLength(1);
+        // The failure events are never sampled: 0.999 still sends.
+        rnd.mockReturnValue(0.999);
+        await _awaitableTrackAnalyticsEvent("related_diagrams_lookup_failed", props);
+        await _awaitableTrackAnalyticsEvent("diagram_audience_registration_failed", props);
+        const failed = vi.mocked(mixpanel.track).mock.calls.filter(([n]) => String(n).endsWith("_failed"));
+        expect(failed).toHaveLength(2);
+        for (const [, p] of failed) expect(p).not.toHaveProperty("sample_rate");
+      } finally {
+        rnd.mockRestore();
+        now.mockRestore();
+      }
     });
 
     it("keeps a caller-stamped sample_rate on a full-rate event (per-view sampling)", async () => {
@@ -2010,6 +2060,11 @@ describe("trackAnalyticsEvent", () => {
 });
 
 describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
+  // Tests here set a resolved value; restore the never-settling default so it
+  // cannot reach later tests (clearAllMocks keeps implementations).
+  afterEach(() => {
+    vi.mocked(startClarityReplay).mockReset().mockImplementation(() => new Promise(() => {}));
+  });
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
@@ -2025,8 +2080,52 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
     [{ outcome: "started", sessionId: "s1" }, { clarity_replay_outcome: "started", clarity_session_id: "s1" }],
     [{ outcome: "skipped_geo" }, { clarity_replay_outcome: "skipped_geo" }],
   ])("registers %j as %j", async (result, expected) => {
-    vi.mocked(startClarityReplay).mockResolvedValueOnce(result as any);
+    vi.mocked(startClarityReplay).mockResolvedValue(result as any);
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
     await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected));
+  });
+
+  it("reports the run a host asked for, not the earlier skipped_surface answer", async () => {
+    // First call (init) resolves skipped_surface; by the time it settles the
+    // banner has asked for its surface, so the re-read returns that run.
+    vi.mocked(startClarityReplay)
+      .mockResolvedValueOnce({ outcome: "skipped_surface" } as any)
+      .mockResolvedValue({ outcome: "started", sessionId: "s2" } as any);
+    await _awaitableTrackAnalyticsEvent("insert_hint_shown", { feature_area: "insert_hint", surface: "page_banner" } as any);
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }),
+    );
+    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" });
+  });
+
+  it("registers the player link of a started recording", async () => {
+    const url = "https://clarity.microsoft.com/player/zg2ym7yzjh/u1/s9/";
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s9", replayUrl: url } as any);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({
+        clarity_replay_outcome: "started",
+        clarity_session_id: "s9",
+        clarity_replay_url: url,
+      }),
+    );
+  });
+
+  it("drops a recording id left by another iframe when this one does not record", async () => {
+    // Super-properties persist per origin, so a skipped iframe would otherwise
+    // carry the editor's earlier session id.
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "skipped_surface" } as any);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
+    await vi.waitFor(() => expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_session_id"));
+    expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_url");
+  });
+
+  it("startClarityReplayFor asks for the surface and registers its outcome", async () => {
+    vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s3" } as any);
+    startClarityReplayFor("insert_hint");
+    await vi.waitFor(() =>
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }),
+    );
+    expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
   });
 });

@@ -1,4 +1,5 @@
 import SwaggerEditorBundle from 'swagger-editor'
+import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import "swagger-editor/dist/swagger-editor.css";
 import "./assets/swagger-editor.css";
 import SpecListener from './utils/spec-listener'
@@ -12,7 +13,7 @@ import './assets/tailwind.css'
 
 import OpenApiExample from '@/model/OpenApi/OpenApiExample'
 import './utils/IgnoreEsc'
-import { Diagram, DiagramType, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
+import { Diagram, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
 import { openDocument } from '@/utils/documentOpening/openDocument';
 import { buildOpenApiEditorTarget } from '@/utils/documentOpening/targets/openApiTarget';
 import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
@@ -23,11 +24,10 @@ import { toast } from '@/utils/toast';
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/publishTiming";
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
-import { markEditorAuthoringStarted, registerEditorCloseTracking, trackEditorClosedWithoutSave } from "@/utils/analytics/editorCloseOutcome";
+import { markEditorAuthoringStarted, registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from '@/model/globals/forgeGlobal';
 import EventBus from './EventBus';
 import store from "@/model/store2";
-import { showCloseWithoutSavingDialog } from './utils/modalService';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, continueEditJourney, setEditJourneyMeta } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { computed, createApp, defineComponent, h } from 'vue';
@@ -52,6 +52,7 @@ import {
   type OpenApiEditorBaseline,
 } from '@/model/OpenApi/OpenApiEditorState';
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
+import { savedClosePayload } from '@/utils/editorClosePayload';
 
 // Captured at editor open from extension.config.uuid; forwarded back through
 // view.submit's replace-semantics so Connect-era guestParams.uuid survives.
@@ -86,9 +87,6 @@ const debouncedValidateOpenApi = debounce(async (spec: string) => {
   }
   await validateOpenApiSpecForStore(spec, store, 'updateError');
 }, 1000);
-
-// Track editor session start time
-const editorStartTime = Date.now();
 
 let swaggerReactMounted = false;
 let openApiDocumentHydrated = false;
@@ -137,7 +135,7 @@ function bootstrapSwaggerUi(mountEl: HTMLElement | null) {
   // this shell creates, so the concurrent root must commit before bootstrap.
   flushSync(() => {
     createRoot(mountEl).render(
-      React.createElement(SwaggerEditor as any, { saveAndExit: saveOpenApiAndExit, exit: exit }),
+      React.createElement(SwaggerEditor as any, { saveAndExit: saveOpenApiAndExit }),
     );
   });
 
@@ -213,7 +211,7 @@ async function saveOpenApiAndExit() {
     EventBus.$emit('save-error', error);
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
-      http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+      ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
     });
@@ -279,7 +277,8 @@ async function saveOpenApiAndExit() {
           reportOrphanMacroRepaired(capturedOrigin.recoveryPageId, capturedOrigin.originalCustomContentId, id, 'openapi');
         }
       } else {
-        await (await getView()).close();
+        // The payload tells a dashboard opener that this close followed a save.
+        await (await getView()).close(savedClosePayload(id));
       }
       // Notify draft listeners (react/Header.tsx subscribes to 'saved')
       // only after the macro state is durable. If submit throws below, the
@@ -290,65 +289,14 @@ async function saveOpenApiAndExit() {
       EventBus.$emit('publish-commit-failed', error);
       // Dialog didn't close — release the Publish button (react/Header.tsx).
       EventBus.$emit('save-error', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        new_custom_content_id: id,
-        writeback_required: String(needsWriteback),
-        macro_type: 'openapi',
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        newCustomContentId: id,
+        writebackRequired: Boolean(needsWriteback),
+        macroType: 'openapi',
+      }));
     }
   }, 500);
-}
-
-async function exit() {
-  const hadChanges = hadEditorChanges();
-  
-  // Prepare event data
-  const elapsedTimeMs = Date.now() - editorStartTime;
-  
-  const eventProps = {
-    had_changes: hadChanges,
-    source: 'swagger_editor',
-    elapsed_time_ms: elapsedTimeMs,
-    code_length: store.state.diagram.code?.length || 0,
-    journey_id: getEditJourneyId(),
-    session_id: getOrCreateSession(),
-  };
-  
-  if (hadChanges) {
-    // Show custom modal dialog for Forge
-    const result = await showCloseWithoutSavingDialog();
-    
-    if (result === 'discard') {
-      // User confirmed exit - track exit event
-      const exitEventAction = isNewOpenApi ? 'create_macro_exit' : 'edit_macro_exit';
-      trackEvent('', exitEventAction, DiagramType.OpenApi, eventProps);
-      await trackEditorClosedWithoutSave('discard_dialog');
-      
-      // End journey on exit
-      if (getEditJourneyId()) {
-        endEditJourney('cancelled');
-      }
-      
-      await (await getView()).close();
-    } else {
-      // User cancelled exit (chose to keep editing) - track cancelled event
-      const cancelledEventAction = isNewOpenApi ? 'create_macro_exit_cancelled' : 'edit_macro_exit_cancelled';
-      trackEvent('', cancelledEventAction, DiagramType.OpenApi, eventProps);
-      // Do NOT end journey - user continues editing
-    }
-  } else {
-    // No changes - immediate exit
-    const exitEventAction = isNewOpenApi ? 'create_macro_exit' : 'edit_macro_exit';
-    trackEvent('', exitEventAction, DiagramType.OpenApi, eventProps);
-    
-    // End journey on exit
-    if (getEditJourneyId()) {
-      endEditJourney('window_close');
-    }
-    
-    await (await getView()).close();
-  }
 }
 
 async function initializeMacro() {
@@ -551,7 +499,7 @@ async function initializeMacro() {
       });
     }
     // Close-without-save outcome (macro_create_cancelled / macro_edit_cancelled)
-    // on the Atlassian modal X; exit() below covers the in-editor discard.
+    // on the Atlassian modal X.
     registerEditorCloseTracking({
       getMacroType: () => 'openapi',
       operationMode: isNewOpenApi ? 'create' : 'edit',

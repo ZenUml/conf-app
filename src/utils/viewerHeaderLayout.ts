@@ -39,6 +39,8 @@ export interface HeaderModel {
   hasEdit: boolean
   /** Connect MCP sits next to Source (inline, every diagram type). */
   connectMcp?: boolean
+  /** Its stage-0 label; "MCP" unless the button test gives another. */
+  connectMcpLabel?: string
 }
 
 /** Width in px of a button label at the given font size (500 weight). */
@@ -73,10 +75,10 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
   }
   const toolbar: number[] = []
   if (model.hasSource && stage < 3) {
-    // Source icon, then Connect MCP: labelled "MCP" at stage 0 (8px padding
+    // Source icon, then Connect MCP: labelled at stage 0 (8px padding
     // + 1px border each side, 16px icon, 6px gap, label), icon-only after.
     toolbar.push(ICON)
-    if (model.connectMcp) toolbar.push(stage < 1 ? 40 + measureLabel('MCP', 13) : ICON)
+    if (model.connectMcp) toolbar.push(stage < 1 ? 40 + measureLabel(model.connectMcpLabel ?? 'MCP', 13) : ICON)
     toolbar.push(SEPARATOR)
   }
   toolbar.push(ICON) // More
@@ -146,6 +148,8 @@ export type MoreMenuItemId =
  * actions the bottom pill used to carry, led by Source and Connect MCP once
  * stage 3 moves them out of the toolbar. Fullscreen shows those actions as
  * header buttons, so its menu holds Versions and Download debug info.
+ * Versions only prints history to the developer console, so it is listed for
+ * developers (zenumlDebug) only (IMPACT-MAP F70).
  */
 export function moreMenuItems(options: {
   stage: HeaderStage
@@ -155,8 +159,11 @@ export function moreMenuItems(options: {
   isCustomContent: boolean
   hasDeeplinkHost: boolean
   fullscreen: boolean
+  /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
+  developer?: boolean
 }): MoreMenuItemId[] {
-  if (options.fullscreen) return options.isCustomContent ? ['versions', 'separator', 'debug'] : ['debug']
+  const versions = options.isCustomContent && !!options.developer
+  if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
   if (options.stage >= 3 && options.hasSource) {
     items.push('source')
@@ -165,7 +172,7 @@ export function moreMenuItems(options: {
   }
   if (options.isCustomContent && options.hasDeeplinkHost) items.push('copy-diagram-link')
   items.push('export-png')
-  if (options.isCustomContent) items.push('versions')
+  if (versions) items.push('versions')
   items.push('separator', 'debug')
   return items
 }

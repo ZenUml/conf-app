@@ -41,6 +41,13 @@ import Header from '@/components/Header/Header.vue';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import EventBus from '@/EventBus';
 import extendedStore from '@/model/store2/ExtendedStore';
+import { resetLocalFirstSyncFlagForTests } from '@/apis/aiTitleFeatureFlag';
+
+/** ADR-0013 release 3 runs only with local-first-sync-enabled; outside Forge the override decides. */
+function setLocalFirst(on: boolean) {
+  localStorage.setItem('zenuml.localFirstSync', on ? 'on' : 'off');
+  resetLocalFirstSyncFlagForTests();
+}
 
 const mountedHeaders: Array<ReturnType<typeof mount>> = [];
 
@@ -134,7 +141,7 @@ describe('Test 2 — view.onClose triggers sync draft save', () => {
     const store = makeStore();
     await mountHeader(store);
 
-    // Mutate code so it differs from originalCode.
+    // Mutate code so it differs from the draft captured at mount.
     store.commit('updateCode2', 'A->B: unsaved before close');
 
     // Verify nothing is in storage yet (debounce not elapsed).
@@ -176,11 +183,15 @@ describe('Test 3 — re-mount surfaces banner via draft-available event', () => 
     expect(emitted[0].draft.code).toBe('A->B: restored code');
   });
 
-  it('does NOT emit draft-available when draft is older than diagram.updatedAt', async () => {
+  // ADR-0013 batch 1 (G2): age no longer deletes a draft. A draft older than
+  // the saved version is still the user's unsaved work: it is offered and
+  // kept. Only a draft identical to the loaded diagram is discarded.
+  it('offers (and keeps) a draft that is older than diagram.updatedAt (flag ON)', async () => {
+    setLocalFirst(true);
     const olderSavedAt = Date.now() - 60_000;
     localStorage.setItem(
       DRAFT_KEY,
-      JSON.stringify({ code: 'stale', title: '', savedAt: olderSavedAt }),
+      JSON.stringify({ code: 'older edit', title: '', savedAt: olderSavedAt }),
     );
 
     const emitted: any[] = [];
@@ -192,23 +203,24 @@ describe('Test 3 — re-mount surfaces banner via draft-available event', () => 
 
     EventBus.$off('draft-available');
 
-    // Stale draft should be discarded, not surfaced.
-    expect(emitted).toHaveLength(0);
-    // And should have been cleared from storage.
-    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].draft.code).toBe('older edit');
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
   });
 
-  it('treats the ISO updatedAt written by Forge publish as the saved-version timestamp', async () => {
+  it('discards a draft identical to the loaded diagram, whatever its age (flag ON)', async () => {
+    setLocalFirst(true);
     const savedAt = Date.now();
+    const store = makeStore({ updatedAt: new Date(savedAt).toISOString() });
     localStorage.setItem(
       DRAFT_KEY,
-      JSON.stringify({ code: 'stale', title: '', savedAt: savedAt - 60_000 }),
+      JSON.stringify({ code: store.state.diagram.code, title: '', savedAt: savedAt - 60_000 }),
     );
 
     const emitted: any[] = [];
     EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
 
-    await mountHeader(makeStore({ updatedAt: new Date(savedAt).toISOString() }));
+    await mountHeader(store);
 
     EventBus.$off('draft-available');
     expect(emitted).toHaveLength(0);
@@ -396,5 +408,142 @@ describe('Test 6 — publish-committing clears the draft before the editor close
     await closeHandler()();
 
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Test 7 — changes the user did not make are not drafts
+// ---------------------------------------------------------------------------
+// Staging repro (2026-12-02): opening an untitled diagram let the AI
+// auto-title set the title, and the editor stored the code with a trailing
+// newline. Both made the editor write a draft with no user input, so every
+// later open showed "Unsaved changes" for content equal to the saved diagram,
+// and the auto-title write overwrote a real draft the user had kept with
+// "Not now".
+describe('Test 7 — only content changes create a draft', () => {
+  it('writes no draft when only the title changes (AI auto-title)', async () => {
+    const store = makeStore({ title: '' });
+    await mountHeader(store);
+    vi.useFakeTimers();
+
+    store.commit('updateTitle', 'Generated Title');
+    await vi.runAllTimersAsync();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('writes no draft when the code differs only by trailing whitespace', async () => {
+    const store = makeStore();
+    await mountHeader(store);
+    vi.useFakeTimers();
+
+    store.commit('updateCode2', 'A->B: hello\n');
+    await vi.runAllTimersAsync();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('keeps the edited title in a draft when the content also changed', async () => {
+    const store = makeStore();
+    await mountHeader(store);
+
+    store.commit('updateCode2', 'A->B: edited');
+    store.commit('updateTitle', 'Edited Title');
+    await capturedCloseHandlers[capturedCloseHandlers.length - 1]();
+
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY)!);
+    expect(draft.code).toBe('A->B: edited');
+    expect(draft.title).toBe('Edited Title');
+  });
+
+  it('offers no banner for a stored draft whose content equals the saved diagram, and clears it', async () => {
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ code: 'A->B: hello\n', title: 'Generated Title', savedAt: Date.now() + 5000 }),
+    );
+    const emitted: any[] = [];
+    EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
+
+    await mountHeader(makeStore());
+
+    EventBus.$off('draft-available');
+    expect(emitted).toHaveLength(0);
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+});
+
+// ADR-0013 release 3 is behind local-first-sync-enabled. With the flag OFF the
+// editor behaves exactly as release 2 (division decision 2026-12-05): these are
+// the release-2 assertions #1434 replaced, restored under flag OFF.
+describe('flag OFF = release 2', () => {
+  beforeEach(() => setLocalFirst(false));
+
+  it('does NOT emit draft-available when draft is older than diagram.updatedAt', async () => {
+    const olderSavedAt = Date.now() - 60_000;
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ code: 'stale', title: '', savedAt: olderSavedAt }),
+    );
+    const emitted: any[] = [];
+    EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
+    await mountHeader(makeStore({ updatedAt: Date.now() }));
+    EventBus.$off('draft-available');
+    expect(emitted).toHaveLength(0);
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('treats the ISO updatedAt written by Forge publish as the saved-version timestamp', async () => {
+    const savedAt = Date.now();
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ code: 'stale', title: '', savedAt: savedAt - 60_000 }),
+    );
+    const emitted: any[] = [];
+    EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
+    await mountHeader(makeStore({ updatedAt: new Date(savedAt).toISOString() }));
+    EventBus.$off('draft-available');
+    expect(emitted).toHaveLength(0);
+  });
+
+  it('never marks an offered draft as a conflict', async () => {
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ code: 'newer edit', title: '', savedAt: Date.now(), baseVersion: 1, conflict: true }),
+    );
+    const emitted: any[] = [];
+    EventBus.$on('draft-available', (payload: any) => emitted.push(payload));
+    await mountHeader(makeStore({ updatedAt: Date.now() - 60_000 }));
+    EventBus.$off('draft-available');
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].conflict).toBeFalsy();
+  });
+
+  it('keeps Publish disabled without a title and shows the title hint', async () => {
+    const w = await mountHeader(makeStore({ title: '' }));
+    const publish = w.find('[data-testid="publish-button"], button.publish-button, button[aria-label="Publish"]');
+    expect(publish.attributes('disabled')).toBeDefined();
+    expect(w.html()).toContain('Add a diagram title to publish');
+  });
+
+  it('shows no toast and no notice when the typing draft cannot be written', async () => {
+    const toastMod = await import('@/utils/toast');
+    const spy = vi.spyOn(toastMod, 'toast');
+    const store = makeStore();
+    await mountHeader(store);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    try {
+      store.dispatch('updateCode2', 'A->B: typed while storage is full');
+      await new Promise((r) => setTimeout(r, 700));
+      // Release 2 had no P3 notice; release 3 shows Figma 03.09 P3b.
+      expect(spy).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-zenuml-save-failure-notice]')).toBeNull();
+    } finally {
+      setItem.mockRestore();
+      spy.mockRestore();
+    }
   });
 });

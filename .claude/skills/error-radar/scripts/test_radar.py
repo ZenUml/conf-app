@@ -126,6 +126,20 @@ class RadarTest(unittest.TestCase):
                 radar.auth_header()
         self.assertIn("MIXPANEL_SA_USER is not set", str(ctx.exception))
 
+    def test_service_account_in_env_file_is_used_when_the_environment_has_none(self):
+        # Local runs: Mixpanel refuses the project API secret since 2026-12-02.
+        import base64
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = os.path.join(tmp, ".env.mixpanel")
+            with open(env_file, "w") as f:
+                f.write("API_Secret=legacy\nMIXPANEL_SA_USER=file-user\nMIXPANEL_SA_SECRET=file-secret\n")
+            sys.path.insert(0, os.path.join(radar.REPO_ROOT, ".claude/skills/mixpanel/scripts"))
+            import mp_query
+            with unittest.mock.patch.dict(os.environ, {}, clear=True), \
+                    unittest.mock.patch.object(mp_query, "env_file_paths", lambda: [env_file]):
+                header = radar.auth_header()
+        self.assertEqual(base64.b64decode(header.split(" ", 1)[1]).decode(), "file-user:file-secret")
+
     def test_render_quiet_day_and_alert_text(self):
         self.assertIn("Nothing new or unusual", radar.render(DAY, [], [], 0))
         data = rows(history(OTHER, 40) + [(DAY, SIG, "tenant-a", 6, 6)])

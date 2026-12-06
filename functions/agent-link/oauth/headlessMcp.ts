@@ -25,6 +25,7 @@ import {
 import { loadAppConfig, loadGrantStore, OAuthConfigError, type OAuthEnv } from './appConfig';
 import { readUiResource, uiCapability, uiResourceList, withUiMeta } from './mcpApps';
 import type { GateEnv } from './headlessGate';
+import { recordWrite, writeQuotaProps, type WriteQuotaSnapshot } from './writeQuota';
 import type { GrantEvent } from './tokenStore';
 import { mixpanelTrack } from '../../service/mixpanelService';
 import { contentIdHash, guardrailErrorKindOf, mermaidDslKindOf } from '../guardTelemetry';
@@ -99,6 +100,8 @@ function authMessage(reason: HeadlessAuthFailure): string {
 
 export interface HeadlessEnv extends OAuthEnv, GateEnv {
   MIXPANEL_TOKEN?: string;
+  /** The shadow write quota's config (writeQuota.ts). */
+  KV_FEATURE_FLAGS?: { get(key: string): Promise<string | null> };
 }
 
 /**
@@ -133,6 +136,7 @@ async function trackWrite(
   clientDomain: string | undefined,
   macroType: string | undefined,
   guard: GuardrailDetail = {},
+  quota?: WriteQuotaSnapshot,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const out = (value ?? {}) as { result?: unknown; gate?: unknown; titleChanged?: unknown };
@@ -158,6 +162,8 @@ async function trackWrite(
         guardrail_kept_pct: guard.keptPct,
         guardrail_overridden: guard.overridden,
         custom_content_id_hash: guard.contentIdHash,
+        // Shadow write quota (writeQuota.ts): measured, never enforced.
+        ...writeQuotaProps(quota),
       },
       env.MIXPANEL_TOKEN,
       env,
@@ -800,6 +806,8 @@ export async function handleHeadlessRpc(
         return error(403, id, RPC_AUTH_ERROR, `This token was not granted ${required} access.`);
       }
 
+      // A write quota, if one is ever enforced, refuses here, before the
+      // Confluence write (see writeQuota.ts). Today it only measures, after.
       try {
         const value = await callHeadlessTool(
           params.name,
@@ -811,15 +819,14 @@ export async function handleHeadlessRpc(
           ...acceptedWriteDetailOf(value),
           contentIdHash: await updatedContentIdHash(params.name, params.arguments),
         };
-        await trackWrite(
-          env,
-          params.name,
-          auth.token.userId,
-          cloudId,
-          value,
-          clientDomainOf(reachableSites, params.arguments),
-          macroType,
-          guardrail,
+        // The shadow quota counts the write, then the write event reports
+        // where it fell. Both run after the response when they can: neither
+        // may hold, fail or alter a write that already happened.
+        const clientDomain = clientDomainOf(reachableSites, params.arguments);
+        if (needsWrite) await defer(
+          recordWrite(env, tool, cloudId, value, now())
+            .catch(() => undefined)
+            .then((quota) => trackWrite(env, tool, auth.token.userId, cloudId, value, clientDomain, macroType, guardrail, quota)),
         );
         await trackCall('success', undefined, {
           macroType,

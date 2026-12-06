@@ -2004,6 +2004,10 @@ export type AnalyticsEventName =
   // site in `cloud_id` (from the tool's `cloudId` argument), so outcomes and
   // gate branches can be split per customer without joining on
   // agent_link_mcp_tool_called.
+  // Successful writes that changed Confluence (`result` added | updated) on
+  // X and Y also carry the shadow MCP write quota (2026-12, never enforced):
+  // `quota_month_write_count`, `quota_in_trial`, `quota_full_status` and
+  // `quota_would_block`; see types.ts.
   | "agent_link_diagram_created"
   | "agent_link_diagram_updated"
   // Y — headless PAGE writes, as distinct from the diagram writes above. A
@@ -2704,6 +2708,13 @@ export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "scope_denied" 
 // and the create was allowed. 'limit_reached' = counted and refused; no longer
 // emitted, kept so historical events still type-check in queries.
 export type AgentLinkPaywallGate = "paid" | "under_limit" | "over_limit" | "limit_reached" | "count_unknown";
+
+// Whether a site has ZenUML Full, as the shadow MCP write quota approximates it
+// (`quota_full_status` on headless write events; functions/agent-link/oauth/writeQuota.ts).
+// 'installed' = our D1 has a Full install record for the site; that record
+// survives uninstall and carries no license state, so it overstates Full.
+// 'not_installed' = no such record. 'unknown' = the lookup failed.
+export type AgentLinkQuotaFullStatus = "installed" | "not_installed" | "unknown";
 
 // Which step of a headless tools/call failed, on agent_link_mcp_tool_called
 // when `mcp_tool_outcome: 'tool_error'` with `reason: 'upstream'`. Every

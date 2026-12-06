@@ -177,7 +177,8 @@ describe('independent render MCP routing and protocol', () => {
     const body: any = await response.json();
     expect(body.result.structuredContent.source).toBe(source);
     expect(body.result.structuredContent.diagramType).toBe('graph');
-    expect(prepare.mock.calls.every(([sql]) => String(sql).includes('McpRenderRate'))).toBe(true);
+    // The rate counter, and the untracked-event counter (this call has no session).
+    expect(prepare.mock.calls.every(([sql]) => /McpRenderRate|McpRenderUntracked/.test(String(sql)))).toBe(true);
     expect(JSON.stringify(bind.mock.calls)).not.toContain(source);
     expect(network).not.toHaveBeenCalled();
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();

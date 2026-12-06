@@ -202,6 +202,11 @@ export type Surface =
   | "support_automation"
   // The MCP Apps view, in the host's frame (src/mcp-app-view.ts).
   | "mcp_app_view"
+  // An MCP server's own events: agent_link_mcp_tool_called and
+  // agent_link_mcp_initialized on both the render and headless servers
+  // (functions/agent-link/mcpAnalytics.ts). Before MCP tracking v1
+  // (2026-12) they carried `backend`.
+  | "mcp"
   // The Fullscreen Connect rail (AgentLink/ConnectPanel.vue) — distinct from
   // the small-macro `viewer` surface that hosts the initial Connect button.
   | "fullscreen"
@@ -2077,10 +2082,20 @@ export type AnalyticsEventName =
   // `upstream_status` (absent when there was none, e.g. an unparseable body),
   // and, for step 'identity', the resolver's refusal in `identity_failure`. The write events stay
   // separate: they carry write-specific properties (paywall_gate, result) this
-  // one does not, and the same `cloud_id`. `_initialized` fires on each `initialize` handshake and carries
+  // one does not, and the same `cloud_id`. `_initialized` fires once per MCP session and carries
   // the MCP client's self-reported `clientInfo` (`mcp_client_name`,
   // `mcp_client_version`), so usage can be split by agent (Claude Code,
-  // Cursor, …). Tool arguments and results are never sent.
+  // Cursor, …). Tool arguments and results are never sent. MCP tracking v1
+  // (2026-12): both events carry `product_type: 'agent-link-mcp'`,
+  // `surface: 'mcp'`, `mcp_session_id`, `server_version`, `internal_probe` and
+  // `country`; `_tool_called` adds `app_variant`, `error_code` on every
+  // failure, `mcp_client_name` / `mcp_client_version` (from the session the
+  // call belongs to; `oauth_client_name` stays but is not the client), a
+  // `cloud_id` for calls naming no site when the grant reaches one, and a
+  // `client_domain` that falls back to D1 by `cloud_id`, then to 'unknown'.
+  // The server mints the session id at initialize (Mcp-Session-Id); a
+  // re-initialize from the same OAuth client with the same clientInfo within
+  // 30 minutes continues the session and sends no second `_initialized`.
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
   // The public render endpoint (POST /mcp/render, no sign-in) reuses
@@ -2105,7 +2120,12 @@ export type AnalyticsEventName =
   // `render_revision_state` says which (AgentLinkRenderRevisionState),
   // `render_fix_applied` is true when the source equals the previous
   // result's suggested rewrite, and `render_next_actions` lists what the
-  // result told the agent to do (AgentLinkRenderNextAction).
+  // result told the agent to do (AgentLinkRenderNextAction). MCP tracking v1
+  // (2026-12): render events carry `product_type: 'render-mcp'`,
+  // `surface: 'mcp'` and the v1 session fields, and their distinct id is
+  // `render:<mcp_session_id>` (before: unknown_user_account_id). A request
+  // with no session id of ours sends nothing; it is counted per day in D1
+  // McpRenderUntracked instead.
   | "activation_nudge_clicked"
   | "activation_served"
   // Should be ~impossible by construction (the pipeline stamps the property only
@@ -2685,15 +2705,31 @@ export type AgentLinkRenderIssue =
   | "block_after_async_message"
   | "unrecognised";
 
-// How one headless `tools/call` ended (agent_link_mcp_tool_called).
-// 'success' = the tool returned a result; 'tool_error' = the tool refused with
-// a HeadlessToolError (its code rides `reason`); 'scope_denied' = the token
-// lacks the diagram.read / diagram.write scope the tool needs;
-// 'unknown_tool' = no such tool (`mcp_tool` is then 'unknown', never the
-// client's string); 'exception' = an unexpected throw (a 500);
-// 'rate_limited' = the public render endpoint (`mcp_mode: 'render'`) refused
-// the call because its caller's address passed the per-minute limit.
-export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "scope_denied" | "unknown_tool" | "exception" | "rate_limited";
+// How one MCP `tools/call` ended (agent_link_mcp_tool_called), on both
+// servers; MCP tracking v1 §2.2 allows these six and no others
+// (functions/agent-link/mcpAnalytics.ts MCP_TOOL_OUTCOMES). Every value but
+// 'success' carries `error_code`. 'success' = the tool returned a result;
+// 'tool_error' = the tool refused or failed (a HeadlessToolError code, a
+// missing scope as `error_code: 'scope_denied'`, an unexpected throw as
+// 'internal_error'); 'invalid_input' = the arguments were wrong
+// (bad_params, too_large); 'unknown_tool' = no such tool (`mcp_tool` is then
+// 'unknown', never the client's string); 'rate_limited' = the public render
+// endpoint refused the call because its caller's address passed the
+// per-minute limit; 'timeout' = the work timed out (an upstream 408/504, or an
+// abort). Before v1 (2026-12) events also carried 'scope_denied' and
+// 'exception', and bad_params was 'tool_error'.
+export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "invalid_input" | "unknown_tool" | "rate_limited" | "timeout";
+
+// `product_type` of MCP server events (MCP tracking v1). 'render-mcp' = the
+// public render server; 'agent-link-mcp' = the headless Confluence server,
+// whose one endpoint serves every variant, so the site's own variant rides
+// `app_variant` instead.
+export type McpProductType = "render-mcp" | "agent-link-mcp";
+
+// Which of our apps the site a headless MCP call targeted has installed
+// (`app_variant`), from its ForgeInstallation rows (oauth/siteFacts.ts).
+// 'multiple' = more than one; 'unknown' = none on record, or no site known.
+export type AgentLinkAppVariant = "lite" | "full" | "diagramly" | "asyncapi" | "multiple" | "unknown";
 
 // Which branch of the §9.1 Lite paywall gate decided a headless create.
 // 'paid' = a live space or user licence, or a non-Lite variant, so the limit

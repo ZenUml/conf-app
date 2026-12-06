@@ -1,0 +1,278 @@
+[
+ {
+  "n": "save_failed",
+  "t": 1796382000000,
+  "d": "u0",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "http_status": 409,
+   "error_shape": "conflict",
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Chrome"
+  }
+ },
+ {
+  "n": "save_failed",
+  "t": 1796378400000,
+  "d": "u1",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "http_status": 409,
+   "error_shape": "conflict",
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Chrome"
+  }
+ },
+ {
+  "n": "save_failed",
+  "t": 1796374800000,
+  "d": "u2",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "http_status": 409,
+   "error_shape": "conflict",
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Chrome"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796382000000,
+  "d": "u0",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796378400000,
+  "d": "u1",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796374800000,
+  "d": "u2",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796371200000,
+  "d": "u3",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796367600000,
+  "d": "u0",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796364000000,
+  "d": "u1",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796360400000,
+  "d": "u2",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796356800000,
+  "d": "u3",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796353200000,
+  "d": "u0",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "load_custom_content_v2_missing",
+  "t": 1796349600000,
+  "d": "u1",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "load_status": "not_found",
+   "http_status": 404,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Safari"
+  }
+ },
+ {
+  "n": "customcontent_orphan_observed",
+  "t": 1796378400000,
+  "d": "u9",
+  "p": {
+   "client_domain": "example-c.atlassian.net",
+   "direct_fetch_status": "not_found",
+   "recoverable": false,
+   "sample_rate": 0.1,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Windows",
+   "$browser": "Microsoft Edge"
+  }
+ },
+ {
+  "n": "customcontent_orphan_observed",
+  "t": 1796374800000,
+  "d": "u9",
+  "p": {
+   "client_domain": "example-c.atlassian.net",
+   "direct_fetch_status": "not_found",
+   "recoverable": false,
+   "sample_rate": 0.1,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Windows",
+   "$browser": "Microsoft Edge"
+  }
+ },
+ {
+  "n": "viewer_load_failed",
+  "t": 1796367600000,
+  "d": "u1",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "macro_type": "mermaid",
+   "failure_stage": "render",
+   "failure_reason": "Parse error on line 3",
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Firefox"
+  }
+ },
+ {
+  "n": "render_failed",
+  "t": 1796364000000,
+  "d": "u2",
+  "p": {
+   "client_domain": "example-b.atlassian.net",
+   "event_label": "timeout after 3000 ms",
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Opera"
+  }
+ },
+ {
+  "n": "save_failed",
+  "t": 1796382000000,
+  "d": "u3",
+  "p": {
+   "client_domain": "zenuml-stg.atlassian.net",
+   "http_status": 500,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Chrome"
+  }
+ },
+ {
+  "n": "render_failed",
+  "t": 1796382000000,
+  "d": "u3",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "product": "mini-sites",
+   "event_label": "x"
+  }
+ },
+ {
+  "n": "save_failed",
+  "t": 1796277600000,
+  "d": "u3",
+  "p": {
+   "client_domain": "example-a.atlassian.net",
+   "http_status": 500,
+   "product_type": "lite",
+   "app_version": "1.2.3",
+   "$os": "Mac OS X",
+   "$browser": "Chrome"
+  }
+ }
+]

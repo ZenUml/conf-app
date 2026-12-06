@@ -2,14 +2,17 @@
 
 Windows (Australia/Sydney calendar days, today included): this = today-6 .. today, before = today-13 .. today-7.
 
-A site is NEW in a window when it has an install of an app (site + app pair) that it never had before: the
-first ever ForgeInstallation row of that pair (backfill rows count as earlier history) is an install made inside
-the window. A reinstall of the same app is not new; a different app on a known site is (a Lite site starting a
-Full trial counts as an install of the Full app). A site is counted once, with the app of its earliest such install. Sites
-whose key contains an internal marker (zenuml, whimet, *-stg, diagramly, ...) are dropped.
-Site key = clientDomain without ".atlassian.net", which is Mixpanel's client_domain. Install rows with a null
-clientDomain are named through their cloudId in the licence export; if that fails too, the cloudId is the key
-(such a site has no Mixpanel activity).
+Installs come from `forge install list --json` for the four product apps (sources/forge_installs.py), not from D1.
+The CLI list has no install date, so a (site, app) pair is NEW when it is absent from every earlier successful
+read of that app (a private ledger under the board home). The first successful read is the baseline: its sites
+are history, not new. A reinstall of the same app is not new; a different app on a known site is. A site is
+counted once, with the app of its earliest new pair. Sites whose key contains an internal marker (zenuml, whimet,
+*-stg, diagramly, ...) are dropped. Site key = the Forge site host without ".atlassian.net" (Mixpanel's
+client_domain).
+Install date: the Marketplace trial or first-purchase start of that site and app when it falls between the
+previous read and the read that first saw the pair, else the time of that read (the section is read daily).
+Baseline gap: a window that starts before the ledger's baseline has an unknown cohort, so its funnel is all None
+(drawn as dashes), and "tracked_since" (e.g. "06 DEC") labels the row list until the ledger covers 60 days.
 
 Funnel steps, counted over the window's new sites (Mixpanel project 3373228, events from window start to
 window end; the "before" cohort is cut at the end of its own window):
@@ -18,66 +21,48 @@ window end; the "before" cohort is cut at the end of its own window):
   Created     >= 1 macro_create_succeeded
   Active 3d+  macro_viewed / macro_create_succeeded / macro_save_succeeded on >= 3 distinct Sydney days
   Paid        an active COMMERCIAL licence (Marketplace export)
+Mixpanel feeds only Opened, Created and Active 3d+. When it fails, those steps are None (unknown), or kept from the
+last saved section for the same row, and the section is marked partial.
 Licence entries (rows only, never the funnel): a trial or first purchase on an app the site already has makes no
-install row, so the Marketplace export is read too. A trial is an EVALUATION record whose latestEvaluationStartDate
+new pair, so the Marketplace export is read too. A trial is an EVALUATION record whose latestEvaluationStartDate
 is inside the row window; a purchase is a COMMERCIAL record whose maintenanceStartDate (first term start, a renewal
 only moves latestMaintenanceStartDate) is inside it. Dates are Sydney calendar days. A site shows one row, with its
 newest event, install or licence; a licence row is named "<site> trial" or "<site> paid". The funnel (funnel.now
 and funnel.before) counts installs only, so a trial on an installed app never moves it.
-rows: the newest new sites of the last 60 days, newest first install first, max 7 (the funnel still uses only
-  the two 7-day windows). recent = the site is new in this window (the board draws a dashed line where recent rows end).
-  steps = the five funnel steps above, each True when the site reached it, counted from the site's first
-  install day to today (one square per step on the board).
-  product, seats, and region/country come from the licence index; without a licence the install's app name gives the product.
+rows: the newest new sites of the last 60 days, newest first, max 7 (the funnel still uses only the two 7-day
+  windows). recent = the site is new in this window (the board draws a dashed line where recent rows end).
+  steps = the five funnel steps above, each True when the site reached it, counted from the site's install day
+  to today (one square per step on the board).
+  product, seats, and region/country come from the licence index; without a licence the install's app gives the product.
 
-Every external call goes through an injectable runner: d1(sql) -> list of dicts, mixpanel(query spec) -> list of
-{"key": [domain, event, utc hour], "value": n}, licenses() -> raw export list. Failures raise. The default Mixpanel
+Every external call goes through an injectable runner: forge() -> forge_installs.observe() result,
+mixpanel(query spec) -> list of {"key": [domain, event, utc hour], "value": n}, licenses() -> raw export list.
+Forge and licence failures raise (a single failed app read only marks the section partial). The default Mixpanel
 runner reads raw events for the listed domains (one Export call) and groups them as the retired JQL query did.
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
-import subprocess
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import marketplace, mpapi
+from . import forge_installs, marketplace, mpapi
 
 SYDNEY = ZoneInfo("Australia/Sydney")
 UTC = dt.timezone.utc
 CONF_APP = marketplace.CONF_APP
 CACHE_PATH = Path.home() / ".local/share/remarkable-board/cache/sites.json"  # store.Store's file for this section
-D1_SCRIPT = os.path.expanduser("~/.claude/skills/conf-app/scripts/d1_query.sh")
 MAX_ROWS = 7
 ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
 INTERNAL = ("zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg",
             "diagramly", "danshuitaihejie", "async-prd", "unknown_atlassian_domain")
 EVENTS = ("macro_viewed", "macro_create_succeeded", "macro_save_succeeded")
-PRODUCT_BY_APP = {
-    "ZenUML Diagrams and Open API Lite": "LITE",
-    "ZenUML Diagrams for Confluence": "FULL",
-    "ZenUML Mermaid, Sequence Diagram & Flowchart": "FULL",
-    "Diagramly For Confluence": "DIAGRAMLY",
-    "AsyncAPI & OpenAPI (Swagger)": "ASYNCAPI",
-}
 _SAFE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 
 # ---- default runners -------------------------------------------------------------------------------------
-def run_d1(sql: str) -> list[dict]:
-    result = subprocess.run([D1_SCRIPT, sql, "--json"], cwd=CONF_APP, capture_output=True, text=True,
-                            timeout=120, check=False)
-    if result.returncode:
-        raise RuntimeError(f"D1 query failed: {result.stderr.strip()[-200:]}")
-    rows = json.loads(result.stdout)
-    if not isinstance(rows, list):
-        raise RuntimeError("D1 query did not return a list")
-    return rows
-
-
 MixpanelUnavailable = mpapi.MixpanelUnavailable
 
 
@@ -86,45 +71,50 @@ def run_mixpanel(spec: dict) -> list[dict]:
                             spec["domains"])
 
 
-def _utc_iso(day: dt.date) -> str:
-    """Sydney midnight of `day` as a D1 timestamp string (ISO, UTC, milliseconds)."""
-    start = dt.datetime.combine(day, dt.time(), tzinfo=SYDNEY).astimezone(UTC)
-    return start.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-
-def _is_install(event_type: str) -> bool:
-    return "install" in event_type and "uninstall" not in event_type
-
-
 def _internal(key: str) -> bool:
     return any(marker in key for marker in INTERNAL)
 
 
-def site_of(row: dict, clouds: dict) -> str:
-    return marketplace.site_key(row.get("clientDomain")) or clouds.get(row.get("cloudId")) or row.get("cloudId") or ""
-
-
-def first_installs(rows: list[dict], prior: set[tuple], clouds: dict | None = None) -> dict:
-    """{key: install row}: each site's earliest install of an app it never had before."""
+def first_installs(installs: list[dict]) -> dict:
+    """{key: install}: each site's earliest new (site, app) pair; internal sites dropped."""
     first = {}
-    for r in rows:
-        key = site_of(r, clouds or {})
-        if not key or _internal(key) or (key, r.get("app")) in prior or not _is_install(r.get("eventType", "")):
+    for r in installs:
+        key = r.get("site") or ""
+        if not key or _internal(key):
             continue
-        if key not in first or r["createdAt"] < first[key]["createdAt"]:
+        if key not in first or r["at"] < first[key]["at"]:
             first[key] = r
     return first
 
 
-def new_sites(rows: list[dict], prior: set[tuple], windows: dict, clouds: dict | None = None) -> dict:
-    """{"now": {key: app}, "before": {key: app}}: first-ever install inside the window."""
-    first = first_installs(rows, prior, clouds)
+def new_sites(installs: list[dict], windows: dict) -> dict:
+    """{"now": {key: product}, "before": {key: product}}: the site's first new pair falls inside the window."""
     out = {name: {} for name in windows}
-    for key, r in first.items():
-        sydney_day = dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).astimezone(SYDNEY).date()
+    for key, r in first_installs(installs).items():
+        day = r["at"].astimezone(SYDNEY).date()
         for name, (start, end) in windows.items():
-            if start <= sydney_day <= end:
-                out[name][key] = r.get("app", "")
+            if start <= day <= end:
+                out[name][key] = r["product"]
+    return out
+
+
+def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
+    """Each new pair with "at": the Marketplace trial or first-purchase start of that site and app when it falls
+    between the previous read and the read that first saw the pair (Sydney days), else the first-seen time."""
+    starts = {}
+    for rec in records:
+        key, product = marketplace.site_key(rec.get("cloudSiteHostname")), marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))
+        for field in ("latestEvaluationStartDate", "maintenanceStartDate"):
+            day = _date(rec.get(field)) if rec.get(field) else None
+            if key and product and day:
+                starts.setdefault((key, product), set()).add(day)
+    out = []
+    for r in installs:
+        seen = r["first_seen"].astimezone(SYDNEY)
+        lo = r["after"].astimezone(SYDNEY).date() if r.get("after") else seen.date()
+        days = sorted(d for d in starts.get((r["site"], r["product"]), ()) if lo <= d <= seen.date())
+        at = dt.datetime.combine(days[-1], dt.time(), tzinfo=SYDNEY) if days and days[-1] < seen.date() else seen
+        out.append({**r, "at": at})
     return out
 
 
@@ -219,48 +209,61 @@ def licence_starts(records: list[dict], first_day: dt.date, last_day: dt.date) -
     return out
 
 
-def build(installs: list[dict], prior: set[tuple], mp_rows_for, lic: dict, today: dt.date, clouds: dict | None = None,
-          starts: dict | None = None, previous=None) -> dict:
-    """The section. A failed Mixpanel call (mp_rows_for raises) keeps the install and licence parts: Opened, Created
-    and Active 3d+ become None (unknown), or the steps of the same row in `previous()` (the last saved section)
-    when it knew them; the result is marked partial so the store fetches it again sooner."""
+def covered(tracked_since: dt.datetime | None, first_day: dt.date) -> bool:
+    """True when installs were tracked from the start of first_day (Sydney): every new pair since then is known."""
+    return tracked_since is not None and tracked_since <= dt.datetime.combine(first_day, dt.time(), tzinfo=SYDNEY)
+
+
+def build(installs: list[dict], mp_rows_for, lic: dict, today: dt.date, starts: dict | None = None, previous=None,
+          tracked_since: dt.datetime | None = None) -> dict:
+    """The section. installs = new (site, app) pairs with "at" and "product" (install_dates).
+
+    A window that starts before tracked_since (the install ledger's baseline) has an unknown cohort: its funnel is
+    all None, never a count that would read as "no new sites" or "every site is new". The rows show only what is
+    known, and "tracked_since" labels the list while the ledger is younger than the 60-day row window.
+    A failed Mixpanel call (mp_rows_for raises) keeps the install and licence parts: Opened, Created and Active 3d+
+    become None (unknown), or the steps of the same row in `previous()` (the last saved section) when it knew them;
+    the result is marked partial so the store fetches it again sooner."""
     windows = {"now": (today - dt.timedelta(days=6), today), "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7))}
-    cohorts = new_sites(installs, prior, windows, clouds)
-    first = first_installs(installs, prior, clouds)
+    cohorts = new_sites(installs, windows)
+    first = first_installs(installs)
     # one candidate per site: its newest event, install or licence start (sort key = Sydney datetime)
     events = {}
     for key, r in first.items():
-        at = dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).astimezone(SYDNEY)
-        events[key] = (at, at.date(), r.get("app", ""), None)
+        at = r["at"].astimezone(SYDNEY)
+        events[key] = (at, at.date(), r["product"], None)
     for key, st in (starts or {}).items():
         at = dt.datetime.combine(st["date"], dt.time(), tzinfo=SYDNEY)
         if key not in events or at > events[key][0]:
             events[key] = (at, st["date"], st["product"], st)
     newest = sorted(events, key=lambda k: (events[k][0], k), reverse=True)[:MAX_ROWS]
-    domains = sorted(set(cohorts["now"]) | set(cohorts["before"]) | set(newest))
+    known = {name: covered(tracked_since, start) for name, (start, _) in windows.items()}
+    domains = sorted(set(newest) | {k for name in windows if known[name] for k in cohorts[name]})
     error = None
     try:
         act = activity(mp_rows_for(domains)) if domains else {}
     except Exception as failure:  # Mixpanel only feeds three funnel steps; installs and licences still show
         act, error = None, f"{type(failure).__name__}: {failure}"
     kept = previous_steps(previous() if previous and error else None)
-    result = {name: funnel(cohorts[name], act, lic, *windows[name]) for name in windows}
+    result = {name: funnel(cohorts[name], act, lic, *windows[name]) if known[name] else [None] * 5 for name in windows}
     rows = []
     for key in newest:
-        _, day, app, st = events[key]
+        _, day, product, st = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
         name = f"{key} {st['kind']}" if st else key
         reached = steps(key, act, lic, day, today)
         if act is None and name in kept:
             reached[1:4] = kept[name][1:4]
         rows.append({
-            "product": st["product"] if st else info.product or PRODUCT_BY_APP.get(app, ""),
+            "product": st["product"] if st else info.product or product,
             "name": name,
             "place": info.place, "seats": marketplace.fmt_seats(info.seats),
             "steps": reached,
             "recent": windows["now"][0] <= day <= today})
     out = {"funnel": {"now": result["now"], "before": result["before"]}, "rows": rows,
            "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
+    if not covered(tracked_since, today - dt.timedelta(days=ROW_DAYS - 1)):
+        out["tracked_since"] = f"{tracked_since.astimezone(SYDNEY):%d %b}".upper() if tracked_since else "—"
     if error:
         out.update(partial=True, mixpanel_error=error[:200])
     return out
@@ -273,20 +276,18 @@ def load_previous() -> dict | None:
         return None
 
 
-def fetch(d1=None, mixpanel=None, licenses=None, now: dt.datetime | None = None, previous=load_previous) -> dict:
-    d1, mixpanel = d1 or run_d1, mixpanel or run_mixpanel
+def fetch(forge=None, mixpanel=None, licenses=None, now: dt.datetime | None = None, previous=load_previous) -> dict:
+    """forge() -> forge_installs.observe() result; the default reads the Forge CLI and updates the private ledger."""
+    forge, mixpanel = forge or forge_installs.observe, mixpanel or run_mixpanel
     now = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY)
     today = now.date()
-    since = _utc_iso(today - dt.timedelta(days=ROW_DAYS - 1))
-    installs = d1("SELECT i.clientDomain, i.cloudId, a.name AS app, i.eventType, i.createdAt FROM ForgeInstallation i "
-                  f"JOIN ForgeApp a ON a.appId=i.appId WHERE i.createdAt >= '{since}' AND i.eventType NOT LIKE 'backfill%'")
+    seen = forge()
     records = marketplace.load_records(licenses)
-    clouds = marketplace.cloud_hosts(records)
-    prior = {(site_of(r, clouds), r["app"]) for r in
-             d1("SELECT DISTINCT i.clientDomain, i.cloudId, a.name AS app FROM ForgeInstallation i "
-                f"JOIN ForgeApp a ON a.appId=i.appId WHERE i.createdAt < '{since}'")}
     lic = marketplace.index(records)
     first_day, last_day = today - dt.timedelta(days=ROW_DAYS - 1), today
     starts = licence_starts(records, first_day, last_day)
-    return build(installs, prior, lambda domains: mixpanel(query(domains, first_day, last_day, now)), lic, today, clouds, starts,
-                 previous)
+    out = build(install_dates(seen["installs"], records), lambda domains: mixpanel(query(domains, first_day, last_day, now)),
+                lic, today, starts, previous, seen["tracked_since"])
+    if seen["errors"]:  # a failed app read keeps its ledger; fetch again sooner
+        out.update(partial=True, install_error="; ".join(f"{k}: {v}" for k, v in sorted(seen["errors"].items()))[:200])
+    return out

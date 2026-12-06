@@ -86,6 +86,18 @@ class LayoutTest(unittest.TestCase):
         corner = [page.getpixel((1196 + j * 32 + 4, 621 - 6)) < 128 for j in range(5)]
         self.assertEqual(corner, [True, False, False, False, True])  # unknown boxes are not filled
 
+    def test_install_baseline_gap_is_labelled_not_drawn_as_zero(self):
+        values = []
+        data = json.loads(json.dumps(SAMPLE))
+        data["sites"]["funnel"] = {"now": [None] * 5, "before": [None] * 5}
+        data["sites"]["rows"] = data["sites"]["rows"][:1]
+        data["sites"]["tracked_since"] = "06 DEC"
+        with mock.patch.object(layout.Canvas, "text", lambda s, x, y, v, *a, **k: values.append((x, y, str(v)))):
+            layout.render_page(data, 80, NOW, set())
+        self.assertEqual({v for x, y, v in values if x == 550 and 563 < y < 893}, {"—"})
+        self.assertIn("SINCE 06 DEC / 1 LATEST SITES", {v for _, _, v in values})
+        self.assertNotIn("60 DAYS / 1 LATEST SITES", {v for _, _, v in values})
+
     def test_gcp_keeps_a_compact_cost_summary_without_the_server_table(self):
         cloud = {"servers": [{"name": "sample-vm", "machine": "test.large", "rate": "0.4321"}],
                  "credit": "$9,156", "credit_total": "$9.16K", "today": "$1.00",

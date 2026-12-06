@@ -3,7 +3,7 @@
 A failed fetch keeps the last good file and records the error.
 
 Sections that share one rate-limited API form a cooldown group. An error whose `cooldown_group` names that
-group (for example sources.sites.MixpanelUnavailable on a Mixpanel 429 or 403) stops every section of the
+group (for example sources.mpapi.MixpanelUnavailable on a Mixpanel 429 or 403) stops every section of the
 group for COOLDOWN_SECONDS, doubling up to COOLDOWN_MAX_SECONDS, instead of the per-section 60 s retry.
 A success in the group resets the backoff.
 """
@@ -18,7 +18,7 @@ INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 
 STALE_FACTOR = 3
 PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
-COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel", "sites": "mixpanel"}
+COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}  # sites catches its own Mixpanel failure
 COOLDOWN_SECONDS = 15 * 60
 COOLDOWN_MAX_SECONDS = 60 * 60
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"

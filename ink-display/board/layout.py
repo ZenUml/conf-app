@@ -359,7 +359,8 @@ def draw_sites(c: Canvas, data, top):
     box, gap = 24, 8
     bx0 = R - 5 * box - 4 * gap
     rows = list(data.get("rows") or [])[:SITE_ROWS]
-    c.text(COL2, top + 32, f"60 DAYS / {len(rows)} LATEST SITES", 20, True)
+    since = data.get("tracked_since")  # install ledger younger than 60 days: the list starts at its baseline
+    c.text(COL2, top + 32, f"{f'SINCE {since}' if since else '60 DAYS'} / {len(rows)} LATEST SITES", 20, True)
     for j in range(5):
         c.text(bx0 + j * 32 + 12, top + 32, str(j + 1), 20, True, anchor="ms")
     for i, row in enumerate(rows):

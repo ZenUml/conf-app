@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from sources import marketplace, sites
@@ -7,12 +8,28 @@ from sources import marketplace, sites
 SYDNEY = sites.SYDNEY
 NOW = dt.datetime(2026, 11, 6, 20, 0, tzinfo=SYDNEY)
 TODAY = NOW.date()  # this window 31 Oct..6 Nov, before 24..30 Oct (Sydney days)
-LITE_APP, FULL_APP = "ZenUML Diagrams and Open API Lite", "ZenUML Diagrams for Confluence"
 LITE, FULL = "com.zenuml.confluence-addon-lite", "com.zenuml.confluence-addon"
+UTC = dt.timezone.utc
+EARLY = dt.datetime(2026, 6, 1, tzinfo=UTC)  # ledger baseline long before every window: all windows known
 
 
-def inst(host, at, app=LITE_APP, cloud=None, event="avi:forge:installed:app"):
-    return {"clientDomain": host, "cloudId": cloud or f"cloud-{host}", "app": app, "eventType": event, "createdAt": at}
+def utc(stamp):
+    return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def inst(host, at, product="LITE"):
+    """A new (site, app) pair with its install time, as install_dates returns it."""
+    return {"site": marketplace.site_key(host), "product": product, "at": utc(at)}
+
+
+def seen(host, first_seen, after=None, product="LITE"):
+    """A new pair as forge_installs.observe returns it."""
+    return {"site": marketplace.site_key(host), "product": product, "first_seen": utc(first_seen),
+            "after": utc(after) if after else None}
+
+
+def forge(*pairs, tracked_since=EARLY, errors=None):
+    return lambda: {"installs": list(pairs), "tracked_since": tracked_since, "errors": errors or {}}
 
 
 def lic(host, key=LITE, tier="10 Users", kind="FREE", status="active", cloud=None):
@@ -30,16 +47,15 @@ def events(domain, **by_event):
     return out
 
 
-def run(installs, prior=(), mp=(), licences=()):
-    index = marketplace.index(list(licences))
-    clouds = marketplace.cloud_hosts(list(licences))
-    return sites.build(installs, set(prior), lambda domains: list(mp), index, TODAY, clouds)
+def run(installs, mp=(), licences=(), tracked_since=EARLY):
+    return sites.build(installs, lambda domains: list(mp), marketplace.index(list(licences)), TODAY,
+                       tracked_since=tracked_since)
 
 
 class NewSites(unittest.TestCase):
-    def cohorts(self, installs, prior=(), clouds=None):
+    def cohorts(self, installs):
         windows = {"now": (TODAY - dt.timedelta(6), TODAY), "before": (TODAY - dt.timedelta(13), TODAY - dt.timedelta(7))}
-        return sites.new_sites(installs, set(prior), windows, clouds)
+        return sites.new_sites(installs, windows)
 
     def test_window_edges_use_sydney_days(self):
         c = self.cohorts([
@@ -50,28 +66,70 @@ class NewSites(unittest.TestCase):
         self.assertEqual(sorted(c["now"]), ["edge-in"])
         self.assertEqual(sorted(c["before"]), ["early", "edge-out"])
 
-    def test_reinstall_of_same_app_is_not_new_but_other_app_is(self):
-        c = self.cohorts([inst("old.atlassian.net", "2026-11-02T00:00:00.000Z"),
-                          inst("grow.atlassian.net", "2026-11-02T00:00:00.000Z", FULL_APP)],
-                         prior=[("old", LITE_APP), ("grow", LITE_APP)])
-        self.assertEqual(c["now"], {"grow": FULL_APP})
+    def test_a_new_app_on_a_known_site_is_new(self):
+        c = self.cohorts([inst("grow.atlassian.net", "2026-11-02T00:00:00.000Z", "FULL")])
+        self.assertEqual(c["now"], {"grow": "FULL"})
 
-    def test_internal_sites_and_uninstalls_are_dropped(self):
+    def test_internal_sites_are_dropped(self):
         c = self.cohorts([inst("zenuml-test.atlassian.net", "2026-11-02T00:00:00.000Z"),
                           inst("lite-stg-1.atlassian.net", "2026-11-02T00:00:00.000Z"),
-                          inst("gone.atlassian.net", "2026-11-02T00:00:00.000Z", event="avi:forge:uninstalled:app"),
                           inst("real.atlassian.net", "2026-11-02T00:00:00.000Z")])
         self.assertEqual(list(c["now"]), ["real"])
 
-    def test_null_domain_is_named_through_its_cloud_id(self):
-        c = self.cohorts([inst(None, "2026-11-02T00:00:00.000Z", cloud="c-1"),
-                          inst(None, "2026-11-02T00:00:00.000Z", cloud="c-unknown")], clouds={"c-1": "named"})
-        self.assertEqual(sorted(c["now"]), ["c-unknown", "named"])
-
     def test_site_counted_once_with_earliest_install(self):
-        c = self.cohorts([inst("two.atlassian.net", "2026-11-03T00:00:00.000Z", FULL_APP),
-                          inst("two.atlassian.net", "2026-11-02T00:00:00.000Z", LITE_APP)])
-        self.assertEqual(c["now"], {"two": LITE_APP})
+        c = self.cohorts([inst("two.atlassian.net", "2026-11-03T00:00:00.000Z", "FULL"),
+                          inst("two.atlassian.net", "2026-11-02T00:00:00.000Z", "LITE")])
+        self.assertEqual(c["now"], {"two": "LITE"})
+
+
+class InstallDates(unittest.TestCase):
+    """The CLI has no install date: a pair is dated by the read that first saw it, or by its Marketplace trial or
+    first-purchase start when that falls between the previous read and that read."""
+    def test_without_a_licence_start_the_first_seen_time_is_the_date(self):
+        got = sites.install_dates([seen("a.atlassian.net", "2026-11-03T21:00:00Z", "2026-11-02T21:00:00Z")], [])
+        self.assertEqual(got[0]["at"], utc("2026-11-03T21:00:00Z"))
+
+    def test_a_trial_start_between_the_two_reads_dates_the_install(self):
+        recs = [lic("a.atlassian.net", FULL, kind="EVALUATION") | {"latestEvaluationStartDate": "2026-11-02"}]
+        got = sites.install_dates([seen("a.atlassian.net", "2026-11-04T21:00:00Z", "2026-10-31T21:00:00Z", "FULL")], recs)
+        self.assertEqual(got[0]["at"], dt.datetime(2026, 11, 2, tzinfo=SYDNEY))
+
+    def test_a_start_outside_the_interval_or_of_another_app_is_ignored(self):
+        recs = [lic("a.atlassian.net", FULL, kind="EVALUATION") | {"latestEvaluationStartDate": "2026-10-01"},
+                lic("a.atlassian.net", LITE, kind="COMMERCIAL") | {"maintenanceStartDate": "2026-11-02"}]
+        got = sites.install_dates([seen("a.atlassian.net", "2026-11-04T21:00:00Z", "2026-10-31T21:00:00Z", "FULL")], recs)
+        self.assertEqual(got[0]["at"], utc("2026-11-04T21:00:00Z"))
+
+
+class BaselineGap(unittest.TestCase):
+    """The first Forge read is a baseline, not a wave of new sites: windows before it are unknown, not zero."""
+    def test_a_window_that_starts_before_the_baseline_is_unknown(self):
+        baseline = dt.datetime(2026, 11, 6, 9, 0, tzinfo=UTC)  # first read today: no window is covered
+        out = run([], tracked_since=baseline)
+        self.assertEqual(out["funnel"], {"now": [None] * 5, "before": [None] * 5})
+        self.assertEqual(out["tracked_since"], "06 NOV")
+
+    def test_this_week_is_known_once_the_baseline_is_older_than_its_first_day(self):
+        baseline = dt.datetime(2026, 10, 30, 12, 0, tzinfo=UTC)  # 30 Oct 23:00 Sydney, before 31 Oct 00:00
+        out = run([inst("new.atlassian.net", "2026-11-02T00:00:00.000Z")], tracked_since=baseline)
+        self.assertEqual(out["funnel"]["now"], [1, 0, 0, 0, 0])
+        self.assertEqual(out["funnel"]["before"], [None] * 5)
+        self.assertEqual(out["tracked_since"], "30 OCT")
+
+    def test_no_successful_read_of_some_app_yet_is_unknown(self):
+        out = run([], tracked_since=None)
+        self.assertEqual(out["funnel"]["now"], [None] * 5)
+        self.assertEqual(out["tracked_since"], "—")
+
+    def test_a_ledger_older_than_the_row_window_drops_the_label(self):
+        self.assertNotIn("tracked_since", run([]))
+
+    def test_licence_rows_still_show_during_the_gap(self):
+        recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
+        out = sites.build([], lambda d: [], marketplace.index(recs), TODAY,
+                          starts=sites.licence_starts(recs, TODAY - dt.timedelta(59), TODAY),
+                          tracked_since=dt.datetime(2026, 11, 6, 9, 0, tzinfo=UTC))
+        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp trial"])
 
 
 class Funnel(unittest.TestCase):
@@ -141,7 +199,7 @@ class Funnel(unittest.TestCase):
         self.assertEqual((out["funnel"]["now"][0], out["funnel"]["before"][0]), (1, 0))
 
     def test_no_installs_gives_zero_funnel_and_skips_mixpanel(self):
-        out = sites.build([], set(), mock.Mock(side_effect=AssertionError("must not query")), {}, TODAY)
+        out = sites.build([], mock.Mock(side_effect=AssertionError("must not query")), {}, TODAY, tracked_since=EARLY)
         self.assertEqual(out["funnel"], {"now": [0] * 5, "before": [0] * 5})
         self.assertEqual(out["rows"], [])
         self.assertEqual(out["window_labels"], ["31 OCT–06 NOV", "24 OCT–30 OCT"])
@@ -157,8 +215,6 @@ def eval_rec(host, start, key=FULL, kind="EVALUATION", **extra):
 class LicenceStarts(unittest.TestCase):
     """A trial or first purchase on an app the site already has makes no install row; the licence record shows it."""
     FIRST, LAST = TODAY - dt.timedelta(days=59), TODAY  # 2026-09-08 .. 2026-11-06
-    ALREADY = [inst("examplecorp.atlassian.net", "2026-04-10T00:00:00.000Z", FULL_APP)]
-    PRIOR = [("examplecorp", FULL_APP)]
 
     def starts(self, records):
         return sites.licence_starts(records, self.FIRST, self.LAST)
@@ -166,22 +222,21 @@ class LicenceStarts(unittest.TestCase):
     def test_trial_on_installed_app_appears_first_and_recent(self):
         newer = inst("fresh.atlassian.net", "2026-11-02T00:00:00.000Z")
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
-        out = sites.build([newer], set(self.PRIOR), lambda d: [], marketplace.index(recs), TODAY, {},
-                          starts=self.starts(recs))
+        out = sites.build([newer], lambda d: [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]],
                          [("examplecorp trial", "FULL", True), ("fresh", "LITE", True)])
 
     def test_licence_row_has_place_seats_and_steps(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-03", tier="50 Users")]
         mp = events("examplecorp", macro_viewed=["2026-11-04T01:00"]) + events("examplecorp", macro_viewed=["2026-11-02T01:00"])
-        out = sites.build([], set(self.PRIOR), lambda d: mp, marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        out = sites.build([], lambda d: mp, marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         row = out["rows"][0]
         self.assertEqual((row["seats"], row["steps"]), ("50", [True, True, False, False, False]))  # the 2 Nov view is before the trial
 
     def test_licence_site_is_sent_to_mixpanel(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
         seen = []
-        sites.build([], set(), lambda d: seen.append(d) or [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        sites.build([], lambda d: seen.append(d) or [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual(seen, [["examplecorp"]])
 
     def test_renewal_does_not_appear(self):
@@ -215,72 +270,65 @@ class LicenceStarts(unittest.TestCase):
     def test_install_and_newer_trial_on_one_site_make_one_row(self):
         installs = [inst("examplecorp.atlassian.net", "2026-10-20T00:00:00.000Z")]
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
-        out = sites.build(installs, set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        out = sites.build(installs, lambda d: [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp trial"])
 
     def test_install_newer_than_the_trial_keeps_the_install_row(self):
         installs = [inst("examplecorp.atlassian.net", "2026-11-05T00:00:00.000Z")]
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-01")]
-        out = sites.build(installs, set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        out = sites.build(installs, lambda d: [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp"])
 
     def test_old_trial_row_is_not_recent(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-10-10")]
-        out = sites.build([], set(), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        out = sites.build([], lambda d: [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual([(r["name"], r["recent"]) for r in out["rows"]], [("examplecorp trial", False)])
 
     def test_funnel_ignores_licence_starts(self):
         installs = [inst("fresh.atlassian.net", "2026-11-02T00:00:00.000Z")]
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
-        plain = sites.build(installs, set(), lambda d: [], {}, TODAY)
-        with_trial = sites.build(installs, set(self.PRIOR), lambda d: [], marketplace.index(recs), TODAY, {}, starts=self.starts(recs))
+        plain = sites.build(installs, lambda d: [], {}, TODAY, tracked_since=EARLY)
+        with_trial = sites.build(installs, lambda d: [], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual(with_trial["funnel"], plain["funnel"])
 
     def test_fetch_shows_a_trial_on_an_installed_app(self):
-        def d1(sql):
-            return [] if "NOT LIKE 'backfill%'" in sql else [{"clientDomain": "examplecorp.atlassian.net", "cloudId": "c", "app": FULL_APP}]
-        out = sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: [eval_rec("examplecorp.atlassian.net", "2026-11-05")], now=NOW)
+        out = sites.fetch(forge=forge(), mixpanel=lambda s: [], licenses=lambda: [eval_rec("examplecorp.atlassian.net", "2026-11-05")], now=NOW)
         self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]], [("examplecorp trial", "FULL", True)])
         self.assertEqual(out["funnel"]["now"], [0] * 5)
 
 
-class ProductNames(unittest.TestCase):
-    def test_current_full_app_name_maps_to_full(self):
-        self.assertEqual(sites.PRODUCT_BY_APP["ZenUML Mermaid, Sequence Diagram & Flowchart"], "FULL")
-
-
 class Fetch(unittest.TestCase):
-    def d1(self, installs, prior):
-        calls = []
-
-        def d1(sql):
-            calls.append(sql)
-            return installs if "NOT LIKE 'backfill%'" in sql else prior
-        return d1, calls
-
     def test_fetch_wires_runners_and_windows(self):
-        d1, calls = self.d1([inst("new.atlassian.net", "2026-11-02T00:00:00.000Z")], [])
         scripts = []
-        out = sites.fetch(d1=d1, mixpanel=lambda s: scripts.append(s) or events("new", macro_viewed=["2026-11-03T01:00"]),
+        out = sites.fetch(forge=forge(seen("new.atlassian.net", "2026-11-02T00:00:00Z", "2026-11-01T00:00:00Z")),
+                          mixpanel=lambda s: scripts.append(s) or events("new", macro_viewed=["2026-11-03T01:00"]),
                           licenses=lambda: [lic("new.atlassian.net", tier="12 Users")], now=NOW)
         self.assertEqual(out["funnel"]["now"], [1, 1, 0, 0, 0])
         self.assertEqual(out["rows"], [{"product": "LITE", "name": "new", "place": "", "seats": "12", "steps": [True, True, False, False, False], "recent": True}])
-        self.assertIn("createdAt >= '2026-09-07T14:00:00.000Z'", calls[0])  # 8 Sep 00:00 Sydney
-        self.assertIn("createdAt < '2026-09-07T14:00:00.000Z'", calls[1])
+        self.assertNotIn("partial", out)
         self.assertEqual(len(scripts), 1)
         self.assertIn('["new"]', scripts[0]["where"])
         self.assertEqual(scripts[0]["events"], list(sites.EVENTS))
         self.assertEqual((scripts[0]["from_date"], scripts[0]["to_date"]), ("2026-09-07", "2026-11-06"))  # UTC days, to_date = the UTC date
 
-    def test_d1_and_licence_failures_raise(self):
-        def boom(_):
-            raise RuntimeError("down")
-        d1, _ = self.d1([inst("new.atlassian.net", "2026-11-02T00:00:00.000Z")], [])
-        with self.assertRaises(RuntimeError):
-            sites.fetch(d1=boom, mixpanel=lambda s: [], licenses=lambda: [], now=NOW)
-        with self.assertRaises(RuntimeError):
-            sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: boom(0), now=NOW)
+    def test_sites_reads_no_d1(self):
+        source = Path(sites.__file__).read_text()
+        self.assertNotIn("d1_query", source)
+        self.assertNotIn("ForgeInstallation", source)
 
+    def test_forge_and_licence_failures_raise(self):
+        def boom(*_):
+            raise RuntimeError("down")
+        with self.assertRaises(RuntimeError):
+            sites.fetch(forge=boom, mixpanel=lambda s: [], licenses=lambda: [], now=NOW)
+        with self.assertRaises(RuntimeError):
+            sites.fetch(forge=forge(), mixpanel=lambda s: [], licenses=boom, now=NOW)
+
+    def test_one_failed_app_read_marks_the_section_partial(self):
+        out = sites.fetch(forge=forge(errors={"asyncapi": "RuntimeError: forge exited 1"}), mixpanel=lambda s: [],
+                          licenses=lambda: [], now=NOW)
+        self.assertTrue(out["partial"])
+        self.assertIn("asyncapi", out["install_error"])
 
     def test_unsafe_site_key_is_refused_in_the_query(self):
         with self.assertRaises(ValueError):
@@ -288,9 +336,8 @@ class Fetch(unittest.TestCase):
 
     def test_fetch_early_in_the_sydney_day_asks_for_utc_today_at_most(self):
         early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=SYDNEY)  # 6 Dec 21:00 UTC; Mixpanel's today is 6 Dec
-        d1, _ = self.d1([inst("new.atlassian.net", "2026-12-06T20:00:00.000Z")], [])
         specs = []
-        sites.fetch(d1=d1, mixpanel=lambda s: specs.append(s) or [], licenses=lambda: [], now=early)
+        sites.fetch(forge=forge(seen("new.atlassian.net", "2026-12-06T20:00:00Z", "2026-12-05T20:00:00Z")), mixpanel=lambda s: specs.append(s) or [], licenses=lambda: [], now=early)
         self.assertEqual(specs[0]["to_date"], "2026-12-06")
         self.assertEqual(specs[0]["from_date"], "2026-10-08")  # 60 Sydney days from 9 Oct
 
@@ -311,20 +358,17 @@ class Fetch(unittest.TestCase):
 
 
 class MixpanelDown(unittest.TestCase):
-    """The site list comes from D1 and the licence export; Mixpanel only gives Opened, Created and Active 3d+.
+    """The site list comes from the Forge CLI and the licence export; Mixpanel only gives Opened, Created and Active 3d+.
     When the Mixpanel call fails, those three steps are unknown (None, not zero) and the rest still shows."""
-    INSTALLS = [inst("new.atlassian.net", "2026-11-02T00:00:00.000Z"),
-                inst("paid.atlassian.net", "2026-11-03T00:00:00.000Z"),
-                inst("older.atlassian.net", "2026-10-26T00:00:00.000Z")]
+    INSTALLS = [seen("new.atlassian.net", "2026-11-02T00:00:00Z", "2026-11-01T00:00:00Z"),
+                seen("paid.atlassian.net", "2026-11-03T00:00:00Z", "2026-11-02T00:00:00Z"),
+                seen("older.atlassian.net", "2026-10-26T00:00:00Z", "2026-10-25T00:00:00Z")]
     LICENCES = [lic("new.atlassian.net", tier="12 Users"), lic("paid.atlassian.net", kind="COMMERCIAL")]
 
     def fetch(self, error, previous=None):
-        def d1(sql):
-            return self.INSTALLS if "NOT LIKE 'backfill%'" in sql else []
-
         def mixpanel(_):
             raise error
-        return sites.fetch(d1=d1, mixpanel=mixpanel, licenses=lambda: self.LICENCES, now=NOW,
+        return sites.fetch(forge=forge(*self.INSTALLS), mixpanel=mixpanel, licenses=lambda: self.LICENCES, now=NOW,
                            previous=lambda: previous)
 
     def errors(self):
@@ -360,8 +404,7 @@ class MixpanelDown(unittest.TestCase):
         self.assertEqual(steps["paid"], [True, None, None, None, True])  # paid is never taken from the cache
 
     def test_a_good_fetch_is_not_partial(self):
-        d1 = lambda sql: self.INSTALLS if "NOT LIKE 'backfill%'" in sql else []  # noqa: E731
-        out = sites.fetch(d1=d1, mixpanel=lambda s: [], licenses=lambda: self.LICENCES, now=NOW)
+        out = sites.fetch(forge=forge(*self.INSTALLS), mixpanel=lambda s: [], licenses=lambda: self.LICENCES, now=NOW)
         self.assertNotIn("partial", out)
         self.assertEqual(out["funnel"]["now"], [2, 0, 0, 0, 1])
 

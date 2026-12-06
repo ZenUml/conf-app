@@ -13,7 +13,8 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
-import { isUploadDenied, markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
+import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
+import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
 import { toast } from '@/utils/toast';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 
@@ -1106,6 +1107,11 @@ async function createAttachmentIfContentChanged(
     ? { siteKey: rateLimitSite, pageId: attachmentPageId, accountId }
     : undefined;
 
+  // Set when this call leads the page's upload attempt for denialKey
+  // (utils/attachment/permissionDenialFlight.ts); settled in the finally.
+  let denialFlight: DenialFlight | undefined;
+  let permissionDenied = false;
+
   window.createAttachmentInProgress = true;
 
   // Set once the user-side write 401/403s and the app-authenticated fallback is
@@ -1132,13 +1138,20 @@ async function createAttachmentIfContentChanged(
     // When diagramType is absent injection is skipped, so no version token.
     const metaKey = diagramType ? `${hash}|${diagramType}|itxt:v1` : hash;
     if (!attachment || metaKey !== attachment.comment) {
-      const denial = denialKey && isUploadDenied(denialKey);
+      // Denial already known: this page load first (memory, then the macro
+      // iframes' shared in-flight attempt), then the 24 h localStorage memo.
+      // Several macros on one page start together; only the first uploads,
+      // the others wait for its result (permissionDenialFlight.ts).
+      const check = denialKey ? await checkUploadDenial(denialKey) : undefined;
+      denialFlight = check?.flight;
+      const denial = check?.denial;
       if (denialKey && denial) {
         trackAnalyticsEvent('attachment_upload_suppressed', {
           feature_area: 'macro', surface: 'viewer',
           page_id: ctx.page_id, custom_content_id: macroCustomContentId,
           attachment_name: ctx.attachment_name,
           suppress_reason: 'permission_denied',
+          suppress_source: denial.source,
           http_status: 403,
           suppressed_count: noteSuppressedRetry(denialKey),
           denied_age_ms: Date.now() - denial.deniedAt,
@@ -1417,8 +1430,9 @@ async function createAttachmentIfContentChanged(
       (e instanceof AttachmentUploadHttpError ? e.confluenceErrorClass : undefined) || 'none';
     // The app fallback was refused too: the next views would only repeat it.
     // Report this one and skip the upload on this page for 24 h.
-    const denialMemoized = Boolean(denialKey) && httpStatus === 403 && viaAppFallback
-      && confluenceErrorClass === 'PermissionException' && markUploadDenied(denialKey!);
+    permissionDenied = Boolean(denialKey) && httpStatus === 403 && viaAppFallback
+      && confluenceErrorClass === 'PermissionException';
+    const denialMemoized = permissionDenied && markUploadDenied(denialKey!);
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
@@ -1440,6 +1454,9 @@ async function createAttachmentIfContentChanged(
     throw e;
   } finally {
     window.createAttachmentInProgress = false;
+    // Release the macros waiting on this attempt: they skip on a denial and
+    // run their own upload otherwise.
+    denialFlight?.settle(permissionDenied);
   }
 }
 

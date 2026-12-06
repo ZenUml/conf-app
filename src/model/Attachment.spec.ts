@@ -95,11 +95,13 @@ vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => 
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
+import { _resetForTesting as resetDenialFlight } from '@/utils/attachment/permissionDenialFlight';
 
 import { captureBlob } from '@/model/captureBlob';
 import { CaptureStageError } from '@/model/captureFailure';
 import md5 from 'md5';
 import forgeGlobal from '@/model/globals/forgeGlobal';
+import { FakeLockManager, installFakeLocks, uninstallFakeLocks } from '../../tests/fakeLockManager';
 
 describe('Attachment', () => {
   describe('Markdown preview capture', () => {
@@ -142,6 +144,7 @@ describe('Attachment', () => {
     // A 429 test leaves a site cooldown behind; never let it defer later tests.
     localStorage.clear();
     resetRateLimitCooldown();
+    resetDenialFlight();
     // Setup default mocks for Forge
     mockGetContext.mockResolvedValue({
       extension: { config: { customContentId: 'test-uuid' } }
@@ -1081,6 +1084,115 @@ describe('Attachment', () => {
           vi.clearAllMocks();
           await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
           expect(mockCallRemote).toHaveBeenCalledTimes(1);
+        });
+
+        // Production 2026-12-05 (one Mac Safari viewer, one page): six macros on
+        // one page load all hit the 403 in the same second, before the first
+        // one wrote the memo, so six uploads ran and six failures were
+        // reported. Each macro is its own iframe: same origin (shared
+        // localStorage and Web Locks), but separate JS realms and module
+        // state. Model that with one module registry per macro.
+        describe('concurrent macros on one page load (one iframe each)', () => {
+          const MACROS = 4;
+          let locks: FakeLockManager | undefined;
+
+          const loadMacroIframe = async () => {
+            vi.resetModules();
+            const fg = (await import('@/model/globals/forgeGlobal')).default as any;
+            fg.forgeContext = {
+              cloudId: 'cloud-1',
+              accountId: 'acc-1',
+              extension: { config: { customContentId: 'test-uuid' } },
+            };
+            const cb = await import('@/model/captureBlob');
+            vi.mocked(cb.captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+            return (await import('./Attachment')).default;
+          };
+
+          beforeEach(() => {
+            // `window.createAttachmentInProgress` is per iframe in production;
+            // these iframes share one jsdom window, so keep it from leaking.
+            Object.defineProperty(window, 'createAttachmentInProgress', {
+              configurable: true,
+              get: () => false,
+              set: () => {},
+            });
+            locks = installFakeLocks();
+          });
+
+          afterEach(() => {
+            delete (window as any).createAttachmentInProgress;
+            uninstallFakeLocks();
+            locks = undefined;
+          });
+
+          it('sends one upload, reports one failure, and suppresses the rest', async () => {
+            setUpFallbackFailure(403, permissionBody);
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            const results = await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(attachmentWrites()).toHaveLength(1);
+            expect(failedEvents()).toHaveLength(1);
+            expect(failedEvents()[0][3]).toMatchObject({ http_status: 403, denial_memoized: true });
+            expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+            expect(suppressedEvents()).toHaveLength(MACROS - 1);
+            for (const [, props] of suppressedEvents()) {
+              expect(props).toMatchObject({ suppress_reason: 'permission_denied', suppress_source: 'in_flight' });
+            }
+          });
+
+          it('still suppresses the followers when localStorage throws', async () => {
+            setUpFallbackFailure(403, permissionBody);
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+            const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+              throw new DOMException('quota', 'QuotaExceededError');
+            });
+            try {
+              await Promise.allSettled(iframes.map((create) => create('test content')));
+            } finally {
+              storage.mockRestore();
+            }
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(failedEvents()).toHaveLength(1);
+            expect(suppressedEvents()).toHaveLength(MACROS - 1);
+          });
+
+          it('lets every macro upload when the first attempt is not a permission denial', async () => {
+            setUpFallbackFailure(500, 'boom');
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(MACROS);
+            expect(suppressedEvents()).toHaveLength(0);
+            expect(locks!.heldCount('zenuml:attachment:denial-flight:cloud-1:page-123:acc-1')).toBe(0);
+          });
+
+          it('does not hold up other macros once the first upload succeeded', async () => {
+            vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+            mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+            mockRequestConfluence.mockResolvedValue({
+              ok: true,
+              status: 200,
+              text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'attachment-123' }] })),
+            });
+            mockForgeRequest.mockResolvedValue({});
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(attachmentWrites()).toHaveLength(MACROS);
+            expect(suppressedEvents()).toHaveLength(0);
+            expect(failedEvents()).toHaveLength(0);
+            expect(mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_succeeded')).toHaveLength(MACROS);
+          });
         });
 
         it('never suppresses the save-time write', async () => {

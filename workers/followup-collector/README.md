@@ -43,7 +43,7 @@ Rows older than 90 days are deleted on each run. `detail` holds only `HTTP <stat
 
 ## Feedback snapshot (slice 1)
 
-A job (forced with `job=feedback` for now; the daily cron `15 22 * * *` is not switched on yet) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
+A job (daily cron `15 22 * * *`, or forced with `job=feedback`) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
 
 Window: the last 35 days ending today, as UTC dates (`window_from`, `window_to`). Each run re-reads the whole window; upserts make that idempotent (`first_seen_at` is kept, `last_seen_at`, `kind`, `text`, `meta` are refreshed). Each source runs in its own try/catch, has a 15 s timeout per request and a cap of 30 pages per run.
 
@@ -122,5 +122,4 @@ For Gmail and Airtable the Cloudflare dashboard is the source.
 The identities GitHub holds are the CI ones, which can differ from the accounts used on a laptop. A `failed` probe
 right after a deploy can mean "this account has no access to that API", not "the token expired"; read `detail`.
 
-**The feedback snapshot has no cron yet.** It runs only when forced (`job=feedback`), until one snapshot has been
-compared with a live query for the same window.
+**The feedback snapshot runs daily at 22:15 UTC** since 2026-12-07. The first forced snapshot matched a live query for the same window (Marketplace 0 = 0, JSM 8 = 8); Gmail was not compared because its secrets were not set.

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -143,11 +142,7 @@ def write_flat(data: dict, path: Path) -> None:
             os.unlink(temporary)
 
 
-def run_jql(script: str) -> list[dict]:
-    spec = importlib.util.spec_from_file_location("mp_query", sites.MP_QUERY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.run_jql(script, mod.load_api_secret(), pace=0)
+run_jql = sites.run_mixpanel  # fails fast; a 429 or 403 raises sites.MixpanelUnavailable
 
 
 def change_point(config_path: Path = CONFIG_PATH) -> dt.datetime | None:

@@ -1645,6 +1645,10 @@ export type AnalyticsProperties = {
   // attachment_upload_failed: `denial_memoized` is true on the failure that
   // started such a window.
   suppress_reason?: 'permission_denied';
+  // Where the denial was known from: 'memo' = the 24 h localStorage memo of an
+  // earlier load; 'in_flight' = this page load, from the first macro's upload
+  // that the other macro iframes waited for (permissionDenialFlight.ts).
+  suppress_source?: 'memo' | 'in_flight';
   suppressed_count?: number;
   denied_age_ms?: number;
   denial_memoized?: boolean;

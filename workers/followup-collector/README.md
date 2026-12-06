@@ -102,6 +102,12 @@ address runs the same code at once and returns the result. It needs the run toke
 | From a browser or phone | GitHub → Actions → "Follow-up collector, run now" → Run workflow |
 | After every deploy | The deploy workflow runs the credential check once by itself |
 
+**The post-deploy check waits for its own version.** `wrangler deploy` and `wrangler secret bulk` each create a
+Worker version. On 2026-12-06 a check sent one second after the sync was answered by the first one (new code, old
+secrets) and reported the just-replaced Mixpanel account as 401; two minutes later the same secrets gave 200. The
+deploy job now syncs `DEPLOY_NONCE` (`<run id>-<attempt>`) with the secrets, and `run-now.mjs` sends
+`POST /run?job=ping` (runs nothing, returns `deployNonce`) until the Worker answers with that nonce, then runs the check.
+
 The result table (name, status, HTTP code) is in the run summary. The Actions log of this repository is public,
 so error details and record counts are not printed there; read them from the database with the queries above.
 

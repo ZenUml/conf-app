@@ -16,6 +16,8 @@ export const SYNCED = [
 export function collect(env = process.env) {
   const out = { RUN_TOKEN: runToken(env) };
   for (const name of SYNCED) if (env[name]) out[name] = env[name];
+  // Not a secret: lets run-now.mjs tell the version holding these secrets from the one `wrangler deploy` made just before.
+  if (env.DEPLOY_NONCE) out.DEPLOY_NONCE = env.DEPLOY_NONCE;
   return out;
 }
 

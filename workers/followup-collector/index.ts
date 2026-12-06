@@ -16,7 +16,8 @@ import { gmailAccessToken } from "./gmail";
 export { SECRET_NAMES } from "./logic";
 
 // RUN_TOKEN guards POST /run. CI derives it at deploy time; see ci/sync-secrets.mjs.
-export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string; RUN_TOKEN?: string } & Partial<Record<SecretName, string>>;
+// DEPLOY_NONCE names the CI deploy whose secret sync made this version; POST /run?job=ping reports it.
+export type Env = { DB: D1Database; REPORT_TO: string; ATLASSIAN_SITE: string; RUN_TOKEN?: string; DEPLOY_NONCE?: string } & Partial<Record<SecretName, string>>;
 
 type Fetch = typeof fetch;
 type Probe = (env: Env, doFetch: Fetch) => Promise<ProbeResult>;
@@ -176,13 +177,15 @@ async function sameToken(given: string, expected: string): Promise<boolean> {
   return diff === 0;
 }
 
-// Force a run now: POST /run?job=credentials|feedback with the run token. Same code path as the cron.
+// Force a run now: POST /run?job=credentials|feedback (or ping) with the run token. Same code path as the cron.
 export async function handleRun(request: Request, env: Env, doFetch: Fetch = fetch): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "POST" || url.pathname !== "/run") return new Response("Not found", { status: 404 });
   const given = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
   if (!env.RUN_TOKEN || !given || !(await sameToken(given, env.RUN_TOKEN))) return new Response("Unauthorized", { status: 401 });
   const job = url.searchParams.get("job");
+  // Cheap check for CI: which deploy does the answering version hold? Runs nothing.
+  if (job === "ping") return Response.json({ job, deployNonce: env.DEPLOY_NONCE ?? null });
   if (job === "credentials") return Response.json({ job, ...(await run(env, new Date(), doFetch)) });
   if (job === "feedback") return Response.json({ job, ...(await collectFeedback(env, new Date(), doFetch)) });
   return Response.json({ error: "job must be credentials or feedback" }, { status: 400 });

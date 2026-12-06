@@ -199,9 +199,9 @@ class Seed(Base):
 
     def test_invalid_or_foreign_snapshots_are_ignored(self):
         snapshot(self.cache, "lite", self.S0, ["a.atlassian.net"])
-        snapshot(self.cache, "lite", self.S1, ["x.atlassian.net"], read_status="failed")
-        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=1), ["y.atlassian.net"], schema_version=2)
-        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=2), ["z.atlassian.net"], app_id="another-app")
+        snapshot(self.cache, "lite", self.S1, ["example-failed.atlassian.net"], read_status="failed")
+        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=1), ["example-other-schema.atlassian.net"], schema_version=2)
+        snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=2), ["example-other-app.atlassian.net"], app_id="another-app")
         snapshot(self.cache, "lite", self.S1 + dt.timedelta(hours=3), [], rows=[{"id": "1"}])
         (self.cache / "lite-2026-05-16T19-19-09.tsv").write_text("old format")
         (self.cache / "lite-20261119T000000000000Z.json").write_text("{broken")

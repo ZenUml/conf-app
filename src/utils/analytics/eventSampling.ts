@@ -194,6 +194,17 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
   // a further 10% there (src/lib/decemberEmergencySampling.js).
   "macro_icon_requested",
+  // Entry-point exposure (2026-12-07), rate 1, not in the December emergency
+  // list: a funnel exposure must reach every tenant. insert_menu is one per
+  // site x variant x UTC day: D1 MacroIconRequest had 130-190 Lite sites and
+  // 1-7 Diagramly sites a weekday (2026-11-30..12-07); with Full about 200 a
+  // day, ~6,000 a month. Browser surfaces are one per account x site x surface
+  // per 30 days: homepage_feed_viewed had 904 sampled rows in 30 days (~9,000
+  // mounts at 10%), so at most ~9,000 and likely far fewer after the 30-day
+  // dedupe; get started and the apps page ~55 a month (get_started_route_accessed).
+  // Total under ~15,000 a month (<1.5% of the 1M plan, <3% of December's
+  // ~20k-a-day budget).
+  "entry_point_exposed",
   // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
   // step was a sample while agent_link_oauth_authorized is sent in full: a
   // 30-day funnel showed 2 of 25 openers signing in when 35 users did. One

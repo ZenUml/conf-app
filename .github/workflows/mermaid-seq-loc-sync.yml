@@ -90,7 +90,10 @@ jobs:
         id: install_latest
         if: steps.versions.outputs.skip != 'true'
         # -w: the repo is a pnpm workspace; without it pnpm refuses with ERR_PNPM_ADDING_TO_ROOT.
-        run: pnpm add -w "mermaid@${{ steps.versions.outputs.latest }}" --ignore-scripts
+        # allow-unused-patches: package.json patches the pinned mermaid (patchedDependencies);
+        # with another version installed that patch matches nothing and pnpm stops with
+        # ERR_PNPM_UNUSED_PATCH. This job only; the pin and the patch stay as they are.
+        run: pnpm add -w "mermaid@${{ steps.versions.outputs.latest }}" --ignore-scripts --config.allow-unused-patches=true
       - name: Sourcemap tests against the latest mermaid
         id: tests
         if: steps.versions.outputs.skip != 'true'

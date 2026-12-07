@@ -504,7 +504,7 @@
 
 **交互面**：`inline-viewer` ●；`page-editor-preview` ●；`editor` ●；`fullscreen-editor` ●；`fullscreen-viewer` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-document-viewer` ●；`embedded-viewer` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`mcp-app-view` ●；`byline-activation` ●。
 
-**契约与边界**：DiagramPortal 分发 ZenUML/Mermaid/PlantUML/Markdown，Graph、OpenAPI、AsyncAPI 和 Embed 有独立宿主。不同宿主的工具栏、交互和支持格式不相同；MCP Apps 不支持 AsyncAPI/Markdown/Embed。PlantUML 可走浏览器或公共服务，并有回退。
+**契约与边界**：DiagramPortal 分发 ZenUML/Mermaid/PlantUML/Markdown，Graph、OpenAPI、AsyncAPI 和 Embed 有独立宿主。不同宿主的工具栏、交互和支持格式不相同；MCP Apps 不支持 AsyncAPI/Markdown/Embed。PlantUML 可走浏览器或公共服务，并有回退。AsyncAPI 宏的查看器（`@asyncapi/react-component` ESM，经 `openapi-sampler` 的 `module` 入口引入 `fast-xml-parser`）随 AsyncAPI、Lite、Full 三个变体打包（ADR-0005，`vite.config.mjs` 的 AsyncAPI runtime 变体判断）。**覆盖缺口**：`rendering` × `inline-viewer` 的已登记 E2E 中，渲染 AsyncAPI 宏的只有 `asyncapi/macro-create-edit.spec.ts`，它只跑 `@variant:asyncapi`；PR 流水线只部署 Lite，所以 PR 选中这一对时不会渲染 AsyncAPI 宏。改动只影响 AsyncAPI 查看器依赖时，PR 的 E2E 不能证明 AsyncAPI 渲染，需另做现场验证；Lite 的 AsyncAPI 渲染用例尚未建立。
 
 **代码证据**：[src/components/DiagramPortal.vue:1](src/components/DiagramPortal.vue#L1)；[src/components/Workspace.vue:45](src/components/Workspace.vue#L45)；[src/forgeIndex.ts:1075](src/forgeIndex.ts#L1075)；[src/model/Diagram/DiagramTypeConfig.ts:121](src/model/Diagram/DiagramTypeConfig.ts#L121)；[src/utils/plantuml/renderer.ts:3](src/utils/plantuml/renderer.ts#L3)；[src/mcp-app-view.ts:252](src/mcp-app-view.ts#L252)。
 

@@ -41,6 +41,8 @@ The script sends a source `live` when its latest run is not `ok`/`empty` and com
 
 Mixpanel CSAT, D1 `FeedbackReport` and Fullscreen recovery are not in the snapshot: always query them live.
 
+**Gmail MCP paging.** `search_threads` may return exactly `pageSize` threads with no next-page token although more match (2026-12-07: 10 of 25, 50 of 78). A live Gmail search counts as complete only when every date slice returns fewer threads than `pageSize`; split the window by day until it does, and de-duplicate thread ids.
+
 ## Sources
 
 | Source | What to retrieve | Boundary |

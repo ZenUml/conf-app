@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **76 个 Feature、49 个 Interface**（编号到 F77，F29 已退役，见 [F29](#f29)）。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **77 个 Feature、49 个 Interface**（编号到 F78，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -133,6 +133,7 @@
 | [F64 外部 MCP 接入设置](#f64) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F70 下载诊断信息](#f70) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F71 宏内容独立查看与全屏导航](#f71) | · | G | · | · | · | · | · | · | · | · | · | · | · |
+| [F78 Mermaid 图上编辑](#f78) | · | · | G | G | · | · | · | · | · | · | · | · | · |
 
 ## 矩阵 B · 查看、引用与输出
 
@@ -1116,6 +1117,32 @@
 **契约与边界**：宏宿主排除自己的已加载图种；PB 只在 banner 与 survey 均未占位的 none 分支运行。受每部署／浏览器 throttle、saveData、网络与可见性等守卫限制，无现行 Forge flag 门槛。DrawIO 资源、ZenUML／OpenAPI chunk 和 Mermaid import-warm 各有路径；PlantUML 无对应浏览器渲染包。local preview 测试直接调用 host=macro 的真实 helper，验证资源响应、Mermaid warming 和二次 no-op；未验证 Forge 的自动调度、生产 CDN 或 PB 入口。
 
 **代码证据**：[src/utils/analytics/trackRenderTime.ts:104](src/utils/analytics/trackRenderTime.ts#L104)；[src/forgeIndex.ts:242](src/forgeIndex.ts#L242)；[src/utils/prefetch/rendererPrefetch.ts:93](src/utils/prefetch/rendererPrefetch.ts#L93)。
+
+<a id="f78"></a>
+### F78 · Mermaid 图上编辑 — `mermaid-inline-edit`
+
+**能力**：在编辑器预览里双击 Mermaid 图上的标签直接改字，确认后只改写源码中对应的文字；源码编辑区的光标或单行选区落在某个可编辑标签内时，预览在图上框出最小的那个标签。另有每账户、每图种一次的上手引导。
+
+**交互面**：`editor` G；`fullscreen-editor` G。
+
+**契约与边界**（源码审阅基线 `7c8b15f9d`，2026-12-07；只读源码，本轮未运行浏览器）：
+- **图种**：只支持 Mermaid sequence（参与者标签、消息文字）和 flowchart（`flowchart` / `flowchart-v2`：节点标签、连线标签）。sequence 的 note 不可编辑。其他 Mermaid 图种、Markdown 里的 Mermaid 代码块、ZenUML／PlantUML 都不挂载这一能力。ZenUML 的图上交互是 [F24](#f24)，与本 Feature 无关；[F10](#f10) 是查看器内改宏标题，也不是这里的图上改字。
+- **交互面**：只在 `Workspace.vue` 下的 Mermaid 预览启用。`forgeIndex.ts` 在 `isEditorMode()` 为真时挂载 Workspace，即原生宏配置（`isConfiguring`，ED）和独立全屏编辑器（`macroMode: editor`，FE）。页面内查看器、全屏查看器、嵌入引用查看器、页面编辑态预览、PNG 导出（`modal.openExport` 与采集期间）、byline 预览和 MCP 视图都不注入这个 surface key，也不下载这个模块（动态 import）。display mode 或 `readOnly` 时同样不启用。
+- **开关**：没有 Forge flag，也没有 KV 开关；所有变体的编辑器预览默认开启（2026-11-20 的决定，见 [docs/features/mermaid-inline-edit.md](docs/features/mermaid-inline-edit.md)）。要关掉只能撤回 `Mermaid.vue` `startInlineEdit` 里的挂载。
+- **可编辑条件**：位置解析器（`sourcemap/`，从上游 jison 语法打补丁生成）必须给出 source map，且与官方 db 一致；屏幕上的 SVG、source map 和 store 中的源码必须是同一份文本。源码含 U+00A0、flowchart 用 ELK 布局或 `htmlLabels: false`，或标签属于 markdown 字符串、shape data、HTML/实体、多条边共用的标签、`click` 目标等情况时，整图或该标签只读，并发出 `editor_inline_edit_unavailable`。
+- **写回**：输入过程中只预渲染候选源码，不写 store；Enter 或点到别处才提交，并且只写一次，走与 AI Chat 应用相同的 store 写入。CodeMirror 撤销、草稿和 dirty 状态随之更新。参与者重名、非法字符、空值或源码已变化时拒绝并提示。
+- **定位方向**：只有“源码到图”一个方向：CodeMirror 插件发出 `mermaid-source-selection`，预览为最小的匹配标签画框并显示提示；若多个目标并列，不框。代码里没有“点图上标签就移动源码光标”的反向定位；图上编辑改变的是源码文本，不改变光标位置。
+- **上手引导**：只在 Forge 中、有 accountId 和 cloudId 时出现，按图种（sequence/flowchart）每个账户一次。已看过的标记存在 Confluence 用户属性 `zenuml-mermaid-inline-intro-v1-<type>` 中，localStorage 只作缓存。AI Chat、Starter gallery、MCP promo 或未放行的编辑器 paywall 遮挡时不显示。
+- **已知风险（Mermaid 12）**：每周 workflow「Mermaid seq-loc sync」（`.github/workflows/mermaid-seq-loc-sync.yml`）会用最新发布的 mermaid 跑源码定位测试。在 mermaid 12.4.1 下，3 个文件共 51 个测试失败，全部在 flowchart 侧：`getFlowchartSourceMap.spec.ts` 49/56，`flowchartCorpus.spec.ts` 1，`vendoredBundle.spec.ts` 1；sequence corpus 全部通过。原因是 12.x 的默认布局改成了 `elk`，而 `getFlowchartSourceMap` 会拒绝 ELK 布局（见 [PR #1471](https://github.com/ZenUml/conf-app/pull/1471)）。在 Mermaid 12 下 UI 会怎样，本轮未观察。**升级 mermaid 12 前必须先修改定位代码。**
+- **来源**：sequence 图上编辑来自 PR #1235，flowchart 来自 PR #1246，Esc 竞态修复来自 PR #1258；源码选区在图上的高亮来自 PR #1314，跟随光标来自 PR #1316；上手引导来自 PR #1315（issue #1312）。
+
+**测试覆盖**：
+- 单元测试：`src/features/mermaidInlineEdit/**/*.spec.ts`，覆盖 sourcemap、edit、codec 和 ui 的 controller／flowchartController／sourceSelection／renderLoop／mermaidWiring；另有 `src/components/Editor/mermaidSourceSelection.spec.ts` 和 `src/features/mermaidInlineIntro/seen.spec.ts`。
+- 集成测试：`src/features/mermaidInlineEdit/integration.spec.ts`，把真实位置解析器和编辑函数放在一起，与官方 Mermaid 11.17.2 解析器对照。只覆盖 sequence。
+- Storybook：`Editor/Diagram/MermaidInlineEdit`（sequence、flowchart、源码光标、只读混合）和 `Editor/Diagram/WorkspaceMermaidInlineIntro`（Sequence／Flowchart／Unsupported／EditorUnderPaywall）。
+- E2E：`tests/e2e-tests/tests/insert/mermaid-inline-edit.spec.ts`，在原生宏编辑器中覆盖 sequence 与 flowchart 的编辑、Esc、重名拒绝、源码选区到图，以及发布后查看器不提供图上编辑。它带有 `@scenario:mermaid-inline-edit:editor`。`fullscreen-editor` 没有 E2E，选择该配对时需进入 triage 或由手动矩阵覆盖。E2E 通过 `helpers/mermaidInlineIntro.ts` 屏蔽上手引导，所以引导没有 E2E。
+
+**代码证据**：[src/components/Workspace.vue:189](src/components/Workspace.vue#L189)；[src/components/Workspace.vue:204](src/components/Workspace.vue#L204)；[src/forgeIndex.ts:1185](src/forgeIndex.ts#L1185)；[src/model/globals/forgeGlobal.ts:246](src/model/globals/forgeGlobal.ts#L246)；[src/components/Mermaid.vue:84](src/components/Mermaid.vue#L84)；[src/components/Mermaid.vue:216](src/components/Mermaid.vue#L216)；[src/features/mermaidInlineEdit/ui/surface.ts:12](src/features/mermaidInlineEdit/ui/surface.ts#L12)；[src/features/mermaidInlineEdit/index.ts:26](src/features/mermaidInlineEdit/index.ts#L26)；[src/features/mermaidInlineEdit/types.ts:175](src/features/mermaidInlineEdit/types.ts#L175)；[src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts:333](src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts#L333)；[src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts:364](src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts#L364)；[src/features/mermaidInlineEdit/ui/controller.ts:852](src/features/mermaidInlineEdit/ui/controller.ts#L852)；[src/features/mermaidInlineEdit/ui/controller.ts:863](src/features/mermaidInlineEdit/ui/controller.ts#L863)；[src/features/mermaidInlineEdit/ui/sourceSelection.ts:14](src/features/mermaidInlineEdit/ui/sourceSelection.ts#L14)；[src/components/Editor/mermaidSourceSelection.ts:5](src/components/Editor/mermaidSourceSelection.ts#L5)；[src/components/Editor/Editor.vue:85](src/components/Editor/Editor.vue#L85)；[src/features/mermaidInlineIntro/seen.ts:10](src/features/mermaidInlineIntro/seen.ts#L10)；[src/features/mermaidInlineIntro/useMermaidInlineIntro.ts:48](src/features/mermaidInlineIntro/useMermaidInlineIntro.ts#L48)；[tests/e2e-tests/tests/insert/mermaid-inline-edit.spec.ts:120](tests/e2e-tests/tests/insert/mermaid-inline-edit.spec.ts#L120)。
 
 ## 跨 Feature 的共同边界
 

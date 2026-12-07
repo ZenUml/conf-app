@@ -70,6 +70,7 @@ import type {
   AgentLinkMcpToolOutcome,
   McpProductType,
   AgentLinkAppVariant,
+  AgentLinkMcpSessionSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -1455,6 +1456,14 @@ export type AnalyticsProperties = {
   // MCP servers send false otherwise. False is not proof of a customer: a
   // person on the team testing a connector looks the same.
   internal_probe?: boolean;
+  // Render endpoint: true when the request comes from a known internet
+  // scanner (clientInfo `internet-census-mcp-scanner`, or a CensysInspect
+  // User-Agent), decided server-side (mcpAnalytics.ts isKnownBot). Separate
+  // from `internal_probe`, which marks our own traffic.
+  is_bot?: boolean;
+  // Headless `_tool_called`: how the call's session was found
+  // (AgentLinkMcpSessionSource).
+  mcp_session_source?: AgentLinkMcpSessionSource;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.
   mcp_channel?: AgentLinkMcpChannel;

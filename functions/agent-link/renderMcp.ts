@@ -60,6 +60,7 @@ import {
   clientInfoOf,
   countryOf,
   hashSessionId,
+  isKnownBot,
   isTimeout,
   mintSessionId,
   sessionIdOf,
@@ -220,6 +221,8 @@ export async function handleRenderRpc(
       internal_probe: internalProbe,
       mcp_channel: channel,
       country: countryOf(request),
+      // A scanner's own initialize names it, so later calls in its session do too.
+      is_bot: isKnownBot(request, clientInfoFromSessionId(sessionId)),
       ...props,
     });
   const id = body.id ?? null;

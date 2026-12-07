@@ -176,3 +176,21 @@ No install event looked like a Connect→Forge migration that the guard would mi
 | Full | Not enabled in this slice | Full build strips both triggers and functions (not a flag-off) |
 | Removal tracking | Keep, Diagramly only, cheaper | See "Removal tracking cost" |
 | Flag slots | Diagramly: retire `plantuml-local-renderer-enabled`; Lite: retire `ai-chat-repair-enabled` | Neither is read by code on main. Rules copied into the PR body before deletion. Lite `sample-page-enabled` is created only after Diagramly is verified |
+
+## End-to-end run on the owner's dev site (Diagramly development environment, 2026-12-07)
+
+Two editors (admin and member) each last-edited one page in a team space; the onboarding space, which had 1000+ recent automated pages, is excluded by type. `SAMPLE_PAGE_HOLDOUT=off` was set on the development environment because the site hashes into the holdout arm.
+
+| # | Scenario | Result (Forge logs) |
+|---|---|---|
+| 1 | First install | `sample_page_created`, group treatment, space OVNT, editors_30d 2; page by the app, label + property, 4 macros render for the member |
+| 2 | Uninstall + reinstall while the page exists | `sample_page_skipped` reason `existing_usage`; no second page |
+| 3 | Trash the sample page / trash an unrelated page | sample page: `sample_page_removed` (trashed, days 0); unrelated page: no invocation (title filter) |
+| 4 | Uninstall + reinstall after the page is in the trash | first build: page **recreated** (CQL skips trashed content). Fixed: exact-title lookup on v2 pages with status current, archived, trashed. Rerun: `sample_page_skipped` reason `existing_sample_page` |
+
+Two defects found only on the live site and fixed test-first:
+
+- Team-space read is granted through the `access-class` principal `ALL_LICENSED_USERS`, not a group, on 7 of 8 spaces; the group-only check would have skipped every such site with `no_space`.
+- Trashed sample pages were invisible to the guard (row 4). A purged page, or a renamed one, is still not seen; that remains the accepted gap.
+
+Payload facts: the install event carries `id, context, installerAccountId, app, environment, eventType, selfGenerated, permissions`; the context carries `principal, installContext, installation, workspaceId`. The trigger ran ~100 s after `forge install` returned.

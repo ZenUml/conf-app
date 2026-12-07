@@ -1,6 +1,6 @@
 # ADR-0013 release 3 — rollout plan for `local-first-sync-enabled`
 
-Status: **plan, not started.** The flag is OFF in production on every variant. Turning it on is the division's action; this file is what it needs.
+Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC.** Lite and Full stay OFF in production. Watch Diagramly until 2026-12-08 00:55 UTC at the earliest (§2), then step 2 (Lite) after P4. Record: §8.
 
 Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order"); #1447 (`b1a594516`) moved every release-3 UX change behind the flag. Failure copy: ADR-0013 §5.9, #1453.
 
@@ -97,3 +97,43 @@ Rollback is reversible (two-way door). Do not delete the flag during the rollout
 | Forge tunnel stage | SKIPPED: the code is merged and CI-deployed; the tunnel would run the same build that the staging recordings test | same | — |
 
 Flag ON was proven, not assumed: no override in the iframes (`null`), editor closes after a forced failure, and new macro configs carry `draftKey`. Bundle: [713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3](https://github.com/ZenUml/conf-app/blob/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/README.md).
+
+## 8. Status and evidence
+
+### Step 1: Diagramly, production ON (2026-12-07)
+
+**Change:** Developer Console, Diagramly app, `local-first-sync-enabled`, rule `Everyone`: production chip ON, by the division (support@zenuml.com). Activity tab: `Updated`, 2026-12-07 00:55 UTC. Forge API history: `2026-12-07T00:55:36.852Z`, "applied environments changed from development, staging to development, staging, production". After a reload, all three chips show ✓. The Full flag history still shows only `CREATED` (2026-12-05). Lite has no flag. Screens: [console](https://github.com/ZenUml/conf-app/tree/5a4dee7acc415d13fe84b6e19dfa55ebf4236dd5/adr-0013-release3/prod-diagramly/console).
+
+**Preconditions, checked 2026-12-07 00:49–00:55 UTC:**
+
+| # | Result |
+|---|---|
+| P1 | **Mixpanel denominator 0; install-version evidence: 46/46 on major 4.** External `macro_viewed`, `product_type = diagramly`, `is_internal_client_domain = "false"`, sum of `event_weight`, 2026-12-06..07: **0**, so the 95 % test is 0/0. Over 7 days, external views were 20 (weighted), all before 12-06 and on older tags. Substitute evidence: `forge install list` shows 46 of 46 production installs on major 4 (Latest, Up-to-date). The release is a minor deploy, so it reaches every install. Internal production views since the release: 2 of 2 (weighted) on `v2026.12.061816-diagramly`. The coordinator accepted this as meeting P1's purpose, which is that the reader code is on every install before a flagged macro can exist. |
+| P2 | Staging validation run [47556239545](https://github.com/ZenUml/conf-app/actions/runs/47556239545) on `38d7d51e5`, flag ON: success (§7). |
+| P3 | Diagramly staging recordings in §7 (bundle `713d6b9`). |
+| P5 | Same as P1: `v2026.12.061816-diagramly` was built from `dd80748c1`, which is the #1453 merge commit. Mixpanel denominator 0; install-version evidence: 46/46 on major 4. |
+| 8 h rule | The last Diagramly release, `v2026.12.061816-diagramly`, was published 2026-12-06 08:29 UTC, 16 h 26 min before the change. Do not release Diagramly before 2026-12-07 08:55 UTC. |
+| One change a day | The flag's Activity tab showed only `Created` (2026-12-05). The Forge API history shows no other Diagramly flag change on 2026-12-06 or 2026-12-07. |
+
+**Production verification:** done 2026-12-07 00:57–01:07 UTC on zenuml.atlassian.net, our internal site, where Diagramly has its production install. Build `v2026.12.061816-diagramly`, read from the Diagramly iframe bundle. No override: `zenuml.localFirstSync` is `null` in every iframe. Method: request override (`forced-failure-recording.md`), script `rec5.mjs`. Details: [README](https://github.com/ZenUml/conf-app/blob/5a4dee7acc415d13fe84b6e19dfa55ebf4236dd5/adr-0013-release3/prod-diagramly/README.md).
+
+| Run | Result | Recording |
+|---|---|---|
+| Normal Publish | The create POST succeeded and the editor closed. No sync icon. The macro config carries `draftKey` and `customContentId`, which shows the flag is ON. | [MP4](https://github.com/ZenUml/conf-app/blob/5a4dee7acc415d13fe84b6e19dfa55ebf4236dd5/adr-0013-release3/prod-diagramly/prod-dia-normal-publish.mp4) |
+| Forced failure (create POST and page probe answer 404) | The editor **closed**. The cloud icon shows `not_synced`, with the tooltip "Not synced yet / This diagram is saved in this browser. Will retry later." in both the page editor and the published view. The config holds `draftKey` only, and one local copy exists. | [MP4](https://github.com/ZenUml/conf-app/blob/5a4dee7acc415d13fe84b6e19dfa55ebf4236dd5/adr-0013-release3/prod-diagramly/prod-dia-forced-fail-close-icon.mp4) |
+| Author view after 5 min, no override | The background sync's create POST succeeded. The icon is gone and no local copy is left. The "Syncing…" state ended before the first screenshot. | [MP4](https://github.com/ZenUml/conf-app/blob/5a4dee7acc415d13fe84b6e19dfa55ebf4236dd5/adr-0013-release3/prod-diagramly/prod-dia-author-view-synced.mp4) |
+
+Both test pages were purged (GET 404 after).
+
+**Baseline for §3:** Mixpanel `3373228`, `product_type = diagramly`, `app_version` not `ci-*`, totals (census). The window is 2026-11-30..2026-12-06 in the project timezone (UTC+11; the hourly views line up with the release time on that offset). This is the last 7 full days before the change.
+
+| Event | External | Internal (production) |
+|---|---|---|
+| `save_failed` | 0 | 1 |
+| `diagram_sync_deferred`, `_started`, `_succeeded`, `_failed`, `_conflict_detected`, `_superseded`, `_conflict_resolved` | 0 | 0 |
+| `diagram_draft_key_bound`, `diagram_draft_key_lookup_failed`, `local_copy_write_failed` | 0 | 0 |
+| `macro_create_succeeded` | 2 | 7 |
+| `macro_save_succeeded` | 0 | 0 |
+
+With an external `save_failed` baseline of 0, the "> 2× baseline" stop signal cannot trigger. For Diagramly, read the counts directly: any external `save_failed`, `local_copy_write_failed` or `diagram_draft_key_lookup_failed` means stop and look. Internal events between 2026-12-07 00:57 and 01:07 UTC (creates, one deferred and one succeeded sync) come from the verification runs above, not from users.
+

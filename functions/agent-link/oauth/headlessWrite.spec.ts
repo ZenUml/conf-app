@@ -809,6 +809,27 @@ describe('write analytics', () => {
     expect(refused.events[0].properties.custom_content_id_hash).toMatch(/^[0-9a-f]{16}$/);
   }, GUARD_TIMEOUT_MS);
 
+  it('records the known Mermaid mistake a parse refusal matched, and tells the agent the fix', async () => {
+    const site = emptyPage();
+    site.content.set('md-1', { title: 'Flow', diagramType: 'mermaid', mermaidCode: 'sequenceDiagram\n  A->>B: hi' });
+    const dsl = 'sequenceDiagram\n  A->>B: secret-text; more';
+    const { res, events, toolCalls } = await rpcCreate(site, {}, {
+      name: 'update_diagram',
+      arguments: { cloudId: CLOUD, contentId: 'md-1', dsl },
+    });
+    const body = (await res.json()) as { error: { message: string; data: { detail: { hint?: string } } } };
+    expect(body.error.message).toContain('Fix: Mermaid sequence diagrams end a statement at `;`');
+    expect(body.error.data.detail.hint).toBe('semicolon_in_text');
+    for (const e of [events[0], toolCalls[0]]) {
+      expect(e.properties).toMatchObject({
+        guardrail_reason: 'parse_error',
+        guardrail_error_hint: 'semicolon_in_text',
+        guardrail_dsl_kind: 'sequenceDiagram',
+      });
+    }
+    expect(JSON.stringify([events, toolCalls])).not.toContain('secret-text');
+  }, GUARD_TIMEOUT_MS);
+
   it('says a refusal was a parse error, and never sends the source', async () => {
     const dsl = `${CURRENT_DSL}\nsecret-text {{{{`;
     const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {

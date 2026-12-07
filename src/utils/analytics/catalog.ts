@@ -2077,7 +2077,7 @@ export type AnalyticsEventName =
   // for list_sites / get_status, which take none), how the call ended in
   // `mcp_tool_outcome`, the closed-vocabulary error code (if any) in `reason`,
   // why the guard refused in `guardrail_reason` (with `guardrail_kept_pct`,
-  // `guardrail_error_kind`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
+  // `guardrail_error_kind`, `guardrail_error_hint`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
   // saying how; an accepted update carries the sizes and `guardrail_kept_pct`
   // too, plus `guardrail_overridden` when `confirmLargeRemoval` let a suspected
   // truncation through; update_diagram carries `custom_content_id_hash`), the host in `oauth_client_id` /
@@ -2458,6 +2458,14 @@ export type AgentLinkGuardrailRejectReason = "parse_error" | "data_loss" | "othe
 // 'EOF', a missing @end, an unclosed brace) — the truncation signature;
 // 'syntax' = any other grammar error.
 export type AgentLinkGuardrailErrorKind = "unknown_diagram" | "unexpected_end" | "syntax";
+
+// The known Mermaid mistake a parse refusal matched (guardrail_error_hint;
+// functions/agent-link/mermaidParseErrors.ts), absent when none did. The
+// refusal names the fix. 'semicolon_in_text' = a `;` on a sequenceDiagram line
+// (Mermaid ends the statement there); 'reserved_end' = lowercase `end` used as
+// an id; 'unquoted_label' = ( ) [ ] { } inside an unquoted flowchart label;
+// 'angle_generic' = `List<T>` instead of `List~T~` in a classDiagram.
+export type AgentLinkGuardrailErrorHint = "semicolon_in_text" | "reserved_end" | "unquoted_label" | "angle_generic";
 
 // The diagram keyword at the top of a refused Mermaid source
 // (guardrail_dsl_kind), from Mermaid's own keyword list. 'other' = a first

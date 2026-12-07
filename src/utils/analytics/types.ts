@@ -45,6 +45,7 @@ import type {
   AgentLinkRenderOutcome,
   AgentLinkGuardrailRejectReason,
   AgentLinkGuardrailErrorKind,
+  AgentLinkGuardrailErrorHint,
   AgentLinkGuardrailDslKind,
   AgentLinkSessionSuspendReason,
   AgentLinkListScope,
@@ -1365,11 +1366,14 @@ export type AnalyticsProperties = {
   // `guardrail_kept_pct` = new non-whitespace length as a % of the current
   // (data_loss only; the threshold is 80, and only when 300 or more
   // non-whitespace characters are removed). `guardrail_error_kind` = class of
-  // the first parse error (parse_error only). `guardrail_dsl_kind` = the
+  // the first parse error (parse_error only); `guardrail_error_hint` = the
+  // known Mermaid mistake it matched, when one did (the refusal tells the agent
+  // the fix; 2026-12). `guardrail_dsl_kind` = the
   // Mermaid diagram keyword of the refused source (Mermaid only). Sizes ride
   // the shared `input_len` (current) / `output_len` (proposed) above.
   guardrail_kept_pct?: number;
   guardrail_error_kind?: AgentLinkGuardrailErrorKind;
+  guardrail_error_hint?: AgentLinkGuardrailErrorHint;
   guardrail_dsl_kind?: AgentLinkGuardrailDslKind;
   // Accepted headless update_diagram / update_page calls carry the same sizes
   // and `guardrail_kept_pct` (2026-12), so a refusal can be compared with the

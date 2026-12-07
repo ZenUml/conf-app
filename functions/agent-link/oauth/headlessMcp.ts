@@ -392,6 +392,7 @@ async function trackWriteRefusal(
         output_source_length: guard.outputLen,
         guardrail_kept_pct: guard.keptPct,
         guardrail_error_kind: guard.errorKind,
+        guardrail_error_hint: guard.errorHint,
         guardrail_dsl_kind: guard.dslKind,
         custom_content_id_hash: guard.contentIdHash,
       },
@@ -419,6 +420,8 @@ export interface GuardrailDetail {
   outputLen?: number;
   keptPct?: number;
   errorKind?: string;
+  /** The known Mermaid mistake the parse error matched (mermaidParseErrors.ts). */
+  errorHint?: string;
   dslKind?: string;
   /** A suspected truncation saved because the agent sent confirmLargeRemoval. */
   overridden?: boolean;
@@ -460,6 +463,7 @@ export function guardrailDetailOf(failure: HeadlessToolError, args: unknown): Gu
     output_len?: unknown;
     kept_pct?: unknown;
     errors?: unknown;
+    hint?: unknown;
   };
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   const firstError = Array.isArray(detail.errors) ? (detail.errors[0] as { message?: unknown } | undefined) : undefined;
@@ -469,6 +473,7 @@ export function guardrailDetailOf(failure: HeadlessToolError, args: unknown): Gu
     outputLen: num(detail.output_len),
     keptPct: num(detail.kept_pct),
     errorKind: detail.reason === 'parse_error' ? guardrailErrorKindOf(firstError?.message) : undefined,
+    errorHint: detail.reason === 'parse_error' && typeof detail.hint === 'string' ? detail.hint : undefined,
     dslKind: refusedMacroType(failure) === 'mermaid' && typeof dsl === 'string' ? mermaidDslKindOf(dsl) : undefined,
   };
 }
@@ -666,6 +671,7 @@ async function trackToolCall(
       output_source_length: call.guardrail?.outputLen,
       guardrail_kept_pct: call.guardrail?.keptPct,
       guardrail_error_kind: call.guardrail?.errorKind,
+      guardrail_error_hint: call.guardrail?.errorHint,
       guardrail_dsl_kind: call.guardrail?.dslKind,
       guardrail_overridden: call.guardrail?.overridden,
       custom_content_id_hash: call.guardrail?.contentIdHash,

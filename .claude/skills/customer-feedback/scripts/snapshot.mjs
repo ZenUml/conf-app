@@ -12,7 +12,7 @@
 // plan --rows FILE reads {"status":[...],"items":[...]}: the results of the two statements `sql` prints, run any other
 // read-only way (for example the Cloudflare MCP d1_database_query tool). Output: one JSON object on stdout.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -236,7 +236,9 @@ export async function main(argv, { query = defaultQuery, read = (f) => readFileS
   return buildPlan({ statusRows, itemRows, win, nowMs, error });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: a symlinked invocation path (macOS /var -> /private/var, a skill link) otherwise skips main silently.
+const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (process.argv[1] && isMain) {
   main(process.argv.slice(2)).then(
     (out) => process.stdout.write(JSON.stringify(out, null, 2) + "\n"),
     (e) => { process.stderr.write(`snapshot.mjs: ${e.message}\n`); process.exit(2); });

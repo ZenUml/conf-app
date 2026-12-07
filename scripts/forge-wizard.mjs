@@ -100,6 +100,14 @@ export const APPS = {
         yqEvalExpr:
           'del(.modules["confluence:globalSettings"][] | select(.key == "diagramly-admin-create-demo-page")) | del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "liteFullConversionFn" or .key == "fullPresenceFn")) | del(.modules.scheduledTrigger[] | select(.key == "diagramly-demo-page-pipeline" or .key == "full-lite2full-hourly" or .key == "full-presence-daily"))',
       },
+      {
+        // Sample page (item 212): Lite keeps the install trigger; the removal
+        // trigger runs on every page trash/archive/delete of every site, so it
+        // ships on Diagramly first and Lite decides after a week of its counts.
+        description: 'Remove the sample-page removal trigger (Diagramly only for now)',
+        yqEvalExpr:
+          'del(.modules.function[] | select(.key == "samplePageRemovedFn")) | del(.modules.trigger[] | select(.key == "sample-page-removed-trigger"))',
+      },
     ],
     sites: {
       staging: ['lite-stg.atlassian.net'],
@@ -202,6 +210,14 @@ export const APPS = {
         description: 'Remove Lite snapshot and Diagramly demo schedules from Full',
         yqEvalExpr:
           'del(.modules["confluence:globalSettings"][] | select(.key == "diagramly-admin-create-demo-page")) | del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn")) | del(.modules.scheduledTrigger[] | select(.key == "lite-macro-count-daily" or .key == "diagramly-demo-page-pipeline"))',
+      },
+      {
+        // Sample page (item 212): not on Full in this slice. Most Full installs
+        // land on sites that already run Lite, which the guard cannot see, so
+        // the build carries no trigger rather than relying on the flag.
+        description: 'Remove the sample-page triggers and functions (Full gets no sample page yet)',
+        yqEvalExpr:
+          'del(.modules.function[] | select(.key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
       },
       {
         description: 'Point embed deeplink autoConvert matcher at conf-full.zenuml.com',
@@ -433,9 +449,9 @@ export const APPS = {
           'del(.modules.macro[].autoConvert.matchers[] | select(.pattern | test("zenuml[.]com/new/"))) | (.modules.macro[].autoConvert.matchers[] | select(.pattern | test("^https://confluence[.]zenuml[.]com/d/(sequence|mermaid|plantuml|openapi|graph|asyncapi)/")) | .pattern) |= sub("^https://confluence[.]zenuml[.]com/"; "https://zenapi.zenuml.com/") | del(.modules.macro[] | select((.autoConvert.matchers // []) | length == 0) | .autoConvert)',
       },
       {
-        description: 'Remove Lite snapshot and Diagramly demo schedules from AsyncAPI',
+        description: 'Remove Lite snapshot, Diagramly demo schedules and the sample-page triggers from AsyncAPI',
         yqEvalExpr:
-          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn")) | del(.modules.scheduledTrigger)',
+          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn" or .key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.scheduledTrigger) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
       },
     ],
     sites: {

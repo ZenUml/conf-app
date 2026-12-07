@@ -821,6 +821,20 @@ export type AnalyticsProperties = {
   // ('page_read_failed', 'page_write_failed'). Absent for the others, which
   // never made a request that returned one.
   http_status?: number;
+  // Sample page (src/sample-page.js, server-side). editors_30d: distinct last
+  // editors in the chosen space over 30 days (sample_page_created).
+  // failed_step: draft | custom_content | publish | search | pages | spaces |
+  // space permissions (sample_page_skipped reason=failed). removal: trashed |
+  // archived | deleted, and days_since_created (sample_page_removed).
+  editors_30d?: number;
+  // Sample-page experiment arm: treatment (page created) or holdout (no page,
+  // stable SHA-256 split of the site with HOLDOUT_SALT in
+  // src/sample-page-variants.js). On _created, _removed and _skipped
+  // reason=holdout.
+  group?: "treatment" | "holdout";
+  failed_step?: string;
+  removal?: "trashed" | "archived" | "deleted";
+  days_since_created?: number;
   // Diagram locations (Plan and usage, plan_usage_locations_*). Counts and
   // outcomes only: no page ids, page titles, search text or space keys, which
   // are customer content. `page_index` counts fetched batches from 0.

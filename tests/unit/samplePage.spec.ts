@@ -1,0 +1,505 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// In-memory Forge KVS whose FAIL_IF_EXISTS check-and-write happens in one
+// synchronous step, like the real service's conditional write. Concurrent
+// handler calls therefore race on the same semantics production has.
+const { kv, asAppRequest, getAppContext, flagState, fetchMock } = vi.hoisted(() => ({
+  kv: new Map<string, unknown>(),
+  asAppRequest: vi.fn(),
+  getAppContext: vi.fn(),
+  flagState: { value: true, initError: null as Error | null },
+  fetchMock: vi.fn(),
+}));
+
+vi.mock('@forge/api', () => ({
+  default: { asApp: () => ({ requestConfluence: asAppRequest }) },
+  route: (strings: TemplateStringsArray, ...values: unknown[]) =>
+    strings.reduce((acc, s, i) => acc + s + (i < values.length ? String(values[i]) : ''), ''),
+  getAppContext,
+}));
+
+vi.mock('@forge/kvs', () => {
+  class ForgeKvsAPIError extends Error {
+    code: string;
+    constructor(code: string) {
+      super(code);
+      this.code = code;
+    }
+  }
+  const kvs = {
+    get: vi.fn(async (key: string) => (kv.has(key) ? structuredClone(kv.get(key)) : undefined)),
+    set: vi.fn(async (key: string, value: unknown, options?: { keyPolicy?: string }) => {
+      if (options?.keyPolicy === 'FAIL_IF_EXISTS' && kv.has(key)) {
+        throw new ForgeKvsAPIError('KEY_ALREADY_EXISTS');
+      }
+      kv.set(key, structuredClone(value));
+      await Promise.resolve();
+    }),
+    delete: vi.fn(async (key: string) => {
+      kv.delete(key);
+    }),
+  };
+  return { kvs, default: kvs, ForgeKvsAPIError };
+});
+
+vi.mock('@forge/feature-flags', () => ({
+  FeatureFlags: class {
+    async initialize() {
+      if (flagState.initError) throw flagState.initError;
+    }
+    checkFlag() {
+      return flagState.value;
+    }
+    shutdown() {}
+  },
+}));
+
+vi.mock('@forge/events', () => ({
+  InvocationErrorCode: { FUNCTION_RETRY_REQUEST: 'FUNCTION_RETRY_REQUEST' },
+  InvocationError: class {
+    retryOptions: unknown;
+    constructor(options: unknown) {
+      this.retryOptions = options;
+    }
+  },
+}));
+
+import { handleInstalled, handleRemoved, MARKER_KEY, MAX_RETRIES } from '../../src/sample-page';
+import { isHoldout } from '../../src/sample-page-variants';
+
+const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
+const DIAGRAMLY_APP_ID = '01ede8b1-4e88-451a-b9ef-89eeef93afaf';
+const ASYNCAPI_APP_ID = '49017727-af19-4ab6-8d5a-7d28108936b6';
+const NOW = Date.parse('2026-12-07T00:00:00Z');
+
+// Holdout is a stable 50/50 split on the site; pick one site in each arm.
+function siteIn(arm: 'treatment' | 'holdout'): string {
+  for (let i = 0; i < 200; i++) {
+    const cloudId = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    if (isHoldout(`ari:cloud:confluence::site/${cloudId}`) === (arm === 'holdout')) return cloudId;
+  }
+  throw new Error('no site found');
+}
+const TREATMENT_SITE = siteIn('treatment');
+const HOLDOUT_SITE = siteIn('holdout');
+
+function ctx(cloudId = TREATMENT_SITE) {
+  return { installContext: `ari:cloud:confluence::site/${cloudId}`, cloudId };
+}
+
+function installedEvent(extra: Record<string, unknown> = {}) {
+  return {
+    eventType: 'avi:forge:installed:app',
+    id: 'installation-1',
+    installerAccountId: 'installer-1',
+    app: { id: 'app', version: '1.0.0' },
+    ...extra,
+  };
+}
+
+function res(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
+
+interface SiteOptions {
+  existingDiagrams?: number;
+  existingSamplePages?: number;
+  // Sample pages found by title in current, archived or trashed status.
+  samplePagesByTitle?: number;
+  pages?: Array<{ spaceId: string; authorId: string; at: string }>;
+  spaces?: Record<string, { key: string; type: string; status: string }>;
+  permissions?: Record<string, Array<{ principal: { type: string; id: string }; operation: { key: string; targetType: string } }>>;
+  draftStatus?: number;
+  publishStatus?: number;
+}
+
+const groupRead = [{ principal: { type: 'group', id: 'g-users' }, operation: { key: 'read', targetType: 'space' } }];
+// Real sites (lite-dev, 2026-12-07) grant broad read through access classes,
+// not groups: ALL_LICENSED_USERS plus ALL_PRODUCT_ADMINS on every team space.
+const licensedRead = [
+  { principal: { type: 'access-class', id: 'ALL_LICENSED_USERS' }, operation: { key: 'read', targetType: 'space' } },
+  { principal: { type: 'access-class', id: 'ALL_PRODUCT_ADMINS' }, operation: { key: 'read', targetType: 'space' } },
+];
+const adminsOnlyRead = [
+  { principal: { type: 'access-class', id: 'ALL_PRODUCT_ADMINS' }, operation: { key: 'read', targetType: 'space' } },
+  { principal: { type: 'user', id: 'u1' }, operation: { key: 'read', targetType: 'space' } },
+];
+const userOnlyRead = [{ principal: { type: 'user', id: 'u1' }, operation: { key: 'read', targetType: 'space' } }];
+
+function defaultPages() {
+  return [
+    { spaceId: '10', authorId: 'a', at: daysAgo(1) },
+    { spaceId: '10', authorId: 'b', at: daysAgo(2) },
+    { spaceId: '20', authorId: 'a', at: daysAgo(3) },
+    { spaceId: '20', authorId: 'b', at: daysAgo(3) },
+    { spaceId: '20', authorId: 'c', at: daysAgo(4) },
+  ];
+}
+
+function installSite(opts: SiteOptions = {}) {
+  const pages = opts.pages ?? defaultPages();
+  const spaces = opts.spaces ?? {
+    '10': { key: 'TEAM', type: 'global', status: 'current' },
+    '20': { key: 'ENG', type: 'global', status: 'current' },
+  };
+  const permissions = opts.permissions ?? { '10': groupRead, '20': groupRead };
+  let cc = 0;
+  asAppRequest.mockImplementation(async (url: string, init: any = {}) => {
+    const method = (init.method || 'GET').toUpperCase();
+    if (method === 'GET' && url.startsWith('/wiki/rest/api/search')) {
+      const cql = decodeURIComponent(url);
+      if (cql.includes('label = "zenuml-sample-page"')) {
+        return res({ results: Array.from({ length: opts.existingSamplePages ?? 0 }, () => ({})), size: opts.existingSamplePages ?? 0 });
+      }
+      return res({ results: Array.from({ length: opts.existingDiagrams ?? 0 }, () => ({})), size: opts.existingDiagrams ?? 0 });
+    }
+    if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?title=')) {
+      return res({ results: Array.from({ length: opts.samplePagesByTitle ?? 0 }, (_, i) => ({ id: `old-${i}`, status: 'trashed' })), _links: {} });
+    }
+    if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?')) {
+      return res({
+        results: pages.map((p, i) => ({ id: `p${i}`, spaceId: p.spaceId, version: { authorId: p.authorId, createdAt: p.at } })),
+        _links: {},
+      });
+    }
+    const perm = /^\/wiki\/api\/v2\/spaces\/(\d+)\/permissions/.exec(url);
+    if (method === 'GET' && perm) return res({ results: permissions[perm[1]] ?? [], _links: {} });
+    if (method === 'GET' && url.startsWith('/wiki/api/v2/spaces?ids=')) {
+      const ids = decodeURIComponent(url).split('ids=')[1].split('&')[0].split(',');
+      return res({ results: ids.filter((id) => spaces[id]).map((id) => ({ id, ...spaces[id] })) });
+    }
+    if (method === 'POST' && url === '/wiki/api/v2/pages') {
+      if (opts.draftStatus) return res({ message: 'nope' }, opts.draftStatus);
+      return res({ id: 'page-1' });
+    }
+    if (method === 'POST' && url === '/wiki/api/v2/custom-content') return res({ id: `cc-${++cc}` });
+    if (method === 'PUT' && url === '/wiki/api/v2/pages/page-1') {
+      if (opts.publishStatus) return res({ message: 'nope' }, opts.publishStatus);
+      return res({ id: 'page-1' });
+    }
+    if (method === 'POST' && url.includes('/properties')) return res({ id: 'prop' });
+    if (method === 'POST' && url.includes('/label')) return res({ results: [] });
+    return res({ message: `unmocked ${method} ${url}` }, 500);
+  });
+}
+
+const drafts = () => asAppRequest.mock.calls.filter(([u, i]) => u === '/wiki/api/v2/pages' && i?.method === 'POST');
+const sentEvents = () =>
+  fetchMock.mock.calls.flatMap(([, init]) => JSON.parse(init.body)).map((e: any) => ({ event: e.event, ...e.properties }));
+
+beforeEach(() => {
+  kv.clear();
+  asAppRequest.mockReset();
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => '' });
+  vi.stubGlobal('fetch', fetchMock);
+  flagState.value = true;
+  flagState.initError = null;
+  getAppContext.mockReturnValue({
+    appAri: { appId: DIAGRAMLY_APP_ID },
+    environmentAri: { environmentId: 'env-1' },
+    environmentType: 'PRODUCTION',
+  });
+  process.env.MIXPANEL_TOKEN = 'token';
+  delete process.env.MIXPANEL_DISABLED;
+  delete process.env.SAMPLE_PAGE_HOLDOUT;
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+});
+
+describe('sample page on a new installation', () => {
+  it('creates one page in the space with the most distinct editors and records it', async () => {
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'created', pageId: 'page-1', spaceKey: 'ENG' });
+    expect(drafts()).toHaveLength(1);
+    expect(JSON.parse(drafts()[0][1].body).spaceId).toBe('20');
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'done', pageId: 'page-1', spaceKey: 'ENG' });
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({ event: 'sample_page_created', group: 'treatment', space_key: 'ENG', product_type: 'diagramly', cloud_id: TREATMENT_SITE, page_id: 'page-1' }),
+    ]);
+  });
+
+  it('tags the page with the label the existing-sample-page guard searches for', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const label = asAppRequest.mock.calls.find(([u, i]) => u.includes('/label') && i?.method === 'POST');
+    expect(JSON.parse(label![1].body)).toEqual([{ prefix: 'global', name: 'zenuml-sample-page' }]);
+  });
+
+  it('creates only one page when the trigger is delivered again', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const again = await handleInstalled(installedEvent(), ctx());
+    expect(again).toMatchObject({ outcome: 'already_done' });
+    expect(drafts()).toHaveLength(1);
+  });
+
+  it('creates only one page when triggers run concurrently', async () => {
+    installSite();
+    const outs = await Promise.all([1, 2, 3, 4].map(() => handleInstalled(installedEvent(), ctx())));
+    expect(drafts()).toHaveLength(1);
+    expect(outs.filter((o: any) => o.outcome === 'created')).toHaveLength(1);
+  });
+
+  it('does nothing for an upgrade event', async () => {
+    installSite();
+    const out = await handleInstalled({ ...installedEvent(), eventType: 'avi:forge:upgraded:app' }, ctx());
+    expect(out).toMatchObject({ outcome: 'not_an_install' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(kv.size).toBe(0);
+  });
+
+  it('does nothing on the AsyncAPI app', async () => {
+    getAppContext.mockReturnValue({ appAri: { appId: ASYNCAPI_APP_ID }, environmentAri: { environmentId: 'e' }, environmentType: 'PRODUCTION' });
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'unsupported_variant' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing and writes no marker when the flag is off', async () => {
+    flagState.value = false;
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'flag_off' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(kv.size).toBe(0);
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'flag_off' })]);
+  });
+
+  it('treats a flag that cannot be evaluated as off', async () => {
+    flagState.initError = new Error('flag service down');
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'flag_off' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+  });
+
+  it('skips for good a site that already has diagrams of this app (reinstall, migration)', async () => {
+    installSite({ existingDiagrams: 3 });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_usage' });
+    expect(drafts()).toHaveLength(0);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'existing_usage' });
+  });
+
+  it('skips for good a site that already has a sample page', async () => {
+    installSite({ existingSamplePages: 1 });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
+    expect(drafts()).toHaveLength(0);
+  });
+
+  it('does not recreate a sample page that is in the trash after a reinstall', async () => {
+    // lite-dev, 2026-12-07: trash + reinstall recreated the page, because
+    // search (CQL) does not return trashed content.
+    installSite({ samplePagesByTitle: 1 });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
+    expect(drafts()).toHaveLength(0);
+    const titleQuery = asAppRequest.mock.calls.map((c: any[]) => decodeURIComponent(String(c[0]))).find((u: string) => u.startsWith('/wiki/api/v2/pages?title='));
+    expect(titleQuery).toContain('title=Sample diagrams from Diagramly');
+    expect(titleQuery).toContain('status=current,archived,trashed');
+  });
+
+  it('puts half the new sites in a holdout that gets no page', async () => {
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'holdout' });
+    expect(drafts()).toHaveLength(0);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'holdout' });
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', group: 'holdout', cloud_id: HOLDOUT_SITE, space_key: 'ENG', editors_30d: 3 }),
+    ]);
+  });
+
+  it('lets a non-production environment turn the holdout off for test sites', async () => {
+    installSite();
+    process.env.SAMPLE_PAGE_HOLDOUT = 'off';
+    getAppContext.mockReturnValue({ appAri: { appId: DIAGRAMLY_APP_ID }, environmentAri: { environmentId: 'e' }, environmentType: 'DEVELOPMENT' });
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'created' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_created', group: 'treatment' })]);
+  });
+
+  it('ignores the holdout override in production', async () => {
+    installSite();
+    process.env.SAMPLE_PAGE_HOLDOUT = 'off';
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'holdout' });
+  });
+
+  it('never uses personal, archived, system or onboarding spaces, or spaces only named users can read', async () => {
+    installSite({
+      pages: [
+        ...['a', 'b', 'c', 'd'].map((a) => ({ spaceId: '1', authorId: a, at: daysAgo(1) })),
+        ...['a', 'b', 'c', 'd'].map((a) => ({ spaceId: '2', authorId: a, at: daysAgo(1) })),
+        ...['a', 'b', 'c', 'd'].map((a) => ({ spaceId: '3', authorId: a, at: daysAgo(1) })),
+        ...['a', 'b', 'c', 'd'].map((a) => ({ spaceId: '5', authorId: a, at: daysAgo(1) })),
+        ...['a', 'b', 'c', 'd'].map((a) => ({ spaceId: '6', authorId: a, at: daysAgo(1) })),
+        ...['a', 'b'].map((a) => ({ spaceId: '4', authorId: a, at: daysAgo(1) })),
+      ],
+      spaces: {
+        '1': { key: '~me', type: 'personal', status: 'current' },
+        '2': { key: 'OLD', type: 'global', status: 'archived' },
+        '3': { key: 'SECRET', type: 'global', status: 'current' },
+        '4': { key: 'OPEN', type: 'collaboration', status: 'current' },
+        '5': { key: 'ONB', type: 'onboarding', status: 'current' },
+        '6': { key: 'SYS', type: 'system', status: 'current' },
+      },
+      permissions: { '3': userOnlyRead, '4': groupRead },
+    });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'created', spaceKey: 'OPEN' });
+  });
+
+  it('accepts a space all licensed users can read (access class), not one only admins can read', async () => {
+    installSite({ permissions: { '10': licensedRead, '20': adminsOnlyRead } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    // Space 20 has more editors, but only admins and named users can read it.
+    expect(out).toMatchObject({ outcome: 'created', spaceKey: 'TEAM' });
+  });
+
+  it('skips for good when no space qualifies (one editor, or no recent edits)', async () => {
+    installSite({ pages: [{ spaceId: '10', authorId: 'a', at: daysAgo(1) }, { spaceId: '10', authorId: 'a', at: daysAgo(2) }, { spaceId: '20', authorId: 'b', at: daysAgo(40) }] });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+    expect(drafts()).toHaveLength(0);
+  });
+
+  it('leaves a retryable state and asks Forge to retry when the create fails', async () => {
+    installSite({ draftStatus: 403 });
+    const out: any = await handleInstalled(installedEvent(), ctx());
+    expect(out.retryOptions).toMatchObject({ retryReason: 'FUNCTION_RETRY_REQUEST' });
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'retry_pending' });
+
+    installSite();
+    const retried = await handleInstalled(installedEvent({ retryContext: { retryCount: 1 } }), ctx());
+    expect(retried).toMatchObject({ outcome: 'created' });
+  });
+
+  it('a retry still creates when content orphaned by the failed attempt now shows in search', async () => {
+    installSite({ publishStatus: 500 });
+    const first: any = await handleInstalled(installedEvent(), ctx());
+    expect(first.retryOptions).toBeDefined();
+    // The failed attempt left custom content behind; the search index lists it.
+    installSite({ existingDiagrams: 4, existingSamplePages: 0 });
+    const retried = await handleInstalled(installedEvent({ retryContext: { retryCount: 1 } }), ctx());
+    expect(retried).toMatchObject({ outcome: 'created', spaceKey: 'ENG' });
+  });
+
+  it('a duplicate first delivery leaves a pending Forge retry alone', async () => {
+    installSite({ draftStatus: 503 });
+    await handleInstalled(installedEvent(), ctx());
+    installSite();
+    expect(await handleInstalled(installedEvent(), ctx())).toMatchObject({ outcome: 'in_progress' });
+    expect(drafts()).toHaveLength(1);
+  });
+
+  it('retries while the app user sees no pages yet, and gives up as no_space on the last attempt', async () => {
+    installSite({ pages: [] });
+    const first: any = await handleInstalled(installedEvent(), ctx());
+    expect(first.retryOptions).toBeDefined();
+    expect(kv.has(MARKER_KEY)).toBe(false);
+    // The empty search must not have been trusted.
+    expect(asAppRequest.mock.calls.some(([u]) => u.startsWith('/wiki/rest/api/search'))).toBe(false);
+    const last = await handleInstalled(installedEvent({ retryContext: { retryCount: MAX_RETRIES } }), ctx());
+    expect(last).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+  });
+
+  it('decides the holdout only for sites that would get a page', async () => {
+    installSite({ pages: [{ spaceId: '10', authorId: 'a', at: daysAgo(1) }] });
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+  });
+
+  it('does nothing without an installContext', async () => {
+    installSite();
+    const out = await handleInstalled(installedEvent(), {});
+    expect(out).toMatchObject({ outcome: 'no_install_context' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(kv.size).toBe(0);
+  });
+
+  it('stops retrying after the last allowed attempt and records a non-terminal failure', async () => {
+    installSite({ draftStatus: 503 });
+    const out = await handleInstalled(installedEvent({ retryContext: { retryCount: MAX_RETRIES } }), ctx());
+    expect(out).toMatchObject({ outcome: 'failed' });
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'failed' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'failed' })]);
+
+    // A later delivery may still try again: failed is not terminal.
+    installSite();
+    expect(await handleInstalled(installedEvent(), ctx())).toMatchObject({ outcome: 'created' });
+    expect(drafts()).toHaveLength(2);
+  });
+
+  it('does not retry after the page was published, so a late failure cannot make a second page', async () => {
+    installSite();
+    const kvs = (await import('@forge/kvs')).kvs as any;
+    const realSet = kvs.set.getMockImplementation();
+    kvs.set.mockImplementation(async (key: string, value: any, options: any) => {
+      if (value?.state === 'done') throw new Error('kvs down');
+      return realSet(key, value, options);
+    });
+    const out: any = await handleInstalled(installedEvent(), ctx());
+    kvs.set.mockImplementation(realSet);
+    expect(out.retryOptions).toBeUndefined();
+    expect(out).toMatchObject({ outcome: 'created' });
+  });
+});
+
+describe('sample page deleted or archived', () => {
+  it('is never recreated after the page is removed', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    await handleRemoved({ eventType: 'avi:confluence:trashed:page', content: { id: 'page-1', type: 'page' } }, ctx());
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'done', removed: 'trashed' });
+    const again = await handleInstalled(installedEvent(), ctx());
+    expect(again).toMatchObject({ outcome: 'already_done' });
+    expect(drafts()).toHaveLength(1);
+  });
+
+  it('reports the removal of the sample page once, and ignores other pages', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    fetchMock.mockClear();
+    await handleRemoved({ eventType: 'avi:confluence:trashed:page', content: { id: 'other', type: 'page' } }, ctx());
+    expect(sentEvents()).toEqual([]);
+    await handleRemoved({ eventType: 'avi:confluence:archived:page', content: { id: 'page-1', type: 'page' } }, ctx());
+    await handleRemoved({ eventType: 'avi:confluence:trashed:page', content: { id: 'page-1', type: 'page' } }, ctx());
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_removed', removal: 'archived', page_id: 'page-1' })]);
+  });
+
+  it('does no Confluence calls for pages on sites without a sample page', async () => {
+    await handleRemoved({ eventType: 'avi:confluence:trashed:page', content: { id: 'x', type: 'page' } }, ctx());
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('variants', () => {
+  it('uses the Lite content type and Lite macro keys on Lite', async () => {
+    getAppContext.mockReturnValue({ appAri: { appId: LITE_APP_ID }, environmentAri: { environmentId: 'e' }, environmentType: 'PRODUCTION' });
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const ccTypes = asAppRequest.mock.calls
+      .filter(([u, i]) => u === '/wiki/api/v2/custom-content' && i?.method === 'POST')
+      .map(([, i]) => JSON.parse(i.body).type);
+    expect(new Set(ccTypes)).toEqual(new Set(['ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence']));
+    const publish = asAppRequest.mock.calls.find(([u, i]) => u === '/wiki/api/v2/pages/page-1' && i?.method === 'PUT');
+    const adf = JSON.parse(JSON.parse(publish![1].body).body.value);
+    const keys = adf.content.filter((n: any) => n.type === 'extension').map((n: any) => n.attrs.extensionKey.split('/').pop());
+    expect(new Set(keys)).toEqual(new Set(['zenuml-sequence-macro-lite', 'zenuml-graph-macro-lite', 'zenuml-openapi-macro-lite']));
+    const usageCql = decodeURIComponent(asAppRequest.mock.calls.find(([u]) => u.startsWith('/wiki/rest/api/search') && !decodeURIComponent(u).includes('label'))![0]);
+    expect(usageCql).toContain('ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence');
+    expect(usageCql).toContain('ac:com.zenuml.confluence-addon-lite:zenuml-content-graph');
+  });
+});

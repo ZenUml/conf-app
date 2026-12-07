@@ -42,6 +42,10 @@ export type FeatureArea =
   // The "insert a diagram with the slash menu" hint strip, shown in the page
   // editor. Its own area: it measures a how-to prompt on a page banner.
   | "insert_hint"
+  // The one sample page created asApp on a newly installed site (Forge
+  // function src/sample-page.js) and its views. Its own area: it measures an
+  // activation artifact, not a macro lifecycle step.
+  | "sample_page"
   // entry_point_exposed: a surface that offers our macros was shown.
   | "entry_point";
 
@@ -1764,6 +1768,27 @@ export type AnalyticsEventName =
   // cloud_id, installation_id, app_version, client_domain (only when D1
   // already knows the site's domain — often absent on a brand-new install).
   | "app_installed"
+  // Sample page for a newly installed site (item 212; design:
+  // docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md).
+  // _created / _skipped / _removed are server-side: the Forge function
+  // src/sample-page.js sends them through Mixpanel's import API (surface
+  // forge_trigger).
+  // distinct_id is the installer's accountId when Forge supplies it, so the
+  // site's funnel joins app_installed. Properties: feature_area 'sample_page',
+  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // editors_30d; _skipped adds reason (flag_off | existing_usage |
+  // existing_sample_page | holdout | no_space | failed); _removed adds
+  // page_id, space_key, removal (trashed | archived | deleted),
+  // days_since_created. "A diagram was created after the sample page" is the
+  // funnel sample_page_created -> macro_create_succeeded on cloud_id; the
+  // holdout arm is sample_page_skipped reason=holdout.
+  | "sample_page_created"
+  | "sample_page_skipped"
+  | "sample_page_removed"
+  // Browser: a macro on the sample page loaded, once per browser per page per
+  // day (utils/analytics/samplePageViewed.ts). Distinct users = unique
+  // distinct_id. Not derived from macro_viewed, which is cohort-sampled.
+  | "sample_page_viewed"
   // Confluence loaded one of our macro icons (slash menu / macro browser), from
   // functions/macro-icon/[name].ts. Backend-only, one per row inserted into D1
   // MacroIconRequest on a *.atlassian.net Referer, capped at MIXPANEL_MAX_PER_DAY

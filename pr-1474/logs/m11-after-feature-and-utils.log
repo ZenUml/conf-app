@@ -1,0 +1,106 @@
+test
+Building v2026.12.061816-full (a768ff858) on MrCoder/fix-mermaid-source-location
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v2.1.9 <repo>
+      Running tests with seed "1796614555533"
+
+ ✓ src/features/mermaidInlineEdit/edit/applyReplacements.spec.ts (5 tests) 11ms
+ ✓ src/features/mermaidInlineEdit/ui/renderLoop.spec.ts (9 tests) 23ms
+ ✓ src/utils/mermaid/initDirective.spec.ts (9 tests) 11ms
+ ✓ src/utils/mermaid/linter.spec.ts (3 tests) 32ms
+ ✓ src/features/mermaidInlineEdit/ui/sourceSelection.spec.ts (2 tests) 10ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getSourceMap.spec.ts (27 tests) 470ms
+ ✓ src/utils/mermaid/viewportLayout.spec.ts (4 tests) 9ms
+ ✓ src/features/mermaidInlineEdit/edit/edit.spec.ts (32 tests) 159ms
+ ✓ src/utils/mermaid/loadMermaid.spec.ts (7 tests) 38ms
+stderr | src/utils/mermaid/validateConfig.spec.ts > validateMermaidSyntax leaves the renderer config alone (#931) > still reports a syntax error
+Mermaid syntax validation error: Parse error on line 2:
+graph TD; A-->
+--------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF' {
+  startLine: 1,
+  endLine: 2,
+  startCol: 11,
+  endCol: 5,
+  message: 'Parse error on line 1:\n' +
+    'graph TD; A-->\n' +
+    '--------------^\n' +
+    "Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'"
+}
+
+ ✓ src/utils/mermaid/validateConfig.spec.ts (3 tests) 64ms
+ ✓ src/utils/mermaid/prepareZenuml.spec.ts (13 tests) 28ms
+ ✓ src/utils/mermaid/normalizeWhitespace.spec.ts (5 tests) 10ms
+ ✓ src/utils/mermaid/edgePointsEncoding.spec.ts (5 tests) 36ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/build.spec.ts (4 tests) 265ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.spec.ts (56 tests) 1373ms
+stderr | src/utils/mermaid/validate.spec.ts > validateMermaidSyntax with pasted non-breaking spaces > still reports genuinely broken syntax as invalid
+Mermaid syntax validation error: Parsing failed:  Parse error on line 2, column 8: Expecting token of type 'ID' but found `[`.
+Parse error on line 2, column 9: Expecting token of type 'STRING' but found `[`. {
+  startLine: 2,
+  endLine: 2,
+  startCol: 0,
+  endCol: 10,
+  message: "Parsing failed:  Parse error on line 2, column 8: Expecting token of type 'ID' but found `[`.\n" +
+    "Parse error on line 2, column 9: Expecting token of type 'STRING' but found `[`."
+}
+
+ ✓ src/utils/mermaid/validate.spec.ts (5 tests) 131ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/vendoredBundle.spec.ts (2 tests) 2646ms
+   ✓ maps the upstream corpus with the minified vendored mermaid bundle 608ms
+   ✓ maps the upstream flowchart corpus with the minified vendored mermaid bundle 2023ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/svgKeys.spec.ts (2 tests) 3910ms
+   ✓ map keys are the data-id values of the official SVG > for every upstream corpus source that renders in jsdom 3863ms
+ ✓ src/features/mermaidInlineEdit/ui/mermaidWiring.spec.ts (5 tests) 447ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/siteConfig.spec.ts (3 tests) 36ms
+ ✓ src/utils/mermaid/renderMermaid.spec.ts (5 tests) 116ms
+stdout | src/features/mermaidInlineEdit/integration.spec.ts > integration: upstream corpus property test > every message edit and one participant rename is ok or a documented rejection
+corpus: 125 sources with a map; per-reason counts {
+ "message#N:ok": 225,
+ "rename:ok": 108
+}
+
+ ✓ src/features/mermaidInlineEdit/integration.spec.ts (18 tests) 3517ms
+   ✓ integration: upstream corpus property test > every message edit and one participant rename is ok or a documented rejection 3041ms
+ ✓ src/utils/mermaid/normalizeSvgSizing.spec.ts (5 tests) 11ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/corpus.spec.ts (731 tests) 6330ms
+ ✓ src/features/mermaidInlineEdit/ui/flowchartController.spec.ts (34 tests) 6730ms
+   ✓ flowchart in-place editing (controller) > typing renders the planned candidate from the base, re-finds the label under the new svg id, store untouched 364ms
+   ✓ flowchart in-place editing (controller) > Enter: the async gate runs once; input is ignored while it runs; one write of the verified code 349ms
+   ✓ flowchart in-place editing (controller) > bare-id node: the commit inserts `[text]` after the id 309ms
+   ✓ flowchart in-place editing (controller) > Esc: no gate, no write, the base picture comes back 306ms
+   ✓ flowchart in-place editing (controller) > gate says empty or invalid_characters: hint, the layer stays open, no write, no event 339ms
+   ✓ flowchart in-place editing (controller) > gate rejection a rejected promise (as position_mismatch): toast, rejected event, layer closes and the base comes back 327ms
+   ✓ flowchart in-place editing (controller) > a code-panel change while the gate runs closes the layer; the late result is dropped 463ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > renders under 150 ms: every coalesced input renders at once 330ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > after a render over 150 ms: wait 250 ms after the last keystroke 536ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > Enter while a debounced render waits: no preview render after the commit 398ms
+ ✓ src/features/mermaidInlineEdit/ui/controller.spec.ts (60 tests) 1561ms
+ ✓ src/features/mermaidInlineEdit/edit/validate.spec.ts (68 tests) 7599ms
+   ✓ isValidActorId: accepted names round-trip through official mermaid 11.17.2 > exhaustive soundness over every punctuation char at start, middle, end and every pair 7249ms
+stdout | src/features/mermaidInlineEdit/codec/decodeParity.spec.ts > upstream corpus > parity share, reasons and idempotence
+corpus: 125 rendered sources, 225 message texts, 253 participant labels, 225 idempotent
+  actor-id true: 218
+  alias true: 35
+  message false:lines_differ: 4
+  message true: 221
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+
+ ✓ src/features/mermaidInlineEdit/codec/decodeParity.spec.ts (55 tests) 8130ms
+   ✓ upstream corpus > parity share, reasons and idempotence 3223ms
+   ✓ upstream corpus > encoding a decoded corpus text and writing it back is a no-op through edit/ semantics 3420ms
+ ✓ src/features/mermaidInlineEdit/codec/roundTrip.spec.ts (241 tests) 7740ms
+   ✓ message text: encode -> official parser -> real render -> decode > renders valid XML too (numeric entities only; Mermaid itself serialises a raw NBSP as &nbsp;, so NBSP cases are left out) 1137ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/flowchartCorpus.spec.ts (1082 tests) 11569ms
+ ✓ src/features/mermaidInlineEdit/edit/flowchartEdit.spec.ts (57 tests) 15697ms
+   ✓ round trip over the upstream corpus > every edit either is rejected for its text, or the db shows exactly the new text and nothing else changed 13879ms
+
+ Test Files  31 passed (31)
+      Tests  2557 passed (2557)
+   Start at  14:35:55
+   Duration  17.30s (transform 1.31s, setup 1.23s, collect 6.77s, tests 78.71s, environment 3.15s, prepare 674ms)
+

@@ -1,0 +1,123 @@
+test
+Building v2026.12.061816-full (8413016fa) on MrCoder/fix-mermaid-source-location
+
+ RUN  v2.1.9 <repo>
+      Running tests with seed "1796613842187"
+
+ ✓ src/features/mermaidInlineEdit/sourcemap/build.spec.ts (4 tests) 213ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getSourceMap.spec.ts (27 tests) 221ms
+ ❯ src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.spec.ts (56 tests | 49 failed) 417ms
+   × getFlowchartSourceMap: node shapes > square: A[t one] 10ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > round: A(t one) 7ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > stadium: A([t one]) 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > subroutine: A[[t one]] 11ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > cylinder: A[(t one)] 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > circle: A((t one)) 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > odd: A>t one] 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > diamond: A{t one} 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > hexagon: A{{t one}} 7ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > lean_right: A[/t one/] 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > lean_left: A[\t one\] 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > trapezoid: A[/t one\] 9ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > inv_trapezoid: A[\t one/] 9ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > doublecircle: A(((t one))) 10ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: node shapes > trims the whitespace inside the brackets, and the inner range keeps it 10ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a bare id shows the id: no label range, insertAt after the first occurrence 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a quoted label: range inside the quotes, inner range includes them 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a markdown label is read-only 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > shape data with a label is read-only; shape data without one is not 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > an entity code keeps its source spelling in the range 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a <br/> line break is editable 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > other HTML and HTML entities are read-only 16ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > unicode text 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a node declared twice: the last declaration that carries text owns the label 7ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a raw line break inside a quoted label is read-only 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a node targeted by click is read-only 9ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: text forms > a node only named in a style line has no vertex occurrence: unsupported 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > pipe: A -->|t one| B 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > inline dashes: A -- t one --> B 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > thick: A == t one ==> B 7ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > dotted: A -. t one .-> B 4ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > inline quoted: A -- "t one" --> B 8ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > pipe quoted: A -->|"t one"| B 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > edge id: A e1@-->|t one| B 9ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > keys edges by the db id, including a user-defined one 7ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > an edge without a label is read-only 9ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > a chain gives one entry per edge 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: edges > A & B -->|t| C: two edges share one range, both read-only 5ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > nodes inside subgraphs; subgraph titles get no entry 11ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > header form: graph TD 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > header form: flowchart LR 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > header form: front matter 12ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > header form: init directive 8ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > header form: comments and CRLF 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > maps through the `}\s*\n` rewrite of the flowchart parser wrapper 6ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: diagram forms > classDef and style lines with # colours do not move the ranges 11ms
+     → flowchart source map (ELK layout): expected null not to be null
+   × getFlowchartSourceMap: returns null > a label whose line Mermaid rewrites (`style...:#...;`) gives no map rather than a wrong range 6ms
+     → expected [ 'ELK layout' ] to deeply equal [ Array(1) ]
+   × getFlowchartSourceMap: loading > retries after a failed parser chunk load 9ms
+     → expected null not to be null
+   × getDiagramSourceMap > dispatches on the diagram type 39ms
+     → expected undefined to be 'flowchart' // Object.is equality
+ ❯ src/features/mermaidInlineEdit/sourcemap/vendoredBundle.spec.ts (2 tests | 1 failed) 1512ms
+   ✓ maps the upstream corpus with the minified vendored mermaid bundle 592ms
+   × maps the upstream flowchart corpus with the minified vendored mermaid bundle 911ms
+     → expected 0 to be greater than 150
+ ✓ src/features/mermaidInlineEdit/sourcemap/svgKeys.spec.ts (2 tests) 2325ms
+   ✓ map keys are the data-id values of the official SVG > for every upstream corpus source that renders in jsdom 2217ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/corpus.spec.ts (731 tests) 3691ms
+ ❯ src/features/mermaidInlineEdit/sourcemap/flowchartCorpus.spec.ts (1082 tests | 1 failed) 5612ms
+   × getFlowchartSourceMap on the upstream flowchart corpus > maps every source Mermaid parses as a supported flowchart 35ms
+     → expected 0 to be greater than 150
+
+ Test Files  3 failed | 4 passed (7)
+      Tests  51 failed | 1853 passed (1904)
+   Start at  14:24:02
+   Duration  6.57s (transform 308ms, setup 591ms, collect 1.73s, tests 13.99s, environment 1.99s, prepare 542ms)
+

@@ -1,0 +1,24 @@
+test
+Building v2026.12.061816-full (a768ff858) on MrCoder/fix-mermaid-source-location
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v2.1.9 <repo>
+      Running tests with seed "1796614585631"
+
+ ✓ src/features/mermaidInlineEdit/sourcemap/build.spec.ts (4 tests) 260ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/siteConfig.spec.ts (3 tests) 54ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getSourceMap.spec.ts (27 tests) 220ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.spec.ts (56 tests) 727ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/vendoredBundle.spec.ts (2 tests) 1853ms
+   ✓ maps the upstream corpus with the minified vendored mermaid bundle 638ms
+   ✓ maps the upstream flowchart corpus with the minified vendored mermaid bundle 1205ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/svgKeys.spec.ts (2 tests) 2497ms
+   ✓ map keys are the data-id values of the official SVG > for every upstream corpus source that renders in jsdom 2382ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/corpus.spec.ts (731 tests) 3880ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/flowchartCorpus.spec.ts (1082 tests) 10426ms
+
+ Test Files  8 passed (8)
+      Tests  1907 passed (1907)
+   Start at  14:36:25
+   Duration  11.48s (transform 417ms, setup 862ms, collect 2.35s, tests 19.92s, environment 2.48s, prepare 541ms)
+

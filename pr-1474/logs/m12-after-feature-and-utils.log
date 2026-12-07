@@ -1,0 +1,132 @@
+test
+Building v2026.12.061816-full (a768ff858) on MrCoder/fix-mermaid-source-location
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v2.1.9 <repo>
+      Running tests with seed "1796614597798"
+
+ ✓ src/features/mermaidInlineEdit/ui/sourceSelection.spec.ts (2 tests) 10ms
+ ✓ src/utils/mermaid/loadMermaid.spec.ts (7 tests) 25ms
+ ✓ src/utils/mermaid/prepareZenuml.spec.ts (13 tests) 18ms
+ ✓ src/features/mermaidInlineEdit/ui/renderLoop.spec.ts (9 tests) 27ms
+ ❯ src/utils/mermaid/edgePointsEncoding.spec.ts (5 tests | 2 failed) 110ms
+   × Mermaid edge data-points encoding > chunks/mermaid.esm.min has no raw btoa over serialized edge points 52ms
+     → expected [ Array(1) ] to deeply equal []
+   × Mermaid edge data-points encoding > chunks/mermaid.core has no raw btoa over serialized edge points 32ms
+     → expected [ Array(1) ] to deeply equal []
+ ✓ src/utils/mermaid/linter.spec.ts (3 tests) 48ms
+ ✓ src/utils/mermaid/initDirective.spec.ts (9 tests) 12ms
+ ✓ src/features/mermaidInlineEdit/edit/applyReplacements.spec.ts (5 tests) 10ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/build.spec.ts (4 tests) 243ms
+ ✓ src/utils/mermaid/normalizeWhitespace.spec.ts (5 tests) 9ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/siteConfig.spec.ts (3 tests) 113ms
+stderr | src/utils/mermaid/validate.spec.ts > validateMermaidSyntax with pasted non-breaking spaces > still reports genuinely broken syntax as invalid
+Mermaid syntax validation error: Parsing failed:  Parse error on line 2, column 8: Expecting token of type 'ID' but found `[`.
+Parse error on line 2, column 9: Expecting token of type 'STRING' but found `[`. {
+  startLine: 2,
+  endLine: 2,
+  startCol: 0,
+  endCol: 10,
+  message: "Parsing failed:  Parse error on line 2, column 8: Expecting token of type 'ID' but found `[`.\n" +
+    "Parse error on line 2, column 9: Expecting token of type 'STRING' but found `[`."
+}
+
+ ✓ src/utils/mermaid/validate.spec.ts (5 tests) 137ms
+ ✓ src/features/mermaidInlineEdit/ui/mermaidWiring.spec.ts (5 tests) 465ms
+ ✓ src/utils/mermaid/renderMermaid.spec.ts (5 tests) 123ms
+ ✓ src/utils/mermaid/normalizeSvgSizing.spec.ts (5 tests) 15ms
+stderr | src/utils/mermaid/validateConfig.spec.ts > validateMermaidSyntax leaves the renderer config alone (#931) > still reports a syntax error
+Mermaid syntax validation error: Parse error on line 2:
+graph TD; A-->
+--------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF' {
+  startLine: 1,
+  endLine: 2,
+  startCol: 11,
+  endCol: 5,
+  message: 'Parse error on line 1:\n' +
+    'graph TD; A-->\n' +
+    '--------------^\n' +
+    "Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'"
+}
+
+ ✓ src/utils/mermaid/validateConfig.spec.ts (3 tests) 55ms
+ ✓ src/features/mermaidInlineEdit/edit/edit.spec.ts (32 tests) 79ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.spec.ts (56 tests) 1218ms
+ ✓ src/utils/mermaid/viewportLayout.spec.ts (4 tests) 11ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/getSourceMap.spec.ts (27 tests) 714ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/vendoredBundle.spec.ts (2 tests) 3371ms
+   ✓ maps the upstream corpus with the minified vendored mermaid bundle 829ms
+   ✓ maps the upstream flowchart corpus with the minified vendored mermaid bundle 2532ms
+ ✓ src/features/mermaidInlineEdit/ui/controller.spec.ts (60 tests) 2635ms
+stdout | src/features/mermaidInlineEdit/integration.spec.ts > integration: upstream corpus property test > every message edit and one participant rename is ok or a documented rejection
+corpus: 125 sources with a map; per-reason counts {
+ "message#N:ok": 225,
+ "rename:ok": 108
+}
+
+ ✓ src/features/mermaidInlineEdit/integration.spec.ts (18 tests) 5011ms
+   ✓ integration: upstream corpus property test > every message edit and one participant rename is ok or a documented rejection 4358ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/svgKeys.spec.ts (2 tests) 4732ms
+   ✓ map keys are the data-id values of the official SVG > for every upstream corpus source that renders in jsdom 4610ms
+ ✓ src/features/mermaidInlineEdit/ui/flowchartController.spec.ts (34 tests) 6235ms
+   ✓ flowchart in-place editing (controller) > typing renders the planned candidate from the base, re-finds the label under the new svg id, store untouched 323ms
+   ✓ flowchart in-place editing (controller) > Enter: the async gate runs once; input is ignored while it runs; one write of the verified code 331ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > renders under 150 ms: every coalesced input renders at once 542ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > after a render over 150 ms: wait 250 ms after the last keystroke 731ms
+   ✓ flowchart in-place editing (controller) > slow-render guard > Enter while a debounced render waits: no preview render after the commit 465ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/corpus.spec.ts (731 tests) 6663ms
+ ✓ src/features/mermaidInlineEdit/edit/validate.spec.ts (68 tests) 8514ms
+   ✓ isValidActorId: accepted names round-trip through official mermaid 11.17.2 > exhaustive soundness over every punctuation char at start, middle, end and every pair 8135ms
+ ✓ src/features/mermaidInlineEdit/codec/roundTrip.spec.ts (241 tests) 9823ms
+   ✓ message text: encode -> official parser -> real render -> decode > written as "A->>B: <text>" > style colon hash 358ms
+   ✓ message text: encode -> official parser -> real render -> decode > renders valid XML too (numeric entities only; Mermaid itself serialises a raw NBSP as &nbsp;, so NBSP cases are left out) 1062ms
+stdout | src/features/mermaidInlineEdit/codec/decodeParity.spec.ts > upstream corpus > parity share, reasons and idempotence
+corpus: 125 rendered sources, 225 message texts, 253 participant labels, 225 idempotent
+  actor-id true: 218
+  alias true: 35
+  message false:lines_differ: 4
+  message true: 221
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+lines_differ: "Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!" drawn ["Hello Bob, how are you? If","you are not available","right now, I can leave you","a message. Please get back","to me as soon as you can!"]
+
+ ✓ src/features/mermaidInlineEdit/codec/decodeParity.spec.ts (55 tests) 7708ms
+   ✓ decodeSourceText > every named entity in the table is drawn as the table says (real render) 509ms
+   ✓ decodeSourceText > numeric rule matches real render at the boundaries 404ms
+   ✓ upstream corpus > parity share, reasons and idempotence 3536ms
+   ✓ upstream corpus > encoding a decoded corpus text and writing it back is a no-op through edit/ semantics 2711ms
+ ✓ src/features/mermaidInlineEdit/sourcemap/flowchartCorpus.spec.ts (1082 tests) 12606ms
+ ✓ src/features/mermaidInlineEdit/edit/flowchartEdit.spec.ts (57 tests) 19798ms
+   ✓ round trip over the upstream corpus > every edit either is rejected for its text, or the db shows exactly the new text and nothing else changed 17742ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/utils/mermaid/edgePointsEncoding.spec.ts > Mermaid edge data-points encoding > chunks/mermaid.esm.min has no raw btoa over serialized edge points
+ FAIL  src/utils/mermaid/edgePointsEncoding.spec.ts > Mermaid edge data-points encoding > chunks/mermaid.core has no raw btoa over serialized edge points
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- Array []
++ Array [
++   "chunks/mermaid.esm.min/chunk-MTL3NAOM.mjs",
++ ]
+
+ ❯ src/utils/mermaid/edgePointsEncoding.spec.ts:41:23
+     39|       .filter(({ source }) => /btoa\(JSON\.stringify\(/.test(source))
+     40|       .map(({ name }) => name);
+     41|     expect(offenders).toEqual([]);
+       |                       ^
+     42|   });
+     43| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ Test Files  1 failed | 30 passed (31)
+      Tests  2 failed | 2555 passed (2557)
+   Start at  14:36:37
+   Duration  23.21s (transform 1.40s, setup 1.41s, collect 5.23s, tests 90.54s, environment 4.44s, prepare 646ms)
+

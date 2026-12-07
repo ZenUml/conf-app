@@ -1,0 +1,12 @@
+m12-after source-caret-messages PASS
+m12-after source-caret-flowchart PASS
+m12-after source-selection-hint PASS
+m12-after rename-participant PASS
+m12-after edit-message-with-line-break PASS
+m12-after duplicate-name-invalid PASS
+m12-after esc-cancels PASS
+m12-after flowchart-read-only-mix PASS
+m12-after flowchart-edit-node PASS
+m12-after flowchart-edit-edge PASS
+m12-after flowchart-bare-id-node PASS
+m12-after flowchart-esc-cancels PASS

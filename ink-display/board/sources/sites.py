@@ -10,7 +10,7 @@ counted once, with the app of its earliest new pair. Sites whose key contains an
 *-stg, diagramly, ...) are dropped. Site key = the Forge site host without ".atlassian.net" (Mixpanel's
 client_domain).
 Install date: the Marketplace trial or first-purchase start of that site and app when it falls between the
-previous read and the read that first saw the pair, else the time of that read (the section is read daily).
+previous read and the read that first saw the pair, else the time of that read (the section is read hourly).
 Baseline gap: a window that starts before the ledger's baseline has an unknown cohort, so its funnel is all None
 (drawn as dashes), and "tracked_since" (e.g. "06 DEC") labels the row list until the ledger covers 60 days.
 
@@ -102,7 +102,7 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
     """Each new pair with "at": the Marketplace trial or first-purchase start of that site and app when it falls
     between the previous read and the read that first saw the pair (Sydney days), else the first-seen time.
     "since" is the earliest day it can have happened (that start, else the previous read's day): the row's steps
-    count from there, so a macro opened on the install day before the daily read still counts."""
+    count from there, so a macro opened on the install day before the read that saw it still counts."""
     starts = {}
     for rec in records:
         key, product = marketplace.site_key(rec.get("cloudSiteHostname")), marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))

@@ -14,7 +14,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
+INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 3600, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
 STALE_FACTOR = 3
 PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this

@@ -38,14 +38,26 @@ class StoreTest(unittest.TestCase):
     def test_partial_data_is_fetched_again_after_an_hour(self):
         from store import PARTIAL_RETRY_SECONDS
         self.assertEqual(PARTIAL_RETRY_SECONDS, 3600)
-        self.store.save("sites", {"rows": [], "partial": True}, T0)
-        self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3599)))
-        self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=3600)))
-        self.store.save("sites", {"rows": []}, T0)
-        self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3600)))
+        self.store.save("customers", {"rows": [], "partial": True}, T0)
+        self.assertFalse(self.store.due("customers", T0 + timedelta(seconds=3599)))
+        self.assertTrue(self.store.due("customers", T0 + timedelta(seconds=3600)))
+        self.store.save("customers", {"rows": []}, T0)
+        self.assertFalse(self.store.due("customers", T0 + timedelta(seconds=3600)))
+
+    def test_sites_is_read_every_hour_and_a_partial_read_is_not_slower(self):
+        self.assertEqual(INTERVALS["sites"], 3600)
+        for partial in (True, False):
+            self.store.save("sites", {"rows": [], "partial": partial}, T0)
+            self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3599)))
+            self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=3600)))
+
+    def test_design_table_states_the_sites_interval(self):
+        design = (Path(__file__).parent / "DESIGN.md").read_text()
+        row = next(line for line in design.splitlines() if line.startswith("| sites |"))
+        self.assertEqual(row.split("|")[2].strip(), "1 h")
 
     def test_intervals(self):
-        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600})
+        self.assertEqual(INTERVALS, {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 3600, "credits": 300, "fullscreen": 300, "mixpanel": 3600})
 
     def test_save_and_load_round_trip(self):
         self.assertIsNone(self.store.load("revenue"))

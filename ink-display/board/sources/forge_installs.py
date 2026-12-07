@@ -12,11 +12,13 @@ the board keeps a private ledger of every (site, app) pair it has seen in produc
   nothing for that app (a failed read never becomes a removal or an addition).
 
 App ids come from the customer-data registry (.claude/skills/customer-data/products.json) and records are
-validated by the forge-installs skill's parser. The CLI is addressed by absolute path because launchd's PATH has
+validated by the forge-installs skill's parser. The four reads run at the same time (the board reads them hourly on its
+one refresh loop), and the ledger is updated after all of them, in registry order. The CLI is addressed by absolute path because launchd's PATH has
 no volta, and it runs from the app root because it refuses to run without manifest.yml in the working directory.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
@@ -32,7 +34,8 @@ FORGE = Path.home() / ".volta/bin/forge"
 LEDGER_PATH = Path.home() / ".local/share/remarkable-board/forge-installs.json"
 SNAPSHOT_DIR = Path.home() / ".claude/cache/forge-installs"  # the forge-installs skill's saved successful reads
 BOARD_PRODUCT = {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"}
-TIMEOUT = 60  # per app; the board has one refresh loop (Lite, the largest, read in 19 s on 2026-12-06)
+TIMEOUT = 60  # per app; the four reads run at once, so a pass holds the board's one refresh loop at most this long
+# measured 2026-12-07, three runs: 31 to 43 s one after another, 20 to 26 s at once (Lite, the largest, sets the pace)
 
 
 def products() -> list[dict]:
@@ -140,10 +143,11 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
     errors, chosen = {}, products()
     if not ledger["apps"]:
         seed(ledger, chosen, SNAPSHOT_DIR if snapshots is None else snapshots, now)
-    for product in chosen:
-        key = product["key"]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen) or 1) as pool:  # only the CLI runs in parallel
+        reads = [(product["key"], pool.submit(run, product)) for product in chosen]
+    for key, read in reads:  # parse and record on this thread, in registry order
         try:
-            seen = production_sites(run(product))
+            seen = production_sites(read.result())
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as failure:
             errors[key] = f"{type(failure).__name__}: {failure}"[:200]
             continue

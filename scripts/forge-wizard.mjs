@@ -122,6 +122,9 @@ export const APPS = {
       production: 'https://conf-full.zenuml.com',
     },
     manifestEdits: [
+      // conf-full serves /macro-icon/<name>.png (checked 2026-12-07: production and
+      // staging answer 200 image/png), so Full counts insert-menu exposure too.
+      macroIconEdit('full'),
       {
         // Plan and Usage is the Lite limit page; keep other globalPage entries
         // intact for Full. Mirrored in staging-deploy.yml and release.yml.

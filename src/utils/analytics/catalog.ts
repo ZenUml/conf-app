@@ -41,7 +41,9 @@ export type FeatureArea =
   | "team_share"
   // The "insert a diagram with the slash menu" hint strip, shown in the page
   // editor. Its own area: it measures a how-to prompt on a page banner.
-  | "insert_hint";
+  | "insert_hint"
+  // entry_point_exposed: a surface that offers our macros was shown.
+  | "entry_point";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -1771,6 +1773,30 @@ export type AnalyticsEventName =
   // is valid), event_source 'backend', $browser, $browser_version, $os, $city,
   // $region, mp_country_code.
   | "macro_icon_requested"
+  // An entry point that lets a person discover or insert our macros was shown
+  // (exposure, not a click), so a funnel can tell "never saw an entry point"
+  // from "saw one and did not use it". One event name for every surface;
+  // `entry_point_surface` says which:
+  //   insert_menu     backend, functions/macro-icon/[name].ts: Confluence loaded
+  //                   our macro icon for the slash menu or macro browser. First
+  //                   D1 row of the UTC day per site x variant; distinct_id
+  //                   `site:<domain>` (the request carries no user).
+  //                   exposure_window 'site_variant_utc_day'. Lite, Diagramly
+  //                   and Full (the variants whose manifest loads the icons from
+  //                   the backend).
+  //   homepage_feed   the Confluence Home "Create a diagram" card was mounted.
+  //   admin_get_started  the admin Get Started page (confluence:globalSettings).
+  //   apps_page       the app's page in the Apps menu (confluence:globalPage
+  //                   zenuml-dashboard-page).
+  //   space_page      AsyncAPI "My API Documents" space page.
+  // The four browser surfaces send once per account x site x surface x browser
+  // per 30-day cycle (localStorage `entry_point_exposed-<site>`), with the user
+  // identity; exposure_window 'account_site_30d'. Not sampled (an exposure
+  // that feeds a funnel must reach every tenant). Other entry points already
+  // have their own exposure event: insert_hint_shown (insert-hint page banner),
+  // unplaced_banner_shown, page_editor_opened (the page editor, Lite). The page
+  // byline item has none: Confluence renders it without our iframe.
+  | "entry_point_exposed"
   | "close_guard_rejected"
   // Close-guard draft-restore banner (utils/restoreDraftBanner.ts). Shipped
   // 2026-05-10 without instrumentation, so 2.5 months of usage are dark —

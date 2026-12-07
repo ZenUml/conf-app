@@ -9,13 +9,13 @@
 //
 // Usage: node scripts/ci/macro-icon-probe.mjs [baseUrl ...]
 //   Base URLs also come from MACRO_ICON_PROBE_BASES (comma or whitespace separated).
-//   Default: https://conf-lite.zenuml.com (Lite and Diagramly production backend).
-//   To add Full production later, pass https://conf-full.zenuml.com once Full serves the endpoint.
+//   Default: https://conf-lite.zenuml.com (Lite and Diagramly production backend) and
+//   https://conf-full.zenuml.com (Full production backend).
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const DEFAULT_BASES = ["https://conf-lite.zenuml.com"];
+export const DEFAULT_BASES = ["https://conf-lite.zenuml.com", "https://conf-full.zenuml.com"];
 export const ICONS = ["mermaid", "swagger", "drawio"];
 export const NEGATIVE_NAME = "nope";
 const TIMEOUT_MS = 15_000;

@@ -45,15 +45,15 @@ Rows older than 90 days are deleted on each run. `detail` holds only `HTTP <stat
 
 A job (daily cron `15 22 * * *`, or forced with `job=feedback`) lists customer-feedback records from three sources into the same D1, fully paginated, so a skill can read a snapshot instead of querying live. It fetches deterministically: no classification, no relevance judgement. The hourly cron (`0 * * * *`) still runs the credential check only.
 
-Window: the last 35 days ending today, as UTC dates (`window_from`, `window_to`). Each run re-reads the whole window; upserts make that idempotent (`first_seen_at` is kept, `last_seen_at`, `kind`, `text`, `meta` are refreshed). Each source runs in its own try/catch, has a 15 s timeout per request and a cap of 30 pages per run.
+Window: the last 35 days ending today, as UTC dates (`window_from`, `window_to`). Each run re-reads the whole window; upserts make that idempotent (`first_seen_at` is kept, `last_seen_at`, `kind`, `text`, `meta` are refreshed). `occurred_at` on a rerun: JSM takes the issue's latest `updated`; Gmail moves to the current run when the thread's `historyId` changed (a new message or a label change), so a reply on an older thread shows up; Marketplace keeps its date. Each source runs in its own try/catch, has a 15 s timeout per request and a cap of 30 pages per run.
 
 | Source | Secrets | Request | Stored | Deliberately not stored |
 |---|---|---|---|---|
 | `marketplace_feedback` | `MARKETPLACE_EMAIL`, `MARKETPLACE_TOKEN` | One call to the feedback `details/export` endpoint for the window | `source_id` (SHA-256 of `addonKey\|date\|appEntitlementNumber\|feedbackType\|reasonKey`), `occurred_at` = date, `product` = addonKey, `cloud_id`, `kind` = feedbackType, `text` = the customer's message, `meta` = `{reasonKey, reason, appEntitlementNumber}` | nothing else is returned |
 | `jsm_zen` | `JSM_EMAIL`, `JSM_API_TOKEN` | `/rest/api/3/search/jql` on the ZEN project, `updated >= window_from`, 100 per page, `nextPageToken` until `isLast` | `source_id` = issue key, `occurred_at` = updated, `kind` = status name, `meta` = `{created, issuetype}` | summary, description, reporter, comments (never requested) |
-| `gmail_support` | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | `users/me/threads` list for the window, 100 per page, `nextPageToken` to the end; `threads.get` is never called | `source_id` = thread id, `occurred_at` = time of first sight (the list gives no thread date), `meta` = `{historyId}`; `source_status.detail` holds the first page's `resultSizeEstimate` (an estimate only) | snippet, subject, sender, body |
+| `gmail_support` | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | `users/me/threads` list for the window, 100 per page, `nextPageToken` to the end; `threads.get` is never called | `source_id` = thread id, `occurred_at` = run of first sight or of the last `historyId` change (the list gives no thread date), `meta` = `{historyId}`; `source_status.detail` holds the first page's `resultSizeEstimate` (an estimate only) | snippet, subject, sender, body |
 
-`text` is NULL for JSM and Gmail. Because Gmail `occurred_at` is first sight, a thread's real date is not in the snapshot.
+`text` is NULL for JSM and Gmail. Gmail `occurred_at` is the run that first saw the thread or saw its `historyId` change, not a message date; the first backfill (2026-12-06) stamped every thread with its own time. The `customer-feedback` skill reads this snapshot through `.claude/skills/customer-feedback/scripts/snapshot.mjs`.
 
 `source_status` has one row per source per run. `status` values:
 

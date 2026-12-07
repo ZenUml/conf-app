@@ -101,10 +101,16 @@ const SOURCES: { name: string; secrets: (keyof Env)[]; read: (c: Ctx) => Promise
   { name: "gmail_support", secrets: ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"], read: gmailSupport },
 ];
 
+// occurred_at on a rerun: JSM takes the issue's latest `updated`; Gmail moves to this run when the thread's historyId
+// changed (a new message or a label change), so a reply on an old thread is findable; Marketplace keeps its date.
 async function storeItems(db: D1Database, items: FeedbackItem[], nowIso: string): Promise<void> {
   const sql = `INSERT INTO feedback_item (source, source_id, occurred_at, product, cloud_id, kind, text, meta, first_seen_at, last_seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (source, source_id) DO UPDATE SET last_seen_at = excluded.last_seen_at, kind = excluded.kind, text = excluded.text, meta = excluded.meta`;
+    ON CONFLICT (source, source_id) DO UPDATE SET last_seen_at = excluded.last_seen_at, kind = excluded.kind, text = excluded.text, meta = excluded.meta,
+      occurred_at = CASE
+        WHEN feedback_item.source = 'jsm_zen' THEN excluded.occurred_at
+        WHEN feedback_item.source = 'gmail_support' AND feedback_item.meta IS NOT excluded.meta THEN excluded.occurred_at
+        ELSE feedback_item.occurred_at END`;
   for (let i = 0; i < items.length; i += BATCH) {
     await db.batch(items.slice(i, i + BATCH).map((it) =>
       db.prepare(sql).bind(it.source, it.source_id, it.occurred_at, it.product, it.cloud_id, it.kind, it.text, it.meta, nowIso, nowIso)));

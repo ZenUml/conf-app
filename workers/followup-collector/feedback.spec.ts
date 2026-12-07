@@ -209,6 +209,30 @@ describe('collectFeedback', () => {
     expect(row).toMatchObject({ first_seen_at: '2026-12-07T22:15:00.000Z', last_seen_at: '2026-12-08T22:15:00.000Z' });
   });
 
+  it('moves a JSM occurred_at to the latest updated time on a rerun', async () => {
+    quiet();
+    const { sqlite, db } = fakeD1();
+    const e = env(db, ALL);
+    await collectFeedback(e, NOW, fakeFetch({ jsm: () => json({ issues: [issue(1)], isLast: true }) }).impl);
+    const later = { ...issue(1), fields: { ...issue(1).fields, updated: '2026-12-08T03:00:00.000+0000' } };
+    await collectFeedback(e, new Date('2026-12-08T22:15:00Z'), fakeFetch({ jsm: () => json({ issues: [later], isLast: true }) }).impl);
+    expect(sqlite.prepare("SELECT occurred_at, first_seen_at FROM feedback_item WHERE source_id = 'ZEN-1'").get())
+      .toEqual({ occurred_at: '2026-12-08T03:00:00.000+0000', first_seen_at: '2026-12-07T22:15:00.000Z' });
+  });
+
+  it('moves a Gmail occurred_at to the run that saw its historyId change, and only then', async () => {
+    quiet();
+    const { sqlite, db } = fakeD1();
+    const e = env(db, ALL);
+    const gmail = (h: string) => fakeFetch({ gmail: () => json({ threads: [{ id: 'th1', historyId: h }] }) }).impl;
+    const at = () => (sqlite.prepare("SELECT occurred_at FROM feedback_item WHERE source_id = 'th1'").get() as { occurred_at: string }).occurred_at;
+    await collectFeedback(e, NOW, gmail('h1'));
+    await collectFeedback(e, new Date('2026-12-08T22:15:00Z'), gmail('h1'));
+    expect(at()).toBe('2026-12-07T22:15:00.000Z');
+    await collectFeedback(e, new Date('2026-12-09T22:15:00Z'), gmail('h2'));
+    expect(at()).toBe('2026-12-09T22:15:00.000Z');
+  });
+
   it('upserts more than 50 items through batched statements', async () => {
     quiet();
     const { sqlite, db } = fakeD1();

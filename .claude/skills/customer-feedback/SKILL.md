@@ -13,11 +13,33 @@ Read [shared evidence and source rules](../customer-data/evidence.md). Scope by 
 
 **Completeness gate.** All five sources in the table below must be queried before the report is written. Every source ends in `ok`, `empty`, `failed` or `unavailable`. `not_queried` is allowed only after a real attempt was blocked (credential rejected, endpoint error after one retry); name the blocker. "I stopped to check with you" and "ran out of steps" are not blockers.
 
-**Paginate to the end.** A Gmail search, JSM search or any paged list counts as queried only after the last page is read (no `nextPageToken`). A first page is `partial`, and `partial` is not a final state.
+**Paginate to the end.** A live Gmail search, JSM search or any paged list counts as queried only after the last page is read (no `nextPageToken`). A first page is `partial`, and `partial` is not a final state. A source read from the snapshot counts as queried once every candidate in the plan has been read by id.
 
 **No mid-run options.** Every source here is read-only and needs no approval. Do not offer numbered choices, ask "should I query X", or hand back an interim report before the gate is met. Present options only after the full report, and only for real follow-up decisions.
 
 **Self-check before Return.** Walk the Sources table row by row and confirm each row's status, record count and window. Gmail and the JSM ZEN queue are two separate checks inside the last row; confirm both. For Fullscreen recovery, confirm the request count and that each listed request has its `status` result and age. If any row or check is `not_queried` or `partial`, go back and finish it.
+
+## Snapshot first (Marketplace, JSM, Gmail)
+
+The Worker `conf-followup-collector` writes a daily snapshot (22:15 UTC) of three sources into D1 `conf-followup-ops` ([tables](../../../workers/followup-collector/README.md#feedback-snapshot-slice-1)). Start every run with the plan script; it reads the snapshot and decides per source:
+
+```bash
+node .claude/skills/customer-feedback/scripts/snapshot.mjs plan --from 2026-11-30 --to 2026-12-06 --tz Australia/Melbourne
+```
+
+`--from`/`--to` are inclusive local dates; leave both out for the last seven complete days. Output is JSON: the window as UTC instants and, per source, `mode` (`snapshot` or `live`), `live_reasons`, the latest `source_status` row and `candidates`.
+
+**Reading D1.** The script runs `wrangler d1 execute conf-followup-ops --remote --json` with `workers/followup-collector/wrangler.toml`. It needs a Cloudflare credential with D1 read on account `8d5fc7ce…`: `CLOUDFLARE_API_TOKEN` in the environment, or a valid `wrangler login`. When wrangler cannot authenticate, the plan says `snapshot unreadable` and sends every source live. To avoid that, run the two read-only statements from `snapshot.mjs sql` (same window options) another way, such as the Cloudflare MCP `d1_database_query` on database id `15e098ca-03a6-4ef7-9f25-cca30da81ac6`. Save the results as `{"status": [...], "items": [...]}` in the scratchpad, then run `snapshot.mjs plan --rows <file>`. The file holds customer text: keep it out of the repository.
+
+The script sends a source `live` when its latest run is not `ok`/`empty` and complete, is older than 26 hours, ran before the window ended, or did not cover the window's start. It also sends Gmail live for windows that start before Gmail change tracking (`GMAIL_TRACKED_SINCE` in the script). For a `live` source, query it as the Sources table says and write `live (reason)` in the coverage line.
+
+| Source | In `snapshot` mode | What still needs judgement |
+|---|---|---|
+| Marketplace | Use `candidates` as they are: `text` is the customer's message, with `reason`/`reason_key` beside it | `boundary_date: true`: the export gives a date with no time zone, so the record may be outside a local window. Say so; do not drop it silently |
+| JSM ZEN | Read each candidate key from Jira (`support-queue` skill) for summary, reporter and comments. Keep it if it was created in the window or has activity in the window | A key listed only because of a later update may have no activity in the window: drop it after reading |
+| Gmail support | Read each candidate thread by id (Gmail `get_thread`). Keep it if a message falls in the window | Candidates include threads with only a label change; drop those after reading |
+
+Mixpanel CSAT, D1 `FeedbackReport` and Fullscreen recovery are not in the snapshot: always query them live.
 
 ## Sources
 
@@ -26,8 +48,8 @@ Read [shared evidence and source rules](../customer-data/evidence.md). Scope by 
 | Marketplace | Cancellation/unsubscribe reason, customer free text, product/subscription and feedback date | State change alone has no customer explanation; cancellation is not necessarily uninstall |
 | Mixpanel | Actual satisfaction submission, option/score/text and identity fields supported by current event catalog | Opens/clicks/errors describe behaviour, not an expressed opinion; submission workflow is not another feedback item |
 | D1 in-product feedback | Feature requests, problems, description, entry surface, product/site/user context, report reference and optional attachments | Not limited to satisfaction; verify table, deployment and coverage before querying |
-| Fullscreen recovery requests (Lite) | Pending requests: `node scripts/fullscreen-recovery-support.mjs list`, then `status --id <uuid>` per request ([runbook](../../../docs/ops/fullscreen-recovery.md)). Report request id, site (map `cloudId` through the Marketplace snapshot), age from `createdAt`, scenarios and mail state | `list` returns only requests with no recorded support outcome; a request with no sent reply is owed one: report its age. Needs `FULLSCREEN_RECOVERY_API_URL` (production `https://conf-lite.zenuml.com`) and `FULLSCREEN_RECOVERY_OPERATOR_TOKEN` (one secret from the backend's `FULLSCREEN_RECOVERY_SUPPORT_TOKENS`); missing locally (CLI prints `Invalid FULLSCREEN_RECOVERY_API_URL` or `FULLSCREEN_RECOVERY_OPERATOR_TOKEN is required`) or `Backend status 503` = `unavailable`, `Backend status 401` = `failed`, `{"cases":[]}` = `empty`, 50 rows = `ok (at list cap)`: the list has no next page, so say newer requests may be missing. Decrypted email and note stay private |
-| Gmail/support tickets | Relevant messages, actual sender, quoted need, replies, resolution and promises. Query both the support mailbox (every result page) and the JSM ZEN queue (`support-queue` skill, local agent token) | Prior agent summaries are search clues; read the original thread before claiming current outcome |
+| Fullscreen recovery requests (Lite) | Pending requests: `node scripts/fullscreen-recovery-support.mjs list`, then `status --id <uuid>` per request ([runbook](../../../docs/ops/fullscreen-recovery.md)). Report request id, site (map `cloudId` through the Marketplace snapshot), age from `createdAt`, scenarios and mail state | `list` returns only requests with no recorded support outcome; a request with no sent reply is owed one: report its age. Needs `FULLSCREEN_RECOVERY_API_URL` (production `https://conf-lite.zenuml.com`) and `FULLSCREEN_RECOVERY_OPERATOR_TOKEN` (one secret from the backend's `FULLSCREEN_RECOVERY_SUPPORT_TOKENS`); missing locally (CLI prints `Invalid FULLSCREEN_RECOVERY_API_URL` or `FULLSCREEN_RECOVERY_OPERATOR_TOKEN is required`) or `Backend status 503` = `unavailable`, `Backend status 401` = `failed`, `{"cases":[]}` = `empty`, 50 rows = `ok (at list cap)`: the list has no next page, so say newer requests may be missing. Decrypted email and note stay private. `mail` state lists only mail the CLI sent; follow-ups are sent from Gmail. Before reporting a request as unanswered, search the support Gmail for the requester's address from `status` |
+| Gmail/support tickets | Relevant messages, actual sender, quoted need, replies, resolution and promises. Check both the support mailbox and the JSM ZEN queue (`support-queue` skill, local agent token): by candidate ids in `snapshot` mode, else every result page | Prior agent summaries are search clues; read the original thread before claiming current outcome |
 
 ## D1 capability check
 
@@ -47,6 +69,6 @@ Before writing the report, read `private/operations/customer-feedback-handled.js
 
 ## Return
 
-Return the shared signal fields plus feedback category, original-text reference, resolution/reply evidence, and relationship to other records (`verified`, `suspected`, `unrelated`). Separate explicit feedback totals from behaviour/process events. Include per-source freshness and successful-empty / failed / unavailable / not-queried coverage. Do not summarise missing sources as "no feedback".
+Return the shared signal fields plus feedback category, original-text reference, resolution/reply evidence, and relationship to other records (`verified`, `suspected`, `unrelated`). Separate explicit feedback totals from behaviour/process events. Include per-source freshness (`snapshot <checked_at>` or `live (reason)`) and successful-empty / failed / unavailable / not-queried coverage. Do not summarise missing sources as "no feedback".
 
 Use `customer-followup` when the user also wants prioritisation, communication or a tracker update; the same evidence should be reused without re-querying unchanged sources.

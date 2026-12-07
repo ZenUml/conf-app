@@ -9,7 +9,7 @@ import forgeGlobal from "@/model/globals/forgeGlobal";
 import type { AnalyticsEventName, SessionReplayEventSource } from "./catalog";
 import type { AnalyticsProperties } from "./types";
 import type { SpaceAdmin } from "@/model/SpaceAdmin";
-import { isCurrentPageDemoPage } from "./demoPageStatus";
+import { getCurrentPageMarkers } from "./demoPageStatus";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface } from "./clarityReplay";
 import { decideSample } from "./eventSampling";
@@ -560,20 +560,21 @@ function _getContentIdentifiers(): {
 }
 
 // Enriches macro_* events with `is_demo_page: true` when the current macro
-// lives on a Diagramly demo page (tagged via page property on creation).
-// The lookup is cached per page id; first call costs one Confluence REST
-// hit, subsequent macro views on the same page reuse the cached value.
+// lives on a Diagramly demo page, and `is_sample_page: true` when it lives on
+// the sample page created at install (both tagged via page property). The
+// lookup is one Confluence REST hit per page id, cached; later macro events on
+// the same page reuse it.
 async function _getDemoPageTelemetry(
   eventName: AnalyticsEventName
-): Promise<Pick<AnalyticsProperties, "is_demo_page">> {
+): Promise<Pick<AnalyticsProperties, "is_demo_page" | "is_sample_page">> {
   if (!eventName.startsWith("macro_")) {
     return {};
   }
 
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const isDemo = await Promise.race([
-      isCurrentPageDemoPage(),
+    const markers = await Promise.race([
+      getCurrentPageMarkers(),
       new Promise<typeof DEMO_PAGE_TELEMETRY_TIMED_OUT>((resolve) => {
         timeout = setTimeout(
           () => resolve(DEMO_PAGE_TELEMETRY_TIMED_OUT),
@@ -581,10 +582,13 @@ async function _getDemoPageTelemetry(
         );
       }),
     ]);
-    if (isDemo === DEMO_PAGE_TELEMETRY_TIMED_OUT) {
+    if (markers === DEMO_PAGE_TELEMETRY_TIMED_OUT) {
       return {};
     }
-    return isDemo ? { is_demo_page: true } : {};
+    return {
+      ...(markers.demo ? { is_demo_page: true } : {}),
+      ...(markers.sample ? { is_sample_page: true } : {}),
+    };
   } catch {
     return {};
   } finally {

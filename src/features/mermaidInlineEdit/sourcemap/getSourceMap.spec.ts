@@ -6,7 +6,8 @@ import type { SequenceSourceMap } from '../types';
 vi.mock('@/utils/mermaid/loadMermaid', async () => {
   const m = (await import('mermaid')).default;
   // loadMermaid() initializes once; getDiagramFromText needs the registered diagrams.
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 

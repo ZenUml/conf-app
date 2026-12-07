@@ -25,8 +25,9 @@ import { trackSamplePageEvent } from './sample-page-analytics';
 
 export const MARKER_KEY = 'sample-page:site';
 export const FLAG_ID = 'sample-page-enabled';
-export const SAMPLE_LABEL = 'zenuml-sample-page';
-export const PAGE_PROPERTY_KEY = 'zenuml-sample-page';
+// Neutral name: the label shows on every variant's page, Diagramly included.
+export const SAMPLE_LABEL = 'sample-diagrams';
+export const PAGE_PROPERTY_KEY = 'sample-diagrams';
 // Forge retries a lifecycle trigger "up to 4 times" when the handler returns
 // an InvocationError (life-cycle events docs). retryContext.retryCount counts
 // the retries already made. The delivery with retryCount 3 is treated as the
@@ -126,6 +127,7 @@ function buildAdf(variant, macros, idToContentId, appCtx) {
     paragraph(
       `These diagrams are live ${variant.appLabel} macros. Open one to see its source, edit it, or copy it into your own page.`,
     ),
+    paragraph(`To add a diagram to any page, type /diagram in the editor and choose "${variant.insertMacroTitle}".`),
   ];
   for (const macro of macros) {
     content.push(heading(2, macro.sectionTitle));

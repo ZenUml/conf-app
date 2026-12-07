@@ -155,7 +155,7 @@ function installSite(opts: SiteOptions = {}) {
     const method = (init.method || 'GET').toUpperCase();
     if (method === 'GET' && url.startsWith('/wiki/rest/api/search')) {
       const cql = decodeURIComponent(url);
-      if (cql.includes('label = "zenuml-sample-page"')) {
+      if (cql.includes('label = "sample-diagrams"')) {
         return res({ results: Array.from({ length: opts.existingSamplePages ?? 0 }, () => ({})), size: opts.existingSamplePages ?? 0 });
       }
       return res({ results: Array.from({ length: opts.existingDiagrams ?? 0 }, () => ({})), size: opts.existingDiagrams ?? 0 });
@@ -230,7 +230,7 @@ describe('sample page on a new installation', () => {
     installSite();
     await handleInstalled(installedEvent(), ctx());
     const label = asAppRequest.mock.calls.find(([u, i]) => u.includes('/label') && i?.method === 'POST');
-    expect(JSON.parse(label![1].body)).toEqual([{ prefix: 'global', name: 'zenuml-sample-page' }]);
+    expect(JSON.parse(label![1].body)).toEqual([{ prefix: 'global', name: 'sample-diagrams' }]);
   });
 
   it('creates only one page when the trigger is delivered again', async () => {
@@ -501,5 +501,48 @@ describe('variants', () => {
     const usageCql = decodeURIComponent(asAppRequest.mock.calls.find(([u]) => u.startsWith('/wiki/rest/api/search') && !decodeURIComponent(u).includes('label'))![0]);
     expect(usageCql).toContain('ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence');
     expect(usageCql).toContain('ac:com.zenuml.confluence-addon-lite:zenuml-content-graph');
+  });
+});
+
+describe('page content', () => {
+  const published = () => {
+    const publish = asAppRequest.mock.calls.find(([u, i]) => u === '/wiki/api/v2/pages/page-1' && i?.method === 'PUT');
+    return JSON.parse(JSON.parse(publish![1].body).body.value);
+  };
+  const ccBodies = () => asAppRequest.mock.calls
+    .filter(([u, i]) => u === '/wiki/api/v2/custom-content' && i?.method === 'POST')
+    .map(([, i]) => JSON.parse(JSON.parse(i.body).body.value));
+  const textOf = (n: any): string => (n.content || []).map((c: any) => c.text || textOf(c)).join('');
+
+  it('gives every diagram a real title that matches its section, with no disclaimer in it', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const titles = ccBodies().map((b: any) => b.title);
+    expect(titles).toHaveLength(4);
+    for (const t of titles) {
+      expect(typeof t === 'string' && t.trim().length > 0).toBe(true);
+      expect(t).not.toMatch(/untitled|demonstration|\(/i);
+    }
+    expect(titles).toEqual(['Order Service', 'Idea to Ship', 'Web App Architecture', 'Greeting API']);
+  });
+
+  it('draws a neutral system diagram in the Graph sample, not an advert', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const graph = ccBodies().find((b: any) => b.diagramType === 'graph');
+    const labels = Array.from(String(graph.graphXml).matchAll(/value="([^"]*)"[^>]*vertex="1"/g), (m) => m[1]);
+    expect(labels.length).toBeGreaterThanOrEqual(3);
+    for (const label of labels) expect(label).not.toMatch(/Diagramly|ZenUML|\btry\b/i);
+  });
+
+  it.each([
+    ['diagramly', DIAGRAMLY_APP_ID, 'Diagram (Mermaid, PlantUML & ZenUML)'],
+    ['lite', LITE_APP_ID, 'Diagram (Mermaid, PlantUML & ZenUML) Lite'],
+  ])('tells %s readers how to insert a diagram on their own page', async (_v, appId, macroTitle) => {
+    getAppContext.mockReturnValue({ appAri: { appId }, environmentAri: { environmentId: 'e' }, environmentType: 'PRODUCTION' });
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    const paragraphs = published().content.filter((n: any) => n.type === 'paragraph').map(textOf);
+    expect(paragraphs[1]).toBe(`To add a diagram to any page, type /diagram in the editor and choose "${macroTitle}".`);
   });
 });

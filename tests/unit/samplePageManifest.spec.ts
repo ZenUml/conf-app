@@ -19,9 +19,9 @@ const APP_IDS: Record<string, string> = {
 }
 // Manifest key templates after variable substitution, per variant.
 const SUBST: Record<string, Record<string, string>> = {
-  lite: { SEQUENCE_MACRO_KEY: 'zenuml-sequence-macro-lite', LITE_KEY_SUFFIX: '-lite' },
-  full: { SEQUENCE_MACRO_KEY: 'zenuml-sequence-macro', LITE_KEY_SUFFIX: '' },
-  diagramly: { SEQUENCE_MACRO_KEY: 'gpt-diagram-macro', LITE_KEY_SUFFIX: '' },
+  lite: { SEQUENCE_MACRO_KEY: 'zenuml-sequence-macro-lite', LITE_KEY_SUFFIX: '-lite', LITE_TITLE_SUFFIX: ' Lite' },
+  full: { SEQUENCE_MACRO_KEY: 'zenuml-sequence-macro', LITE_KEY_SUFFIX: '', LITE_TITLE_SUFFIX: '' },
+  diagramly: { SEQUENCE_MACRO_KEY: 'gpt-diagram-macro', LITE_KEY_SUFFIX: '', LITE_TITLE_SUFFIX: '' },
 }
 
 describe('sample page manifest wiring', () => {
@@ -88,5 +88,12 @@ describe('sample page manifest wiring', () => {
       const strippedByKey = strips.some((e) => e.includes(`"${macro.macroKey}"`))
       expect(strippedByKey, `${variant} strips ${macro.macroKey}`).toBe(false)
     }
+  })
+
+  it.each(['lite', 'full', 'diagramly'])('the %s page names the slash-menu title of its own diagram macro', (variant) => {
+    const v = variantForAppId(APP_IDS[variant])!
+    const seq = manifest.modules.macro.find((m: any) => m.key === '${SEQUENCE_MACRO_KEY}')
+    const title = String(seq.title).replace(/\$\{(\w+)\}/g, (_: string, name: string) => SUBST[variant][name] ?? '')
+    expect(v.insertMacroTitle).toBe(title)
   })
 })

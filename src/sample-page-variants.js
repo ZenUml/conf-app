@@ -10,6 +10,8 @@ const VARIANTS = {
   '8ad26115-211f-4216-971b-0540f606303d': {
     productType: 'lite',
     appLabel: 'ZenUML for Confluence Lite',
+    // Slash-menu title of the diagram macro (manifest title + LITE_TITLE_SUFFIX).
+    insertMacroTitle: 'Diagram (Mermaid, PlantUML & ZenUML) Lite',
     connectKey: 'com.zenuml.confluence-addon-lite',
     contentKey: 'zenuml-content-sequence',
     // zenuml-content-graph is a legacy type still present on older sites.
@@ -23,6 +25,8 @@ const VARIANTS = {
   'd9e4002b-120b-426b-834b-402a4a5adce7': {
     productType: 'full',
     appLabel: 'ZenUML for Confluence',
+    // Slash-menu title of the diagram macro (manifest title + LITE_TITLE_SUFFIX).
+    insertMacroTitle: 'Diagram (Mermaid, PlantUML & ZenUML)',
     connectKey: 'com.zenuml.confluence-addon',
     contentKey: 'zenuml-content-sequence',
     usageContentKeys: ['zenuml-content-sequence', 'zenuml-content-graph'],
@@ -35,6 +39,8 @@ const VARIANTS = {
   '01ede8b1-4e88-451a-b9ef-89eeef93afaf': {
     productType: 'diagramly',
     appLabel: 'Diagramly',
+    // Slash-menu title of the diagram macro (manifest title + LITE_TITLE_SUFFIX).
+    insertMacroTitle: 'Diagram (Mermaid, PlantUML & ZenUML)',
     connectKey: 'gptdock-confluence',
     contentKey: 'gpt-custom-content-key',
     usageContentKeys: ['gpt-custom-content-key'],

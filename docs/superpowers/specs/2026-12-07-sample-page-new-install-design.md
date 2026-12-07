@@ -58,7 +58,7 @@ avi:forge:installed:app ──► samplePageInstalledFn (Forge function trigger,
         └─ exists ─► read it: done / skipped_* ─► return; claimed+fresh ─► return
    3. existing app custom content on site? ── yes ─► marker skipped_existing_usage (terminal)
    4. choose space (below) ── none eligible ─► marker skipped_no_space (terminal)
-   5. draft → custom content ×N → publish → page property `zenuml-sample-page`
+   5. draft → custom content ×N → publish → page property `sample-diagrams`
    6. marker done {pageId, spaceKey, createdAt} (terminal) + server event
    on 401/403/429/5xx: delete the claim, throw InvocationError(retryAfter) ─► Forge retries ≤4
    after the last retry: marker failed {attempts} (NOT terminal; nothing re-runs it automatically)
@@ -113,7 +113,7 @@ Forge feature flag `sample-page-enabled`, ID type `installContext`, default fals
 |---|---|---|
 | `sample_page_created` | Forge function → remote → Mixpanel (server) | cloud_id, space_key, variant, page_id, editors_30d |
 | `sample_page_skipped` | same | reason (`existing_usage`, `no_space`, `failed`) |
-| `sample_page_viewed` | frontend, when a macro renders on a page whose property `zenuml-sample-page` is set, once per user per page | page_id, variant |
+| `sample_page_viewed` | frontend, when a macro renders on a page whose property `sample-diagrams` is set, once per user per page | page_id, variant |
 | `sample_page_removed` | best-effort: page trashed/archived trigger (`avi:confluence:trashed:page`, `archived:page`) filtered by page id | page_id, status |
 | "diagram created after the sample page" | no new event: funnel `sample_page_created` → `macro_create_succeeded` grouped by cloud_id | — |
 
@@ -130,7 +130,7 @@ Forge feature flag `sample-page-enabled`, ID type `installContext`, default fals
 
 | Topic | Decision | Implementation |
 |---|---|---|
-| Hard stop 2 | Passed without D1, with a second guard | Before creating: CQL for this variant's diagram content, then CQL `label = "zenuml-sample-page"`. Either hit gives a terminal `skipped` marker. The page gets that label (searchable) and the `zenuml-sample-page` property |
+| Hard stop 2 | Passed without D1, with a second guard | Before creating: CQL for this variant's diagram content, then CQL `label = "sample-diagrams"`. Either hit gives a terminal `skipped` marker. The page gets that label (searchable) and the `sample-diagrams` property |
 | Remaining gap | Accepted: a site that deleted every diagram and the sample page, then reinstalled, is treated as new | — |
 | Footer | "we will not recreate it", not an absolute promise | "It is created once per site. If you delete it, we will not recreate it." |
 | Lite flag | Not touched; Diagramly first | `sample-page-enabled` is read on every variant; it is created on Diagramly first. Lite inventory sent to the owner separately |

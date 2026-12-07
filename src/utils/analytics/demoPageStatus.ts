@@ -14,7 +14,7 @@ import { forgeRequest } from "@/utils/requestUtil";
 const DEMO_PROPERTY_KEY = "diagramly-demo-page";
 // Written by the Forge sample-page function (src/sample-page.js) on the one
 // sample page it creates per newly installed site.
-const SAMPLE_PROPERTY_KEY = "zenuml-sample-page";
+const SAMPLE_PROPERTY_KEY = "sample-diagrams";
 
 export interface PageMarkers {
   demo: boolean;

@@ -309,6 +309,56 @@ describe('cursor and retry mechanics', () => {
   });
 });
 
+describe('sample page diagrams (created at install) are not counted', () => {
+  const sample = (id: string, pageId: string, spaceId: string, samplePageId: string) => content({
+    id, pageId, spaceId,
+    body: { raw: { value: JSON.stringify({ id: `l-${id}`, diagramType: 'sequence', samplePageId }) } },
+  });
+  const plain = (id: string, pageId: string, spaceId: string) => content({
+    id, pageId, spaceId,
+    body: { raw: { value: JSON.stringify({ id: `l-${id}`, diagramType: 'mermaid' }) } },
+  });
+
+  it('skips the 4 sample macros, counts a copy on another page, a new diagram on the sample page and ordinary diagrams', async () => {
+    const harness = scannerHarness({
+      requestCustomContent: vi.fn(async (type: string) => response({
+        results: type === LITE_CUSTOM_CONTENT_TYPES[0]
+          ? [
+            sample('1', '900', '301', '900'), sample('2', '900', '301', '900'),
+            sample('3', '900', '301', '900'), sample('4', '900', '301', '900'),
+            sample('5', '901', '301', '900'), // copied to another page
+            plain('6', '900', '301'), // the user's own diagram on the sample page
+            plain('7', '202', '302'),
+          ]
+          : [],
+        _links: {},
+      })),
+    });
+    const result = await runMacroCountSnapshot(harness.deps);
+    expect(result).toMatchObject({ status: 'completed', contentCount: 3, spaceCount: 2 });
+    expect((result as any).counts).toMatchObject({ total: 3, sequence: 1, mermaid: 2 });
+  });
+
+  it('leaves a space out when its only diagrams are the sample macros, so the commit zeroes the earlier count', async () => {
+    const harness = scannerHarness({
+      requestCustomContent: vi.fn(async (type: string) => response({
+        results: type === LITE_CUSTOM_CONTENT_TYPES[0]
+          ? [
+            sample('1', '900', '303', '900'), sample('2', '900', '303', '900'),
+            sample('3', '900', '303', '900'), sample('4', '900', '303', '900'),
+            plain('7', '202', '301'),
+          ]
+          : [],
+        _links: {},
+      })),
+    });
+    const result = await runMacroCountSnapshot(harness.deps);
+    expect(result).toMatchObject({ status: 'completed', contentCount: 1, spaceCount: 1 });
+    const requested = (harness.deps.requestSpaces as any).mock.calls.flatMap((c: any[]) => c[0]);
+    expect(requested).not.toContain('303');
+  });
+});
+
 describe('daily scanner protocol', () => {
   it('fully paginates both types, batches space keys, uploads safe chunks, and commits invariants', async () => {
     const harness = scannerHarness();

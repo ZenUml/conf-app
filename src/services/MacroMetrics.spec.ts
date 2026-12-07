@@ -167,6 +167,25 @@ describe('MacroMetrics', () => {
       // Error radar 2026-11-16: `HTTP 400: {"error":"Macro count invariant failed"}`
       // on POST /metrics-cache/update, 9 tenants. The backend requires
       // total === sum of buckets (assertCounts).
+      it('does not count the sample macros on their sample page, but counts copies and the user\'s own diagrams', async () => {
+        (callRemote as any).mockResolvedValueOnce(null);
+        const body = (b: Record<string, unknown>) => ({ raw: { value: JSON.stringify(b) } });
+        const sampleMacro = { pageId: '900', body: body({ diagramType: DiagramType.Sequence, samplePageId: '900' }) };
+        mockApWrapper.requestAllPaginatedData.mockImplementation((url: string, consumer: Function) => {
+          consumer({ results: [
+            sampleMacro, sampleMacro, sampleMacro, sampleMacro,
+            { pageId: '901', body: body({ diagramType: DiagramType.Sequence, samplePageId: '900' }) },
+            { pageId: '900', body: body({ diagramType: DiagramType.Mermaid }) },
+            { pageId: '42', body: body({ diagramType: DiagramType.Graph }) },
+          ] });
+          return Promise.resolve({});
+        });
+
+        const result = await macroMetrics.getMacroMetrics();
+
+        expect(result).toMatchObject({ total: 3, sequence: 1, mermaid: 1, graph: 1, unknown: 0 });
+      });
+
       it('sends counts that pass the backend invariant when a space has a Markdown diagram', async () => {
         (callRemote as any).mockResolvedValueOnce(null);
 

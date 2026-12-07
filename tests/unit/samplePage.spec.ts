@@ -194,6 +194,7 @@ beforeEach(() => {
   });
   process.env.MIXPANEL_TOKEN = 'token';
   delete process.env.MIXPANEL_DISABLED;
+  delete process.env.SAMPLE_PAGE_HOLDOUT;
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
 });
 
@@ -290,6 +291,22 @@ describe('sample page on a new installation', () => {
     expect(sentEvents()).toEqual([
       expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', group: 'holdout', cloud_id: HOLDOUT_SITE, space_key: 'ENG', editors_30d: 3 }),
     ]);
+  });
+
+  it('lets a non-production environment turn the holdout off for test sites', async () => {
+    installSite();
+    process.env.SAMPLE_PAGE_HOLDOUT = 'off';
+    getAppContext.mockReturnValue({ appAri: { appId: DIAGRAMLY_APP_ID }, environmentAri: { environmentId: 'e' }, environmentType: 'DEVELOPMENT' });
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'created' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_created', group: 'treatment' })]);
+  });
+
+  it('ignores the holdout override in production', async () => {
+    installSite();
+    process.env.SAMPLE_PAGE_HOLDOUT = 'off';
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'holdout' });
   });
 
   it('never uses personal, archived, system or onboarding spaces, or spaces only named users can read', async () => {

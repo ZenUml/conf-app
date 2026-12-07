@@ -209,6 +209,13 @@ async function finishSkipped(reason, variant, context, event, terminal, extra = 
   return { outcome: 'skipped', reason };
 }
 
+// Test sites can fall in the holdout arm. A non-production environment may
+// turn the holdout off with the Forge variable SAMPLE_PAGE_HOLDOUT=off;
+// production ignores it, so the experiment split cannot be bypassed there.
+function holdoutDisabledForTesting(environmentType) {
+  return process.env.SAMPLE_PAGE_HOLDOUT === 'off' && String(environmentType || '').toUpperCase() !== 'PRODUCTION';
+}
+
 export async function handleInstalled(event, context = {}) {
   if (!event || event.eventType !== 'avi:forge:installed:app') {
     log('not_an_install', { eventType: event && event.eventType, eventKeys: Object.keys(event || {}) });
@@ -272,7 +279,7 @@ export async function handleInstalled(event, context = {}) {
       return retryOrFail(e, retryCount, variant, context, event, null);
     }
     // Holdout last, so both arms are sites that would get a page.
-    if (isHoldout(installContext)) {
+    if (isHoldout(installContext) && !holdoutDisabledForTesting(appCtx.environmentType)) {
       return finishSkipped('holdout', variant, context, event, true, {
         group: 'holdout',
         space_key: guards.space.key,

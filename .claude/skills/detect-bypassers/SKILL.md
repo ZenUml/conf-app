@@ -76,4 +76,7 @@ mapping before trusting a match.
   `is_internal_client_domain` — that computed property exists only in
   Run-Query/Insights, not raw JQL (see the `mixpanel` skill).
 - Only the **Lite** variant emits `paywall_gate_evaluated`; Full/Diagramly never do.
+- Since December 2026 routine decisions with `macro_count_source = kv` are sampled
+  at 10%. Rule 1 needs `undefined`/`zero`, which stay at 100%, so the bypass list
+  is unaffected.
 - Mechanics (project 3373228, event names, auth) → the `mixpanel` skill.

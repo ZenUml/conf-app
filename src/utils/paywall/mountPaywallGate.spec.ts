@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NULL_DIAGRAM } from '@/model/Diagram/Diagram'
 
 // Verifies `paywall_gate_evaluated` (#302 fail-open instrumentation) fires on
@@ -150,6 +150,49 @@ describe('paywall_gate_evaluated (#302 instrumentation)', () => {
       action_type: 'page_editor_create',
       is_lite: true,
       surface: 'editor',
+    })
+  })
+
+  describe('routine non-firing decisions are sampled at 10%', () => {
+    const create = async () => {
+      const { gate, trackUpgradeEvent, UpgradeEventName } = await imports()
+      const result = await gate.tryPageEditorPaywall({
+        doc: NULL_DIAGRAM, content: StubContent, macroKind: 'sequence', customContentId: undefined,
+      })
+      return { result, call: gateEvalCall(trackUpgradeEvent, UpgradeEventName.PAYWALL_GATE_EVALUATED) }
+    }
+    beforeEach(() => {
+      fakeCS.macroCountSource.value = 'kv'
+      fakeCS.macrosCreated.value = 40
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('drops an under-limit kv decision on a missed roll, and the gate result is unchanged', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.99)
+      const { result, call } = await create()
+      expect(result).toBe(false)
+      expect(call).toBeUndefined()
+    })
+
+    it('sends a kept under-limit kv decision with sample_rate 0.1', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.01)
+      const { call } = await create()
+      expect(call![1]).toMatchObject({ gate_fired: false, macro_count_source: 'kv', macro_count: 40, sample_rate: 0.1 })
+    })
+
+    it('sends an over-limit, enforced, unpaid kv decision at full rate (suspected bypass)', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.99)
+      fakeCS.macrosCreated.value = 150
+      const { call } = await create()
+      expect(call![1]).toMatchObject({ gate_fired: false, macro_count: 150 })
+      expect(call![1]).not.toHaveProperty('sample_rate')
+    })
+
+    it('sends a read-failed decision at full rate', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.99)
+      fakeCS.macroCountSource.value = 'zero'
+      const { call } = await create()
+      expect(call![1]).not.toHaveProperty('sample_rate')
     })
   })
 

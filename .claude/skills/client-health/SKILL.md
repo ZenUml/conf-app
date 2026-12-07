@@ -177,6 +177,10 @@ Limits:
   events where the gate fired, or the space is over its limit, enforced
   and unpaid. The older `paywall_triggered` / `paywall_blocked_*` events
   stopped on 2026-09-11 when the editor block was switched off.
+  Since December 2026 routine non-firing decisions (paid, exempt or under
+  the limit, KV count) are sampled at 10% with `sample_rate`; none of them
+  meets the friction rule, so this count is unaffected (replay in the PR
+  for item 217).
 
 ## Customer follow-up boundary
 

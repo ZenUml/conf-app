@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 from zoneinfo import ZoneInfo
-from .sites import run_d1
+from .d1 import run_d1
 
 CONFIG = Path.home() / '.local/share/remarkable-board/fullscreen-followups.json'
 LOCAL = ZoneInfo('Australia/Melbourne')

@@ -113,6 +113,23 @@ export function countryOf(request: Request): string | undefined {
   return value && /^[A-Z]{2}$/.test(value) && value !== 'XX' ? value : undefined;
 }
 
+/**
+ * Known internet scanners that probe the public MCP endpoint, by the
+ * clientInfo name they send at initialize or their User-Agent. Seen on the
+ * render endpoint after v1 shipped: clientInfo `internet-census-mcp-scanner`,
+ * and User-Agent `CensysInspect/…`. Server-side and best effort: a scanner
+ * that names itself like a real client is not caught. Separate from
+ * `internal_probe`, which says a call is ours.
+ */
+const BOT_CLIENT_NAMES: readonly RegExp[] = [/^internet-census-mcp-scanner$/i];
+const BOT_USER_AGENTS: readonly RegExp[] = [/CensysInspect/i];
+
+/** `is_bot`: the request comes from a known scanner. */
+export function isKnownBot(request: Request, client: McpClientInfo | undefined): boolean {
+  const ua = request.headers.get('User-Agent') ?? '';
+  return BOT_USER_AGENTS.some((re) => re.test(ua)) || (!!client && BOT_CLIENT_NAMES.some((re) => re.test(client.name)));
+}
+
 /** True when an error is a timeout rather than a failure: the `timeout` outcome. */
 export function isTimeout(e: unknown): boolean {
   const name = (e as { name?: unknown } | null)?.name;

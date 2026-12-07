@@ -1444,7 +1444,6 @@ import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
 import { clearCopiesAfterPublish } from '@/model/sync/publishedCopies';
-import { LOCAL_COPY_FAILED_MESSAGE } from '@/model/sync/syncStatus';
 installRestoreDraftBanner();
 
 function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | undefined): void {
@@ -1488,7 +1487,8 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: '
   }
   if (result === 'local-copy-failed') {
     EventBus.$emit('save-error', error);
-    toast({ message: LOCAL_COPY_FAILED_MESSAGE, duration: 15000 });
+    // Figma 03.09 P3a: Header.vue shows the persistent notice.
+    EventBus.$emit('local-copy-failed');
     return;
   }
   if (result === 'commit-failed') {
@@ -1661,10 +1661,11 @@ EventBus.$on('save', async () => {
     }
     const failureClass = classifyPublishFailure(error);
     // Review item 5 (ADR E2): a permanent answer is refused, not committed —
-    // the editor stays open with the neutral line and the proven draft.
+    // the editor stays open. Header.vue keeps the proven draft and shows the
+    // refused notice (Figma 03.09 R1, owner 2026-12-06).
     if (failureClass === 'refused') {
       EventBus.$emit('save-error', error);
-      EventBus.$emit('save-failed-transient');
+      EventBus.$emit('save-refused');
       return;
     }
     // ADR-0013 5.1: Publish still takes effect. Local copy (proven), then the

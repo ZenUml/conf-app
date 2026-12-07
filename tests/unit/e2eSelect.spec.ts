@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { ALL_TAGS, EXECUTION_SELECTOR_TAGS } from '../e2e-tests/config/tags';
 import { EXECUTION_IMPACT, IMPACT, NO_E2E_IMPACT, RUN_EVERYTHING } from '../e2e-tests/config/impact-map.mjs';
-import { globToRegExp, select } from '../../scripts/e2e-select.mjs';
+import { globToRegExp, select, selectAgentFloor } from '../../scripts/e2e-select.mjs';
 
 const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
 const matchesTracked = (glob: string) => tracked.some((f) => globToRegExp(glob).test(f));
@@ -104,6 +104,20 @@ describe('select()', () => {
     expect(r.mode).toBe('selected');
     expect(r.tags).toEqual(['@smoke']);
     expect(r.direct_test_files).toEqual(['agent-link/agent-link-e2e.spec.ts', 'agent-link/agent-link-multi-page-crosstalk.spec.ts']);
+  });
+
+  it('maps the Mermaid inline edit code and its intro to F78 mermaid-inline-edit, not to a full run', () => {
+    for (const file of [
+      'src/features/mermaidInlineIntro/useMermaidInlineIntro.ts',
+      'src/features/mermaidInlineIntro/MermaidInlineIntro.vue',
+      'src/features/mermaidInlineEdit/ui/controller.ts',
+    ]) {
+      const r = select([file]);
+      expect(r.mode).toBe('selected');
+      expect(r.tags).toEqual(['@smoke']);
+      expect(r.reasons).toEqual([`${file}: Jev-classified behavior (@mermaid @editor @feature:mermaid-inline-edit)`]);
+      expect(selectAgentFloor([file]).review_paths).toEqual([]);
+    }
   });
 
   it('leaves analytics registration for Jev classification', () => {

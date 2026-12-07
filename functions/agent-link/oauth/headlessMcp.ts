@@ -26,7 +26,7 @@ import { loadAppConfig, loadGrantStore, OAuthConfigError, type OAuthEnv } from '
 import { readUiResource, uiCapability, uiResourceList, withUiMeta } from './mcpApps';
 import type { GateEnv } from './headlessGate';
 import { recordWrite, writeQuotaProps, type WriteQuotaSnapshot } from './writeQuota';
-import type { GrantEvent } from './tokenStore';
+import { loadGrant, type GrantEvent } from './tokenStore';
 import { mixpanelTrack } from '../../service/mixpanelService';
 import { contentIdHash, guardrailErrorKindOf, mermaidDslKindOf } from '../guardTelemetry';
 import { loadClient, type McpTokenRecord } from './asStore';
@@ -44,13 +44,13 @@ import {
   hashSessionId,
   isInternalProbe,
   isTimeout,
-  mintSessionId,
   sessionIdOf,
   type InternalProbeEnv,
-  type McpClientInfo,
   type McpToolOutcome,
 } from '../mcpAnalytics';
 import { siteFactsFor } from './siteFacts';
+import { clientFromRegistration, lastSiteOf, noteSite, openSession, sessionForCall } from './headlessSession';
+import { isAccessTokenUsable, listAccessibleSites, type FetchLike } from './atlassianClient';
 // Retain the existing module API for authenticated clients and tests.
 export { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
 
@@ -199,66 +199,31 @@ async function trackWrite(
 const HEADLESS_PRODUCT_TYPE = 'agent-link-mcp';
 
 /**
- * A re-initialize this soon after the last one, from the same OAuth client
- * reporting the same clientInfo, continues that session: same id, no second
- * `agent_link_mcp_initialized`. Hosts re-run the handshake on every reconnect
- * (8,661 initializes from 57 users in 30 days to 2026-12-04), which made the
- * event a reconnect counter rather than a session counter. Two parallel
- * sessions of one client share an id within the window; that undercount is
- * the price of not keeping per-connection state.
+ * Which site a new session is for, so `_initialized` carries `app_variant` and
+ * `client_domain` like the tool calls (spec §4.2). An initialize names no site:
+ * use the site this user's latest call targeted; for a user with no call on
+ * record yet, the grant's sites when there is exactly one, read with the
+ * stored access token only if it is still valid. Never a token refresh: that
+ * rotates the user's grant, and analytics must not.
  */
-const SESSION_IDLE_MS = 30 * 60 * 1000;
-/** How long a client's last session stays readable for calls that drop the header. */
-const LAST_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
-
-async function lastSessionKey(userId: string, clientId: string): Promise<string> {
-  return `agent-link:mcp-session:${await hashSessionId(`${userId}\n${clientId}`)}`;
-}
-
-async function readLastSession(store: GrantStore, userId: string, clientId: string): Promise<{ sid: string; at: number } | undefined> {
-  try {
-    const raw = await store.get(await lastSessionKey(userId, clientId));
-    const value = raw ? (JSON.parse(raw) as { sid?: unknown; at?: unknown }) : undefined;
-    return typeof value?.sid === 'string' && typeof value.at === 'number' && clientInfoFromSessionId(value.sid)
-      ? { sid: value.sid, at: value.at }
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The session an initialize opens or continues. `save` records it; run it off the response path. */
-export async function openSession(
+async function initializeSite(
+  env: HeadlessEnv,
   store: GrantStore,
+  secret: string,
   userId: string,
-  clientId: string,
-  info: McpClientInfo,
+  fetchImpl: FetchLike,
   nowMs: number,
-): Promise<{ sessionId: string; isNew: boolean; save: () => Promise<void> }> {
-  const last = await readLastSession(store, userId, clientId);
-  const lastInfo = clientInfoFromSessionId(last?.sid);
-  const continues = !!last && !!lastInfo && lastInfo.name === info.name && lastInfo.version === info.version
-    && nowMs - last.at >= 0 && nowMs - last.at < SESSION_IDLE_MS;
-  const sessionId = continues ? last.sid : mintSessionId(info);
-  return {
-    sessionId,
-    isNew: !continues,
-    save: async () => {
-      await store.put(
-        await lastSessionKey(userId, clientId),
-        JSON.stringify({ sid: sessionId, at: nowMs }),
-        { expirationTtl: LAST_SESSION_TTL_SECONDS },
-      );
-    },
-  };
-}
-
-/**
- * The session a tools/call belongs to: the header a compliant client echoes,
- * else this client's last session on record, else none.
- */
-async function callSessionId(request: Request, store: GrantStore, token: McpTokenRecord): Promise<string | undefined> {
-  return sessionIdOf(request) ?? (await readLastSession(store, token.userId, token.clientId))?.sid;
+): Promise<{ cloudId?: string; url?: string }> {
+  const last = await lastSiteOf(env.DB as never, userId);
+  if (last) return { cloudId: last };
+  try {
+    const grant = await loadGrant(store, secret, userId);
+    if (!grant || !isAccessTokenUsable(grant, nowMs)) return {};
+    const sites = await listAccessibleSites(fetchImpl, grant.accessToken);
+    return sites.ok && sites.sites.length === 1 ? { cloudId: sites.sites[0].cloudId, url: sites.sites[0].url } : {};
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -274,10 +239,13 @@ async function trackInitialize(
   params: unknown,
   negotiated: string,
   sessionId: string,
+  site: () => Promise<{ cloudId?: string; url?: string }>,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const info = clientInfoOf(params);
   try {
+    const { cloudId, url } = await site();
+    const facts = await siteFactsFor(env.DB as never, cloudId, url);
     await withTimeout(mixpanelTrack(
       {
         event: 'agent_link_mcp_initialized',
@@ -286,6 +254,9 @@ async function trackInitialize(
         surface: 'mcp',
         mcp_mode: 'headless',
         product_type: HEADLESS_PRODUCT_TYPE,
+        app_variant: facts.appVariant,
+        cloud_id: cloudId,
+        client_domain: facts.clientDomain ?? 'unknown',
         client_declares_ui: clientDeclaresUi(params),
         protocol_version: negotiated,
         mcp_client_name: info.name,
@@ -648,14 +619,20 @@ async function trackToolCall(
     failureStep?: string;
     upstreamStatus?: number;
     identityFailure?: string;
+    /** When the call arrived; the session clock. */
+    atMs: number;
   },
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
-  const [clientName, sessionId, site] = await Promise.all([
+  const nowMs = call.atMs;
+  const [clientName, site] = await Promise.all([
     clientNameFor(store, token.clientId),
-    callSessionId(request, store, token),
-    siteFactsFor(env.DB as never, call.cloudId),
+    siteFactsFor(env.DB as never, call.cloudId, call.clientDomain),
   ]);
+  const { sessionId, source } = await sessionForCall(
+    env.DB as never, token.userId, token.clientId, sessionIdOf(request), clientFromRegistration(clientName), nowMs,
+  );
+  if (sessionId && call.cloudId) await noteSite(env.DB as never, token.userId, sessionId, call.cloudId, nowMs);
   const client = clientInfoFromSessionId(sessionId);
   await withTimeout(mixpanelTrack(
     {
@@ -677,6 +654,7 @@ async function trackToolCall(
       mcp_client_name: client?.name ?? 'unknown',
       mcp_client_version: client?.version ?? 'unknown',
       mcp_session_id: sessionId ? await hashSessionId(sessionId) : undefined,
+      mcp_session_source: source,
       server_version: MCP_SERVER_VERSION,
       internal_probe: isInternalProbe(request, env),
       country: countryOf(request),
@@ -834,11 +812,12 @@ export async function handleHeadlessRpc(
       const negotiated = negotiateProtocolVersion(
         (body.params as { protocolVersion?: unknown } | undefined)?.protocolVersion,
       );
-      const session = await openSession(store, auth.token.userId, auth.token.clientId, clientInfoOf(body.params), now());
-      await defer(session.save().catch(() => undefined));
+      const session = await openSession(env.DB as never, auth.token.userId, auth.token.clientId, clientInfoOf(body.params), now());
       // A continued session is a reconnect, not a new session: no event.
       if (session.isNew) {
-        await defer(trackInitialize(env, request, auth.token.userId, auth.token.clientId, body.params, negotiated, session.sessionId));
+        const userId = auth.token.userId;
+        await defer(trackInitialize(env, request, userId, auth.token.clientId, body.params, negotiated, session.sessionId,
+          () => initializeSite(env, store, ctx.secret, userId, fetchImpl, now())));
       }
       return result(id, {
         protocolVersion: negotiated,
@@ -922,10 +901,11 @@ export async function handleHeadlessRpc(
           clientDomain: clientDomainOf(reachableSites, params.arguments),
           ...extra,
           durationMs: Math.max(0, now() - startedMs),
+          atMs: startedMs,
         }));
       if (!HEADLESS_TOOLS.some((t) => t.name === tool)) {
         // Never the client's string: an unknown name is free text.
-        await defer(trackToolCall(env, request, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', errorCode: 'unknown_tool', durationMs: 0 }));
+        await defer(trackToolCall(env, request, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', errorCode: 'unknown_tool', durationMs: 0, atMs: now() }));
         return error(200, id, RPC_METHOD_NOT_FOUND, `Unknown tool: ${tool}`);
       }
       // Reads need diagram.read; the two write tools need diagram.write. A

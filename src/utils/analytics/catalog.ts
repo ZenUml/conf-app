@@ -1728,9 +1728,10 @@ export type AnalyticsEventName =
   // A view-time backup upload skipped without any request because this
   // account's upload on this page, and the app fallback after it, was refused
   // with a 403 PermissionException in the last 24 h
-  // (utils/attachment/permissionDenialMemo.ts). Properties: page_id,
-  // custom_content_id, attachment_name, suppress_reason, http_status,
-  // suppressed_count, denied_age_ms.
+  // (utils/attachment/permissionDenialMemo.ts), or because another macro on
+  // the same page load was just refused (permissionDenialFlight.ts).
+  // Properties: page_id, custom_content_id, attachment_name, suppress_reason,
+  // suppress_source, http_status, suppressed_count, denied_age_ms.
   | "attachment_upload_suppressed"
   // Daily macro-count inventory snapshots. These are emitted by the
   // Cloudflare snapshot service, not by the browser tracker. Registering them
@@ -2100,6 +2101,14 @@ export type AnalyticsEventName =
   // The server mints the session id at initialize (Mcp-Session-Id); a
   // re-initialize from the same OAuth client with the same clientInfo within
   // 30 minutes continues the session and sends no second `_initialized`.
+  // Since 2026-12-07 sessions live in D1 McpHeadlessSession, decided by one
+  // UPSERT, so concurrent initializes share one session and one event.
+  // `_initialized` also carries `app_variant`, `client_domain` and
+  // `cloud_id` (the site of the user's latest call, else the grant's only
+  // site; 'unknown' when neither). `_tool_called` adds `mcp_session_source`
+  // (AgentLinkMcpSessionSource); a call from a client with no session on
+  // record starts one, named from its OAuth registration when that is a
+  // known host (Claude Code, Cursor).
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
   // The public render endpoint (POST /mcp/render, no sign-in) reuses
@@ -2731,8 +2740,16 @@ export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "invalid_input"
 // `app_variant` instead.
 export type McpProductType = "render-mcp" | "agent-link-mcp";
 
+// How a headless `_tool_called` found its session. 'header' = the
+// Mcp-Session-Id the client echoed; 'last_session' = none sent, so this OAuth
+// client's latest session on record; 'started_by_call' = none on record, so
+// the call started one (client named from its OAuth registration);
+// 'none' = no session could be found or started.
+export type AgentLinkMcpSessionSource = "header" | "last_session" | "started_by_call" | "none";
+
 // Which of our apps the site a headless MCP call targeted has installed
-// (`app_variant`), from its ForgeInstallation rows (oauth/siteFacts.ts).
+// (`app_variant`), from its ForgeInstallation rows (oauth/siteFacts.ts),
+// matched by cloudId or, for rows without one (backfills), by domain.
 // 'multiple' = more than one; 'unknown' = none on record, or no site known.
 export type AgentLinkAppVariant = "lite" | "full" | "diagramly" | "asyncapi" | "multiple" | "unknown";
 

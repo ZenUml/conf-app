@@ -30,6 +30,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ChatBubbleOvalLeftEllipsisIcon from '@heroicons/vue/24/outline/ChatBubbleOvalLeftEllipsisIcon'
 import { openModal } from '@/model/globals/forgeGlobal'
+import EventBus from '@/EventBus'
 import { getSessionReplayId, registerAnalyticsSuperProperties, trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import FeedbackDialog from './FeedbackDialog.vue'
 import { captureFeedbackSurface } from './feedbackCapture'
@@ -84,13 +85,18 @@ function inspectExport() {
   exportOpen.value = !!document.querySelector('.export-modal-backdrop')
 }
 
+// ADR-0013 release 3, Figma 03.09 R1: "Send feedback" on the refused notice.
+const onOpenFeedbackRequest = () => { void openFeedback() }
+
 onMounted(() => {
+  EventBus.$on('open-feedback', onOpenFeedbackRequest)
   scheduleDiscoveryNudge()
   inspectExport()
   observer = new MutationObserver(inspectExport)
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] })
 })
 onBeforeUnmount(() => {
+  EventBus.$off('open-feedback', onOpenFeedbackRequest)
   observer?.disconnect()
   stopCaptureServer?.()
   clearTimeout(nudgeOpenTimer)

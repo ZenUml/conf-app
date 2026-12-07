@@ -123,11 +123,36 @@ class FigmaMcpTest(unittest.TestCase):
         self.assertEqual(out["daily"][-2], {"day": "12-03", "active": 1})
         self.assertEqual(out["daily"][0]["day"], "11-21")
 
-    def test_jql_filters_the_product_and_window(self):
-        script = figmamcp.jql(NOW)
-        self.assertIn("px_usage", script)
-        self.assertIn("figmamcp", script)
-        self.assertIn("2026-11-19", script)  # 14 local days plus one day of UTC slack
+    def test_query_asks_the_export_for_the_product_and_window(self):
+        spec = figmamcp.query(NOW)
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-03"))  # UTC days; NOW is 3 Dec 23:00 UTC
+        self.assertEqual(spec["events"], ["px_usage"])
+        self.assertEqual(spec["where"], 'properties["product"]=="figmamcp"')
+
+    def test_export_events_become_the_rows_the_old_jql_returned(self):
+        def ev(ident, at, ok=0, err=0, internal=False, product="figmamcp"):
+            return {"event": "px_usage", "properties": {"time": int(at.timestamp()), "distinct_id": ident,
+                                                         "calls_ok": ok, "calls_err": err, "is_internal": internal,
+                                                         "product": product}}
+        at = dt.datetime(2026, 12, 4, 1, 10, tzinfo=MEL)
+        events = [ev("i1", at, ok=2), ev("i1", at.replace(minute=50), err=1),  # same hour: summed
+                  ev("i1", at + dt.timedelta(hours=1), ok=1),
+                  ev("i2", at, internal=True),  # no calls: kept with value 0, as JQL did; build() drops it
+                  ev("i3", at, ok=5, product="passetta")]  # other product: dropped
+        rows = sorted(figmamcp.rows_from_events(events), key=lambda r: (r["key"][0], r["key"][1]))
+        self.assertEqual(rows, [{"key": ["i1", hour(at), False], "value": 3},
+                                {"key": ["i1", hour(at) + 1, False], "value": 1},
+                                {"key": ["i2", hour(at), True], "value": 0}])
+
+    def test_to_date_is_never_after_the_utc_date(self):
+        early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=MEL)  # still 6 Dec in UTC
+        self.assertEqual(figmamcp.query(early)["to_date"], "2026-12-06")
+
+    def test_fetch_runs_the_query_through_the_runner(self):
+        specs = []
+        out = figmamcp.fetch(runner=lambda spec: specs.append(spec) or [], now=NOW)
+        self.assertEqual(specs, [figmamcp.query(NOW)])
+        self.assertEqual(out["active_7d"], 0)
 
 
 class DiagramlyTest(unittest.TestCase):
@@ -151,11 +176,28 @@ class DiagramlyTest(unittest.TestCase):
         self.assertEqual(calls, [(dt.date(2026, 11, 20), dt.date(2026, 12, 4))])
         self.assertEqual(out["daily"][-1]["users"], 5)
 
-    def test_jql_filters_match_the_confirmed_definition(self):
-        script = diagramly.jql(dt.date(2026, 11, 20), dt.date(2026, 12, 4))
-        for part in ("diagram_generated", "product_type=='diagramly-web'", "environment=='production'",
-                     "p.user_id", "p.diagram_id", "2026-11-19", "2026-12-04"):
-            self.assertIn(part, script)
+    def test_query_asks_the_export_for_the_confirmed_definition(self):
+        spec = diagramly.query(dt.date(2026, 11, 20), dt.date(2026, 12, 4), NOW)
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-19", "2026-12-03"))  # NOW is 3 Dec in UTC
+        self.assertEqual(spec["events"], ["diagram_generated"])
+        self.assertIn('properties["product_type"]=="diagramly-web"', spec["where"])
+        self.assertIn('properties["environment"]=="production"', spec["where"])
+
+    def test_to_date_is_never_after_the_utc_date(self):
+        early = dt.datetime(2026, 12, 7, 8, 0, tzinfo=MEL)
+        spec = diagramly.query(dt.date(2026, 11, 23), dt.date(2026, 12, 7), early)
+        self.assertEqual((spec["from_date"], spec["to_date"]), ("2026-11-22", "2026-12-06"))
+
+    def test_export_events_are_filtered_like_the_old_jql(self):
+        def ev(user, at, diagram="d1", product_type="diagramly-web", environment="production"):
+            return {"event": "diagram_generated", "properties": {
+                "time": int(at.timestamp()), "user_id": user, "diagram_id": diagram,
+                "product_type": product_type, "environment": environment}}
+        at = dt.datetime(2026, 12, 4, 9, 0, tzinfo=MEL)
+        events = [ev("u1", at), ev("u1", at), ev("u2", at), ev("", at), ev("u3", at, diagram=None),
+                  ev("u4", at, product_type="lite"), ev("u5", at, environment="staging")]
+        self.assertEqual(diagramly.rows_from_events(events),
+                         [{"key": [hour(at), "u1"], "value": 2}, {"key": [hour(at), "u2"], "value": 1}])
 
     def test_mixpanel_rows_become_distinct_users_per_melbourne_day(self):
         def hour(*args):

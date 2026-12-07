@@ -46,27 +46,43 @@ function variantOf(appIds: string | null | undefined): AppVariant {
   return found.size === 1 ? [...found][0] : 'multiple';
 }
 
-export async function siteFactsFor(db: SiteDb | undefined, cloudId: string | undefined): Promise<SiteFacts> {
-  if (!db || !cloudId) return { appVariant: 'unknown' };
-  const cached = cache.get(cloudId);
+/**
+ * `knownDomain` is the site's domain when the caller already has it (a call
+ * whose site came from accessible-resources). It matters for installs whose
+ * ForgeInstallation row has no cloudId: 919 of 1,246 rows on 2026-12-07, most
+ * of them `backfill` rows that carry only clientDomain. Those are matched by
+ * domain, so a site D1 knows only by name is not reported 'unknown'.
+ */
+export async function siteFactsFor(db: SiteDb | undefined, cloudId: string | undefined, knownDomain?: string): Promise<SiteFacts> {
+  if (!db || !cloudId) return { clientDomain: bareDomain(knownDomain), appVariant: 'unknown' };
+  const key = `${cloudId}\n${bareDomain(knownDomain) ?? ''}`;
+  const cached = cache.get(key);
   if (cached) return cached;
   try {
     const row = await db.prepare(
-      `SELECT
-         COALESCE(
+      `WITH site AS (
+         SELECT COALESCE(
            (SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ?1 AND clientDomain != ''),
            (SELECT clientDomain FROM ForgeInstallation
              WHERE cloudId = ?1 AND clientDomain IS NOT NULL AND clientDomain != ''
-             ORDER BY createdAt DESC LIMIT 1)
-         ) AS clientDomain,
-         (SELECT group_concat(DISTINCT appId) FROM ForgeInstallation WHERE cloudId = ?1) AS appIds`,
-    ).bind(cloudId).first<{ clientDomain?: string | null; appIds?: string | null }>();
-    const facts = { clientDomain: bareDomain(row?.clientDomain), appVariant: variantOf(row?.appIds) };
+             ORDER BY createdAt DESC LIMIT 1),
+           ?2
+         ) AS clientDomain
+       ),
+       bare AS (SELECT LOWER(REPLACE(clientDomain, '.atlassian.net', '')) AS d, clientDomain FROM site)
+       SELECT bare.clientDomain AS clientDomain,
+         (SELECT group_concat(DISTINCT appId) FROM ForgeInstallation f
+           WHERE f.cloudId = ?1
+              OR (f.cloudId IS NULL AND bare.d IS NOT NULL AND bare.d != ''
+                  AND LOWER(REPLACE(f.clientDomain, '.atlassian.net', '')) = bare.d)) AS appIds
+       FROM bare`,
+    ).bind(cloudId, bareDomain(knownDomain) ?? null).first<{ clientDomain?: string | null; appIds?: string | null }>();
+    const facts = { clientDomain: bareDomain(row?.clientDomain ?? knownDomain), appVariant: variantOf(row?.appIds) };
     if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
-    cache.set(cloudId, facts);
+    cache.set(key, facts);
     return facts;
   } catch {
-    return { appVariant: 'unknown' };
+    return { clientDomain: bareDomain(knownDomain), appVariant: 'unknown' };
   }
 }
 

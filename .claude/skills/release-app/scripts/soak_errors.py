@@ -5,7 +5,9 @@ Window: from the Lite release's publishedAt (--since) to now. Baseline: the
 same clock window 7 and 14 days earlier for growth, 7..28 days earlier for
 new signatures (same weekday and hours, so daily and weekly cycles cancel). Counts Lite (`product_type=lite`)
 error events from real tenants, grouped by the error radar's signature and
-weighted by 1/sample_rate, exactly as the radar does.
+weighted by 1/sample_rate, exactly as the radar does. Reads Mixpanel Raw
+Export (JQL is refused since 2026-12-02) and groups it with soak_aggregate.js,
+which reuses the radar's signature.js. Needs `node` on the path.
 
 BLOCK when either is true:
   - all errors together > TOTAL_RATIO x the baseline median and >= TOTAL_MIN_DELTA above it;
@@ -19,8 +21,15 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
+import shutil
 import statistics
+import subprocess
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,33 +64,52 @@ def windows(since, now):
     return out
 
 
-def jql_script(variant, wins):
-    with open(os.path.join(radar.HERE, "signature.js")) as f:
-        signature_js = f.read().split("if (typeof module")[0]
+def export(first_day, last_day, where, retries=4):
+    """Open a Raw Export stream (JSON lines) of [first_day, last_day], filtered by `where`.
+
+    JQL answers 403 for both service accounts since 2026-12-02; the error radar
+    reads Raw Export too (same URL, auth and error prefilter).
+    """
+    from_date, to_date = first_day.isoformat(), last_day.isoformat()
+    for attempt in range(retries):
+        q = urllib.parse.urlencode({"project_id": radar.PROJECT_ID, "from_date": from_date,
+                                    "to_date": to_date, "where": where})
+        req = urllib.request.Request(radar.EXPORT_URL + "?" + q)
+        req.add_header("Authorization", radar.auth_header())
+        try:
+            return urllib.request.urlopen(req, timeout=600)
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")
+            today = re.search(r"today=(\d{4}-\d{2}-\d{2})", msg)
+            if e.code == 400 and today and attempt < retries - 1:
+                to_date = today.group(1)  # the padding ran past the project's today
+                continue
+            if e.code == 429 and attempt < retries - 1:
+                time.sleep(60 * (attempt + 1))
+                continue
+            raise RuntimeError(f"Export HTTP {e.code}: {msg[:300]}") from None
+    raise RuntimeError("Export retries exhausted")
+
+
+def fetch_rows(variant, wins):
+    """Rows keyed [window, signature, tenant] -> {sum, count}, built by soak_aggregate.js."""
     first = dt.datetime.fromtimestamp(wins[-1][0] / 1000, dt.timezone.utc).date() - dt.timedelta(days=1)
     last = dt.datetime.fromtimestamp(wins[0][1] / 1000, dt.timezone.utc).date() + dt.timedelta(days=1)
-    return signature_js + f"""
-var INTERNAL = {json.dumps(radar.INTERNAL_DOMAINS)};
-var WINDOWS = {json.dumps(wins)};
-function domainOf(e) {{ return e.properties.client_domain || '(none)'; }}
-function isInternal(d) {{
-  for (var i = 0; i < INTERNAL.length; i++) if (d.indexOf(INTERNAL[i]) !== -1) return true;
-  return false;
-}}
-function windowOf(e) {{
-  for (var i = 0; i < WINDOWS.length; i++) if (e.time >= WINDOWS[i][0] && e.time < WINDOWS[i][1]) return i;
-  return -1;
-}}
-function main() {{
-  return Events({{ from_date: '{first.isoformat()}', to_date: '{last.isoformat()}' }})
-    .filter(function (e) {{
-      return e.properties.product_type === {json.dumps(variant)} && windowOf(e) >= 0
-        && radarIsErrorEvent(e.name, e.properties) && !isInternal(domainOf(e));
-    }})
-    .groupBy([windowOf, function (e) {{ return radarSignature(e.name, e.properties); }}, domainOf],
-      mixpanel.reducer.numeric_summary(function (e) {{ return 1 / (Number(e.properties.sample_rate) || 1); }}));
-}}
-"""
+    where = f'({radar.EXPORT_WHERE}) and properties["product_type"] == {json.dumps(variant)}'
+    opts = json.dumps({"variant": variant, "internal": radar.INTERNAL_DOMAINS, "windows": wins})
+    stream = export(first, last, where)
+    proc = subprocess.Popen(["node", os.path.join(HERE, "soak_aggregate.js"), opts],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        with stream:
+            shutil.copyfileobj(stream, proc.stdin)
+    finally:
+        proc.stdin.close()
+    with proc.stdout:
+        out = proc.stdout.read()
+    if proc.wait() != 0:
+        raise RuntimeError(f"soak_aggregate.js exited {proc.returncode}")
+    return json.loads(out)
 
 
 def aggregate(rows):
@@ -129,7 +157,7 @@ def main(argv=None):
     ap.add_argument("--since", required=True, help="soak start, ISO 8601 (the Lite release's publishedAt)")
     ap.add_argument("--now", help="soak end, ISO 8601 (default: now)")
     ap.add_argument("--variant", default="lite", help="product_type to check (default: lite)")
-    ap.add_argument("--input", help="read Mixpanel rows from this file instead of querying")
+    ap.add_argument("--input", help="read rows ([window, signature, tenant] -> {sum, count}) from this file instead of querying")
     args = ap.parse_args(argv)
     since = parse_time(args.since)
     now = parse_time(args.now) if args.now else dt.datetime.now(dt.timezone.utc)
@@ -139,7 +167,7 @@ def main(argv=None):
             with open(args.input) as f:
                 rows = json.load(f)
         else:
-            rows = radar.run_jql(jql_script(args.variant, windows(since, now)))
+            rows = fetch_rows(args.variant, windows(since, now))
     except (Exception, SystemExit) as e:  # noqa: BLE001 - any failure means "not checked"
         print(f"BLOCK: {args.variant} error check could not query Mixpanel: {e}")
         return 2

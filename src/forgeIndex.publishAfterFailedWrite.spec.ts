@@ -190,8 +190,12 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     }
     expect(h.view.submit).not.toHaveBeenCalled();
     expect(h.view.close).not.toHaveBeenCalled();
-    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Couldn't save your changes") }));
-    expect(await emitted()).toContain('save-error');
+    // Figma 03.09 P3a (owner 2026-12-06): the editor shows the persistent
+    // notice, not a timed toast.
+    expect(h.toast).not.toHaveBeenCalled();
+    const names = await emitted();
+    expect(names).toContain('save-error');
+    expect(names).toContain('local-copy-failed');
   });
 
   it('E1 (proven missing permission) commits and closes with state Failed (ADR 5.1, review item 9)', async () => {
@@ -204,13 +208,16 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(h.toast).not.toHaveBeenCalled();
   });
 
-  it.each([400, 413, 422])('a permanent %s is refused (E2): editor open, neutral line, nothing committed (review item 5)', async (status) => {
+  it.each([400, 413, 422])('a permanent %s is refused (E2): editor open, refused notice, nothing committed (review item 5)', async (status) => {
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Bad'), { status }));
     const save = await loadSaveHandler();
     await save();
     expect(h.view.submit).not.toHaveBeenCalled();
     expect(h.view.close).not.toHaveBeenCalled();
-    expect(await emitted()).toContain('save-failed-transient');
+    // Figma 03.09 R1 (owner 2026-12-06): its own notice, not the neutral line.
+    const names = await emitted();
+    expect(names).toContain('save-refused');
+    expect(names).not.toContain('save-failed-transient');
     expect(localCopyKeys()).toEqual([]);
   });
 

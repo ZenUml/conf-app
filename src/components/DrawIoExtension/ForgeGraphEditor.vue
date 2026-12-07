@@ -63,7 +63,7 @@ import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCached
 import { toast } from "@/utils/toast";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
-import { DRAFT_WRITE_FAILED_MESSAGE } from "@/model/sync/syncStatus";
+import { dismissSaveFailureNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
 import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
@@ -120,6 +120,37 @@ export default {
     }
   },
   methods: {
+    // Publish what the editor holds (the last 'save' or autosave XML). Called
+    // from DrawIO's Publish and from the release-3 notice (Figma 03.09).
+    async publishCurrent() {
+      dismissSaveFailureNotice();
+      window.graphXml = this.diagramXml;
+      // ensureTitle may block on user input (title prompt) — only show the
+      // "Publishing…" overlay once a title exists and the actual upload starts.
+      await window.ensureTitle();
+      // Record acceptance if the title still showing is the AI-generated one
+      // (no-op when the user typed their own). Mirrors forgeIndex.ts's save
+      // handler for the code editors.
+      notifyAiTitleSaved({
+        title: this.$store?.state?.diagram?.title,
+        contentId: this.$store?.state?.diagram?.id,
+      });
+      this.publishing = true;
+      const published = await this.saveGraphAndExit({
+        graphXml: this.diagramXml,
+        boardGraphXml: this.boardXml,
+      });
+      // On success the redirect (view.submit/close) tears down this modal, so
+      // the overlay stays up until it closes. On failure saveGraphAndExit has
+      // already toasted and kept the editor open — clear the overlay to retry.
+      if (!published) {
+        this.publishing = false;
+      }
+    },
+    showFailureNotice(kind) {
+      // No "Copy code": the Graph editor has no code pane (Figma 03.09).
+      showSaveFailureNotice(kind, { publish: () => { void this.publishCurrent(); } });
+    },
     sendToFrame(data) {
       if (this.$refs.drawioFrame) {
         this.$refs.drawioFrame.contentWindow?.postMessage(JSON.stringify(data), '*');
@@ -318,6 +349,8 @@ export default {
       mcpPromoXml: '',
       publishing: false,
       saveFailedTransientListener: null,
+      saveRefusedListener: null,
+      localCopyFailedListener: null,
       closeGuardOff: null,
       closeOutcomeOff: null,
       diagramXml: this.graphXml || '',
@@ -407,28 +440,7 @@ export default {
         // and the GraphViewer used in the read path both accept either
         // <mxfile> or raw <mxGraphModel>.
         this.setXmlForMode(this.editorMode, payload.xml);
-        window.graphXml = this.diagramXml;
-        // ensureTitle may block on user input (title prompt) — only show the
-        // "Publishing…" overlay once a title exists and the actual upload starts.
-        await window.ensureTitle();
-        // Record acceptance if the title still showing is the AI-generated one
-        // (no-op when the user typed their own). Mirrors forgeIndex.ts's save
-        // handler for the code editors.
-        notifyAiTitleSaved({
-          title: this.$store?.state?.diagram?.title,
-          contentId: this.$store?.state?.diagram?.id,
-        });
-        this.publishing = true;
-        const published = await this.saveGraphAndExit({
-          graphXml: this.diagramXml,
-          boardGraphXml: this.boardXml,
-        });
-        // On success the redirect (view.submit/close) tears down this modal, so
-        // the overlay stays up until it closes. On failure saveGraphAndExit has
-        // already toasted and kept the editor open — clear the overlay to retry.
-        if (!published) {
-          this.publishing = false;
-        }
+        await this.publishCurrent();
       }
       // Note: noExitBtn=1 in the iframe URL suppresses DrawIO's standalone
       // Exit button, so we no longer receive payload.event === 'exit'.
@@ -437,6 +449,7 @@ export default {
     };
     window.addEventListener('message', this.messageListener);
   },
+
   beforeUnmount() {
     this.isUnmounted = true;
     clearFeedbackDock();
@@ -447,6 +460,9 @@ export default {
     if (this.savedListener) EventBus.$off('saved', this.savedListener);
     if (this.publishCommittingListener) EventBus.$off('publish-committing', this.publishCommittingListener);
     if (this.saveFailedTransientListener) EventBus.$off('save-failed-transient', this.saveFailedTransientListener);
+    if (this.saveRefusedListener) EventBus.$off('save-refused', this.saveRefusedListener);
+    if (this.localCopyFailedListener) EventBus.$off('local-copy-failed', this.localCopyFailedListener);
+    dismissSaveFailureNotice();
     if (this.publishCommitFailedListener) EventBus.$off('publish-commit-failed', this.publishCommitFailedListener);
     if (this.restoreListener) EventBus.$off('draft-restore', this.restoreListener);
     if (this.messageListener) window.removeEventListener('message', this.messageListener);
@@ -466,7 +482,7 @@ export default {
     setLocalFirstDraftRules(this.localFirstOn);
     if (this.localFirstOn) {
       // ADR-0013 G1 (P3): said once per editor session.
-      onDraftWriteFailed(() => toast({ message: DRAFT_WRITE_FAILED_MESSAGE, duration: 10000 }));
+      onDraftWriteFailed(() => this.showFailureNotice('draft-write-failed'));
     } else {
       // Release 2: no notice for a failed draft write.
       resetDraftWriteFailureNotice();
@@ -556,6 +572,25 @@ export default {
       else toast({ message: GENERIC_SAVE_FAILED_MESSAGE, duration: 5000 });
     };
     EventBus.$on('save-failed-transient', this.saveFailedTransientListener);
+
+    // Release 3 only (forge-graph-editor.ts emits these with
+    // local-first-sync-enabled ON), Figma 03.09. Refused (R1) claims the
+    // changes are kept only when the draft write is proven; otherwise P3a.
+    this.saveRefusedListener = () => {
+      this.publishing = false;
+      const kept = flushDraftForSaveFailure(this.draftScope, {
+        code: this.xmlForMode(this.editorMode) || this.diagramXml || '',
+        title: this.$store?.state?.diagram?.title || this.doc?.title || '',
+        graphEditorMode: this.editorMode,
+      });
+      this.showFailureNotice(kept ? 'refused' : 'local-copy-failed');
+    };
+    EventBus.$on('save-refused', this.saveRefusedListener);
+    this.localCopyFailedListener = () => {
+      this.publishing = false;
+      this.showFailureNotice('local-copy-failed');
+    };
+    EventBus.$on('local-copy-failed', this.localCopyFailedListener);
 
 
     // view.submit / view.close threw after commit: the macro still points at

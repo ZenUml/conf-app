@@ -70,6 +70,7 @@ import type {
   AgentLinkMcpToolOutcome,
   McpProductType,
   AgentLinkAppVariant,
+  AgentLinkMcpSessionSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -1452,10 +1453,18 @@ export type AnalyticsProperties = {
   // True on calls from our own checks (CI smoke, release verification, E2E),
   // which have no user or site for `is_internal_client_domain` to read. The
   // server decides: the x-zenuml-internal-probe header must equal its
-  // MCP_INTERNAL_PROBE_KEY secret; clientInfo and `?via=internal` never count. Since MCP tracking v1 both
-  // MCP servers send false otherwise. False is not proof of a customer: a
+  // MCP_INTERNAL_PROBE_KEY secret; clientInfo and `?via=internal` never
+  // count. Since MCP tracking v1 both MCP servers send false otherwise. False is not proof of a customer: a
   // person on the team testing a connector looks the same.
   internal_probe?: boolean;
+  // Render endpoint: true when the request comes from a known internet
+  // scanner (clientInfo `internet-census-mcp-scanner`, or a CensysInspect
+  // User-Agent), decided server-side (mcpAnalytics.ts isKnownBot). Separate
+  // from `internal_probe`, which marks our own traffic.
+  is_bot?: boolean;
+  // Headless `_tool_called`: how the call's session was found
+  // (AgentLinkMcpSessionSource).
+  mcp_session_source?: AgentLinkMcpSessionSource;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.
   mcp_channel?: AgentLinkMcpChannel;
@@ -1646,6 +1655,10 @@ export type AnalyticsProperties = {
   // attachment_upload_failed: `denial_memoized` is true on the failure that
   // started such a window.
   suppress_reason?: 'permission_denied';
+  // Where the denial was known from: 'memo' = the 24 h localStorage memo of an
+  // earlier load; 'in_flight' = this page load, from the first macro's upload
+  // that the other macro iframes waited for (permissionDenialFlight.ts).
+  suppress_source?: 'memo' | 'in_flight';
   suppressed_count?: number;
   denied_age_ms?: number;
   denial_memoized?: boolean;

@@ -22,9 +22,12 @@ export const view = {
   close: async () => {},
 }
 
+// The real router and Modal methods return Promises and app code chains on them
+// (openUrl: `router.open(url).catch(...)`), so the stub resolves instead of
+// returning undefined.
 export const router = {
-  open: (_url: string) => {},
-  navigate: (_url: string) => {},
+  open: async (_url: string) => {},
+  navigate: async (_url: string) => {},
 }
 
 /**
@@ -80,6 +83,6 @@ export const invoke = async (_name: string, _payload?: any) => ({})
 
 export class Modal {
   constructor(_opts: any) {}
-  open() {}
-  close() {}
+  async open() {}
+  async close() {}
 }

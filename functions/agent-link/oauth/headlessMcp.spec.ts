@@ -8,6 +8,36 @@ import { issueAccessToken, saveClient, type GrantStoreLike } from './asStore';
 import { loadGrant, saveGrant } from './tokenStore';
 import { resourceFor } from './asMetadata';
 import type { FetchLike } from './atlassianClient';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+
+/**
+ * D1 for the headless MCP: McpHeadlessSession is real SQLite (migration 0042),
+ * so the session UPSERT runs as it does in production; siteFacts.ts's lookup
+ * answers with the given row.
+ */
+function sessionDb(site: { clientDomain?: string | null; appIds?: string | null } | null = null) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(resolve(process.cwd(), 'functions/migrations/0042_mcp_headless_session.sql'), 'utf8'));
+  return {
+    prepare(sql: string) {
+      return {
+        bind(...values: unknown[]) {
+          const real = sql.includes('McpHeadlessSession');
+          const stmt = {
+            bind: () => stmt,
+            first: async () => (real ? ((db.prepare(sql).get(...(values as never[])) as unknown) ?? null) : site),
+            run: async () => (real ? db.prepare(sql).run(...(values as never[])) : undefined),
+          };
+          return stmt;
+        },
+      };
+    },
+  };
+}
 
 const ORIGIN = 'https://conf-stg-lite.zenuml.com';
 const MCP = `${ORIGIN}/agent-link/mcp`;
@@ -826,7 +856,7 @@ describe('MCP tracking v1 (headless)', () => {
       accessTokenExpiresAtMs: Date.now() + 3_600_000,
       scope: 'read:page:confluence',
     });
-    const DB = { prepare: () => ({ bind: () => ({ first: async () => site }) }) };
+    const DB = sessionDb(site);
     return { ...env, env: { ...env.env, DB: DB as never, MIXPANEL_TOKEN: 'mp-token' } };
   }
 
@@ -899,7 +929,91 @@ describe('MCP tracking v1 (headless)', () => {
         oauth_client_name: 'unknown',
       }));
     }
+    expect(calls.map((c) => c.properties.mcp_session_source)).toEqual(['header', 'last_session']);
     expect(calls[0].properties.country).toBe('JP');
+  });
+
+  it('sends one agent_link_mcp_initialized for concurrent initializes of one client', async () => {
+    // 2026-12-07 02:42:36: five initializes in the same second, five sessions.
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 7, 2, 42, 36);
+    const info = { clientInfo: { name: 'claude-code', version: '2.1.302' } };
+    const responses = await Promise.all([0, 1, 2, 3, 4].map((i) => send(env, token, 'initialize', info, {}, t0 + i)));
+    const ids = new Set(responses.map((r) => r.headers.get('Mcp-Session-Id')));
+    expect(ids.size).toBe(1);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(1);
+  });
+
+  it('keeps one session per clientInfo when several share an OAuth client', async () => {
+    // 2026-12-07 00:10-00:18: claude-code 2.1.337 and 2.1.339 alternating on one
+    // OAuth client overwrote each other's only slot, so each reconnect was new.
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 7, 0, 10);
+    const a = { clientInfo: { name: 'claude-code', version: '2.1.337' } };
+    const b = { clientInfo: { name: 'claude-code', version: '2.1.339' } };
+    const ids: Array<string | null> = [];
+    for (const [i, info] of [a, b, a, b].entries()) {
+      ids.push((await send(env, token, 'initialize', info, {}, t0 + i * 2 * 60_000)).headers.get('Mcp-Session-Id'));
+    }
+    expect(ids[2]).toBe(ids[0]);
+    expect(ids[3]).toBe(ids[1]);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(2);
+  });
+
+  it('puts app_variant and client_domain on agent_link_mcp_initialized', async () => {
+    const events = captureEvents();
+    // No call on record yet: the grant's only site (cloud-1 → one.atlassian.net).
+    const env = await trackedEnv({ clientDomain: 'one.atlassian.net', appIds: LITE_APP });
+    const token = await tokenFor(env.store);
+    await send(env, token, 'initialize', { clientInfo: { name: 'claude-code', version: '1' } });
+    expect(events[0].properties).toEqual(expect.objectContaining({
+      cloud_id: 'cloud-1',
+      client_domain: 'one',
+      app_variant: 'lite',
+    }));
+
+    // After a call, the site that call targeted, for any client of the user.
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } });
+    await send(env, token, 'initialize', { clientInfo: { name: 'cursor-vscode', version: '1.0.0' } });
+    const inits = events.filter((e) => e.event === 'agent_link_mcp_initialized');
+    expect(inits[1].properties).toEqual(expect.objectContaining({ cloud_id: SITE, app_variant: 'lite' }));
+  });
+
+  it('sends unknown site facts on initialize, never a token refresh, when the stored token has expired', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'one', appIds: LITE_APP });
+    await saveGrant(env.store, 'grant-key', ACCOUNT, {
+      accessToken: 'at-old',
+      refreshToken: 'rt-1',
+      accessTokenExpiresAtMs: Date.now() - 1000,
+      scope: 'read:page:confluence',
+    });
+    const { fetchImpl, calls } = atlassianFetch();
+    const request = rpc(await tokenFor(env.store), 'initialize', { clientInfo: { name: 'c', version: '1' } });
+    await handleHeadlessRpc(request, env.env, await request.clone().json(), { fetchImpl });
+    expect(calls).toEqual([]);
+    expect(events[0].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown' }));
+  });
+
+  it('names a client that never initialized from its registration, and groups its calls', async () => {
+    // A Claude Code connection opened before the v1 deploy never re-ran
+    // initialize, sent no Mcp-Session-Id, and had no session on record.
+    const events = captureEvents();
+    const env = await trackedEnv();
+    await saveClient(env.store, { clientId: 'client-A', redirectUris: ['http://localhost/cb'], clientName: 'Claude Code (zenuml)', createdAtMs: 1 });
+    const token = await tokenFor(env.store);
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    const calls = events.filter((e) => e.event === 'agent_link_mcp_tool_called').map((e) => e.properties);
+    expect(calls[0]).toEqual(expect.objectContaining({ mcp_client_name: 'claude-code', mcp_session_source: 'started_by_call' }));
+    expect(calls[1]).toEqual(expect.objectContaining({ mcp_client_name: 'claude-code', mcp_session_source: 'last_session' }));
+    expect(calls[0].mcp_session_id).toBeTruthy();
+    expect(calls[1].mcp_session_id).toBe(calls[0].mcp_session_id);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(0);
   });
 
   it('sends unknown client and no session when none was ever opened', async () => {
@@ -909,6 +1023,7 @@ describe('MCP tracking v1 (headless)', () => {
     await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { 'Mcp-Session-Id': 'forged' });
     expect(events[0].properties).toEqual(expect.objectContaining({ mcp_client_name: 'unknown', mcp_client_version: 'unknown' }));
     expect(events[0].properties.mcp_session_id).toBeUndefined();
+    expect(events[0].properties.mcp_session_source).toBe('none');
   });
 
   it('falls back to the domain D1 holds for the cloud id, then to unknown', async () => {

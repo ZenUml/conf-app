@@ -30,7 +30,9 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import statistics
+import subprocess
 import sys
 import time
 import urllib.error
@@ -41,10 +43,17 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "../../../.."))
 PROJECT_ID = 3373228
-JQL_URL = "https://mixpanel.com/api/query/jql"
+EXPORT_URL = "https://data.mixpanel.com/api/2.0/export"
+# Server-side prefilter for Raw Export: a superset of radarIsErrorEvent
+# (`where` has no ends-with, so "save_failed_diagnosed" also matches);
+# aggregate.js applies the exact rule.
+ERROR_NAME_FRAGMENTS = ["_failed", "_error", "_missing", "_timeout", "_exception", "orphan_observed"]
+EXPORT_WHERE = " or ".join(
+    [f'"{f}" in properties["$event_name"]' for f in ERROR_NAME_FRAGMENTS]
+    + ['properties["event_category"] == "error"'])
 BOARD_URL = "https://mixpanel.com/project/3373228/view/3879592/app/boards#id=11235796"
 
-# Public baseline from the mixpanel skill (JQL has no computed properties, so
+# Public baseline from the mixpanel skill (Raw Export has no computed properties, so
 # `is_internal_client_domain` is not available here). Contains-match.
 INTERNAL_DOMAINS = [
     "zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod",
@@ -105,61 +114,53 @@ def auth_header():
     return "Basic " + base64.b64encode(token.encode()).decode()
 
 
-def run_jql(script, retries=5):
-    data = urllib.parse.urlencode({"script": script, "project_id": PROJECT_ID}).encode()
+def fetch(first_day, last_day, retries=4):
+    """Raw Export of the error events in [first_day, last_day], aggregated by aggregate.js.
+
+    Returns {"counts": [...], "users": [...]} in the row shape the JQL query
+    used to return. JQL is refused for both service accounts (403 since
+    2026-12-02), so the radar reads Raw Export, which the query account may use.
+    """
+    # Project-timezone day boundaries differ from UTC; pad and re-bucket by UTC.
+    from_date = (first_day - dt.timedelta(days=1)).isoformat()
+    to_date = (last_day + dt.timedelta(days=1)).isoformat()
     for attempt in range(retries):
-        req = urllib.request.Request(JQL_URL, data=data, method="POST")
+        q = urllib.parse.urlencode({"project_id": PROJECT_ID, "from_date": from_date,
+                                    "to_date": to_date, "where": EXPORT_WHERE})
+        req = urllib.request.Request(EXPORT_URL + "?" + q)
         req.add_header("Authorization", auth_header())
         try:
-            with urllib.request.urlopen(req, timeout=300) as resp:
-                return json.loads(resp.read().decode())
+            resp = urllib.request.urlopen(req, timeout=600)
         except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")
+            today = re.search(r"today=(\d{4}-\d{2}-\d{2})", msg)
+            if e.code == 400 and today and attempt < retries - 1:
+                to_date = today.group(1)  # the padding ran past the project's today
+                continue
             if e.code == 429 and attempt < retries - 1:
                 wait = 60 * (attempt + 1)
                 print(f"rate limited, waiting {wait}s", file=sys.stderr)
                 time.sleep(wait)
                 continue
-            body = e.read().decode(errors="replace")[:300]
-            raise RuntimeError(f"JQL HTTP {e.code}: {body}") from None
-    raise RuntimeError("JQL retries exhausted")
+            raise RuntimeError(f"Export HTTP {e.code}: {msg[:300]}") from None
+        with resp:
+            return aggregate(resp)
+    raise RuntimeError("Export retries exhausted")
 
 
-def jql_script(from_date, to_date, mode):
-    with open(os.path.join(HERE, "signature.js")) as f:
-        signature_js = f.read().split("if (typeof module")[0]
-    internal = json.dumps(INTERNAL_DOMAINS)
-    if mode == "counts":
-        tail = """
-    .groupBy([day, sig, domain, version], mixpanel.reducer.numeric_summary(weight));"""
-    else:
-        tail = """
-    .groupBy([day, sig, function (e) { return e.distinct_id; }], mixpanel.reducer.null())
-    .groupBy([function (r) { return r.key[0]; }, function (r) { return r.key[1]; }], mixpanel.reducer.count());"""
-    return signature_js + f"""
-var INTERNAL = {internal};
-function domainOf(e) {{ return e.properties.client_domain || '(none)'; }}
-function isInternal(d) {{
-  for (var i = 0; i < INTERNAL.length; i++) if (d.indexOf(INTERNAL[i]) !== -1) return true;
-  return false;
-}}
-function day(e) {{ return new Date(e.time).toISOString().slice(0, 10); }}
-function sig(e) {{ return radarSignature(e.name, e.properties); }}
-function domain(e) {{ return domainOf(e); }}
-function version(e) {{ return e.properties.app_version || '-'; }}
-function weight(e) {{ return 1 / (Number(e.properties.sample_rate) || 1); }}
-function main() {{
-  return Events({{ from_date: '{from_date}', to_date: '{to_date}' }})
-    .filter(function (e) {{ return radarIsErrorEvent(e.name, e.properties) && !isInternal(domainOf(e)); }})""" + tail + "\n}\n"
-
-
-def fetch(first_day, last_day):
-    # Project-timezone day boundaries differ from UTC; pad and re-bucket by UTC.
-    from_date = (first_day - dt.timedelta(days=1)).isoformat()
-    to_date = (last_day + dt.timedelta(days=1)).isoformat()
-    counts = run_jql(jql_script(from_date, to_date, "counts"))
-    time.sleep(5)
-    users = run_jql(jql_script(from_date, to_date, "users"))
-    return {"counts": counts, "users": users}
+def aggregate(stream):
+    """Stream export lines through aggregate.js, which owns the signature rule."""
+    proc = subprocess.Popen(["node", os.path.join(HERE, "aggregate.js"), json.dumps(INTERNAL_DOMAINS)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        shutil.copyfileobj(stream, proc.stdin)
+    finally:
+        proc.stdin.close()
+    with proc.stdout:
+        out = proc.stdout.read()
+    if proc.wait() != 0:
+        raise RuntimeError(f"aggregate.js exited {proc.returncode}")
+    return json.loads(out)
 
 
 # --------------------------------------------------------------------------

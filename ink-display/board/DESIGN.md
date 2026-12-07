@@ -29,10 +29,10 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
   over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
   more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
   CJK text is drawn with the macOS font Hiragino Sans GB, since Inter has no CJK glyphs.
-- FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel `px_usage`,
+- FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel raw Export API, `px_usage`,
   `product = figmamcp`, `calls_ok + calls_err > 0`, distinct `distinct_id` = the site-worker installId), last 14
   Melbourne days including today, latest value labelled. Includes internal installs.
-- DIAGRAMLY (`sources/diagramly.py`, 15 min): daily bars of signed-in users who generated a diagram (Mixpanel
+- DIAGRAMLY (`sources/diagramly.py`, 15 min): daily bars of signed-in users who generated a diagram (Mixpanel raw Export API,
   `diagram_generated`, `product_type = diagramly-web`, `environment = production`, `user_id` and `diagram_id`
   non-empty; distinct `user_id` per Melbourne day). 14 full days plus today, drawn hollow and labelled `today`.
   Includes internal accounts. The query is a callable `query(first_day, last_day) -> {date: count}`.
@@ -89,10 +89,10 @@ Mac (launchd, port 8766)                          reMarkable 2
 | revenue | 1 h | Marketplace sales transactions export; `vendorAmount` by `saleDate`, refunds negative |
 | gcp | 5 min | `gcloud compute instances list` + BigQuery billing export + `~/.local/share/kindle-quota/gcp_cost.json` (credit) |
 | customers | 12 h | notes file `~/.local/share/remarkable-board/customers.json` (hand-edited) + Marketplace licence export (seats, product, region/country) |
-| mixpanel | 1 h | Mixpanel JQL, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
+| mixpanel | 1 h | Mixpanel Query API, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
-| sites | 24 h | Marketplace licence export + D1 `ForgeInstallation` + usage |
+| sites | 1 h | `forge install list --json` for Lite, Full, Diagramly and AsyncAPI, the four read at the same time (20 to 26 s measured, at most the 60 s CLI timeout, on the one refresh loop; production only; a (site, app) pair is new when absent from every earlier successful read, kept in the private ledger `~/.local/share/remarkable-board/forge-installs.json`; with no ledger yet it is seeded from the forge-installs skill snapshots in `~/.claude/cache/forge-installs`, oldest first; without them the first read is a baseline, so windows before it show dashes and the list reads "SINCE <date>") + Marketplace licence export (trial and purchase rows, install dates) + one Mixpanel Export per pass (Opened, Created, Active 3d+ only; when it fails those steps are unknown, drawn as a dash, or kept from the last saved section, and the rest still shows). Not in the Mixpanel cooldown group: it catches its own Mixpanel failure. |
 
 Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": iso, "data": {...}}`.
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads
@@ -206,15 +206,18 @@ The 140 px GCP row is split at `DIV`. The left half is the GCP cost summary in c
 full-width `draw_cloud_summary`. The right half answers "will this month stay under the 1,000,000-event
 quota" (`layout.draw_mixpanel`, data from `sources/mixpanel.py`, hourly).
 
-- Source: one JQL query, read-only, service account from `.env.mixpanel` through the Mixpanel skill's
-  `mp_query.py`. It counts every event except `$mp_session_record` per UTC hour, from 7 days before the
-  month start to today. The project timezone is UTC and the billing month is the UTC calendar month.
+- Source: Query API `/api/query/events` (hourly, `type=general`), read-only, service account from
+  `.env.mixpanel` through the Mixpanel skill's `mp_query.py` (`sources/mpapi.py`). It asks for every event name
+  seen in the last 31 days except `$mp_session_record`, 100 names a call (about 5 calls a fetch, plus the name
+  list once a day), from 7 days before the month start to now. Its hour keys are in the project timezone (AEDT)
+  and are converted to UTC hours; the billing month is the UTC calendar month. Mixpanel switched JQL off for the
+  service account on 2026-12-06; against the last JQL counts (1-4 Dec) the totals are 0.04% to 0.21% lower.
 - Calibration (2026-12-04): the project's November total was 4,149,705 events, of which 3,136,621 were
   `$mp_session_record` (session replay, billed on its own quota). Without them: 1,013,085. Each of the 20
   distinct November billing readings (the last, 972,856, first shown 29 Nov 17:59 UTC and never updated)
   was 0.1% to 0.8% above the project count up to the same moment, so the gap is under the 2% limit and
   the cell is not marked "project only". November itself ended over the quota (about 1.01M to 1.02M).
-- Rate (estimate, not a billing verdict; the cell says `estimate (JQL, calibrated to billing)`): with a
+- Rate (estimate, not a billing verdict; the cell says `estimate (calibrated to billing)`): with a
   change point in the past, events in complete UTC hours since the change point over those hours; once 24
   complete hours have passed, the last 24 complete hours. The change point is `sources.mixpanel.CHANGE_POINT`
   (2026-12-04T03:30Z: FigmaMCP `tool_called` stopped and conf-app event sampling rolled out), overridable with

@@ -175,12 +175,12 @@ tooltip 只说状态，不给操作指示。
 |---|---|
 | 裸 404 且页面不可达、409、429、5xx、网络失败、超时、未知 | 提交宏并关闭，状态"未同步"，后台继续同步 |
 | 探测证明缺少 "Add attachments"/创建权限（E1） | 也提交宏并关闭，状态 **Failed**，tooltip 写原因和"Ask a space admin"（不再保持编辑器打开） |
-| 其他 4xx（400、403、413、422、"容器不存在" 的 404） | 拒绝（E2）：不提交，编辑器保持打开，中性一行，草稿已证明写入。后台同步遇到这类回答时状态为 **Refused**，不再自动重试 |
+| 其他 4xx（400、403、413、422、"容器不存在" 的 404） | 拒绝（E2）：不提交，编辑器保持打开，显示 Refused 提示（5.9 R1），草稿已证明写入。后台同步遇到这类回答时状态为 **Refused**，不再自动重试 |
 | 发布 Publish 时按 draftKey 查找失败 | 不盲目创建：提交宏（带原 draftKey），保留本地副本，由后台同步解决（找到相同 = 已同步；找到不同 = 冲突；没找到 = 创建）。Publish 从不被拒绝 |
 
 **查找。** 每次创建之前（包括第一次）都先在宿主页按 draftKey 查找；相同内容直接复用，不同内容不覆盖。查找分页，读到上限仍没有结论算"失败"，不算"没找到"。其他人只有在查找完成且没找到时才什么都看不到；查找失败时显示加载失败状态，记录事件，一分钟后重试（每个会话最多 3 次）。后台同步在同一浏览器的多个 iframe 之间加锁（Web Locks，没有时用 localStorage 锁）。重复内容的清理另开 issue #1440（5.5 所说的"现有孤儿清理"并不存在）。
 
-**冲突。** 冲突是独立状态，不是"Will retry later"：tooltip "Not synced" / "A newer version was published. Open the diagram to choose."（与 E1 一样是允许的例外，因为只有作者能解决）。恢复横幅标出冲突（"A newer version was published after your changes…"）。发布 3 之前的草稿没有基线版本，比已保存版本旧时也按冲突提供，从不静默套用。提供副本时从不覆盖作者正在输入的草稿；Restore 不清除副本，下一次 Publish 成功才清除；Discard 清除。
+**冲突。** 冲突是独立状态，不是"Will retry later"（与 E1 一样是允许的例外，因为只有作者能解决）。tooltip 和恢复横幅的文案见 5.9（C1、C2）。发布 3 之前的草稿没有基线版本，比已保存版本旧时也按冲突提供，从不静默套用。提供副本时从不覆盖作者正在输入的草稿；Restore 不清除副本，下一次 Publish 成功才清除；Discard 清除。
 
 **后台写回。** 后台同步在每次写回或清除之前重新读本地副本；若在请求期间副本被更新（之后又一次失败的 Publish），就不动它，记为 `superseded`，下次再同步。
 
@@ -189,6 +189,28 @@ tooltip 只说状态，不给操作指示。
 **仍然保留的主人决定（2026-12-05）。** 绑定在下一次从页面编辑器 Publish 时完成，不在打开时（打开时 `view.submit` 会关闭编辑器）。byline 编辑器没有宏可以提交，保留中性一行（缺口）。复制来的或只有旧 uuid 的宏不会被改写成带标记的宏（会让其他人看到的内容消失），保留中性一行。
 
 **事件。** 每次状态变化都有事件：`diagram_sync_deferred`、`diagram_sync_started`、`diagram_sync_succeeded`（含 `sync_outcome: published` 和 `found_existing`）、`diagram_sync_failed`（含 `failure_reason: permanent_4xx | commit_failed | crashed`）、`diagram_sync_conflict_detected`、`diagram_sync_conflict_resolved`、`diagram_sync_superseded`、`diagram_draft_key_bound`、`diagram_draft_key_lookup_failed`、`local_copy_write_failed`。
+
+### 5.9 少见失败的文案：Figma 03.09 的四种状态（主人决定，2026-12-06）
+
+来源：[Figma 03.09](https://www.figma.com/design/xyLOTL0IvXNszqFCKCdAp0/Conf-App?node-id=823-1181)。主人选择按画板的四种状态实现，不合并成"冲突单独、其余一句笼统提示"的两种。编辑器里的提示（C2、R1、P3a、P3b）只在 `local-first-sync-enabled` 打开时出现；关闭时行为等于发布 2（中性一行或诊断提示，没有 P3 提示，没有冲突横幅）。tooltip（C1、R2）属于读取代码，只出现在开关打开期间产生的本地副本上（开关再关掉后这些副本照常同步，见 5.8）。与 5.8 不一致时以本节为准。
+
+| 状态 | 出现的位置 | 文案 | 按钮 |
+|---|---|---|---|
+| C1 冲突，作者看页面 | 图标 tooltip | "Newer version on Confluence" / "Someone published this diagram after your change. Open it to keep yours or theirs." | — |
+| C2 冲突，打开编辑器 | 左下角提示（ADS warning section message，替换原黄色横幅） | 标题 "A newer version was published"；"Someone published this diagram after your changes from {时间}. Your changes are kept in this browser."；"\"Use my changes\" puts them in the editor; Publish then replaces the newer version. \"Keep published\" deletes your changes from this browser." | Use my changes（= Restore）/ Keep published（= Discard）/ Not now |
+| R1 Publish 被拒绝（E2） | 编辑器顶部提示，持续到作者操作 | 标题 "Confluence didn't accept this version"；"It isn't saved to Confluence. Your changes are kept in this browser, and this editor stays open."；"Publishing the same version again will not help. Change the diagram and publish, or copy your code and send us feedback so we can see what Confluence refused." | Copy code / Send feedback / Keep editing |
+| R2 后台同步被拒绝 | 图标 tooltip | "Not synced" / "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback." | — |
+| P3a Publish 失败且本地副本保不住 | 编辑器顶部提示，持续到作者操作（原为 15 秒 toast） | 标题 "Not saved anywhere yet"；"Your changes didn't reach Confluence, and this browser can't keep a copy (its storage is full or blocked)."；"Keep this editor open and publish again, or copy your code so you don't lose it. Closing the editor now loses your changes." | Publish again / Copy code / Keep editing |
+| P3b 输入时草稿写不进去（每个编辑器会话一次） | 编辑器顶部提示（原为 10 秒 toast） | 标题 "This browser isn't keeping a backup"；"Its storage is full or blocked, so your changes exist only in this editor until you publish."；"Publish to save them to Confluence. If you close the editor first, your changes are lost." | Publish / Copy code / Dismiss |
+
+实现规则：
+
+- R1 只有在草稿已证明写入时才说 "Your changes are kept in this browser"；写不进去时显示 P3a。
+- "Copy code" 只在代码编辑器出现（画板标注 "code editors only"）；Graph 编辑器没有代码面板，不显示。"Send feedback" 只在装了反馈入口的编辑器出现，打开同一个反馈对话框。
+- 复制的或旧格式宏、byline 编辑器仍用发布 2 的中性一行（画板没有覆盖这两种情况）。
+- R2 与 Figma 不同（事业部 2026-12-06）：画板写 "publish it again"，但 R1 已说明重发同一版本无用，所以 R2 改为指向复制和反馈，与 R1 一致。
+- C2 的时间用共享的 `relativeTime`（"5 mins ago"），画板写 "5 minutes ago"；不为此改共享工具（事业部 2026-12-06）。
+- 代码：`src/utils/saveFailureNotice.ts`（R1、P3a、P3b），`src/utils/restoreDraftBanner.ts`（C2），`src/model/sync/syncStatus.ts`（C1、R2）。
 
 ## 6. 已知缺口与排期
 
@@ -264,4 +286,4 @@ tooltip 只说状态，不给操作指示。
 
 - 好处：保存失败不再打断用户，也不再给出错误的原因；作者的工作至少保留在本地；其他人看到的内容始终一致。
 - 代价：未同步的本地副本会占用更多 `localStorage`（G2）；作者换浏览器时看不到本地副本，同步要等作者回到原浏览器；状态从"一次性的 toast"变成"持续的对象状态"，需要更多事件（P6）来观察。
-- 未决：Sync pending 与 Not synced yet 在界面上是否区分，在 Figma 03.08 中还没有设计。Failed（E1）、Conflict、Refused 的 tooltip 文案见 5.8（尚未画进 Figma）。
+- 未决：Sync pending 与 Not synced yet 在界面上是否区分，在 Figma 03.08 中还没有设计。Failed（E1）的 tooltip 文案见 5.8；Conflict、Refused 和两种 P3 打断的文案见 5.9（Figma 03.09）。

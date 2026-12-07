@@ -200,6 +200,9 @@ A standalone question-and-answer conversation reached through Diagramly. Receivi
 **Refined layout（Mermaid Refined 布局，`feature:refined-layout`）**:
 An alternative prepared layout of a Mermaid diagram that can be viewed alongside its original rendering. Selecting that layout is distinct from editing the diagram source or requesting a new AI generation.
 
+**Mermaid inline edit（Mermaid 图上编辑，`feature:mermaid-inline-edit`）**:
+Changing the text of a label drawn in a Mermaid sequence diagram or flowchart by typing on the editor preview, with the result written back as a minimal edit to the source. It also covers showing, on the preview, the label that the source cursor is in. It is distinct from renaming the macro title in the viewer (`feature:inline-rename`), from ZenUML on-diagram interaction (`feature:zenuml-inline-interaction`), and from the page viewer (`interface:inline-viewer`), where this editing is not available.
+
 **Graph / Board modes（Graph / Board 工作模式，`feature:graph-board-mode`）**:
 The distinct Diagram and Board working modes of a Graph document, with their respective content and a selected published mode. They are modes within the Graph editor, not separate Interface IDs.
 

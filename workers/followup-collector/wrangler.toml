@@ -1,0 +1,26 @@
+# Hourly credential self-check (emails an alert on a break) and a daily feedback snapshot (15 22 * * * UTC), both into its own D1.
+# Feedback snapshot stores customer text only for marketplace_feedback; JSM and Gmail are metadata only. Deploys from CI on merge to main (.github/workflows/followup-collector-deploy.yml).
+name = "conf-followup-collector"
+main = "index.ts"
+account_id = "8d5fc7ce04adc5096f52485cce7d7b3d"
+compatibility_date = "2026-01-20"
+# workers.dev serves only POST /run (token required); everything else is 404.
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
+
+[triggers]
+# Hourly credential check; daily feedback snapshot at 22:15 UTC. The Worker dispatches on the cron string.
+crons = ["0 * * * *", "15 22 * * *"]
+
+[vars]
+REPORT_TO = "peng@zenuml.com"
+ATLASSIAN_SITE = "zenuml.atlassian.net"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "conf-followup-ops"
+database_id = "15e098ca-03a6-4ef7-9f25-cca30da81ac6"
+migrations_dir = "migrations"

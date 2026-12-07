@@ -1,17 +1,26 @@
 """Section cache: one JSON file per section, {"fetched_at": iso, "data": {...}}.
 
 A failed fetch keeps the last good file and records the error.
+
+Sections that share one rate-limited API form a cooldown group. An error whose `cooldown_group` names that
+group (for example sources.mpapi.MixpanelUnavailable on a Mixpanel 429 or 403) stops every section of the
+group for COOLDOWN_SECONDS, doubling up to COOLDOWN_MAX_SECONDS, instead of the per-section 60 s retry.
+A success in the group resets the backoff.
 """
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 86400, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
+INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 300, "figmamcp": 3600, "diagramly": 900, "customers": 43200, "sites": 3600, "credits": 300, "fullscreen": 300, "mixpanel": 3600}
 STALE_FACTOR = 3
+PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
+COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}  # sites catches its own Mixpanel failure
+COOLDOWN_SECONDS = 15 * 60
+COOLDOWN_MAX_SECONDS = 60 * 60
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"
 
 
@@ -20,6 +29,7 @@ class Store:
         self.dir = Path(directory)
         self.errors: dict[str, str] = {}
         self._attempts: dict[str, datetime] = {}
+        self._cooldowns: dict[str, tuple[datetime, int]] = {}  # group -> (until, last backoff seconds)
 
     def _path(self, name: str) -> Path:
         return self.dir / f"{name}.json"
@@ -53,12 +63,29 @@ class Store:
         return None if record is None else (now - record[0]).total_seconds()
 
     def due(self, name: str, now: datetime) -> bool:
-        age = self._age(name, now)
-        return age is None or age >= INTERVALS[name]
+        record = self._read(name)
+        if record is None:
+            return True
+        age = (now - record[0]).total_seconds()
+        partial = isinstance(record[1], dict) and record[1].get("partial")
+        return age >= (min(INTERVALS[name], PARTIAL_RETRY_SECONDS) if partial else INTERVALS[name])
 
     def stale(self, name: str, now: datetime) -> bool:
         age = self._age(name, now)
         return age is None or age > STALE_FACTOR * INTERVALS[name]
+
+    def cooldown_until(self, group: str) -> datetime | None:
+        cooldown = self._cooldowns.get(group)
+        return cooldown[0] if cooldown else None
+
+    def _cooling(self, name: str, now: datetime) -> bool:
+        until = self.cooldown_until(COOLDOWN_GROUPS.get(name, ""))
+        return until is not None and now < until
+
+    def _start_cooldown(self, group: str, now: datetime) -> None:
+        previous = self._cooldowns.get(group)
+        seconds = min(previous[1] * 2, COOLDOWN_MAX_SECONDS) if previous else COOLDOWN_SECONDS
+        self._cooldowns[group] = (now + timedelta(seconds=seconds), seconds)
 
     def refresh_due(self, fetchers: dict, now: datetime) -> set[str]:
         """Call each due fetcher; return the names whose data changed."""
@@ -69,14 +96,20 @@ class Store:
             last = self._attempts.get(name)
             if name in self.errors and last and (now - last).total_seconds() < RETRY_SECONDS:
                 continue
+            if self._cooling(name, now):
+                continue
             self._attempts[name] = now
             before = self.load(name)
             try:
                 data = fetch()
             except Exception as error:  # keep the last good file
                 self.errors[name] = f"{type(error).__name__}: {error}"
+                group = getattr(error, "cooldown_group", None)
+                if group and COOLDOWN_GROUPS.get(name) == group:
+                    self._start_cooldown(group, now)
                 continue
             self.errors.pop(name, None)
+            self._cooldowns.pop(COOLDOWN_GROUPS.get(name, ""), None)
             self.save(name, data, now)
             if data != before:
                 changed.add(name)

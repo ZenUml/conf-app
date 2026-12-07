@@ -25,20 +25,14 @@ export const SYNC_COPY = {
   notSyncedEdit: 'Your latest changes are saved in this browser. Will retry later.',
   failedTitle: 'Not synced',
   failedNoPermission: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.',
-  conflict: 'A newer version was published. Open the diagram to choose.',
-  refused: 'Confluence refused this version. Open the diagram to publish it again.',
+  // Figma 03.09 C1 and R2 (owner decision 2026-12-06).
+  conflictTitle: 'Newer version on Confluence',
+  conflict: 'Someone published this diagram after your change. Open it to keep yours or theirs.',
+  refused: "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback.",
 } as const;
 
-/**
- * P3, the one interruption: Publish could not keep even a local copy, so the
- * editor stays open with the work in it.
- */
-export const LOCAL_COPY_FAILED_MESSAGE =
-  "Couldn't save your changes to Confluence or in this browser. Keep this editor open and publish again, or copy your changes.";
-
-/** P3 (G1): the typing draft could not be written; shown once per editor session. */
-export const DRAFT_WRITE_FAILED_MESSAGE =
-  "This browser isn't keeping a copy of your changes (its storage is full or blocked). Publish to save them.";
+// The two P3 interruptions and the refusal at Publish are the editor notice
+// in utils/saveFailureNotice.ts (Figma 03.09 R1, P3a, P3b).
 
 export interface SyncTooltip {
   icon: 'syncing' | 'not-synced';
@@ -52,7 +46,7 @@ export function syncTooltip(status: SyncStatus): SyncTooltip | null {
       return { icon: 'syncing', title: SYNC_COPY.syncing };
     case 'conflict':
       // Review item 3: only the author can resolve it, so it says so.
-      return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.conflict };
+      return { icon: 'not-synced', title: SYNC_COPY.conflictTitle, body: SYNC_COPY.conflict };
     case 'refused':
       return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.refused };
     case 'not_synced':

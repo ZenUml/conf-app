@@ -1,15 +1,16 @@
 ---
 name: customer-tracker
 description: >-
-  Update the 客户转化管理 customer tracker from verified evidence and decisions. Use for
-  opportunity summaries, activity-log entries, status-only refreshes, and spreadsheet structure
-  edits. This skill maintains the workbook; it does not investigate customers or decide sales actions.
+  Update the customer tracker from verified evidence and decisions: the Airtable base of record,
+  and the 客户转化管理 workbook when a workbook edit is requested. Use for opportunity summaries,
+  activity-log entries, status-only refreshes, and spreadsheet structure edits. This skill
+  maintains the tracker; it does not investigate customers or decide sales actions.
 ---
 
 # Customer tracker maintenance
 
-Maintain the existing 客户转化管理 spreadsheet using verified facts and decisions supplied by
-`customer-followup` or another authorized source. This skill owns workbook edits only; it does not
+Maintain the customer tracker using verified facts and decisions supplied by
+`customer-followup` or another authorized source. This skill owns tracker edits only; it does not
 own source research, customer interpretation, sales decisions, or communications.
 
 Use canonical field meanings from [customer-followup records](../customer-followup/references/records.md)
@@ -18,6 +19,20 @@ and [customer-data evidence rules](../customer-data/evidence.md). The private wo
 owns the live workbook and tab IDs, current headers, column mapping, timezone, and workbook-specific
 conventions. Read it before touching the spreadsheet; do not copy its private identifiers into
 public skill material.
+
+## Which store
+
+The tracker of record is the Airtable customer base (owner decision, 2026-10-23). Its private
+adapter `private/operations/customer-airtable.md` owns the base and table IDs, the deduplication
+keys, the API helper and where that helper reads its token. Follow-up runs read and write Airtable:
+complete an existing task in place instead of appending a duplicate, upsert by stable ID, create
+at most 10 records per request, then read the records back.
+
+The 客户转化管理 Google Sheets workbook is kept as it was at the migration. Follow-up runs do not
+write it. Edit it only when the user asks for a workbook edit; the workbook rules below (headers,
+formulas, validation, native tables, cell-level edits) and the adapter
+`private/operations/customer-followup-tracker.md` apply to that case. The rules on evidence, stable
+IDs, deduplication, read-back and reporting apply to both stores.
 
 ## Scope
 
@@ -69,17 +84,20 @@ request to `customer-followup`; do not launch a full investigation from this ski
 
 ## Write and recover
 
-For actions known to be supported by the CLI (for example, `gws`), **always use the CLI** for operational
+For actions known to be supported by the CLI (for example, `gws`), **use the CLI first** for operational
 reads and writes. Verification is a separate exception: CLI or UI may verify the result, even when
 CLI supports the corresponding read. If capability is uncertain, inspect command help/schema first. Missing tools,
 authentication failures, expired credentials, insufficient OAuth scopes, and runtime errors are not
-evidence that the CLI lacks a capability. Report the specific error without exposing credentials
-and stop the affected execution action; do not bypass the problem with UI or a connector/API.
-UI may still verify already-performed actions, but must not conceal the CLI failure.
+evidence that the CLI lacks a capability. When the CLI fails, report the specific error without
+exposing credentials, then continue through the browser within the already-authorised scope; do
+not ask permission merely to switch tools. Before retrying a write that may have completed, read
+the live state to avoid a duplicate. The fallback does not widen what was authorised and must not
+conceal the CLI failure. This is the same rule as the global "Credential wall: CLI first, then
+Agent Browser".
 
-For execution, use UI **only for a capability the CLI cannot perform**. UI is also permitted for
+While the CLI works, use UI for execution **only for a capability the CLI cannot perform**. UI is also permitted for
 verification, including saved cell values, formatting, and rendered layout. A connector/API may serve a genuinely unsupported capability, but
-must not replace CLI for supported actions. A prepared TSV, successful command, completed click/paste,
+must not replace a working CLI for supported actions. A prepared TSV, successful command, completed click/paste,
 or local workbook edit alone does not prove the live sheet was saved. Follow the private adapter and
 use one writer for a shared workbook/session; workers may prepare and verify patch data.
 

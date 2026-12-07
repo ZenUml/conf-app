@@ -1,4 +1,4 @@
-> 本文件仅供中文审阅。英文主文件：[SKILL.md](SKILL.md)。规则、执行和后续修改以英文主文件为准；本译本不作为独立 skill 入口。同步日期：2026-11-13。
+> 本文件仅供中文审阅。英文主文件：[SKILL.md](SKILL.md)。规则、执行和后续修改以英文主文件为准；本译本不作为独立 skill 入口。同步日期：2026-12-07。
 
 名称：`customer-followup`。
 
@@ -67,8 +67,8 @@ ZenUML Lite 的付费升级邮件交给 [zenuml-upgrade-email](../zenuml-upgrade
 
 ## 存储
 
-表格写入及保存结果核验使用 [customer-tracker](../customer-tracker/SKILL.md)。传入已授权范围、稳定机会编号、已核实的事实／决定、原始来源时间与链接，以及缺失的证据。本流程负责调查和业务判断；`customer-tracker` 负责把结果落实到工作簿，不另起一轮调查。
+表格写入及保存结果核验使用 [customer-tracker](../customer-tracker/SKILL.md)。传入已授权范围、稳定机会编号、已核实的事实／决定、原始来源时间与链接，以及缺失的证据。本流程负责调查和业务判断；`customer-tracker` 负责把结果落实到跟进表，不另起一轮调查。
 
-[记录约定](references/records.md)仍是记录含义的主规则；`private/operations/customer-followup-tracker.md` 负责映射到当前工作簿。真实客户数据和调查档案放在 `private/`；不得把跟进表 ID、联系人或真实客户示例放入公开 skill 文件。
+[记录约定](references/records.md)仍是记录含义的主规则；`private/operations/customer-airtable.md` 负责映射到正式记录所在的 Airtable base；`private/operations/customer-followup-tracker.md` 负责映射到旧的 Google Sheets 工作簿，跟进流程不写它。真实客户数据和调查档案放在 `private/`；不得把跟进表 ID、联系人或真实客户示例放入公开 skill 文件。
 
 没有存储连接时，先完成调查／草稿，并在私有目录准备准确的待写入记录；明确区分“已准备”和“已保存”。读回验证成功前，不得声称跟进表已更新。

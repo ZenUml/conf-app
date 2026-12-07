@@ -1,31 +1,45 @@
-"""FIGMAMCP cell: installs of the FigmaMCP plugin that made at least one tool call. Mixpanel JQL, read-only.
+"""FIGMAMCP cell: installs of the FigmaMCP plugin that made at least one tool call. Mixpanel raw Export API, read-only.
 
 Event px_usage with product=figmamcp in project 3373228; calls = calls_ok + calls_err. The event has no
 installId property: the FigmaMCP site-worker sends the installId as distinct_id (mirror(..., installId, ...)
 and the hourly fold's distinct_id: b.installId), so distinct_id is the install identity. active_7d = distinct ids with calls on any of the last 7 Melbourne days, including today;
 internal ids (is_internal) are counted and also reported separately. daily = the same count per day, 14 days.
+The export's events are grouped per (distinct_id, UTC hour, is_internal) exactly as the retired JQL query did, so
+build() and the numbers are unchanged. One Export call per fetch.
 """
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 from zoneinfo import ZoneInfo
 
-from . import sites
+from . import mpapi
 
 MEL = ZoneInfo("Australia/Melbourne")
 GOAL, GOAL_DATE = 30, "12-20"
 DAYS = 14
 
 
-def jql(now: dt.datetime) -> str:
+def query(now: dt.datetime) -> dict:
     today = now.astimezone(MEL).date()
-    first = today - dt.timedelta(days=DAYS + 1)
-    return ("function main(){return Events({from_date:'%s',to_date:'%s',event_selectors:[{event:'px_usage'}]})"
-            ".filter(function(e){return e.properties.product=='figmamcp'})"
-            ".groupBy(['distinct_id',function(e){return Math.floor(e.time/3600000);},'properties.is_internal'],"
-            "function(acc,evs){var c=0;for(var j=0;j<acc.length;j++)c+=acc[j];for(var i=0;i<evs.length;i++)"
-            "c+=(evs[i].properties.calls_ok||0)+(evs[i].properties.calls_err||0);return c;});}" % (first, today))
+    from_date, to_date = mpapi.export_dates(today - dt.timedelta(days=DAYS), today, now)
+    return {"from_date": from_date, "to_date": to_date, "events": ["px_usage"],
+            "where": 'properties["product"]=="figmamcp"'}
+
+
+def rows_from_events(events: list[dict]) -> list[dict]:
+    """{"key": [distinct_id, utc hour index, is_internal], "value": calls_ok + calls_err}, as the old JQL rows."""
+    totals: dict[tuple, int] = {}
+    for event in events:
+        p = event.get("properties", {})
+        if p.get("product") != "figmamcp":
+            continue
+        key = (p.get("distinct_id"), int(p["time"]) // 3600, p.get("is_internal"))
+        totals[key] = totals.get(key, 0) + (p.get("calls_ok") or 0) + (p.get("calls_err") or 0)
+    return [{"key": list(key), "value": value} for key, value in totals.items()]
+
+
+def run_query(spec: dict) -> list[dict]:
+    return rows_from_events(mpapi.export(**spec))
 
 
 def build(rows: list[dict], now: dt.datetime) -> dict:
@@ -47,13 +61,6 @@ def build(rows: list[dict], now: dt.datetime) -> dict:
             "checked_at": now.isoformat(timespec="minutes")}
 
 
-def run_jql(script: str) -> list[dict]:
-    spec = importlib.util.spec_from_file_location("mp_query", sites.MP_QUERY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.run_jql(script, mod.load_api_secret(), pace=0)
-
-
 def fetch(runner=None, now: dt.datetime | None = None) -> dict:
     now = now or dt.datetime.now(MEL)
-    return build((runner or run_jql)(jql(now)), now)
+    return build((runner or run_query)(query(now)), now)

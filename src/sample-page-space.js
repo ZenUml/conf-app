@@ -86,6 +86,16 @@ async function editorsBySpace(now) {
   return { editors, seen };
 }
 
+// A group, or an access class wider than admins. Current sites grant team
+// space read through the ALL_LICENSED_USERS access class, not a group
+// (lite-dev, 2026-12-07); ALL_PRODUCT_ADMINS alone means admins only.
+const BROAD_ACCESS_CLASSES = new Set(['ALL_LICENSED_USERS', 'ANONYMOUS_USERS', 'UNLICENSED_AUTHENTICATED_USERS']);
+
+function isBroadReader(principal) {
+  if (principal.type === 'group') return true;
+  return principal.type === 'access-class' && BROAD_ACCESS_CLASSES.has(String(principal.id));
+}
+
 async function groupCanRead(spaceId) {
   let cursor = null;
   for (let batch = 0; batch < MAX_PERMISSION_BATCHES; batch++) {
@@ -95,7 +105,7 @@ async function groupCanRead(spaceId) {
     const body = await getJson(path, 'space permissions');
     for (const p of (body && body.results) || []) {
       if (
-        p && p.principal && p.principal.type === 'group' &&
+        p && p.principal && isBroadReader(p.principal) &&
         p.operation && p.operation.key === 'read' && p.operation.targetType === 'space'
       ) {
         return true;

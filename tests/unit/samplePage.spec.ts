@@ -119,6 +119,16 @@ interface SiteOptions {
 }
 
 const groupRead = [{ principal: { type: 'group', id: 'g-users' }, operation: { key: 'read', targetType: 'space' } }];
+// Real sites (lite-dev, 2026-12-07) grant broad read through access classes,
+// not groups: ALL_LICENSED_USERS plus ALL_PRODUCT_ADMINS on every team space.
+const licensedRead = [
+  { principal: { type: 'access-class', id: 'ALL_LICENSED_USERS' }, operation: { key: 'read', targetType: 'space' } },
+  { principal: { type: 'access-class', id: 'ALL_PRODUCT_ADMINS' }, operation: { key: 'read', targetType: 'space' } },
+];
+const adminsOnlyRead = [
+  { principal: { type: 'access-class', id: 'ALL_PRODUCT_ADMINS' }, operation: { key: 'read', targetType: 'space' } },
+  { principal: { type: 'user', id: 'u1' }, operation: { key: 'read', targetType: 'space' } },
+];
 const userOnlyRead = [{ principal: { type: 'user', id: 'u1' }, operation: { key: 'read', targetType: 'space' } }];
 
 function defaultPages() {
@@ -331,6 +341,13 @@ describe('sample page on a new installation', () => {
     });
     const out = await handleInstalled(installedEvent(), ctx());
     expect(out).toMatchObject({ outcome: 'created', spaceKey: 'OPEN' });
+  });
+
+  it('accepts a space all licensed users can read (access class), not one only admins can read', async () => {
+    installSite({ permissions: { '10': licensedRead, '20': adminsOnlyRead } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    // Space 20 has more editors, but only admins and named users can read it.
+    expect(out).toMatchObject({ outcome: 'created', spaceKey: 'TEAM' });
   });
 
   it('skips for good when no space qualifies (one editor, or no recent edits)', async () => {

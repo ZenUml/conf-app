@@ -17,6 +17,8 @@ export const DEFAULTS = Object.freeze({
   labelDetachMin: 12, // edge label further than this from its own line…
   labelDetachFactor: 1.5, // …and further than 1.5 × the label height
   rankTol: 10, // centre deltas below this count as "same rank"
+  labelMoveShare: 0.25, // edge label slid along its line by at least this share of the line…
+  labelMoveSizeShare: 0.05, // …and by at least this share of the diagram's larger side
   fontMinPx: 9, // effective on-screen font size at the display width
   fontDropRatio: 0.9, // and smaller than 90% of the baseline's
   geometryTol: 0.5, // below this, two renders count as the same drawing
@@ -137,6 +139,23 @@ export function distRectPolyline(r, pts) {
 }
 
 const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+/**
+ * Where a point sits along a polyline: the share of the line's length up to
+ * the nearest point on it (0 = start, 1 = end), and the line's length.
+ */
+export function alongPolyline(p, pts) {
+  let total = 0, best = Infinity, at = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    const t = len ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (len * len))) : 0;
+    const d = Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy));
+    if (d < best) { best = d; at = total + t * len; }
+    total += len;
+  }
+  return { share: total ? at / total : 0, length: total };
+}
 const median = (xs) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -442,6 +461,21 @@ export function compareTopology(A, B, opts = {}) {
       const x = sgn(q[cross] - p[cross]), y = sgn(s2[cross] - r[cross]);
       if (x && y && x !== y) changes.push({ check: 'cross_order', nodes: [keys[i], keys[j]], detail: `${keys[i]} and ${keys[j]} on one rank swapped sides` });
     }
+    // An edge label that slid far along its own line: still on the line, so not
+    // detached, but a reader now finds it near one end instead of where it was.
+    const size = Math.max(B.viewBox?.w || 0, B.viewBox?.h || 0);
+    const la = new Map(edgeKeys(A.edges).map((k, i) => [k, A.edges[i]]));
+    edgeKeys(B.edges).forEach((k, i) => {
+      const a = la.get(k), b = B.edges[i];
+      const lA = a?.labels?.[0], lB = b.labels?.[0];
+      if (!lA || !lB || !(a.route?.length >= 2) || !(b.route?.length >= 2)) return;
+      const pa = alongPolyline(centre(lA.box), a.route), pb = alongPolyline(centre(lB.box), b.route);
+      const share = Math.abs(pb.share - pa.share), units = share * pb.length;
+      if (share >= o.labelMoveShare && size && units >= o.labelMoveSizeShare * size) {
+        const pct = (x) => `${Math.round(x * 100)}%`;
+        changes.push({ check: 'edge_label_moved', edge: k, boxes: [lB.box], boxesA: [lA.box], detail: `label "${lB.text}" of edge ${b.from}→${b.to} moved along its line from ${pct(pa.share)} to ${pct(pb.share)} of the way (${units.toFixed(0)} units, ${pct(units / size)} of the diagram size)` });
+      }
+    });
   } else if (A.extractor === 'sequence' && B.extractor === 'sequence') {
     const order = (m) => [...m.actors].sort((a, b) => a.x - b.x).map((a) => a.key).join(',');
     if (order(A) !== order(B)) changes.push({ check: 'cross_order', detail: `participant order ${order(A)} → ${order(B)}` });

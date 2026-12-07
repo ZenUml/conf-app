@@ -139,3 +139,40 @@ Owner approved on 2026-12-07. Until then Diagramly's `insert-hint-enabled` had n
 - Small reach: about 43 page editors in 30 days across both sites, and only never-creators and lapsed creators see the banner. Expect few events; this rollout checks that the banner works on Diagramly customer sites, it cannot measure an effect.
 - First customer event: `insert_hint_shown` with `product_type = diagramly` at 2026-12-07 12:34:20 UTC, from one of the two sites, about 1.5 hours after the change (`insert_hint_audience = never_creator`, `insert_hint_design = strip`, app version `v2026.12.072143-diagramly`).
 - Rollback: unselect production on Rule 2 of Diagramly's `insert-hint-enabled`, then confirm on the Activity tab.
+
+## 2026-12-08: page_editor_opened first week, and strip against animation
+
+Basis: Mixpanel MCP (Insights and Funnels), project 3373228, `is_internal_client_domain = "false"`, 2026-12-01..07 UTC (12-07 is a partial day at the time of the run). No JQL credentials were available in the scheduled container, so nothing below is per (site, account) pair or first-shown-timestamp exact. D1 for step 3 (conf-zenuml-prod).
+
+### page_editor_opened, first week
+
+- Events sent: 16,536. Mixpanel unique users (`distinct_id`; the event has no separate account id property, so a person who was anonymous and then identified can count twice): 14,544. Sites: several hundred distinct `client_domain` values (the breakdown listed roughly 490; not counted exactly). Distinct (site, account) pairs: not available through the MCP.
+- Daily events: 12-01 4,475; 12-02 5,204; 12-03 3,613; 12-04 1,732; 12-05 1,115; 12-06 217; 12-07 180 (partial).
+- **The drop from 12-04 is mostly the December sampling (PR #1401), not a falling rate.** 1,865 of the 16,536 events carry `sample_rate = 0.1`; 14,671 are unsampled. Weighted by 1/sample_rate the week is about 33,300 events (14,671 + 1,865 x 10). Before sampling the rate was still falling (12-02 to 12-03: -31%).
+- Volume against 42,000-52,000 a month: not confirmed either way. Week one, weighted, is about 33,300 and includes everyone whose 30-day cycle began at release; the rate was still falling on the last unsampled day. Events actually sent now are about 200 a day (10% cohort), so billable volume is far below the estimate.
+
+### Openers per publisher
+
+- D1 `page_updated` (addonKey like `%8ad26115%`), distinct `userAccountId || clientDomain`: 14,667 for 2026-12-01..03 (the unsampled days); 19,088 for 12-01..07. D1 includes internal sites.
+- Openers on the same three days: 13,070 (sum of daily unique users; opens are once per 30 days, so days barely overlap). Ratio about **0.89**, below the plan's 1.2-1.5. The full-week ratio is not valid because openers are sampled from 12-04 (14,544 / 19,088 = 0.76 would be an artefact). Caveats: distinct_id vs pair, D1 includes internal sites (pushes the ratio down), and some publishers' first open may be before release.
+
+### Strip against animated banner (first shown 2026-11-30..12-06, 24-hour window)
+
+Basis: Funnels `insert_hint_shown` to `macro_create_started` to `macro_create_succeeded`, 24 h conversion window, unique users, date range 11-30..12-06, breakdown by `insert_hint_design` and `insert_hint_audience`. Approximation: people first shown in the last two hours of 12-06 do not have a full 24 hours (small), and a person is one entry per breakdown value. Animated viewers without an audience value count as never_creator.
+
+| Design / audience | Saw it | Started within 24 h | Rate | Succeeded within 24 h |
+|---|---|---|---|---|
+| Animated, never-creator (844 + 311 without audience) | 1,155 | 11 | 0.95% | 6 |
+| Animated, lapsed creator | 199 | 1 | 0.50% | 1 |
+| Animated, all | 1,336 | 11 | 0.82% | 7 |
+| Strip, never-creator | 1,382 | 6 | 0.43% | 3 |
+| Strip, lapsed creator | 274 | 7 | 2.55% | 7 |
+| Strip, all | 1,656 | 13 | 0.79% | 10 |
+
+- Strip, 2026-12-02..06: 1,660 viewers, 26 expanded (1.6%), 174 dismissed (10.5%).
+- **The strip's never-creator start rate (6 of 1,382, 0.43%) does not beat the animated banner (11 of 1,155, 0.95%) and is under the 2% floor.** The counts are 6 and 11, so the difference is within noise; the strip is not shown to be better, and may be worse. Lapsed creators: 7 of 274 on the strip against 1 of 199 animated, also tiny counts, and the lapsed floor is not set.
+- Control (first `page_editor_opened` on Lite sites where `insert_hint_shown` never fired): **not done**. It needs per-person JQL, and since 12-04 `page_editor_opened` is only sent for a 10% user cohort. Never-creator status of control people is not known in any case.
+
+### Regional split (Asian sites against the rest, and sites first shown on or after 2026-12-03 02:25 UTC)
+
+**Not done.** `.claude/skills/marketplace` needs Marketplace credentials, which this container does not have, and the MCP has no per-site country. No split is reported rather than guessing. It needs a run with Marketplace credentials and JQL.

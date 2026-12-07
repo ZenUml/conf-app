@@ -162,4 +162,17 @@ No install event looked like a Connect→Forge migration that the guard would mi
 
 ## Removal tracking cost
 
-`sample-page-removed-trigger` subscribes to trashed/archived/deleted page events on every site of Lite, Full and Diagramly. Each invocation reads one KVS key and returns unless the page is the sample page. Volume is a fraction of page updates (Lite records ~27k `page_updated` a day); this is the price of `sample_page_removed`. Dropping the trigger removes the cost and the event.
+`sample-page-removed-trigger` subscribes to trashed/archived/deleted page events. Each invocation reads one KVS key and returns unless the page is the sample page. Two cost limits (owner, 2026-12-07, round 2):
+
+- **Diagramly build only.** `scripts/forge-wizard.mjs` strips the removal trigger and function from Lite; Full and AsyncAPI get neither sample-page trigger. Decide on Lite after one week of Diagramly invocation counts.
+- **Title filter before invocation.** The trigger has `filter.expression` comparing `event.content?.title` with the three fixed sample titles. Confluence page events carry `content.title`; a false filter drops the event before the function runs. Known gap: a renamed sample page no longer matches, so its removal is not tracked (no other effect; the KVS marker still blocks recreation). Labels are not in the event payload, so the filter cannot use the label.
+
+## Decisions, round 2 (owner, 2026-12-07)
+
+| Topic | Decision | Implementation |
+|---|---|---|
+| Holdout split | Code-side SHA-256 accepted | `HOLDOUT_SALT = 'zenuml-sample-page-holdout-2026-12'`; holdout when `sha256(salt + ":" + installContext)[0] < 128`. Changing the salt reshuffles every site |
+| Group property | Both arms carry `group` | `sample_page_created` / `_removed`: `group: treatment`; `sample_page_skipped` reason holdout: `group: holdout` |
+| Full | Not enabled in this slice | Full build strips both triggers and functions (not a flag-off) |
+| Removal tracking | Keep, Diagramly only, cheaper | See "Removal tracking cost" |
+| Flag slots | Diagramly: retire `plantuml-local-renderer-enabled`; Lite: retire `ai-chat-repair-enabled` | Neither is read by code on main. Rules copied into the PR body before deletion. Lite `sample-page-enabled` is created only after Diagramly is verified |

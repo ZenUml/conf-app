@@ -405,13 +405,20 @@ modules:
       events:
         - avi:forge:installed:app
     # Records the first trash/archive/delete of the sample page (one KVS read
-    # per event, no Confluence call). The page is never recreated.
+    # per event, no Confluence call). The page is never recreated. Diagramly
+    # only for now (Lite and Full strip it). The filter drops every page whose
+    # title is not a sample-page title before the function is invoked, so other
+    # deletions cost nothing; a sample page renamed before deletion is missed.
+    # Titles: samplePageTitle() in src/sample-page.js (checked by
+    # tests/unit/samplePageManifest.spec.ts).
     - key: sample-page-removed-trigger
       function: samplePageRemovedFn
       events:
         - avi:confluence:trashed:page
         - avi:confluence:archived:page
         - avi:confluence:deleted:page
+      filter:
+        expression: event.content?.title == 'Sample diagrams from Diagramly' || event.content?.title == 'Sample diagrams from ZenUML for Confluence Lite' || event.content?.title == 'Sample diagrams from ZenUML for Confluence'
   scheduledTrigger:
     # Lite-only. Variant builds strip this from Full, Diagramly, and AsyncAPI.
     # The function exits after one lightweight Remote claim for unenrolled

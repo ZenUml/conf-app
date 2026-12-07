@@ -827,6 +827,11 @@ export type AnalyticsProperties = {
   // space permissions (sample_page_skipped reason=failed). removal: trashed |
   // archived | deleted, and days_since_created (sample_page_removed).
   editors_30d?: number;
+  // Sample-page experiment arm: treatment (page created) or holdout (no page,
+  // stable SHA-256 split of the site with HOLDOUT_SALT in
+  // src/sample-page-variants.js). On _created, _removed and _skipped
+  // reason=holdout.
+  group?: "treatment" | "holdout";
   failed_step?: string;
   removal?: "trashed" | "archived" | "deleted";
   days_since_created?: number;

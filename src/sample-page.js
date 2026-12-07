@@ -274,6 +274,7 @@ export async function handleInstalled(event, context = {}) {
     // Holdout last, so both arms are sites that would get a page.
     if (isHoldout(installContext)) {
       return finishSkipped('holdout', variant, context, event, true, {
+        group: 'holdout',
         space_key: guards.space.key,
         editors_30d: guards.editors,
       });
@@ -299,7 +300,13 @@ export async function handleInstalled(event, context = {}) {
   await trackSamplePageEvent(
     'sample_page_created',
     distinctIdFor(event, context),
-    { ...baseProps(variant, context, event), space_key: guards.space.key, page_id: pageId, editors_30d: guards.editors },
+    {
+      ...baseProps(variant, context, event),
+      group: 'treatment',
+      space_key: guards.space.key,
+      page_id: pageId,
+      editors_30d: guards.editors,
+    },
     [String(context.installContext), pageId],
   );
   log('created', { installContext, pageId, spaceKey: guards.space.key, editors: guards.editors });
@@ -363,6 +370,7 @@ export async function handleRemoved(event, context = {}) {
     {
       product_type: variant ? variant.productType : 'unknown',
       cloud_id: siteId(context),
+      group: 'treatment',
       page_id: pageId,
       space_key: marker.spaceKey,
       removal,

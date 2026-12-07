@@ -63,8 +63,10 @@ export function variantForAppId(appId) {
 // from checkFlag cannot be told apart from "flag off", so the split is made
 // here instead: stable per site, independent of the flag.
 export const HOLDOUT_SHARE = 0.5;
+// Fixed salt: changing it reshuffles every site between the arms.
+export const HOLDOUT_SALT = 'zenuml-sample-page-holdout-2026-12';
 
 export function isHoldout(installContext) {
-  const firstByte = createHash('sha256').update(String(installContext)).digest()[0];
+  const firstByte = createHash('sha256').update(`${HOLDOUT_SALT}:${installContext}`).digest()[0];
   return firstByte < Math.round(256 * HOLDOUT_SHARE);
 }

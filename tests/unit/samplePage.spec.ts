@@ -206,7 +206,7 @@ describe('sample page on a new installation', () => {
     expect(JSON.parse(drafts()[0][1].body).spaceId).toBe('20');
     expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'done', pageId: 'page-1', spaceKey: 'ENG' });
     expect(sentEvents()).toEqual([
-      expect.objectContaining({ event: 'sample_page_created', space_key: 'ENG', product_type: 'diagramly', cloud_id: TREATMENT_SITE, page_id: 'page-1' }),
+      expect.objectContaining({ event: 'sample_page_created', group: 'treatment', space_key: 'ENG', product_type: 'diagramly', cloud_id: TREATMENT_SITE, page_id: 'page-1' }),
     ]);
   });
 
@@ -288,7 +288,7 @@ describe('sample page on a new installation', () => {
     expect(drafts()).toHaveLength(0);
     expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'holdout' });
     expect(sentEvents()).toEqual([
-      expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', cloud_id: HOLDOUT_SITE, space_key: 'ENG', editors_30d: 3 }),
+      expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', group: 'holdout', cloud_id: HOLDOUT_SITE, space_key: 'ENG', editors_30d: 3 }),
     ]);
   });
 

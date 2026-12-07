@@ -73,7 +73,8 @@ export function statements(win) {
   return {
     status: "SELECT source,status,record_count,pages_read,complete,newest_record_at,detail,window_from,window_to,checked_at FROM source_status WHERE (source,checked_at) IN (SELECT source,MAX(checked_at) FROM source_status GROUP BY source)",
     // Every run re-reads its whole 35-day window, so a record dated inside the requested window was last seen after it began.
-    items: `SELECT source,source_id,occurred_at,product,cloud_id,kind,text,meta,first_seen_at,last_seen_at FROM feedback_item WHERE last_seen_at >= '${since}' ORDER BY source,occurred_at`,
+    // Gmail candidates need occurred_at >= start anyway; filtering them here keeps the result small (its values are Z ISO).
+    items: `SELECT source,source_id,occurred_at,product,cloud_id,kind,text,meta,first_seen_at,last_seen_at FROM feedback_item WHERE last_seen_at >= '${since}' AND (source <> 'gmail_support' OR occurred_at >= '${since}') ORDER BY source,occurred_at`,
   };
 }
 

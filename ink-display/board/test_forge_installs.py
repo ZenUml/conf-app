@@ -141,6 +141,28 @@ class Ledger(Base):
         out = self.observe(cli(), T1)  # asyncapi's first good read is its baseline
         self.assertEqual(out["tracked_since"], T1)
 
+    def test_the_four_apps_are_read_at_the_same_time(self):
+        # hourly reads on the single refresh loop: one pass waits for the slowest app, not the sum of all four
+        import threading
+        barrier = threading.Barrier(4, timeout=5)  # breaks unless all four reads are in flight together
+        fake = cli(lite=[row("a.atlassian.net")], full=[row("b.atlassian.net")])
+
+        def run(product):
+            barrier.wait()
+            return fake(product)
+        out = self.observe(run, T0)
+        self.assertEqual(out["errors"], {})
+        self.assertEqual(sorted(fake.calls), ["asyncapi", "diagramly", "full", "lite"])
+        out = self.observe(cli(lite=[row("a.atlassian.net"), row("new.atlassian.net")],
+                               full=[row("b.atlassian.net")]), T1)
+        self.assertEqual([(i["site"], i["product"]) for i in out["installs"]], [("new", "LITE")])
+
+    def test_one_slow_or_failing_app_does_not_stop_the_others(self):
+        out = self.observe(cli(lite=fi.subprocess.TimeoutExpired("forge", 60), full=[row("a.atlassian.net")]), T0)
+        self.assertEqual(list(out["errors"]), ["lite"])
+        self.assertIn("TimeoutExpired", out["errors"]["lite"])
+        self.assertIsNone(out["tracked_since"])
+
     def test_every_read_failing_raises(self):
         with self.assertRaises(RuntimeError):
             self.observe(cli(lite=OSError("no forge"), full=OSError("no forge"), diagramly=OSError("no forge"),

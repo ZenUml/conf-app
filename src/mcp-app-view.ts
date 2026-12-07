@@ -39,6 +39,7 @@ function host(): Window | null {
 }
 
 import { detectDiagramType } from '../functions/agent-link/detectDiagramType';
+import { MERMAID_CONFIG } from '@/utils/mermaid/mermaidConfig';
 import { bindSafariPinch, classifyWheel, createGestureGate } from '@/utils/viewport/wheelZoom';
 
 type Json = Record<string, unknown>;
@@ -359,6 +360,14 @@ async function renderOpenApi(el: HTMLElement, spec: string): Promise<void> {
 }
 
 /**
+ * The app's Mermaid site config (dagre layout, classic look, neutral theme),
+ * so a diagram here draws as it does in Confluence. Without it Mermaid 12
+ * falls back to its own defaults: the elk layout and the neo look. Strict:
+ * the view shows diagrams from tool results.
+ */
+const MCP_MERMAID_CONFIG = { ...MERMAID_CONFIG, securityLevel: 'strict' } as const;
+
+/**
  * Markdown, with the app's own renderer (react-markdown + GFM, raw HTML
  * escaped). Its ```mermaid blocks are drawn with this view's Mermaid, under
  * the same strict security level as a Mermaid diagram here.
@@ -367,7 +376,7 @@ async function renderMarkdownView(el: HTMLElement, source: string): Promise<void
   const { renderMarkdownDocument } = await import('@/utils/markdown/renderMarkdownDocument');
   const { html } = await renderMarkdownDocument(source, async (id, block) => {
     const mermaid = (await import('mermaid')).default;
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+    mermaid.initialize(MCP_MERMAID_CONFIG);
     return mermaid.render(`zen-mcp-${id}`, block);
   });
   el.innerHTML = '';
@@ -1324,7 +1333,7 @@ async function render(payload: DiagramPayload): Promise<void> {
   try {
     if (type === 'mermaid') {
       const mermaid = (await import('mermaid')).default;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+      mermaid.initialize(MCP_MERMAID_CONFIG);
       const { svg } = await mermaid.render(`zen-mcp-${Date.now()}`, payload.dsl);
       target.innerHTML = svg;
       giveSvgItsNaturalSize(target);

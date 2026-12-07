@@ -117,7 +117,7 @@ async function openLayerOn(_page: Page, frame: FrameLocator, label: Locator, ari
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('Mermaid sequence inline edit', { tag: ['@test:mermaid', '@variant:lite', '@variant:full', '@variant:diagramly', '@editor', '@viewer', '@mermaid', '@feature:editing', '@interface:editor', '@scenario:editing:editor'] }, () => {
+test.describe('Mermaid sequence inline edit', { tag: ['@test:mermaid', '@variant:lite', '@variant:full', '@variant:diagramly', '@editor', '@viewer', '@mermaid', '@feature:editing', '@feature:mermaid-inline-edit', '@interface:editor', '@scenario:editing:editor', '@scenario:mermaid-inline-edit:editor'] }, () => {
   test.skip(skip, `Macro "${macroType}" not in app profile [${testConfig.macros.join(', ')}]`);
 
   test('rename a participant in place: live preview, source written once on Enter', async ({ page }) => {
@@ -368,7 +368,7 @@ async function setupFlowchart(page: Page, testName: string, source = FLOW_SOURCE
   return { frame, before };
 }
 
-test.describe('Mermaid flowchart inline edit', { tag: ['@test:mermaid', '@variant:lite', '@variant:full', '@variant:diagramly', '@editor', '@mermaid', '@feature:editing', '@interface:editor', '@scenario:editing:editor'] }, () => {
+test.describe('Mermaid flowchart inline edit', { tag: ['@test:mermaid', '@variant:lite', '@variant:full', '@variant:diagramly', '@editor', '@mermaid', '@feature:editing', '@feature:mermaid-inline-edit', '@interface:editor', '@scenario:editing:editor', '@scenario:mermaid-inline-edit:editor'] }, () => {
   test.skip(skip, `Macro "${macroType}" not in app profile [${testConfig.macros.join(', ')}]`);
 
   test('edit a node label in place: live preview, source written once on Enter', async ({ page }) => {

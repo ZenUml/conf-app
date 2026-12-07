@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { MERMAID_VERSION, mermaidSourceLine } from './mermaidParseErrors';
 import { parseDsl } from './parseDsl';
 import { guardUpdateDiagram } from './updateDiagramGuard';
+import { HEADLESS_TOOLS } from './oauth/headlessTools';
 
 const first = async (dsl: string) => {
   const r = await parseDsl('Mermaid', dsl);
@@ -16,6 +17,11 @@ describe('MERMAID_VERSION', () => {
   it('is the installed mermaid', () => {
     const pkg = createRequire(import.meta.url).resolve('mermaid/package.json');
     expect(JSON.parse(readFileSync(pkg, 'utf8')).version).toBe(MERMAID_VERSION);
+  });
+
+  it('is what update_diagram tells the agent', () => {
+    const tool = HEADLESS_TOOLS.find((t) => t.name === 'update_diagram');
+    expect(tool?.description).toContain(`Mermaid is checked with Mermaid ${MERMAID_VERSION},`);
   });
 });
 

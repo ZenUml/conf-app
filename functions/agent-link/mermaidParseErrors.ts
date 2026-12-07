@@ -1,17 +1,22 @@
 // What a Mermaid parse error says about the agent's own text: the line it is
 // really on, and — for the mistakes seen in refused headless update_diagram
 // calls — how to fix it. Pure string work, safe in workerd and Node.
+import { version as MERMAID_VERSION } from 'mermaid/package.json';
 import { mermaidDslKindOf } from './guardTelemetry';
 
 /**
  * The Mermaid version the guard parses with and the viewer renders with (both
- * use the `mermaid` dependency). mermaidParseErrors.spec.ts fails when the
- * installed version moves without this, since the tool description quotes it.
+ * use the `mermaid` dependency), read from the installed package so the tool
+ * description and parse refusals follow an upgrade.
  */
-export const MERMAID_VERSION = '11.17.2';
+export { MERMAID_VERSION };
 
-// Copied from mermaid 11.17.2 (frontMatterRegex, directiveRegex in
-// diagram-api/regexes.ts, and cleanupComments in diagram-api/comments.ts).
+// directiveRegex and cleanupComments are copied from mermaid's
+// diagram-api/regexes.ts and diagram-api/comments.ts (unchanged 11.17.2 ->
+// 12.4.1). FRONT_MATTER is 11.17.2's frontMatterRegex; 12.x replaced it with
+// a scanner (matchFrontMatter) that matches the same block for a diagram with
+// one front matter. mermaidParseErrors.spec.ts checks the mapping against the
+// installed parser.
 const FRONT_MATTER = /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
 const DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
 const COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
@@ -65,7 +70,7 @@ export interface MermaidParseHint {
 /**
  * How to fix one Mermaid parse error, when it matches a mistake Mermaid itself
  * rejects for a reason its message does not say. Each rule was reproduced on
- * Mermaid 11.17.2 (mermaidParseErrors.spec.ts). `lineText` is the source line
+ * Mermaid 11.17.2 and again on 12.4.1 (mermaidParseErrors.spec.ts). `lineText` is the source line
  * the error is on; `message` is the parser's message.
  */
 export function mermaidParseHint(dsl: string, lineText: string, message: string): MermaidParseHint | undefined {

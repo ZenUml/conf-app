@@ -27,7 +27,7 @@ export function mcpProbeHeaders({ required = true, ...options } = {}) {
   const key = mcpProbeKey(options);
   if (key) return { [INTERNAL_PROBE_HEADER]: key };
   if (required) {
-    throw new Error(`${PROBE_KEY_NAME} is not set. Export it or add it to .env.forge.local; without it this call is counted as customer traffic.`);
+    throw new Error(`${PROBE_KEY_NAME} is not set. Export it or add it to .env.forge.local (for release verification, dispatch .github/workflows/mcp-release-verify.yml instead); without it this call is counted as customer traffic.`);
   }
   return {};
 }

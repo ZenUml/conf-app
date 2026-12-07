@@ -27,4 +27,4 @@ jobs:
       - name: Run checks
         run: node --test scripts/ci/agent-text/*.node-test.mjs
       - name: Skill script tests (node only)
-        run: node --test .claude/skills/customer-feedback/scripts/*.test.mjs
+        run: node --test .claude/skills/customer-feedback/scripts/*.node-test.mjs

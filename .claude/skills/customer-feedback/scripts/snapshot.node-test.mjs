@@ -1,4 +1,4 @@
-// node --test .claude/skills/customer-feedback/scripts/snapshot.test.mjs  (synthetic data only)
+// node --test .claude/skills/customer-feedback/scripts/snapshot.node-test.mjs  (synthetic data only)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildPlan, main, parseInstant, parseWranglerJson, resolveWindow, wranglerQuery, GMAIL_TRACKED_SINCE } from "./snapshot.mjs";

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reads the conf-followup-collector feedback snapshot (D1 conf-followup-ops) and decides, per source, whether the
 // snapshot may replace a live query for a date window, and which records to read in the original system.
-// No dependencies; node >= 20. Tests: snapshot.test.mjs (node --test).
+// No dependencies; node >= 20. Tests: snapshot.node-test.mjs (node --test).
 //
 //   node snapshot.mjs plan [--from YYYY-MM-DD --to YYYY-MM-DD] [--tz Australia/Melbourne] [--now ISO] [--rows FILE]
 //   node snapshot.mjs sql  [--from ... --to ... --tz ...]

@@ -59,7 +59,10 @@ export const IMPACT = [
   // ── diagram types ──────────────────────────────────────────────────────
   { glob: 'src/components/Mermaid.vue', tags: ['@mermaid', '@viewer', '@editor', '@viewport'] },
   { glob: 'src/utils/mermaid/**', tags: ['@mermaid', '@viewer', '@editor'] },
-  { glob: 'src/features/mermaidInlineEdit/**', tags: ['@mermaid', '@editor'] },
+  // IMPACT-MAP F78 mermaid-inline-edit: the editor-preview inline edit and its
+  // once-per-account intro, both mounted only under Workspace.vue (ED/FE).
+  { glob: 'src/features/mermaidInlineEdit/**', tags: ['@mermaid', '@editor', '@feature:mermaid-inline-edit'] },
+  { glob: 'src/features/mermaidInlineIntro/**', tags: ['@mermaid', '@editor', '@feature:mermaid-inline-edit'] },
   { glob: 'src/components/Sequence.vue', tags: ['@sequence', '@viewer', '@editor', '@viewport'] },
   { glob: 'src/utils/sequence/**', tags: ['@sequence', '@viewer', '@editor'] },
   { glob: 'src/components/PlantUml.vue', tags: ['@plantuml', '@viewer', '@editor', '@viewport'] },

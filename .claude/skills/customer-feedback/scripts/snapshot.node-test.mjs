@@ -108,6 +108,8 @@ test("plan --rows reads a results file; sql prints both statements for the windo
   const sql = main(["sql", "--from", "2026-12-13", "--to", "2026-12-19"]);
   assert.match(sql.statements.items, /last_seen_at >= '2026-12-12T13:00:00.000Z'/);
   assert.match(sql.statements.status, /MAX\(checked_at\)/);
+  // Gmail rows (about 270 per 35 days) are filtered in SQL so a hand-copied MCP result stays small; their occurred_at is always Z ISO.
+  assert.match(sql.statements.items, /source <> 'gmail_support' OR occurred_at >= '2026-12-12T13:00:00.000Z'/);
   assert.throws(() => main(["plan", "--bogus", "1"]), /unknown/);
 });
 

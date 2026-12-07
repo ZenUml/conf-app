@@ -366,6 +366,8 @@ export async function handleRemoved(event, context = {}) {
   const pageId = event && event.content && String(event.content.id);
   if (!removal || !pageId) return { outcome: 'ignored' };
   const marker = await kvs.get(MARKER_KEY);
+  // One line per invocation: the title filter should keep these rare.
+  log('removal_seen', { removal, pageId, markerState: marker && marker.state, matches: !!marker && String(marker.pageId) === pageId });
   if (!marker || marker.state !== 'done' || String(marker.pageId) !== pageId) return { outcome: 'ignored' };
   if (marker.removed) return { outcome: 'already_recorded' };
   await kvs.set(MARKER_KEY, { ...marker, removed: removal, removedAt: new Date(Date.now()).toISOString() });

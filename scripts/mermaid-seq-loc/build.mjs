@@ -5,7 +5,7 @@
  *
  *   node scripts/mermaid-seq-loc/build.mjs                       # rebuild every generated parser
  *   node scripts/mermaid-seq-loc/build.mjs --check               # exit 1 if a checked-in file is stale
- *   node scripts/mermaid-seq-loc/build.mjs --fetch 11.17.2       # download every pristine upstream grammar
+ *   node scripts/mermaid-seq-loc/build.mjs --fetch 12.4.1        # download every pristine upstream grammar
  *   node scripts/mermaid-seq-loc/build.mjs --grammar flowchart   # any mode, one grammar only
  *
  * Input per grammar: the pristine upstream grammar vendored at
@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
  * exists only for the weekly upstream-sync workflow, which builds against the
  * newest published Mermaid inside the CI workspace without committing anything.
  */
-export const MERMAID_VERSION = process.env.MERMAID_SEQ_LOC_VERSION || '11.17.2';
+export const MERMAID_VERSION = process.env.MERMAID_SEQ_LOC_VERSION || '12.4.1';
 
 /**
  * - `file`: upstream grammar name; vendored as `upstream/<file>.<version>.jison`.

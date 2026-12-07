@@ -1,0 +1,8 @@
+{
+  "flowchart": { "look": "classic", "wrappingWidth": 200, "minNodeWidth": 0 },
+  "state": { "look": "classic", "layout": "dagre", "wrappingWidth": 200, "minNodeWidth": 0 },
+  "class": { "look": "classic" },
+  "er": { "look": "classic" },
+  "sequence": { "look": "classic" },
+  "requirement": { "look": "classic" }
+}

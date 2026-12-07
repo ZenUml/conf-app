@@ -336,7 +336,7 @@ describe('flowSourceTextOf', () => {
 
 // --- Round trip over the upstream corpus ---
 
-import corpus from '../sourcemap/__fixtures__/upstream-flowchart-corpus.11.17.2.json';
+import corpus from '../sourcemap/__fixtures__/upstream-flowchart-corpus.12.4.1.json';
 
 const NASTY = [
   'Ünïcødé 日本 🎉',

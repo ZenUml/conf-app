@@ -7,7 +7,7 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
   return { loadMermaid: async () => m };
 });
 
-import corpus from '../sourcemap/__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import corpus from '../sourcemap/__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getSourceMap } from '../sourcemap';
 import { NAMED_ENTITIES } from './mermaidText';
 import {

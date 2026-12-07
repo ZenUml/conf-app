@@ -25,6 +25,7 @@ import {
   zoom,
 } from './mcp-app-view';
 import { compress } from '@/utils/compress';
+import { MERMAID_CONFIG } from '@/utils/mermaid/mermaidConfig';
 import { inflateRaw } from 'pako';
 
 const drawio = vi.hoisted(() => ({
@@ -548,6 +549,30 @@ describe('drawing a Markdown result', () => {
     deliver({ diagramType: 'markdown', dsl: 'Hi <img src=x onerror="alert(1)">' });
     await vi.waitFor(() => expect(document.querySelector('#app .zen-mcp-markdown')).not.toBeNull());
     expect(document.querySelector('#app img')).toBeNull();
+  });
+});
+
+// Mermaid 12 defaults to the elk layout and the neo look. The view draws with
+// the app's own site config so a diagram here looks as it does in Confluence.
+describe('drawing with the app\'s Mermaid config', () => {
+  const expected = { ...MERMAID_CONFIG, securityLevel: 'strict' };
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    mermaidMock.initialize.mockClear();
+    mermaidMock.render.mockClear();
+  });
+
+  it('initializes Mermaid with MERMAID_CONFIG and the strict security level for a Mermaid result', async () => {
+    deliver({ diagramType: 'mermaid', dsl: 'flowchart TD\n  A --> B\n' });
+    await vi.waitFor(() => expect(mermaidMock.render).toHaveBeenCalled());
+    expect(mermaidMock.initialize).toHaveBeenLastCalledWith(expected);
+  });
+
+  it('does the same for the mermaid blocks of a Markdown result', async () => {
+    deliver({ diagramType: 'markdown', dsl: '```mermaid\nflowchart TD\n  A --> B\n```\n' });
+    await vi.waitFor(() => expect(mermaidMock.render).toHaveBeenCalled());
+    expect(mermaidMock.initialize).toHaveBeenLastCalledWith(expected);
   });
 });
 

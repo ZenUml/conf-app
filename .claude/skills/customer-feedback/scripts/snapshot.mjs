@@ -6,15 +6,19 @@
 //   node snapshot.mjs plan [--from YYYY-MM-DD --to YYYY-MM-DD] [--tz Australia/Melbourne] [--now ISO] [--rows FILE]
 //   node snapshot.mjs sql  [--from ... --to ... --tz ...]
 //
-// plan without --rows reads D1 through `wrangler d1 execute --remote` (needs CLOUDFLARE_API_TOKEN or `wrangler login`).
+// plan without --rows reads D1 with the long-lived D1 Read token the conf-app skill's d1_query.sh uses
+// (~/.config/zenuml/d1-readonly.json, or CONF_APP_D1_API_TOKEN + CONF_APP_D1_ACCOUNT_ID; database id fixed below).
+// Without that token it tries `wrangler d1 execute --remote` (CLOUDFLARE_API_TOKEN or `wrangler login`).
 // plan --rows FILE reads {"status":[...],"items":[...]}: the results of the two statements `sql` prints, run any other
 // read-only way (for example the Cloudflare MCP d1_database_query tool). Output: one JSON object on stdout.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DB_NAME = "conf-followup-ops";
+export const DB_ID = "15e098ca-03a6-4ef7-9f25-cca30da81ac6";
 export const SOURCES = ["marketplace_feedback", "jsm_zen", "gmail_support"];
 export const MAX_AGE_HOURS = 26;
 // Gmail occurred_at moves when a thread's historyId changes only from the first collector run after the upsert fix
@@ -137,7 +141,37 @@ export function buildPlan({ statusRows, itemRows, win, nowMs, error }) {
   return { window, now: new Date(nowMs).toISOString(), database: DB_NAME, sources };
 }
 
-// --- D1 through wrangler ----------------------------------------------------------------------------------------
+// --- D1 through the read-only API token -------------------------------------------------------------------------
+
+/** The D1 Read token and account id; null when none is configured. The config's own database_id (prod) is ignored. */
+export function loadToken(env = process.env, read = readFileSync, home = homedir()) {
+  if (env.CONF_APP_D1_API_TOKEN || env.CONF_APP_D1_ACCOUNT_ID) {
+    if (!env.CONF_APP_D1_API_TOKEN || !env.CONF_APP_D1_ACCOUNT_ID) throw new Error("set both CONF_APP_D1_API_TOKEN and CONF_APP_D1_ACCOUNT_ID");
+    return { api_token: env.CONF_APP_D1_API_TOKEN, account_id: env.CONF_APP_D1_ACCOUNT_ID };
+  }
+  const path = env.CONF_APP_D1_READONLY_CONFIG || join(home, ".config/zenuml/d1-readonly.json");
+  let data;
+  try { data = JSON.parse(read(path, "utf8")); } catch { return null; }
+  if (!data?.api_token || !data?.account_id) throw new Error(`${path} needs api_token and account_id`);
+  return { api_token: data.api_token, account_id: data.account_id };
+}
+
+export async function apiQuery(sql, cred, doFetch = fetch) {
+  const res = await doFetch(`https://api.cloudflare.com/client/v4/accounts/${cred.account_id}/d1/database/${DB_ID}/query`, {
+    method: "POST", headers: { Authorization: `Bearer ${cred.api_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ sql }),
+  });
+  if (!res.ok) throw new Error(`D1 API HTTP ${res.status}${res.status === 401 || res.status === 403 ? " (check the D1 Read token and its account scope)" : ""}`);
+  const body = await res.json();
+  if (!body?.success || !Array.isArray(body.result)) throw new Error("D1 API reported failure");
+  return body.result[0]?.results ?? [];
+}
+
+export async function defaultQuery(sql, { env = process.env, read = readFileSync, home = homedir(), doFetch = fetch, run = execFileSync } = {}) {
+  const cred = loadToken(env, read, home);
+  return cred ? apiQuery(sql, cred, doFetch) : wranglerQuery(sql, run);
+}
+
+// --- D1 through wrangler (fallback) ----------------------------------------------------------------------------------------
 
 /** The JSON array in wrangler's stdout, which may carry banner or warning lines first. */
 export function parseWranglerJson(text) {
@@ -184,7 +218,7 @@ export function parseArgs(argv) {
   return a;
 }
 
-export function main(argv, { query = wranglerQuery, read = (f) => readFileSync(resolve(f), "utf8") } = {}) {
+export async function main(argv, { query = defaultQuery, read = (f) => readFileSync(resolve(f), "utf8") } = {}) {
   const a = parseArgs(argv);
   const nowMs = a.now ? Date.parse(a.now) : Date.now();
   const win = resolveWindow({ from: a.from, to: a.to, tz: a.tz, now: nowMs });
@@ -194,7 +228,7 @@ export function main(argv, { query = wranglerQuery, read = (f) => readFileSync(r
   let statusRows, itemRows, error;
   try {
     if (a.rows) ({ status: statusRows, items: itemRows } = JSON.parse(read(a.rows)));
-    else { statusRows = query(sql.status); itemRows = query(sql.items); }
+    else { statusRows = await query(sql.status); itemRows = await query(sql.items); }
     if (!Array.isArray(statusRows) || !Array.isArray(itemRows)) throw new Error("rows file needs arrays \"status\" and \"items\"");
   } catch (e) {
     error = e.message;
@@ -203,10 +237,7 @@ export function main(argv, { query = wranglerQuery, read = (f) => readFileSync(r
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.stdout.write(JSON.stringify(main(process.argv.slice(2)), null, 2) + "\n");
-  } catch (e) {
-    process.stderr.write(`snapshot.mjs: ${e.message}\n`);
-    process.exit(2);
-  }
+  main(process.argv.slice(2)).then(
+    (out) => process.stdout.write(JSON.stringify(out, null, 2) + "\n"),
+    (e) => { process.stderr.write(`snapshot.mjs: ${e.message}\n`); process.exit(2); });
 }

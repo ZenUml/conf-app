@@ -15,7 +15,7 @@
 // customer diagrams out of the repository.
 //
 // usage: node scripts/mermaid-render-compare/analyze.mjs --a <dir> --b <dir> --out <dir>
-//          [--label-a 11.17.2] [--label-b 12.4.1] [--width 1200] [--corpus <json>] [--ids D001,D002]
+//          [--label-a 11.17.2] [--label-b 12.4.1] [--width 1200] [--corpus <json>] [--ids flow,seq]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -143,6 +143,14 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // Sample page for new installs (2026-12-07), rate 1. Created/skipped/removed
+  // are at most one each per new installation (Lite + Full + Diagramly saw
+  // ~27 installs in the 6 weeks to 2026-12-07); viewed is once per browser
+  // per sample page per day. Upper bound well under 1,000 events a month.
+  "sample_page_created",
+  "sample_page_skipped",
+  "sample_page_removed",
+  "sample_page_viewed",
   // ADR-0013 sync-state transitions (P6). Only the author's browser of a
   // diagram whose Publish could not reach Confluence emits them, at most one
   // attempt per diagram per browser per 5 minutes. save_failed volume bounds

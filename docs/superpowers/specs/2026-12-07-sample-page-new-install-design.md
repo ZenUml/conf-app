@@ -1,6 +1,6 @@
 # Sample page for newly installed sites — findings and design note (first slice)
 
-**Date:** 2026-12-07 · **Item:** 212 · **Status:** design note, awaiting owner answers before feature code
+**Date:** 2026-12-07 · **Item:** 212 · **Status:** owner decisions recorded 2026-12-07 (section "Decisions"); implemented in this PR
 **Builds on:** [2026-05-18 Diagramly demo pages](2026-05-18-diagramly-demo-pages-design.md) (`src/createDemoPage.js`, `src/demoPageContent.js`)
 
 ## Goal
@@ -125,3 +125,41 @@ Forge feature flag `sample-page-enabled`, ID type `installContext`, default fals
 - CQL/search fields for last modifier and the space permission shape (next step: OpenAPI + staging run).
 - That `@forge/kvs` and `@forge/feature-flags` add no egress (next step: `forgex lint`).
 - End-to-end fresh-install evidence needs an uninstall and reinstall on a throwaway site, not a shared staging site.
+
+## Decisions (owner, 2026-12-07) and what the implementation does
+
+| Topic | Decision | Implementation |
+|---|---|---|
+| Hard stop 2 | Passed without D1, with a second guard | Before creating: CQL for this variant's diagram content, then CQL `label = "zenuml-sample-page"`. Either hit gives a terminal `skipped` marker. The page gets that label (searchable) and the `zenuml-sample-page` property |
+| Remaining gap | Accepted: a site that deleted every diagram and the sample page, then reinstalled, is treated as new | — |
+| Footer | "we will not recreate it", not an absolute promise | "It is created once per site. If you delete it, we will not recreate it." |
+| Lite flag | Not touched; Diagramly first | `sample-page-enabled` is read on every variant; it is created on Diagramly first. Lite inventory sent to the owner separately |
+| Flag off at install | No backfill, no scheduled trigger | Event-only trigger; `sample_page_skipped` reason `flag_off`, no marker |
+| Control group | 50/50 holdout among new sites | Forge percentage rules bucket by installContext, but a false `checkFlag` cannot be told apart from "flag off" (`getFlag` reasons: override, rule_match, default, disabled). So the split is a stable SHA-256 of installContext in code (`HOLDOUT_SHARE = 0.5`), applied after the guards so both arms are genuinely new sites; holdout writes a terminal marker and `sample_page_skipped` reason `holdout` |
+| Events | `sample_page_created`, `_skipped` (reasons flag_off, existing_usage, existing_sample_page, holdout, no_space, failed), `_viewed`, `_removed` | All rate 1 (`OCTOBER_RETAINED_EVENTS`) |
+
+## Evidence: installs on sites that already used the app (D1, 2026-10-22 to 2026-12-07)
+
+27 `installed` events (Lite 17, Full 8, Diagramly 2). 5 hit a site that already had ZenUML diagrams:
+
+| Install | Prior diagrams on site | Reading | Guard result |
+|---|---|---|---|
+| Lite, 2026-11-02 | 7 Lite since 2026-09-17 | Lite reinstall | existing_usage |
+| Lite, 2026-11-12 | 211 Lite since 2026-01-23 | Lite reinstall | existing_usage |
+| Full, 2026-11-03 | 211 Lite, 0 Full | Lite site adding Full | **not caught** (Full content only) |
+| Full, 2026-11-05 | 90 Lite, 0 Full | Lite site adding Full | **not caught** |
+| Full, 2026-12-01 | 314 Lite since 2023, 0 Full | Lite site adding Full | **not caught** |
+
+No install event looked like a Connect→Forge migration that the guard would miss: every event on a site with history matches either a reinstall (caught) or a Lite site adding Full. Migration itself is not proven either way. **Recommendation: keep the flag off on Full**: 3 of its 8 recent installs were existing Lite sites, which are not new sites.
+
+## Verified API shapes (Confluence OpenAPI v2, fetched 2026-12-07)
+
+- `GET /pages`: `sort=-modified-date`, `limit` max 250; `PageBulk` has `spaceId` and `version.authorId` / `version.createdAt`.
+- `GET /spaces`: `ids` comma-separated, max 250; `SpaceType` = global, collaboration, knowledge_base, personal, system, onboarding, xflow_sample_space; `SpaceStatus` = current, archived, trashed. Only the first three types are used.
+- `GET /spaces/{id}/permissions`: `principal.type` user | group | role; `operation.key` includes `read`, `targetType` space.
+- `@forge/kvs` 2.1.4: `set(key, value, { keyPolicy: 'FAIL_IF_EXISTS' })`.
+- Forge lint (`forgex lint -e staging --verbose`) on this manifest: "This deployment triggers a minor version upgrade"; no scope or egress change.
+
+## Removal tracking cost
+
+`sample-page-removed-trigger` subscribes to trashed/archived/deleted page events on every site of Lite, Full and Diagramly. Each invocation reads one KVS key and returns unless the page is the sample page. Volume is a fraction of page updates (Lite records ~27k `page_updated` a day); this is the price of `sample_page_removed`. Dropping the trigger removes the cost and the event.

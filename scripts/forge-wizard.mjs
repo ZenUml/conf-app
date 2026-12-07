@@ -430,9 +430,9 @@ export const APPS = {
           'del(.modules.macro[].autoConvert.matchers[] | select(.pattern | test("zenuml[.]com/new/"))) | (.modules.macro[].autoConvert.matchers[] | select(.pattern | test("^https://confluence[.]zenuml[.]com/d/(sequence|mermaid|plantuml|openapi|graph|asyncapi)/")) | .pattern) |= sub("^https://confluence[.]zenuml[.]com/"; "https://zenapi.zenuml.com/") | del(.modules.macro[] | select((.autoConvert.matchers // []) | length == 0) | .autoConvert)',
       },
       {
-        description: 'Remove Lite snapshot and Diagramly demo schedules from AsyncAPI',
+        description: 'Remove Lite snapshot, Diagramly demo schedules and the sample-page triggers from AsyncAPI',
         yqEvalExpr:
-          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn")) | del(.modules.scheduledTrigger)',
+          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn" or .key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.scheduledTrigger) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
       },
     ],
     sites: {

@@ -395,6 +395,23 @@ modules:
       function: pageCaptureFn
       events:
         - avi:confluence:updated:page
+    # Sample page for newly installed sites (Lite, Full, Diagramly; AsyncAPI
+    # strips both triggers in scripts/forge-wizard.mjs). Gated by the Forge
+    # feature flag `sample-page-enabled`, default off. No scheduled trigger:
+    # idle cost is zero, and retries are Forge's own (InvocationError, <= 4).
+    # docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md
+    - key: sample-page-installed-trigger
+      function: samplePageInstalledFn
+      events:
+        - avi:forge:installed:app
+    # Records the first trash/archive/delete of the sample page (one KVS read
+    # per event, no Confluence call). The page is never recreated.
+    - key: sample-page-removed-trigger
+      function: samplePageRemovedFn
+      events:
+        - avi:confluence:trashed:page
+        - avi:confluence:archived:page
+        - avi:confluence:deleted:page
   scheduledTrigger:
     # Lite-only. Variant builds strip this from Full, Diagramly, and AsyncAPI.
     # The function exits after one lightweight Remote claim for unenrolled
@@ -741,6 +758,10 @@ modules:
       handler: createDemoPage.handler
     - key: createDemoPageScheduled
       handler: createDemoPage.scheduledHandler
+    - key: samplePageInstalledFn
+      handler: sample-page.installedHandler
+    - key: samplePageRemovedFn
+      handler: sample-page.removedHandler
     - key: fullPresenceFn
       handler: full-presence.scheduledHandler
       timeoutSeconds: 900

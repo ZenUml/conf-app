@@ -101,12 +101,12 @@ export const MACROS = [
 // intentionally omitted — CI strips it from the diagramly build.
 export const MACRO_KEYS = Array.from(new Set(MACROS.map(m => m.macroKey)));
 
-const paragraph = (text) => ({
+export const paragraph = (text) => ({
   type: 'paragraph',
   content: [{ type: 'text', text }],
 });
 
-const heading = (level, text) => ({
+export const heading = (level, text) => ({
   type: 'heading',
   attrs: { level },
   content: [{ type: 'text', text }],
@@ -130,7 +130,7 @@ const heading = (level, text) => ({
 //     forgeEnvironment: 'DEVELOPMENT' | 'STAGING' | 'PRODUCTION',
 //     guestParams: { customContentId: <id-as-string>, updatedAt: <iso> }
 //   }
-const macroExtension = ({ macroKey, customContentId, appId, environmentId, environmentType }) => {
+export const macroExtension = ({ macroKey, customContentId, appId, environmentId, environmentType }) => {
   const extensionKey = `${appId}/${environmentId}/static/${macroKey}`;
   return {
     type: 'extension',

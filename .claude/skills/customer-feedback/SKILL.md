@@ -37,7 +37,7 @@ The script sends a source `live` when its latest run is not `ok`/`empty` and com
 |---|---|---|
 | Marketplace | Use `candidates` as they are: `text` is the customer's message, with `reason`/`reason_key` beside it | `boundary_date: true`: the export gives a date with no time zone, so the record may be outside a local window. Say so; do not drop it silently |
 | JSM ZEN | Read each candidate key from Jira (`support-queue` skill) for summary, reporter and comments. Keep it if it was created in the window or has activity in the window | A key listed only because of a later update may have no activity in the window: drop it after reading |
-| Gmail support | Read each candidate thread by id (Gmail `get_thread`). Keep it if a message falls in the window | Candidates include threads with only a label change; drop those after reading |
+| Gmail support | Read each candidate thread by id (Gmail `get_thread`). Keep it if a message falls in the window | Candidates include threads with only a label change; drop those after reading. Thread ids belong to the mailbox the Worker reads: if the reader's Gmail is another mailbox and an id is not found, query Gmail live and say why |
 
 Mixpanel CSAT, D1 `FeedbackReport` and Fullscreen recovery are not in the snapshot: always query them live.
 

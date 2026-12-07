@@ -23,7 +23,7 @@
     "autoprefixer": "^10.6.2",
     "concurrently": "^8.2.2",
     "pinia": "^3.0.4",
-    "postcss": "^8.5.32",
+    "postcss": "^8.5.23",
     "tailwindcss": "^4.3.0",
     "tsx": "^4.23.15",
     "typescript": "^5.2.2",

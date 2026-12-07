@@ -100,8 +100,20 @@ async function siteHasDiagrams(variant) {
   return (await cql(`type in (${types})`)) > 0;
 }
 
-async function siteHasSamplePage() {
-  return (await cql(`type = page and label = "${SAMPLE_LABEL}"`)) > 0;
+// Search (CQL) does not return trashed content, so a sample page that is in
+// the trash would be missed after a reinstall. The v2 pages list can filter by
+// exact title and status, trashed included; a purged page is gone from both.
+async function siteHasSamplePage(variant) {
+  if ((await cql(`type = page and label = "${SAMPLE_LABEL}"`)) > 0) return true;
+  const res = await api
+    .asApp()
+    .requestConfluence(
+      route`/wiki/api/v2/pages?title=${samplePageTitle(variant)}&status=current,archived,trashed&limit=1`,
+      { headers: { accept: 'application/json' } },
+    );
+  if (!res.ok) throw new StepError('sample_page_lookup', res.status);
+  const body = await res.json();
+  return ((body && body.results && body.results.length) || 0) > 0;
 }
 
 function buildAdf(variant, macros, idToContentId, appCtx) {
@@ -272,7 +284,7 @@ export async function handleInstalled(event, context = {}) {
         return finishSkipped('no_space', variant, context, event, true);
       }
       if (await siteHasDiagrams(variant)) return finishSkipped('existing_usage', variant, context, event, true);
-      if (await siteHasSamplePage()) return finishSkipped('existing_sample_page', variant, context, event, true);
+      if (await siteHasSamplePage(variant)) return finishSkipped('existing_sample_page', variant, context, event, true);
       if (!choice.space) return finishSkipped('no_space', variant, context, event, true);
       guards = { space: choice.space, editors: choice.editors };
     } catch (e) {

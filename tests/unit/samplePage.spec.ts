@@ -111,6 +111,8 @@ const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
 interface SiteOptions {
   existingDiagrams?: number;
   existingSamplePages?: number;
+  // Sample pages found by title in current, archived or trashed status.
+  samplePagesByTitle?: number;
   pages?: Array<{ spaceId: string; authorId: string; at: string }>;
   spaces?: Record<string, { key: string; type: string; status: string }>;
   permissions?: Record<string, Array<{ principal: { type: string; id: string }; operation: { key: string; targetType: string } }>>;
@@ -157,6 +159,9 @@ function installSite(opts: SiteOptions = {}) {
         return res({ results: Array.from({ length: opts.existingSamplePages ?? 0 }, () => ({})), size: opts.existingSamplePages ?? 0 });
       }
       return res({ results: Array.from({ length: opts.existingDiagrams ?? 0 }, () => ({})), size: opts.existingDiagrams ?? 0 });
+    }
+    if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?title=')) {
+      return res({ results: Array.from({ length: opts.samplePagesByTitle ?? 0 }, (_, i) => ({ id: `old-${i}`, status: 'trashed' })), _links: {} });
     }
     if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?')) {
       return res({
@@ -290,6 +295,18 @@ describe('sample page on a new installation', () => {
     const out = await handleInstalled(installedEvent(), ctx());
     expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
     expect(drafts()).toHaveLength(0);
+  });
+
+  it('does not recreate a sample page that is in the trash after a reinstall', async () => {
+    // lite-dev, 2026-12-07: trash + reinstall recreated the page, because
+    // search (CQL) does not return trashed content.
+    installSite({ samplePagesByTitle: 1 });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
+    expect(drafts()).toHaveLength(0);
+    const titleQuery = asAppRequest.mock.calls.map((c: any[]) => decodeURIComponent(String(c[0]))).find((u: string) => u.startsWith('/wiki/api/v2/pages?title='));
+    expect(titleQuery).toContain('title=Sample diagrams from Diagramly');
+    expect(titleQuery).toContain('status=current,archived,trashed');
   });
 
   it('puts half the new sites in a holdout that gets no page', async () => {

@@ -6,7 +6,7 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof
 
 const LITE_APP = '8ad26115-211f-4216-971b-0540f606303d';
 const FULL_APP = 'd9e4002b-120b-426b-834b-402a4a5adce7';
-const CLOUD = '1b718edc-4806-4fb9-8481-6c3c7cc4c4dc';
+const CLOUD = '0f0e0d0c-1111-4222-8333-944444444444';
 
 /** The two tables siteFacts.ts reads, with the columns production has. */
 function d1(rows: { atlassian?: [string, string][]; forge?: [string | null, string | null, string, string?][] }) {

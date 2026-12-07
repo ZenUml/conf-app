@@ -1,0 +1,37 @@
+[
+ {
+  "id": "flow",
+  "kw": "flowchart",
+  "code": "flowchart TD\n  start([Start]) --> check{Valid input?}\n  check -->|yes| save[Save record]\n  check -->|no| err[Show error]\n  subgraph store [Storage]\n    save --> db[(Database)]\n  end\n  err -.-> start\n  db ==> done((Done))"
+ },
+ {
+  "id": "seq",
+  "kw": "sequenceDiagram",
+  "code": "sequenceDiagram\n  participant U as User\n  participant A as API\n  participant D as Database\n  U->>A: POST /orders\n  activate A\n  A->>D: insert order\n  D-->>A: ok\n  alt valid\n    A-->>U: 201 Created\n  else invalid\n    A-->>U: 400 Bad Request\n  end\n  deactivate A\n  Note over U,A: retries are idempotent\n  loop every minute\n    U->>A: GET /orders/1\n  end"
+ },
+ {
+  "id": "state",
+  "kw": "stateDiagram-v2",
+  "code": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review: submit\n  Review --> Draft: reject\n  Review --> Published: approve\n  Published --> [*]\n  note right of Review: two reviewers"
+ },
+ {
+  "id": "class",
+  "kw": "classDiagram",
+  "code": "classDiagram\n  class Order {\n    +id: string\n    +total() number\n  }\n  class Line {\n    +qty: int\n  }\n  Order \"1\" *-- \"many\" Line : contains\n  Order <|-- RushOrder"
+ },
+ {
+  "id": "er",
+  "kw": "erDiagram",
+  "code": "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains\n  PRODUCT ||--o{ LINE_ITEM : \"ordered in\""
+ },
+ {
+  "id": "pie",
+  "kw": "pie",
+  "code": "pie title Tickets by channel\n  \"Email\" : 42\n  \"Chat\" : 31\n  \"Phone\" : 12"
+ },
+ {
+  "id": "gantt",
+  "kw": "gantt",
+  "code": "gantt\n  title Release plan\n  dateFormat YYYY-MM-DD\n  section Build\n  Design      :a1, 2026-01-05, 5d\n  Implement   :a2, after a1, 10d\n  section Ship\n  Rollout     :after a2, 3d"
+ }
+]

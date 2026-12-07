@@ -1070,6 +1070,8 @@ export type AnalyticsProperties = {
   // the macro lives on a page tagged with the `diagramly-demo-page` page
   // property. See utils/analytics/demoPageStatus.ts.
   is_demo_page?: boolean;
+  // macro_* on the sample page created at install (page property zenuml-sample-page).
+  is_sample_page?: boolean;
   // Export PNG dialog (export_png_succeeded / export_png_failed —
   // ExportModal.vue). `method` = delivery path the PNG went out through;
   // `background` mirrors the ExportState background option value

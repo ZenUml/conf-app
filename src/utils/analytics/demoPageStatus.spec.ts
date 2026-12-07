@@ -18,7 +18,7 @@ describe("page markers", () => {
 
   it("reads the sample-page and demo-page markers from one properties request per page", async () => {
     forgeRequest.mockResolvedValue({
-      results: [prop("page-title-property-published", {}), prop("zenuml-sample-page", { samplePage: true })],
+      results: [prop("page-title-property-published", {}), prop("sample-diagrams", { samplePage: true })],
     });
     await expect(getCurrentPageMarkers()).resolves.toEqual({ demo: false, sample: true });
     await expect(isCurrentPageDemoPage()).resolves.toBe(false);

@@ -1,5 +1,10 @@
 // node --test .claude/skills/customer-feedback/scripts/snapshot.node-test.mjs  (synthetic data only)
 import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { apiQuery, buildPlan, defaultQuery, loadToken, main, parseInstant, parseWranglerJson, resolveWindow, wranglerQuery, DB_ID, GMAIL_TRACKED_SINCE } from "./snapshot.mjs";
 
@@ -149,4 +154,12 @@ test("default reader uses the token when present and wrangler only without it", 
   const run = () => '[{"results":[{"via":"wrangler"}],"success":true}]';
   assert.deepEqual(await defaultQuery("S", { env: { CONF_APP_D1_API_TOKEN: "t", CONF_APP_D1_ACCOUNT_ID: "a" }, doFetch, run }), [{ via: "api" }]);
   assert.deepEqual(await defaultQuery("S", { env: {}, read: () => { throw new Error("ENOENT"); }, home: "/none", doFetch, run }), [{ via: "wrangler" }]);
+});
+
+test("CLI prints its JSON when run through a symlinked path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "snapshot-cli-"));
+  const link = join(dir, "snapshot.mjs");
+  symlinkSync(fileURLToPath(new URL("./snapshot.mjs", import.meta.url)), link);
+  const out = execFileSync(process.execPath, [link, "sql", "--from", "2026-12-13", "--to", "2026-12-19"], { encoding: "utf8" });
+  assert.equal(JSON.parse(out).window.start_utc, "2026-12-12T13:00:00.000Z");
 });

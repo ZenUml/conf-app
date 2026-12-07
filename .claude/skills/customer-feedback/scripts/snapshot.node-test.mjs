@@ -1,7 +1,7 @@
 // node --test .claude/skills/customer-feedback/scripts/snapshot.node-test.mjs  (synthetic data only)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, main, parseInstant, parseWranglerJson, resolveWindow, wranglerQuery, GMAIL_TRACKED_SINCE } from "./snapshot.mjs";
+import { apiQuery, buildPlan, defaultQuery, loadToken, main, parseInstant, parseWranglerJson, resolveWindow, wranglerQuery, DB_ID, GMAIL_TRACKED_SINCE } from "./snapshot.mjs";
 
 const NOW = Date.parse("2026-12-20T00:37:00Z"); // 11:37 on 2026-12-20 in Melbourne (AEDT, +11)
 const WIN = resolveWindow({ tz: "Australia/Melbourne", now: NOW }); // 2026-12-13 .. 2026-12-19
@@ -93,24 +93,24 @@ test("candidates: Marketplace text with boundary dates flagged, JSM by updated o
   assert.deepEqual(src(plan, "gmail_support").candidates.map((c) => c.source_id), ["t-new"]);
 });
 
-test("an unreadable snapshot sends every source live and names the error", () => {
-  const out = main(["plan", "--now", "2026-12-20T00:37:00Z"], { query: () => { throw new Error("wrangler not authenticated"); } });
+test("an unreadable snapshot sends every source live and names the error", async () => {
+  const out = await main(["plan", "--now", "2026-12-20T00:37:00Z"], { query: () => { throw new Error("wrangler not authenticated"); } });
   assert.deepEqual(out.sources.map((s) => s.mode), ["live", "live", "live"]);
   assert.match(out.sources[0].live_reasons[0], /snapshot unreadable: wrangler not authenticated/);
 });
 
-test("plan --rows reads a results file; sql prints both statements for the window", () => {
+test("plan --rows reads a results file; sql prints both statements for the window", async () => {
   const file = JSON.stringify({ status: ALL_FRESH, items: [{ source: "jsm_zen", source_id: "ZEN-9", occurred_at: "2026-12-15T00:00:00Z", meta: "{}" }] });
-  const out = main(["plan", "--now", "2026-12-20T00:37:00Z", "--rows", "x.json"], { read: () => file });
+  const out = await main(["plan", "--now", "2026-12-20T00:37:00Z", "--rows", "x.json"], { read: () => file });
   assert.deepEqual(out.sources.find((s) => s.source === "jsm_zen").candidates.map((c) => c.source_id), ["ZEN-9"]);
-  const bad = main(["plan", "--now", "2026-12-20T00:37:00Z", "--rows", "x.json"], { read: () => "{}" });
+  const bad = await main(["plan", "--now", "2026-12-20T00:37:00Z", "--rows", "x.json"], { read: () => "{}" });
   assert.match(bad.sources[0].live_reasons[0], /needs arrays/);
-  const sql = main(["sql", "--from", "2026-12-13", "--to", "2026-12-19"]);
+  const sql = await main(["sql", "--from", "2026-12-13", "--to", "2026-12-19"]);
   assert.match(sql.statements.items, /last_seen_at >= '2026-12-12T13:00:00.000Z'/);
   assert.match(sql.statements.status, /MAX\(checked_at\)/);
   // Gmail rows (about 270 per 35 days) are filtered in SQL so a hand-copied MCP result stays small; their occurred_at is always Z ISO.
   assert.match(sql.statements.items, /source <> 'gmail_support' OR occurred_at >= '2026-12-12T13:00:00.000Z'/);
-  assert.throws(() => main(["plan", "--bogus", "1"]), /unknown/);
+  await assert.rejects(() => main(["plan", "--bogus", "1"]), /unknown/);
 });
 
 test("wrangler output: banner before JSON, auth failure turned into a short hint", () => {
@@ -120,4 +120,33 @@ test("wrangler output: banner before JSON, auth failure turned into a short hint
   const authFail = () => { const e = new Error("x"); e.stdout = '{"error":{"text":"set a CLOUDFLARE_API_TOKEN"}}'; throw e; };
   assert.throws(() => wranglerQuery("SELECT 1", authFail), /not authenticated/);
   assert.throws(() => wranglerQuery("SELECT 1", () => '[{"success":false}]'), /no successful JSON/);
+});
+
+test("D1 token: env pair first, then the config file, null when neither exists; the config's own database_id is ignored", () => {
+  assert.deepEqual(loadToken({ CONF_APP_D1_API_TOKEN: "t", CONF_APP_D1_ACCOUNT_ID: "a" }, () => { throw new Error("not read"); }), { api_token: "t", account_id: "a" });
+  assert.throws(() => loadToken({ CONF_APP_D1_API_TOKEN: "t" }), /set both/);
+  const files = { "/h/.config/zenuml/d1-readonly.json": '{"api_token":"ft","account_id":"fa","database_id":"prod-id"}', "/c.json": '{"api_token":"ct","account_id":"ca"}' };
+  const read = (p) => { if (!(p in files)) throw new Error("ENOENT"); return files[p]; };
+  assert.deepEqual(loadToken({}, read, "/h"), { api_token: "ft", account_id: "fa" });
+  assert.deepEqual(loadToken({ CONF_APP_D1_READONLY_CONFIG: "/c.json" }, read, "/h"), { api_token: "ct", account_id: "ca" });
+  assert.equal(loadToken({}, read, "/nobody"), null);
+  assert.throws(() => loadToken({ CONF_APP_D1_READONLY_CONFIG: "/bad" }, () => "{}", "/h"), /needs api_token/);
+});
+
+test("D1 API query posts the SQL to the collector database and maps errors", async () => {
+  const calls = [];
+  const ok = async (url, init) => { calls.push([url, init]); return { ok: true, json: async () => ({ success: true, result: [{ results: [{ n: 1 }] }] }) }; };
+  assert.deepEqual(await apiQuery("SELECT 1", { api_token: "t", account_id: "a" }, ok), [{ n: 1 }]);
+  assert.equal(calls[0][0], `https://api.cloudflare.com/client/v4/accounts/a/d1/database/${DB_ID}/query`);
+  assert.equal(calls[0][1].headers.Authorization, "Bearer t");
+  assert.deepEqual(JSON.parse(calls[0][1].body), { sql: "SELECT 1" });
+  await assert.rejects(() => apiQuery("x", { api_token: "t", account_id: "a" }, async () => ({ ok: false, status: 403 })), /HTTP 403 \(check the D1 Read token/);
+  await assert.rejects(() => apiQuery("x", { api_token: "t", account_id: "a" }, async () => ({ ok: true, json: async () => ({ success: false }) })), /reported failure/);
+});
+
+test("default reader uses the token when present and wrangler only without it", async () => {
+  const doFetch = async () => ({ ok: true, json: async () => ({ success: true, result: [{ results: [{ via: "api" }] }] }) });
+  const run = () => '[{"results":[{"via":"wrangler"}],"success":true}]';
+  assert.deepEqual(await defaultQuery("S", { env: { CONF_APP_D1_API_TOKEN: "t", CONF_APP_D1_ACCOUNT_ID: "a" }, doFetch, run }), [{ via: "api" }]);
+  assert.deepEqual(await defaultQuery("S", { env: {}, read: () => { throw new Error("ENOENT"); }, home: "/none", doFetch, run }), [{ via: "wrangler" }]);
 });

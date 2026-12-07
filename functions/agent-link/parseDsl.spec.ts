@@ -150,7 +150,8 @@ describe('summarizeParserMessage', () => {
     const raw = `Parse error on line 1:\nx\n^\nExpecting ${"'TOKEN', ".repeat(100)}got 'EOF'`;
     const out = summarizeParserMessage(raw);
     expect(out.length).toBe(MAX_ERROR_MESSAGE_CHARS);
-    expect(out.endsWith('…')).toBe(true);
+    // The token the parser hit survives the cut: it is what says what went wrong.
+    expect(out.endsWith("…, got 'EOF'")).toBe(true);
   });
 });
 

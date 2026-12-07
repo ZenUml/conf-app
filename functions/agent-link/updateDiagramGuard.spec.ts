@@ -60,7 +60,9 @@ describe('guardUpdateDiagram — parse gate (C0)', () => {
     if (!r.ok) {
       expect(r.reason).toBe('parse_error');
       expect(r.errors?.[0].line).toBe(1);
-      expect(r.message).toMatch(/did not parse/i);
+      expect(r.message).toMatch(/^Not saved: the source does not parse at line 1, column \d+: /);
+      expect(r.message).toContain('\nLine 1: A.method(');
+      expect(r.message).not.toContain('Mermaid');
     }
   });
 

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/mermaid/loadMermaid', async () => {
   const m = (await import('mermaid')).default;
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 

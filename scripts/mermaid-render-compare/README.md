@@ -22,10 +22,10 @@ several analyze runs ──combine.mjs──▶ index.html (runs side by side)
 
 | Grade | Meaning | Triggered by (check names in the report) |
 |---|---|---|
-| **坏了 Broken** | The new render is wrong or hard to read in a way the old one was not. | `render_error`; `node_missing`, `node_extra`, `node_text`; `edge_missing`, `edge_extra` (who connects to whom), `edge_label`, `edge_line`, `edge_arrow`, `edge_terminal`; `group_missing`, `group_extra`, `group_membership`; `message_order`, `block_missing`, `block_extra`; `text_missing`, `text_extra`; a **new** `text_clipped`, `text_overflow`, `overlap` or `edge_endpoint` |
+| **坏了 Broken** | The new render is wrong or hard to read in a way the old one was not. | `render_error`; `node_missing`, `node_extra`, `node_text`; `edge_missing`, `edge_extra` (who connects to whom), `edge_label`, `edge_line`, `edge_arrow`, `edge_terminal`; `group_missing`, `group_extra`, `group_membership`; `message_order`, `block_missing`, `block_extra`; `text_missing`, `text_extra`; a **new** `text_clipped`, `text_overflow`, `overlap`, `edge_label_detached` or `edge_endpoint` |
 | **布局变了 Layout changed** | Same structure, but the arrangement changed or it became too small to read. | `flow_direction`, `rank_order` (an edge now points the other way, or turned 90°), `cross_order` (nodes on one rank, or sequence participants, swapped sides), `font_too_small` |
 | **外观变了 Appearance changed** | Structure, topology and readability are fine; only looks differ. | `size`, `geometry`, `svg_differs`, `node_shape`, `note_connector_style`, `render_fixed` |
-| **一致 Identical** | Same structure, same geometry (≤ 0.5 units) and the same markup apart from random ids. | – |
+| **一致 Identical** | Same structure; every label, node, edge end and drawn shape box within 0.5 units; and the same markup apart from random ids and path data. | – |
 
 Every report lists all triggered checks with their level, so a broken diagram
 also shows its layout and appearance changes.
@@ -58,6 +58,7 @@ All lengths are SVG user units unless stated. Defaults are in
 | `text_clipped` | The label's glyph box runs more than 1.5 units outside the `foreignObject` that clips it, **and** a pixel test (clip on vs off, 1 unit per pixel) shows visible ink was cut. Glyph boxes include side bearings (for example the blank half of a full-width bracket), so geometry alone over-reports. |
 | `text_overflow` | A node label extends more than 3 units outside the node box. |
 | `overlap` | Node/node and label/node: the intersection exceeds 2×2 units and at least 15% of it lies inside the node's drawn outline (so a label in the empty corner of a diamond's bounding box does not count). Label/label: the intersection is deeper than 25% of the smaller label (line boxes include line spacing). |
+| `edge_label_detached` | An edge label is further from its own edge line than 12 units and 1.5 × the label height, so a reader cannot tell which line it names. |
 | `edge_endpoint` | An edge end is more than 24 units from any node, or nearest to a node other than the two its id names. 24 covers arrow markers (a class composition diamond is about 18). Sequence: a message end is more than 20 units from its participant's lifeline. |
 | `rank_order` | For each edge in both renders: the target is now behind the source along the edge's old direction, or the edge turned from clearly vertical to clearly horizontal (or back). "Clearly" = the major axis is at least twice the minor. Moves under 10 units count as level. |
 | `cross_order` | Two nodes on the same rank in both renders swapped sides. |
@@ -127,7 +128,7 @@ same way `render.mjs` applies any override.
 | What | Command |
 |---|---|
 | Pure logic (structure diff, checks, topology, grade, summary) | `pnpm exec vitest --run scripts/mermaid-render-compare` |
-| Whole pipeline in Chromium, synthetic diagrams only: self-compare must be identical, 14 seeded faults must each trigger their check | `node scripts/mermaid-render-compare/selftest.mjs [--mermaid <package dir>]` |
+| Whole pipeline in Chromium, synthetic diagrams only: self-compare must be identical, 16 seeded faults must each trigger their check | `node scripts/mermaid-render-compare/selftest.mjs [--mermaid <package dir>]` |
 
 `selftest.mjs` needs Chromium from `@playwright/test`; CI does not run it.
 

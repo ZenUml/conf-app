@@ -156,6 +156,12 @@ describe('checkReadability', () => {
     expect(checks(checkReadability(deep).issues)).toEqual(['overlap']);
   });
 
+  it('reports an edge label far from its own line, not one on it', () => {
+    const lab = (b: Box) => graph({ edges: [edge('a', 'b', { label: 'yes', labels: [{ kind: 'edge', text: 'yes', box: b, fontPx: 14 }], route: [[50, 40], [50, 100]] })] });
+    expect(checkReadability(lab(box(40, 60, 20, 12))).issues.filter((i) => i.check === 'edge_label_detached')).toEqual([]);
+    expect(checks(checkReadability(lab(box(150, 60, 20, 12))).issues)).toContain('edge_label_detached');
+  });
+
   it('reports an edge whose end lies on another node', () => {
     const g = graph({ edges: [edge('a', 'b', { geoTo: { key: 'd', dist: 0 } })] });
     expect(checks(checkReadability(g).issues)).toEqual(['edge_endpoint']);
@@ -219,6 +225,11 @@ describe('grade', () => {
   it('is appearance when only the size changed', () => {
     const r = grade({ okA: true, okB: true, A: graph(), B: graph({ viewBox: { w: 330, h: 240 } }), identicalSvg: false });
     expect([r.grade, checks(r.reasons)]).toEqual(['appearance', ['size']]);
+  });
+
+  it('is appearance when an unnamed drawn shape moved', () => {
+    const r = grade({ okA: true, okB: true, A: graph({ shapes: [[0, 0, 10, 10]] }), B: graph({ shapes: [[0, 0, 30, 10]] }), identicalSvg: true });
+    expect([r.grade, checks(r.reasons)]).toEqual(['appearance', ['geometry']]);
   });
 
   it('is appearance when only markup changed', () => {

@@ -40,6 +40,8 @@ const FAULTS = [
     mutate: () => { const n = (k) => [...document.querySelectorAll('g.node')].find((g) => g.id.includes(`-${k}-`)); const a = n('start'), b = n('done'); const t = a.getAttribute('transform'); a.setAttribute('transform', b.getAttribute('transform')); b.setAttribute('transform', t); } },
   { name: 'label box too small', id: 'flow', expect: 'text_clipped', grade: 'broken',
     mutate: () => { const g = [...document.querySelectorAll('g.node')].find((n) => n.id.includes('-save-')); const fo = g.querySelector('foreignObject'); fo.setAttribute('width', '30'); fo.firstElementChild.style.maxWidth = '30px'; fo.firstElementChild.style.width = '30px'; fo.firstElementChild.style.whiteSpace = 'nowrap'; } },
+  { name: 'edge label moved off its line', id: 'flow', expect: 'edge_label_detached', grade: 'broken',
+    mutate: () => { const l = document.querySelector('g.edgeLabel .label[data-id="L_check_save_0"]').parentElement; const t = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(l.getAttribute('transform')); l.setAttribute('transform', `translate(${+t[1] + 250}, ${+t[2]})`); } },
   { name: 'edge end moved off its node', id: 'flow', expect: 'edge_endpoint', grade: 'broken',
     mutate: () => { const p = document.querySelector('path[data-id="L_save_db_0"]'); p.setAttribute('d', p.getAttribute('d').replace(/L([\d.]+),([\d.]+)$/, (_m, x, y) => `L${+x + 200},${+y + 200}`)); } },
   { name: 'subgraph membership', id: 'flow', expect: 'group_membership', grade: 'broken',
@@ -60,6 +62,8 @@ const FAULTS = [
     mutate: () => { const t = [...document.querySelectorAll('g.edgeTerminals')].find((x) => x.textContent.trim() === 'many'); t.remove(); } },
   { name: 'relationship cardinality changed', id: 'er', expect: 'edge_arrow', grade: 'broken',
     mutate: () => { const p = [...document.querySelectorAll('path[data-edge="true"]')][0]; p.setAttribute('marker-end', p.getAttribute('marker-end').replace('zeroOrMoreEnd', 'onlyOneEnd')); } },
+  { name: 'pie slice redrawn (no label change)', id: 'pie', expect: 'geometry', grade: 'appearance',
+    mutate: () => { const p = document.querySelector('path.pieCircle'); p.setAttribute('d', 'M0,0 L10,10 L0,20 Z'); } },
   { name: 'pie label lost', id: 'pie', expect: 'text_missing', grade: 'broken',
     mutate: () => { for (const t of document.querySelectorAll('text')) if (t.textContent === 'Chat') t.textContent = ''; } },
 ];

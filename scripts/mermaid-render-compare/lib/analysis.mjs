@@ -14,6 +14,8 @@ export const DEFAULTS = Object.freeze({
   textOverlapShare: 0.25, // label/label: overlap deeper than 25% of the smaller label's height
   attachTol: 24, // edge end to node box; arrow markers sit in between
   seqAttachTol: 20, // message end to lifeline (activation boxes are ~10)
+  labelDetachMin: 12, // edge label further than this from its own line…
+  labelDetachFactor: 1.5, // …and further than 1.5 × the label height
   rankTol: 10, // centre deltas below this count as "same rank"
   fontMinPx: 9, // effective on-screen font size at the display width
   fontDropRatio: 0.9, // and smaller than 90% of the baseline's
@@ -57,6 +59,9 @@ export function geometryDelta(A, B) {
     if (a.length !== b.length) return Infinity;
     a.forEach((x, i) => { pt(x.start, b[i].start); pt(x.end, b[i].end); });
   }
+  const sa = A.shapes || [], sb = B.shapes || [];
+  if (sa.length !== sb.length) return Infinity;
+  sa.forEach((x, i) => { for (let j = 0; j < 4; j++) max = Math.max(max, Math.abs(x[j] - sb[i][j])); });
   return max;
 }
 
@@ -107,6 +112,28 @@ export function lineOutside(r, n) {
     if (!insideShape(x, y, n)) out++;
   }
   return out;
+}
+
+/** Shortest distance between a rectangle and a polyline (0 if they touch). */
+export function distRectPolyline(r, pts) {
+  const segDist = (px, py, ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  };
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+    // Segment touches the rectangle: sample along it.
+    for (let k = 0; k <= 8; k++) {
+      const x = ax + ((bx - ax) * k) / 8, y = ay + ((by - ay) * k) / 8;
+      const d = Math.hypot(Math.max(r.x - x, 0, x - (r.x + r.w)), Math.max(r.y - y, 0, y - (r.y + r.h)));
+      if (d < best) best = d;
+    }
+    best = Math.min(best, Math.max(0, segDist(cx, cy, ax, ay, bx, by) - Math.hypot(r.w, r.h) / 2));
+  }
+  return best;
 }
 
 const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -221,7 +248,19 @@ export function checkReadability(model, opts = {}) {
     }
   }
 
-  // 4. Edge ends on the right nodes (geometry against the declared ends).
+  // 4. Edge label away from its own edge: the reader cannot tell which line it names.
+  if (model.extractor === 'graph') {
+    const ek = edgeKeys(model.edges);
+    model.edges.forEach((e, i) => {
+      const l = e.labels && e.labels[0];
+      if (!l || !e.route || e.route.length < 2) return;
+      const d = distRectPolyline(l.box, e.route);
+      const limit = Math.max(o.labelDetachMin, o.labelDetachFactor * l.box.h);
+      if (d > limit) issues.push({ check: 'edge_label_detached', key: `detached:edge:${ek[i]}`, boxes: [l.box], detail: `label "${l.text}" of edge ${e.from}→${e.to} sits ${d.toFixed(0)} units from its line` });
+    });
+  }
+
+  // 5. Edge ends on the right nodes (geometry against the declared ends).
   if (model.extractor === 'graph') {
     const ek = edgeKeys(model.edges);
     model.edges.forEach((e, i) => {

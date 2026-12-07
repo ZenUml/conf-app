@@ -193,6 +193,22 @@
     return [pat ? pat[1] : 'solid', th ? th[1] : 'normal'].join('/');
   }
 
+  // The edge route as a polyline in user units.
+  function pathPoints(F, el, n = 48) {
+    try {
+      const len = el.getTotalLength();
+      const m = el.getScreenCTM();
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const p = el.getPointAtLength((len * i) / n);
+        const q = new DOMPoint(p.x, p.y).matrixTransform(m);
+        const u = F.pointToUser(q.x, q.y);
+        pts.push([+u.x.toFixed(1), +u.y.toFixed(1)]);
+      }
+      return pts;
+    } catch { return null; }
+  }
+
   function pathEnds(F, el) {
     try {
       const len = el.getTotalLength();
@@ -311,6 +327,7 @@
         end: ends && { x: +ends.end.x.toFixed(2), y: +ends.end.y.toFixed(2) },
         label: label ? label.text : '',
         labels: label ? [label] : [],
+        route: label ? pathPoints(F, p) : null,
         line: lineType(p),
         arrowStart: markerName(p.getAttribute('marker-start'), svgId),
         arrowEnd: markerName(p.getAttribute('marker-end'), svgId),
@@ -424,6 +441,11 @@
       m.texts = [];
       for (const coll of [m.nodes, m.edges, m.groups, m.terminals, m.actors, m.messages, m.blocks]) for (const it of coll || []) for (const l of it.labels || []) m.texts.push(l);
     }
+    // Every drawn shape's box, in document order: lets "identical" also cover
+    // geometry the semantic model does not name (pie slices, bands, edge routes).
+    m.shapes = Array.from(svg.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line'))
+      .filter((el) => !el.closest('defs, marker, foreignObject'))
+      .map((el) => { const b = F.toUser(el.getBoundingClientRect()); return [+b.x.toFixed(1), +b.y.toFixed(1), +b.w.toFixed(1), +b.h.toFixed(1)]; });
     m.viewBox = { w: +F.vb.w.toFixed(2), h: +F.vb.h.toFixed(2) };
     m.display = { w: +F.display.w.toFixed(2), h: +F.display.h.toFixed(2) };
     m.scale = +F.scale.toFixed(5);

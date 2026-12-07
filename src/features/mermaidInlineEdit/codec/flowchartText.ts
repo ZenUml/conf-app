@@ -1,5 +1,5 @@
 /**
- * Facts about how Mermaid 11.17.2 turns a flowchart label slice (node text,
+ * Facts about how Mermaid 12.4.1 turns a flowchart label slice (node text,
  * edge text) into the text it stores and draws, and the reverse: the source to
  * write for a text the user typed. Shared by sourcemap/ (parity), edit/ (the
  * encoder) and the UI (prefill).
@@ -21,7 +21,7 @@
  */
 import { ENTITY, HTML_TAG, ATTRIBUTE_QUOTES, KATEX, NAMED_ENTITIES, isPlainCodePoint, lineBreak, markerHazard, numericEntity } from './mermaidText';
 
-/** chunk-SHT3W25Y.mjs, flowParser.ts: the wrapper's rewrite. */
+/** chunk-VN5WK6U6.mjs, flowParser.ts: the wrapper's rewrite. */
 const TRAILING_BRACE_SPACE = /}\s*\n/g;
 
 /** `encodeEntities` marker for one `#name;` entity. */

@@ -1,5 +1,5 @@
 /**
- * Facts about how Mermaid 11.17.2 turns a source slice (message text, alias
+ * Facts about how Mermaid 12.4.1 turns a source slice (message text, alias
  * text, actor id) into the text it draws. Every regex is copied verbatim from
  * the installed bundle; the tests render real diagrams to keep them honest.
  *
@@ -7,7 +7,7 @@
  * 1. `preprocessDiagram` -> `cleanupText` (mermaid.core.mjs): rewrites `="x"`
  *    to `='x'` inside anything that looks like an HTML tag (HTML_TAG).
  *    Then `removeDirectives` drops every `%%{ ... }%%` (DIRECTIVE).
- * 2. `Diagram.fromText` -> `encodeEntities` (chunks/mermaid.core/chunk-75Z2AOVW.mjs):
+ * 2. `Diagram.fromText` -> `encodeEntities` (chunks/mermaid.core/chunk-OWCVCYLK.mjs):
  *    first drops the last char (the `;`) of STYLE_HASH / CLASSDEF_HASH
  *    matches, then turns every `#\w+;` into `ﬂ°°<digits>¶ß` (all digits,
  *    no sign) or `ﬂ°<name>¶ß` (anything else).
@@ -22,11 +22,11 @@
  *    reads `&#35;` / `&quot;` as the character they name.
  */
 
-/** chunk-DU6HZSFF.mjs `lineBreakRegex` (global flag dropped: callers must not share lastIndex). */
+/** chunk-QDWOWVBQ.mjs `lineBreakRegex` (global flag dropped: callers must not share lastIndex). */
 export const LINE_BREAK_SOURCE = '<br\\s*\\/?>';
 export const lineBreak = (flags = 'i') => new RegExp(LINE_BREAK_SOURCE, flags);
 
-/** chunk-DU6HZSFF.mjs `katexRegex`. */
+/** chunk-QDWOWVBQ.mjs `katexRegex`. */
 export const KATEX = /\$\$(.*?)\$\$/;
 
 /** cleanupText: `="x"` inside a tag-like span is rewritten. Same regexes as sourcemap/preprocess.ts. */

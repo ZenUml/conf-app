@@ -1,6 +1,6 @@
 /**
  * Narrows a raw token span to the user's text, by replaying on offsets the
- * string operations Mermaid 11.17.2 performs on the token:
+ * string operations Mermaid 12.4.1 performs on the token:
  *
  * - message / note text (`text2`): `$1.trim().substring(1)`, then
  *   `SequenceDB.parseMessage` -> `str.trim()` -> `extractWrap`:

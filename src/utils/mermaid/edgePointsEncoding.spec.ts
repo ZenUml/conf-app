@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Mermaid 11.17.2's insertEdge writes a debug-only `data-points` attribute
+// Mermaid's insertEdge (11.17.2 and 12.4.1) writes a debug-only `data-points` attribute
 // with `btoa(JSON.stringify(points))`. `btoa` throws on any character outside
 // Latin1, and when a polygon shape finds no intersection its helper returns
 // the whole node (label included) instead of a point. A non-Latin1 label then
@@ -11,9 +11,9 @@ import { describe, expect, it } from 'vitest';
 // 'Window': The string to be encoded contains characters outside of the
 // Latin1 range." (viewer_load_failed, 87 events since 2026-09-22).
 //
-// patches/mermaid@11.17.2.patch encodes UTF-8 bytes first, as Mermaid's own
-// toBase64 does. Upstream: mermaid-js/mermaid#8251 (open; 12.4.0 still has
-// the raw call). This spec fails if the patch stops being applied, e.g. after
+// patches/mermaid@12.4.1.patch encodes UTF-8 bytes first, as Mermaid's own
+// toBase64 does (patches/README.md). Upstream: mermaid-js/mermaid#8251 (open;
+// 12.4.1 still has the raw call). This spec fails if the patch stops being applied, e.g. after
 // a Mermaid upgrade that drops patchedDependencies.
 
 const mermaidDist = join(

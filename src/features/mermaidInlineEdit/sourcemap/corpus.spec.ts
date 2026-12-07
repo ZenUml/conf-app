@@ -10,7 +10,7 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
 import mermaid from 'mermaid';
 // Every sequence source in Mermaid's own sequenceDiagram.spec.js at the same tag
 // (MIT; see the fixture's `license`). Regenerate: scripts/mermaid-seq-loc/extract-corpus.mjs
-import corpus from './__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import corpus from './__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getSourceMap } from './getSourceMap';
 import { expectMap } from './sourceMapInvariants';
 

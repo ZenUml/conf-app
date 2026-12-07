@@ -8,7 +8,7 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
 });
 
 import mermaid from 'mermaid';
-import corpus from './__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import corpus from './__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getSourceMap } from './getSourceMap';
 
 // jsdom has no layout; Mermaid only needs sizes, not real ones.

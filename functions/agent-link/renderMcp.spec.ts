@@ -486,14 +486,55 @@ describe('POST /mcp/render', () => {
       expect(e?.properties).toEqual(expect.objectContaining({ mcp_tool_outcome: 'invalid_input', error_code: 'bad_params', reason: 'bad_params' }));
     });
 
-    it('marks our own smoke checks, and only them, as internal', async () => {
-      const events = captureEvents();
-      const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
-      await handleRenderRequest(post(body, { 'x-zenuml-internal-probe': 'render-mcp-ci-smoke' }), { MIXPANEL_TOKEN: 't' }, {});
-      await handleRenderRequest(post(body), { MIXPANEL_TOKEN: 't' }, {});
-      const calls = events.filter((x) => x.event === 'agent_link_mcp_tool_called');
-      expect(calls[0].properties.internal_probe).toBe(true);
-      expect(calls[1].properties.internal_probe).toBe(false);
+    describe('internal_probe', () => {
+      const KEY = 'k'.repeat(40);
+      const toolCall = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
+      // initialize then tools/call, as a release-verify client would send them.
+      async function session(env: Record<string, string>, headers: Record<string, string> = {}, search = '') {
+        const events = captureEvents();
+        const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'release-verify', version: '1' } } };
+        let sessionId = '';
+        for (const body of [init, toolCall]) {
+          const res = await handleRenderRequest(
+            new Request(`${URL_}${search}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers, ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}) }, body: JSON.stringify(body) }),
+            { MIXPANEL_TOKEN: 't', ...env },
+            {},
+          );
+          sessionId ||= res.headers.get('Mcp-Session-Id') ?? '';
+        }
+        expect(events.map((e) => e.event)).toEqual(['agent_link_mcp_initialized', 'agent_link_mcp_tool_called']);
+        return events.map((e) => e.properties.internal_probe);
+      }
+
+      it('is true only when the probe header carries the server key', async () => {
+        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, { 'x-zenuml-internal-probe': KEY })).toEqual([true, true]);
+      });
+
+      it('is false for a release-verify client without the key', async () => {
+        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY })).toEqual([false, false]);
+      });
+
+      it.each([
+        ['a wrong key', 'x'.repeat(40)],
+        ['a prefix of the key', KEY.slice(0, 20)],
+        ['the old self-declared value', 'render-mcp-ci-smoke'],
+      ])('is false for %s', async (_, sent) => {
+        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, { 'x-zenuml-internal-probe': sent })).toEqual([false, false]);
+      });
+
+      it('is false when the server has no key, whatever is sent', async () => {
+        expect(await session({}, { 'x-zenuml-internal-probe': KEY })).toEqual([false, false]);
+      });
+
+      it('does not trust ?via=internal: it is a channel, not proof', async () => {
+        const events = captureEvents();
+        await handleRenderRequest(
+          new Request(`${URL_}?via=internal`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': SESSION }, body: JSON.stringify(toolCall) }),
+          { MIXPANEL_TOKEN: 't', MCP_INTERNAL_PROBE_KEY: KEY },
+          {},
+        );
+        expect(events[0].properties).toEqual(expect.objectContaining({ mcp_channel: 'internal', internal_probe: false }));
+      });
     });
 
     it.each([
@@ -522,18 +563,6 @@ describe('POST /mcp/render', () => {
       ]);
       expect(JSON.stringify(events)).not.toContain('somewhere-else');
       expect(events.every((e) => e.properties.internal_probe === false)).toBe(true);
-    });
-
-    it('treats ?via=internal as our own traffic, like the probe header', async () => {
-      const events = captureEvents();
-      const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
-      const res = await handleRenderRequest(
-        new Request(`${URL_}?via=internal`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': SESSION }, body: JSON.stringify(body) }),
-        { MIXPANEL_TOKEN: 't' },
-        {},
-      );
-      expect(((await res.json()) as any).result.structuredContent.valid).toBe(true);
-      expect(events[0].properties).toEqual(expect.objectContaining({ mcp_channel: 'internal', internal_probe: true }));
     });
 
     it('records the handshake with the client name', async () => {

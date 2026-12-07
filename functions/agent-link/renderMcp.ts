@@ -53,17 +53,18 @@ import { mixpanelImportServiceEvents, type MixpanelPropertyValue } from '../serv
 // The same version /mcp/health reports: workers/render-mcp/build.mjs writes this
 // package.json version into build-info.json.
 import {
-  INTERNAL_PROBE_HEADER,
   MCP_SERVER_VERSION as RENDER_SERVER_VERSION,
   SESSION_HEADER,
   clientInfoFromSessionId,
   clientInfoOf,
   countryOf,
   hashSessionId,
+  isInternalProbe,
   isKnownBot,
   isTimeout,
   mintSessionId,
   sessionIdOf,
+  type InternalProbeEnv,
   type McpToolOutcome,
 } from './mcpAnalytics';
 import uuidv4 from '../utils/uuid';
@@ -94,7 +95,7 @@ const RPC_TOOL_ERROR = -32003;
 
 type JsonRpcId = string | number | null;
 
-export interface RenderEnv extends RateEnv {
+export interface RenderEnv extends RateEnv, InternalProbeEnv {
   MIXPANEL_TOKEN?: string;
 }
 
@@ -209,11 +210,10 @@ export async function handleRenderRpc(
   body: { id?: JsonRpcId; method?: string; params?: unknown },
   deps: RenderMcpDeps = {},
 ): Promise<Response> {
-  // Our own smoke checks say so: this path has no user or site that could.
-  // A claude.ai connector cannot send a header, so our own connectors say so
-  // with `?via=internal` instead. Spoofing either only hides the sender's calls.
+  // Only a request carrying our probe key is our own check: this path has no
+  // user or site that could say so. `?via=internal` stays a channel, not proof.
   const channel = mcpChannelOf(request.url);
-  const internalProbe = Boolean(request.headers.get(INTERNAL_PROBE_HEADER)) || channel === 'internal';
+  const internalProbe = isInternalProbe(request, env);
   const now = deps.nowMs ?? Date.now;
   let sessionId = sessionIdOf(request);
   const trackEvent = (event: RenderEventName, props: Record<string, MixpanelPropertyValue>) =>

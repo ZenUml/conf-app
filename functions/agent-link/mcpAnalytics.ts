@@ -22,8 +22,27 @@ export const SESSION_HEADER = 'Mcp-Session-Id';
 export const MCP_TOOL_OUTCOMES = ['success', 'tool_error', 'invalid_input', 'unknown_tool', 'rate_limited', 'timeout'] as const;
 export type McpToolOutcome = typeof MCP_TOOL_OUTCOMES[number];
 
-/** Sent by our own smoke checks. Spoofing it only hides the sender's own calls. */
+/**
+ * Sent by our own checks (CI smoke, release verification, E2E). Its value must
+ * equal the server's MCP_INTERNAL_PROBE_KEY secret, so `internal_probe` is the
+ * server's judgement, never the client's: a clientInfo name, a `?via=` tag or a
+ * header without the key leaves it false.
+ */
 export const INTERNAL_PROBE_HEADER = 'x-zenuml-internal-probe';
+
+export interface InternalProbeEnv {
+  MCP_INTERNAL_PROBE_KEY?: string;
+}
+
+/** True only when the probe header carries this server's probe key. */
+export function isInternalProbe(request: Request, env: InternalProbeEnv): boolean {
+  const key = env.MCP_INTERNAL_PROBE_KEY;
+  const sent = request.headers.get(INTERNAL_PROBE_HEADER);
+  if (!key || !sent || sent.length !== key.length) return false;
+  let diff = 0;
+  for (let i = 0; i < key.length; i++) diff |= key.charCodeAt(i) ^ sent.charCodeAt(i);
+  return diff === 0;
+}
 
 export interface McpClientInfo {
   name: string;

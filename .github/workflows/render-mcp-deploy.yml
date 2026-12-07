@@ -6,6 +6,7 @@ on:
       - 'workers/render-mcp/**'
       - '.github/workflows/render-mcp-deploy.yml'
       - 'scripts/ci/check-render-mcp.mjs'
+      - 'scripts/ci/mcp-probe-key.mjs'
       - 'scripts/ci/wait-for-render-mcp*'
       - 'functions/**'
       - 'src/**'
@@ -156,7 +157,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {readFileSync} from 'node:fs';
           const names = JSON.parse(readFileSync('/tmp/render-mcp-secret-names.json', 'utf8')).map(secret => secret.name);
-          const required = process.env.TARGET === 'production' ? ['OAUTH_GRANT_SECRET', 'MIXPANEL_TOKEN'] : ['OAUTH_GRANT_SECRET'];
+          const required = process.env.TARGET === 'production' ? ['OAUTH_GRANT_SECRET', 'MIXPANEL_TOKEN', 'MCP_INTERNAL_PROBE_KEY'] : ['OAUTH_GRANT_SECRET'];
           for (const name of required) if (!names.includes(name)) throw new Error(`Provision ${name} before deployment`);
           if (process.env.TARGET === 'preview' && names.includes('MIXPANEL_TOKEN')) throw new Error('Preview must not have a Mixpanel token');
           NODE
@@ -226,6 +227,9 @@ jobs:
           node scripts/ci/wait-for-render-mcp.mjs --sha "$SOURCE_SHA" --output render-mcp-readiness.json "$HEALTH_URL"
       - name: Verify deployed commit, MCP resources, and assets
         shell: bash
+        env:
+          # The server marks the smoke internal_probe only with this key.
+          MCP_INTERNAL_PROBE_KEY: ${{ secrets.MCP_INTERNAL_PROBE_KEY }}
         run: |
           set -euo pipefail
           if [ "$TARGET" = production ]; then

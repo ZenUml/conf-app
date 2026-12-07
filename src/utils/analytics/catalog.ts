@@ -2120,9 +2120,10 @@ export type AnalyticsEventName =
   // `diagramType` is optional and inferred from the source when omitted. No user or site exists on this path. A call refused
   // by the per-address limit is `mcp_tool_outcome: 'rate_limited'`; when the
   // limiter could not decide (D1 missing or failing) and let the call through,
-  // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke
-  // checks identify themselves with the `x-zenuml-internal-probe` header and
-  // carry `internal_probe: true`. For a ZenUML source, `render_issues` lists
+  // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke,
+  // release-verification and E2E calls carry `internal_probe: true`: the
+  // server sets it only when the `x-zenuml-internal-probe` header equals its
+  // MCP_INTERNAL_PROBE_KEY secret, never from clientInfo or `?via=`. For a ZenUML source, `render_issues` lists
   // the recognised mistakes (AgentLinkRenderIssue; omitted when none) and
   // `render_warnings_returned` says whether lint warnings went back with a
   // source that parsed, so first-attempt pass rate and the mistake mix are
@@ -2668,7 +2669,7 @@ export type AgentLinkRenderTypeSource = "given" | "detected";
 // On every `mcp_mode: 'render'` backend event. `none` = no `via` (existing
 // installs, a bare URL); `other` = a value outside this list (the raw value is
 // client-controlled text and is never recorded). `internal` is our own
-// connectors and also sets `internal_probe`.
+// connectors; it does not set `internal_probe`, which needs the probe key.
 export type AgentLinkMcpChannel =
   | "docs"
   | "plugin-claude"

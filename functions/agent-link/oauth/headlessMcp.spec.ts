@@ -1072,11 +1072,36 @@ describe('MCP tracking v1 (headless)', () => {
     expect(outcomeOfToolError(new HeadlessToolError('bad', 'bad_params'))).toBe('invalid_input');
   });
 
-  it('marks our own probes as internal', async () => {
-    const events = captureEvents();
-    const env = await trackedEnv();
-    await send(env, await tokenFor(env.store), 'tools/call', { name: 'list_sites', arguments: {} }, { 'x-zenuml-internal-probe': 'smoke' });
-    expect(events[0].properties.internal_probe).toBe(true);
+  describe('internal_probe', () => {
+    const KEY = 'k'.repeat(40);
+    // initialize then tools/call, as a release-verify client would send them.
+    async function probe(serverKey: string | undefined, headers: Record<string, string> = {}) {
+      const events = captureEvents();
+      const env = await trackedEnv();
+      if (serverKey) (env.env as Record<string, unknown>).MCP_INTERNAL_PROBE_KEY = serverKey;
+      const token = await tokenFor(env.store);
+      const init = await send(env, token, 'initialize', { clientInfo: { name: 'release-verify', version: '1' } }, headers);
+      const session = init.headers.get('Mcp-Session-Id') ?? '';
+      await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { ...headers, 'Mcp-Session-Id': session });
+      expect(events.map((e) => e.event)).toEqual(['agent_link_mcp_initialized', 'agent_link_mcp_tool_called']);
+      return events.map((e) => e.properties.internal_probe);
+    }
+
+    it('is true only when the probe header carries the server key', async () => {
+      expect(await probe(KEY, { 'x-zenuml-internal-probe': KEY })).toEqual([true, true]);
+    });
+
+    it('is false for a release-verify client without the key', async () => {
+      expect(await probe(KEY)).toEqual([false, false]);
+    });
+
+    it('is false for a wrong key', async () => {
+      expect(await probe(KEY, { 'x-zenuml-internal-probe': 'smoke' })).toEqual([false, false]);
+    });
+
+    it('is false when the server has no key, whatever is sent', async () => {
+      expect(await probe(undefined, { 'x-zenuml-internal-probe': KEY })).toEqual([false, false]);
+    });
   });
 
   it('never sends diagram source, tokens, emails or addresses', async () => {

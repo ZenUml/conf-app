@@ -36,15 +36,16 @@ import { issuerFor } from './asMetadata';
 import { json } from '../../OkResponse';
 import { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
 import {
-  INTERNAL_PROBE_HEADER,
   MCP_SERVER_VERSION,
   SESSION_HEADER,
   clientInfoFromSessionId,
   clientInfoOf,
   countryOf,
   hashSessionId,
+  isInternalProbe,
   isTimeout,
   sessionIdOf,
+  type InternalProbeEnv,
   type McpToolOutcome,
 } from '../mcpAnalytics';
 import { siteFactsFor } from './siteFacts';
@@ -114,7 +115,7 @@ function authMessage(reason: HeadlessAuthFailure): string {
   }
 }
 
-export interface HeadlessEnv extends OAuthEnv, GateEnv {
+export interface HeadlessEnv extends OAuthEnv, GateEnv, InternalProbeEnv {
   MIXPANEL_TOKEN?: string;
   /** The shadow write quota's config (writeQuota.ts). */
   KV_FEATURE_FLAGS?: { get(key: string): Promise<string | null> };
@@ -197,10 +198,6 @@ async function trackWrite(
  */
 const HEADLESS_PRODUCT_TYPE = 'agent-link-mcp';
 
-function internalProbeOf(request: Request): boolean {
-  return Boolean(request.headers.get(INTERNAL_PROBE_HEADER));
-}
-
 /**
  * Which site a new session is for, so `_initialized` carries `app_variant` and
  * `client_domain` like the tool calls (spec §4.2). An initialize names no site:
@@ -266,7 +263,7 @@ async function trackInitialize(
         mcp_client_version: info.version,
         mcp_session_id: await hashSessionId(sessionId),
         server_version: MCP_SERVER_VERSION,
-        internal_probe: internalProbeOf(request),
+        internal_probe: isInternalProbe(request, env),
         country: countryOf(request),
         // The key the view events carry too, so a handshake and the view fetch
         // it led to (or did not) can be joined per host.
@@ -659,7 +656,7 @@ async function trackToolCall(
       mcp_session_id: sessionId ? await hashSessionId(sessionId) : undefined,
       mcp_session_source: source,
       server_version: MCP_SERVER_VERSION,
-      internal_probe: internalProbeOf(request),
+      internal_probe: isInternalProbe(request, env),
       country: countryOf(request),
       mcp_tool_outcome: call.outcome,
       error_code: call.errorCode,

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { mcpProbeHeaders } from './mcp-probe-key.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -37,10 +38,14 @@ const checkedFetch = async (url, init = {}) => {
 // The Mcp-Session-Id initialize returned. Sent back on every later request, as
 // a client must, so the smoke's own events are filed under its session.
 let session;
+// Production records the smoke in Mixpanel, so it must prove it is ours with
+// the probe key. The preview Worker has no Mixpanel token and may run without.
+const production = args.some(endpoint => ['zenuml.com', 'conf-lite.zenuml.com'].includes(new URL(endpoint).hostname));
+const probeKey = mcpProbeHeaders({ required: production });
 const probeHeaders = () => ({
   'content-type': 'application/json',
   accept: 'application/json, text/event-stream',
-  'x-zenuml-internal-probe': 'render-mcp-ci-smoke',
+  ...probeKey,
   ...(session ? { 'mcp-session-id': session } : {}),
 });
 async function rpc(url, method, params = {}) {

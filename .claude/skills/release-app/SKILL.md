@@ -50,6 +50,7 @@ After exit 0 (or exit 2), spot check only the `behavioral` lines in the delta fi
 .claude/skills/release-app/scripts/release.sh <variant> --spot-check na --note "<why this variant cannot reach the change>"
 ```
 
+- A check that calls an MCP endpoint (render `https://zenuml.com/mcp`, headless `https://conf-lite.zenuml.com/agent-link/mcp`) goes through `node scripts/ci/mcp-verify.mjs <endpoint>` (headless: add `--bearer-env <VAR>` and `--tool <name> --args '<json>'`). It sends the `MCP_INTERNAL_PROBE_KEY` probe key (env or `.env.forge.local`) and refuses to run without it, so the server records the calls as `internal_probe: true`. Do not use curl or a connector: the clientInfo name alone does not mark a call internal, and an unmarked call counts as a customer in MCP usage.
 - `na` when a behavioral path cannot be reached in this variant, or `behavioral` is 0. The note names the reason.
 - A UI assertion that could not be driven is not `pass`. Record `na` only when the variant truly cannot reach the change; otherwise stop and report the blocker.
 - The line goes on the variant's latest published release as `Spot check: PASS|N/A — <note>`. Re-running replaces it.

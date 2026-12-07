@@ -32,8 +32,8 @@ JQL is not used: the service account gets `403 query_api.request.jql_identity_no
 | Node | True when (per tenant) | Event origin |
 |---|---|---|
 | 1 | License start in range and not excluded | Marketplace |
-| 2 | `app_first_seen` in days 0-13 | D1. Unknown (`?`) when T0 is before the oldest fact D1 still holds; the daily purge (90 days) moves that boundary |
-| 3 | any event whose name starts with `macro_` in days 0-13 | Mixpanel |
+| 2 | `app_first_seen` in days 0-13 | D1. Unknown (`?`) when T0 is before the oldest fact D1 still holds. On 2026-12-07 that was 2026-10-22 (about 46 days back) and it moves forward with the purge, so node 2 is measurable only for roughly the last month of license starts |
+| 3 | any `TOUCH_EVENTS` event in days 0-13: frontend `macro_*` events a person triggers (view, create/edit start, save, cancel, publish, type change). Not `macro_export_*` (backend) or `macro_icon_requested` (icon fetch) | Mixpanel |
 | 4 | `macro_create_succeeded` in days 0-13 | `Persistence.ts` sends the saved `custom_content_id` explicitly |
 | 5 | some diagram D created in days 0-13 has a `macro_viewed` with `surface=viewer`, same `custom_content_id`, by a known user who is not D's creator, after D's create and before day 14 | `trackRenderTime.ts` (`surface`), `trackAnalyticsEvent.ts` (`custom_content_id`) |
 | 6 | node 5, and in days 0-29 either two or more authors (`macro_create_succeeded` or `macro_save_succeeded`) or one author whose author events span 7 days or more | Mixpanel |
@@ -54,6 +54,7 @@ Exclusions, printed with their reason:
 
 ## Limits
 
-- AsyncAPI runs on Connect and sends Title-Case events (`Confluence Macro Used`, …), not `macro_*`; its nodes 3-6 read as zero. Treat AsyncAPI rows as unmeasured.
+- A site with license starts on two conf-app products is one row at the earliest start; events from every conf-app product on that `client_domain` count.
+- AsyncAPI Forge sites send the same `macro_*` events with `product_type=asyncapi` (seen 2026-12-07). Older Connect-runtime AsyncAPI events are Title-Case and are not counted.
 - Mixpanel and D1 can disagree about creates (a site can have diagrams in D1 and no `macro_create_succeeded`). Nodes 3-6 use Mixpanel only.
-- A Mixpanel board cannot hold this funnel: funnel `countType` is `unique` / `total` / `session` per `distinct_id` (user), with no tenant aggregation, the license start is not in Mixpanel, and node 5 needs a different user on the same diagram. Do not edit board 11632768 (historical snapshot).
+- Nodes 5-6 cannot be a Mixpanel funnel: funnel `countType` is `unique` / `total` / `session` per `distinct_id` (one user), and node 5 needs a second user on the same diagram. Nodes 3-4 per tenant would need the license start in Mixpanel, for example a `client_domain` lookup table; that is not built. Do not edit board 11632768 (historical snapshot).

@@ -47,6 +47,13 @@ INTERNAL = ('whimet', 'zenuml', 'd4c-forge', 'async-prd', 'zicjin', 'danshuitaih
             '2023-bug-bounty', 'diagramly-install-test')
 TEST_NAME = re.compile(r'(^|-)(test|sandbox|sbx|bugbounty)(-|\d|$)')
 AUTHOR_EVENTS = ('macro_create_succeeded', 'macro_save_succeeded')
+# Node 3: frontend events a person triggers on a macro (emitters checked 2026-12-07).
+# Not included: macro_export_* (backend export jobs) and macro_icon_requested
+# (functions/macro-icon: an icon fetch, no macro opened).
+TOUCH_EVENTS = frozenset((
+    'macro_viewed', 'macro_create_started', 'macro_create_succeeded', 'macro_create_cancelled',
+    'macro_edit_started', 'macro_edit_cancelled', 'macro_save_succeeded', 'macro_save_failed',
+    'macro_authoring_ended', 'macro_publish_completed', 'macro_type_changed'))
 
 
 def bare(host):
@@ -108,7 +115,7 @@ def site_funnel(t0, events, now, first_seen=None, first_seen_from=None):
     def decide(hit, still_open):
         return True if hit else (None if still_open else False)
 
-    out['node3'] = decide(any(e['event'].startswith('macro_') for e in in14), open14)
+    out['node3'] = decide(any(e['event'] in TOUCH_EVENTS for e in in14), open14)
 
     creates = sorted((e for e in in14 if e['event'] == 'macro_create_succeeded'),
                      key=lambda e: e['time'])
@@ -217,7 +224,21 @@ def marketplace_candidates(d_from, d_to, tz, env):
         for c in report['products'][product]['license_start_candidates']:
             out.append({'site': bare(c['site']), 'product': product, 'license_date': c['occurred_at'][:10],
                         'license_type': c['license_type'], 'status': c['status']})
-    return out
+    return dedupe_sites(out)
+
+
+def dedupe_sites(candidates):
+    """One row per site: the earliest license start across conf-app products.
+
+    Events are filtered by client_domain only, so a second product row would
+    count the same events twice. Events from every conf-app product count."""
+    first = {}
+    for c in sorted(candidates, key=lambda c: c['license_date']):
+        if c['site'] in first:
+            first[c['site']].setdefault('also', []).append(c['product'])
+        else:
+            first[c['site']] = dict(c)
+    return list(first.values())
 
 
 def d1(sql):
@@ -368,6 +389,7 @@ def render_text(report):
                      f"tenant5/6={flag(s['node5_tenant'])}{flag(s['node6_tenant'])} "
                      f"diagrams={ev['diagrams_created_14d']} seen_by_other={ev['diagrams_seen_by_non_creator']} "
                      f"views_no_ccid={ev['viewer_views_without_ccid']}/{ev['viewer_views_14d']} "
+                     f"creates_no_ccid={ev['creates_without_ccid']}/{ev['creates_14d']} "
                      f"authors30={ev['authors_30d']} returned7d={ev['author_returned_7d']}")
     return '\n'.join(lines)
 

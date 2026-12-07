@@ -99,6 +99,21 @@ class CohortRules(unittest.TestCase):
         self.assertTrue(mod.exclusion('acme', T0, T0 - timedelta(days=31)).startswith('pre_existing'))
         self.assertIsNone(mod.exclusion('acme', T0, T0 - timedelta(days=29)))
 
+    def test_site_with_two_products_counts_once_at_earliest_start(self):
+        rows = mod.dedupe_sites([
+            {'site': 'acme', 'product': 'full', 'license_date': '2026-11-02'},
+            {'site': 'acme', 'product': 'lite', 'license_date': '2026-10-30'},
+            {'site': 'other', 'product': 'lite', 'license_date': '2026-10-31'}])
+        self.assertEqual(len(rows), 2)
+        acme = next(r for r in rows if r['site'] == 'acme')
+        self.assertEqual((acme['product'], acme['license_date'], acme['also']), ('lite', '2026-10-30', ['full']))
+
+    def test_backend_macro_events_are_not_a_touch(self):
+        f = mod.site_funnel(T0, [ev(1, 'macro_export_succeeded', 'A'), ev(1, 'macro_icon_requested', 'A')], NOW)
+        self.assertFalse(f['node3'])
+        f = mod.site_funnel(T0, [ev(1, 'macro_edit_started', 'A')], NOW)
+        self.assertTrue(f['node3'])
+
     def test_t0_is_melbourne_midnight(self):
         self.assertEqual(mod.t0_of('2026-10-31', 'Australia/Melbourne'), T0)
 

@@ -1,0 +1,32 @@
+{
+  "status": "ok",
+  "data": {
+    "space": "SPQ1488",
+    "total": 102,
+    "sequence": 102,
+    "graph": 0,
+    "openapi": 0,
+    "mermaid": 0,
+    "plantuml": 0,
+    "asyncapi": 0,
+    "markdown": 0,
+    "unknown": 0,
+    "isLite": true,
+    "lastUpdated": "2026-12-07T14:05:12.554Z"
+  },
+  "diagnosis": {
+    "kvKey": "metrics:lite-dev:lite",
+    "kvHasData": true,
+    "domainSpaces": [
+      "SD",
+      "OVNT",
+      "SPQ1488"
+    ],
+    "spaceFound": true,
+    "lastUpdated": "2026-12-07T14:05:12.554Z",
+    "ageHours": 0,
+    "staleThresholdHours": 24,
+    "productType": "lite",
+    "productResolvedBy": "explicit"
+  }
+}

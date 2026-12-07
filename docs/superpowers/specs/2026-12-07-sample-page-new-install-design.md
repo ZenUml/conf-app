@@ -77,7 +77,7 @@ Proposal (cheapest reliable `asApp` method):
 2. Count distinct last-modifier accountIds per space key.
 3. Walk candidates by count (ties: more pages), at most 3:
    - `GET /wiki/api/v2/spaces?keys=K`: require `type` global (or onboarding/collaboration if that is what new sites have) and `status=current`; skip `personal`.
-   - `GET /wiki/api/v2/spaces/{id}/permissions`: require at least one **group** principal with read on the space. A space readable only by named users is treated as restricted.
+   - `GET /wiki/api/v2/spaces/{id}/permissions`: require a broad reader with read on the space: a **group** principal, or the **access class** `ALL_LICENSED_USERS` (how current sites grant team-space read; `ALL_PRODUCT_ADMINS` alone does not count). A space readable only by named users is treated as restricted.
    - Require ≥2 distinct editors.
 4. No candidate passes: no page, terminal `skipped_no_space`.
 
@@ -156,7 +156,7 @@ No install event looked like a Connect→Forge migration that the guard would mi
 
 - `GET /pages`: `sort=-modified-date`, `limit` max 250; `PageBulk` has `spaceId` and `version.authorId` / `version.createdAt`.
 - `GET /spaces`: `ids` comma-separated, max 250; `SpaceType` = global, collaboration, knowledge_base, personal, system, onboarding, xflow_sample_space; `SpaceStatus` = current, archived, trashed. Only the first three types are used.
-- `GET /spaces/{id}/permissions`: `principal.type` user | group | role; `operation.key` includes `read`, `targetType` space.
+- `GET /spaces/{id}/permissions`: `principal.type` user | group | role in the spec; live sites also return `access-class` (ids seen: `ALL_LICENSED_USERS`, `ALL_PRODUCT_ADMINS`); `operation.key` includes `read`, `targetType` space.
 - `@forge/kvs` 2.1.4: `set(key, value, { keyPolicy: 'FAIL_IF_EXISTS' })`.
 - Forge lint (`forgex lint -e staging --verbose`) on this manifest: "This deployment triggers a minor version upgrade"; no scope or egress change.
 

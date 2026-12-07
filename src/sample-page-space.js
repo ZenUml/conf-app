@@ -89,7 +89,8 @@ async function editorsBySpace(now) {
 // A group, or an access class wider than admins. Current sites grant team
 // space read through the ALL_LICENSED_USERS access class, not a group
 // (lite-dev, 2026-12-07); ALL_PRODUCT_ADMINS alone means admins only.
-const BROAD_ACCESS_CLASSES = new Set(['ALL_LICENSED_USERS', 'ANONYMOUS_USERS', 'UNLICENSED_AUTHENTICATED_USERS']);
+// Only the class observed on a live site; add others when one is seen.
+const BROAD_ACCESS_CLASSES = new Set(['ALL_LICENSED_USERS']);
 
 function isBroadReader(principal) {
   if (principal.type === 'group') return true;

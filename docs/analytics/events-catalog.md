@@ -57,6 +57,23 @@ Scripts updated for this boundary: `client-health/health_score.py` (weighted vol
 
 ---
 
+## December 2026 event-volume cut (item 217)
+
+**Boundary:** the production release of each product after this change (Diagramly, then Lite, then Full; see the PR for the version tags). Not dated in code: these rates stay until changed.
+
+| Event | Before | After | `sample_rate` | Code |
+|---|---|---|---|---|
+| `searchDiagramsForge` (legacy `trackEvent`), category `info` (`found N diagrams`) | 100% | **0%** (stopped) | none | `EVENT_SAMPLE_RATES` in `eventSampling.ts` |
+| `searchDiagramsForge`, category `error` | 100% | 100% | none | `window.ts` sends `error` before it reads the table |
+| `paywall_gate_evaluated`, routine decision (see its entry) | 100% | 10% | `0.1` | `paywallGateEvaluatedSampleRate` in `eventSampling.ts`, applied in `mountPaywallGate.ts` |
+| `paywall_gate_evaluated`, every other decision | 100% | 100% | none | same |
+
+Measured before the change: `searchDiagramsForge` 333 info and 4 error in the 24 h to 2026-12-08. `paywall_gate_evaluated` averaged about 500 rows a day over 2026-11-23..12-07 (Export API, deduplicated on `$insert_id`), 70% routine; expected after: about 185 a day.
+
+**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the JQL weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
+
+---
+
 ## Macro lifecycle
 
 ### `macro_viewed`
@@ -428,6 +445,24 @@ All upgrade events are routed through `trackUpgradeEvent` in `src/utils/upgradeT
 | `macro_count` | Current macro count for the space (from `getUpgradeContext()`) |
 | `space_key` | Space key |
 | `client_domain` | Subdomain prefix |
+
+---
+
+### `paywall_gate_evaluated`
+
+**Trigger:** Every Lite editor or Fullscreen gate decision, fired or not (`trackGateEvaluated` in `mountPaywallGate.ts`). Lite only.
+
+| Property | Notes |
+|---|---|
+| `gate_fired` | Whether the gate blocked this mount |
+| `action_type` | `page_editor`, `page_editor_create`, `byline_create`, `fullscreen_viewer` |
+| `macro_count`, `macro_limit` | Space count and the Lite limit (100) |
+| `macro_count_source` | `kv`, `collect`, `undefined`, `zero`, `mock` (see `MacroCountSource` in `catalog.ts`) |
+| `css_enabled`, `paywall_policy_source` | Whether the paywall applies, and which policy decided it (`default_on`, `exemption`, `fail_open`) |
+| `space_paid`, `space_paid_scope` | Paid status and its source |
+| `sample_rate` | `0.1` on a kept routine decision; absent otherwise |
+
+**Sampling (from the item 217 release):** a routine decision is sent at 10%. Routine means all of: `gate_fired === false`; `macro_count_source === "kv"`; `macro_count` and `macro_limit` are finite numbers; `paywall_policy_source !== "fail_open"`; and at least one of `space_paid === true`, CSS off by an explicit exemption (`css_enabled === false` with `paywall_policy_source === "exemption"`), or `macro_count < macro_limit`. Everything else is sent at 100%: fired gates, `undefined` / `zero` / `collect` / `mock` sources, `fail_open`, missing or non-numeric values, and over-limit enforced unpaid spaces (suspected bypass).
 
 ---
 

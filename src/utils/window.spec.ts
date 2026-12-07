@@ -132,6 +132,22 @@ describe('window utils', async () => {
       expect(call![1]).not.toHaveProperty('sample_rate')
     })
 
+    it('drops searchDiagramsForge info and still sends its errors at full rate', async () => {
+      for (const when of ['2026-09-15T00:00:00Z', '2026-12-10T00:00:00Z']) {
+        vi.mocked(Date.now).mockReturnValue(Date.parse(when))
+        vi.clearAllMocks()
+        const rnd = vi.spyOn(Math, 'random').mockReturnValue(0) // a keep roll for any rate > 0
+        await _awaitableTrackEvent('found 3 diagrams', 'searchDiagramsForge', 'info')
+        expect(mixpanel.track).not.toHaveBeenCalled()
+        await _awaitableTrackEvent('{"status":500}', 'searchDiagramsForge', 'error')
+        const call = vi.mocked(mixpanel.track).mock.calls.find((c) => c[0] === 'searchDiagramsForge')
+        expect(call).toBeTruthy()
+        expect(call![1]).toMatchObject({ event_category: 'error', event_label: '{"status":500}' })
+        expect(call![1]).not.toHaveProperty('sample_rate')
+        rnd.mockRestore()
+      }
+    })
+
     it('never down-samples error events, even for a sampled action (conf-app#267)', async () => {
       // `sync_custom_content` is configured at rate 0.1, but its *error* path
       // must always emit so failures are not under-counted ~10×.

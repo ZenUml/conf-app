@@ -59,7 +59,7 @@ events; no customer identity is needed in source code.
 | Question | Event / definition |
 |---|---|
 | Unique active users and diagram views | `macro_viewed`, distinct `user_account_id` / total events |
-| Create or edit attempt | `paywall_gate_evaluated`, split by `action_type` (`page_editor_create`, `page_editor`, `byline_create`) |
+| Create or edit attempt | `paywall_gate_evaluated`, split by `action_type` (`page_editor_create`, `page_editor`, `byline_create`); count `Sum of event_weight`, not Total Events: routine decisions on a paid or under-limit space are sampled at 10% (see the event's entry in `docs/analytics/events-catalog.md`) |
 | Creation or edit start | `macro_create_started` / `macro_edit_started` |
 | Successful create or edit/save | `macro_create_succeeded` / `macro_save_succeeded` |
 | Usage frequency | Event count per `user_account_id` in the scoped date range |
@@ -69,7 +69,11 @@ events; no customer identity is needed in source code.
 
 The funnel is **Attempt → Start → Save**. `paywall_gate_evaluated` is the
 attempt anchor because it is emitted for each editor gate decision, whether the
-gate fires or the active space license admits the editor. Do not substitute
+gate fires or the active space license admits the editor. Since the item 217
+release (December 2026) a licensed space's attempts are sampled at 10%, so a
+per-user funnel anchored on this event loses about 90% of those users: compare
+weighted totals, or anchor a per-user funnel on `macro_create_started` /
+`macro_edit_started`. Do not substitute
 Confluence page activity for macro activity.
 
 ## Verification already covered in code

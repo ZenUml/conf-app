@@ -8,7 +8,8 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
   // @ts-expect-error the minified bundle ships without its own type declarations
   const mod: any = await import('mermaid/dist/mermaid.esm.min.mjs');
   const m = mod.default ?? mod;
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 

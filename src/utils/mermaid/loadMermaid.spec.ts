@@ -24,6 +24,7 @@ describe('loadMermaid', () => {
     expect(instance.initialize).toHaveBeenCalledWith({
       startOnLoad: false,
       theme: 'neutral',
+      layout: 'dagre',
     });
     const [extensions, options] = registerExternalDiagrams.mock.calls[0];
     expect(options).toEqual({ lazyLoad: true });

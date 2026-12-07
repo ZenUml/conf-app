@@ -28,17 +28,9 @@
 
 import zenuml from '@mermaid-js/mermaid-zenuml';
 
-/**
- * The only Mermaid site config in this iframe. `initialize()` in Mermaid 11 is
- * not a merge: it resets to Mermaid's defaults and applies just what it is
- * given, so a second call anywhere silently drops these settings (#931).
- */
-export const MERMAID_CONFIG = Object.freeze({
-  // Every render is initiated explicitly. Auto-start also scans the
-  // document and can overlap our render queue with an untracked pass.
-  startOnLoad: false,
-  theme: 'neutral',
-});
+import { MERMAID_CONFIG } from './mermaidConfig';
+
+export { MERMAID_CONFIG };
 
 // Bundle-relative path; resolved at runtime against `document.baseURI`.
 const MERMAID_PATH = 'vendor/mermaid/mermaid.esm.min.mjs';

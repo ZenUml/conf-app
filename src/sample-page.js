@@ -17,7 +17,8 @@ import { trackSamplePageEvent } from './sample-page-analytics';
 //   { state: 'skipped', reason, at }                 terminal (existing_usage,
 //                                                    existing_sample_page,
 //                                                    holdout, no_space)
-//   { state: 'failed', attempts, at }                NOT terminal
+//   { state: 'retry_pending', guards, at }           a Forge retry is due
+//   { state: 'failed', attempts, guards, at }        NOT terminal
 // The claim is written with keyPolicy FAIL_IF_EXISTS, so concurrent or
 // repeated deliveries cannot both create. Deleting or archiving the page never
 // clears 'done', so a removed page is not recreated.
@@ -28,8 +29,10 @@ export const SAMPLE_LABEL = 'zenuml-sample-page';
 export const PAGE_PROPERTY_KEY = 'zenuml-sample-page';
 // Forge retries a lifecycle trigger "up to 4 times" when the handler returns
 // an InvocationError (life-cycle events docs). retryContext.retryCount counts
-// the retries already made.
-export const MAX_RETRIES = 4;
+// the retries already made. The delivery with retryCount 3 is treated as the
+// last, so the 'failed' marker and event are written even if Forge stops one
+// retry earlier than the docs say.
+export const MAX_RETRIES = 3;
 const RETRY_AFTER_SECONDS = 120;
 // A claim older than this belongs to a crashed invocation.
 const CLAIM_STALE_MS = 10 * 60 * 1000;
@@ -192,14 +195,14 @@ function baseProps(variant, context, event) {
   };
 }
 
-async function finishSkipped(reason, variant, context, event, terminal) {
+async function finishSkipped(reason, variant, context, event, terminal, extra = {}) {
   if (terminal) {
     await kvs.set(MARKER_KEY, { state: 'skipped', reason, at: new Date(Date.now()).toISOString() });
   }
   await trackSamplePageEvent(
     'sample_page_skipped',
     distinctIdFor(event, context),
-    { ...baseProps(variant, context, event), reason },
+    { ...baseProps(variant, context, event), reason, ...extra },
     [String(context.installContext), reason],
   );
   log('skipped', { reason, installContext: context.installContext });
@@ -207,49 +210,81 @@ async function finishSkipped(reason, variant, context, event, terminal) {
 }
 
 export async function handleInstalled(event, context = {}) {
-  if (!event || event.eventType !== 'avi:forge:installed:app') return { outcome: 'not_an_install' };
+  if (!event || event.eventType !== 'avi:forge:installed:app') {
+    log('not_an_install', { eventType: event && event.eventType, eventKeys: Object.keys(event || {}) });
+    return { outcome: 'not_an_install' };
+  }
   const appCtx = getAppContext();
   const variant = variantForAppId(appCtx && appCtx.appAri && appCtx.appAri.appId);
   if (!variant) return { outcome: 'unsupported_variant' };
   const installContext = context.installContext;
+  const retryCount = (event.retryContext && event.retryContext.retryCount) || 0;
+  // Key names only: the payload shape is checked on the first tunnel run.
+  log('invoked', { eventKeys: Object.keys(event), contextKeys: Object.keys(context || {}), retryCount });
+  if (!installContext) {
+    // Without it the flag cannot target the site and the holdout hash would
+    // put every such site in one arm.
+    log('no_install_context', {});
+    return { outcome: 'no_install_context' };
+  }
 
   if (!(await isFlagOn(installContext, appCtx.environmentType))) {
     return finishSkipped('flag_off', variant, context, event, false);
   }
 
-  const retryCount = (event.retryContext && event.retryContext.retryCount) || 0;
   let blocking;
   try {
     blocking = await claim();
   } catch (e) {
-    return retryOrFail(e, retryCount, variant, context, event, false);
+    return retryOrFail(e, retryCount, variant, context, event, null);
   }
+  let guards = null;
   if (blocking) {
     if (TERMINAL.has(blocking.state)) return { outcome: 'already_done', state: blocking.state };
     const age = Date.now() - Date.parse(blocking.at || 0);
-    if (blocking.state === 'claimed' && Number.isFinite(age) && age < CLAIM_STALE_MS) {
-      return { outcome: 'in_progress' };
-    }
-    // Stale claim or earlier 'failed': take it over.
-    await kvs.set(MARKER_KEY, { state: 'claimed', at: new Date(Date.now()).toISOString() });
+    const fresh = Number.isFinite(age) && age < CLAIM_STALE_MS;
+    if (blocking.state === 'claimed' && fresh) return { outcome: 'in_progress' };
+    // A retry_pending marker belongs to Forge's own retry; a duplicate first
+    // delivery leaves it alone.
+    if (blocking.state === 'retry_pending' && fresh && retryCount === 0) return { outcome: 'in_progress' };
+    // Stale claim, retry_pending, or an earlier 'failed': take it over and
+    // keep the guard result, so content orphaned by the failed attempt cannot
+    // turn into an existing_usage skip.
+    guards = blocking.guards || null;
+    await kvs.set(MARKER_KEY, { state: 'claimed', at: new Date(Date.now()).toISOString(), guards });
   }
 
-  let space;
-  try {
-    if (await siteHasDiagrams(variant)) return finishSkipped('existing_usage', variant, context, event, true);
-    if (await siteHasSamplePage()) return finishSkipped('existing_sample_page', variant, context, event, true);
-    if (isHoldout(installContext)) return finishSkipped('holdout', variant, context, event, true);
-    space = await chooseMostActiveSpace(Date.now());
-    if (!space) return finishSkipped('no_space', variant, context, event, true);
-  } catch (e) {
-    return retryOrFail(e, retryCount, variant, context, event, true);
+  if (!guards) {
+    try {
+      // Listing first: it is the positive control. Right after install the
+      // app user may not see content yet (life-cycle docs), and then every
+      // search below would come back empty and look like a new site.
+      const choice = await chooseMostActiveSpace(Date.now());
+      if (choice.pagesSeen === 0) {
+        if (retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
+        return finishSkipped('no_space', variant, context, event, true);
+      }
+      if (await siteHasDiagrams(variant)) return finishSkipped('existing_usage', variant, context, event, true);
+      if (await siteHasSamplePage()) return finishSkipped('existing_sample_page', variant, context, event, true);
+      if (!choice.space) return finishSkipped('no_space', variant, context, event, true);
+      guards = { space: choice.space, editors: choice.editors };
+    } catch (e) {
+      return retryOrFail(e, retryCount, variant, context, event, null);
+    }
+    // Holdout last, so both arms are sites that would get a page.
+    if (isHoldout(installContext)) {
+      return finishSkipped('holdout', variant, context, event, true, {
+        space_key: guards.space.key,
+        editors_30d: guards.editors,
+      });
+    }
   }
 
   let pageId;
   try {
-    pageId = await createSamplePage(variant, space.space);
+    pageId = await createSamplePage(variant, guards.space);
   } catch (e) {
-    return retryOrFail(e, retryCount, variant, context, event, true);
+    return retryOrFail(e, retryCount, variant, context, event, guards);
   }
 
   // The page exists from here on. Nothing below may trigger a retry, or a
@@ -257,34 +292,38 @@ export async function handleInstalled(event, context = {}) {
   const createdAt = new Date(Date.now()).toISOString();
   try {
     await tagPage(pageId);
-    await kvs.set(MARKER_KEY, { state: 'done', pageId, spaceKey: space.space.key, createdAt });
+    await kvs.set(MARKER_KEY, { state: 'done', pageId, spaceKey: guards.space.key, createdAt });
   } catch (e) {
     log('marker_write_failed', { pageId, error: String(e && e.message) });
   }
   await trackSamplePageEvent(
     'sample_page_created',
     distinctIdFor(event, context),
-    { ...baseProps(variant, context, event), space_key: space.space.key, page_id: pageId, editors_30d: space.editors },
+    { ...baseProps(variant, context, event), space_key: guards.space.key, page_id: pageId, editors_30d: guards.editors },
     [String(context.installContext), pageId],
   );
-  log('created', { installContext, pageId, spaceKey: space.space.key, editors: space.editors });
-  return { outcome: 'created', pageId, spaceKey: space.space.key };
+  log('created', { installContext, pageId, spaceKey: guards.space.key, editors: guards.editors });
+  return { outcome: 'created', pageId, spaceKey: guards.space.key };
 }
 
-async function retryOrFail(error, retryCount, variant, context, event, claimed) {
-  log('attempt_failed', { retryCount, error: String(error && error.message) });
+// guards: null when the guards have not passed yet (the retry re-checks them
+// and re-claims atomically), else { space, editors } carried to the retry.
+async function retryOrFail(error, retryCount, variant, context, event, guards) {
+  log('attempt_failed', { retryCount, step: error && error.step, error: String(error && error.message) });
+  const at = new Date(Date.now()).toISOString();
   if (retryCount < MAX_RETRIES) {
-    // Release the claim so the retry re-claims atomically.
-    if (claimed) await kvs.delete(MARKER_KEY).catch(() => {});
+    if (guards) {
+      await kvs.set(MARKER_KEY, { state: 'retry_pending', at, guards }).catch(() => {});
+    } else {
+      await kvs.delete(MARKER_KEY).catch(() => {});
+    }
     return new InvocationError({
       retryAfter: RETRY_AFTER_SECONDS,
       retryReason: InvocationErrorCode.FUNCTION_RETRY_REQUEST,
       retryData: { step: error && error.step },
     });
   }
-  await kvs
-    .set(MARKER_KEY, { state: 'failed', attempts: retryCount + 1, at: new Date(Date.now()).toISOString() })
-    .catch(() => {});
+  await kvs.set(MARKER_KEY, { state: 'failed', attempts: retryCount + 1, at, guards }).catch(() => {});
   await trackSamplePageEvent(
     'sample_page_skipped',
     distinctIdFor(event, context),

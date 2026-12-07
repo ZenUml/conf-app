@@ -56,6 +56,7 @@ function nextCursor(body) {
 async function editorsBySpace(now) {
   const since = now - WINDOW_DAYS * 86400000;
   const editors = new Map();
+  let seen = 0;
   let cursor = null;
   for (let batch = 0; batch < MAX_PAGE_BATCHES; batch++) {
     const path = cursor
@@ -63,6 +64,7 @@ async function editorsBySpace(now) {
       : route`/wiki/api/v2/pages?sort=-modified-date&status=current&limit=${PAGE_LIMIT}`;
     const body = await getJson(path, 'pages');
     const results = (body && body.results) || [];
+    seen += results.length;
     let reachedOld = false;
     for (const page of results) {
       const at = Date.parse(page && page.version && page.version.createdAt);
@@ -81,7 +83,7 @@ async function editorsBySpace(now) {
     cursor = nextCursor(body);
     if (reachedOld || !cursor || results.length === 0) break;
   }
-  return editors;
+  return { editors, seen };
 }
 
 async function groupCanRead(spaceId) {
@@ -106,17 +108,20 @@ async function groupCanRead(spaceId) {
 }
 
 /**
- * @returns {Promise<{ space: {id, key}, editors: number } | null>} null when
- *   no space qualifies. Throws ConfluenceError (with .status) on API failure.
+ * @returns {Promise<{ space: {id, key} | null, editors: number, pagesSeen: number }>}
+ *   space is null when none qualifies; pagesSeen counts every page the
+ *   listing returned, of any age (0 means the app user sees no content yet).
+ *   Throws ConfluenceError (with .status) on API failure.
  */
 export async function chooseMostActiveSpace(now = Date.now()) {
-  const editors = await editorsBySpace(now);
+  const { editors, seen } = await editorsBySpace(now);
+  const none = { space: null, editors: 0, pagesSeen: seen };
   const ranked = [...editors.entries()]
     .map(([spaceId, e]) => ({ spaceId, editors: e.authors.size, pages: e.pages }))
     .filter((c) => c.editors >= MIN_EDITORS)
     .sort((a, b) => b.editors - a.editors || b.pages - a.pages || Number(a.spaceId) - Number(b.spaceId))
     .slice(0, MAX_LOOKUP);
-  if (ranked.length === 0) return null;
+  if (ranked.length === 0) return none;
 
   const ids = ranked.map((c) => c.spaceId).join(',');
   const body = await getJson(route`/wiki/api/v2/spaces?ids=${ids}&limit=${MAX_LOOKUP}`, 'spaces');
@@ -129,7 +134,7 @@ export async function chooseMostActiveSpace(now = Date.now()) {
   for (const c of eligible.slice(0, MAX_PERMISSION_CHECKS)) {
     if (!(await groupCanRead(c.spaceId))) continue;
     const s = byId.get(c.spaceId);
-    return { space: { id: String(s.id), key: s.key }, editors: c.editors };
+    return { space: { id: String(s.id), key: s.key }, editors: c.editors, pagesSeen: seen };
   }
-  return null;
+  return none;
 }

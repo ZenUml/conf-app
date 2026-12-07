@@ -287,7 +287,9 @@ describe('sample page on a new installation', () => {
     expect(out).toMatchObject({ outcome: 'skipped', reason: 'holdout' });
     expect(drafts()).toHaveLength(0);
     expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'holdout' });
-    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', cloud_id: HOLDOUT_SITE })]);
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', cloud_id: HOLDOUT_SITE, space_key: 'ENG', editors_30d: 3 }),
+    ]);
   });
 
   it('never uses personal, archived, system or onboarding spaces, or spaces only named users can read', async () => {
@@ -325,11 +327,54 @@ describe('sample page on a new installation', () => {
     installSite({ draftStatus: 403 });
     const out: any = await handleInstalled(installedEvent(), ctx());
     expect(out.retryOptions).toMatchObject({ retryReason: 'FUNCTION_RETRY_REQUEST' });
-    expect(kv.has(MARKER_KEY)).toBe(false);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'retry_pending' });
 
     installSite();
     const retried = await handleInstalled(installedEvent({ retryContext: { retryCount: 1 } }), ctx());
     expect(retried).toMatchObject({ outcome: 'created' });
+  });
+
+  it('a retry still creates when content orphaned by the failed attempt now shows in search', async () => {
+    installSite({ publishStatus: 500 });
+    const first: any = await handleInstalled(installedEvent(), ctx());
+    expect(first.retryOptions).toBeDefined();
+    // The failed attempt left custom content behind; the search index lists it.
+    installSite({ existingDiagrams: 4, existingSamplePages: 0 });
+    const retried = await handleInstalled(installedEvent({ retryContext: { retryCount: 1 } }), ctx());
+    expect(retried).toMatchObject({ outcome: 'created', spaceKey: 'ENG' });
+  });
+
+  it('a duplicate first delivery leaves a pending Forge retry alone', async () => {
+    installSite({ draftStatus: 503 });
+    await handleInstalled(installedEvent(), ctx());
+    installSite();
+    expect(await handleInstalled(installedEvent(), ctx())).toMatchObject({ outcome: 'in_progress' });
+    expect(drafts()).toHaveLength(1);
+  });
+
+  it('retries while the app user sees no pages yet, and gives up as no_space on the last attempt', async () => {
+    installSite({ pages: [] });
+    const first: any = await handleInstalled(installedEvent(), ctx());
+    expect(first.retryOptions).toBeDefined();
+    expect(kv.has(MARKER_KEY)).toBe(false);
+    // The empty search must not have been trusted.
+    expect(asAppRequest.mock.calls.some(([u]) => u.startsWith('/wiki/rest/api/search'))).toBe(false);
+    const last = await handleInstalled(installedEvent({ retryContext: { retryCount: MAX_RETRIES } }), ctx());
+    expect(last).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+  });
+
+  it('decides the holdout only for sites that would get a page', async () => {
+    installSite({ pages: [{ spaceId: '10', authorId: 'a', at: daysAgo(1) }] });
+    const out = await handleInstalled(installedEvent(), ctx(HOLDOUT_SITE));
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+  });
+
+  it('does nothing without an installContext', async () => {
+    installSite();
+    const out = await handleInstalled(installedEvent(), {});
+    expect(out).toMatchObject({ outcome: 'no_install_context' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(kv.size).toBe(0);
   });
 
   it('stops retrying after the last allowed attempt and records a non-terminal failure', async () => {

@@ -21,6 +21,9 @@ function insertId(parts) {
  * @param {string[]} dedupe parts of the deterministic $insert_id
  */
 export async function trackSamplePageEvent(eventName, distinctId, properties, dedupe) {
+  // One line per event (a handful per site, ever), so the payload can be
+  // checked in Forge logs where Mixpanel is disabled or has no token.
+  console.log(JSON.stringify({ analytics: eventName, ...properties }));
   if (process.env.MIXPANEL_DISABLED === 'true') return;
   const token = process.env.MIXPANEL_TOKEN;
   if (!token) return;

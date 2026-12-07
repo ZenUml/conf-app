@@ -586,6 +586,28 @@ Deduplicated events also carry `coverage_unit: "user_site_utc_day"`, a marker th
 
 ---
 
+## Entry-point exposure
+
+### `entry_point_exposed`
+
+**Purpose:** onboarding funnel step "saw an entry point". It separates a tenant that never saw a way to insert our macros from one that saw it and did not act. Exposure, not a click. Not sampled; not in the December 2026 emergency list.
+
+| `entry_point_surface` | Where | Sent by | Dedupe (`exposure_window`) | Identity |
+|---|---|---|---|---|
+| `insert_menu` | Confluence slash menu or macro browser listed our macro (it loaded our icon) | Pages function `functions/macro-icon/[name].ts` | first `MacroIconRequest` row per site x variant x UTC day (`site_variant_utc_day`); `$insert_id` `ep-` + 32 hex of SHA-256(site, variant, date) | `distinct_id` `site:<host>`; no user (the icon request carries none) |
+| `homepage_feed` | Confluence Home "Create a diagram" card | browser, `src/routes/homepageFeed.ts` | once per account x site x surface x browser per 30 days (`account_site_30d`) | Atlassian account id |
+| `admin_get_started` | Admin Get Started page (`confluence:globalSettings`) | browser, `src/routes/getStarted.ts` | same | same |
+| `apps_page` | The app's page in the Apps menu (`confluence:globalPage`) | browser, `src/routes/getStarted.ts` | same | same |
+| `space_page` | AsyncAPI "My API Documents" space page | browser, `src/routes/asyncApiDashboard.ts` | same | same |
+
+Other properties: `feature_area: "entry_point"`, `surface` (`macro_icon`, `route`, `get_started`, `dashboard`), `client_domain`, `product_type`; browser events also carry `exposure_cycle_start` and the usual auto-injected properties; the backend event carries `event_source: "backend"`.
+
+**Coverage:** `insert_menu` covers the variants that load macro icons from the backend: Lite and Diagramly (conf-lite) and Full (conf-full). AsyncAPI and the Embed macros keep bundled icons. The page byline items are not covered: Confluence renders them without our iframe until a click. Other entry points have their own exposure events: `insert_hint_shown`, `unplaced_banner_shown`, `page_editor_opened` (Lite).
+
+**Volume:** about 200 `insert_menu` a day (D1 had 130-190 Lite sites and 1-7 Diagramly sites a weekday, 2026-11-30..12-07); browser surfaces at most ~9,000 a month (`homepage_feed_viewed` was 904 rows at 10% in 30 days, before the 30-day dedupe). Under ~15,000 a month in total.
+
+**Full-fidelity source:** D1 `MacroIconRequest` keeps every insert-menu request (cap 20,000 rows a day) with site, variant, coarse browser and city.
+
 ## Tenant activity (D1 only)
 
 ### `page_updated`

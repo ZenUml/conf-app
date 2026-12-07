@@ -5,10 +5,13 @@
 import { createApp } from 'vue'
 import AsyncApiDashboard from '@/components/AsyncApiDashboard/AsyncApiDashboard.vue'
 import globals from '@/model/globals'
+import { trackEntryPointExposed } from '@/utils/analytics/entryPointExposed'
 
 export async function handleAsyncApiDashboardRoute() {
   try {
     await globals.apWrapper.initializeContext()
+    // Funnel exposure, deduped per account x site per 30 days (catalog.ts).
+    trackEntryPointExposed('space_page')
 
     const app = createApp(AsyncApiDashboard)
     const container = document.getElementById('app')

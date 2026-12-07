@@ -890,6 +890,11 @@ export type AnalyticsProperties = {
   // created no diagram of this app on this site; 'lapsed_creator' last created
   // more than 30 days ago. Active creators are not shown the banner.
   insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // entry_point_exposed: which entry point was shown, and the dedupe window.
+  entry_point_surface?: 'insert_menu' | 'homepage_feed' | 'admin_get_started' | 'apps_page' | 'space_page';
+  exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
+  // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
+  exposure_cycle_start?: string;
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';

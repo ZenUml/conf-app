@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent } from './[name]';
+import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent, insertMenuExposureInsertId } from './[name]';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import { AUTHENTICATED_PATHS } from '../_middleware';
 
@@ -15,6 +15,7 @@ const CHROME_MAC =
 
 let insertFirst: ReturnType<typeof vi.fn>;
 let countFirst: ReturnType<typeof vi.fn>;
+let firstRowFirst: ReturnType<typeof vi.fn>;
 let bind: ReturnType<typeof vi.fn>;
 let prepare: ReturnType<typeof vi.fn>;
 let assetsFetch: ReturnType<typeof vi.fn>;
@@ -33,11 +34,17 @@ const ref = { referer: 'https://Example.atlassian.net/', 'user-agent': CHROME_MA
 beforeEach(() => {
   insertFirst = vi.fn().mockReset().mockResolvedValue({ id: 42 });
   countFirst = vi.fn().mockReset().mockResolvedValue({ n: 1 });
+  // Default: an earlier row exists today for this site and variant, so the
+  // entry_point_exposed path stays quiet and the older tests see one send.
+  firstRowFirst = vi.fn().mockReset().mockResolvedValue({ id: 1 });
   bind = vi.fn().mockReset();
   prepare = vi.fn().mockReset().mockImplementation((sql: string) => ({
     bind: (...args: unknown[]) => {
       bind(...args);
-      return { first: () => (/^\s*INSERT/.test(sql) ? insertFirst() : countFirst()) };
+      return {
+        first: () =>
+          /^\s*INSERT/.test(sql) ? insertFirst() : /MIN\(id\)/.test(sql) ? firstRowFirst() : countFirst(),
+      };
     },
   }));
   vi.mocked(mixpanelImportServiceEvents).mockReset().mockResolvedValue(undefined);
@@ -253,6 +260,112 @@ describe('macro_icon_requested (Mixpanel)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(insertFirst).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+});
+
+describe('entry_point_exposed (insert menu)', () => {
+  const sent = () => vi.mocked(mixpanelImportServiceEvents).mock.calls;
+  const entryEvents = () => sent().flatMap((c) => c[0]).filter((e) => e.event === 'entry_point_exposed');
+  beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-12-10T03:00:00Z'), toFake: ['Date'] }) });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() });
+
+  it('sends one unsampled event for the first row of the UTC day for a site and variant', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    // December emergency sampling would drop macro_icon_requested here (0.5 >= 0.1).
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    await call('/macro-icon/mermaid.png?v=full', { headers: ref, cf: { country: 'AU' } });
+    await flush();
+    expect(entryEvents()).toHaveLength(1);
+    const e = entryEvents()[0];
+    expect(e.distinctId).toBe('site:example.atlassian.net');
+    // Mixpanel accepts at most 36 characters of [A-Za-z0-9-] in $insert_id.
+    expect(e.insertId).toMatch(/^ep-[0-9a-f]{32}$/);
+    expect(e.insertId.length).toBeLessThanOrEqual(36);
+    expect(e.insertId).toBe(await insertMenuExposureInsertId('example.atlassian.net', 'full', '2026-12-10'));
+    expect(e.properties).toEqual({
+      feature_area: 'entry_point',
+      surface: 'macro_icon',
+      entry_point_surface: 'insert_menu',
+      client_domain: 'example',
+      product_type: 'full',
+      event_source: 'backend',
+      exposure_window: 'site_variant_utc_day',
+    });
+    expect(e.properties).not.toHaveProperty('sample_rate');
+    expect(e.properties).not.toHaveProperty('user_account_id');
+    // macro_icon_requested keeps its own sampling: nothing else was sent.
+    expect(sent().flatMap((c) => c[0]).map((x) => x.event)).toEqual(['entry_point_exposed']);
+  });
+
+  it('looks up the first row by site, variant and day', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    await call('/macro-icon/mermaid.png?v=lite', { headers: ref });
+    await flush();
+    const sqlIndex = prepare.mock.calls.findIndex((c) => /MIN\(id\)/.test(c[0]));
+    expect(sqlIndex).toBeGreaterThan(0);
+    expect(prepare.mock.calls[sqlIndex][0]).toMatch(/clientDomain = \? AND requestedDate = \? AND variant IS \?/);
+    expect(bind.mock.calls[sqlIndex]).toEqual(['example.atlassian.net', '2026-12-10', 'lite']);
+  });
+
+  it('is not sent for later rows of the same day, even under the Mixpanel cap', async () => {
+    firstRowFirst.mockResolvedValue({ id: 7 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    await call('/macro-icon/mermaid.png?v=lite', { headers: ref });
+    await flush();
+    expect(entryEvents()).toHaveLength(0);
+    expect(sent().flatMap((c) => c[0]).map((x) => x.event)).toEqual(['macro_icon_requested']);
+  });
+
+  it('is sent even when the macro_icon_requested daily cap is exceeded', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    countFirst.mockResolvedValue({ n: MIXPANEL_MAX_PER_DAY + 500 });
+    await call('/macro-icon/swagger.png?v=lite', { headers: ref });
+    await flush();
+    expect(entryEvents()).toHaveLength(1);
+  });
+
+  it('derives one insert id per site, variant and day', async () => {
+    const a = await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-10');
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-10')).toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'full', '2026-12-10')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', null, '2026-12-10')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-11')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example-tenant.atlassian.net', 'lite', '2026-12-10')).not.toBe(a);
+  });
+
+  it('omits product_type when the variant is invalid', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    await call('/macro-icon/swagger.png?v=enterprise', { headers: ref });
+    await flush();
+    const e = entryEvents()[0];
+    expect(e.insertId).toBe(await insertMenuExposureInsertId('example.atlassian.net', null, '2026-12-10'));
+    expect(e.properties).not.toHaveProperty('product_type');
+  });
+
+  it('is not sent when the D1 cap refused the insert, without a token, or when disabled', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    insertFirst.mockResolvedValue(null);
+    await call('/macro-icon/mermaid.png', { headers: ref });
+    insertFirst.mockResolvedValue({ id: 42 });
+    await call('/macro-icon/mermaid.png', { headers: ref, env: { MIXPANEL_TOKEN: '' } });
+    await call('/macro-icon/mermaid.png', {
+      headers: ref,
+      env: { MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING' },
+    });
+    await flush();
+    expect(entryEvents()).toHaveLength(0);
+  });
+
+  it('a failed send does not stop macro_icon_requested or the image', async () => {
+    firstRowFirst.mockResolvedValue({ id: 42 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    vi.mocked(mixpanelImportServiceEvents).mockRejectedValueOnce(new Error('mixpanel down'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await call('/macro-icon/mermaid.png', { headers: ref });
+    await flush();
+    expect(res.status).toBe(200);
+    expect(sent().flatMap((c) => c[0]).map((x) => x.event)).toEqual(['entry_point_exposed', 'macro_icon_requested']);
     err.mockRestore();
   });
 });

@@ -1,0 +1,10 @@
+[01:05:33 +5.1s] delay create 4000
+[01:05:37 +9.1s] pass POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[01:05:40 +12.1s] shot 01-author-view-syncing.png
+[01:06:25 +57.3s] icon present: false 
+[01:06:25 +57.4s] shot 02-author-syncing-no-icon.png
+[01:06:37 +69.4s] shot 03-author-view-after-sync.png
+[01:06:37 +69.4s] icon after sync count: 0
+[01:06:37 +69.4s] local copies []
+[01:06:37 +69.4s] override hits 0
+[01:06:56 +88.6s] video page@5f9e92bf88865ad702749c796a3a4f0f.webm,page@7e8a18e1d0f4a072f2cf734af3eab5d2.webm

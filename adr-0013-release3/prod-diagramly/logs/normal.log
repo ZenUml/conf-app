@@ -1,0 +1,19 @@
+[00:57:51 +9.6s] draft page 3213885462 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/edit-v2/3213885462?draftShareId=
+[00:57:57 +15.6s] option Diagram (Mermaid, PlantUML & ZenUML)Create diagrams with Mermaid, PlantUML & Zen
+[00:58:07 +26.2s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null","null"]
+[00:58:07 +26.2s] CAPTION iframe bundle: [" https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.net/8ad26115-211f-4216-971b-0540f606303d/b28ee919-d73b-4f43-b7fd-45a3a881ec46/2e676eb9-2fd8-4467-a345-10f2caa8af0d/main/_ctx_…/assets/index-abExjskv.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"," https://ez0lr7-1bf03ecqaf-13qd8b35vo--1ogg5kb-71666pnwr-p0aeauvhj.cdn.prod.atlassian-dev.net/d9e4002b-120b-426b-834b-402a4a5adce7/bd98a544-377a-4832-a72f-eb8d80b19dde/43dd78fa-6e28-47b0-95ae-dba55018ffab/main/_ctx_…/assets/index-B9eQqW_J.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"]
+[00:58:07 +26.4s] shot 01-editor-before-publish.png
+[00:58:08 +26.4s] clicked Publish
+[00:58:08 +26.7s] pass POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:58:14 +32.5s] editor closed: true
+[00:58:19 +37.6s] shot 02-editor-closed-macro-on-page.png
+[00:58:19 +37.7s] icon count after normal publish: 0
+[00:58:21 +39.5s] shot 03-page-publish-dialog.png
+[00:58:27 +45.4s] published page 3213885462 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/3213885462/ADR-0013+r3+prod+normal+2026-12-07T00+57
+[00:58:27 +45.7s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"75b55141-db12-4afa-8e75-0321aa1377ce\",\"customContentId\":\"3213295877\",\"updatedAt\":\"2026-12-07T00:58:13.768Z\"}"] draftKey present: true
+[00:58:38 +56.4s] shot 04-author-view.png
+[00:58:38 +56.4s] icon count on view: 0
+[00:58:38 +56.4s] CAPTION iframe bundle: [" https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.net/8ad26115-211f-4216-971b-0540f606303d/b28ee919-d73b-4f43-b7fd-45a3a881ec46/2e676eb9-2fd8-4467-a345-10f2caa8af0d/main/_ctx_…/assets/index-abExjskv.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"," https://ez0lr7-1bf03ecqaf-13qd8b35vo--1ogg5kb-71666pnwr-p0aeauvhj.cdn.prod.atlassian-dev.net/d9e4002b-120b-426b-834b-402a4a5adce7/bd98a544-377a-4832-a72f-eb8d80b19dde/43dd78fa-6e28-47b0-95ae-dba55018ffab/main/_ctx_…/assets/index-B9eQqW_J.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"]
+[00:58:38 +56.4s] normal publish closed: true
+[00:58:38 +56.4s] override hits 0
+[00:58:44 +62.6s] video page@02bc6c6b9b821b2543d3d88b227e3945.webm,page@68087701df0cad5a5f5515fe6b02109b.webm

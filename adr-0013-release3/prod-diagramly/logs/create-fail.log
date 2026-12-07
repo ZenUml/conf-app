@@ -1,0 +1,37 @@
+[00:59:01 +7.7s] draft page 3213656108 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/edit-v2/3213656108?draftShareId=
+[00:59:08 +13.9s] option Diagram (Mermaid, PlantUML & ZenUML)Create diagrams with Mermaid, PlantUML & Zen
+[00:59:17 +23.6s] CAPTION iframe bundle: [" https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.net/8ad26115-211f-4216-971b-0540f606303d/b28ee919-d73b-4f43-b7fd-45a3a881ec46/2e676eb9-2fd8-4467-a345-10f2caa8af0d/main/_ctx_…/assets/index-abExjskv.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"," https://ez0lr7-1bf03ecqaf-13qd8b35vo--1ogg5kb-71666pnwr-p0aeauvhj.cdn.prod.atlassian-dev.net/d9e4002b-120b-426b-834b-402a4a5adce7/bd98a544-377a-4832-a72f-eb8d80b19dde/43dd78fa-6e28-47b0-95ae-dba55018ffab/main/_ctx_…/assets/index-B9eQqW_J.js"," https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.net/01ede8b1-4e88-451a-b9ef-89eeef93afaf/ed175036-060c-4db6-bd4b-5de0d7281269/d179a01e-bcc7-4287-a0aa-5421f572a957/main/_ctx_…/assets/index-B-la6CqF.js"]
+[00:59:17 +23.6s] shot 01-editor-before-publish.png
+[00:59:17 +23.6s] forcing on: create POST 404 + page probe 404
+[00:59:18 +23.9s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:59:18 +23.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true
+[00:59:18 +23.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true&get-draft=
+[00:59:20 +26.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:59:20 +26.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true
+[00:59:20 +26.5s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true&get-draft=
+[00:59:20 +26.7s] shot 02-publishing-retrying.png
+[00:59:25 +31.0s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:59:25 +31.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true
+[00:59:25 +31.0s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true&get-draft=
+[00:59:33 +39.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:59:33 +39.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true
+[00:59:33 +39.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true&get-draft=
+[00:59:34 +40.3s] editor closed: true
+[00:59:35 +41.0s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[00:59:35 +41.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true
+[00:59:35 +41.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3213656108?include-operations=true&get-draft=
+[00:59:40 +46.4s] shot 03-editor-closed-macro-on-page.png
+[00:59:40 +46.4s] icon present: true not_synced
+[00:59:41 +47.4s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[00:59:41 +47.4s] shot 04-page-editor-not-synced-tooltip.png
+[00:59:41 +47.5s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["null","null","null","null"]
+[00:59:43 +49.2s] shot 05-page-publish-dialog.png
+[00:59:49 +55.1s] published page 3213656108 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/3213656108/ADR-0013+r3+create-fail+2026-12-07T00+58
+[00:59:49 +55.3s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"45f3780f-b4a3-4afc-8c00-fa251a52523d\",\"updatedAt\":\"2026-12-07T00:59:34.068Z\"}"] draftKey present: true
+[01:00:00 +66.0s] shot 06-author-view.png
+[01:00:00 +66.1s] icon present: true not_synced
+[01:00:01 +67.0s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[01:00:01 +67.1s] shot 07-author-not-synced-tooltip.png
+[01:00:01 +67.1s] local copies ["zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:45f3780f-b4a3-4afc-8c00-fa251a52523d"]
+[01:00:01 +67.1s] override hits 5
+[01:00:24 +90.0s] video page@2caf20d4a6452f32e97919273f7c6b05.webm,page@f0f04149fb4f999656f3c4f978bf5097.webm

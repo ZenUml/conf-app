@@ -23,7 +23,7 @@ several analyze runs ──combine.mjs──▶ index.html (runs side by side)
 | Grade | Meaning | Triggered by (check names in the report) |
 |---|---|---|
 | **坏了 Broken** | The new render is wrong or hard to read in a way the old one was not. | `render_error`; `node_missing`, `node_extra`, `node_text`; `edge_missing`, `edge_extra` (who connects to whom), `edge_label`, `edge_line`, `edge_arrow`, `edge_terminal`; `group_missing`, `group_extra`, `group_membership`; `message_order`, `block_missing`, `block_extra`; `text_missing`, `text_extra`; a **new** `text_clipped`, `text_overflow`, `overlap`, `edge_label_detached` or `edge_endpoint` |
-| **布局变了 Layout changed** | Same structure, but the arrangement changed or it became too small to read. | `flow_direction`, `rank_order` (an edge now points the other way, or turned 90°), `cross_order` (nodes on one rank, or sequence participants, swapped sides), `font_too_small` |
+| **布局变了 Layout changed** | Same structure, but the arrangement changed or it became too small to read. | `flow_direction`, `rank_order` (an edge now points the other way, or turned 90°), `cross_order` (nodes on one rank, or sequence participants, swapped sides), `edge_label_moved` (an edge label slid far along its line), `font_too_small` |
 | **外观变了 Appearance changed** | Structure, topology and readability are fine; only looks differ. | `size`, `geometry`, `svg_differs`, `node_shape`, `note_connector_style`, `render_fixed` |
 | **一致 Identical** | Same structure; every label, node, edge end and drawn shape box within 0.5 units; and the same markup apart from random ids and path data. | – |
 
@@ -62,6 +62,7 @@ All lengths are SVG user units unless stated. Defaults are in
 | `edge_endpoint` | An edge end is more than 24 units from any node, or nearest to a node other than the two its id names. 24 covers arrow markers (a class composition diamond is about 18). Sequence: a message end is more than 20 units from its participant's lifeline. |
 | `rank_order` | For each edge in both renders: the target is now behind the source along the edge's old direction, or the edge turned from clearly vertical to clearly horizontal (or back). "Clearly" = the major axis is at least twice the minor. Moves under 10 units count as level. |
 | `cross_order` | Two nodes on the same rank in both renders swapped sides. |
+| `edge_label_moved` | For each labelled edge in both renders (matched by ends, label and occurrence): the label centre's position along its own line, as a share of the line's length, changed by at least 25% **and** that slide is at least 5% of the new diagram's larger viewBox side. Catches a label that stays on its line but moved from the middle to near one end, which `edge_label_detached` and `geometry` do not grade as a layout change. |
 | `flow_direction` | The most common clear edge direction (≥ 60% of edges) changed. |
 | `font_too_small` | Median effective font size at the display width is below 9 px **and** below 90% of the baseline's. Effective size = CSS font size × the SVG's on-screen scale. |
 

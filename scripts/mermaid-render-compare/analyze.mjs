@@ -179,10 +179,12 @@ function marksFor(side, r, A, B) {
     issueMarks(r.readability.preexisting, GREY, true, 'old ');
     issueMarks(r.readability.new, RED, false, '');
     for (const t of r.topology) for (const k of t.nodes || []) { const b = boxOf(k); if (b) marks.push({ box: b, color: ORANGE, tag: t.check }); }
+    for (const t of r.topology) for (const b of t.boxes || []) marks.push({ box: b, color: ORANGE, tag: t.check });
     for (const d of r.structure.diffs) { const b = d.node && boxOf(d.node); if (b && d.check !== 'node_missing') marks.push({ box: b, color: RED, tag: d.check }); }
   } else {
     issueMarks(r.readability.fixed, GREEN, true, 'fixed ');
     for (const t of r.topology) for (const k of t.nodes || []) { const b = boxOf(k); if (b) marks.push({ box: b, color: ORANGE, dashed: true, tag: t.check }); }
+    for (const t of r.topology) for (const b of t.boxesA || []) marks.push({ box: b, color: ORANGE, dashed: true, tag: t.check });
     for (const d of r.structure.diffs) { const b = d.node && boxOf(d.node); if (b) marks.push({ box: b, color: RED, dashed: true, tag: d.check }); }
   }
   return marks;

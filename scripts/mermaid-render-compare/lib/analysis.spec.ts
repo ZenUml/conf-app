@@ -202,6 +202,39 @@ describe('compareTopology', () => {
     expect(checks(compareTopology(graph(), b))).toContain('cross_order');
   });
 
+  describe('edge label moved along its edge', () => {
+    // Edge a -> c runs straight down from y 40 to y 200 (160 units); its label sits at `y`.
+    const labelled = (y: number, over: Record<string, unknown> = {}) => {
+      const g = graph(over);
+      const e = edge('a', 'c', {
+        label: 'go', route: [[50, 40], [50, 200]],
+        labels: [{ kind: 'edge', text: 'go', box: box(40, y - 10, 20, 20), fontPx: 14 }],
+      });
+      return { ...g, edges: [...g.edges, e] };
+    };
+
+    it('reports a label that moved from the middle of its edge to near its end', () => {
+      const moved = compareTopology(labelled(120), labelled(190)).filter((x) => x.check === 'edge_label_moved');
+      expect(moved.map((x) => x.detail)).toEqual([
+        'label "go" of edge a→c moved along its line from 50% to 94% of the way (70 units, 23% of the diagram size)',
+      ]);
+    });
+
+    it('ignores a small slide along the edge', () => {
+      expect(checks(compareTopology(labelled(120), labelled(140)))).not.toContain('edge_label_moved');
+    });
+
+    it('ignores a move that is small against the size of the diagram', () => {
+      const big = { viewBox: { w: 3000, h: 3000 }, display: { w: 1200, h: 1200 } };
+      expect(checks(compareTopology(labelled(120, big), labelled(190, big)))).not.toContain('edge_label_moved');
+    });
+
+    it('grades the move as a layout change', () => {
+      const r = grade({ okA: true, okB: true, A: labelled(120), B: labelled(190) });
+      expect([r.grade, r.reasons.filter((x) => x.level === 'layout').map((x) => x.check)]).toEqual(['layout', ['edge_label_moved']]);
+    });
+  });
+
   it('classifies edge directions with a dominance rule', () => {
     expect(edgeDirection({ x: 0, y: 0 }, { x: 5, y: 100 })).toMatchObject({ dir: 'down', strong: true });
     expect(edgeDirection({ x: 0, y: 0 }, { x: 90, y: 100 })).toMatchObject({ dir: 'down', strong: false });

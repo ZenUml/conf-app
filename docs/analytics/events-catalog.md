@@ -594,7 +594,7 @@ Deduplicated events also carry `coverage_unit: "user_site_utc_day"`, a marker th
 
 | `entry_point_surface` | Where | Sent by | Dedupe (`exposure_window`) | Identity |
 |---|---|---|---|---|
-| `insert_menu` | Confluence slash menu or macro browser listed our macro (it loaded our icon) | Pages function `functions/macro-icon/[name].ts` | first `MacroIconRequest` row per site x variant x UTC day (`site_variant_utc_day`); `insert_id` `entry-point-insert-menu-<host>-<variant>-<date>` | `distinct_id` `site:<host>`; no user (the icon request carries none) |
+| `insert_menu` | Confluence slash menu or macro browser listed our macro (it loaded our icon) | Pages function `functions/macro-icon/[name].ts` | first `MacroIconRequest` row per site x variant x UTC day (`site_variant_utc_day`); `$insert_id` `ep-` + 32 hex of SHA-256(site, variant, date) | `distinct_id` `site:<host>`; no user (the icon request carries none) |
 | `homepage_feed` | Confluence Home "Create a diagram" card | browser, `src/routes/homepageFeed.ts` | once per account x site x surface x browser per 30 days (`account_site_30d`) | Atlassian account id |
 | `admin_get_started` | Admin Get Started page (`confluence:globalSettings`) | browser, `src/routes/getStarted.ts` | same | same |
 | `apps_page` | The app's page in the Apps menu (`confluence:globalPage`) | browser, `src/routes/getStarted.ts` | same | same |

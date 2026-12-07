@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent } from './[name]';
+import { onRequest, MAX_ROWS_PER_DAY, MIXPANEL_MAX_PER_DAY, parseUserAgent, insertMenuExposureInsertId } from './[name]';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import { AUTHENTICATED_PATHS } from '../_middleware';
 
@@ -279,7 +279,10 @@ describe('entry_point_exposed (insert menu)', () => {
     expect(entryEvents()).toHaveLength(1);
     const e = entryEvents()[0];
     expect(e.distinctId).toBe('site:example.atlassian.net');
-    expect(e.insertId).toBe('entry-point-insert-menu-example.atlassian.net-full-2026-12-10');
+    // Mixpanel accepts at most 36 characters of [A-Za-z0-9-] in $insert_id.
+    expect(e.insertId).toMatch(/^ep-[0-9a-f]{32}$/);
+    expect(e.insertId.length).toBeLessThanOrEqual(36);
+    expect(e.insertId).toBe(await insertMenuExposureInsertId('example.atlassian.net', 'full', '2026-12-10'));
     expect(e.properties).toEqual({
       feature_area: 'entry_point',
       surface: 'macro_icon',
@@ -322,12 +325,21 @@ describe('entry_point_exposed (insert menu)', () => {
     expect(entryEvents()).toHaveLength(1);
   });
 
-  it('uses "none" in the insert id and omits product_type when the variant is invalid', async () => {
+  it('derives one insert id per site, variant and day', async () => {
+    const a = await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-10');
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-10')).toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'full', '2026-12-10')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', null, '2026-12-10')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example.atlassian.net', 'lite', '2026-12-11')).not.toBe(a);
+    expect(await insertMenuExposureInsertId('example-tenant.atlassian.net', 'lite', '2026-12-10')).not.toBe(a);
+  });
+
+  it('omits product_type when the variant is invalid', async () => {
     firstRowFirst.mockResolvedValue({ id: 42 });
     await call('/macro-icon/swagger.png?v=enterprise', { headers: ref });
     await flush();
     const e = entryEvents()[0];
-    expect(e.insertId).toBe('entry-point-insert-menu-example.atlassian.net-none-2026-12-10');
+    expect(e.insertId).toBe(await insertMenuExposureInsertId('example.atlassian.net', null, '2026-12-10'));
     expect(e.properties).not.toHaveProperty('product_type');
   });
 

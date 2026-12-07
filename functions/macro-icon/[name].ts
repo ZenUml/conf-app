@@ -115,7 +115,8 @@ async function logRequest(env: Env, db: D1Database, request: Request, icon: stri
   // site and variant. Separate from macro_icon_requested below, which stops at
   // MIXPANEL_MAX_PER_DAY and is sampled in December: a funnel needs every site.
   // The site's first row has the lowest id, so of two concurrent first requests
-  // only one matches; the insert id makes any repeat a Mixpanel duplicate.
+  // only one matches; the deterministic insert id makes any repeat a Mixpanel
+  // duplicate.
   try {
     await sendInsertMenuExposure(db, token, env, inserted.id, clientDomain, variant, requestedDate, requestedAt);
   } catch (e) {
@@ -158,6 +159,21 @@ async function logRequest(env: Env, db: D1Database, request: Request, icon: stri
   await mixpanelImportServiceEvents([event], token, { runtime: env });
 }
 
+/**
+ * Deterministic Mixpanel $insert_id for one site x variant x UTC day: Mixpanel
+ * accepts at most 36 characters of [A-Za-z0-9-], so the key is hashed.
+ */
+export async function insertMenuExposureInsertId(
+  clientDomain: string,
+  variant: string | null,
+  requestedDate: string,
+): Promise<string> {
+  const key = `entry_point_exposed|insert_menu|${clientDomain}|${variant ?? ""}|${requestedDate}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `ep-${hex.slice(0, 32)}`;
+}
+
 async function sendInsertMenuExposure(
   db: D1Database,
   token: string,
@@ -179,7 +195,7 @@ async function sendInsertMenuExposure(
     event: "entry_point_exposed",
     // No user on this request: the site is the only identity.
     distinctId: `site:${clientDomain}`,
-    insertId: `entry-point-insert-menu-${clientDomain}-${variant ?? "none"}-${requestedDate}`,
+    insertId: await insertMenuExposureInsertId(clientDomain, variant, requestedDate),
     time: Math.floor(Date.parse(requestedAt) / 1000),
     properties: {
       feature_area: "entry_point",

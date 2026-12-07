@@ -430,6 +430,10 @@ describe('headless RPC', () => {
     const body = (await res.json()) as { error: { data: { code: string } } };
     expect(body.error.data.code).toBe('unknown_site');
     expect(calls.some((c) => c.includes('/ex/confluence/someone-elses-cloud'))).toBe(false);
+    // The retry needs no list_sites call: the refusal names what the grant reaches.
+    const message = (body as unknown as { error: { message: string } }).error.message;
+    expect(message).toContain('cloudId "someone-elses-cloud" is not a site your authorization can reach');
+    expect(message).toMatch(/Sites it can reach: .+: cloudId \S+/);
   });
 
   it('tells the user to authorize again when the grant is gone', async () => {
@@ -438,6 +442,9 @@ describe('headless RPC', () => {
     const res = await call(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
     expect(res.status).toBe(401);
     expect(res.headers.get('WWW-Authenticate')).toContain('resource_metadata');
+    // An agent reading this must stop retrying and hand it to the user.
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain('retrying will fail until the user authorizes ZenUML again');
   });
 
   it('rejects an unknown tool without touching Atlassian', async () => {

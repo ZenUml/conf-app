@@ -26,6 +26,7 @@ import { confluenceRequestFor, type ConfluenceRequest } from './confluenceWriter
 import { checkCreateAllowed, type GateEnv } from './headlessGate';
 import { buildMacroNode, countExtensions, embeddedContentIds, referencesCustomContent } from '../macroNode';
 import { checkDataLoss, dataLossMessage, guardUpdateDiagram, type GuardSize } from '../updateDiagramGuard';
+import { MERMAID_VERSION } from '../mermaidParseErrors';
 import { expireAccessToken, getAccessToken, type GrantEventSink, type GrantStore } from './tokenStore';
 import {
   customContentTypesFor,
@@ -247,7 +248,7 @@ export const HEADLESS_TOOLS: readonly HeadlessToolDescriptor[] = [
     name: 'update_diagram',
     ...write('Update diagram', true),
     description:
-      'Replace a diagram’s source with new DSL, and optionally rename it with `title`. Reads the current source first and refuses a change that fails to parse or looks like accidental truncation. Saves a new version of the diagram, not of the page, so it does not appear in page history. To undo it, update it again with the source it had before the change. To rename only, send the unchanged source with the new `title`. Shows the updated diagram to the user.',
+      `Replace a diagram’s source with new DSL, and optionally rename it with \`title\`. Reads the current source first and refuses a change that fails to parse or looks like accidental truncation. Mermaid is checked with Mermaid ${MERMAID_VERSION}, the version the diagram renders with; a parse refusal names the line and, for common mistakes, the fix. Saves a new version of the diagram, not of the page, so it does not appear in page history. To undo it, update it again with the source it had before the change. To rename only, send the unchanged source with the new \`title\`. Shows the updated diagram to the user.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -331,11 +332,14 @@ async function sitesFor(ctx: HeadlessContext) {
   const now = (ctx.nowMs ?? Date.now)();
   const token = await getAccessToken(ctx.store, ctx.secret, ctx.app, ctx.fetchImpl, ctx.userId, now, ctx.onGrantEvent);
   if (!token.ok) {
-    // 'reauthorize_required' is the user's to fix and says so; the others are
-    // transient and must not be reported as "you are logged out".
+    // 'reauthorize_required' and 'no_grant' (no grant stored, including one
+    // dropped after Atlassian refused its refresh) are the user's to fix and
+    // say so; only 'refresh_failed' is transient and must not be reported as
+    // "you are logged out". 'no_grant' used to say "try again shortly", and an
+    // agent retried nine times in 20 minutes (2026-11-23).
     throw new HeadlessToolError(
-      token.reason === 'reauthorize_required'
-        ? 'Your Atlassian authorization has ended. Authorize ZenUML again to continue.'
+      token.reason !== 'refresh_failed'
+        ? 'Your Atlassian authorization has ended, and retrying will fail until the user authorizes ZenUML again. Ask them to reconnect the ZenUML MCP server in their client (in Claude Code, from /mcp).'
         : 'Could not reach Atlassian to refresh your authorization. Try again shortly.',
       'no_grant',
       token.reason,
@@ -353,7 +357,7 @@ async function sitesFor(ctx: HeadlessContext) {
       // refresh succeeds.
       await expireAccessToken(ctx.store, ctx.userId).catch(() => undefined);
       throw new HeadlessToolError(
-        'Atlassian no longer accepts this authorization. Authorize ZenUML again to continue.',
+        'Atlassian no longer accepts this authorization, and retrying will fail until the user authorizes ZenUML again. Ask them to reconnect the ZenUML MCP server in their client (in Claude Code, from /mcp).',
         'no_grant',
         'sites_unauthorized',
       );
@@ -364,6 +368,36 @@ async function sitesFor(ctx: HeadlessContext) {
   return sites.sites;
 }
 
+/** Sites named in an unknown_site refusal; list_sites has the rest. */
+const MAX_SITES_IN_REFUSAL = 10;
+
+/**
+ * The refusal for a cloudId the grant does not reach, naming the ones it does.
+ * In 2026-11 agents resent the same cloudId two or three times before calling
+ * list_sites, or sent a site URL or name where the cloudId goes; the sites are
+ * already in hand here, so the retry needs no extra call.
+ */
+export function unknownSite(cloudId: string, sites: Array<{ cloudId: string; name: string; url: string }>) {
+  if (sites.length === 0) {
+    return new HeadlessToolError(
+      `cloudId ${JSON.stringify(cloudId)} is not a site your authorization can reach, and it reaches no Confluence site at all. ` +
+        'Ask the user to authorize ZenUML again and grant access to the site that has the diagram.',
+      'unknown_site',
+    );
+  }
+  const listed = sites
+    .slice(0, MAX_SITES_IN_REFUSAL)
+    .map((s) => `${s.name} (${s.url}): cloudId ${s.cloudId}`)
+    .join('; ');
+  const more = sites.length > MAX_SITES_IN_REFUSAL ? `; and ${sites.length - MAX_SITES_IN_REFUSAL} more (call list_sites)` : '';
+  return new HeadlessToolError(
+    `cloudId ${JSON.stringify(cloudId)} is not a site your authorization can reach. ` +
+      `Pass the cloudId, not the site URL or name. Sites it can reach: ${listed}${more}. ` +
+      'If the diagram is on a site not listed, ask the user to authorize ZenUML again and grant access to that site.',
+    'unknown_site',
+  );
+}
+
 /**
  * A reader for `cloudId`, but only after checking the user can actually reach
  * that site. Skipping this would let any cloudId a caller invented be proxied
@@ -372,12 +406,7 @@ async function sitesFor(ctx: HeadlessContext) {
  */
 async function readerFor(ctx: HeadlessContext, cloudId: string): Promise<ConfluenceGet> {
   const sites = await sitesFor(ctx);
-  if (!sites.some((s) => s.cloudId === cloudId)) {
-    throw new HeadlessToolError(
-      'That site is not one your authorization can reach. Call list_sites for the ones it can.',
-      'unknown_site',
-    );
-  }
+  if (!sites.some((s) => s.cloudId === cloudId)) throw unknownSite(cloudId, sites);
   return confluenceReaderFor({
     store: ctx.store,
     secret: ctx.secret,
@@ -403,12 +432,7 @@ interface CustomContentRow {
 async function assertReachable(ctx: HeadlessContext, cloudId: string) {
   const sites = await sitesFor(ctx);
   const site = sites.find((s) => s.cloudId === cloudId);
-  if (!site) {
-    throw new HeadlessToolError(
-      'That site is not one your authorization can reach. Call list_sites for the ones it can.',
-      'unknown_site',
-    );
-  }
+  if (!site) throw unknownSite(cloudId, sites);
   return site;
 }
 
@@ -973,6 +997,7 @@ export async function callHeadlessTool(
           input_len: verdict.input_len,
           output_len: verdict.output_len,
           kept_pct: verdict.kept_pct,
+          hint: verdict.hint,
           diagramType: stored.diagramType,
         });
       }

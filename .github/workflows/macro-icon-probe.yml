@@ -16,8 +16,8 @@ name: Macro icon probe
 # smoke job (release.yml, "Smoke Test (Prod icons)") checks the same endpoint at every Lite and
 # Diagramly release. A faster alarm needs a scheduler outside GitHub.
 #
-# Base URLs: default is Lite and Diagramly production. Add Full (https://conf-full.zenuml.com) to
-# DEFAULT_BASES in the script, or pass it in the dispatch input, once Full serves the endpoint.
+# Base URLs: default is Lite and Diagramly production (conf-lite) and Full production (conf-full),
+# DEFAULT_BASES in the script.
 
 on:
   schedule:
@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       bases:
-        description: 'Base URLs, space or comma separated; empty = production Lite and Diagramly'
+        description: 'Base URLs, space or comma separated; empty = production Lite, Diagramly and Full'
         required: false
         type: string
 

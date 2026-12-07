@@ -60,6 +60,9 @@ export const CANONICAL_EVENT_NAME_LIST = [
   "app_installed",
   // Public macro-icon beacon, from functions/macro-icon/[name].ts. See catalog.ts.
   "macro_icon_requested",
+  // First insert-menu icon request of the UTC day per site and variant, from
+  // functions/macro-icon/[name].ts. See catalog.ts.
+  "entry_point_exposed",
   // JSM support-agent manual action lifecycle. The target is intentionally
   // absent from this runtime list's comments/properties: ticket keys and raw
   // request descriptions must never enter Mixpanel.

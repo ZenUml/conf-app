@@ -45,6 +45,7 @@ import type {
   AgentLinkRenderOutcome,
   AgentLinkGuardrailRejectReason,
   AgentLinkGuardrailErrorKind,
+  AgentLinkGuardrailErrorHint,
   AgentLinkGuardrailDslKind,
   AgentLinkSessionSuspendReason,
   AgentLinkListScope,
@@ -875,6 +876,11 @@ export type AnalyticsProperties = {
   // created no diagram of this app on this site; 'lapsed_creator' last created
   // more than 30 days ago. Active creators are not shown the banner.
   insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // entry_point_exposed: which entry point was shown, and the dedupe window.
+  entry_point_surface?: 'insert_menu' | 'homepage_feed' | 'admin_get_started' | 'apps_page' | 'space_page';
+  exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
+  // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
+  exposure_cycle_start?: string;
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
@@ -1365,11 +1371,14 @@ export type AnalyticsProperties = {
   // `guardrail_kept_pct` = new non-whitespace length as a % of the current
   // (data_loss only; the threshold is 80, and only when 300 or more
   // non-whitespace characters are removed). `guardrail_error_kind` = class of
-  // the first parse error (parse_error only). `guardrail_dsl_kind` = the
+  // the first parse error (parse_error only); `guardrail_error_hint` = the
+  // known Mermaid mistake it matched, when one did (the refusal tells the agent
+  // the fix; 2026-12). `guardrail_dsl_kind` = the
   // Mermaid diagram keyword of the refused source (Mermaid only). Sizes ride
   // the shared `input_len` (current) / `output_len` (proposed) above.
   guardrail_kept_pct?: number;
   guardrail_error_kind?: AgentLinkGuardrailErrorKind;
+  guardrail_error_hint?: AgentLinkGuardrailErrorHint;
   guardrail_dsl_kind?: AgentLinkGuardrailDslKind;
   // Accepted headless update_diagram / update_page calls carry the same sizes
   // and `guardrail_kept_pct` (2026-12), so a refusal can be compared with the

@@ -36,6 +36,7 @@
 import { computeStats, normalizeDialect, parseDsl } from './parseDsl';
 import type { DslError } from './parseDsl';
 import { keptPct } from './guardTelemetry';
+import { MERMAID_VERSION, type MermaidParseHintId } from './mermaidParseErrors';
 
 /**
  * Reject any replacement whose non-whitespace length drops below this
@@ -118,6 +119,33 @@ export function dataLossMessage(target: 'diagram' | 'page', verdict: DataLossVer
   );
 }
 
+/** Longest source line quoted back in a parse refusal. */
+const MAX_QUOTED_LINE_CHARS = 200;
+
+/**
+ * The parse refusal an agent reads: where, the line itself (so it need not
+ * count lines in its own text), the fix when the error is a known Mermaid
+ * mistake, and which Mermaid checked it. In 2026-11/12 agents fixed almost
+ * every refused source within seconds, so the point is to make that one retry
+ * right, not to argue with the parser: it is the one the viewer renders with.
+ */
+export function parseErrorMessage(diagramType: string, dsl: string, first: DslError | undefined): string {
+  if (!first) return 'Not saved: the source did not parse. Fix it and send the complete source again.';
+  const lineText = (dsl.split(/\r?\n/)[first.line - 1] ?? '').trim();
+  const quoted =
+    lineText.length > MAX_QUOTED_LINE_CHARS ? `${lineText.slice(0, MAX_QUOTED_LINE_CHARS - 1)}…` : lineText;
+  const checkedWith =
+    normalizeDialect(diagramType) === 'mermaid'
+      ? ` It was checked with Mermaid ${MERMAID_VERSION}, the version that renders this diagram.`
+      : '';
+  return (
+    `Not saved: the source does not parse at line ${first.line}, column ${first.col}: ${first.message}` +
+    (quoted ? `\nLine ${first.line}: ${quoted}` : '') +
+    (first.hint ? `\nFix: ${first.hint.text}` : '') +
+    `\nCorrect it and send the complete source again.${checkedWith}`
+  );
+}
+
 export interface DiagramSnapshot {
   /** The DiagramType the macro reported (e.g. 'Sequence' | 'Mermaid' | 'PlantUml'). */
   diagramType?: string;
@@ -144,6 +172,8 @@ export type GuardResult =
       output_len?: number;
       /** New non-whitespace length as a % of the current (reason === 'data_loss' only). */
       kept_pct?: number;
+      /** The known mistake the first parse error matched (reason === 'parse_error' only). */
+      hint?: MermaidParseHintId;
     }
   | {
       ok: true;
@@ -227,14 +257,13 @@ export async function guardUpdateDiagram(
   // ---- C0: parse-before-submit ----
   const parsed = await parseDsl(diagramType, newDsl);
   if (!parsed.ok) {
-    const first = parsed.errors[0];
-    const where = first ? ` (line ${first.line}, col ${first.col})` : '';
     return {
       ok: false,
       reason: 'parse_error',
-      message: `Rejected: the diagram DSL did not parse${where}: ${first?.message ?? 'syntax error'}. Nothing was saved.`,
+      message: parseErrorMessage(diagramType, newDsl, parsed.errors[0]),
       errors: parsed.errors,
       output_len: newDsl.length,
+      ...(parsed.errors[0]?.hint ? { hint: parsed.errors[0].hint.id } : {}),
     };
   }
   if (parsed.unvalidated) {

@@ -15,6 +15,28 @@ Script: `.claude/skills/release-app/scripts/release.sh`
 
 Diagramly, Lite, Full, and AsyncAPI use this same command. Full stays behind Lite by 8 hours, and publishes only if Lite's errors did not grow in that window (`scripts/soak_errors.py`: Lite error events by radar signature, against the same hours 1-2 weeks earlier, read from Mixpanel Raw Export and grouped by `scripts/soak_aggregate.js`; a BLOCK names the signature; needs `node`. Tests: `python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_soak*.py' && node --test .claude/skills/release-app/scripts/soak_aggregate_test.js`). The script enforces both. Do not pass an override.
 
+## 0. Coordination: lock, hold, log
+
+Releases come from more than one machine. Every publisher, person or agent, goes through these three; none has a bypass.
+
+```bash
+node scripts/ci/release-gate.mjs <diagramly|lite|full|asyncapi|render>   # lock + hold + release log; exit 1 = stop
+```
+
+- **Lock.** The gate refuses while any `Release` run or dispatched `Render MCP Worker` run is queued or running, and names it and who started it. Wait for it to finish; do not cancel someone else's run. Both workflows also run one at a time (concurrency groups `production-release` and `render-mcp-production`).
+- **Hold.** The owner's "do not release yet" is the repository variable `RELEASE_HOLD`. When the owner says hold, set it; when the owner lifts it, clear it. Nobody else sets or clears it.
+
+  ```bash
+  node scripts/ci/release-hold.mjs set --reason "<owner's words, e.g. #1451 under review>" [--scope all|lite,full|render] [--until 8h|2026-12-08T09:00Z]
+  node scripts/ci/release-hold.mjs show
+  node scripts/ci/release-hold.mjs clear
+  ```
+
+  Scope is `all` (default) or a comma list of `diagramly`, `lite`, `full`, `asyncapi`, `render`. A hold past its `until` is expired and holds nothing. An unreadable hold holds everything. The `Release` workflow also checks it and returns a held release to draft; render production refuses it.
+- **Log.** The pinned `Release log` issue (label `release-log`) gets one comment per production release from the workflows: who, variant and tag, commit, PRs since the previous release, UTC time, deploy and smoke results, run link. Spot-check results and hold changes are logged too. `node scripts/ci/release-log.mjs show` prints it with each variant's live tag and publish time.
+
+`release.sh` runs the gate before prepare and again right before publishing, and writes `Published from: <login> on <machine>` into the release body for the log (`RELEASE_MACHINE` names the machine). The Full soak is measured from the matching Lite release's `published_at` on GitHub, not a local clock. A render production deploy (`gh workflow run render-mcp-deploy.yml --ref main -f target=production -f source-sha=<main SHA>`) runs the gate with `render` first.
+
 ## 1. Prepare
 
 ```bash

@@ -125,7 +125,8 @@ jobs:
     if: needs.select.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # A single preview Worker is shared by all same-repository branches.
+    # A single preview Worker is shared by all same-repository branches. Production deploys run one
+    # at a time; a later one waits instead of cancelling the running one.
     concurrency:
       group: render-mcp-${{ needs.select.outputs.target }}
       cancel-in-progress: false
@@ -139,6 +140,12 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
+      # The owner's RELEASE_HOLD (scripts/ci/release-hold.mjs, scope all or render) stops production.
+      - name: Refuse a held production deploy
+        if: env.TARGET == 'production'
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: node scripts/ci/release-hold.mjs check render --from-env
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -258,3 +265,29 @@ jobs:
           const readiness = existsSync('render-mcp-readiness.json') ? JSON.parse(readFileSync('render-mcp-readiness.json', 'utf8')) : null;
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Render MCP Worker\n\nEnvironment: ${process.env.TARGET}\n\nCommit: \`${process.env.SOURCE_SHA}\`\n\nStatus: ${process.env.DEPLOY_STATUS}\n\nHealth readiness: ${readiness?.ok ? 'passed' : 'not passed'} (${readiness?.attempts?.length ?? 0} request(s))\n\nSmoke: ${smoke?.ok ? 'passed' : 'not passed'}\n\nThis pipeline deploys the independent Worker; it does not deploy Forge.\n`);
           NODE
+
+  # One comment per production deploy on the pinned "Release log" issue (scripts/ci/release-log.mjs).
+  release-log:
+    needs: [select, deploy]
+    if: needs.select.outputs.target == 'production' && needs.deploy.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Append to the release log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.select.outputs.sha }}
+          ACTOR: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node scripts/ci/release-log.mjs append --variant render --tag "${SOURCE_SHA:0:12}" --sha "$SOURCE_SHA" \
+            --publisher "@$ACTOR (workflow dispatch)" --deploy success --smoke success --run-url "$RUN_URL" \
+            || echo "::warning::release log not written; the deploy itself succeeded"

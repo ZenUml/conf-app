@@ -6,9 +6,49 @@ on:
   release:
     types: [prereleased, released]
 
+# One production release at a time, whoever publishes it. A later release waits for the running
+# one instead of cancelling it. GitHub keeps one pending run per group: a third release published
+# while one runs and one waits cancels the waiting one, which release-gate.mjs prevents by refusing
+# to publish while any Release run is queued or running.
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
 jobs:
+  # The owner's RELEASE_HOLD (scripts/ci/release-hold.mjs) also holds a release published by hand,
+  # outside release.sh. A held release goes back to draft, so the canary gate never counts it as live.
+  hold:
+    name: Release hold check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          sparse-checkout: scripts/ci
+      - name: Refuse a held release
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VARIANT="${TAG#*-}"
+          if node scripts/ci/release-hold.mjs check "$VARIANT" --from-env; then
+            exit 0
+          fi
+          if gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=true >/dev/null; then
+            echo "::error::$TAG is held and was returned to draft; publish it again after the hold is cleared"
+          else
+            echo "::error::$TAG is held and could not be returned to draft; set it back to draft by hand"
+          fi
+          exit 1
+
   release:
     name: ${{ github.event.release.tag_name }} to production
+    needs: hold
 #    environment:  # It will wait for approval if we add an environment
 #      name: staging
     runs-on: ubuntu-latest
@@ -201,6 +241,7 @@ jobs:
 
   deploy-cron-worker:
     name: Deploy Cron Worker to Production
+    needs: hold
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -287,3 +328,35 @@ jobs:
             exit 0
           fi
           node scripts/ci/macro-icon-probe.mjs https://conf-lite.zenuml.com
+
+  # One comment per production release on the pinned "Release log" issue (scripts/ci/release-log.mjs):
+  # who, variant and tag, commit, PRs since the previous release, time, deploy and smoke results.
+  release-log:
+    name: Record release log
+    needs: [release, deploy-cron-worker, smoke-test, smoke-test-macro-icons]
+    if: ${{ always() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          sparse-checkout: scripts/ci
+      - name: Append to the release log
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          TAG: ${{ github.event.release.tag_name }}
+          VARIANT: ${{ needs.release.outputs.license }}
+          PUBLISHED_AT: ${{ github.event.release.published_at }}
+          ACTOR: ${{ github.triggering_actor }}
+          DEPLOY: ${{ needs.release.result }}, cron worker ${{ needs.deploy-cron-worker.result }}
+          SMOKE: ${{ needs.smoke-test.result }}, icons ${{ needs.smoke-test-macro-icons.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node scripts/ci/release-log.mjs append --variant "$VARIANT" --tag "$TAG" --sha "$GITHUB_SHA" \
+            --published-at "$PUBLISHED_AT" --actor "$ACTOR" --deploy "$DEPLOY" --smoke "$SMOKE" --run-url "$RUN_URL" \
+            || echo "::warning::release log not written; the release itself succeeded"

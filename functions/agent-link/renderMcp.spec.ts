@@ -550,6 +550,24 @@ describe('POST /mcp/render', () => {
     const initialize = (clientInfo: unknown) =>
       handleRenderRequest(post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo } }, { 'Mcp-Session-Id': '' }), { MIXPANEL_TOKEN: 't' });
 
+    it('marks known scanners as bots, by clientInfo or User-Agent, without touching internal_probe', async () => {
+      const events = captureEvents();
+      const scanner = await initialize({ name: 'internet-census-mcp-scanner', version: '1.0' });
+      await handleRenderRequest(post(renderCall, { 'Mcp-Session-Id': scanner.headers.get('Mcp-Session-Id')! }), { MIXPANEL_TOKEN: 't' });
+      const human = await initialize({ name: 'claude-code', version: '2.1.3' });
+      const session = human.headers.get('Mcp-Session-Id')!;
+      await handleRenderRequest(post(renderCall, { 'Mcp-Session-Id': session, 'User-Agent': 'Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)' }), { MIXPANEL_TOKEN: 't' });
+      await handleRenderRequest(post(renderCall, { 'Mcp-Session-Id': session, 'User-Agent': 'node' }), { MIXPANEL_TOKEN: 't' });
+      expect(events.map((e) => [e.event, e.properties.is_bot])).toEqual([
+        ['agent_link_mcp_initialized', true],
+        ['agent_link_mcp_tool_called', true],
+        ['agent_link_mcp_initialized', false],
+        ['agent_link_mcp_tool_called', true],
+        ['agent_link_mcp_tool_called', false],
+      ]);
+      expect(events.every((e) => e.properties.internal_probe === false)).toBe(true);
+    });
+
     it('mints a session on initialize and files every event under its hash, with the client it named', async () => {
       const events = captureEvents();
       const res = await initialize({ name: 'claude-code', version: '2.1.3' });

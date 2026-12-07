@@ -13,8 +13,8 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
   return { loadMermaid: async () => m };
 });
 
-import flowchartCorpus from './__fixtures__/upstream-flowchart-corpus.11.17.2.json';
-import corpus from './__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import flowchartCorpus from './__fixtures__/upstream-flowchart-corpus.12.4.1.json';
+import corpus from './__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getFlowchartSourceMap } from './getFlowchartSourceMap';
 import { getSourceMap } from './getSourceMap';
 

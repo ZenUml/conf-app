@@ -1,6 +1,6 @@
 /**
  * Integration: the real position parser (sourcemap/) feeding the real edit
- * functions (edit/), checked against the official Mermaid 11.17.2 parser.
+ * functions (edit/), checked against the official Mermaid 12.4.1 parser.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +17,7 @@ import { getSourceMap } from './sourcemap';
 import { editMessageText, renameParticipant, sourceTextOf } from './edit';
 import { expectOnlyRangesChanged } from './edit/testHelpers';
 import { encodeEntities } from './sourcemap/sourceMapInvariants';
-import corpus from './sourcemap/__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import corpus from './sourcemap/__fixtures__/upstream-sequence-corpus.12.4.1.json';
 
 const lines = (...l: string[]) => l.join('\n');
 

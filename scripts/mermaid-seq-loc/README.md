@@ -25,8 +25,8 @@ This folder holds only the build inputs and tools. The runtime code is in `src/f
 |---|---|
 | `upstream/sequenceDiagram.<version>.jison`, `upstream/flow.<version>.jison` | Pristine upstream grammars, vendored. Never edit them. |
 | `loc.patch` | Sequence change: attach token offsets. Applied with `patch --fuzz=0`. Fits the pinned Mermaid. |
-| `loc.<version>.patch` | Optional. The same change cut from a newer upstream grammar whose context lines differ (today `loc.12.3.0.patch`). See "Patch selection" below. |
-| `flowchart.loc.patch` | Flowchart change: `%options ranges`, a `yy.__idLoc(id, range)` call in every `vertex` production, and `loc` (plus `inline: true` for `-- text -->` edge text) on every label text object. Fits 11.17.2 and 12.3.0 as is. `flowchart.loc.<version>.patch` follows the same selection rule as `loc.<version>.patch`. |
+| `loc.<version>.patch` | Optional. The same change cut from a newer upstream grammar whose context lines differ (none today). See "Patch selection" below. |
+| `flowchart.loc.patch` | Flowchart change: `%options ranges`, a `yy.__idLoc(id, range)` call in every `vertex` production, and `loc` (plus `inline: true` for `-- text -->` edge text) on every label text object. Fits 11.17.2 through 12.4.1 as is. `flowchart.loc.<version>.patch` follows the same selection rule as `loc.<version>.patch`. |
 | `build.mjs` | Applies each patch and compiles with jison (a patched grammar with conflicts fails the build). Modes: build, `--check`, `--fetch <version>`; `--grammar sequence|flowchart` limits any mode to one grammar. |
 | `extract-corpus.mjs` | Extracts the sources from Mermaid's own test files into a fixture (`--grammar flowchart` for the flowchart parser specs). |
 | `src/features/mermaidInlineEdit/sourcemap/generated/{sequence,flowchart}LocParser.js` | Build output, checked in. Do not edit. |
@@ -52,12 +52,12 @@ One patch cannot fit two grammars when upstream changes a line the patch edits: 
 
 | Target version | Patch used |
 |---|---|
-| Lower than every `loc.<v>.patch` (the pinned 11.17.2 today) | `loc.patch` |
-| Equal to or higher than some `loc.<v>.patch` (12.3.0, 12.3.1, 13.x today) | The highest such `loc.<v>.patch` |
+| Lower than every `loc.<v>.patch`, or no versioned patch exists (the pinned 12.4.1 today) | `loc.patch` |
+| Equal to or higher than some `loc.<v>.patch` | The highest such `loc.<v>.patch` |
 
 The generated file names the patch it was built from in its header. A future grammar that breaks the selected patch still fails loudly. The flowchart patch uses the same rule with the prefix `flowchart.loc` (`flowchart.loc.patch`, `flowchart.loc.<v>.patch`).
 
-What `loc.12.3.0.patch` changes compared with `loc.patch`: only the `actor` hunk. Mermaid 12.3.0 turned `actor: ACTOR {...};` into a two-alternative rule (`ACTOR` or the `'link'` keyword token, because `link`, `links`, `properties` and `details` are now keywords only when followed by whitespace and a name). Both alternatives record `idLoc`.
+History: the 12.4.1 upgrade promoted `loc.12.3.0.patch` to `loc.patch`. It differs from the 11.17.2 patch only in the `actor` hunk. Mermaid 12.3.0 turned `actor: ACTOR {...};` into a two-alternative rule (`ACTOR` or the `'link'` keyword token, because `link`, `links`, `properties` and `details` are now keywords only when followed by whitespace and a name). Both alternatives record `idLoc`.
 
 ## Upgrading Mermaid in conf-app
 

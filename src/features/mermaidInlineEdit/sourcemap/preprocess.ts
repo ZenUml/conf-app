@@ -1,5 +1,5 @@
 /**
- * Mirror of the text transformations Mermaid 11.17.2 applies before the
+ * Mirror of the text transformations Mermaid 12.4.1 applies before the
  * sequence parser sees the source, with an offset map back to the original.
  *
  * The render path is `preprocessDiagram(code)` (mermaid.core.mjs, src/preprocess.ts)
@@ -133,12 +133,12 @@ function appendMapped(input: MappedText, suffix: string): MappedText {
 // mermaid.core.mjs, src/preprocess.ts `cleanupText`.
 const CRLF = /\r\n?/g;
 const HTML_TAG = /<(\w+)([^>]*)>/g;
-// chunks/mermaid.core/chunk-DU6HZSFF.mjs, src/diagram-api/regexes.ts.
+// chunks/mermaid.core/chunk-QDWOWVBQ.mjs, src/diagram-api/regexes.ts.
 const frontMatterRegex = /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
 const directiveRegex = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
 // mermaid.core.mjs, src/diagram-api/comments.ts `cleanupComments`.
 const COMMENT_LINE = /^\s*%%(?!{)[^\n]+\n?/gm;
-// chunks/mermaid.core/chunk-75Z2AOVW.mjs, `encodeEntities`.
+// chunks/mermaid.core/chunk-OWCVCYLK.mjs, `encodeEntities`.
 const STYLE_HASH = /style.*:\S*#.*;/g;
 const CLASSDEF_HASH = /classDef.*:\S*#.*;/g;
 const ENTITY = /#\w+;/g;
@@ -187,7 +187,7 @@ export function toParserInput(code: string): ParserInput {
   return { ...encodeEntities(preprocessed), preprocessedLength: preprocessed.text.length };
 }
 
-// chunks/mermaid.core/chunk-SHT3W25Y.mjs (src/diagrams/flowchart/parser/flowParser.ts):
+// chunks/mermaid.core/chunk-VN5WK6U6.mjs (src/diagrams/flowchart/parser/flowParser.ts):
 // the flowchart parser wrapper runs this on the text before jison sees it.
 const FLOW_TRAILING_BRACE_SPACE = /}\s*\n/g;
 

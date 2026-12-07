@@ -11,7 +11,7 @@ import mermaid from 'mermaid';
 // Every flowchart source in Mermaid's own flowchart parser specs at the same tag
 // (MIT; see the fixture's `license`). Regenerate:
 // node scripts/mermaid-seq-loc/extract-corpus.mjs <version> --grammar flowchart
-import corpus from './__fixtures__/upstream-flowchart-corpus.11.17.2.json';
+import corpus from './__fixtures__/upstream-flowchart-corpus.12.4.1.json';
 import { getFlowchartSourceMap } from './getFlowchartSourceMap';
 import { expectFlowMap } from './flowchartSourceMapInvariants';
 

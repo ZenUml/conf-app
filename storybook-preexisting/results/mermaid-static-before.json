@@ -1,0 +1,334 @@
+{
+ "viewer-viewportwheel--mermaid-viewer": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/"
+  ]
+ },
+ "viewer-viewportwheel--mermaid-editor": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/"
+  ]
+ },
+ "viewer-viewportwheel--mermaid-fullscreen": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "[analytics] trackAnalyticsEvent failed TypeError: Cannot read properties of undefined (reading 'before_register')\n    at $._run_hook (http://localhost:54526/ass",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/"
+  ]
+ },
+ "editor-diagram-diagrampaste--undo-returns-paste-to-sequence-tab": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/"
+  ]
+ },
+ "editor-diagram-mermaidvalidationtheme--preview-keeps-neutral-theme-after-validation": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected { valid: false, …(2) } to match object { valid: true }\n(2 matching properties omitted from actual)\n    at Assertion.<anonymous> (http:/"
+  ]
+ },
+ "editor-diagram-diagrampaste--fenced-paste-into-mermaid-tab": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected false to be true // Object.is equality\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      c"
+  ]
+ },
+ "editor-diagram-diagrampaste--mermaid-paste-into-starter-sequence-tab": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected false to be true // Object.is equality\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      c"
+  ]
+ },
+ "editor-diagram-markdown--document": {
+  "mermaidSvgs": [],
+  "consoleErrors": []
+ },
+ "editor-diagram-markdown--broken-diagram": {
+  "mermaidSvgs": [],
+  "consoleErrors": []
+ },
+ "editor-diagram-markdown--zen-uml-extension": {
+  "mermaidSvgs": [],
+  "consoleErrors": []
+ },
+ "editor-diagram-diagrampaste--hint-switch-drops-fence": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-markdown--editor-tabs": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacemcppromo--new-diagram-card-on-saved-tab": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--sequence": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--flowchart": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--unsupported": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--editor-under-paywall": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-feedbackovereditors--mermaid": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--try-by-hand": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-workspacepreviewclick--mermaid-flowchart": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected 0 to be greater than 0\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n "
+  ]
+ },
+ "editor-diagram-workspacepreviewclick--mermaid-er": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected 0 to be greater than 0\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--large-diagram": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-caret-messages": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-caret-flowchart": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-try-by-hand": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-selection-hint": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--rename-participant": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-large": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--edit-message-with-line-break": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--duplicate-name-invalid": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--esc-cancels": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-read-only-mix": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-edit-node": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-edit-edge": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-bare-id-node": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-esc-cancels": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "mermaid render error TypeError: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs",
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:54526/assets/ApWrapper2-5W02P2K6.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:54526/assets/",
+   "Mermaid syntax validation error: Failed to fetch dynamically imported module: http://localhost:54526/vendor/mermaid/mermaid.esm.min.mjs null",
+   "AssertionError: expected null not to be null\n\nIgnored nodes: comments, script, style\n<html\n  lang=\"en\"\n>\n  <head>\n    \n    \n    <meta\n      charset=\"utf-8\"\n    "
+  ]
+ },
+ "modal-titledraftpanel--ready": {
+  "mermaidSvgs": [],
+  "consoleErrors": []
+ },
+ "modal-titledraftpanel--add-refused": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "IN: expect(element).toBeEnabled()\n\nReceived element is not enabled:\n  <button\n  class=\"title-draft__add\"\n  data-testid=\"title-draft-add\"\n  data-v-145471df=\"\"\n  "
+  ]
+ }
+}

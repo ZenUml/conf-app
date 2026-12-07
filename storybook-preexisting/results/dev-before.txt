@@ -1,0 +1,34 @@
+stories 398 { ok: 388, error: 10 } phase { finished: 386, 'phase-timeout': 11, errored: 1 }
+docs 10 { ok: 9, error: 1 }
+not ok: [
+  "homepage-feed-homepagefeedcard--action-clickable :: Cannot read properties of undefined (reading 'catch')",
+  'get-started-getstarted--default :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--sequence-diagram-type :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--mermaid-diagram-type :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--graph-diagram-type :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--open-api-diagram-type :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--tutorial-steps :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--resource-links :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'get-started-getstarted--feedback-open :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts',
+  'shared-feedbackdashboard--open :: Failed to fetch dynamically imported module: http://localhost:6311/src/features/feedback/FeedbackDashboard.stories.ts',
+  'get-started-getstarted--docs :: Failed to fetch dynamically imported module: http://localhost:6311/src/components/GetStarted/GetStarted.stories.ts'
+]
+play errored: [
+  'viewer-genericviewer--source-panel-open-api-large-inline :: phase-timeout',
+  'editor-diagram-plantumllocalrenderer--syntax-error :: phase-timeout',
+  'homepage-feed-homepagefeedcard--action-clickable :: errored',
+  'get-started-getstarted--default :: phase-timeout',
+  'get-started-getstarted--sequence-diagram-type :: phase-timeout',
+  'get-started-getstarted--mermaid-diagram-type :: phase-timeout',
+  'get-started-getstarted--graph-diagram-type :: phase-timeout',
+  'get-started-getstarted--open-api-diagram-type :: phase-timeout',
+  'get-started-getstarted--tutorial-steps :: phase-timeout',
+  'get-started-getstarted--resource-links :: phase-timeout',
+  'get-started-getstarted--feedback-open :: phase-timeout',
+  'shared-feedbackdashboard--open :: phase-timeout'
+]
+same-origin failures (url -> entry count):
+   10 image-as-script /image/diagram-example.webp?import
+   10 image-as-script /image/diagram_macro_icon.png?import
+   10 image-as-script /image/grid.png?import
+   4 404 /undefined/feature-flags

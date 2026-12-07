@@ -1,0 +1,17 @@
+   × Storybook @forge/bridge stub > router.open and router.navigate return Promises like the real bridge 3ms
+     → expected undefined to be an instance of Promise
+   × Storybook @forge/bridge stub > Modal open and close return Promises like the real bridge 1ms
+     → expected undefined to be an instance of Promise
+   × Storybook main config > does not serve public/ through staticDirs 3ms
+     → expected [ Array(1) ] to not include '<local>
+   × Storybook main config > replaces the app copy plugin with a vendor-mermaid copy into the Storybook output 0ms
+     → expected [ 'copy', 'vite:vue' ] to include 'storybook-vendor-mermaid'
+   × storybookVendorMermaid > copies the Mermaid entry and its chunk family into <outDir>/vendor/mermaid 1ms
+     → expected undefined to be 'build' // Object.is equality
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+AssertionError: expected undefined to be an instance of Promise
+AssertionError: expected undefined to be an instance of Promise
+AssertionError: expected [ Array(1) ] to not include '<local>
+AssertionError: expected [ 'copy', 'vite:vue' ] to include 'storybook-vendor-mermaid'
+AssertionError: expected undefined to be 'build' // Object.is equality
+      Tests  5 failed (5)

@@ -1,0 +1,331 @@
+{
+ "viewer-viewportwheel--mermaid-viewer": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "viewer-viewportwheel--mermaid-editor": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "viewer-viewportwheel--mermaid-fullscreen": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-diagrampaste--undo-returns-paste-to-sequence-tab": {
+  "mermaidSvgs": [],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidvalidationtheme--preview-keeps-neutral-theme-after-validation": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-diagrampaste--fenced-paste-into-mermaid-tab": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-diagrampaste--mermaid-paste-into-starter-sequence-tab": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-markdown--document": {
+  "mermaidSvgs": [
+   "flowchart-v2",
+   "sequence"
+  ],
+  "consoleErrors": []
+ },
+ "editor-diagram-markdown--broken-diagram": {
+  "mermaidSvgs": [
+   "flowchart-v2",
+   "sequence"
+  ],
+  "consoleErrors": []
+ },
+ "editor-diagram-markdown--zen-uml-extension": {
+  "mermaidSvgs": [
+   "flowchart-v2",
+   "sequence",
+   "zenuml"
+  ],
+  "consoleErrors": []
+ },
+ "editor-diagram-diagrampaste--hint-switch-drops-fence": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-markdown--editor-tabs": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacemcppromo--new-diagram-card-on-saved-tab": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--sequence": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--flowchart": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--unsupported": {
+  "mermaidSvgs": [
+   "er"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacemermaidinlineintro--editor-under-paywall": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-feedbackovereditors--mermaid": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--try-by-hand": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacepreviewclick--mermaid-flowchart": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-workspacepreviewclick--mermaid-er": {
+  "mermaidSvgs": [
+   "er"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--large-diagram": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-caret-messages": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-caret-flowchart": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-try-by-hand": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--source-selection-hint": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--rename-participant": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-large": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--edit-message-with-line-break": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--duplicate-name-invalid": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--esc-cancels": {
+  "mermaidSvgs": [
+   "sequence"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-read-only-mix": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-edit-node": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-edit-edge": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-bare-id-node": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "editor-diagram-mermaidinlineedit--flowchart-esc-cancels": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": [
+   "TypeError: Failed to construct 'URL': Invalid URL\n    at e (http://localhost:50653/assets/ApWrapper2-DqXZF98A.js:2:31895)\n    at Q._getBaseUrl (http://localhost",
+   "Error in calling mixpanel.identify TypeError: Cannot read properties of undefined (reading 'before_identify')\n    at $._run_hook (http://localhost:50653/assets/"
+  ]
+ },
+ "modal-titledraftpanel--ready": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": []
+ },
+ "modal-titledraftpanel--add-refused": {
+  "mermaidSvgs": [
+   "flowchart-v2"
+  ],
+  "consoleErrors": []
+ }
+}

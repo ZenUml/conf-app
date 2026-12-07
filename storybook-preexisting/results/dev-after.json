@@ -1,0 +1,2863 @@
+{
+ "base": "http://localhost:6312",
+ "stories": {
+  "viewer-fullscreenrecoverygate--pending-activation": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--contact": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--choose-use": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--request-mail-sent": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--expired": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--request-mail-pending": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--request-delivery-issue": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--edit-choose-use": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--request-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--edit-contact": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--edit-ready": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--edit-access-ended": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverygate--edit-continue-request": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverystatus--active": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoverystatus--expired": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--immediate-contact-gate": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--active": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--successful-display": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--expired-new-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--below-limit-ordinary-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-fullscreenrecoveryhost--at-limit-contact-recovery": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhiddenlayout--state-diagram-revealed-after-hidden": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidnonlatinedgepoints--flowchart-with-non-latin-edge-points": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidsizing--use-max-width-false": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidsizing--before-and-after": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-syncstatusicon--not-synced-create": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidsizing--use-max-width-true": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-syncstatusicon--not-synced-edit": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-syncstatusicon--syncing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-syncstatusicon--failed-no-permission": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-syncstatusicon--synced": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--created-only": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--created-and-updated": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--same-author-and-updater": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--with-audience-count": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--single-viewer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-diagramattributionfooter--no-attribution": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-wide-graph-export": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-two-page-export": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 26,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-graph-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-bundled-icons": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-external-icons-via-proxy": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-math-labels": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-forgegraphviewer--real-external-icons-proxy-fails": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--plant-uml-fullscreen-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--plant-uml-inline-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--plant-uml-editor-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--saved-refusal-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--title-rename": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--architecture-tokens-mermaid-integration": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--title-rename-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-zero-width-resize": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-license-notice": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-magic": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pi-produced-magic": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pi-produced-magic-display": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pi-produced-magic-other-user": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pi-produced-magic-new-generation": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-pi-produced-magic-stale": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-inline-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-editor-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--graph-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 8,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-graph": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 8,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-open-api": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-async-api": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 7,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-markdown": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-test-control": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-test-outcome-reader": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--connect-mcp-test-outcome-editor": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--recovered-read-only": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--embedded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 6,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-inline": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-open-api": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 16,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-open-api-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--export-entry-sequence-framing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 16,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--load-failed-with-source": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--load-failed-without-source": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--load-failed-pasted-deeplink": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--zen-uml-inline-pan-zoom": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 16,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--zen-uml-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-magic-writeback": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mermaid-fullscreen-magic-writeback-miss": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-open-api-large": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4340,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-mermaid-long-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--source-panel-open-api-large-inline": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4344,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-plant-uml-short-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-graph-pages": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-fullscreen-graph": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 6,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--staged-header-more-menu-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--header-mermaid-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--header-sequence-editor-preview": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--header-mermaid-inline": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--mcp-promo-fullscreen-card": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--sequence-fullscreen-small-at-rest": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--sequence-fullscreen-wide-tall-at-rest": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 46,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--sequence-fullscreen-very-wide-at-rest": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 51,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-genericviewer--sequence-fullscreen-byline-and-watermark": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 45,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--notice-off": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--notice-on": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--notice-on-narrow-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--legacy-free-forge-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--legacy-free-verified-marketplace": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--missing-license-unknown": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--legacy-free-evidence-expired": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--active-license-overrides-legacy-free": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--lite-limit-reached-2282": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--lite-notice-stage-no-watermark": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenotice--lite-limit-reached-at-threshold-150": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenoticestrip--full-no-active-license": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenoticestrip--lite-count-2282": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensenoticestrip--lite-count-150": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensewatermark--full": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensewatermark--lite-count-2282": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensewatermark--lite-count-150": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-licensewatermark--lite-count-48203": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-macrowithattribution--macro-with-footer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-macrowithattribution--macro-with-footer-minimal": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-macrowithattribution--macro-without-footer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightfeedbackprototype--interactive": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightfeedbackprototype--prompt-visible": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightfeedbackprototype--liked": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightfeedbackprototype--disliked": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightfeedbackprototype--dismissed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightintegration--inline": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightintegration--inline-refined": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightintegration--fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightintegration--unsupported-sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-mermaidhighlightintegration--preview": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-overflowmenu--collapsed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-overflowmenu--expanded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-overflowmenu--item-closes-menu": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-overflowmenu--four-items": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-overflowmenu--custom-trigger-label": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-relateddiagramsfooter--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-relateddiagramsfooter--lookup-result-footer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-relateddiagramsfooter--hover-pill": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-relateddiagramsfooter--popover-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-relateddiagramsfooter--fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-seconddiagramprompt--visible": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-seconddiagramprompt--hidden-not-creator": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-seconddiagramprompt--hidden-constant-off": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--mermaid-viewer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--mermaid-editor": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--mermaid-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--sequence-viewer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 18,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--sequence-editor": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 18,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--sequence-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 18,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--graph-viewer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--graph-editor": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 6,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-viewportwheel--graph-fullscreen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-zenumlcorededupe--mermaid-zenuml-with-cloud-icons": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 6,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-zenumlcorededupe--zenuml-editor-lint-flags-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-feedbacksurfaces--collapsed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 7,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-feedbacksurfaces--expanded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 7,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-zenumlcorededupe--zenuml-editor-lint-accepts-valid-code": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "viewer-feedbacksurfaces--open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-aichatpanel--syntax-issue": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 10,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-aichatpanel--empty": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 9,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-aichatpanel--change-applied": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 8,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-aichatpanel--open-api-assistant": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 7,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-aichatpanel--request-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagrampaste--undo-returns-paste-to-sequence-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 26,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagrampaste--fenced-paste-into-mermaid-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagrampaste--mermaid-paste-into-starter-sequence-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagrampaste--fenced-paste-into-authored-sequence-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 26,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinitwarning--directive-accepted": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinitwarning--directive-ignored": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagrampaste--hint-switch-drops-fence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidvalidationtheme--preview-keeps-neutral-theme-after-validation": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagramtitleinput--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagramtitleinput--generating": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagramtitleinput--suggested": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagramtitleinput--title-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--sequence-no-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--sequence-with-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-diagramtitleinput--saved-refusal-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--publish-blocked": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--mermaid-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--plant-uml-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--new-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-header--auto-open-starter-gallery": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-markdown--document": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-markdown--broken-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-markdown--zen-uml-extension": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-markdown--empty": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-markdown--editor-tabs": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 8,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--sequence-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--class-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--c-4-from-hosted-stdlib": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--c-4-from-git-hub-url": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumlvalidation--switching-to-mermaid-ignores-pending-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [
+    "PlantUML validation did not start"
+   ],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--include-falls-back-to-server": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-syntaxerrorbox--empty": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-syntaxerrorbox--single-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-syntaxerrorbox--multi-line-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-templategallery--mermaid": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-templategallery--sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-templategallery--plant-uml": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemcppromo--new-diagram-card": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 27,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemcppromo--typing-tip": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 27,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemcppromo--new-diagram-card-on-saved-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemcppromo--gallery-covers-card": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemermaidinlineintro--sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemcppromo--draft-banner-holds-tip": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 27,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemermaidinlineintro--flowchart": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemermaidinlineintro--unsupported": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacemermaidinlineintro--editor-under-paywall": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 11,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacepreviewclick--mermaid-flowchart": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacepreviewclick--mermaid-er": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-feedbackeditor--open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 22,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-feedbackovereditors--graph": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-feedbackovereditors--sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 18,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-feedbackovereditors--mermaid": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--try-by-hand": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-plantumllocalrenderer--syntax-error": {
+   "state": "ok",
+   "phase": "phase-timeout",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--source-caret-messages": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--source-caret-flowchart": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--source-selection-hint": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--large-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--rename-participant": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-workspacepreviewclick--plant-uml-sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--edit-message-with-line-break": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--duplicate-name-invalid": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--esc-cancels": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-try-by-hand": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-read-only-mix": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-large": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-edit-node": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-edit-edge": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-bare-id-node": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-mermaidinlineedit--flowchart-esc-cancels": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-savefailurestates--conflict-on-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-savefailurestates--refused-at-publish": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-savefailurestates--no-local-copy-at-publish": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-diagram-savefailurestates--typing-draft-not-kept": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 24,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--with-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--generating": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--suggested": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--model-refusal": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--title-error": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-drawioextension--single-label": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-forgegrapheditor--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-forgegrapheditor--with-content": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-forgegrapheditor--external-icons-via-proxy": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-placementpicker--default-end-of-page": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-placementpicker--escape-cancels": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "editor-graph-forgegrapheditor--external-icons-proxy-fails": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-placementpicker--empty-page": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-placementpicker--choose-a-spot": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-placementpicker--read-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--initial": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--copy-feedback": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--background-choices": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--cool-background": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--note-placed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--note-color-palette": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--annotations-mixed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--text-metrics": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--wide-column-sequence": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--wide-column-graph": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--watermark-long": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--watermark-long-shallow": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--watermark-placed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--close-and-reopen": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--exporting": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--export-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-inner": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 13,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-inner-editing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-inner-overflow-editing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-narrow": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-overflow-editing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-laptop": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-laptop-editing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-desktop": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--fullscreen-desktop-editing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-exportmodal--oversized-vector": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-plantumlexportrepro--macro-frame-inner": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--idle": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-plantumlexportrepro--plant-uml-export-production-shape": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--text-entered": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--capture-preview": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--expanded-context": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--submission-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 4,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackpngexport--collapsed-trigger": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 25,
+   "pageErrors": [],
+   "http4xx": [
+    "404 /undefined/feature-flags"
+   ]
+  },
+  "modal-feedbackpngexport--expanded-trigger": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 25,
+   "pageErrors": [],
+   "http4xx": [
+    "404 /undefined/feature-flags"
+   ]
+  },
+  "modal-feedbackpngexport--open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 29,
+   "pageErrors": [],
+   "http4xx": [
+    "404 /undefined/feature-flags"
+   ]
+  },
+  "modal-titledraftpanel--ready": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-titledraftpanel--add-refused": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "modal-feedbackdialog--saved-and-support-blocked": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--rate": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--feedback": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--thanks": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--dismissed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--dismissed-then-undo": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--auto-rotate": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--mermaid": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--drawio": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--swagger": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--click-stops-rotation": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--keyboard-focus": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--reduced-motion": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--narrow-1000": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--narrow-900": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintstrip--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintstrip--word-swapped-to-drawio": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintstrip--expanded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-targetedsurveybanner--invitation": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-targetedsurveybanner--feedback-form": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--copied-message": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--copied-link": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--no-title": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--manual-copy-fallback": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--shown": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--quick-find-to-clean-space": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--quick-find-to-over-limit-space": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--repeated-impression": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--space-admin": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-whatsnewbanner--collapsed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-whatsnewbanner--expanded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-titledraftoffercopy--control-a": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-titledraftoffercopy--variant-b": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--action-clickable": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--example-opens-in-place": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--connect-mcp-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--connect-mcp-full-production": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--sequence-diagram-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--mermaid-diagram-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--graph-diagram-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--open-api-diagram-type": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--tutorial-steps": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--resource-links": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--feedback-open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--fullscreen-contact": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--fullscreen-existing-request": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--fullscreen-ordinary-space": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--default": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--locations": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--search-and-filters": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--pagination": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--empty": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--no-reported-spaces": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--space-purchases": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--paid-status-unavailable": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--paid-status-pending": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--no-spaces-over-limit": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--claude-code": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--claude-app": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--load-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--cursor": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--codex": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--chat-gpt": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--vs-code": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--other": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-connectmcpdialog--switch-tabs": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-editormcppromo--graph-new-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-editormcppromo--open-api-new-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-editormcppromo--async-api-new-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-mcppromocard--card": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-editormcppromo--saved-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-mcppromocard--new-diagram": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-mcppromocard--tip": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-documentlist--populated": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 3,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-documentlist--preselected": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 12,
+   "pageErrors": [],
+   "http4xx": [
+    "404 /undefined/feature-flags"
+   ]
+  },
+  "shared-documentlist--empty": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-publishbutton--idle": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-publishbutton--publishing": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-publishbutton--disabled": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--sequence-active": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--mermaid-active": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--plant-uml-active": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--two-tabs": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--single-tab": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-tabswitcher--interactive": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-advocacybutton--idle": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--default-unlimited-continue": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--attempts-available-15": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--attempts-low-3": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--last-attempt": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--attempts-exhausted": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--request-extension-copied": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--request-extension-copy-failed": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--gallery": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-upgradeprompt--draft-preview-expanded": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--cloud": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--computer": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--dismiss": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--file": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-icons--git-branch": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 1,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "shared-feedbackdashboard--open": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 5,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "dashboard-asyncapidashboard--more-than-250-docs": {
+   "state": "ok",
+   "phase": "finished",
+   "svgs": 0,
+   "pageErrors": [],
+   "http4xx": []
+  }
+ },
+ "docs": {
+  "editor-diagram-aichatpanel--docs": {
+   "state": "ok",
+   "argRows": 18,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-csatbanner--docs": {
+   "state": "ok",
+   "argRows": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintbanner--docs": {
+   "state": "ok",
+   "argRows": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-inserthintstrip--docs": {
+   "state": "ok",
+   "argRows": 15,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-teamsharebanner--docs": {
+   "state": "ok",
+   "argRows": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-paywallwarningbanner--docs": {
+   "state": "ok",
+   "argRows": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "page-banner-whatsnewbanner--docs": {
+   "state": "ok",
+   "argRows": 2,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "homepage-feed-homepagefeedcard--docs": {
+   "state": "ok",
+   "argRows": 14,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "get-started-getstarted--docs": {
+   "state": "ok",
+   "argRows": 0,
+   "pageErrors": [],
+   "http4xx": []
+  },
+  "plan-and-usage-planusage--docs": {
+   "state": "ok",
+   "argRows": 0,
+   "pageErrors": [],
+   "http4xx": []
+  }
+ }
+}

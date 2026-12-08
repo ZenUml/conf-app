@@ -18,6 +18,13 @@ All conditions must hold:
 
 When a condition fails, the frame closes at 0 px and no impression is counted.
 
+A site passes the flag condition in one of two ways (`resolveInsertHintRollout`, `src/apis/aiTitleFeatureFlag.ts`); every `insert_hint_*` event says which in `insert_hint_rollout`:
+
+| `insert_hint_rollout` | How | Example |
+|---|---|---|
+| `site_rule` | The site's `installContext` is on a hand-kept rule (Lite Rule 2, Rule 3; Diagramly Rule 2). Checked first. | A 12-07 treatment site |
+| `new_install` | Not on a site rule, but the first-touch worker enabled it (KV `insert-hint:site:<subdomain>` lists this product) and the flag, asked again with the attribute `insertHintAuto = new-install`, passes on Lite Rule 4. See "New installs" below. | A Lite site installed on 2026-12-09 |
+
 ## "Created a diagram" is per app (decision, 2026-11-29)
 
 The CQL uses only the custom-content types of the app that renders the banner (`getMacroContentTypes()`, prefix from `ApWrapper2.getCustomContentTypePrefix()`):
@@ -176,3 +183,34 @@ Basis: Funnels `insert_hint_shown` to `macro_create_started` to `macro_create_su
 ### Regional split (Asian sites against the rest, and sites first shown on or after 2026-12-03 02:25 UTC)
 
 **Not done.** `.claude/skills/marketplace` needs Marketplace credentials, which this container does not have, and the MCP has no per-site country. No split is reported rather than guessing. It needs a run with Marketplace credentials and JQL.
+
+## New installs: enabled automatically (2026-12-08)
+
+Owner decision 2026-12-08: every new Lite or Diagramly install gets the hint, enabled when the first-touch worker (`workers/first-touch`) welcomes the site. New installs are their own group, not part of the 2026-12-21 treatment/control readout.
+
+```
+first-touch (daily 23:00 UTC)                      page banner (edit mode)
+  new licence, not excluded                          flag insert-hint-enabled (Rule 2/3)?  yes -> site_rule
+    -> KV insert-hint:site:<subdomain>                no -> GET /feature-flags?features=INSERT_HINT_AUTO
+       { products: [lite], enabled_at, ... }               lists this product?  no -> off
+    -> summary email: "insert hint: enabled"               yes -> flag again with insertHintAuto=new-install
+                                                              Rule 4 passes?  yes -> new_install, else off
+```
+
+Why this mechanism: a Forge condition holds at most 100 values and the Console has no write API, so a per-site Console list can neither scale nor be written by a Cloudflare worker. KV is already where the worker keeps its ledger, and the `/feature-flags` endpoint already serves per-site KV values to the frontend. The KV record alone never shows the hint: the Forge flag decides, so pausing stays in one place.
+
+| Case | Hint |
+|---|---|
+| New Lite install, customer site | Enabled |
+| New Diagramly install | Enabled; shows only after a Diagramly rule on `insertHintAuto` is added in production (not added on 2026-12-08: no Diagramly new installs in the last 14 days) |
+| New Full install | Skipped: Full has the hint in production only on 2 internal sites (Rule 2), so no customer site |
+| Internal host, bug-bounty host, dev/test host (until the worker welcomes dev/test sites), licence not active | Skipped |
+| A 2026-12-07 control site (cloudId hash in `insertHint.ts`) | Skipped until the readout |
+| Site in the paywall banner programme (KV `CUSTOMER_SUCCESS_SERVICE`), or the list cannot be read | Skipped |
+| Only the email is skipped (existing customer of another app, no contact, Gmail thread) | Still enabled |
+
+- The uninstall-risk gate used for the hand-picked expansions (over 100 seats, prior activity) would refuse every new install, so only its veto lists apply here. `PAYWALL_EXEMPTIONS` is not a veto (owner, 2026-12-07).
+- Kill switch: unselect production on Lite Rule 4 (`insertHintAuto is any of new-install`, Pass 100%, production only, created 2026-12-08 00:18 UTC). That stops every auto-enabled site and leaves the hand-kept rules alone. Disabling the flag stops everything.
+- Remove one site: delete its KV key `insert-hint:site:<subdomain>` in the production `KV_FEATURE_FLAGS`.
+- Checked 2026-12-08 from a Lite staging macro: `initFeatureFlags` with `environment: production` returned `insert-hint-enabled` true (rule 4) with `insertHintAuto = new-install`, and false (default) without it or with another value.
+- Analysis: split by `insert_hint_rollout`. The three new sites enabled by hand on 2026-12-08 (before the worker change) are on Rule 2 and therefore report `site_rule`; the private ops record lists them.

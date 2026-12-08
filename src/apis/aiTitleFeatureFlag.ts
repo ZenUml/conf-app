@@ -1,5 +1,6 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
+import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
 const AI_REPAIR_FLAG_ID = 'ai-repair-enabled'
@@ -45,26 +46,31 @@ function environmentFromContext(ctx: any): ForgeFeatureFlagConfig['environment']
   return 'development'
 }
 
+async function createFeatureFlagsClient(extraAttributes: Record<string, string> = {}): Promise<FeatureFlags> {
+  const ctx = await getContext()
+  const client = new FeatureFlags()
+  const installContext = `ari:cloud:confluence::site/${ctx.cloudId}`
+  const user: FeatureFlagUser = {
+    identifiers: {
+      installContext,
+      accountId: ctx.accountId,
+    },
+    attributes: {
+      installContext,
+      accountId: ctx.accountId,
+      ...extraAttributes,
+    },
+  }
+  await client.initialize(user, { environment: environmentFromContext(ctx) })
+  return client
+}
+
 async function getFeatureFlagsClient(): Promise<FeatureFlags> {
   if (featureFlags) return featureFlags
   if (!initializePromise) {
     initializePromise = (async () => {
-      const ctx = await getContext()
-      const client = new FeatureFlags()
-      const installContext = `ari:cloud:confluence::site/${ctx.cloudId}`
-      const user: FeatureFlagUser = {
-        identifiers: {
-          installContext,
-          accountId: ctx.accountId,
-        },
-        attributes: {
-          installContext,
-          accountId: ctx.accountId,
-        },
-      }
-      await client.initialize(user, { environment: environmentFromContext(ctx) })
-      featureFlags = client
-      return client
+      featureFlags = await createFeatureFlagsClient()
+      return featureFlags
     })()
   }
 
@@ -157,26 +163,54 @@ export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
 }
 
 /**
- * Rollout gate of the editor "insert a diagram" page banner. Production
- * targets a site whitelist. Fail-closed: a missing flag or a lookup error means
- * no banner on this load. Outside Forge it is off unless
+ * How a site gets the insert hint (docs/features/insert-hint.md):
+ * - `site_rule`: the site is on a hand-kept `insert-hint-enabled` rule (Rule 2,
+ *   Rule 3; installContext lists).
+ * - `new_install`: the first-touch worker enabled this new install for this
+ *   product (KV, read through /feature-flags INSERT_HINT_AUTO), and the flag's
+ *   production rule on the attribute `insertHintAuto = new-install` passes.
+ */
+export type InsertHintRollout = 'site_rule' | 'new_install'
+const INSERT_HINT_AUTO_ATTRIBUTE = { insertHintAuto: 'new-install' }
+
+/**
+ * Rollout gate of the editor "insert a diagram" page banner. Fail-closed: a
+ * missing flag, a lookup error or a backend error means no banner on this load
+ * (null). The flag stays the kill switch for both paths: the backend record
+ * alone never shows the hint. Outside Forge it is off unless
  * localStorage.mockInsertHintEnabled is "true".
  */
-export async function isInsertHintEnabled(): Promise<boolean> {
+export async function resolveInsertHintRollout(): Promise<InsertHintRollout | null> {
   if (!forgeGlobal.isForge) {
     try {
-      return localStorage.getItem('mockInsertHintEnabled') === 'true'
+      return localStorage.getItem('mockInsertHintEnabled') === 'true' ? 'site_rule' : null
     } catch {
-      return false
+      return null
     }
   }
 
   try {
     const client = await getFeatureFlagsClient()
-    return await client.checkFlag(INSERT_HINT_FLAG_ID, false)
+    if (client.checkFlag(INSERT_HINT_FLAG_ID, false)) return 'site_rule'
   } catch (error) {
     console.error('Failed to load insert hint feature flag:', error)
-    return false
+    return null
+  }
+
+  try {
+    const product = import.meta.env.PRODUCT_TYPE
+    const flags = (await getFeatureFlagsForCurrentDomain(['INSERT_HINT_AUTO'])) as Record<string, unknown> | undefined
+    const products = flags?.INSERT_HINT_AUTO
+    if (!Array.isArray(products) || !products.includes(product)) return null
+    const autoClient = await createFeatureFlagsClient(INSERT_HINT_AUTO_ATTRIBUTE)
+    try {
+      return autoClient.checkFlag(INSERT_HINT_FLAG_ID, false) ? 'new_install' : null
+    } finally {
+      autoClient.shutdown()
+    }
+  } catch (error) {
+    console.error('Failed to check the insert hint for a new install:', error)
+    return null
   }
 }
 

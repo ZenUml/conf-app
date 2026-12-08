@@ -21,6 +21,20 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
   getContext: vi.fn(async () => forgeState.context),
 }))
 
+const domainFlagsState = vi.hoisted(() => ({
+  value: {} as Record<string, unknown>,
+  error: undefined as Error | undefined,
+  calls: [] as string[][],
+}))
+
+vi.mock('@/apis/featureFlags', () => ({
+  default: vi.fn(async (features: string[]) => {
+    domainFlagsState.calls.push(features)
+    if (domainFlagsState.error) throw domainFlagsState.error
+    return domainFlagsState.value
+  }),
+}))
+
 vi.mock('@forge/bridge', () => ({
   FeatureFlags: vi.fn().mockImplementation(() => {
     const instance = {
@@ -42,7 +56,7 @@ import {
   isAiChatEnabled,
   isAiRepairEnabled,
   isArchitectureTokensEnabled,
-  isInsertHintEnabled,
+  resolveInsertHintRollout,
   isNoLicenseNoticeEnabled,
   isLocalFirstSyncEnabled,
   resetLocalFirstSyncFlagForTests,
@@ -221,7 +235,7 @@ describe('isNoLicenseNoticeEnabled', () => {
   })
 })
 
-describe('isInsertHintEnabled', () => {
+describe('resolveInsertHintRollout', () => {
   beforeEach(() => {
     resetFeatureFlagsForTests()
     forgeState.isForge = true
@@ -234,34 +248,83 @@ describe('isInsertHintEnabled', () => {
     featureFlagsState.nextValue = true
     featureFlagsState.initializeError = undefined
     featureFlagsState.checkError = undefined
+    domainFlagsState.value = {}
+    domainFlagsState.error = undefined
+    domainFlagsState.calls = []
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
     localStorage.clear()
   })
 
-  it('checks the Forge insert-hint-enabled flag with a false default', async () => {
-    await expect(isInsertHintEnabled()).resolves.toBe(true)
+  it('a site on the flag rules is site_rule, without asking the backend', async () => {
+    await expect(resolveInsertHintRollout()).resolves.toBe('site_rule')
     expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('insert-hint-enabled', false)
+    expect(domainFlagsState.calls).toEqual([])
   })
 
-  it('is off when the flag is off', async () => {
+  it('a new install enabled for this product asks the flag again with insertHintAuto = new-install', async () => {
+    // Both clients answer false: the attribute rule is paused, so the hint stays off.
     featureFlagsState.nextValue = false
-    await expect(isInsertHintEnabled()).resolves.toBe(false)
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['lite'] }
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
+    expect(domainFlagsState.calls).toEqual([['INSERT_HINT_AUTO']])
+    expect(featureFlagsState.instances).toHaveLength(2)
+    const auto = featureFlagsState.instances[1]
+    expect(auto.initialize.mock.calls[0][0].attributes).toMatchObject({
+      installContext: 'ari:cloud:confluence::site/cloud-1',
+      accountId: 'account-1',
+      insertHintAuto: 'new-install',
+    })
+    expect(auto.initialize.mock.calls[0][1]).toEqual({ environment: 'production' })
+    expect(auto.checkFlag).toHaveBeenCalledWith('insert-hint-enabled', false)
+  })
+
+  it('is new_install when the attribute rule passes', async () => {
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['lite'] }
+    const { FeatureFlags } = await import('@forge/bridge')
+    vi.mocked(FeatureFlags).mockImplementationOnce(() => {
+      const instance = { initialize: vi.fn(async () => {}), checkFlag: vi.fn(() => false), shutdown: vi.fn() }
+      featureFlagsState.instances.push(instance)
+      return instance as any
+    })
+    await expect(resolveInsertHintRollout()).resolves.toBe('new_install')
+  })
+
+  it('a site enabled for another product only stays off', async () => {
+    featureFlagsState.nextValue = false
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['diagramly'] }
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
+    expect(featureFlagsState.instances).toHaveLength(1)
+  })
+
+  it('a site without a record stays off', async () => {
+    featureFlagsState.nextValue = false
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
+    expect(featureFlagsState.instances).toHaveLength(1)
+  })
+
+  it('fails closed when the backend lookup throws', async () => {
+    featureFlagsState.nextValue = false
+    domainFlagsState.error = new Error('network')
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
   })
 
   it('fails closed when the flag client cannot initialize', async () => {
     featureFlagsState.initializeError = new Error('config download failed')
-    await expect(isInsertHintEnabled()).resolves.toBe(false)
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['lite'] }
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
   })
 
   it('fails closed when the flag check throws', async () => {
     featureFlagsState.checkError = new Error('boom')
-    await expect(isInsertHintEnabled()).resolves.toBe(false)
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['lite'] }
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
   })
 
   it('outside Forge is off unless the local override opts in', async () => {
     forgeState.isForge = false
-    await expect(isInsertHintEnabled()).resolves.toBe(false)
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
     localStorage.setItem('mockInsertHintEnabled', 'true')
-    await expect(isInsertHintEnabled()).resolves.toBe(true)
+    await expect(resolveInsertHintRollout()).resolves.toBe('site_rule')
   })
 })
 

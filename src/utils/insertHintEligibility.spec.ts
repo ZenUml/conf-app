@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const isInsertHintEnabled = vi.hoisted(() => vi.fn())
+const resolveInsertHintRollout = vi.hoisted(() => vi.fn())
 const forgeRequest = vi.hoisted(() => vi.fn())
-vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isInsertHintEnabled }))
+vi.mock('@/apis/aiTitleFeatureFlag', () => ({ resolveInsertHintRollout }))
 vi.mock('@/utils/requestUtil', () => ({ forgeRequest }))
 vi.mock('@/model/globals', () => ({
   default: {
@@ -26,8 +26,8 @@ describe('resolveInsertHintEligibility', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)
-    isInsertHintEnabled.mockReset()
-    isInsertHintEnabled.mockResolvedValue(true)
+    resolveInsertHintRollout.mockReset()
+    resolveInsertHintRollout.mockResolvedValue('site_rule')
     forgeRequest.mockReset()
     forgeRequest.mockResolvedValue({ results: [] })
     localStorage.clear()
@@ -52,7 +52,7 @@ describe('resolveInsertHintEligibility', () => {
   })
 
   it('no results: eligible never_creator, in one request', async () => {
-    await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'eligible', audience: 'never_creator' })
+    await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'eligible', audience: 'never_creator', rollout: 'site_rule' })
     expect(forgeRequest).toHaveBeenCalledTimes(1)
     const url = forgeRequest.mock.calls[0][0] as string
     expect(url.startsWith('/wiki/rest/api/search?cql=')).toBe(true)
@@ -62,14 +62,19 @@ describe('resolveInsertHintEligibility', () => {
   })
 
   it('does not search when the flag is off', async () => {
-    isInsertHintEnabled.mockResolvedValue(false)
+    resolveInsertHintRollout.mockResolvedValue(null)
     await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'flag-off' })
     expect(forgeRequest).not.toHaveBeenCalled()
   })
 
+  it('a new install keeps its rollout on the result', async () => {
+    resolveInsertHintRollout.mockResolvedValue('new_install')
+    await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'eligible', audience: 'never_creator', rollout: 'new_install' })
+  })
+
   it('newest diagram 31 days ago: eligible lapsed_creator', async () => {
     forgeRequest.mockResolvedValue(result(daysAgo(31)))
-    await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'eligible', audience: 'lapsed_creator' })
+    await expect(resolveInsertHintEligibility()).resolves.toEqual({ status: 'eligible', audience: 'lapsed_creator', rollout: 'site_rule' })
   })
 
   it('newest diagram 5 days ago: active-creator, activeUntil stored, banner no longer pending', async () => {

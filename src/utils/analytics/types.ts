@@ -890,6 +890,12 @@ export type AnalyticsProperties = {
   // created no diagram of this app on this site; 'lapsed_creator' last created
   // more than 30 days ago. Active creators are not shown the banner.
   insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // All insert_hint_* events: how the site got the hint. 'site_rule' = a
+  // hand-kept installContext rule of the insert-hint-enabled flag;
+  // 'new_install' = enabled by the first-touch worker for a new install
+  // (attribute rule insertHintAuto = new-install). Events before 2026-12-08
+  // have no value and are all site_rule.
+  insert_hint_rollout?: 'site_rule' | 'new_install';
   // entry_point_exposed: which entry point was shown, and the dedupe window.
   entry_point_surface?: 'insert_menu' | 'homepage_feed' | 'admin_get_started' | 'apps_page' | 'space_page';
   exposure_window?: 'site_variant_utc_day' | 'account_site_30d';

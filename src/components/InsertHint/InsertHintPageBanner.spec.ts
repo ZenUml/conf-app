@@ -24,7 +24,7 @@ describe('InsertHintPageBanner', () => {
     close.mockReset()
     close.mockResolvedValue(undefined)
     eligibility.mockReset()
-    eligibility.mockResolvedValue({ status: 'eligible', audience: 'never_creator' })
+    eligibility.mockResolvedValue({ status: 'eligible', audience: 'never_creator', rollout: 'site_rule' })
     localStorage.clear()
     localStorage.setItem('mockClientDomain', 'example-tenant')
     vi.stubEnv('PRODUCT_TYPE', 'lite')
@@ -169,7 +169,7 @@ describe('InsertHintPageBanner', () => {
     await flushPromises()
     expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(false)
     expect(track).not.toHaveBeenCalled()
-    resolve({ status: 'eligible', audience: 'never_creator' })
+    resolve({ status: 'eligible', audience: 'never_creator', rollout: 'site_rule' })
     await flushPromises()
     expect(w.find('[data-testid="insert-hint-strip"]').exists()).toBe(true)
   })
@@ -181,6 +181,19 @@ describe('InsertHintPageBanner', () => {
     expect(track).not.toHaveBeenCalled()
     expect(close).toHaveBeenCalledOnce()
     if (status !== 'active-creator') expect(isInsertHintPendingNow()).toBe(true)
+  })
+
+  it.each(['site_rule', 'new_install'] as const)('%s: insert_hint_rollout is on all five events', async (rollout) => {
+    eligibility.mockResolvedValue({ status: 'eligible', audience: 'never_creator', rollout })
+    const w = await mountBanner()
+    await link(w, 'draw.io').trigger('click')
+    await toggle(w).trigger('click')
+    await w.find('.ih-replay').trigger('click')
+    await w.find('[aria-label="Dismiss"]').trigger('click')
+    expect(track.mock.calls).toHaveLength(5)
+    for (const call of track.mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ insert_hint_rollout: rollout }))
+    }
   })
 
   it.each(['never_creator', 'lapsed_creator'] as const)('%s: insert_hint_audience and insert_hint_design are on all five events', async (audience) => {

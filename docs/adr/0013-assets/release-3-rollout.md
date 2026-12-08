@@ -156,7 +156,7 @@ Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "fa
 - Internal production (zenuml): `save_failed` 1 and `diagram_sync_failed` 1, both in the hour of the 2026-12-07 verification runs (00:57–01:07 UTC). No internal failure after that hour.
 - Error radar for UTC 2026-12-07: two alerts, both `report_macro_metrics` on Lite (a context-token error on one site; HTTP 500 on 12 sites). Neither comes from `src/model/sync/*`. Nothing for Diagramly.
 - ZEN queue: no ticket created since 2026-12-06. No "diagram missing" or "duplicate diagram" ticket.
-- **Watch gap:** the internal production verification on 2026-12-07 forced one deferred Publish, but Mixpanel has no `diagram_sync_deferred` from zenuml (the `diagram_sync_started` and `diagram_sync_succeeded` events did arrive). On staging the event arrives (dia-stg 2, full-stg 1 on 12-06..08). The event is sent while the editor closes, so it can be lost. Count `diagram_sync_started` as well as `diagram_sync_deferred` when reading §3.
+- **Watch gap:** the internal production verification on 2026-12-07 forced one deferred Publish, but Mixpanel has no `diagram_sync_deferred` from zenuml (the `diagram_sync_started` and `diagram_sync_succeeded` events did arrive). On staging the event arrives (dia-stg 2, full-stg 1 on 12-06..08). A guess, not tested: the event may be lost because it is sent while the editor closes. Count `diagram_sync_started` as well as `diagram_sync_deferred` when reading §3.
 
 ### Step 2: Lite (2026-12-08): P4 done, production change on hold
 
@@ -166,9 +166,9 @@ Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "fa
 |---|---|
 | #1444 in Lite production | Yes. #1444 (`a34728d82`) is in every Lite release from `v2026.12.061816-lite` (published 2026-12-06 08:41 UTC) to `v2026.12.080734-lite`. P1 holds for it (see P1 below). |
 | Delete `ai-chat-repair-enabled` | Already done by someone else: Forge API history `DELETED` 2026-12-07T12:26:49Z. The Console list then showed 9 of 10 flags. |
-| Create `local-first-sync-enabled` | Done by support@zenuml.com in the Console. Forge API history: `CREATED` 2026-12-08T01:13:08.083Z. ID type `installContext` (same as `src/apis/aiTitleFeatureFlag.ts`), rule `Everyone`, 100 % pass, chips development ✓ staging ✓ production ○. |
+| Create `local-first-sync-enabled` | Done by support@zenuml.com in the Console. Forge API history: `CREATED` 2026-12-08T01:13:08.083Z. ID type `installContext` (same as `src/apis/aiTitleFeatureFlag.ts`), rule `Everyone`, 100 % pass, chips development ✓ staging ✓ production ○. Screens: [after create](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/lite-flag-after-create.png), [Activity](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/lite-flag-activity.png). |
 | Flag ON on Lite staging, shown in data | Yes. On lite-stg, macros created at 01:15 UTC carry `draft-key` and `custom-content-id` in their guest params. Macros created at 01:02 UTC, before the flag, carry no `draft-key`. |
-| Lite staging E2E with the flag ON | **72 passed, 2 skipped, 0 failed, 0 flaky** (17.7 min, 01:14:53 UTC). Build `4b6363ac3` on staging, unchanged during the run. Selection: `@feature:publishing`, `@feature:create-diagram`, `@feature:editing`, `@feature:draft-recovery` or `@smoke`, `@status:retired` excluded, `APP=zenuml-lite@stg`, 74 tests. The two skips are by design: `draft-only-binding-samepage` phase B and the AsyncAPI smoke test, which does not apply to Lite. |
+| Lite staging E2E with the flag ON | **72 passed, 2 skipped, 0 failed, 0 flaky** (17.7 min, 01:14:53 UTC; [per-test result](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/e2e-lite-stg-flag-on.json)). Build `4b6363ac3` on staging, unchanged during the run. Selection: `@feature:publishing`, `@feature:create-diagram`, `@feature:editing`, `@feature:draft-recovery` or `@smoke`, `@status:retired` excluded, `APP=zenuml-lite@stg`, 74 tests. The two skips are by design: `draft-only-binding-samepage` phase B and the AsyncAPI smoke test, which does not apply to Lite. |
 
 **Preconditions, checked 2026-12-08 01:00–01:35 UTC**
 
@@ -176,10 +176,10 @@ Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "fa
 |---|---|
 | P1 | **99.8 %.** External `macro_viewed`, `product_type = lite`, sum of `event_weight`, project days 2026-12-07..08: 14,261 of 14,290 on `v2026.12.061816-lite` or later (061816: 9,872; 071954: 1,743; 072242: 2,314; 080734: 332). All of those builds contain `38d7d51e5`. |
 | P2 | The Lite staging E2E above. |
-| P3 | Lite PR-environment recordings in #1434 (§7). |
+| P3 | **Partial.** No Lite staging recording exists. Lite has only the PR-environment recordings in #1434 (§7); the forced-failure recording on a Lite production site (step 5) closes this gap. |
 | P5 | Same as P1: `v2026.12.061816-lite` was built from `dd80748c1`, which is the #1453 merge commit. |
 | 8 h rule | The last Lite release, `v2026.12.080734-lite`, was published 2026-12-07 22:02:22 UTC, so the earliest change is 2026-12-08 06:03 UTC. Three Lite drafts exist (`081020`, `081033`, `081056`); publishing one moves this time. |
-| One change a day | **Fails for 2026-12-08.** `insert-hint-enabled` on Lite changed at 2026-12-08 00:15:30 and 00:18:14 UTC: "Rule 4 has been created", a change to the production site list ("Production: site whitelist"). That flag also changes the editor's create path, which §3 watches through creates, so the effects of the two changes could not be told apart. |
+| One change a day | **Fails for 2026-12-08.** `insert-hint-enabled` on Lite changed at 2026-12-08 00:15:30 and 00:18:14 UTC. The 00:18 change created Rule 4, which applies to **production only** (development ○, staging ○, production ✓; condition `insertHintAuto` is any of `new-install`, pass 100 %); both changes also updated Rule 2, the production site list. Screens: [Rule 4](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-rule4.png), [Activity](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-activity.png). That flag also changes the editor's create path, which §3 watches through creates, so the effects of the two changes could not be told apart. |
 
 **Lite production chip: still OFF.** Earliest change: 2026-12-09 UTC, on a day with no other Lite flag change and at least 8 h after the last Lite release. Before the change, re-check both rules and re-read the Lite flag list.
 

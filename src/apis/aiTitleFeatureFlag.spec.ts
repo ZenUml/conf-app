@@ -289,6 +289,35 @@ describe('resolveInsertHintRollout', () => {
     await expect(resolveInsertHintRollout()).resolves.toBe('new_install')
   })
 
+  it('Full never asks the backend', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'full')
+    featureFlagsState.nextValue = false
+    domainFlagsState.value = { INSERT_HINT_AUTO: ['lite'] }
+    await expect(resolveInsertHintRollout()).resolves.toBeNull()
+    expect(domainFlagsState.calls).toEqual([])
+  })
+
+  it('reuses the backend answer for this site for 12 hours', async () => {
+    featureFlagsState.nextValue = false
+    domainFlagsState.value = {}
+    await resolveInsertHintRollout()
+    resetFeatureFlagsForTests()
+    await resolveInsertHintRollout()
+    expect(domainFlagsState.calls).toHaveLength(1)
+    const cached = JSON.parse(localStorage.getItem('insert_hint_auto-cloud-1')!)
+    localStorage.setItem('insert_hint_auto-cloud-1', JSON.stringify({ ...cached, checkedAt: Date.now() - 13 * 60 * 60 * 1000 }))
+    resetFeatureFlagsForTests()
+    await resolveInsertHintRollout()
+    expect(domainFlagsState.calls).toHaveLength(2)
+  })
+
+  it('does not cache a failed backend lookup', async () => {
+    featureFlagsState.nextValue = false
+    domainFlagsState.error = new Error('network')
+    await resolveInsertHintRollout()
+    expect(localStorage.getItem('insert_hint_auto-cloud-1')).toBeNull()
+  })
+
   it('a site enabled for another product only stays off', async () => {
     featureFlagsState.nextValue = false
     domainFlagsState.value = { INSERT_HINT_AUTO: ['diagramly'] }

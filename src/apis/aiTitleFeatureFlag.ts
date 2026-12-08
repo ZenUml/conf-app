@@ -199,9 +199,9 @@ export async function resolveInsertHintRollout(): Promise<InsertHintRollout | nu
 
   try {
     const product = import.meta.env.PRODUCT_TYPE
-    const flags = (await getFeatureFlagsForCurrentDomain(['INSERT_HINT_AUTO'])) as Record<string, unknown> | undefined
-    const products = flags?.INSERT_HINT_AUTO
-    if (!Array.isArray(products) || !products.includes(product)) return null
+    if (product !== 'lite' && product !== 'diagramly') return null
+    const products = await newInstallProducts()
+    if (!products?.includes(product)) return null
     const autoClient = await createFeatureFlagsClient(INSERT_HINT_AUTO_ATTRIBUTE)
     try {
       return autoClient.checkFlag(INSERT_HINT_FLAG_ID, false) ? 'new_install' : null
@@ -212,6 +212,34 @@ export async function resolveInsertHintRollout(): Promise<InsertHintRollout | nu
     console.error('Failed to check the insert hint for a new install:', error)
     return null
   }
+}
+
+// Every edit-page load on a site without a site rule would otherwise call the
+// backend. The answer changes at most once a day (first-touch runs daily), so
+// it is kept per site in localStorage for 12 hours. apis/featureFlags answers {}
+// on an HTTP error, which is cached like "not enabled": at worst a 12-hour delay.
+const INSERT_HINT_AUTO_CACHE_MS = 12 * 60 * 60 * 1000
+
+async function newInstallProducts(): Promise<string[] | null> {
+  const ctx = await getContext()
+  const cacheKey = `insert_hint_auto-${ctx.cloudId}`
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+    if (cached && Array.isArray(cached.products) && Date.now() - cached.checkedAt < INSERT_HINT_AUTO_CACHE_MS) {
+      return cached.products
+    }
+  } catch {
+    // Unreadable cache: ask the backend.
+  }
+  const flags = (await getFeatureFlagsForCurrentDomain(['INSERT_HINT_AUTO'])) as Record<string, unknown> | undefined
+  if (!flags || typeof flags !== 'object') return null
+  const products = Array.isArray(flags.INSERT_HINT_AUTO) ? (flags.INSERT_HINT_AUTO as string[]) : []
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify({ products, checkedAt: Date.now() }))
+  } catch {
+    // Storage unavailable: fine, ask again next time.
+  }
+  return products
 }
 
 export function resetFeatureFlagsForTests(): void {

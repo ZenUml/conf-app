@@ -6,6 +6,7 @@ import ApWrapper2 from "@/model/ApWrapper2";
 import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import { callRemote } from "@/utils/requestUtil";
 import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
+import { MACROS_LIMIT } from "@/utils/paywall/macrosLimit";
 
 export interface IMacroMetrics {
   space: string;
@@ -42,10 +43,9 @@ interface MacroMetricsQueryResult {
   metrics: IMacroMetrics | null;
 }
 
-// The paywall blocks at this many macros (mirrors MACROS_LIMIT in
-// useCustomerSuccessService). On the latency-critical read/gate path we stop
-// counting once the total crosses it.
-const PAYWALL_COUNT_CEILING = 100;
+// The paywall blocks at MACROS_LIMIT macros. On the latency-critical
+// read/gate path we stop counting once the total crosses it.
+const PAYWALL_COUNT_CEILING = MACROS_LIMIT;
 
 // Diagram types that own a metric bucket but deliberately have no
 // DiagramTypeConfig entry. AsyncAPI renders through the Studio iframe /

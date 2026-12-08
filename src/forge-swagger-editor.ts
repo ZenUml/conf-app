@@ -26,7 +26,7 @@ import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/pub
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { markEditorAuthoringStarted, registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcome";
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from '@/model/globals/forgeGlobal';
-import EventBus from './EventBus';
+import EventBus from '@/EventBus';
 import store from "@/model/store2";
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, continueEditJourney, setEditJourneyMeta } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';

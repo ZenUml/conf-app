@@ -15,12 +15,12 @@
 // in the same corner can keep out of its way (useEditorMcpPromo.ts).
 
 import EventBus from '@/EventBus';
-import { clearDraft } from '@/utils/draftStore';
+import { clearDraft, type Draft } from '@/utils/draftStore';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 
-interface DraftPayload {
+export interface DraftPayload {
   scope: string;
-  draft: { code: string; title: string; savedAt: number };
+  draft: Draft;
   /** ADR-0013: a newer version was published after this draft's base. */
   conflict?: boolean;
 }

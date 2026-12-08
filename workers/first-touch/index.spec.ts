@@ -41,13 +41,26 @@ describe("select", () => {
     expect(c.reseller_contact).toBe(true);
   });
 
-  it("excludes internal, test and inactive sites", () => {
+  it("excludes internal, bug-bounty and inactive sites", () => {
     const rows = { lite: [
       lic({ host: "zenuml-demo.atlassian.net", start: "2026-11-22" }),
-      lic({ host: "example-staging.atlassian.net", start: "2026-11-22" }),
+      lic({ host: "example-bugbounty.atlassian.net", start: "2026-11-22" }),
       lic({ host: "example.atlassian.net", start: "2026-11-22", status: "inactive" }),
     ] };
-    expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude[0])).toEqual(["dev/test host", "licence not active", "internal host"]);
+    expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude[0])).toEqual(["bug-bounty host", "licence not active", "internal host"]);
+  });
+
+  // Owner, 2026-12-08: a customer's dev, test or sandbox site gets the welcome too.
+  it("sends to a customer's sandbox, staging and test sites", () => {
+    const hosts = ["example-sandbox2", "example-staging", "example-test", "example-qa", "stg-example"].map((h) => `${h}.atlassian.net`);
+    const rows = { full: hosts.map((host) => lic({ host, start: "2026-11-22", licenseType: "EVALUATION" })) };
+    expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude)).toEqual(hosts.map(() => []));
+  });
+
+  it("keeps skipping bug-bounty and security-researcher hosts", () => {
+    const hosts = ["example-bugbounty", "example-bug-bounty-1", "example-bugcrowd", "example-hackerone"].map((h) => `${h}.atlassian.net`);
+    const rows = { lite: hosts.map((host) => lic({ host, start: "2026-11-22" })) };
+    expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude)).toEqual(hosts.map(() => ["bug-bounty host"]));
   });
 });
 

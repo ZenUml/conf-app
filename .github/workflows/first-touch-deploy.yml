@@ -1,0 +1,69 @@
+name: First-touch Worker
+
+# Deploys workers/first-touch (conf-first-touch) on every main push that changes it.
+#
+# Backfill (manual dispatch): deploy with a wider WINDOW_DAYS and one extra cron, let that cron run once, then
+# dispatch again with no inputs to restore the defaults from wrangler.toml. The Worker's own run does the Gmail
+# dedupe, the KV claim, the send and the ledger row, so a backfill never bypasses them.
+#   gh workflow run first-touch-deploy.yml -f window_days=8 -f extra_cron="30 1 * * *"
+#   gh workflow run first-touch-deploy.yml          # restore
+# This repository's Actions logs are public: this workflow prints no site, contact or result.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/first-touch/**'
+      - '.github/workflows/first-touch-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      window_days:
+        description: 'WINDOW_DAYS for this deploy (empty = wrangler.toml default)'
+        required: false
+        default: ''
+      extra_cron:
+        description: 'One extra cron (UTC) next to the daily one, for a backfill run (empty = none)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-touch-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WINDOW_DAYS: ${{ inputs.window_days }}
+      EXTRA_CRON: ${{ inputs.extra_cron }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test
+        run: pnpm exec vitest run workers/first-touch
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          args=(--config workers/first-touch/wrangler.toml)
+          if [[ -n "$WINDOW_DAYS" ]]; then
+            [[ "$WINDOW_DAYS" =~ ^[0-9]{1,2}$ ]] || { echo "window_days must be 1-2 digits"; exit 1; }
+            args+=(--var "WINDOW_DAYS:$WINDOW_DAYS")
+          fi
+          if [[ -n "$EXTRA_CRON" ]]; then
+            [[ "$EXTRA_CRON" =~ ^[0-9*/,\ -]+$ ]] || { echo "extra_cron has unexpected characters"; exit 1; }
+            args+=(--triggers "0 23 * * *" --triggers "$EXTRA_CRON")
+          fi
+          pnpm exec wrangler deploy "${args[@]}"

@@ -5,6 +5,7 @@
  * serialise a JSON bundle the user downloads via the viewer ⋯ menu.
  * See docs/superpowers/specs/2026-05-20-debug-bundle-download-design.md.
  */
+import { sha256Hex } from '@/lib/sha256Hex';
 
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { captureMacroType } from '@/model/captureFailure';
@@ -72,14 +73,6 @@ export interface DebugBundleDeps {
 // hashing + byte length
 // ---------------------------------------------------------------------------
 
-async function sha256Hex(s: string): Promise<string> {
-  // Node test envs ship crypto.subtle in Node 20+; browsers always have it.
-  const bytes = new TextEncoder().encode(s);
-  const buf = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(buf))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 function utf8ByteLength(s: string): number {
   return new TextEncoder().encode(s).byteLength;

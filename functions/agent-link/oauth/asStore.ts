@@ -25,6 +25,7 @@
 //     generated it — and the 60-second code TTL keeps the window small. If
 //     this ever needs to be airtight, the codes belong in a Durable Object,
 //     which is single-instance per id and therefore actually atomic.
+import { sha256Hex } from '../../../src/lib/sha256Hex';
 
 import type { GrantStore } from './tokenStore';
 
@@ -128,12 +129,7 @@ export function randomToken(bytes = 32): string {
 }
 
 /** SHA-256 hex. The lookup key for anything secret. */
-export async function hashSecret(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
+export const hashSecret = sha256Hex;
 
 async function putJson(store: GrantStore, key: string, value: unknown, ttl: number): Promise<void> {
   await store.put(key, JSON.stringify(value), { expirationTtl: ttl });

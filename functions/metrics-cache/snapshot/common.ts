@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../../src/lib/sha256Hex';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../../utils/dbUtils';
 import {
   fitInvocationSource,
@@ -437,12 +438,7 @@ export function assertCounts(metrics: MacroCounts): void {
   }
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
+export { sha256Hex };
 
 export function boundedString(value: unknown, allowed: readonly string[], fallback: string): string {
   return typeof value === 'string' && allowed.includes(value) ? value : fallback;

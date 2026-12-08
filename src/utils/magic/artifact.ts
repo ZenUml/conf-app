@@ -1,14 +1,14 @@
+import { magicSourceHash } from '@/lib/sha256Hex';
 import type { MagicArtifact } from '@/model/Diagram/Diagram';
 
 export type MagicArtifactFailure = 'missing_artifact' | 'invalid_artifact' | 'stale_source' | 'unsafe_svg';
 export type MagicArtifactResult = { svg: string } | { reason: MagicArtifactFailure };
 
-/** Hash the source as stored. Do not trim, normalize whitespace, or parse Mermaid. */
-export async function magicSourceHash(source: string): Promise<string> {
-  const bytes = new TextEncoder().encode(source);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
+/**
+ * Hash the source as stored. Do not trim, normalize whitespace, or parse Mermaid.
+ * functions/magic-writeback.ts imports the same function (cross-runtime contract).
+ */
+export { magicSourceHash };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ELEMENTS = new Set([

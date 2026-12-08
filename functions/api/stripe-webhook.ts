@@ -1,3 +1,4 @@
+import { bytesToHex } from '../../src/lib/sha256Hex'
 import { json } from '../OkResponse';
 import type { SpaceLicenseRecord } from './space-license'
 
@@ -43,9 +44,7 @@ async function verifyStripeSignature(
     ['sign']
   )
   const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signed))
-  const computed = Array.from(new Uint8Array(mac))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
+  const computed = bytesToHex(mac)
 
   if (computed.length !== expectedHash.length) return false
   let diff = 0

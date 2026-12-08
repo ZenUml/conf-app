@@ -1,3 +1,4 @@
+import { magicSourceHash } from '../src/lib/sha256Hex';
 import { OkResponse, response } from './OkResponse';
 import type { ForgeRequestData } from './utils/authenticate';
 import { requireForgeUserToken } from './utils/forgeUserToken';
@@ -36,10 +37,8 @@ function artifactValid(value: any, hash: string): value is Artifact {
     && new TextEncoder().encode(value.svg).byteLength <= MAX_ARTIFACT_BYTES
     && (value.generatedAt === undefined || (typeof value.generatedAt === 'string' && value.generatedAt.length <= 40));
 }
-async function sourceHash(source: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-}
+/** Same function as the viewer's `magicSourceHash`: the cross-runtime Magic contract. */
+const sourceHash = magicSourceHash;
 async function jsonLimited(res: Response): Promise<any> {
   const text = await res.text();
   if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw Error('oversize');

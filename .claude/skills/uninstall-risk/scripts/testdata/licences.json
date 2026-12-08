@@ -1,0 +1,71 @@
+[
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "alpha.atlassian.net",
+  "status": "inactive",
+  "tier": "4 Users",
+  "cloudId": "cid-alpha",
+  "maintenanceEndDate": "2026-10-12"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "alpha.atlassian.net",
+  "status": "inactive",
+  "tier": "10 Users",
+  "cloudId": "cid-alpha",
+  "maintenanceEndDate": "2026-08-01"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "bravo.atlassian.net",
+  "status": "active",
+  "tier": "10 Users",
+  "cloudId": "cid-bravo"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "bravo.atlassian.net",
+  "status": "inactive",
+  "tier": "10 Users",
+  "cloudId": "cid-bravo",
+  "maintenanceEndDate": "2026-10-01"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "charlie.atlassian.net",
+  "status": "cancelled",
+  "tier": "250 Users",
+  "cloudId": "cid-charlie",
+  "maintenanceEndDate": "2026-11-28"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "delta.atlassian.net",
+  "status": "inactive",
+  "tier": "10 Users",
+  "cloudId": "cid-delta"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon",
+  "cloudSiteHostname": "echo.atlassian.net",
+  "status": "inactive",
+  "tier": "10 Users",
+  "cloudId": "cid-echo",
+  "maintenanceEndDate": "2026-10-01"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "foxtrot.atlassian.net",
+  "status": "active",
+  "tier": "10 Users",
+  "cloudId": "cid-foxtrot"
+ },
+ {
+  "addonKey": "com.zenuml.confluence-addon-lite",
+  "cloudSiteHostname": "golf.atlassian.net",
+  "status": "inactive",
+  "tier": "10 Users",
+  "cloudId": "cid-golf",
+  "maintenanceEndDate": "2026-10-01"
+ }
+]

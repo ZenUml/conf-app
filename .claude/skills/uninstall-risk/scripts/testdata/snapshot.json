@@ -1,0 +1,45 @@
+{
+ "schema_version": 1,
+ "app_id": "00000000-0000-0000-0000-000000000000",
+ "product": "lite",
+ "queried_at": "2026-12-08T00:00:00+00:00",
+ "scope": "all environments",
+ "read_status": "ok",
+ "rows": [
+  {
+   "id": "i1",
+   "environment": "production",
+   "site": "alpha.atlassian.net"
+  },
+  {
+   "id": "i2",
+   "environment": "production",
+   "site": "bravo.atlassian.net"
+  },
+  {
+   "id": "i3",
+   "environment": "production",
+   "site": "charlie.atlassian.net"
+  },
+  {
+   "id": "i4",
+   "environment": "production",
+   "site": "delta.atlassian.net"
+  },
+  {
+   "id": "i5",
+   "environment": "production",
+   "site": "echo.atlassian.net"
+  },
+  {
+   "id": "i6",
+   "environment": "production",
+   "site": "foxtrot.atlassian.net"
+  },
+  {
+   "id": "i7",
+   "environment": "staging",
+   "site": "golf.atlassian.net"
+  }
+ ]
+}

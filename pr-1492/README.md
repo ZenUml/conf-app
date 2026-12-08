@@ -1,8 +1,16 @@
 # PR #1492 evidence
 
-Site: lite-dev (internal test site). App: Diagramly `development` environment, functions served from the PR checkout by `forge tunnel`.
+Site: lite-dev, an internal test site. App: Diagramly `development` environment. `forge tunnel` served the functions from the PR checkout. Times are UTC; the log lines are stamped in local time (UTC+11).
 
-- `probe.txt`: temporary probe (not committed), commit base 3d141e6fb, 2026-12-08 11:02 UTC. Requests are `asApp` from Diagramly. The control is `type = page`. The site has Lite installed with diagrams. Full is not installed.
-- `skip.txt`: commit 16d843677, 2026-12-08 11:11 UTC, fresh install. Result: `sample_page_skipped`, `existing_usage`, `existing_product: lite`, `existing_via: content_type`. After it, no page titled "Sample diagrams from Diagramly" in any status, and 0 pages labelled `sample-diagrams`. Then Diagramly development was uninstalled from lite-dev.
+- `probe.txt`: a temporary probe, not committed, on base 3d141e6fb, run 2026-12-08 00:02 UTC. Every request is made `asApp` from Diagramly. The control query is `type = page`. On this site Lite is installed with diagrams; Full is not installed.
+- `skip.txt`: commit 16d843677, fresh install at 00:11 UTC.
+  - Logged: `sample_page_skipped`, `existing_usage`, `existing_product: lite`, `existing_via: content_type`.
+  - Afterwards: no page titled "Sample diagrams from Diagramly" in any status, and 0 pages with the `sample-diagrams` label.
+- `skip-trashed-title.txt`: same code, fresh install at 00:22 UTC.
+  - Setup: the admin user (not the app) created a page titled "Sample diagrams from ZenUML for Confluence Lite", with no label, and trashed it.
+  - Logged: `sample_page_skipped`, `existing_sample_page`. So `asApp` finds another account's trashed page by title.
+  - The page was then purged.
 
-Before (PR #1490 run, same site, same app): `sample_page_created`, page 148176906, later purged.
+Diagramly development was uninstalled from lite-dev after each run.
+
+Before this change (PR #1490 run, same site, same app): `sample_page_created`, page 148176906. That page was later purged.

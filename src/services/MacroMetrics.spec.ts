@@ -376,12 +376,43 @@ describe('MacroMetrics', () => {
     });
 
     it('keeps the fields of a non-Error rejection', async () => {
-      mockApWrapper.getCurrentSpace.mockRejectedValue({ code: 'CONNECTION_CLOSED', name: 'ConnectionClosedError' });
+      mockApWrapper.getCurrentSpace.mockRejectedValue({ code: 'SOME_CODE', name: 'SomeError' });
 
       await macroMetrics.reportMacroMetrics();
 
       expect(mockEventTracker).toHaveBeenCalledWith(
-        '{"code":"CONNECTION_CLOSED","name":"ConnectionClosedError"}',
+        '{"code":"SOME_CODE","name":"SomeError"}',
+        'report_macro_metrics',
+        'error'
+      );
+    });
+
+    // #1135: the Forge bridge rejects with ConnectionClosedError when the macro
+    // iframe is torn down (the reader moved to another page) while this
+    // background refresh is in flight. Mixpanel 2026-12-02..08: 0 of 77 such
+    // errors were followed by activity on the same page; 49 by another page
+    // within 30 s. Not a product failure, so not an error event.
+    it.each([
+      ['an Error named ConnectionClosedError', Object.assign(new Error('Cannot send on a destroyed connection'), { name: 'ConnectionClosedError' }), 'ConnectionClosedError: Cannot send on a destroyed connection'],
+      ['a plain CONNECTION_CLOSED object', { code: 'CONNECTION_CLOSED', name: 'ConnectionClosedError' }, '{"code":"CONNECTION_CLOSED","name":"ConnectionClosedError"}'],
+    ])('reports %s from a torn-down iframe as a warning, not an error', async (_case, rejection, label) => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(rejection);
+
+      await macroMetrics.reportMacroMetrics();
+      await macroMetrics.getMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledTimes(2);
+      expect(mockEventTracker).toHaveBeenNthCalledWith(1, label, 'report_macro_metrics', 'warning');
+      expect(mockEventTracker).toHaveBeenNthCalledWith(2, label, 'report_macro_metrics', 'warning');
+    });
+
+    it('still reports an HTTP failure as an error', async () => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(Object.assign(new Error('HTTP 500: {"error":"Internal Server Error"}'), { status: 500 }));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(
+        'Error: HTTP 500: {"error":"Internal Server Error"}',
         'report_macro_metrics',
         'error'
       );

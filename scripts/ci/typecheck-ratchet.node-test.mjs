@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   BASELINE_PATH,
   compareWithBaseline,
   countErrorsByFile,
+  DEFAULTS,
+  parseArgs,
   serializeBaseline,
   total,
 } from './typecheck-ratchet.mjs';
@@ -66,4 +69,32 @@ test('committed baseline is sorted, positive and in the serialized form', () => 
     assert.ok(Number.isInteger(count) && count > 0, `${file} has count ${count}`);
   }
   assert.ok(total(baseline) > 0);
+});
+
+test('parseArgs defaults to the root vue-tsc project', () => {
+  assert.deepEqual(parseArgs([]), { ...DEFAULTS, command: 'check', input: null });
+});
+
+test('parseArgs takes a project, baseline, compiler and input', () => {
+  assert.deepEqual(
+    parseArgs(['update', '--project', 'tsconfig.functions.json', '--baseline', 'b.json', '--compiler', 'tsc', '--input', 'out.txt']),
+    { command: 'update', project: 'tsconfig.functions.json', baseline: 'b.json', compiler: 'tsc', input: 'out.txt' },
+  );
+});
+
+test('parseArgs rejects unknown options and compilers', () => {
+  assert.throws(() => parseArgs(['check', '--nope', 'x']), /Unknown or incomplete option/);
+  assert.throws(() => parseArgs(['check', '--project']), /Unknown or incomplete option/);
+  assert.throws(() => parseArgs(['check', '--compiler', 'esbuild']), /Unsupported compiler/);
+});
+
+test('committed functions baseline is sorted, positive and in the serialized form', () => {
+  const file = path.join(path.dirname(BASELINE_PATH), 'typecheck-baseline.functions.json');
+  const raw = readFileSync(file, 'utf8');
+  const baseline = JSON.parse(raw);
+  assert.equal(raw, serializeBaseline(baseline));
+  for (const [name, count] of Object.entries(baseline)) {
+    assert.ok(name.startsWith('functions/'), `${name} is outside functions/`);
+    assert.ok(Number.isInteger(count) && count > 0, `${name} has count ${count}`);
+  }
 });

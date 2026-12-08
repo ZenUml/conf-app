@@ -80,8 +80,8 @@ describe('openApiTarget', () => {
     expect(trackEvent).toHaveBeenCalledWith('uuid-1', 'legacy_custom_content_by_uuid_restored', 'info', {
       surface: 'viewer',
       macro_type: 'openapi',
-      recovered_id: 'cc-recovered',
-      is_copy: 'true',
+      recovered_custom_content_id: 'cc-recovered',
+      is_copy: true,
       page_id: 'page-1',
     });
   });

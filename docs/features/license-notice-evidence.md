@@ -2,7 +2,7 @@
 
 The `no-license-notice-enabled` Forge flag controls rollout. A Full viewer shows the notice only for an explicitly inactive Forge license, an explicit Forge `license.type === 'LEGACY_FREE'`, or fresh Marketplace evidence for its own installation. A currently active Forge license wins. Missing/malformed license fields by themselves mean unknown and do not show a notice.
 
-Marketplace `LEGACY_FREE` means an expired/cancelled paid subscription whose app was not uninstalled; its report status can still be `active`. Sources: [license definitions](https://developer.atlassian.com/platform/marketplace/licenses/) and [MP-556](https://jira.atlassian.com/browse/MP-556). Do not classify it as a valid free entitlement merely from that status.
+Marketplace `LEGACY_FREE` means an expired/cancelled paid subscription whose app was not uninstalled; its report status can still be `active`. Sources: [license definitions](https://developer.atlassian.com/platform/marketplace/licenses/) and [MP-556](https://jira.atlassian.com/browse/MP-556). Do not classify it as a valid free entitlement merely from that status. Full definition, cases and observed numbers: [Marketplace `LEGACY_FREE` licence](../marketplace/legacy-free.md).
 
 ## When Forge omits the license
 
@@ -39,6 +39,6 @@ Real sites, cloudIds and output artifacts belong in `private/`. Do not commit th
 
 ## Analytics and validation
 
-`license_notice_evaluated` records the completed eligibility decision for flag-enabled viewers (including active, unknown and unavailable). Flag-off views emit no evaluation event. `license_notice_shown` remains the actual component-mount exposure event and starts session replay. Both carry `license_notice_basis` when known: `forge_inactive`, `forge_legacy_free`, `marketplace_legacy_free`, or a non-production `development_mock`. An eligible evaluation is not proof that a notice rendered: load-failure UI can suppress it.
+`license_notice_evaluated` records the completed eligibility decision for flag-enabled viewers (including active, unknown and unavailable). Flag-off views emit no evaluation event. `license_notice_shown` remains the actual exposure event and starts session replay; since 2026-12 it is sent once per user x site x UTC day (`licenseNoticeShownOfDay` in `src/features/licenseNotice/noticeOccurrence.ts`), so count users or user-days, not notice views. The notice itself still renders on every diagram. Both carry `license_notice_basis` when known: `forge_inactive`, `forge_legacy_free`, `marketplace_legacy_free`, or a non-production `development_mock`. An eligible evaluation is not proof that a notice rendered: load-failure UI can suppress it. The Lite site-policy notice (`site_policy_limit_reached`) sends no `license_notice_evaluated` since 2026-11-19: its only outcome is `shown`, so `license_notice_shown` (with `enforcement_stage` and `macro_count`) is its one exposure event.
 
 Use the `Viewer/LicenseNotice` Storybook cases for explicit Legacy Free, verified Marketplace evidence, missing unknown licenses, expired evidence and active-license precedence. Validate the same candidate through Storybook, Forge Tunnel and CI-deployed staging in that order. Production rollout and an actual production exposure remain separate from staging validation.

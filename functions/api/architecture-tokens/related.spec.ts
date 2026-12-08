@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../architecture-tokens/service', () => ({
   relatedDiagrams: vi.fn(async () => ({ indexedAt: 't', contentVersion: 1, participants: [] })),
@@ -20,6 +20,9 @@ const ctx = (url: string, extra: Partial<any> = {}) => ({
 } as any);
 
 describe('GET /api/architecture-tokens/related', () => {
+  // Call history from one test must not satisfy or break another's assertions.
+  beforeEach(() => vi.clearAllMocks());
+
   it('scopes by the authenticated cloudId and resolves pages as the user', async () => {
     const res = await onRequest(ctx('https://x/api/architecture-tokens/related?customContentId=42'));
     expect(res.status).toBe(200);
@@ -82,5 +85,21 @@ describe('GET /api/architecture-tokens/related', () => {
     const res = await onRequest(ctx('https://x/api/architecture-tokens/related?customContentId=1'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ indexedAt: null, contentVersion: null, participants: [], error_kind: 'lookup_failed' });
+  });
+
+  it('a stale lookup reaches the viewer with its reason, both versions and the index source', async () => {
+    const stale = {
+      indexedAt: 't',
+      contentVersion: 3,
+      participants: [],
+      error_kind: 'stale_index',
+      stale_reason: 'version_mismatch',
+      live_version: 4,
+      index_source: 'save',
+    };
+    (relatedDiagrams as any).mockResolvedValueOnce(stale);
+    const res = await onRequest(ctx('https://x/api/architecture-tokens/related?customContentId=1'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(stale);
   });
 });

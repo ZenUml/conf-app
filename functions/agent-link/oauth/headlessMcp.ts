@@ -19,19 +19,38 @@ import {
   callHeadlessTool,
   HEADLESS_TOOLS,
   HeadlessToolError,
+  writeSizeOf,
   type HeadlessContext,
 } from './headlessTools';
 import { loadAppConfig, loadGrantStore, OAuthConfigError, type OAuthEnv } from './appConfig';
 import { readUiResource, uiCapability, uiResourceList, withUiMeta } from './mcpApps';
 import type { GateEnv } from './headlessGate';
-import type { GrantEvent } from './tokenStore';
+import { recordWrite, writeQuotaProps, type WriteQuotaSnapshot } from './writeQuota';
+import { loadGrant, type GrantEvent } from './tokenStore';
 import { mixpanelTrack } from '../../service/mixpanelService';
+import { contentIdHash, guardrailErrorKindOf, mermaidDslKindOf } from '../guardTelemetry';
 import { loadClient, type McpTokenRecord } from './asStore';
 import type { GrantStore } from './tokenStore';
 import { createRefreshLedger } from './refreshLedger';
 import { issuerFor } from './asMetadata';
 import { json } from '../../OkResponse';
 import { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
+import {
+  MCP_SERVER_VERSION,
+  SESSION_HEADER,
+  clientInfoFromSessionId,
+  clientInfoOf,
+  countryOf,
+  hashSessionId,
+  isInternalProbe,
+  isTimeout,
+  sessionIdOf,
+  type InternalProbeEnv,
+  type McpToolOutcome,
+} from '../mcpAnalytics';
+import { siteFactsFor } from './siteFacts';
+import { clientFromRegistration, lastSiteOf, noteSite, openSession, sessionForCall } from './headlessSession';
+import { isAccessTokenUsable, listAccessibleSites, type FetchLike } from './atlassianClient';
 // Retain the existing module API for authenticated clients and tests.
 export { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
 
@@ -56,7 +75,8 @@ export function looksLikeRelayToken(token: string | null | undefined): boolean {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': `Content-Type, Authorization, ${SESSION_HEADER}`,
+  'Access-Control-Expose-Headers': SESSION_HEADER,
 };
 const JSON_HEADERS = { ...CORS, 'Content-Type': 'application/json' };
 
@@ -68,10 +88,10 @@ const RPC_TOOL_ERROR = -32003;
 
 type JsonRpcId = string | number | null;
 
-function result(id: JsonRpcId, value: unknown): Response {
+function result(id: JsonRpcId, value: unknown, headers: Record<string, string> = {}): Response {
   return json({ jsonrpc: '2.0', id, result: value }, {
     status: 200,
-    headers: JSON_HEADERS,
+    headers: { ...JSON_HEADERS, ...headers },
   });
 }
 
@@ -95,8 +115,10 @@ function authMessage(reason: HeadlessAuthFailure): string {
   }
 }
 
-export interface HeadlessEnv extends OAuthEnv, GateEnv {
+export interface HeadlessEnv extends OAuthEnv, GateEnv, InternalProbeEnv {
   MIXPANEL_TOKEN?: string;
+  /** The shadow write quota's config (writeQuota.ts). */
+  KV_FEATURE_FLAGS?: { get(key: string): Promise<string | null> };
 }
 
 /**
@@ -130,6 +152,8 @@ async function trackWrite(
   value: unknown,
   clientDomain: string | undefined,
   macroType: string | undefined,
+  guard: GuardrailDetail = {},
+  quota?: WriteQuotaSnapshot,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const out = (value ?? {}) as { result?: unknown; gate?: unknown; titleChanged?: unknown };
@@ -142,6 +166,7 @@ async function trackWrite(
         user_account_id: userId,
         feature_area: 'agent_link',
         surface: 'backend',
+        product_type: HEADLESS_PRODUCT_TYPE,
         cloud_id: cloudId,
         client_domain: clientDomain,
         macro_type: macroType,
@@ -149,6 +174,14 @@ async function trackWrite(
         paywall_gate: typeof out.gate === 'string' ? out.gate : undefined,
         // update_diagram only: did the call rename the diagram (#789)?
         title_changed: typeof out.titleChanged === 'boolean' ? out.titleChanged : undefined,
+        // Updates: how the saved source compares with the one it replaced.
+        input_source_length: guard.inputLen,
+        output_source_length: guard.outputLen,
+        guardrail_kept_pct: guard.keptPct,
+        guardrail_overridden: guard.overridden,
+        custom_content_id_hash: guard.contentIdHash,
+        // Shadow write quota (writeQuota.ts): measured, never enforced.
+        ...writeQuotaProps(quota),
       },
       env.MIXPANEL_TOKEN,
       env,
@@ -159,31 +192,79 @@ async function trackWrite(
 }
 
 /**
+ * `product_type` of every headless event. One endpoint serves all four
+ * variants, so the variant is not the product here; the site's own variant
+ * rides `app_variant` (siteFacts.ts).
+ */
+const HEADLESS_PRODUCT_TYPE = 'agent-link-mcp';
+
+/**
+ * Which site a new session is for, so `_initialized` carries `app_variant` and
+ * `client_domain` like the tool calls (spec §4.2). An initialize names no site:
+ * use the site this user's latest call targeted; for a user with no call on
+ * record yet, the grant's sites when there is exactly one, read with the
+ * stored access token only if it is still valid. Never a token refresh: that
+ * rotates the user's grant, and analytics must not.
+ */
+async function initializeSite(
+  env: HeadlessEnv,
+  store: GrantStore,
+  secret: string,
+  userId: string,
+  fetchImpl: FetchLike,
+  nowMs: number,
+): Promise<{ cloudId?: string; url?: string }> {
+  const last = await lastSiteOf(env.DB as never, userId);
+  if (last) return { cloudId: last };
+  try {
+    const grant = await loadGrant(store, secret, userId);
+    if (!grant || !isAccessTokenUsable(grant, nowMs)) return {};
+    const sites = await listAccessibleSites(fetchImpl, grant.accessToken);
+    return sites.ok && sites.sites.length === 1 ? { cloudId: sites.sites[0].cloudId, url: sites.sites[0].url } : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Record the handshake. This is a diagnostic, not a gate: we still attach
  * `_meta.ui` whether or not the client advertised the extension, because a host
  * that does not understand it ignores it.
  */
 async function trackInitialize(
   env: HeadlessEnv,
+  request: Request,
   userId: string,
   clientId: string,
   params: unknown,
   negotiated: string,
+  sessionId: string,
+  site: () => Promise<{ cloudId?: string; url?: string }>,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
-  const info = (params as { clientInfo?: { name?: unknown; version?: unknown } } | undefined)?.clientInfo;
+  const info = clientInfoOf(params);
   try {
+    const { cloudId, url } = await site();
+    const facts = await siteFactsFor(env.DB as never, cloudId, url);
     await withTimeout(mixpanelTrack(
       {
         event: 'agent_link_mcp_initialized',
         user_account_id: userId,
         feature_area: 'agent_link',
-        surface: 'backend',
+        surface: 'mcp',
         mcp_mode: 'headless',
+        product_type: HEADLESS_PRODUCT_TYPE,
+        app_variant: facts.appVariant,
+        cloud_id: cloudId,
+        client_domain: facts.clientDomain ?? 'unknown',
         client_declares_ui: clientDeclaresUi(params),
         protocol_version: negotiated,
-        mcp_client_name: clip(info?.name) ?? 'unknown',
-        mcp_client_version: clip(info?.version),
+        mcp_client_name: info.name,
+        mcp_client_version: info.version,
+        mcp_session_id: await hashSessionId(sessionId),
+        server_version: MCP_SERVER_VERSION,
+        internal_probe: isInternalProbe(request, env),
+        country: countryOf(request),
         // The key the view events carry too, so a handshake and the view fetch
         // it led to (or did not) can be joined per host.
         oauth_client_id: clientId,
@@ -230,18 +311,19 @@ async function trackViewRead(
         user_account_id: token.userId,
         feature_area: 'agent_link',
         surface: 'backend',
+        product_type: HEADLESS_PRODUCT_TYPE,
         // Which host asked. Without it the 2026-09-29 failures could only be
         // attributed by lining their hour up against git history.
         oauth_client_id: token.clientId,
         oauth_client_name: await clientNameFor(store, token.clientId),
-        // `detail` names the cause: the URI asked for on unknown_uri, the
+        // `reason_detail` names the cause: the URI asked for on unknown_uri, the
         // guard's message or upstream status on fetch_failed. `reason` alone
         // said only which of two buckets, which left the 09-29 burst a guess.
         ...(outcome.ok
           ? {}
           : {
               reason: outcome.reason,
-              ...(outcome.detail ? { detail: outcome.detail.slice(0, VIEW_DETAIL_MAX) } : {}),
+              ...(outcome.detail ? { reason_detail: outcome.detail.slice(0, VIEW_DETAIL_MAX) } : {}),
             }),
       },
       env.MIXPANEL_TOKEN,
@@ -264,6 +346,7 @@ async function trackGrantEvent(env: HeadlessEnv, userId: string, event: GrantEve
       user_account_id: userId,
       feature_area: 'agent_link',
       surface: 'backend',
+      product_type: HEADLESS_PRODUCT_TYPE,
       // Closed vocabularies only: the GrantFailure code, or the revoke reason.
       reason: event.type === 'revoked' ? event.reason : event.failure,
     },
@@ -283,10 +366,12 @@ async function trackWriteRefusal(
   cloudId: string | undefined,
   failure: HeadlessToolError,
   clientDomain: string | undefined,
+  args: unknown,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const event = WRITE_EVENT_BY_TOOL[tool];
   if (!event) return;
+  const guard = { ...guardrailDetailOf(failure, args), contentIdHash: await updatedContentIdHash(tool, args) };
   try {
     await withTimeout(mixpanelTrack(
       {
@@ -294,6 +379,7 @@ async function trackWriteRefusal(
         user_account_id: userId,
         feature_area: 'agent_link',
         surface: 'backend',
+        product_type: HEADLESS_PRODUCT_TYPE,
         cloud_id: cloudId,
         client_domain: clientDomain,
         // The closed-vocabulary refusal code only — never the message, which
@@ -302,6 +388,13 @@ async function trackWriteRefusal(
         guardrail_rejected: failure.code === 'guardrail_rejected' || undefined,
         guardrail_reason: guardrailReasonOf(failure),
         macro_type: refusedMacroType(failure),
+        input_source_length: guard.inputLen,
+        output_source_length: guard.outputLen,
+        guardrail_kept_pct: guard.keptPct,
+        guardrail_error_kind: guard.errorKind,
+        guardrail_error_hint: guard.errorHint,
+        guardrail_dsl_kind: guard.dslKind,
+        custom_content_id_hash: guard.contentIdHash,
       },
       env.MIXPANEL_TOKEN,
       env,
@@ -320,6 +413,69 @@ function guardrailReasonOf(failure: HeadlessToolError): 'parse_error' | 'data_lo
   if (failure.code !== 'guardrail_rejected') return undefined;
   const reason = (failure.detail as { reason?: unknown } | undefined)?.reason;
   return reason === 'parse_error' || reason === 'data_loss' ? reason : 'other';
+}
+
+export interface GuardrailDetail {
+  inputLen?: number;
+  outputLen?: number;
+  keptPct?: number;
+  errorKind?: string;
+  /** The known Mermaid mistake the parse error matched (mermaidParseErrors.ts). */
+  errorHint?: string;
+  dslKind?: string;
+  /** A suspected truncation saved because the agent sent confirmLargeRemoval. */
+  overridden?: boolean;
+  /** update_diagram only: contentIdHash of the target diagram. */
+  contentIdHash?: string;
+}
+
+/** The diagram an update_diagram call targets, hashed (guardTelemetry.ts contentIdHash). */
+export function updatedContentIdHash(tool: string, args: unknown): Promise<string | undefined> {
+  if (tool !== 'update_diagram') return Promise.resolve(undefined);
+  const { cloudId, contentId } = (args ?? {}) as { cloudId?: unknown; contentId?: unknown };
+  return contentIdHash(cloudId, contentId);
+}
+
+/** How an accepted update compared with what it replaced (headlessTools.ts writeSizeOf). */
+export function acceptedWriteDetailOf(value: unknown): GuardrailDetail {
+  const size = writeSizeOf(value);
+  if (!size) return {};
+  return {
+    inputLen: size.input_len,
+    outputLen: size.output_len,
+    keptPct: size.kept_pct,
+    overridden: size.overridden,
+  };
+}
+
+/**
+ * How the write guard refused, in enough detail to tell a false alarm from a
+ * caught accident: the sizes and the share kept (data_loss), the class of the
+ * first parse error (parse_error), and the Mermaid keyword the refused source
+ * starts with. Numbers and closed vocabularies only — the parser message and
+ * the source can quote a customer's diagram and never leave here.
+ */
+export function guardrailDetailOf(failure: HeadlessToolError, args: unknown): GuardrailDetail {
+  if (failure.code !== 'guardrail_rejected') return {};
+  const detail = (failure.detail ?? {}) as {
+    reason?: unknown;
+    input_len?: unknown;
+    output_len?: unknown;
+    kept_pct?: unknown;
+    errors?: unknown;
+    hint?: unknown;
+  };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const firstError = Array.isArray(detail.errors) ? (detail.errors[0] as { message?: unknown } | undefined) : undefined;
+  const dsl = ((args ?? {}) as { dsl?: unknown }).dsl;
+  return {
+    inputLen: num(detail.input_len),
+    outputLen: num(detail.output_len),
+    keptPct: num(detail.kept_pct),
+    errorKind: detail.reason === 'parse_error' ? guardrailErrorKindOf(firstError?.message) : undefined,
+    errorHint: detail.reason === 'parse_error' && typeof detail.hint === 'string' ? detail.hint : undefined,
+    dslKind: refusedMacroType(failure) === 'mermaid' && typeof dsl === 'string' ? mermaidDslKindOf(dsl) : undefined,
+  };
 }
 
 const IDENTITY_FAILURES = new Set(['no_macro_on_site', 'no_extension_node', 'app_id_mismatch', 'probe_failed']);
@@ -370,6 +526,7 @@ async function trackIdentityUnresolved(
         user_account_id: userId,
         feature_area: 'agent_link',
         surface: 'backend',
+        product_type: HEADLESS_PRODUCT_TYPE,
         mcp_mode: 'headless',
         mcp_tool: tool,
         cloud_id: cloudId,
@@ -397,14 +554,20 @@ function refusedMacroType(failure: HeadlessToolError): string | undefined {
  * it. list_sites and get_status name none, so they are attributed only when the
  * grant reaches exactly one site: with several, there is no one site to name.
  */
-export function clientDomainOf(sites: readonly { cloudId: string; url: string }[], args: unknown): string | undefined {
+export function siteOf(
+  sites: readonly { cloudId: string; url: string }[],
+  args: unknown,
+): { cloudId: string; url: string } | undefined {
   const wanted = (args as { cloudId?: unknown } | null | undefined)?.cloudId;
-  const site =
-    typeof wanted === 'string' && wanted
-      ? sites.find((s) => s.cloudId === wanted)
-      : sites.length === 1
-        ? sites[0]
-        : undefined;
+  return typeof wanted === 'string' && wanted
+    ? sites.find((s) => s.cloudId === wanted)
+    : sites.length === 1
+      ? sites[0]
+      : undefined;
+}
+
+export function clientDomainOf(sites: readonly { cloudId: string; url: string }[], args: unknown): string | undefined {
+  const site = siteOf(sites, args);
   if (!site) return undefined;
   try {
     return new URL(site.url).hostname.replace(/\.atlassian\.net$/i, '').slice(0, 80) || undefined;
@@ -413,8 +576,13 @@ export function clientDomainOf(sites: readonly { cloudId: string; url: string }[
   }
 }
 
-/** How one tools/call ended — AgentLinkMcpToolOutcome in the frontend catalog. */
-type ToolOutcome = 'success' | 'tool_error' | 'scope_denied' | 'unknown_tool' | 'exception';
+/** How a HeadlessToolError maps onto the six `mcp_tool_outcome` values. */
+export function outcomeOfToolError(failure: HeadlessToolError): McpToolOutcome {
+  if (failure.code === 'bad_params') return 'invalid_input';
+  const status = (failure.detail as { status?: unknown } | null | undefined)?.status;
+  if (failure.code === 'upstream' && (status === 408 || status === 504)) return 'timeout';
+  return 'tool_error';
+}
 
 /** Atlassian cloudIds are UUIDs; anything else is client free text and is dropped. */
 const CLOUD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -422,11 +590,6 @@ const CLOUD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 function cloudIdOf(args: unknown): string | undefined {
   const value = ((args ?? {}) as { cloudId?: unknown }).cloudId;
   return typeof value === 'string' && CLOUD_ID_RE.test(value) ? value : undefined;
-}
-
-/** Client-supplied text, bounded before it reaches Mixpanel. */
-function clip(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value.slice(0, 64) : undefined;
 }
 
 /**
@@ -443,11 +606,13 @@ function clip(value: unknown): string | undefined {
  */
 async function trackToolCall(
   env: HeadlessEnv,
+  request: Request,
   store: GrantStore,
   token: McpTokenRecord,
   call: {
     tool: string;
-    outcome: ToolOutcome;
+    outcome: McpToolOutcome;
+    errorCode?: string;
     reason?: string;
     durationMs: number;
     cloudId?: string;
@@ -455,28 +620,61 @@ async function trackToolCall(
     macroType?: string;
     embeddedDiagramCount?: number;
     guardrailReason?: string;
+    guardrail?: GuardrailDetail;
     failureStep?: string;
     upstreamStatus?: number;
     identityFailure?: string;
+    /** When the call arrived; the session clock. */
+    atMs: number;
   },
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
-  const clientName = await clientNameFor(store, token.clientId);
+  const nowMs = call.atMs;
+  const [clientName, site] = await Promise.all([
+    clientNameFor(store, token.clientId),
+    siteFactsFor(env.DB as never, call.cloudId, call.clientDomain),
+  ]);
+  const { sessionId, source } = await sessionForCall(
+    env.DB as never, token.userId, token.clientId, sessionIdOf(request), clientFromRegistration(clientName), nowMs,
+  );
+  if (sessionId && call.cloudId) await noteSite(env.DB as never, token.userId, sessionId, call.cloudId, nowMs);
+  const client = clientInfoFromSessionId(sessionId);
   await withTimeout(mixpanelTrack(
     {
       event: 'agent_link_mcp_tool_called',
       user_account_id: token.userId,
       feature_area: 'agent_link',
-      surface: 'backend',
+      surface: 'mcp',
       mcp_mode: 'headless',
+      product_type: HEADLESS_PRODUCT_TYPE,
+      app_variant: site.appVariant,
       mcp_tool: call.tool,
       cloud_id: call.cloudId,
-      client_domain: call.clientDomain,
+      // The call's own site first; else what D1 knows of its cloudId.
+      client_domain: call.clientDomain ?? site.clientDomain ?? 'unknown',
       oauth_client_id: token.clientId,
+      // The DCR registration's name. Kept for continuity; the client is
+      // `mcp_client_name`, the host's own clientInfo.
       oauth_client_name: clientName,
+      mcp_client_name: client?.name ?? 'unknown',
+      mcp_client_version: client?.version ?? 'unknown',
+      mcp_session_id: sessionId ? await hashSessionId(sessionId) : undefined,
+      mcp_session_source: source,
+      server_version: MCP_SERVER_VERSION,
+      internal_probe: isInternalProbe(request, env),
+      country: countryOf(request),
       mcp_tool_outcome: call.outcome,
+      error_code: call.errorCode,
       reason: call.reason,
       guardrail_reason: call.guardrailReason,
+      input_source_length: call.guardrail?.inputLen,
+      output_source_length: call.guardrail?.outputLen,
+      guardrail_kept_pct: call.guardrail?.keptPct,
+      guardrail_error_kind: call.guardrail?.errorKind,
+      guardrail_error_hint: call.guardrail?.errorHint,
+      guardrail_dsl_kind: call.guardrail?.dslKind,
+      guardrail_overridden: call.guardrail?.overridden,
+      custom_content_id_hash: call.guardrail?.contentIdHash,
       failure_step: call.failureStep,
       upstream_status: call.upstreamStatus,
       identity_failure: call.identityFailure,
@@ -620,7 +818,13 @@ export async function handleHeadlessRpc(
       const negotiated = negotiateProtocolVersion(
         (body.params as { protocolVersion?: unknown } | undefined)?.protocolVersion,
       );
-      await defer(trackInitialize(env, auth.token.userId, auth.token.clientId, body.params, negotiated));
+      const session = await openSession(env.DB as never, auth.token.userId, auth.token.clientId, clientInfoOf(body.params), now());
+      // A continued session is a reconnect, not a new session: no event.
+      if (session.isNew) {
+        const userId = auth.token.userId;
+        await defer(trackInitialize(env, request, userId, auth.token.clientId, body.params, negotiated, session.sessionId,
+          () => initializeSite(env, store, ctx.secret, userId, fetchImpl, now())));
+      }
       return result(id, {
         protocolVersion: negotiated,
         // `resources` exists solely to serve the MCP Apps view, so the two are
@@ -628,8 +832,8 @@ export async function handleHeadlessRpc(
         capabilities: { tools: {}, resources: {}, extensions: uiCapability() },
         serverInfo: { name: 'conf-agent-link-headless', version: '0.1.0' },
         instructions:
-          'These tools read and edit ZenUML diagrams in Confluence as you, with no browser tab open. Call list_sites first for the cloudId every other tool needs. To change a diagram, find its contentId with list_diagrams, read it with read_diagram, then send the complete edited source to update_diagram. A diagram list_diagrams marks embedded is shown on that page but stored on another; read_diagram and update_diagram work on it as on any other, and an edit changes it everywhere it appears. A page edit publishes one page version, which page history can revert. A diagram edit saves a new version of the diagram only, not of the page, so undo it by writing the previous source back with update_diagram.',
-      });
+          'These tools read and edit ZenUML diagrams in Confluence as you, with no browser tab open. Call list_sites first for the cloudId every other tool needs. To change a diagram, find its contentId with list_diagrams, read it with read_diagram, then send the complete edited source to update_diagram. A diagram list_diagrams marks embedded is shown on that page but stored on another; read_diagram and update_diagram work on it as on any other, and an edit changes it everywhere it appears. A page edit publishes one page version, which page history can revert. A diagram edit saves a new version of the diagram only, not of the page, so undo it by writing the previous source back with update_diagram. These tools need a Confluence site; to just draw a diagram for the user without saving it, use the render_diagram tool of the ZenUML Render MCP if it is connected.',
+      }, { [SESSION_HEADER]: session.sessionId });
     }
 
     case 'tools/list':
@@ -680,29 +884,34 @@ export async function handleHeadlessRpc(
       const cloudId = cloudIdOf(params.arguments);
       const startedMs = now();
       const trackCall = (
-        outcome: ToolOutcome,
+        outcome: McpToolOutcome,
+        errorCode?: string,
         reason?: string,
         extra: {
           macroType?: string;
           embeddedDiagramCount?: number;
           guardrailReason?: string;
+          guardrail?: GuardrailDetail;
           failureStep?: string;
           upstreamStatus?: number;
           identityFailure?: string;
         } = {},
       ) =>
-        defer(trackToolCall(env, store, auth.token, {
+        defer(trackToolCall(env, request, store, auth.token, {
           tool,
           outcome,
+          errorCode,
           reason,
-          cloudId,
+          // A call that names no site is attributed to the grant's only site.
+          cloudId: cloudId ?? siteOf(reachableSites, params.arguments)?.cloudId,
           clientDomain: clientDomainOf(reachableSites, params.arguments),
           ...extra,
           durationMs: Math.max(0, now() - startedMs),
+          atMs: startedMs,
         }));
       if (!HEADLESS_TOOLS.some((t) => t.name === tool)) {
         // Never the client's string: an unknown name is free text.
-        await defer(trackToolCall(env, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', durationMs: 0 }));
+        await defer(trackToolCall(env, request, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', errorCode: 'unknown_tool', durationMs: 0, atMs: now() }));
         return error(200, id, RPC_METHOD_NOT_FOUND, `Unknown tool: ${tool}`);
       }
       // Reads need diagram.read; the two write tools need diagram.write. A
@@ -711,10 +920,12 @@ export async function handleHeadlessRpc(
       const needsWrite = WRITE_TOOLS.has(params.name);
       const required = needsWrite ? 'diagram.write' : 'diagram.read';
       if (!hasScope(auth.token, required)) {
-        await trackCall('scope_denied', required);
+        await trackCall('tool_error', 'scope_denied', required);
         return error(403, id, RPC_AUTH_ERROR, `This token was not granted ${required} access.`);
       }
 
+      // A write quota, if one is ever enforced, refuses here, before the
+      // Confluence write (see writeQuota.ts). Today it only measures, after.
       try {
         const value = await callHeadlessTool(
           params.name,
@@ -722,16 +933,24 @@ export async function handleHeadlessRpc(
           ctx,
         );
         const macroType = macroTypeOf(params.name, value);
-        await trackWrite(
-          env,
-          params.name,
-          auth.token.userId,
-          cloudId,
-          value,
-          clientDomainOf(reachableSites, params.arguments),
-          macroType,
+        const guardrail = {
+          ...acceptedWriteDetailOf(value),
+          contentIdHash: await updatedContentIdHash(params.name, params.arguments),
+        };
+        // The shadow quota counts the write, then the write event reports
+        // where it fell. Both run after the response when they can: neither
+        // may hold, fail or alter a write that already happened.
+        const clientDomain = clientDomainOf(reachableSites, params.arguments);
+        if (needsWrite) await defer(
+          recordWrite(env, tool, cloudId, value, now())
+            .catch(() => undefined)
+            .then((quota) => trackWrite(env, tool, auth.token.userId, cloudId, value, clientDomain, macroType, guardrail, quota)),
         );
-        await trackCall('success', undefined, { macroType, embeddedDiagramCount: embeddedDiagramCountOf(params.name, params.arguments, value) });
+        await trackCall('success', undefined, undefined, {
+          macroType,
+          embeddedDiagramCount: embeddedDiagramCountOf(params.name, params.arguments, value),
+          guardrail,
+        });
         // MCP's content envelope: clients render `content`, and a structured
         // copy keeps the data usable without re-parsing the text.
         return result(id, {
@@ -747,6 +966,7 @@ export async function handleHeadlessRpc(
             cloudId,
             e,
             clientDomainOf(reachableSites, params.arguments),
+            params.arguments,
           );
           const upstream = upstreamFailureOf(e);
           if (upstream.identityFailure) {
@@ -759,9 +979,13 @@ export async function handleHeadlessRpc(
               upstream.identityFailure,
             ));
           }
-          await trackCall('tool_error', e.code, {
+          await trackCall(outcomeOfToolError(e), e.code, e.code, {
             macroType: refusedMacroType(e),
             guardrailReason: guardrailReasonOf(e),
+            guardrail: {
+              ...guardrailDetailOf(e, params.arguments),
+              contentIdHash: await updatedContentIdHash(params.name, params.arguments),
+            },
             ...upstream,
           });
           // A dead grant is the one failure the user can act on, so it is a
@@ -775,7 +999,7 @@ export async function handleHeadlessRpc(
           }
           return error(200, id, RPC_TOOL_ERROR, e.message, { data: { code: e.code, detail: e.detail } });
         }
-        await trackCall('exception');
+        await trackCall(isTimeout(e) ? 'timeout' : 'tool_error', isTimeout(e) ? 'timeout' : 'internal_error');
         throw e;
       }
     }

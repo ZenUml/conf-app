@@ -29,19 +29,38 @@ export interface RelatedResponse {
   participants: RelatedParticipant[];
   error_kind?: string;
   /**
-   * Set with `error_kind: 'stale_index'`, which covers two cases. `version_mismatch`: the live
+   * Set with `error_kind: 'stale_index'`, which covers three cases. `version_mismatch`: the live
    * diagram is at another version than its index rows (repairable, see heal.ts).
    * `not_in_live_read`: the viewer's live read did not return the diagram at all.
    * `no_page_container`: it was returned, but without a pageId (for example on a blog post).
+   * `contentVersion` is the indexed version in all three.
    */
   stale_reason?: StaleReason;
   /** The live version, when `stale_reason` is `version_mismatch`. */
   live_version?: number;
   /** Present when this lookup tried to rebuild the diagram's stale rows. */
   heal_outcome?: HealOutcome;
+  /** Set with `error_kind: 'stale_index'`: which writer produced this diagram's index rows. */
+  index_source?: IndexSource;
 }
 
 export type StaleReason = 'version_mismatch' | 'not_in_live_read' | 'no_page_container';
+
+export type IndexSource = 'save' | 'heal' | 'backfill' | 'unknown';
+
+/**
+ * Reads the writer from a row's run id: `save:N` (indexOnSave), `heal:N` (a repair by this
+ * lookup), a `YYYY-MM-DD` date (tools/architecture-tokens/upload-index.mjs). The run id itself
+ * stays in the backend; only this closed set leaves it.
+ */
+function indexSourceOf(runId: unknown): IndexSource {
+  if (typeof runId !== 'string') return 'unknown';
+  if (/^save:\d+$/.test(runId)) return 'save';
+  if (/^heal:\d+$/.test(runId)) return 'heal';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(runId)) return 'backfill';
+  return 'unknown';
+}
+
 
 export interface ConfluencePageInfo {
   id: string;
@@ -408,7 +427,14 @@ export async function relatedDiagrams(
       ? 'no_page_container'
       : 'not_in_live_read';
     logStale({ contentId, stale_reason, indexed_version: contentVersion });
-    return { indexedAt, contentVersion, participants: [], error_kind: 'stale_index', stale_reason };
+    return {
+      indexedAt,
+      contentVersion,
+      participants: [],
+      error_kind: 'stale_index',
+      stale_reason,
+      index_source: indexSourceOf(own[0].runId),
+    };
   }
   if (self.version !== contentVersion) {
     // The index predates this diagram's current text; every row about it is unreliable.
@@ -419,6 +445,7 @@ export async function relatedDiagrams(
       error_kind: 'stale_index',
       stale_reason: 'version_mismatch',
       live_version: self.version,
+      index_source: indexSourceOf(own[0].runId),
     };
     if (!options.heal) {
       logStale({ contentId, stale_reason: 'version_mismatch', indexed_version: contentVersion, live_version: self.version });

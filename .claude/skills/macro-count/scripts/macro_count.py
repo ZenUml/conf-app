@@ -30,6 +30,12 @@ import sys
 import tempfile
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mixpanel", "scripts"))
+try:
+    from sampling_boundary import boundary_note  # noqa: E402
+except ImportError:
+    boundary_note = None
+
 # Mixpanel tracking started here — no point asking for data before it.
 TRACKING_START = dt.date(2026, 4, 18)
 KV_FULL_BASE = "https://conf-full.zenuml.com"
@@ -278,6 +284,11 @@ def print_report(bare, full, kv, kv_errors, d1, mp):
     print("## Per-space (KV inventory + Mixpanel 90d distinct MACROS viewed)\n")
     if mp.get("window"):
         print(f"_Mixpanel window: {mp['window']} (clamped to tracking start)_\n")
+        if boundary_note:
+            _from, _to = mp["window"].split("..")
+            note = boundary_note(["macro_viewed"], _from, _to)
+            if note:
+                print(f"_{note} Distinct macros viewed is a lower bound._\n")
     if all_keys:
         # NOT a user count: the JQL groups by [space, macro_uuid] and counts the
         # groups, so this is how many DISTINCT MACROS were viewed in the space.

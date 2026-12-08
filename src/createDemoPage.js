@@ -65,14 +65,14 @@ async function readErrorDetail(res) {
   }
 }
 
-async function createDraftPage(spaceId) {
+export async function createDraftPage(spaceId, title = DEMO_PAGE_TITLE) {
   const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
       spaceId,
       status: 'draft',
-      title: DEMO_PAGE_TITLE,
+      title,
       body: { representation: 'storage', value: '' },
     }),
   });
@@ -83,12 +83,12 @@ async function createDraftPage(spaceId) {
   return { ok: true, pageId: body.id };
 }
 
-async function createCustomContentForMacro(macro, draftPageId) {
+export async function createCustomContentForMacro(macro, draftPageId, type = DIAGRAMLY_CUSTOM_CONTENT_TYPE) {
   const res = await api.asApp().requestConfluence(route`/wiki/api/v2/custom-content`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
-      type: DIAGRAMLY_CUSTOM_CONTENT_TYPE,
+      type,
       pageId: draftPageId,
       title: macro.contentTitle,
       body: { value: JSON.stringify(macro.body), representation: 'raw' },
@@ -101,7 +101,7 @@ async function createCustomContentForMacro(macro, draftPageId) {
   return { ok: true, macroId: macro.id, contentId: String(body.id) };
 }
 
-async function publishDraft(pageId, spaceId, adf) {
+export async function publishDraft(pageId, spaceId, adf, title = DEMO_PAGE_TITLE, message = 'Demo page published') {
   // First publish of a draft uses version 1 — the draft's own "version 1" is
   // not counted as published. Bumping to 2 produces a 400 from /wiki/api/v2:
   // "Version number must be 1 when publishing a page for the first time".
@@ -113,9 +113,9 @@ async function publishDraft(pageId, spaceId, adf) {
       id: pageId,
       spaceId,
       status: 'current',
-      title: DEMO_PAGE_TITLE,
+      title,
       body: { representation: 'atlas_doc_format', value: JSON.stringify(adf) },
-      version: { number: 1, message: 'Demo page published' },
+      version: { number: 1, message },
     }),
   });
   if (!res.ok) {

@@ -15,12 +15,11 @@ export default {
   },
   props: {
     saveEmbedAndExit: Function,
-    exit: Function,
     doc: Object
   },
   mounted() {
-    // Listen on EventBus — `save-embed` and `exit` are emitted there from
-    // DocumentList.vue and Header.vue. (Pre-migration these were registered
+    // Listen on EventBus — `save-embed` is emitted there from
+    // DocumentList.vue. (Pre-migration these were registered
     // on `this.$root.$on(...)`, which under Vue 2 only catches descendant-
     // bubbled `$emit`s — the EventBus channel never reached them, so the
     // listeners were dead. Switching to EventBus actually wires them up.)
@@ -31,16 +30,6 @@ export default {
       }
     });
 
-    EventBus.$on('exit', async (showWarning) => {
-      if (this.exit) {
-        if (showWarning) {
-          console.warn('Warning: User is trying to exit without saving');
-          await this.exit();
-        } else {
-          await this.exit();
-        }
-      }
-    });
   }
 }
 </script>

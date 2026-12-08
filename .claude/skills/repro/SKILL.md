@@ -120,7 +120,7 @@ then suggest the next environment to try or ask the user for more context.
 
 ## Playwright Tips for This App
 
-`agent-browser` is the default browser automation tool (see `CLAUDE.md` § "Browser automation and Forge iframes").
+`agent-browser` is the default browser automation tool (see `docs/reference/browser-automation.md`).
 
 - The local SPA (`viewer-preview.html`) is NOT inside a Forge iframe, so standard
   `browser_click`, `browser_snapshot`, etc. work directly.

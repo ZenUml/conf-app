@@ -6,12 +6,47 @@ import {
   OCTOBER_REDUCED_EVENTS,
   OCTOBER_RETAINED_EVENTS,
   OCTOBER_STOP_EVENTS,
+  PAYWALL_GATE_ROUTINE_SAMPLE_RATE,
+  paywallGateEvaluatedSampleRate,
 } from "./eventSampling";
 
 describe("eventSampling", () => {
   // Base-rate assertions below describe the rates before the event budget began.
   beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-15T00:00:00Z")));
   afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  describe("dated rates", () => {
+    it("sends editor_preview_element_clicked at 100% until 2026-12-23, then 10%", () => {
+      const lastFullDay = Date.parse("2026-12-22T23:59:59.999Z");
+      const firstSampledDay = Date.parse("2026-12-23T00:00:00Z");
+      expect(sampleRateFor("editor_preview_element_clicked", Date.parse("2026-11-25T00:00:00Z"))).toBe(1);
+      expect(sampleRateFor("editor_preview_element_clicked", lastFullDay)).toBe(1);
+      expect(sampleRateFor("editor_preview_element_clicked", firstSampledDay)).toBe(0.1);
+      expect(decideSample("editor_preview_element_clicked", () => 0.05, firstSampledDay))
+        .toEqual({ keep: true, rate: 0.1 });
+      expect(decideSample("editor_preview_element_clicked", () => 0.5, firstSampledDay))
+        .toEqual({ keep: false, rate: 0.1 });
+    });
+  });
+
+  describe("December 2026 emergency window", () => {
+    const december = Date.parse("2026-12-10T00:00:00Z");
+    const january = Date.parse("2027-01-01T00:00:00Z");
+    it("keeps a further 10% of the listed browser events on top of their current rate", () => {
+      for (const name of ["png_export_state_changed", "related_diagrams_lookup_succeeded",
+        "related_token_indicators_shown", "diagram_audience_registration_succeeded"]) {
+        expect(sampleRateFor(name, december)).toBe(0.01);
+        expect(sampleRateFor(name, january)).toBe(0.1);
+      }
+    });
+    it("leaves error events, per-occurrence events and everything else at their current rate", () => {
+      for (const name of ["related_diagrams_lookup_failed", "diagram_audience_registration_failed",
+        "macro_viewed", "page_editor_opened", "license_notice_shown", "title_draft_requested",
+        "agent_link_mcp_button_shown", "macro_save_succeeded", "viewport_control_used"]) {
+        expect(sampleRateFor(name, december)).toBe(sampleRateFor(name, january));
+      }
+    });
+  });
 
   describe("event budget (from October 2026, ongoing)", () => {
     const october = Date.parse("2026-10-12T00:00:00Z");
@@ -26,10 +61,10 @@ describe("eventSampling", () => {
       }
     });
 
-    it("stops the six named diagnostics from October 2026 onward", () => {
+    it("stops the five named diagnostics from October 2026 onward", () => {
       for (const name of [
         "cohorts_refreshed", "editor_global_replace_observed",
-        "report_macro_metrics", "snapshot_backfill_skipped", "viewport_control_used",
+        "report_macro_metrics", "snapshot_backfill_skipped",
         "whats_new_banner_evaluated",
       ]) {
         expect(sampleRateFor(name, october)).toBe(0);
@@ -71,6 +106,15 @@ describe("eventSampling", () => {
       }
     });
 
+    it("keeps fullscreen_zoom_summary at full rate: it samples per view itself", () => {
+      // fullscreenZoomSummary.ts keeps 10% of Fullscreen views and sends every
+      // row of a kept view. A second, per-row cut here would break the
+      // "last row per zoom_session_id" rule and overwrite its sample_rate.
+      expect(OCTOBER_RETAINED_EVENTS.has("fullscreen_zoom_summary")).toBe(true);
+      expect(OCTOBER_REDUCED_EVENTS.has("fullscreen_zoom_summary")).toBe(false);
+      expect(sampleRateFor("fullscreen_zoom_summary", after)).toBe(1);
+    });
+
     it("keeps the unplaced-diagram funnel at full rate", () => {
       // byline_opened and the four unplaced_* events are the only record of
       // whether a byline-created diagram's author was told it was not on the
@@ -90,6 +134,7 @@ describe("eventSampling", () => {
     it("keeps the complete paid conversion and Request Full funnel at current rates", () => {
       const names = [
         "paywall_banner_dismissed", "paywall_banner_shown", "paywall_bundle_cta_clicked",
+        "bundle_checkout_open_result",
         "paywall_gate_evaluated", "paywall_triggered", "paywall_continue_used",
         "paywall_continued_editing", "paywall_blocked_create", "paywall_blocked_edit",
         "paywall_attempts_exhausted",
@@ -183,7 +228,7 @@ describe("eventSampling", () => {
       for (const name of [
         "diagram_attribution_shown", "diagram_audience_registration_succeeded",
         "related_diagrams_lookup_succeeded", "related_token_indicators_shown",
-        "whats_new_banner_shown",
+        "whats_new_banner_shown", "viewport_control_used",
       ]) {
         expect(OCTOBER_REDUCED_EVENTS.has(name)).toBe(true);
         expect(sampleRateFor(name, october)).toBeCloseTo(sampleRateFor(name, before) / 10);
@@ -293,5 +338,53 @@ describe("eventSampling", () => {
       expect(rate).toBeGreaterThanOrEqual(0);
       expect(rate).toBeLessThanOrEqual(1);
     }
+  });
+
+  describe("searchDiagramsForge (December 2026 cut)", () => {
+    it("stops the info path in every window; window.ts keeps the error path at full rate", () => {
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2026-09-15T00:00:00Z"))).toBe(0);
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2026-12-10T00:00:00Z"))).toBe(0);
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2027-02-01T00:00:00Z"))).toBe(0);
+      expect(decideSample("searchDiagramsForge", () => 0)).toEqual({ keep: false, rate: 0 });
+    });
+  });
+
+  describe("paywall_gate_evaluated per-occurrence rule", () => {
+    const routine = {
+      gate_fired: false,
+      macro_count_source: "kv",
+      macro_count: 40,
+      macro_limit: 100,
+      css_enabled: true,
+      space_paid: false,
+      paywall_policy_source: "default_on",
+    };
+    const R = PAYWALL_GATE_ROUTINE_SAMPLE_RATE;
+
+    it("is 10%", () => expect(R).toBe(0.1));
+
+    it.each([
+      ["under the limit, enforced, unpaid", {}, R],
+      ["already paid, over the limit", { macro_count: 150, space_paid: true }, R],
+      ["CSS explicitly off (exemption), over the limit", { macro_count: 150, css_enabled: false, paywall_policy_source: "exemption" }, R],
+      ["count one below the limit", { macro_count: 99 }, R],
+      ["gate fired", { gate_fired: true, macro_count: 150 }, 1],
+      ["count equals the limit, enforced, unpaid (suspected bypass)", { macro_count: 100 }, 1],
+      ["over the limit, enforced, unpaid (suspected bypass)", { macro_count: 150 }, 1],
+      ["source zero (read failed)", { macro_count_source: "zero" }, 1],
+      ["source undefined (read failed)", { macro_count_source: "undefined" }, 1],
+      ["source collect", { macro_count_source: "collect" }, 1],
+      ["source mock", { macro_count_source: "mock" }, 1],
+      ["macro count missing", { macro_count: undefined }, 1],
+      ["macro count not a number", { macro_count: "40" }, 1],
+      ["macro count NaN", { macro_count: Number.NaN }, 1],
+      ["limit missing", { macro_limit: undefined }, 1],
+      ["policy fail_open (anomaly), under the limit", { paywall_policy_source: "fail_open", css_enabled: false }, 1],
+      ["CSS off but not by an exemption, over the limit", { macro_count: 150, css_enabled: false, paywall_policy_source: "default_on" }, 1],
+      ["CSS unknown, paid unknown, over the limit", { macro_count: 150, css_enabled: undefined, space_paid: undefined }, 1],
+      ["gate_fired missing", { gate_fired: undefined }, 1],
+    ])("%s -> %s", (_label, override, expected) => {
+      expect(paywallGateEvaluatedSampleRate({ ...routine, ...override })).toBe(expected);
+    });
   });
 });

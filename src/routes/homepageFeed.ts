@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
 import globals from '@/model/globals';
+import { trackEntryPointExposed } from '@/utils/analytics/entryPointExposed';
 
 /**
  * confluence:homepageFeed host (`zenuml-homepage-feed`) — the card in the
@@ -21,6 +22,8 @@ export async function handleHomepageFeedRoute() {
 
   try {
     await globals.apWrapper.initializeContext();
+    // Funnel exposure, deduped per account x site per 30 days (catalog.ts).
+    trackEntryPointExposed('homepage_feed');
     const HomepageFeedCard = (await import('@/components/HomepageFeed/HomepageFeedCard.vue')).default;
     createApp(HomepageFeedCard).mount(container);
   } catch (e) {

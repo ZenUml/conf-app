@@ -34,7 +34,8 @@ per-space uses JQL for true period-unique semantics.
 Output is JSON to stdout:
     {"<event_name>": {"<breakdown_value>": <count>, ...}, ...}
 
-Auth: reads API_Secret from <project_root>/.env.mixpanel.
+Auth: mp_query.py's rules. A Mixpanel service account (MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, environment
+or .env.mixpanel) first; the project API secret is a fallback that Mixpanel refuses since 2026-12-02.
 
 Why this exists (read before "improving"): the Mixpanel Insights
 filter shape is easy to get wrong (filters: [...] plural vs filter:
@@ -47,7 +48,6 @@ payloads per daily run.
 from __future__ import annotations
 
 import argparse
-import base64
 import datetime as dt
 import json
 import os
@@ -64,22 +64,21 @@ MIXPANEL_JQL_URL = "https://mixpanel.com/api/2.0/jql"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]  # conf-app project root
 
 
+sys.path.insert(0, str(PROJECT_ROOT / ".claude/skills/mixpanel/scripts"))
+import mp_query  # noqa: E402  (shared Mixpanel credentials: service account first, API secret as fallback)
+from sampling_boundary import boundary_note  # noqa: E402
+
+
 def load_api_secret() -> str:
-    env_path = PROJECT_ROOT / ".env.mixpanel"
-    if not env_path.exists():
-        sys.exit(f"error: {env_path} not found")
-    for line in env_path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        if k.strip() == "API_Secret":
-            return v.strip().strip('"').strip("'")
-    sys.exit("error: API_Secret not found in .env.mixpanel")
+    try:
+        return mp_query.load_api_secret()
+    except (FileNotFoundError, RuntimeError) as error:
+        sys.exit(f"error: {error}")
 
 
-def _basic_auth(secret: str) -> str:
-    return "Basic " + base64.b64encode(f"{secret}:".encode()).decode()
+def _auth(secret: str) -> tuple[str, dict[str, str]]:
+    """(Authorization header, extra request parameters). A service account adds project_id."""
+    return mp_query.request_auth(secret)
 
 
 def _open_with_retry(
@@ -155,8 +154,9 @@ def call_segmentation(
         params["limit"] = str(SEGMENTATION_BUCKET_LIMIT)
     if where:
         params["where"] = where
-    url = MIXPANEL_SEGMENTATION_URL + "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"Authorization": _basic_auth(secret)})
+    authorization, auth_params = _auth(secret)
+    url = MIXPANEL_SEGMENTATION_URL + "?" + urllib.parse.urlencode({**params, **auth_params})
+    req = urllib.request.Request(url, headers={"Authorization": authorization})
     payload = json.loads(_open_with_retry(req, timeout=60).decode())
     values = (payload.get("data") or {}).get("values") or {}
     return {bucket: sum(by_day.values()) for bucket, by_day in values.items()}
@@ -239,14 +239,15 @@ def call_jql_unique(
         "on_property": on_property,
         "where_domain": where_domain,
     }
+    authorization, auth_params = _auth(secret)
     body = urllib.parse.urlencode(
-        {"script": _JQL_UNIQUE_SCRIPT, "params": json.dumps(params)}
+        {"script": _JQL_UNIQUE_SCRIPT, "params": json.dumps(params), **auth_params}
     ).encode()
     req = urllib.request.Request(
         MIXPANEL_JQL_URL,
         data=body,
         headers={
-            "Authorization": _basic_auth(secret),
+            "Authorization": authorization,
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
@@ -264,14 +265,15 @@ def call_jql_unique_by_domain(
     Used by ab-metrics for global unique-user breakdown.
     """
     params = {"from_date": from_date, "to_date": to_date, "event": event}
+    authorization, auth_params = _auth(secret)
     body = urllib.parse.urlencode(
-        {"script": _JQL_UNIQUE_BY_DOMAIN, "params": json.dumps(params)}
+        {"script": _JQL_UNIQUE_BY_DOMAIN, "params": json.dumps(params), **auth_params}
     ).encode()
     req = urllib.request.Request(
         MIXPANEL_JQL_URL,
         data=body,
         headers={
-            "Authorization": _basic_auth(secret),
+            "Authorization": authorization,
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
@@ -295,14 +297,15 @@ def call_jql_per_space_all(
         "event": event,
         "domains": domains,
     }
+    authorization, auth_params = _auth(secret)
     body = urllib.parse.urlencode(
-        {"script": _JQL_PER_SPACE_ALL, "params": json.dumps(params)}
+        {"script": _JQL_PER_SPACE_ALL, "params": json.dumps(params), **auth_params}
     ).encode()
     req = urllib.request.Request(
         MIXPANEL_JQL_URL,
         data=body,
         headers={
-            "Authorization": _basic_auth(secret),
+            "Authorization": authorization,
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
@@ -548,6 +551,13 @@ def main(argv: list[str]) -> int:
         out = run_per_space_all(secret, args.domains, args.window_days)
     elif args.cmd == "ab-metrics":
         out = run_ab_metrics(secret, args.window_days)
+        # macro_viewed totals here are raw rows and __unique counts users; from
+        # the December 2026 release both cover only the 10% user cohort.
+        frm, to = date_range(args.window_days)
+        note = boundary_note(AB_EVENTS_TOTAL + AB_EVENTS_UNIQUE, frm, to)
+        if note:
+            print(note + " macro_viewed raw counts and users are not comparable across the boundary;"
+                  " compare arms only within one side of it.", file=sys.stderr)
     else:
         parser.print_help()
         return 1

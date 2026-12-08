@@ -1,6 +1,6 @@
 // src/utils/analytics/trackAnalyticsEvent.ts
 
-import mixpanel from "mixpanel-browser";
+import mixpanel, { MIXPANEL_RECORDER_SRC } from "./mixpanelClient";
 import {
   getClientDomain,
   getSpaceKey,
@@ -9,9 +9,11 @@ import forgeGlobal from "@/model/globals/forgeGlobal";
 import type { AnalyticsEventName, SessionReplayEventSource } from "./catalog";
 import type { AnalyticsProperties } from "./types";
 import type { SpaceAdmin } from "@/model/SpaceAdmin";
-import { isCurrentPageDemoPage } from "./demoPageStatus";
+import { getCurrentPageMarkers } from "./demoPageStatus";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
+import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface } from "./clarityReplay";
 import { decideSample } from "./eventSampling";
+import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
 import {
   isNovemberReplayBudgetActive,
@@ -211,6 +213,16 @@ function _forcedReplaySource(
   ) {
     return "first_authoring";
   }
+  // The Lite licence-inactive macro notice (item 236) reuses
+  // license_notice_shown but never forces a replay: it shows on every macro of
+  // a site about to lose the app, and the forced-replay budget is for the
+  // paywall and no-licence notices.
+  if (
+    eventName === "license_notice_shown" &&
+    callerProps.license_notice_basis === "lite_licence_inactive"
+  ) {
+    return undefined;
+  }
   return FORCED_REPLAY_SOURCES[eventName];
 }
 
@@ -382,6 +394,9 @@ function _initMixpanel(): Promise<void> {
         // headers, no bodies — so diagram content never enters the recording.
         record_console: true,
         record_network: true,
+        // Load the replay recorder from our bundle, and only when a recording
+        // starts (see mixpanelClient.ts).
+        recorder_src: MIXPANEL_RECORDER_SRC,
       });
       mixpanel.register({ analytics_init_ms: performance.now() - startedAt });
       // Stamp every event with the resolved rate + why, so the throttle and
@@ -390,6 +405,14 @@ function _initMixpanel(): Promise<void> {
         session_replay_percent: percent,
         session_replay_source: source,
       });
+      // Clarity replay (editor + fullscreen, flag- and geo-gated). Not awaited:
+      // its flag and geo checks must not delay Mixpanel. Events sent before it
+      // settles carry no clarity_* property.
+      // Re-read after it settles: a host may have asked for a surface
+      // meanwhile (startClarityReplayFor), and its run is the one to report.
+      void startClarityReplay()
+        .then(() => startClarityReplay())
+        .then(_registerClarityOutcome);
       if (replayConfigTimedOut) {
         // Fired after init so it actually leaves; not awaited because it
         // awaits this very promise.
@@ -547,20 +570,21 @@ function _getContentIdentifiers(): {
 }
 
 // Enriches macro_* events with `is_demo_page: true` when the current macro
-// lives on a Diagramly demo page (tagged via page property on creation).
-// The lookup is cached per page id; first call costs one Confluence REST
-// hit, subsequent macro views on the same page reuse the cached value.
+// lives on a Diagramly demo page, and `is_sample_page: true` when it lives on
+// the sample page created at install (both tagged via page property). The
+// lookup is one Confluence REST hit per page id, cached; later macro events on
+// the same page reuse it.
 async function _getDemoPageTelemetry(
   eventName: AnalyticsEventName
-): Promise<Pick<AnalyticsProperties, "is_demo_page">> {
+): Promise<Pick<AnalyticsProperties, "is_demo_page" | "is_sample_page">> {
   if (!eventName.startsWith("macro_")) {
     return {};
   }
 
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const isDemo = await Promise.race([
-      isCurrentPageDemoPage(),
+    const markers = await Promise.race([
+      getCurrentPageMarkers(),
       new Promise<typeof DEMO_PAGE_TELEMETRY_TIMED_OUT>((resolve) => {
         timeout = setTimeout(
           () => resolve(DEMO_PAGE_TELEMETRY_TIMED_OUT),
@@ -568,10 +592,13 @@ async function _getDemoPageTelemetry(
         );
       }),
     ]);
-    if (isDemo === DEMO_PAGE_TELEMETRY_TIMED_OUT) {
+    if (markers === DEMO_PAGE_TELEMETRY_TIMED_OUT) {
       return {};
     }
-    return isDemo ? { is_demo_page: true } : {};
+    return {
+      ...(markers.demo ? { is_demo_page: true } : {}),
+      ...(markers.sample ? { is_sample_page: true } : {}),
+    };
   } catch {
     return {};
   } finally {
@@ -608,9 +635,13 @@ export async function _awaitableTrackAnalyticsEvent(
 
     const contentIds = _getContentIdentifiers();
 
+    // Final keep probability = emit-site stage (caller's sample_rate) x the
+    // name-level stage, so a count always extrapolates as sum(1 / sample_rate).
+    const callerRate = typeof callerProps.sample_rate === "number" ? callerProps.sample_rate : 1;
+    const finalRate = roundSampleRate(callerRate * sample.rate);
     const enriched: Record<string, unknown> = {
       ...callerProps,
-      ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
+      ...(finalRate < 1 ? { sample_rate: finalRate } : {}),
       user_account_id:
         callerProps.user_account_id ?? _getCurrentUserAccountId(),
       client_domain:
@@ -647,6 +678,31 @@ export async function _awaitableTrackAnalyticsEvent(
   }
 }
 
+function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityReplayResult): void {
+  // Super-properties persist per origin, so ids from another iframe's
+  // recording would otherwise ride on this iframe's events.
+  if (!sessionId) mixpanel.unregister("clarity_session_id");
+  if (!replayUrl) mixpanel.unregister("clarity_replay_url");
+  mixpanel.register({
+    clarity_replay_outcome: outcome,
+    ...(sessionId ? { clarity_session_id: sessionId } : {}),
+    ...(replayUrl ? { clarity_replay_url: replayUrl } : {}),
+  });
+}
+
+/**
+ * Asks for a Clarity recording of an iframe that is not recorded by default
+ * (the insert-hint page banner). Same flag and geo gates; never throws.
+ */
+export function startClarityReplayFor(surface: ClarityReplaySurface): void {
+  void startClarityReplay({ surface })
+    .then(async (result) => {
+      await _initMixpanel();
+      _registerClarityOutcome(result);
+    })
+    .catch((e) => console.debug("[analytics] clarity replay registration failed", e));
+}
+
 export function trackAnalyticsEvent(
   eventName: AnalyticsEventName,
   properties: AnalyticsProperties
@@ -675,6 +731,37 @@ export async function trackAnalyticsEventBeforeUnload(
     transport: "sendBeacon",
     send_immediately: true,
   });
+}
+
+/**
+ * For an event tracked right before view.submit / view.close: the commit can
+ * destroy the iframe at once, so an event still being enriched or waiting in
+ * Mixpanel's batch queue (flushed every 5 s) never leaves (#112: on
+ * 2026-12-07 every create-path diagram_sync_deferred was lost while the viewer
+ * events of the same diagram arrived). Hands the event to sendBeacon and
+ * resolves; never rejects, and gives up waiting after `timeoutMs` so a slow
+ * analytics init cannot hold Publish.
+ */
+export const TRACK_BEFORE_COMMIT_TIMEOUT_MS = 1000;
+
+export async function trackBeforeCommit(
+  eventName: AnalyticsEventName,
+  properties: AnalyticsProperties,
+  timeoutMs = TRACK_BEFORE_COMMIT_TIMEOUT_MS
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      trackAnalyticsEventBeforeUnload(eventName, properties),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } catch {
+    // telemetry only
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**

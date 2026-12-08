@@ -1,4 +1,5 @@
 import api, { getAppContext, invokeRemote, route } from '@forge/api';
+import { isSamplePageDiagramRaw } from './utils/samplePageContent';
 
 /**
  * Daily, tenant-wide macro inventory for the Lite Forge app.
@@ -33,6 +34,7 @@ export type CountField =
   // such row would land in `unknown` with parseStatus 'unknown_diagram_type',
   // i.e. indistinguishable from genuinely corrupt content.
   | 'asyncapi'
+  | 'markdown'
   | 'unknown';
 
 export type FailureStage =
@@ -66,6 +68,7 @@ export interface MacroCounts {
   mermaid: number;
   plantuml: number;
   asyncapi: number;
+  markdown: number;
   unknown: number;
 }
 
@@ -156,6 +159,7 @@ const COUNT_FIELDS: readonly CountField[] = [
   'mermaid',
   'plantuml',
   'asyncapi',
+  'markdown',
   'unknown',
 ];
 
@@ -196,6 +200,7 @@ export function emptyCounts(): MacroCounts {
     mermaid: 0,
     plantuml: 0,
     asyncapi: 0,
+    markdown: 0,
     unknown: 0,
   };
 }
@@ -299,6 +304,7 @@ export function normalizeDiagramType(value: unknown): CountField {
     // DiagramType.AsyncApi is the string 'AsyncAPI' — matched here lowercased,
     // like OpenAPI above.
     case 'asyncapi': return 'asyncapi';
+    case 'markdown': return 'markdown';
     default: return 'unknown';
   }
 }
@@ -591,6 +597,12 @@ async function invokeRemoteJson(
   throw new SnapshotFailure(stage, 'unknown', 'Snapshot Remote request failed');
 }
 
+function isSamplePageContent(content: unknown): boolean {
+  if (!content || typeof content !== 'object') return false;
+  const value = content as { pageId?: unknown; body?: { raw?: { value?: unknown } } };
+  return isSamplePageDiagramRaw(value.body?.raw?.value, value.pageId);
+}
+
 async function scanType(
   deps: ScannerDependencies,
   type: string,
@@ -611,8 +623,11 @@ async function scanType(
         now: deps.now,
       },
     );
+    // Diagrams created by the install sample page do not count (same rule as
+    // the client MacroMetrics collector).
+    const counted = page.results.filter((content) => !isSamplePageContent(content));
     const safeRows = await Promise.all(
-      page.results.map((content) => toPrivacySafeRow(content, type, deps.tenantScope)),
+      counted.map((content) => toPrivacySafeRow(content, type, deps.tenantScope)),
     );
     for (const item of safeRows) {
       const rows = grouped.get(item.spaceId) || [];

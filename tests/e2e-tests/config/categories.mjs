@@ -755,6 +755,7 @@ export const CATEGORIES = [
       "sequence-create:3 \u2014 Mermaid tab switches editor mode",
       "sequence-create:4 \u2014 PlantUML tab switches editor mode",
       "sequence-create:5 \u2014 Publish stays disabled while the title is empty (AI title unavailable)",
+      "sequence-create:5b \u2014 with local-first-sync-enabled ON, Publish stays enabled while the title is empty",
       "sequence-create:9 \u2014 dirty draft survives header close"
     ],
     "negative_examples": [

@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import path from 'node:path'
 import ts from 'typescript'
-import mixpanel from 'mixpanel-browser'
+import mixpanel from '@/utils/analytics/mixpanelClient'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { _awaitableTrackEvent, _resetLegacyMixpanelForTesting, addonKey, addonKeyForProductType, getUrlParam, getLocalStorageKey, getLocalState, setLocalState } from './window';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { normalizeProductType } from '@/utils/analytics/productType';
 
 // Mock dependencies
-vi.mock('mixpanel-browser', () => ({
+vi.mock('@/utils/analytics/mixpanelClient', () => ({
+  MIXPANEL_RECORDER_SRC: 'https://app.test/assets/mixpanel-recorder.min.js',
   default: {
     init: vi.fn(),
     identify: vi.fn(),
@@ -46,6 +47,8 @@ describe('window utils', async () => {
     // Reset window.location
     window.location = new URL('https://example.com') as any
     // Reset window.globals
+    // The 'missing user ID' test nulls this on the shared object.
+    mockGlobals.apWrapper.currentUser = { atlassianAccountId: 'test-user-123' }
     // @ts-ignore
     window.globals = mockGlobals
     // Reset localStorage
@@ -127,6 +130,22 @@ describe('window utils', async () => {
         .mock.calls.find((c) => c[0] === 'test-action')
       expect(call).toBeTruthy()
       expect(call![1]).not.toHaveProperty('sample_rate')
+    })
+
+    it('drops searchDiagramsForge info and still sends its errors at full rate', async () => {
+      for (const when of ['2026-09-15T00:00:00Z', '2026-12-10T00:00:00Z']) {
+        vi.mocked(Date.now).mockReturnValue(Date.parse(when))
+        vi.clearAllMocks()
+        const rnd = vi.spyOn(Math, 'random').mockReturnValue(0) // a keep roll for any rate > 0
+        await _awaitableTrackEvent('found 3 diagrams', 'searchDiagramsForge', 'info')
+        expect(mixpanel.track).not.toHaveBeenCalled()
+        await _awaitableTrackEvent('{"status":500}', 'searchDiagramsForge', 'error')
+        const call = vi.mocked(mixpanel.track).mock.calls.find((c) => c[0] === 'searchDiagramsForge')
+        expect(call).toBeTruthy()
+        expect(call![1]).toMatchObject({ event_category: 'error', event_label: '{"status":500}' })
+        expect(call![1]).not.toHaveProperty('sample_rate')
+        rnd.mockRestore()
+      }
     })
 
     it('never down-samples error events, even for a sampled action (conf-app#267)', async () => {
@@ -285,6 +304,14 @@ describe('window utils', async () => {
         expect.any(Error)
       )
       consoleErrorSpy.mockRestore()
+    })
+
+    it('points the async replay recorder at our bundled copy', async () => {
+      _resetLegacyMixpanelForTesting()
+      await _awaitableTrackEvent('test-label', 'test-action', 'analytics')
+      expect(mixpanel.init).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        recorder_src: 'https://app.test/assets/mixpanel-recorder.min.js',
+      }))
     })
 
     it('should initialize Mixpanel and track events', async () => {

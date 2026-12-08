@@ -4,7 +4,7 @@
 import { setup, type Args, type Meta, type StoryObj } from '@storybook/vue3-vite'
 // @ts-expect-error -- resolved by Storybook's Vite pipeline
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import mixpanel from 'mixpanel-browser'
+import mixpanel from '@/utils/analytics/mixpanelClient'
 import { FeatureFlags } from '@forge/bridge'
 import GenericViewer from './GenericViewer.vue'
 import GraphPageNav from './GraphPageNav.vue'
@@ -12,6 +12,7 @@ import DiagramPortal from '@/components/DiagramPortal.vue'
 import Sequence from '@/components/Sequence.vue'
 import Mermaid from '@/components/Mermaid.vue'
 import PlantUml from '@/components/PlantUml.vue'
+import OpenApiViewer from './OpenApiViewer.vue'
 import store from '@/model/store2'
 import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
@@ -21,7 +22,9 @@ import { resetFeatureFlagsForTests } from '@/apis/aiTitleFeatureFlag'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadMermaid'
 import { __resetEditGateCache } from '@/utils/guardEditClick'
+import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
 import { PI_MAGIC_SYNTHETIC_ARTIFACT, PI_MAGIC_SYNTHETIC_SOURCE } from './fixtures/piMagicSynthetic'
+import { MCP_BUTTON_LABEL, MCP_BUTTON_VARIANT_OVERRIDE_KEY, type McpButtonVariant } from '@/composables/agentLink/mcpButtonExperiment'
 
 // Header.stories.ts's `{ template: '<story/>', app: (app) => app.use(store) }`
 // decorator idiom does NOT install the plugin on @storybook/vue3-vite 10.4's
@@ -37,7 +40,7 @@ setup((app: { use(plugin: typeof store): unknown }) => {
 
 /**
  * Stories for the macro viewer HEADER (.viewer-edge-top in GenericViewer.vue):
- * the title area (title, EMBED chip, READ-ONLY recovered chip) and the
+ * the title area (title, EMBED chip, recovered icon) and the
  * top-right action row (Edit, View Source, Connect MCP, More, Fullscreen).
  *
  * GenericViewer is mounted for real (not a structural facsimile) — same
@@ -300,6 +303,8 @@ function configureStory(options: {
   accountId?: string
 } = {}) {
   resetStubResponses()
+  // Each story picks its own Connect MCP button-test arm (or the hashed default).
+  try { localStorage.removeItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY) } catch { /* storage blocked */ }
   stubFeatureFlags(Boolean(options.architectureTokensEnabled))
   stubForge(options.moduleKey, Boolean(options.architectureTokensEnabled), options.customContentId, options.accountId)
   if (options.architectureTokensEnabled) {
@@ -552,7 +557,7 @@ const meta: Meta<typeof GenericViewer> = {
       description: {
         component:
           'The macro viewer as a reader meets it on a Confluence page. The header row ' +
-          '(.viewer-edge-top): title, EMBED and READ-ONLY chips, and the hover-revealed actions — ' +
+          '(.viewer-edge-top): title, EMBED chip and recovered icon, and the hover-revealed actions — ' +
           'Edit, View Source, Connect MCP (which opens the MCP setup dialog), More and ' +
           'Fullscreen. Then the surfaces below it: the View Source sheet inline and fullscreen, ' +
           'Mermaid pan and zoom across all three surfaces, the load-failed recovery panel, the ' +
@@ -808,6 +813,99 @@ export const MermaidFullscreenPanZoom: Story = {
     await expect(canvas.queryByRole('button', { name: 'Reset view' })).toBeNull()
     await expect(canvas.getByRole('button', { name: 'Zoom out' })).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Zoom in' })).toBeVisible()
+  },
+}
+
+/** Scale of the svg-pan-zoom viewport group, read from its transform attribute. */
+function panZoomScale(): number | null {
+  const group = document.querySelector('.diagram-viewport .svg-pan-zoom_viewport')
+  const match = /matrix\(\s*([-\d.e]+)/.exec(group?.getAttribute('transform') ?? '')
+  return match ? Number(match[1]) : null
+}
+
+/**
+ * The Fullscreen dialog can lose its width for a moment while Confluence resizes
+ * it. svg-pan-zoom then fits the diagram at scale 0, and every later zoom inverts
+ * that singular matrix: "Failed to execute 'inverse' on 'SVGMatrix'", and the
+ * canvas stays blank after the width comes back. The diagram must come back.
+ */
+export const MermaidFullscreenZeroWidthResize: Story = {
+  name: 'Fullscreen — Mermaid survives a zero-width resize',
+  parameters: { layout: 'fullscreen' },
+  loaders: MermaidFullscreenPanZoom.loaders,
+  decorators: MermaidFullscreenPanZoom.decorators,
+  render: (args: Args) => renderMermaidViewer(args),
+  play: async () => {
+    const canvas = within(document.body)
+    await canvas.findByRole('toolbar', { name: 'Mermaid zoom controls' })
+    await waitFor(() => expect(panZoomScale()).toBeGreaterThan(0))
+
+    const errors: string[] = []
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.message)
+      event.preventDefault()
+    }
+    window.addEventListener('error', onError)
+    const nextFrames = () => new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    })
+    try {
+      const viewport = document.querySelector<HTMLElement>('.diagram-viewport')
+      if (!viewport) throw new Error('diagram viewport not rendered')
+      viewport.style.width = '0px'
+      await nextFrames()
+      await nextFrames()
+      // A zoom while the box has no width (wheel, toolbar) must not throw either.
+      await userEvent.click(canvas.getByRole('button', { name: 'Zoom in' }))
+      viewport.style.removeProperty('width')
+      await nextFrames()
+      await nextFrames()
+      await expect(errors).toEqual([])
+      await waitFor(() => expect(panZoomScale()).toBeGreaterThan(0))
+    } finally {
+      window.removeEventListener('error', onError)
+    }
+  },
+}
+
+/**
+ * Fullscreen while the Lite site-policy notice applies (the server said the
+ * watermark applies). Fullscreen shows the watermark only: the notice strip
+ * stays on the inline macro, where the reader saw it before opening Fullscreen.
+ * Counts are invented.
+ */
+export const MermaidFullscreenLicenseNotice: Story = {
+  name: 'Fullscreen — Mermaid under the Lite license notice (watermark only)',
+  parameters: { layout: 'fullscreen' },
+  loaders: MermaidFullscreenPanZoom.loaders,
+  decorators: [
+    () => {
+      configureStory({
+        diagramType: DiagramType.Mermaid,
+        title: 'Idea to Ship',
+        mermaidCode: SAMPLE_MERMAID_WIDE,
+        fullscreenMode: true,
+      })
+      ;(useCustomerSuccessService as any).__resetForTests()
+      stubResponses.remote.push({
+        match: '/api/space-status',
+        body: {
+          isPaid: false,
+          decisionKnown: true,
+          enforcement: {
+            stage: 'watermark', count: 59228, limit: 100,
+            effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+          },
+        },
+      })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderMermaidViewer(args),
+  play: async () => {
+    const canvas = within(document.body)
+    await canvas.findByTestId('license-watermark', {}, { timeout: 15000 })
+    await expect(canvas.queryByTestId('license-notice-strip')).toBeNull()
   },
 }
 
@@ -1084,17 +1182,55 @@ export const ConnectMcpOpenApi = connectMcpStory(DiagramType.OpenApi, 'Payments 
 export const ConnectMcpAsyncApi = connectMcpStory(DiagramType.AsyncApi, 'Order events', 'AsyncAPI spec')
 export const ConnectMcpMarkdown = connectMcpStory(DiagramType.Markdown, 'Release notes', 'Markdown document')
 
+/**
+ * The Connect MCP button test (mcpButtonExperiment.ts), seen at rest — no
+ * hover. Control: labelled "MCP" and hidden until hover, like before. The
+ * outcome_label arm: labelled "Use with AI", and visible at rest for someone
+ * who can edit the diagram; a reader still gets the hover header.
+ */
+function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: string): Story {
+  return {
+    name,
+    decorators: [
+      () => {
+        configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', mermaidCode: SAMPLE_MERMAID })
+        try {
+          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, variant)
+          // The pin's permission answer is cached per page and account; start fresh.
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+        } catch { /* storage blocked */ }
+        // The treatment arm asks Confluence whether this person can edit the page.
+        stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
+        return { template: '<story />' }
+      },
+    ],
+    render: (args: Args) => renderViewer(args, 'Mermaid diagram preview'),
+    play: async () => {
+      const canvas = within(document.body)
+      const btn = await canvas.findByTestId('connect-mcp-btn')
+      await expect(btn).toHaveAttribute('data-mcp-variant', variant)
+      await expect(btn).toHaveTextContent(MCP_BUTTON_LABEL[variant])
+      const pinned = variant === 'outcome_label' && canEdit
+      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(pinned ? '1' : '0'))
+    },
+  }
+}
+
+export const ConnectMcpTestControl = connectMcpTestStory('control', true, 'Connect MCP test — control, at rest')
+export const ConnectMcpTestOutcomeEditor = connectMcpTestStory('outcome_label', true, 'Connect MCP test — "Use with AI", editor at rest')
+export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', false, 'Connect MCP test — "Use with AI", reader at rest')
+
 // ---------------------------------------------------------------------------
 // 5. RecoveredReadOnly — orphan-recovered diagram
 // ---------------------------------------------------------------------------
 
 /**
- * diagram.recoveredFromOrphan = true (ZEN-1170 Defect 2b): the READ-ONLY
- * chip appears next to the title, the recovery banner explains how to save
+ * diagram.recoveredFromOrphan = true (ZEN-1170 Defect 2b): an icon-only
+ * recovered chip (tooltip, IMPACT-MAP F41) appears next to the title, the recovery banner explains how to save
  * changes, and Edit is disabled (title carries the steer-to-page-editor copy).
  */
 export const RecoveredReadOnly: Story = {
-  name: 'Recovered from backup — READ-ONLY chip and banner',
+  name: 'Recovered from backup — recovered icon and banner',
   decorators: [
     () => {
       configureStory({
@@ -1110,13 +1246,13 @@ export const RecoveredReadOnly: Story = {
   play: async () => {
     await revealHeader()
     const canvas = within(document.body)
-    await expect(canvas.getByText('READ-ONLY')).toBeVisible()
+    await expect(canvas.getByRole('status', { name: 'Recovered copy. Save it from the page editor.' })).toBeVisible()
     await expect(await canvas.findByTestId('recovered-banner')).toHaveTextContent('Recovered from backup.')
     const editBtn = canvas.getByRole('button', { name: 'Edit' })
     await expect(editBtn).toBeDisabled()
     await expect(editBtn).toHaveAttribute(
       'title',
-      'This diagram was recovered from a backup. To save changes, click Edit on the page (top right), then click Edit on this macro.',
+      'Recovered copy. Save it from the page editor.',
     )
   },
 }
@@ -1209,6 +1345,104 @@ export const SourcePanelFullscreen: Story = {
     })
   },
 }
+
+// P4 — OpenAPI View Source. The panel shows the stored spec text unchanged
+// (YAML stays YAML). The real OpenApiViewer renders Swagger UI under it.
+const SAMPLE_OPENAPI = `openapi: 3.0.0
+info:
+  title: Payments API
+  version: 1.0.0
+paths:
+  /payments:
+    get:
+      summary: List payments
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create a payment
+      responses:
+        '201':
+          description: Created
+`
+
+// About 13,000 lines: the largest spec size the P4 design calls out. No
+// truncation; the panel scrolls and Copy takes the full text.
+function largeOpenApiSpec(pathCount: number): string {
+  const lines = ['openapi: 3.0.0', 'info:', '  title: Large API', '  version: 1.0.0', 'paths:']
+  for (let i = 0; i < pathCount; i++) {
+    lines.push(
+      `  /resource-${i}:`,
+      '    get:',
+      `      summary: Read resource ${i}`,
+      '      responses:',
+      "        '200':",
+      '          description: OK',
+    )
+  }
+  return lines.join('\n') + '\n'
+}
+
+function renderOpenApiViewer() {
+  return {
+    components: { OpenApiViewer },
+    template: '<OpenApiViewer />',
+  }
+}
+
+function openApiSourceStory(name: string, code: string, fullscreenMode: boolean, expectedLines: number): Story {
+  return {
+    name,
+    decorators: [
+      () => {
+        configureStory({ diagramType: DiagramType.OpenApi, title: 'Payments API', code, fullscreenMode })
+        return { template: '<story />' }
+      },
+    ],
+    render: () => renderOpenApiViewer(),
+    play: async () => {
+      // Swagger UI loads and lays out after mount, and the header re-stages
+      // when the frame width settles. Revealing the header before that races it.
+      await waitFor(() => {
+        if (!document.querySelector('#swagger-ui .info')) throw new Error('Swagger UI not rendered yet')
+      }, { timeout: 15000 })
+      await revealHeader()
+      const canvas = within(document.body)
+      await userEvent.click(await canvas.findByTestId('view-source-btn'))
+      const panel = await canvas.findByTestId('view-source-panel')
+      await expect(within(panel).getByText('Diagram source · OpenAPI')).toBeVisible()
+      await expect(within(panel).getByTestId('view-source-code').textContent).toBe(code)
+      await expect(within(panel).getByTestId('view-source-meta')).toHaveTextContent(`${expectedLines} lines`)
+    },
+  }
+}
+
+export const SourcePanelOpenApi = openApiSourceStory(
+  'Source panel — OpenAPI (inline)', SAMPLE_OPENAPI, false, SAMPLE_OPENAPI.trimEnd().split('\n').length,
+)
+export const SourcePanelOpenApiFullscreen = openApiSourceStory(
+  'Source panel — OpenAPI (fullscreen)', SAMPLE_OPENAPI, true, SAMPLE_OPENAPI.trimEnd().split('\n').length,
+)
+const LARGE_OPENAPI = largeOpenApiSpec(2166)
+
+// Inline, Swagger UI makes the macro as tall as its endpoint list. The panel
+// must stay a bounded sheet at the top, so its header, Close and Copy stay
+// in reach instead of sitting at the bottom of a page-long macro.
+export const SourcePanelOpenApiLargeInline: Story = {
+  ...openApiSourceStory('Source panel — OpenAPI, 13,001-line spec (inline)', LARGE_OPENAPI, false,
+    LARGE_OPENAPI.trimEnd().split('\n').length),
+  play: async (context) => {
+    await openApiSourceStory('', LARGE_OPENAPI, false, LARGE_OPENAPI.trimEnd().split('\n').length).play!(context)
+    const panel = document.querySelector<HTMLElement>('[data-testid="view-source-panel"]')!
+    const frame = document.querySelector<HTMLElement>('.viewer-frame')!
+    const panelHeight = panel.getBoundingClientRect().height
+    if (frame.getBoundingClientRect().height < 2000) throw new Error('fixture must make the macro taller than the panel cap')
+    if (panelHeight > 560) throw new Error(`inline panel is ${Math.round(panelHeight)}px tall; expected at most 560px`)
+  },
+}
+export const SourcePanelOpenApiLarge = openApiSourceStory(
+  'Source panel — OpenAPI, 13,001-line spec (fullscreen)', LARGE_OPENAPI, true, LARGE_OPENAPI.trimEnd().split('\n').length,
+)
 
 /** Export entry keeps the natural inline Sequence card in its fullscreen host. */
 export const ExportEntrySequenceFraming: Story = {
@@ -1529,7 +1763,8 @@ export const StagedHeaderGraphPages: Story = {
   },
 }
 
-/** The More (⋯) menu open: the former bottom-pill actions, then debug info. */
+/** The More (⋯) menu open: the former bottom-pill actions, then debug info.
+ *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */
 export const StagedHeaderMoreMenuOpen: Story = {
   name: 'Staged header — More menu open',
   args: { columnWidth: 760 },
@@ -1547,7 +1782,7 @@ export const StagedHeaderMoreMenuOpen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Copy diagram link', 'Export PNG', 'Versions', 'Download debug info',
+      'Copy diagram link', 'Export PNG', 'Download debug info',
     ])
     await expect(within(menu).queryByText('Copy page link')).toBeNull()
   },
@@ -1581,10 +1816,11 @@ export const StagedHeaderFullscreen: Story = {
     await expect(canvas.getByRole('button', { name: 'Export PNG' })).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
+    // Versions is developer-only (F70), so debug info stands alone.
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Versions', 'Download debug info',
+      'Download debug info',
     ])
-    await expect(within(menu).getByRole('separator')).toBeVisible()
+    await expect(within(menu).queryByRole('separator')).toBeNull()
   },
 }
 
@@ -1624,7 +1860,7 @@ export const HeaderMermaidFullscreen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'More', exact: true }))
     await expect(await canvas.findByRole('menuitemcheckbox', { name: /Relationship highlights/ })).toBeVisible()
     const items = canvas.getAllByRole('menuitem')
-    expect(items.map((item: HTMLElement) => item.textContent?.trim())).toEqual(['Versions', 'Download debug info'])
+    expect(items.map((item: HTMLElement) => item.textContent?.trim())).toEqual(['Download debug info'])
   },
 }
 
@@ -1696,4 +1932,98 @@ export const McpPromoFullscreenCard: Story = {
     await expect(card).toHaveTextContent('Draw diagrams from your AI tools')
     await expect(canvas.getByTestId('connect-mcp-btn')).toBeInTheDocument()
   },
+}
+
+// Eight participants and enough messages to open fitted by height, narrower
+// than the Fullscreen pane: the shape of the diagram in the 2026-12-03 Clarity
+// replay, written from scratch (the real one belongs to a customer).
+const SAMPLE_SEQUENCE_WIDE_TALL = `@Actor Customer
+Gateway
+AuthService
+OrderService
+PaymentService
+LedgerService
+NotificationService
+AuditLog
+Customer->Gateway.placeOrder(request) {
+  Gateway->AuthService.verifyToken(token)
+  Gateway->OrderService.createOrder(request) {
+    OrderService->PaymentService.authorise(amount) {
+      PaymentService->LedgerService.reserve(amount)
+      PaymentService->AuditLog.record("authorised")
+    }
+    if(authorised) {
+      OrderService->LedgerService.commit(orderId)
+      OrderService->NotificationService.sendConfirmation(orderId)
+    } else {
+      OrderService->NotificationService.sendFailure(orderId)
+    }
+    OrderService->AuditLog.record("order created")
+  }
+  loop(retry) {
+    Gateway->NotificationService.poll(orderId)
+  }
+  Gateway->AuditLog.record("request done")
+}`
+
+function sequenceFullscreenDecorator(code: string, extras: { byline?: boolean; watermark?: boolean } = {}) {
+  return () => {
+    configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
+    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899' })
+    if (extras.watermark) {
+      ;(useCustomerSuccessService as any).__resetForTests()
+      stubResponses.remote.push({
+        match: '/api/space-status',
+        body: {
+          isPaid: false,
+          decisionKnown: true,
+          enforcement: {
+            stage: 'watermark', count: 59228, limit: 100,
+            effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+          },
+        },
+      })
+    }
+    return { template: '<div style="height: 560px; display: flex; flex-direction: column;"><story /></div>' }
+  }
+}
+
+/** Fullscreen ZenUML at rest, two participants: the fitted layout zoom starts from. */
+export const SequenceFullscreenSmallAtRest: Story = {
+  name: 'Fullscreen — ZenUML small diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/** Fullscreen ZenUML at rest, a tall eight-participant diagram fitted by height. */
+export const SequenceFullscreenWideTallAtRest: Story = {
+  name: 'Fullscreen — ZenUML tall diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+const SAMPLE_SEQUENCE_VERY_WIDE =
+  Array.from({ length: 22 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}`).join('\n') + '\n' +
+  Array.from({ length: 21 }, (_, i) => `Service${String(i + 1).padStart(2, '0')}->Service${String(i + 2).padStart(2, '0')}: step ${i + 1}`).join('\n')
+
+/** Fullscreen ZenUML at rest, about 2200px wide: both ends must stay reachable by panning. */
+export const SequenceFullscreenVeryWideAtRest: Story = {
+  name: 'Fullscreen — ZenUML very wide diagram at rest',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_VERY_WIDE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+/**
+ * Fullscreen ZenUML with the byline under it and the Lite license watermark:
+ * a zoomed diagram that reaches past the column must stay under the watermark
+ * and must not paint over the byline row.
+ */
+export const SequenceFullscreenBylineAndWatermark: Story = {
+  name: 'Fullscreen — ZenUML with byline and license watermark',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL, { byline: true, watermark: true })],
+  render: () => renderZenUmlFullscreenViewer(),
 }

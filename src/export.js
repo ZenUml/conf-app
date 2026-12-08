@@ -134,6 +134,9 @@ export function extractExportContext(payload) {
   const customContentId = payload.context?.config?.customContentId
     ?? payload.extensionPayload?.config?.customContentId
     ?? null;
+  // ADR-0013: a flagged macro names its content by draftKey until it is Bound.
+  const rawDraftKey = payload.context?.config?.draftKey ?? payload.extensionPayload?.config?.draftKey ?? null;
+  const draftKey = typeof rawDraftKey === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(rawDraftKey) ? rawDraftKey : null;
 
   const attachmentName = customContentId ? `zenuml-${customContentId}.png` : null;
 
@@ -142,7 +145,7 @@ export function extractExportContext(payload) {
   // the first trackExportEvent call; default to 'none' ("not yet resolved")
   // so a caller that forgets the step still emits an explicit sentinel
   // instead of a silently absent property.
-  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, attachmentName, macroType: 'none' };
+  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, attachmentName, macroType: 'none' };
 }
 
 // ---------------------------------------------------------------------------
@@ -366,12 +369,66 @@ async function fetchPngDimensions(linksBase, downloadLink, attachmentName, pageI
   }
 }
 
+
+// ADR-0013 (review item 11): diagram content types of every variant, so a
+// flagged macro's draftKey can be resolved without knowing which app runs.
+const DRAFT_KEY_CONTENT_TYPES = [
+  'ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence',
+  'ac:com.zenuml.confluence-addon-lite:zenuml-content-graph',
+  'ac:com.zenuml.confluence-addon:zenuml-content-sequence',
+  'ac:com.zenuml.confluence-addon:zenuml-content-graph',
+  'ac:gptdock-confluence:gpt-custom-content-key',
+];
+
+/**
+ * The content a flagged macro (draftKey, no content id) names, looked up on
+ * the host page only (ADR-0013 5.4), newest when there are two. Null when not
+ * found or unreadable. Only runs for flagged macros, which are rare.
+ */
+export async function resolveDraftKeyContentId(pageId, draftKey) {
+  let best = null;
+  for (const type of DRAFT_KEY_CONTENT_TYPES) {
+    try {
+      let response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`);
+      for (let page = 0; response?.ok && page < 20; page++) {
+      const json = await response.json();
+      for (const child of json?.results ?? []) {
+        const raw = child?.body?.raw?.value;
+        if (typeof raw !== 'string' || !raw.includes(draftKey)) continue;
+        let body;
+        try { body = JSON.parse(raw); } catch { continue; }
+        if (body?.draftKey !== draftKey || !child?.id) continue;
+        const at = Date.parse(child?.version?.createdAt ?? '') || 0;
+        if (!best || at > best.at) best = { id: String(child.id), at };
+      }
+      // Follow pagination (review: the 250 cap must not hide content).
+      const next = json?._links?.next;
+      const base = json?._links?.base ?? '';
+      if (!next) break;
+      response = await api.asApp().requestConfluence(routeFromAbsolute(next.startsWith('http') ? next : `${base.replace(/\/wiki$/, '')}${next.startsWith('/wiki') ? next : `/wiki${next}`}`));
+      }
+    } catch (error) {
+      console.warn(`Export: draftKey lookup failed for ${type}`, error?.message ?? error);
+    }
+  }
+  return best?.id ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Export handler
 // ---------------------------------------------------------------------------
 
 export const handler = async (payload) => {
   const ctx = extractExportContext(payload);
+  // ADR-0013 (review item 11): a flagged macro exports the content its
+  // draftKey names on the host page.
+  if (!ctx.customContentId && ctx.draftKey && ctx.pageId) {
+    const found = await resolveDraftKeyContentId(ctx.pageId, ctx.draftKey);
+    if (found) {
+      ctx.customContentId = found;
+      ctx.attachmentName = `zenuml-${found}.png`;
+    }
+  }
   const { pageId, customContentId, attachmentName } = ctx;
 
   // #554 diagnostic — see redactPayloadShape above. Sampled, shape only.
@@ -495,7 +552,7 @@ export const handler = async (payload) => {
           png_export_placeholder_reason: stored.value.state,
           ...fallbackProps(fallbackInfo),
         });
-        return createErrorDocument(pngPlaceholderMessage(stored.value.state));
+        return createErrorDocument(PNG_PLACEHOLDER_MESSAGE);
       }
 
       // Failure telemetry still needs the real diagram type. The removed
@@ -519,7 +576,7 @@ export const handler = async (payload) => {
           ...joinKeyProps(ctx), png_export_state: 'missing', surface: 'backend',
         });
       }
-      return createErrorDocument("Diagram image not yet generated. Please open the Confluence page containing this diagram to generate it, then export again.");
+      return createErrorDocument(PNG_PLACEHOLDER_MESSAGE);
     }
 
     const attachment = attachmentsData.results[0];
@@ -582,16 +639,12 @@ export const handler = async (payload) => {
   }
 };
 
-export function pngPlaceholderMessage(state) {
-  switch (state) {
-    case 'generating': return 'Diagram image is being generated. Please export again shortly.';
-    case 'waiting_for_publish': return 'Diagram image is waiting for the Confluence page to be published. Publish the page, then export again.';
-    case 'generation_failed': return 'Diagram image generation failed. Open the diagram page to retry, then export again.';
-    case 'upload_denied': return 'Diagram image could not be attached because permission was denied. Ask a page editor to open the diagram, then export again.';
-    case 'upload_failed': return 'Diagram image upload failed. Open the diagram page to retry, then export again.';
-    default: return 'Diagram image is missing. Open the diagram page to generate it, then export again.';
-  }
-}
+// The reader of an exported PDF or Word file cannot act on a cause, and none
+// of these states is a proven admin-only cause (ADR-0013 E1; upload_denied is
+// any 401/403). One neutral line for every state; the state itself is in
+// telemetry (png_export_placeholder_reason). IMPACT-MAP F39.
+export const PNG_PLACEHOLDER_MESSAGE = "Diagram image isn't available in this export yet.";
+
 
 // ---------------------------------------------------------------------------
 // ADF helpers

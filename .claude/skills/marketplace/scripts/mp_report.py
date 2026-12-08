@@ -172,6 +172,57 @@ def aggregate_tx_by_app(txs):
     return out
 
 
+def _designated_row(rows):
+    """Index (into `rows`, a list of (index, licence)) of the row that takes a subscription's
+    transactions that match no row's entitlement: active first, then the latest maintenance
+    end, then the first row in export order."""
+    best = None
+    for pos, (i, r) in enumerate(rows):
+        k = (r.get("status") == "active", r.get("maintenanceEndDate") or "", -pos)
+        if best is None or k > best[0]:
+            best = (k, i)
+    return best[1]
+
+
+def aggregate_tx_by_license(lics, txs):
+    """One transaction aggregate per licence row, aligned with `lics` ({} for a row with none).
+
+    A site can hold two licence rows of one app: an ended COMMERCIAL entitlement and a new
+    LEGACY_FREE one after a reinstall. Joining the (cloudId, addonKey) aggregate onto each row
+    gave both rows the site's whole history, so `whois` reported $100.24 for a site that paid
+    $50.12 and the free row read "LAPSED — was paying" (2026-12-03). Each transaction goes to
+    the row that carries its appEntitlementNumber; one that matches no row (no number, or a
+    number no licence row carries) goes to one designated row of its (cloudId, addonKey). Every
+    transaction of a licensed subscription is counted exactly once.
+
+    A row without a cloudId (Server / Data Center) is not a cloud site and carries no entitlement
+    number either, so no transaction can be tied to it: it gets {}. The old cloudId join gave all
+    67 such rows the same null-cloudId bucket in the 2026-12-03 snapshot."""
+    rows_by_key = defaultdict(list)
+    for i, r in enumerate(lics):
+        if not r.get("cloudId"):
+            continue
+        rows_by_key[(r.get("cloudId"), r.get("addonKey"))].append((i, r))
+    ent_row, fallback = {}, {}
+    for key, rows in rows_by_key.items():
+        fallback[key] = _designated_row(rows)
+        for i, r in rows:
+            ent = r.get("appEntitlementNumber")
+            if ent and (key, ent) not in ent_row:     # same number on two rows -> first row only
+                ent_row[(key, ent)] = i
+    per_row = defaultdict(list)
+    for t in txs:
+        key = (t.get("cloudId"), t.get("addonKey"))
+        if key not in fallback:
+            continue                                  # no licence row for this subscription
+        i = ent_row.get((key, t.get("appEntitlementNumber")), fallback[key])
+        per_row[i].append(t)
+    out = [{} for _ in lics]
+    for i, group in per_row.items():
+        out[i] = next(iter(aggregate_tx(group).values()))   # one cloudId per group
+    return out
+
+
 def billing_of(a):
     # The CURRENT cycle, not the lifetime majority: maymobility ran 28 monthly cycles before
     # switching to Annual in 2024-07, so a count-based vote called its $841.50/yr renewal
@@ -290,15 +341,21 @@ def load(app, auth, with_tx=True):
     return lic, agg
 
 
+def load_per_license(app, auth):
+    """Licences plus one transaction aggregate per licence row (see aggregate_tx_by_license)."""
+    lic = [r for r in export("licenses", auth, addon=addon_filter(app)) if keep_addon(r, app)]
+    txs = [t for t in export("sales/transactions", auth, addon=addon_filter(app)) if keep_addon(t, app)]
+    return lic, aggregate_tx_by_license(lic, txs)
+
+
 # ----- subcommands -------------------------------------------------------------
 def cmd_renewals(args, auth):
-    lic, agg = load(args.app, auth)
+    lic, aggs = load_per_license(args.app, auth)
     f0, f1 = pdate(args.frm), pdate(args.to)
     rows = []
-    for r in lic:
+    for r, a in zip(lic, aggs):
         me = pdate(r.get("maintenanceEndDate"))
         if not (me and f0 <= me <= f1): continue
-        cid = r.get("cloudId"); a = agg.get(cid, {})
         bill = billing_of(a) if a else "-"
         vendor = a.get("vendor", 0) if a else 0
         if args.billing != "any" and bill.lower() != args.billing: continue
@@ -319,10 +376,9 @@ def cmd_renewals(args, auth):
 
 def cmd_overdue(args, auth):
     today = pdate(args.asof) or datetime.date.today()
-    lic, agg = load(args.app, auth)
+    lic, aggs = load_per_license(args.app, auth)
     rows = []
-    for r in lic:
-        cid = r.get("cloudId"); a = agg.get(cid, {})
+    for r, a in zip(lic, aggs):
         me = pdate(r.get("maintenanceEndDate"))
         paid_thru = a.get("paid_thru") if a else None
         flags = []
@@ -460,6 +516,110 @@ def cmd_radar(args, auth):
     _print_table(evals_expired, ["expires", "days_ago", "app", "tier", "converted", "company", "host", "entitlement"])
 
 
+ARR_PENDING_DAYS = 7                                 # a renewal this late is settlement lag, not churn
+APP_LABELS = {APPS["full"]: "Full", APPS["lite"]: "Lite", APPS["diagramly"]: "Diagramly",
+              APPS["asyncapi"]: "AsyncAPI"}
+
+
+def _daily_rate(txs, day):
+    """Sum of each charge's per-day price over the charges whose service period covers `day`.
+    Refunds are negative charges, so a refunded duplicate cancels itself. A monthly line of a
+    normal cycle length counts as amount*12/365 a day, so 30- and 31-day months agree."""
+    lp = vd = 0.0
+    for t in txs:
+        p = t.get("purchaseDetails", {})
+        s, e = pdate(p.get("maintenanceStartDate")), pdate(p.get("maintenanceEndDate"))
+        if not (s and e) or not (s <= day < e): continue
+        days = (e - s).days
+        if days <= 0: continue
+        if p.get("billingPeriod") == "Monthly" and 27 <= days <= 31:
+            per = 12 / 365
+        else:
+            per = 1 / days
+        lp += float(p.get("purchasePrice", 0) or 0) * per
+        vd += float(p.get("vendorAmount", 0) or 0) * per
+    return lp, vd
+
+
+def subscription_arr(txs, asof):
+    """Run-rate ARR of ONE (cloudId, addonKey) subscription on `asof`.
+
+    Uses every charge that covers the date, not "the latest transaction": a cycle often posts a
+    same-day true-up next to the real renewal, an annual order can be split into several lines,
+    and a duplicate order can be refunded. All three broke a latest-line ARR on 2026-12-01.
+    A subscription whose paid coverage ended within ARR_PENDING_DAYS keeps its last rate and is
+    flagged `pending` (the renewal is usually posted a day or two late)."""
+    lp, vd = _daily_rate(txs, asof)
+    pending = False
+    if lp <= 0:
+        ends = [pdate(t.get("purchaseDetails", {}).get("maintenanceEndDate")) for t in txs
+                if float(t.get("purchaseDetails", {}).get("purchasePrice", 0) or 0) > 0]
+        ends = [e for e in ends if e and e <= asof]
+        if ends and (asof - max(ends)).days <= ARR_PENDING_DAYS:
+            lp, vd = _daily_rate(txs, max(ends) - datetime.timedelta(days=1))
+            pending = lp > 0
+    billing = "-"
+    covering = [t for t in txs if (t.get("purchaseDetails", {}).get("purchasePrice", 0) or 0) > 0]
+    if covering:
+        last = max(covering, key=lambda t: (t["purchaseDetails"].get("maintenanceEndDate", ""),
+                                            t["purchaseDetails"].get("purchasePrice", 0)))
+        billing = last["purchaseDetails"].get("billingPeriod", "-")
+    if lp <= 0.005:
+        return {"list": 0, "vendor": 0, "pending": False, "billing": billing}
+    return {"list": round(lp * 365, 2), "vendor": round(vd * 365, 2), "pending": pending, "billing": billing}
+
+
+def cmd_arr(args, auth):
+    """Run-rate ARR across the revenue apps: one row per active (tenant, app) subscription,
+    valued from the charges covering the as-of date (see subscription_arr). List price and
+    vendor amount are separate because Atlassian's cut changes over time. Internal sites are
+    excluded. `--app` narrows the apps (default here: all)."""
+    asof = pdate(args.asof) or datetime.date.today()
+    # The global --app default is 'full', but ARR means the whole business: use all apps
+    # unless --app was actually passed.
+    app = args.app if any(a == "--app" or a.startswith("--app=") for a in sys.argv[1:]) else "all"
+    lic = [r for r in export("licenses", auth, addon=None) if keep_addon(r, app)]
+    txs = [t for t in export("sales/transactions", auth, addon=None) if keep_addon(t, app)]
+    groups = defaultdict(list)
+    for t in txs:
+        groups[(t.get("cloudId"), t.get("addonKey"))].append(t)
+    rows, seen = [], set()
+    for r in lic:
+        host = r.get("cloudSiteHostname") or ""
+        key = (r.get("cloudId"), r.get("addonKey"))
+        if r.get("status") != "active" or host.split(".")[0] in INTERNAL_HOSTS or key in seen: continue
+        seen.add(key)
+        v = subscription_arr(groups.get(key, []), asof)
+        if v["list"] <= 0: continue
+        rows.append({"arr_list": v["list"], "arr_vendor": v["vendor"], "billing": v["billing"],
+                     "pending": "yes" if v["pending"] else "", "app": APP_LABELS.get(r.get("addonKey"), r.get("addonKey")),
+                     "tier": r.get("tier", ""), "company": company_of(r), "host": host})
+    rows.sort(key=lambda x: -x["arr_list"])
+    total_l = sum(x["arr_list"] for x in rows); total_v = sum(x["arr_vendor"] for x in rows)
+    by_app = defaultdict(lambda: {"count": 0, "list": 0.0, "vendor": 0.0})
+    for x in rows:
+        b = by_app[x["app"]]; b["count"] += 1; b["list"] += x["arr_list"]; b["vendor"] += x["arr_vendor"]
+    share = lambda xs: round(sum(x["arr_list"] for x in xs) / total_l, 3) if total_l else 0
+    out = {"asof": str(asof), "count": len(rows), "total_list": round(total_l, 2), "total_vendor": round(total_v, 2),
+           "by_app": {k: {"count": b["count"], "list": round(b["list"], 2), "vendor": round(b["vendor"], 2)}
+                      for k, b in by_app.items()},
+           "top5_share": share(rows[:5]), "top10_share": share(rows[:10]),
+           "monthly_share": share([x for x in rows if x["billing"] == "Monthly"]),
+           "pending": [x["host"] for x in rows if x["pending"]], "rows": rows}
+    if args.json:
+        print(json.dumps(out, indent=2, default=str)); return
+    print(f"=== run-rate ARR  asof={asof}  {len(rows)} paying subscriptions ===\n")
+    print(f"  total   list ${total_l:,.0f}   vendor ${total_v:,.0f}")
+    for k, b in sorted(out["by_app"].items(), key=lambda kv: -kv[1]["list"]):
+        print(f"  {k:10s} n={b['count']:3d}   list ${b['list']:,.0f}   vendor ${b['vendor']:,.0f}")
+    print(f"\n  top 5 {out['top5_share']:.0%}   top 10 {out['top10_share']:.0%}   "
+          f"monthly-billed {out['monthly_share']:.0%}   renewal pending (<= {ARR_PENDING_DAYS}d late): "
+          f"{len(out['pending'])}\n")
+    _print_table(rows[:args.top], ["arr_list", "arr_vendor", "billing", "pending", "app", "tier", "host"])
+    print("\nnote: run rate from charges covering the as-of date, net of refunds; not booked revenue "
+          "and not Atlassian's payout schedule. Lite Stripe space licences are not included.")
+
+
 def cmd_client(args, auth):
     lics = export("licenses", auth, text=args.name)
     lics = [r for r in lics if keep_addon(r, args.app)] if args.app != "all" else lics
@@ -589,6 +749,40 @@ def _fuzzy_hosts(domain, auth):
     return []
 
 
+ENTITLEMENT_RE = re.compile(r"^E(-[0-9A-Z]{3}){4}$", re.I)
+
+
+def _resolve_entitlement(number, auth):
+    """Entitlement number (E-xxx-xxx-xxx-xxx) -> {number, kind, host, cloudId}, or None.
+
+    The Marketplace licence page links by the HOST entitlement number (the Confluence site's), so
+    a pasted link carries neither the hostname nor the app's own number. Both numbers sit on every
+    licence and transaction row. `text=` is a substring search over the whole record, so a hit is
+    confirmed against the two number fields. A transaction has cloudId but no hostname: when only
+    a transaction carries the number, the hostname comes from the licences of that cloudId."""
+    want = number.upper()
+
+    def kind_of(row):
+        if (row.get("hostEntitlementNumber") or "").upper() == want: return "host"
+        if (row.get("appEntitlementNumber") or "").upper() == want: return "app"
+        return None
+
+    def result(kind, lic_rows, cloud_id):
+        hosts = sorted({r.get("cloudSiteHostname") for r in lic_rows if r.get("cloudSiteHostname")})
+        if len(hosts) > 1:
+            sys.exit(f"ERROR entitlement {number} matches several sites: {', '.join(hosts)}")
+        return {"number": want, "kind": kind, "host": hosts[0] if hosts else None, "cloudId": cloud_id}
+
+    lics = [r for r in export("licenses", auth, text=number) if kind_of(r)]
+    if lics:
+        return result(kind_of(lics[0]), lics, next((r.get("cloudId") for r in lics if r.get("cloudId")), None))
+    for t in export("sales/transactions", auth, text=number):
+        if kind_of(t) and t.get("cloudId"):
+            cid = t["cloudId"]
+            return result(kind_of(t), [r for r in export("licenses", auth, text=cid) if r.get("cloudId") == cid], cid)
+    return None
+
+
 KV_AUTH_FIX = "npx wrangler login"
 
 
@@ -670,8 +864,15 @@ def cmd_whois(args, auth):
     near-match hosts on a miss. Marketplace tx join on cloudId (see cmd_client)."""
     today = datetime.date.today()
     domain = args.domain
+    entitlement = None
+    if ENTITLEMENT_RE.match(domain):                      # a pasted licence link, not a site name
+        entitlement = _resolve_entitlement(domain, auth)
+        if not entitlement:
+            sys.exit(f"ERROR no license or transaction carries entitlement number {domain}"
+                     + (" in the local snapshot (run `sync`, or drop --local)" if LOCAL["db"] else ""))
+        domain = entitlement["host"] or entitlement["cloudId"]
     # The Marketplace text= search matches the tenant SLUG, not the full hostname: passing
-    # "subsplash.atlassian.net" returned zero licenses and a "not paying" verdict for a $5,782
+    # "example-tenant.atlassian.net" returned zero licenses and a "not paying" verdict for a $5,782
     # payer (2026-07-25). Every host this tool prints elsewhere is fully qualified, so strip the
     # suffix before searching and keep `domain` only for display / tenant_info fallback.
     q = domain[: -len(".atlassian.net")] if domain.lower().endswith(".atlassian.net") else domain
@@ -684,23 +885,24 @@ def cmd_whois(args, auth):
     for cid in cloud_ids:
         for t in export("sales/transactions", auth, text=cid):
             by_key[json.dumps(t, sort_keys=True, default=str)] = t
-    # Per (cloudId, addonKey), not per cloudId: maymobility holds a paid Full license AND a
+    # Per licence row, never per cloudId: maymobility holds a paid Full license AND a
     # zero-transaction Lite listing on one cloudId, so a cloudId-keyed aggregate gave BOTH rows
     # $3,996.30 and summed the verdict to $7,992.60 — double its real lifetime (2026-07-25).
-    agg = aggregate_tx_by_app(list(by_key.values()))
+    # Per (cloudId, addonKey) still doubled a site with two rows of ONE app (an ended paid
+    # entitlement + a new LEGACY_FREE one, 2026-12-03), so each transaction goes to one row.
+    aggs = aggregate_tx_by_license(lics, list(by_key.values()))
 
     LITE = APPS["lite"]
     has_lite = False
     apps = []
-    for r in lics:
+    for r, a in zip(lics, aggs):
         key = r.get("addonKey", "")
         if key == LITE:
             has_lite = True
         app = "Full" if key == APPS["full"] else ("Lite" if key == LITE else key)
-        a = agg.get((r.get("cloudId"), key), {})
         tag, desc, vendor = _license_state(r, a, today)
         apps.append({
-            "app": app, "cloudId": r.get("cloudId"),
+            "app": app, "cloudId": r.get("cloudId"), "host": r.get("cloudSiteHostname"),
             "users": _tier_users(r.get("tier")), "tier": r.get("tier"),
             "status": r.get("status"), "licenseType": r.get("licenseType"),
             "state": tag, "state_desc": desc,
@@ -748,7 +950,9 @@ def cmd_whois(args, auth):
         "total_lifetime_vendor": round(sum(x["lifetime_vendor"] for x in apps), 2),
         "suggestions": (suggest or None),
     }
-    if LOCAL["db"]:                                       # self-document the data vintage (determinism/repro)
+    if entitlement:
+        out["entitlement"] = entitlement
+    if LOCAL["db"]:                                      # self-document the data vintage (determinism/repro)
         con = sqlite3.connect(LOCAL["db"])
         m = con.execute("SELECT synced_at, license_rows, tx_rows FROM sync_meta "
                         "ORDER BY synced_at DESC LIMIT 1").fetchone()
@@ -759,6 +963,8 @@ def cmd_whois(args, auth):
         print(json.dumps(out, indent=2, default=str)); return
 
     print(f"=== {domain} ===")
+    if entitlement:
+        print(f"  lookup  : {entitlement['number']} ({entitlement['kind']} entitlement number)")
     print(f"  cloudId : {', '.join(cids) if cids else '(unresolved)'}")
     if not apps:
         print("  apps    : (no Marketplace license found)")
@@ -852,6 +1058,12 @@ def main():
     p.add_argument("--asof", default=None, help="YYYY-MM-DD (default: today)")
     p.set_defaults(func=cmd_radar)
 
+    p = sub.add_parser("arr", parents=[common],
+                       help="run-rate ARR per paying subscription, net of refunds (all revenue apps)")
+    p.add_argument("--asof", default=None, help="YYYY-MM-DD (default: today)")
+    p.add_argument("--top", type=int, default=15, help="rows to print in text mode (default 15)")
+    p.set_defaults(func=cmd_arr)
+
     p = sub.add_parser("client", parents=[common], help="full license + transaction history for one client")
     p.add_argument("name", help="company / site slug (text search)")
     p.set_defaults(func=cmd_client)
@@ -866,8 +1078,10 @@ def main():
     p.set_defaults(func=cmd_tier)
 
     p = sub.add_parser("whois", parents=[common],
-                       help="domain -> cloudId, users, state (FREE/TRIAL/PAID), lifetime $ + Lite KV check")
-    p.add_argument("domain", help="tenant domain / slug")
+                       help="domain or entitlement number -> cloudId, users, state (FREE/TRIAL/PAID), "
+                            "lifetime $ + Lite KV check")
+    p.add_argument("domain", help="tenant domain / slug, or an entitlement number (E-xxx-xxx-xxx-xxx, "
+                                  "host or app) as in a Marketplace licence link")
     p.add_argument("--no-kv", action="store_true", help="skip the Layer-B (Stripe/KV) space-license check for Lite")
     p.set_defaults(func=cmd_whois)
 

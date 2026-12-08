@@ -76,10 +76,11 @@ describe('UpgradePrompt', () => {
     expect(trackUpgradeEvent).toHaveBeenCalledWith(
       'upgrade_modal_shown',
       expect.objectContaining({
-        trigger_source: 'header_badge',
         macro_count: 100,
       })
     )
+    // trigger_source was removed (docs/analytics/property-naming.md, G13); action_type replaces it.
+    expect(vi.mocked(trackUpgradeEvent).mock.calls[0][1]).not.toHaveProperty('trigger_source')
 
     wrapper.unmount()
   })

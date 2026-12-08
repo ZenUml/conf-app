@@ -127,7 +127,7 @@ Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-refer
 
 Forge Custom UI renders in sandboxed cross-origin iframes (OOPIFs). Three tools cross that boundary.
 
-**Default to `agent-browser`** — it is the only one without a global single-pairing failure mode (see `CLAUDE.md` § "Browser automation and Forge iframes" for the measured comparison):
+**Default to `agent-browser`** — it is the only one without a global single-pairing failure mode (see `docs/reference/browser-automation.md` for the measured comparison):
 
 ```bash
 mkdir -p /tmp/spot-check/conf-app

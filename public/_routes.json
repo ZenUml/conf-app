@@ -49,11 +49,14 @@
     "/magic-writeback",
     "/api/title-draft",
     "/graph-icon-proxy",
+    "/macro-icon/*",
     "/conversion/*",
     "/api/fullscreen-recovery",
     "/api/support/fullscreen-recovery",
     "/api/support/fullscreen-recovery-mail",
-    "/api/fullscreen-recovery-webhook"
+    "/api/fullscreen-recovery-webhook",
+    "/bundle-checkout",
+    "/bundle-checkout/*"
   ],
   "exclude": []
 }

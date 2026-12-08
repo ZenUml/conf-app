@@ -4,8 +4,39 @@
     role="status"
     aria-label="License notice"
     data-testid="license-notice-strip"
+    :data-basis="basis || undefined"
   >
-    <div class="license-notice-grid">
+    <!-- Lite licence inactive (item 236, Figma 06.23): one row, text wraps;
+         the link drops under the text in a narrow column. No watermark. -->
+    <div v-if="isLiteInactive" class="license-notice-row">
+      <svg class="license-notice-icon license-notice-row-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M13.31 3.79a1.5 1.5 0 0 0-2.62 0L2.68 18.27A1.5 1.5 0 0 0 3.99 20.5h16.02a1.5 1.5 0 0 0 1.31-2.23L13.31 3.79ZM12 8a1 1 0 0 1 1 1v4.5a1 1 0 1 1-2 0V9a1 1 0 0 1 1-1Zm0 8a1.1 1.1 0 1 1 0 2.2A1.1 1.1 0 0 1 12 16Z"
+        />
+      </svg>
+      <p class="license-notice-row-text" data-testid="license-notice-lite-inactive-text">{{ liteInactiveText }}</p>
+      <button
+        type="button"
+        class="license-notice-link license-notice-row-copy"
+        data-testid="license-notice-admin-copy"
+        :data-copied="adminCopied ? '' : undefined"
+        @click="onCopyAdminMessage"
+      >{{ adminCopied ? '✓ Message copied' : 'Copy message for admin' }}</button>
+      <button
+        type="button"
+        class="license-notice-close"
+        data-testid="license-notice-dismiss"
+        aria-label="Dismiss for 3 days"
+        title="Dismiss for 3 days"
+        @click="onDismiss"
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+    <div v-else class="license-notice-grid">
     <svg class="license-notice-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
       <path
         fill="currentColor"
@@ -74,9 +105,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { navigateToAppPage, openUrl } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
-import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
+import { currentLicenseNoticeShownOfDay, LICENSE_NOTICE_SHOWN_DEDUPE_VERSION } from '@/features/licenseNotice/noticeOccurrence'
 import type { LicenseNoticeBasis } from '@/features/licenseNotice/licenseNotice'
 import { MARKETPLACE_UPGRADE_URL, SUPPORT_EMAIL, SUPPORT_TICKET_URL } from '@/features/licenseNotice/licenseNotice'
+import { adminMessage, daysToUninstall, dismissLiteLicenceInactive, noticeText, uninstallPhrase } from '@/features/liteLicenceInactive/state'
+import { getBaseUrl } from '@/utils/ContextParameters/ContextParameters'
 
 const COPIED_MS = 1400
 
@@ -88,14 +121,24 @@ const props = defineProps<{
   count?: number
   limit?: number
   stage?: 'notice' | 'watermark' | 'block_create' | 'block_edit'
+  /** Lite licence-inactive variant only: YYYY-MM-DD Atlassian is expected to remove the app. */
+  predictedUninstall?: string
 }>()
+
+const emit = defineEmits<{ dismiss: [] }>()
 
 const isSitePolicy = computed(() => props.basis === 'site_policy_limit_reached')
 const countLabel = computed(() => (props.count ?? 0).toLocaleString('en-US'))
 const limitLabel = computed(() => (props.limit ?? 0).toLocaleString('en-US'))
 
+const isLiteInactive = computed(() => props.basis === 'lite_licence_inactive' && !!props.predictedUninstall)
+const liteInactivePhrase = computed(() => uninstallPhrase(props.predictedUninstall ?? ''))
+const liteInactiveText = computed(() => noticeText(liteInactivePhrase.value))
+
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
+const adminCopied = ref(false)
+let adminCopiedTimer: ReturnType<typeof setTimeout> | undefined
 
 function baseProps() {
   return {
@@ -105,18 +148,54 @@ function baseProps() {
     ...(props.basis ? { license_notice_basis: props.basis } : {}),
     ...(props.stage ? { enforcement_stage: props.stage } : {}),
     ...(isSitePolicy.value && props.count !== undefined ? { macro_count: props.count } : {}),
+    ...(isLiteInactive.value ? { days_to_uninstall: daysToUninstall(props.predictedUninstall!) } : {}),
   }
 }
 
-// Once per mount: the parent mounts this only while the notice is visible.
-// The first mount per browser x macro x UTC day always reports; repeats are
-// sampled (features/licenseNotice/noticeOccurrence.ts).
+// The parent mounts this only while the notice is visible. The notice shows on
+// every mount; the event is sent once per user x site x UTC day
+// (features/licenseNotice/noticeOccurrence.ts).
 onMounted(() => {
-  const occurrence = currentLicenseNoticeOccurrence('shown', props.surface)
-  if (occurrence) trackAnalyticsEvent('license_notice_shown', { ...baseProps(), ...occurrence })
+  const occurrence = currentLicenseNoticeShownOfDay()
+  if (occurrence) {
+    trackAnalyticsEvent('license_notice_shown', {
+      ...baseProps(),
+      ...occurrence,
+      dedupe_version: LICENSE_NOTICE_SHOWN_DEDUPE_VERSION,
+      // Coverage, not a sample: one event per user x site x UTC day. Absent
+      // when storage was unavailable and no dedupe happened.
+      ...(occurrence.view_of_day === 'first' ? { coverage_unit: 'user_site_utc_day' as const } : {}),
+    })
+  }
 })
 
-onBeforeUnmount(() => clearTimeout(copiedTimer))
+onBeforeUnmount(() => {
+  clearTimeout(copiedTimer)
+  clearTimeout(adminCopiedTimer)
+})
+
+function siteHost(): string {
+  try {
+    return new URL(getBaseUrl()).host
+  } catch {
+    return ''
+  }
+}
+
+function onCopyAdminMessage() {
+  // Confirmation first, as onCopyEmail: the clipboard promise can stay pending
+  // in a sandboxed iframe.
+  adminCopied.value = true
+  clearTimeout(adminCopiedTimer)
+  adminCopiedTimer = setTimeout(() => { adminCopied.value = false }, COPIED_MS)
+  trackAnalyticsEvent('license_notice_admin_message_copied', baseProps())
+  navigator.clipboard?.writeText(adminMessage(siteHost(), liteInactivePhrase.value)).catch(() => {})
+}
+
+function onDismiss() {
+  dismissLiteLicenceInactive()
+  emit('dismiss')
+}
 
 // Lite sells nothing here: the button opens the in-app Plan and usage page.
 async function onPlanUsage() {
@@ -184,6 +263,42 @@ async function onTicket() {
   align-items: center;
   padding: 12px 12px 0 14px;
 }
+.license-notice-row {
+  display: grid;
+  grid-template-columns: 16px 1fr auto 24px;
+  column-gap: 8px;
+  align-items: center;
+  padding: 7px 6px 7px 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.license-notice-row-icon { align-self: start; margin-top: 1px; }
+.license-notice-row-text {
+  margin: 0;
+  text-wrap: pretty;
+}
+.license-notice-row-copy {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.license-notice-row-copy[data-copied] {
+  color: var(--ds-text-success, #216e4e);
+  text-decoration: none;
+}
+.license-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ds-icon-subtle, #626f86);
+  cursor: pointer;
+}
+.license-notice-close:hover { background: var(--ds-background-neutral-subtle-hovered, #091e420f); }
 @keyframes license-notice-rise {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -285,6 +400,7 @@ async function onTicket() {
 }
 .license-notice-link:hover { color: var(--ds-link-pressed, #0055cc); }
 .license-notice-btn:focus-visible,
+.license-notice-close:focus-visible,
 .license-notice-email:focus-visible,
 .license-notice-link:focus-visible {
   outline: 2px solid var(--ds-border-focused, #388bff);
@@ -296,6 +412,9 @@ async function onTicket() {
   .license-notice-cta { grid-column: 2; }
   .license-notice-btn { width: 100%; }
   .license-notice-help { margin-top: 0; }
+  .license-notice-row { grid-template-columns: 16px 1fr 24px; row-gap: 2px; }
+  .license-notice-row-copy { grid-column: 2; grid-row: 2; justify-self: start; }
+  .license-notice-close { grid-column: 3; grid-row: 1; align-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .license-notice,

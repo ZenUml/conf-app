@@ -1,0 +1,28 @@
+{
+ "generated_at": "2026-12-04T00:00:00Z",
+ "source": "synthetic test fixture",
+ "baseline_rule": "fixed",
+ "signatures": [
+  {
+   "signature": "save_failed | 409 | conflict",
+   "class": "B",
+   "cause": "synthetic",
+   "baseline_per_day": 5.0,
+   "next_step": "none"
+  },
+  {
+   "signature": "load_custom_content_v2_missing | not_found | 404",
+   "class": "C",
+   "cause": "synthetic",
+   "baseline_per_day": 1.0,
+   "next_step": "watch"
+  },
+  {
+   "signature": "customcontent_orphan_observed | not_found | False",
+   "class": "C",
+   "cause": "synthetic",
+   "baseline_per_day": 0,
+   "next_step": "watch"
+  }
+ ]
+}

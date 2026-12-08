@@ -20,6 +20,14 @@ export async function trackAnalyticsEventBeforeUnload(
   _properties: AnalyticsProperties,
 ): Promise<void> {}
 
+export const TRACK_BEFORE_COMMIT_TIMEOUT_MS = 1000;
+
+export async function trackBeforeCommit(
+  _eventName: AnalyticsEventName,
+  _properties: AnalyticsProperties,
+  _timeoutMs?: number,
+): Promise<void> {}
+
 export function _resetForTesting(): void {}
 
 export const SESSION_REPLAY_CONFIG_TIMEOUT_MS = 3000
@@ -35,3 +43,5 @@ export async function getSessionReplayId(
 export async function registerAnalyticsSuperProperties(
   _properties: Pick<AnalyticsProperties, 'feedback_token' | 'viewer_replay_id'>,
 ): Promise<void> {}
+
+export function startClarityReplayFor(_surface: 'editor' | 'fullscreen' | 'insert_hint'): void {}

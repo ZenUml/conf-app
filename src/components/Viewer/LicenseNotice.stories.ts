@@ -1,6 +1,6 @@
 import { setup, type Args, type Meta, type StoryObj } from '@storybook/vue3-vite'
 import type { App } from 'vue'
-import mixpanel from 'mixpanel-browser'
+import mixpanel from '@/utils/analytics/mixpanelClient'
 import GenericViewer from './GenericViewer.vue'
 import store from '@/model/store2'
 import globals from '@/model/globals'
@@ -190,3 +190,39 @@ function siteEnforcementStory(count: number, stage: 'notice' | 'watermark'): Sto
 export const LiteLimitReached2282 = siteEnforcementStory(2282, 'watermark')
 export const LiteLimitReachedAtThreshold150 = siteEnforcementStory(150, 'watermark')
 export const LiteNoticeStageNoWatermark = siteEnforcementStory(2282, 'notice')
+
+// Lite licence inactive (item 236, Figma 06.23). The real viewer reads
+// `liteLicenceInactive` from the stubbed /api/space-status: one row, no
+// watermark, a copy link and a close button. Needs PRODUCT_TYPE=lite (the
+// default `storybook` script). Dates are relative so the stories never age.
+function isoDaysFromToday(days: number): string {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
+}
+
+function liteLicenceInactiveStory(daysToUninstall: number, diagramWidth: number): Story {
+  return {
+    decorators: [() => {
+      configureStory()
+      try {
+        localStorage.removeItem('mockNoLicenseNoticeEnabled')
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith('zenuml.liteLicenceInactiveDismissedAt'))
+          .forEach((key) => localStorage.removeItem(key))
+      } catch { /* storage blocked */ }
+      forgeGlobal.isLite = true
+      globals.apWrapper.isLite = () => true
+      globals.apWrapper.getCurrentSpace = async () => ({ key: 'DOCS' })
+      ;(useCustomerSuccessService as any).__resetForTests()
+      stubResponses.remote.push({ match: '/api/space-status', body: {
+        isPaid: false, decisionKnown: true,
+        liteLicenceInactive: { predictedUninstall: isoDaysFromToday(daysToUninstall) },
+      } })
+      return { template: '<story />' }
+    }],
+    render: viewerRenderer(diagramWidth),
+  }
+}
+
+export const LiteLicenceInactiveWide = liteLicenceInactiveStory(5, 720)
+export const LiteLicenceInactiveNarrow = liteLicenceInactiveStory(5, 380)
+export const LiteLicenceInactiveDatePassed = liteLicenceInactiveStory(-2, 720)

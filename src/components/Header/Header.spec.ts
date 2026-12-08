@@ -12,10 +12,18 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }))
 vi.mock('@/apis/aiTitleFeatureFlag', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/apis/aiTitleFeatureFlag')>()
-  return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true) }
+  return { ...actual, isAiChatEnabled: vi.fn().mockResolvedValue(true), isLocalFirstSyncEnabled: vi.fn().mockResolvedValue(false) }
+})
+vi.mock('@/utils/draftStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/draftStore')>()
+  return { ...actual, flushDraftForSaveFailure: vi.fn(() => true), onDraftWriteFailed: vi.fn(actual.onDraftWriteFailed) }
 })
 import {trackAnalyticsEvent} from '@/utils/analytics/trackAnalyticsEvent'
-import {isAiChatEnabled} from '@/apis/aiTitleFeatureFlag'
+import {flushDraftForSaveFailure, onDraftWriteFailed} from '@/utils/draftStore'
+import {dismissSaveFailureNotice} from '@/utils/saveFailureNotice'
+import {resetSyncFailedLine, SYNC_FAILED_LINE} from '@/utils/syncFailedLine'
+import {isAiChatEnabled, isLocalFirstSyncEnabled} from '@/apis/aiTitleFeatureFlag'
+import {markStarterGalleryAutoOpened} from '@/utils/starterGallery/autoOpenMarker'
 
 enableAutoUnmount(afterEach)
 
@@ -127,6 +135,31 @@ describe('Header', () => {
 
     expect(wrapper.find('[data-testid="ai-chat-toggle"]').exists()).toBe(false)
     expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_chat_button_shown', expect.anything())
+  })
+
+  // F04 (ADR-0013 E2): the publish block is visible when the editor opens,
+  // not only on Publish hover, and it says the changes stay in this browser.
+  describe('the publish block note', () => {
+    afterEach(() => { store.commit('setPublishBlock', null) })
+
+    it('shows the block reason as a quiet line without hovering Publish', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      store.commit('setPublishBlock', 'cross-page')
+      const wrapper = mount(Header, { global: { plugins: [store] } })
+      await flushPromises()
+
+      const note = wrapper.get('[data-testid="publish-block-note"]')
+      expect(note.attributes('role')).toBe('status')
+      expect(note.text()).toContain('This diagram lives on another page.')
+      expect(note.text()).toContain('Your changes are kept in this browser.')
+    })
+
+    it('shows no note when Publish is not blocked', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(Header, { global: { plugins: [store] } })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="publish-block-note"]').exists()).toBe(false)
+    })
   })
 
   describe('the remembered diagram type', () => {
@@ -295,6 +328,15 @@ describe('Header — macro_type_changed telemetry (#562)', () => {
 describe('Header — starter-template gallery (#334)', () => {
   beforeEach(() => {
     vi.mocked(trackAnalyticsEvent).mockClear();
+    // These tests open the gallery by hand. Without the auto-open marker, an
+    // empty new macro also opens it on mount, and which tests hit that depends
+    // on the order they run in.
+    localStorage.clear();
+    for (const cloudId of ['test-cloud', 'unknown-cloud']) {
+      for (const type of Object.values(DiagramType)) {
+        markStarterGalleryAutoOpened(cloudId, type);
+      }
+    }
     store.commit('updateDiagramType', DiagramType.Sequence);
     store.state.diagram.id = '';
     store.state.diagram.code = '';
@@ -433,13 +475,13 @@ describe('Header — starter-template gallery auto-open (onboarding funnel)', ()
     store.state.diagram.id = ''
     store.state.diagram.code = ''
     store.state.diagram.isNew = false
-    localStorage.removeItem(AUTO_OPEN_KEY)
-    localStorage.removeItem('zenuml.starterGalleryAutoOpened.test-cloud.mermaid')
+    // The marker key embeds the cached cloud id, which is 'unknown-cloud' when
+    // another test ran first; clear every marker, not just the test-cloud ones.
+    localStorage.clear()
   })
 
   afterEach(() => {
-    localStorage.removeItem(AUTO_OPEN_KEY)
-    localStorage.removeItem('zenuml.starterGalleryAutoOpened.test-cloud.mermaid')
+    localStorage.clear()
   })
 
   it('opens the gallery exactly once on mount for an empty new macro', async () => {
@@ -606,3 +648,174 @@ describe('Markdown tab discovery and draft restore', () => {
     wrapper.unmount();
   });
 });
+
+
+// Release 2 (owner 2026-12-05): forgeIndex.ts retries the transient-access
+// create failure silently. The Publish button keeps its normal "Publishing…"
+// state through the pauses, and the 20 s safety net must not release it
+// mid-retry (a second click would start a parallel save).
+describe('Header — silent automatic save retry', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps "Publishing…" and stays busy through a retry pause, with no retry count', async () => {
+    vi.useFakeTimers()
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Retry test'
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-retrying', { attempt: 1, maxAttempts: 3, delayMs: 8000 })
+    await wrapper.vm.$nextTick()
+    const button = wrapper.get('button[aria-label="Publish"]')
+    expect(button.text()).toBe('Publishing…')
+
+    vi.advanceTimersByTime(25000)
+    await wrapper.vm.$nextTick()
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.text()).toBe('Publishing…')
+    expect(wrapper.text()).not.toMatch(/Retrying/)
+
+    EventBus.$emit('save-error', new Error('still failing'))
+    await wrapper.vm.$nextTick()
+    expect(button.text()).toBe('Publish')
+  })
+})
+
+// When the retries give up, the editor stays open and shows one neutral line,
+// only after the draft write is proven.
+describe('Header — save failed after the retries', () => {
+  afterEach(() => {
+    resetSyncFailedLine()
+    document.body.querySelectorAll('[data-testid="toast"]').forEach((n) => n.remove())
+  })
+
+  async function mountWithCode(code: string) {
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    store.state.diagram.id = ''
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Order flow'
+    store.state.diagram.mermaidCode = code
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    return wrapper
+  }
+  const toastTexts = () => [...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent)
+
+  it('flushes the current code to the draft first, then shows the neutral line', async () => {
+    const order: string[] = []
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockImplementation(() => {
+      order.push(`flush:${toastTexts().length}`)
+      return true
+    })
+    const wrapper = await mountWithCode('graph TD; A-->Kept')
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-failed-transient')
+    await wrapper.vm.$nextTick()
+
+    expect(order).toEqual(['flush:0'])
+    const [scope, draft] = vi.mocked(flushDraftForSaveFailure).mock.calls[0] as any[]
+    expect(scope).toBe((wrapper.vm as any)._draftScope)
+    expect(draft.code).toBe('graph TD; A-->Kept')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
+  })
+
+  it('does not claim the changes are kept when the draft write failed', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    expect(toastTexts()).toEqual(['Failed to save. Please try again.'])
+  })
+
+  it('does not stack the line on repeated failures', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    EventBus.$emit('save-failed-transient')
+    expect(toastTexts()).toEqual([SYNC_FAILED_LINE])
+  })
+})
+
+// ADR-0013 release 3 (local-first-sync-enabled ON), owner decision
+// 2026-12-06: the rare failures use Figma 03.09's notice (R1, P3a, P3b)
+// instead of the neutral line or a timed toast.
+describe('Header — release 3 failure notices (Figma 03.09)', () => {
+  beforeEach(() => {
+    vi.mocked(isLocalFirstSyncEnabled).mockResolvedValue(true)
+  })
+  afterEach(() => {
+    vi.mocked(isLocalFirstSyncEnabled).mockResolvedValue(false)
+    dismissSaveFailureNotice()
+    resetSyncFailedLine()
+    document.body.querySelectorAll('[data-testid="toast"]').forEach((n) => n.remove())
+  })
+
+  async function mountWithCode(code: string) {
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    store.state.diagram.id = ''
+    store.state.diagram.isNew = false
+    store.state.diagram.title = 'Order flow'
+    store.state.diagram.mermaidCode = code
+    const wrapper = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    return wrapper
+  }
+  const notice = () => document.querySelector<HTMLElement>('[data-zenuml-save-failure-notice]')
+  const noticeButton = (label: string) =>
+    [...notice()!.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
+
+  it('refused at Publish: keeps the draft, shows R1, releases Publish, no neutral line', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(true)
+    const wrapper = await mountWithCode('graph TD; A-->Refused')
+    ;(wrapper.vm as any).startSaving()
+    EventBus.$emit('save-refused')
+    await wrapper.vm.$nextTick()
+    expect(flushDraftForSaveFailure).toHaveBeenCalledTimes(1)
+    expect(notice()?.getAttribute('data-kind')).toBe('refused')
+    expect(notice()?.textContent).toContain('Copy code')
+    expect(document.querySelectorAll('[data-testid="toast"]')).toHaveLength(0)
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('false')
+  })
+
+  it('refused but the draft cannot be kept: shows P3a, never claims the changes are kept', async () => {
+    vi.mocked(flushDraftForSaveFailure).mockClear().mockReturnValue(false)
+    await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('save-refused')
+    expect(notice()?.getAttribute('data-kind')).toBe('local-copy-failed')
+  })
+
+  it('no local copy at Publish: shows P3a; Publish again publishes', async () => {
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    const saves = vi.fn()
+    EventBus.$on('save', saves)
+    EventBus.$emit('local-copy-failed')
+    expect(notice()?.getAttribute('data-kind')).toBe('local-copy-failed')
+    noticeButton('Publish again').click()
+    expect(saves).toHaveBeenCalledTimes(1)
+    expect(notice()).toBeNull()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('button[aria-label="Publish"]').attributes('aria-busy')).toBe('true')
+    EventBus.$off('save', saves)
+  })
+
+  it('typing draft not kept: shows P3b instead of the toast', async () => {
+    vi.mocked(onDraftWriteFailed).mockClear()
+    await mountWithCode('graph TD; A-->B')
+    const listener = vi.mocked(onDraftWriteFailed).mock.calls.at(-1)?.[0]
+    expect(listener).toBeTypeOf('function')
+    listener!()
+    expect(notice()?.getAttribute('data-kind')).toBe('draft-write-failed')
+    expect(document.querySelectorAll('[data-testid="toast"]')).toHaveLength(0)
+  })
+
+  it('a new Publish removes the notice', async () => {
+    const wrapper = await mountWithCode('graph TD; A-->B')
+    EventBus.$emit('local-copy-failed')
+    expect(notice()).not.toBeNull()
+    ;(wrapper.vm as any).startSaving()
+    expect(notice()).toBeNull()
+  })
+})

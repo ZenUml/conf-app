@@ -1013,6 +1013,11 @@ def parse_budget_start(window_src):
 
 # Event -> the per-occurrence constant that thins it (sampled per occurrence, not per name).
 PER_OCCURRENCE = {"macro_viewed": "MACRO_VIEWED_REPEAT_SAMPLE_RATE", "title_draft_requested": "TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE"}
+# December 2026 emergency sampling (src/lib/decemberEmergencySampling.js): these
+# events reach Mixpanel only for a stable 10% user cohort, so a user outside it
+# has none of them in December 2026, whatever they did.
+COHORT_SAMPLED = {"macro_viewed", "page_editor_opened"}
+COHORT_WINDOW = (datetime(2026, 12, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC))
 
 
 def parse_sampling(sampling_src, window_src=None):
@@ -1075,6 +1080,10 @@ def flag_sampled_events(rows, model, now=None, watch=AUTHORING_EVENTS):
         rate = model["constants"].get(const)
         if rate is not None and rate < 1 and name in seen:
             items.append({"event": name, "keep_rate": rate, "seen": True, "note": f"sampled per occurrence ({const})"})
+    if COHORT_WINDOW[0] <= now < COHORT_WINDOW[1]:
+        for name in sorted(COHORT_SAMPLED):
+            items.append({"event": name, "keep_rate": 0.1, "seen": name in seen,
+                          "note": "December 2026: only a stable 10% user cohort reports this event"})
     stamped = sorted({r["event"] for r in mixpanel_rows(rows) if isinstance(r["props"].get("sample_rate"), (int, float)) and r["props"]["sample_rate"] < 1})
     return {"flag": "sampled_events", "items": items, "stamped_sample_rate_events": stamped,
             "note": "absence of these events is not evidence that the user did not act"}

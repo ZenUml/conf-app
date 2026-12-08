@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { nextTick } from 'vue';
 import ExportModal from './ExportModal.vue';
+import { copyErrorMessage } from './exportErrorMessages';
 import { writeExportSession } from './exportSession';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -158,5 +159,16 @@ describe('ExportModal — focus trap', () => {
     await wrapper.find('.export-modal').trigger('keydown', { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
     wrapper.unmount();
+  });
+});
+
+// F38: a clipboard permission denial is not a capture failure.
+describe('copyErrorMessage', () => {
+  it.each([
+    ['clipboard_denied', /blocked clipboard access/],
+    ['blob_null', /couldn't capture the diagram/],
+    ['no_capture_node', /couldn't capture the diagram/],
+  ])('%s → %s', (reason, expected) => {
+    expect(copyErrorMessage(reason)).toMatch(expected);
   });
 });

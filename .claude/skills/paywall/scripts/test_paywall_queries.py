@@ -1,6 +1,7 @@
 """Run directly: python3 .claude/skills/paywall/scripts/test_paywall_queries.py
 (`python3 -m unittest <path>` fails under .claude/ with "Empty module name".)"""
-import sys, unittest, urllib.parse
+import base64, os, sys, unittest, urllib.parse
+from unittest import mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import paywall_queries as pq
@@ -31,6 +32,51 @@ class SegmentationLimitTest(unittest.TestCase):
         q = self._capture_url(on='properties["confluence_space"]',
                               where='properties["client_domain"] == "example-tenant"')
         self.assertIn("limit", q)
+
+
+SA_ENV = {"MIXPANEL_SA_USER": "sa-user", "MIXPANEL_SA_SECRET": "sa-secret"}
+
+
+class ServiceAccountAuthTest(unittest.TestCase):
+    """Mixpanel refuses the project API secret since 2026-12-02 (api_secret_auth_blocked)."""
+
+    def _capture(self, call, environ):
+        seen = []
+        def fake_open(req, timeout=60, delays=None):
+            seen.append(req)
+            return b'{"data":{"values":{}}}' if req.data is None else b"[]"
+        with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.object(pq.mp_query, "env_file_paths", lambda: []), \
+                mock.patch.object(pq, "_open_with_retry", fake_open):
+            call()
+        req = seen[-1]
+        token = base64.b64decode(req.get_header("Authorization").split(" ", 1)[1]).decode()
+        sent = req.data.decode() if req.data else urllib.parse.urlparse(req.full_url).query
+        return token, urllib.parse.parse_qs(sent)
+
+    def test_segmentation_uses_the_service_account_and_project_id(self):
+        token, q = self._capture(
+            lambda: pq.call_segmentation("legacy", "macro_viewed", "2026-08-07", "2026-09-06"), SA_ENV)
+        self.assertEqual(token, "sa-user:sa-secret")
+        self.assertEqual(q["project_id"], ["3373228"])
+
+    def test_every_jql_call_uses_the_service_account_and_project_id(self):
+        calls = [
+            lambda: pq.call_jql_unique("legacy", "macro_viewed", "2026-08-07", "2026-09-06", "properties.client_domain"),
+            lambda: pq.call_jql_unique_by_domain("legacy", "macro_viewed", "2026-08-07", "2026-09-06"),
+            lambda: pq.call_jql_per_space_all("legacy", "macro_viewed", "2026-08-07", "2026-09-06", ["example-tenant"]),
+        ]
+        for call in calls:
+            token, body = self._capture(call, SA_ENV)
+            self.assertEqual(token, "sa-user:sa-secret")
+            self.assertEqual(body["project_id"], ["3373228"])
+            self.assertIn("script", body)
+
+    def test_api_secret_fallback_sends_no_project_id(self):
+        token, q = self._capture(
+            lambda: pq.call_segmentation("legacy", "macro_viewed", "2026-08-07", "2026-09-06"), {})
+        self.assertEqual(token, "legacy:")
+        self.assertNotIn("project_id", q)
 
 
 if __name__ == "__main__":

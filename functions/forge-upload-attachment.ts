@@ -5,6 +5,7 @@ import { mixpanelTrack } from "./service/mixpanelService";
 import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
 import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
+import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
 
 // ---------------------------------------------------------------------------
 // Attachment-upload fallback (issue #166)
@@ -387,6 +388,32 @@ async function doUpload(
       uploadResp = await postData(`${attachmentBase}/${encodeURIComponent(attachmentId)}/data`);
       uploadText = await uploadResp.text();
       uploadStatus = statusOf(uploadResp, uploadText);
+    } else {
+      // Confluence just refused the name, yet the lookup did not return it
+      // (production, week to 2026-12-04: none of the 30 same-name 400s here
+      // recovered). The v1 collection PUT is Confluence's create-or-update: it
+      // resolves the name itself and adds a version (verified through the
+      // api.atlassian.com gateway on lite-stg, 2026-12-04). The Forge bridge
+      // 404s this PUT, so only this server-side path can use it. A failed PUT
+      // keeps the original 400.
+      const upsertResp = await fetch(attachmentBase, {
+        method: 'PUT',
+        headers: { 'X-Atlassian-Token': 'no-check', Authorization: `Bearer ${systemToken}` },
+        body: form,
+      });
+      const upsertText = await upsertResp.text();
+      if (statusOf(upsertResp, upsertText) < 400 && upsertResp.ok) {
+        try {
+          const upserted = JSON.parse(upsertText)?.results?.[0];
+          if (upserted?.id && Number.isInteger(upserted.version?.number) && upserted.version.number > 0) {
+            attachmentId = String(upserted.id);
+            finalVersion = upserted.version.number;
+            uploadResp = upsertResp;
+            uploadText = upsertText;
+            uploadStatus = upsertResp.status;
+          }
+        } catch { /* Unparseable upsert body: keep the original 400. */ }
+      }
     }
   }
   if (uploadStatus >= 400 || !uploadResp.ok) {
@@ -579,7 +606,10 @@ export const onRequest = async ({
                 png_export_property_operation: failure.operation, ...described,
               }, env.MIXPANEL_TOKEN, env);
             }
-            if (changed) await mixpanelTrack({
+            // December 2026 emergency window: keep 10%, stamped (src/lib/decemberEmergencySampling.js).
+            const changedSample = changed ? decideDecemberEmergencySample('png_export_state_changed') : null;
+            if (changedSample) await mixpanelTrack({
+              ...changedSample,
               event: 'png_export_state_changed', feature_area: 'macro', surface: 'backend',
               page_id: String(pageId), custom_content_id: customContentId, png_export_state: state,
               cloud_id: data.forgeContext?.cloudId, user_account_id: data.forgeContext?.accountId,

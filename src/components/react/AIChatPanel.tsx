@@ -7,6 +7,8 @@ import React, {
   useState,
 } from "react";
 import {
+  AI_CHAT_APPLY_FAILED_MESSAGE,
+  AI_CHAT_RESTORE_FAILED_MESSAGE,
   AI_CHAT_SUGGESTIONS,
   buildDiffLines,
   createCodePreview,
@@ -689,7 +691,6 @@ export default function AIChatPanel({
         generation_source: kind === "syntax_repair" ? "syntax_repair" : "chat_panel",
         ...(requestedModel ? { ai_model: requestedModel } : {}),
       });
-      const detail = error instanceof Error ? error.message : "Unknown error";
       messageCountRef.current += 1;
       setMessages((current) => [
         ...current,
@@ -697,7 +698,7 @@ export default function AIChatPanel({
           id: nextMessageId("assistant"),
           role: "assistant",
           tone: "error",
-          text: `AI Chat could not apply the change: ${detail}`,
+          text: AI_CHAT_APPLY_FAILED_MESSAGE,
         },
       ]);
       return false;
@@ -818,7 +819,6 @@ export default function AIChatPanel({
         change_kind: kind,
         version_id: targetVersionId,
       });
-      const detail = error instanceof Error ? error.message : "Unknown error";
       messageCountRef.current += 1;
       setMessages((current) => [
         ...current,
@@ -826,7 +826,7 @@ export default function AIChatPanel({
           id: nextMessageId("assistant"),
           role: "assistant",
           tone: "error",
-          text: `AI Chat could not restore the version: ${detail}`,
+          text: AI_CHAT_RESTORE_FAILED_MESSAGE,
         },
       ]);
       return false;

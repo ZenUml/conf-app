@@ -10,10 +10,11 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
 import mermaid from 'mermaid';
 import { validateMermaidSyntax } from './validate';
 import { enqueueMermaid } from './mermaidQueue';
+import { MERMAID_CONFIG } from './mermaidConfig';
 
 describe('validateMermaidSyntax leaves the renderer config alone (#931)', () => {
   beforeEach(() => {
-    mermaid.initialize({ startOnLoad: false, theme: 'neutral' });
+    mermaid.initialize({ ...MERMAID_CONFIG });
   });
 
   it('keeps theme neutral and the default strict security level after validating', async () => {
@@ -23,6 +24,7 @@ describe('validateMermaidSyntax leaves the renderer config alone (#931)', () => 
     const config = mermaid.mermaidAPI.getConfig();
     expect(config.theme).toBe('neutral');
     expect(config.securityLevel).toBe('strict');
+    expect(config.layout).toBe('dagre');
   });
 
   it('still reports a syntax error', async () => {

@@ -1,14 +1,15 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
+import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
-const AI_CHAT_REPAIR_FLAG_ID = 'ai-chat-repair-enabled'
 const AI_REPAIR_FLAG_ID = 'ai-repair-enabled'
 const ARCHITECTURE_TOKENS_FLAG_ID = 'architecture-tokens-enabled'
 const CREATE_GUIDE_FLAG_ID = 'create-guide-enabled'
-const PLANTUML_LOCAL_RENDERER_FLAG_ID = 'plantuml-local-renderer-enabled'
 const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
+const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
+const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -24,14 +25,6 @@ function standaloneAiRepairEnabled(): boolean {
 function standaloneAiChatEnabled(): boolean {
   try {
     return localStorage.getItem('mockAiChatEnabled') !== 'false'
-  } catch {
-    return false
-  }
-}
-
-function standaloneAiChatRepairEnabled(): boolean {
-  try {
-    return localStorage.getItem('mockAiChatRepairEnabled') === 'true'
   } catch {
     return false
   }
@@ -53,26 +46,31 @@ function environmentFromContext(ctx: any): ForgeFeatureFlagConfig['environment']
   return 'development'
 }
 
+async function createFeatureFlagsClient(extraAttributes: Record<string, string> = {}): Promise<FeatureFlags> {
+  const ctx = await getContext()
+  const client = new FeatureFlags()
+  const installContext = `ari:cloud:confluence::site/${ctx.cloudId}`
+  const user: FeatureFlagUser = {
+    identifiers: {
+      installContext,
+      accountId: ctx.accountId,
+    },
+    attributes: {
+      installContext,
+      accountId: ctx.accountId,
+      ...extraAttributes,
+    },
+  }
+  await client.initialize(user, { environment: environmentFromContext(ctx) })
+  return client
+}
+
 async function getFeatureFlagsClient(): Promise<FeatureFlags> {
   if (featureFlags) return featureFlags
   if (!initializePromise) {
     initializePromise = (async () => {
-      const ctx = await getContext()
-      const client = new FeatureFlags()
-      const installContext = `ari:cloud:confluence::site/${ctx.cloudId}`
-      const user: FeatureFlagUser = {
-        identifiers: {
-          installContext,
-          accountId: ctx.accountId,
-        },
-        attributes: {
-          installContext,
-          accountId: ctx.accountId,
-        },
-      }
-      await client.initialize(user, { environment: environmentFromContext(ctx) })
-      featureFlags = client
-      return client
+      featureFlags = await createFeatureFlagsClient()
+      return featureFlags
     })()
   }
 
@@ -108,22 +106,6 @@ export async function isAiChatEnabled(): Promise<boolean> {
   }
 }
 
-/**
- * Controls whether the syntax-error AI Repair entry point delegates to AI
- * Chat. This does not gate the AI Chat button or syntax repair inside Chat.
- */
-export async function isAiChatRepairEnabled(): Promise<boolean> {
-  if (!forgeGlobal.isForge) return standaloneAiChatRepairEnabled()
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(AI_CHAT_REPAIR_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load AI Chat repair feature flag:', error)
-    return false
-  }
-}
-
 /** Viewer "also appears in other diagrams" context. Pilot-tenant rule in prod; default false. */
 export async function isArchitectureTokensEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false
@@ -144,22 +126,6 @@ export async function isCreateGuideEnabled(): Promise<boolean> {
     return await client.checkFlag(CREATE_GUIDE_FLAG_ID, false)
   } catch (error) {
     console.error('Failed to load Create guide feature flag:', error)
-    return false
-  }
-}
-
-/**
- * ADR-0010: draw PlantUML with the in-browser engine instead of plantuml.com.
- * Fail-closed: a missing flag or a lookup error keeps today's server renderer.
- */
-export async function isPlantUmlLocalRendererEnabled(): Promise<boolean> {
-  if (!forgeGlobal.isForge) return false
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(PLANTUML_LOCAL_RENDERER_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load PlantUML local renderer feature flag:', error)
     return false
   }
 }
@@ -196,8 +162,155 @@ export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
   }
 }
 
+/**
+ * How a site gets the insert hint (docs/features/insert-hint.md):
+ * - `site_rule`: the site is on a hand-kept `insert-hint-enabled` rule (Rule 2,
+ *   Rule 3; installContext lists).
+ * - `new_install`: the first-touch worker enabled this new install for this
+ *   product (KV, read through /feature-flags INSERT_HINT_AUTO), and the flag's
+ *   production rule on the attribute `insertHintAuto = new-install` passes.
+ */
+export type InsertHintRollout = 'site_rule' | 'new_install'
+const INSERT_HINT_AUTO_ATTRIBUTE = { insertHintAuto: 'new-install' }
+
+/**
+ * Rollout gate of the editor "insert a diagram" page banner. Fail-closed: a
+ * missing flag, a lookup error or a backend error means no banner on this load
+ * (null). The flag stays the kill switch for both paths: the backend record
+ * alone never shows the hint. Outside Forge it is off unless
+ * localStorage.mockInsertHintEnabled is "true".
+ */
+export async function resolveInsertHintRollout(): Promise<InsertHintRollout | null> {
+  if (!forgeGlobal.isForge) {
+    try {
+      return localStorage.getItem('mockInsertHintEnabled') === 'true' ? 'site_rule' : null
+    } catch {
+      return null
+    }
+  }
+
+  try {
+    const client = await getFeatureFlagsClient()
+    if (client.checkFlag(INSERT_HINT_FLAG_ID, false)) return 'site_rule'
+  } catch (error) {
+    console.error('Failed to load insert hint feature flag:', error)
+    return null
+  }
+
+  try {
+    const product = import.meta.env.PRODUCT_TYPE
+    if (product !== 'lite' && product !== 'diagramly') return null
+    const products = await newInstallProducts()
+    if (!products?.includes(product)) return null
+    const autoClient = await createFeatureFlagsClient(INSERT_HINT_AUTO_ATTRIBUTE)
+    try {
+      return autoClient.checkFlag(INSERT_HINT_FLAG_ID, false) ? 'new_install' : null
+    } finally {
+      autoClient.shutdown()
+    }
+  } catch (error) {
+    console.error('Failed to check the insert hint for a new install:', error)
+    return null
+  }
+}
+
+// Every edit-page load on a site without a site rule would otherwise call the
+// backend. The answer changes at most once a day (first-touch runs daily), so
+// it is kept per site in localStorage for 12 hours. apis/featureFlags answers {}
+// on an HTTP error, which is cached like "not enabled": at worst a 12-hour delay.
+const INSERT_HINT_AUTO_CACHE_MS = 12 * 60 * 60 * 1000
+
+async function newInstallProducts(): Promise<string[] | null> {
+  const ctx = await getContext()
+  const cacheKey = `insert_hint_auto-${ctx.cloudId}`
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+    if (cached && Array.isArray(cached.products) && Date.now() - cached.checkedAt < INSERT_HINT_AUTO_CACHE_MS) {
+      return cached.products
+    }
+  } catch {
+    // Unreadable cache: ask the backend.
+  }
+  const flags = (await getFeatureFlagsForCurrentDomain(['INSERT_HINT_AUTO'])) as Record<string, unknown> | undefined
+  if (!flags || typeof flags !== 'object') return null
+  const products = Array.isArray(flags.INSERT_HINT_AUTO) ? (flags.INSERT_HINT_AUTO as string[]) : []
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify({ products, checkedAt: Date.now() }))
+  } catch {
+    // Storage unavailable: fine, ask again next time.
+  }
+  return products
+}
+
 export function resetFeatureFlagsForTests(): void {
   featureFlags?.shutdown()
   featureFlags = undefined
   initializePromise = undefined
+}
+
+/**
+ * ADR-0013 release 3 kill switch (review B2): commit after a failed content
+ * write, flagged macros (draftKey without content id) and NEW background
+ * syncs. Off = release 2 behaviour. Readers of flagged macros and the sync of
+ * copies that already exist are NOT behind it, so nothing already committed
+ * is stranded and an older-looking path never treats a flagged macro as new.
+ * Fail-closed. `localStorage['zenuml.localFirstSync'] = 'on' | 'off'` overrides
+ * it outside production only (PR environments, recordings).
+ */
+/** Publish never waits longer than this on the flag; no answer reads OFF. */
+export const LOCAL_FIRST_FLAG_TIMEOUT_MS = 1500
+let localFirstPromise: Promise<boolean> | undefined
+
+export function resetLocalFirstSyncFlagForTests(): void {
+  localFirstPromise = undefined
+}
+
+async function readLocalFirstSyncFlag(): Promise<boolean> {
+  let ctx: any
+  try {
+    ctx = await getContext()
+  } catch {
+    ctx = undefined
+  }
+  // The override applies only where the environment is POSITIVELY known to be
+  // development or staging; an unknown environment counts as production.
+  const env = String(ctx?.environmentType || '').toLowerCase()
+  if (!forgeGlobal.isForge || env === 'development' || env === 'staging') {
+    try {
+      const override = localStorage.getItem('zenuml.localFirstSync')
+      if (override === 'on') return true
+      if (override === 'off') return false
+    } catch {
+      // no override
+    }
+    if (!forgeGlobal.isForge) return false
+  }
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(LOCAL_FIRST_SYNC_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load local-first sync feature flag:', error)
+    return false
+  }
+}
+
+/**
+ * ADR-0013 release 3 kill switch (review B2): commit after a failed content
+ * write, flagged macros (draftKey without content id) and NEW background
+ * syncs. Off = release 2 behaviour. Readers of flagged macros and the sync of
+ * copies that already exist are NOT behind it, so nothing already committed
+ * is stranded and an older-looking path never treats a flagged macro as new.
+ * Fail-closed, and bounded: the editors prime it at open, and Publish never
+ * waits on it longer than LOCAL_FIRST_FLAG_TIMEOUT_MS (no answer = OFF).
+ * `localStorage['zenuml.localFirstSync'] = 'on' | 'off'` overrides it in
+ * development and staging only (PR environments, recordings).
+ */
+export function isLocalFirstSyncEnabled(): Promise<boolean> {
+  if (!localFirstPromise) {
+    localFirstPromise = Promise.race([
+      readLocalFirstSyncFlag(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), LOCAL_FIRST_FLAG_TIMEOUT_MS)),
+    ])
+  }
+  return localFirstPromise
 }

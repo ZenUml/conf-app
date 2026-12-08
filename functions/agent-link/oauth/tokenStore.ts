@@ -173,6 +173,25 @@ export async function deleteGrant(store: GrantStore, userId: string): Promise<vo
   await store.delete(grantKey(userId));
 }
 
+/**
+ * Mark the stored access token spent and keep the refresh token, so the next
+ * getAccessToken refreshes with Atlassian instead of reusing a token Atlassian
+ * already refused. That refresh either recovers the grant or, if the user
+ * revoked us, drops it, and the MCP token refresh then fails with
+ * invalid_grant (authServer `hasUpstreamGrant`) instead of looping.
+ */
+export async function expireAccessToken(store: GrantStore, userId: string): Promise<void> {
+  const raw = await store.get(grantKey(userId));
+  if (!raw) return;
+  let stored: StoredGrant;
+  try {
+    stored = JSON.parse(raw) as StoredGrant;
+  } catch {
+    return;
+  }
+  await store.put(grantKey(userId), JSON.stringify({ ...stored, exp: 0 }), { expirationTtl: GRANT_TTL_SECONDS });
+}
+
 export type AccessTokenResult =
   | { ok: true; accessToken: string; refreshed: boolean }
   | { ok: false; reason: 'no_grant' | 'reauthorize_required' | 'refresh_failed'; detail?: string };

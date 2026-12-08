@@ -21,10 +21,15 @@ import type {
   RenderGateOutcome,
   CacheState,
   ContentState,
+  PasteFenceLanguage,
+  DiagramPasteAction,
   CacheSource,
   PlantUmlRenderer,
   McpViewPlantUmlRenderer,
   McpViewFullscreenOutcome,
+  McpViewAction,
+  McpViewDownloadFormat,
+  McpViewActionOutcome,
   PlantUmlLocalFailureReason,
   PlantUmlUnresolvedInclude,
   PlantUmlPngPurpose,
@@ -39,6 +44,9 @@ import type {
   AgentLinkExpiryCause,
   AgentLinkRenderOutcome,
   AgentLinkGuardrailRejectReason,
+  AgentLinkGuardrailErrorKind,
+  AgentLinkGuardrailErrorHint,
+  AgentLinkGuardrailDslKind,
   AgentLinkSessionSuspendReason,
   AgentLinkListScope,
   AgentLinkMacroKeySource,
@@ -51,21 +59,35 @@ import type {
   AgentLinkOAuthChainRevokeReason,
   AgentLinkOAuthTokenRefreshOutcome,
   AgentLinkPaywallGate,
+  AgentLinkQuotaFullStatus,
   AgentLinkWriteResult,
   AgentLinkMcpButtonPlacement,
   AgentLinkMcpButtonReveal,
+  AgentLinkMcpButtonVariant,
   AgentLinkMcpCopyTarget,
   AgentLinkMcpClientChoice,
   AgentLinkMcpCloseSource,
   AgentLinkMcpMode,
   AgentLinkMcpToolOutcome,
+  McpProductType,
+  AgentLinkAppVariant,
+  AgentLinkMcpSessionSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
+  AgentLinkMcpChannel,
+  AgentLinkRenderIssue,
+  AgentLinkRenderRevisionState,
+  AgentLinkRenderNextAction,
   ActivationPath,
   GalleryOpenTrigger,
   CodePanelToggleTrigger,
+  InlineEditDiagram,
+  InlineEditKind,
+  InlineEditRejection,
+  InlineEditUnavailableReason,
   SessionReplayEventSource,
   SessionReplayStartCallOutcome,
+  ClarityReplayOutcome,
   GraphEditorModeValue,
   EditorReplaceScope,
   EditorInputMethod,
@@ -73,7 +95,10 @@ import type {
   CopySource,
   CreateNotFoundShape,
   SaveFailureProbeStatus,
+  SpaceProbeStatus,
   ArchitectureTokenLookupOutcome,
+  ArchitectureTokenStaleReason,
+  ArchitectureTokenIndexSource,
   AuthoringOutcome,
   MagicFailureReason,
   FeedbackCaptureMethod,
@@ -89,6 +114,29 @@ import type {
   HighlightDismissCause,
 } from "./catalog";
 
+/** Bounded class of a FAILED AI Repair job; see src/components/aiRepairFailureKind.ts. */
+export type RepairBackendFailureKind =
+  | 'syntax_error'
+  | 'no_change'
+  | 'empty_output'
+  | 'reply_not_diagram'
+  | 'time_budget'
+  | 'exception'
+  | 'missing_output'
+  | 'unknown';
+
+/** Which parser rejected an AI Repair candidate (backend_failure_kind=syntax_error). */
+export type RepairSyntaxErrorKind =
+  | 'parse_error'
+  | 'lexical_error'
+  | 'no_diagram_type'
+  | 'gantt_build'
+  | 'zenuml_parse'
+  | 'openapi_structure'
+  | 'plantuml_syntax'
+  | 'plantuml_frame'
+  | 'other';
+
 export type AnalyticsProperties = {
   /** Fullscreen contact recovery. Identifiers are opaque; no email or free text. */
   feature?: 'fullscreen' | 'edit';
@@ -96,6 +144,8 @@ export type AnalyticsProperties = {
   attempt_id?: string;
   recovery_request_id?: string;
   recovery_grant_id?: string;
+  /** `edit` only: the gated editor opens an existing diagram or creates a new one (one shared grant). */
+  edit_target?: 'existing_diagram' | 'new_diagram';
   recovery_state?: 'disabled' | 'not_requested' | 'pending_activation' | 'active' | 'expired' | 'unavailable';
   recovery_action?: 'contact_support' | 'plan_usage' | 'return_inline' | 'continue_request' | 'dismiss_notice';
   recovery_outcome?: 'created' | 'reused' | 'activated' | 'already_active' | 'extended' | 'already_applied';
@@ -118,7 +168,8 @@ export type AnalyticsProperties = {
   // Auto-enriched by tracker (optional for callers)
   client_domain?: string;
   user_account_id?: string;
-  product_type?: ProductType;
+  /** MCP server events carry an McpProductType instead of a variant. */
+  product_type?: ProductType | McpProductType;
   /** Targeted survey campaign identifier; no target identity or answer text. */
   survey_uuid?: string;
   survey_revision?: number;
@@ -192,6 +243,10 @@ export type AnalyticsProperties = {
   // the same one event and the two are directly comparable.
   // `keyboard` only from the MCP Apps view (agent_link_app_view_zoomed).
   viewport_input?: "toolbar" | "wheel" | "keyboard";
+  // `viewport_input: wheel` only: whether the gesture held Ctrl/Cmd (a trackpad
+  // pinch arrives as Ctrl too) or was a plain wheel. A plain wheel zooms only in
+  // Fullscreen and the editor preview; on the page it scrolls and is not sent.
+  wheel_modifier?: "none" | "ctrl_meta";
   entry_point?: EntryPoint;
   // Create funnel only (macro_create_started / macro_create_succeeded /
   // macro_create_cancelled). `creation_origin` names the surface that started
@@ -233,6 +288,14 @@ export type AnalyticsProperties = {
   session_replay_source?: SessionReplayEventSource;
   session_replay_percent?: number;
   session_replay_start_call_outcome?: SessionReplayStartCallOutcome;
+  // Microsoft Clarity replay (editor + fullscreen iframes, behind the
+  // `clarity-replay-enabled` Forge flag). Registered as super-properties once
+  // per iframe, so no new event is sent. `clarity_session_id` joins a Mixpanel
+  // event to its Clarity recording; set only when the outcome is 'started'.
+  clarity_replay_outcome?: ClarityReplayOutcome;
+  clarity_session_id?: string;
+  // Clarity player link of that recording (project / visitor id / session id).
+  clarity_replay_url?: string;
   // Milliseconds from the first retained track call to Mixpanel init completion.
   // Registered once per iframe as a super-property (#707).
   analytics_init_ms?: number;
@@ -273,6 +336,13 @@ export type AnalyticsProperties = {
   backend_duration_ms?: number;
   backend_llm_duration_ms?: number;
   repair_attempts?: number;
+  /** ai_repair_failed only: bounded class of a FAILED Diagramly job, derived
+   * from fixed server strings by aiRepairFailureKind.ts. Never the error text. */
+  backend_failure_kind?: RepairBackendFailureKind;
+  /** ai_repair_failed only, with backend_failure_kind=syntax_error: which parser rejected it. */
+  backend_syntax_error_kind?: RepairSyntaxErrorKind;
+  /** ai_repair_failed only, failure_phase=start: HTTP status of the start call. */
+  start_http_status?: number;
   ai_model?: string;
   reasoning_disabled?: boolean;
   failure_phase?:
@@ -331,6 +401,7 @@ export type AnalyticsProperties = {
   openapi_count?: number;
   mermaid_count?: number;
   plantuml_count?: number;
+  markdown_count?: number;
   unknown_count?: number;
   type_request_count?: number;
   chunk_count?: number;
@@ -348,8 +419,13 @@ export type AnalyticsProperties = {
   current_mermaid_count?: number;
   previous_plantuml_count?: number;
   current_plantuml_count?: number;
+  previous_markdown_count?: number;
+  current_markdown_count?: number;
   previous_unknown_count?: number;
   current_unknown_count?: number;
+  // AsyncAPI member of the same COUNT_FIELDS family (registered 2026-12-05).
+  previous_asyncapi_count?: number;
+  current_asyncapi_count?: number;
   failure_stage?: string;
   completed_type_count?: number;
   last_completed_type?: string;
@@ -382,6 +458,10 @@ export type AnalyticsProperties = {
   fullscreen_outcome?: McpViewFullscreenOutcome;
   // agent_link_app_view_zoomed: whether the view was in fullscreen.
   fullscreen_active?: boolean;
+  // agent_link_app_view_action_used only.
+  view_action?: McpViewAction;
+  download_format?: McpViewDownloadFormat;
+  action_outcome?: McpViewActionOutcome;
   plantuml_failure_reason?: PlantUmlLocalFailureReason;
   plantuml_unresolved_include?: PlantUmlUnresolvedInclude;
   // ADR-0010: a GitHub C4-PlantUML URL include was rewritten to the hosted C4
@@ -417,6 +497,41 @@ export type AnalyticsProperties = {
   // often the panel is hidden vs. which control gets reached for — and only
   // 'gutter_drag' is one-way (there is no drag-open).
   code_panel_trigger?: CodePanelToggleTrigger;
+  // editor_preview_element_clicked only (P6 measurement). The first element
+  // clicked in the editor preview, what came before it, and what followed it
+  // inside the 10 s window.
+  preview_target_kind?: "node" | "cluster" | "edge" | "label";
+  preview_zoomed_in_before?: boolean;
+  preview_code_panel_hidden?: boolean;
+  preview_drag_count_before?: number;
+  preview_background_click_count_before?: number;
+  preview_click_count_in_window?: number;
+  preview_double_click_count_in_window?: number;
+  preview_source_focused_in_window?: boolean;
+  preview_source_changed_in_window?: boolean;
+  preview_window_completed?: boolean;
+  preview_ms_since_editor_open?: number;
+  // editor_inline_edit_* and editor_source_selection_hint_shown identify the Mermaid label kind. Bounded values:
+  // never the edited text, the actor or node id, or the message index.
+  inline_edit_kind?: InlineEditKind;
+  /**
+   * Diagram type being edited or demonstrated in the introduction. Optional
+   * because events sent before flowchart inline edit carry none (read absent
+   * as 'sequence').
+   */
+  inline_edit_diagram?: InlineEditDiagram;
+  /** mermaid_inline_edit_intro_shown: the example starts in its final state. */
+  inline_edit_intro_reduced_motion?: boolean;
+  /** editor_inline_edit_unavailable: why it is read-only (absent on events sent before 2026-11-21). */
+  inline_edit_unavailable_reason?: InlineEditUnavailableReason;
+  /** editor_inline_edit_rejected: the EditRejection reason. */
+  inline_edit_rejection?: InlineEditRejection;
+  /** editor_inline_edit_cancelled: Esc, or the box closed with unchanged text. */
+  inline_edit_cancel_reason?: "escape" | "unchanged";
+  /** Participant edits only: the participant has an alias (`participant A as Alice`). */
+  inline_edit_had_alias?: boolean;
+  /** Time the text box was open, on succeeded / rejected / cancelled. */
+  inline_edit_ms_open?: number;
   change_kind?: "request" | "syntax_repair" | "undo" | "rollback";
   version_id?: string;
   version_number?: number;
@@ -521,6 +636,17 @@ export type AnalyticsProperties = {
   same_space?: boolean;                // clicked page in the same space as the viewer's page
   same_page?: boolean;                 // the opened participant also appears in another diagram on this page
   error_kind?: string;                 // 'timeout' | 'network' | 'http_<status>' | body error_kind
+  // related_diagrams_lookup_failed with error_kind 'stale_index' only. That one kind covers
+  // three cases, told apart here: 'version_mismatch' (the live diagram is at another version
+  // than its index rows), 'not_in_live_read' (the viewer's live read did not return the
+  // diagram at all), 'no_page_container' (it was returned, but without a pageId).
+  // Absent on events from a backend deployed before 2026-11-18.
+  stale_reason?: ArchitectureTokenStaleReason;
+  indexed_version?: number;            // the version the index rows were written for
+  live_version?: number;               // the live version; only with 'version_mismatch'
+  // Which writer produced the stale index rows: 'save' | 'heal' | 'backfill' | 'unknown'.
+  // Absent on events from a backend that does not send it.
+  index_source?: ArchitectureTokenIndexSource;
   // Join key on every `attachment_upload_*` event (model/Attachment.ts
   // UploadContext), mirroring the backend joinKeyProps() in src/export.js so
   // analysts can left-join uploads -> exports on (cloud_id, custom_content_id,
@@ -564,6 +690,8 @@ export type AnalyticsProperties = {
   // Advertised annual price on the bundle CTA at click time (USD, per space).
   // Recorded on the event so a later price change stays comparable.
   bundle_price_usd?: number;
+  /** Seasonal offer advertised on the CTA or forwarded to Stripe. */
+  bundle_offer?: 'black_friday_2026';
   /** Confirmed unpaid rows offering a one-space checkout on Plan and usage. */
   purchasable_space_count?: number;
   /** Per-space Lite limit at the time of a checkout action. */
@@ -591,6 +719,18 @@ export type AnalyticsProperties = {
   // Stripe returns it verbatim on the Checkout Session, so a $299 payment
   // joins back to the exact bundle CTA click without manual reconciliation.
   client_reference_id?: string;
+  // Bundle checkout funnel join key: a random id made when the checkout link is
+  // built, sent on paywall_bundle_cta_clicked and on every bundle_checkout_* event.
+  checkout_click_id?: string;
+  // Which Bundle CTA built the checkout link.
+  checkout_surface?: 'plan_usage' | 'upgrade_prompt';
+  // bundle_checkout_redirected: whether the handoff page was served.
+  handoff_outcome?: 'served' | 'invalid_ref';
+  // bundle_checkout_continued: what sent the buyer to Stripe.
+  checkout_trigger?: 'auto' | 'button';
+  countdown_stopped?: boolean;
+  // bundle_checkout_open_result: why router.open did not open the handoff page.
+  checkout_open_outcome?: 'declined' | 'error';
   // Cohort targeting (cohorts_refreshed). `cohorts` = comma-joined cohort list
   // the refresh resolved; empty string = user in no cohort (still a successful
   // refresh). `cohort_count` = same list's length, for numeric filtering.
@@ -681,6 +821,27 @@ export type AnalyticsProperties = {
   // ('page_read_failed', 'page_write_failed'). Absent for the others, which
   // never made a request that returned one.
   http_status?: number;
+  // Sample page (src/sample-page.js, server-side). editors_30d: distinct last
+  // editors in the chosen space over 30 days (sample_page_created).
+  // failed_step: draft | custom_content | publish | search | pages | spaces |
+  // space permissions (sample_page_skipped reason=failed). removal: trashed |
+  // archived | deleted, and days_since_created (sample_page_removed).
+  editors_30d?: number;
+  // Sample-page experiment arm: treatment (page created) or holdout (no page,
+  // stable SHA-256 split of the site with HOLDOUT_SALT in
+  // src/sample-page-variants.js). On _created, _removed and _skipped
+  // reason=holdout.
+  group?: "treatment" | "holdout";
+  // sample_page_skipped reason=existing_usage: which of our Confluence apps
+  // already has diagrams on the site (full_or_diagramly: only macro keys the
+  // two apps share were found), and how it was found (content_type: custom
+  // content of an installed app; macro: macros on pages, which also covers an
+  // uninstalled app).
+  existing_product?: "lite" | "full" | "diagramly" | "full_or_diagramly";
+  existing_via?: "content_type" | "macro";
+  failed_step?: string;
+  removal?: "trashed" | "archived" | "deleted";
+  days_since_created?: number;
   // Diagram locations (Plan and usage, plan_usage_locations_*). Counts and
   // outcomes only: no page ids, page titles, search text or space keys, which
   // are customer content. `page_index` counts fetched batches from 0.
@@ -704,7 +865,54 @@ export type AnalyticsProperties = {
   // notice stands down rather than stack — and the count says how often the
   // page's one banner slot was already spoken for, which is the only way to
   // tell "nobody sees this" apart from "nobody has unplaced diagrams".
-  suppressed_by?: 'paywall' | 'paywall-admin' | 'csat';
+  suppressed_by?: 'paywall' | 'paywall-admin' | 'team-share' | 'csat';
+  // team_share_* events. Whether the saved diagram had a usable title (never the
+  // title itself) and the site's diagram count when the prompt was armed.
+  has_diagram_title?: boolean;
+  site_diagram_count_bucket?: '1' | '2-5';
+  // team_share_copied: what was copied and how the clipboard write went.
+  copy_kind?: 'message' | 'link';
+  copy_method?: 'clipboard_api' | 'exec_command' | 'manual_fallback';
+  // team_share_dismissed.
+  dismiss_kind?: 'not_now';
+  // macro_icon_requested (backend). Which icon Confluence loaded, and the
+  // request's coarse client facts; no raw User-Agent or IP.
+  icon?: 'mermaid' | 'swagger' | 'drawio';
+  event_source?: 'backend';
+  $browser?: string;
+  $browser_version?: number;
+  $os?: string;
+  $city?: string;
+  $region?: string;
+  mp_country_code?: string;
+  // insert_hint_* events. The macro tab on show: 'mermaid' | 'drawio' | 'swagger'.
+  insert_hint_tab?: 'mermaid' | 'drawio' | 'swagger';
+  // insert_hint_tab_changed: what moved the tab. Auto rotation is not tracked.
+  insert_hint_source?: 'click' | 'keyboard';
+  // insert_hint_shown: which impression of this account's three this is.
+  insert_hint_impression?: number;
+  // insert_hint_dismissed: how long the strip was on screen.
+  insert_hint_visible_ms?: number;
+  // All four insert_hint_* events: who the banner is for. 'never_creator' has
+  // created no diagram of this app on this site; 'lapsed_creator' last created
+  // more than 30 days ago. Active creators are not shown the banner.
+  insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // All insert_hint_* events: how the site got the hint. 'site_rule' = a
+  // hand-kept installContext rule of the insert-hint-enabled flag;
+  // 'new_install' = enabled by the first-touch worker for a new install
+  // (attribute rule insertHintAuto = new-install). Events before 2026-12-08
+  // have no value and are all site_rule.
+  insert_hint_rollout?: 'site_rule' | 'new_install';
+  // entry_point_exposed: which entry point was shown, and the dedupe window.
+  entry_point_surface?: 'insert_menu' | 'homepage_feed' | 'admin_get_started' | 'apps_page' | 'space_page';
+  exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
+  // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
+  exposure_cycle_start?: string;
+  // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
+  // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
+  insert_hint_design?: 'strip' | 'animation';
+  // page_editor_opened: ISO start of this account's 30-day cycle on this site.
+  editor_cycle_start?: string;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from
   // src/utils/whatsNew/releases.ts (e.g. '2026-10'), never its copy.
   whats_new_release_id?: string;
@@ -734,6 +942,9 @@ export type AnalyticsProperties = {
   // `draft_age_ms` = Date.now() − draft.savedAt at event time — how stale the
   // recovered work was when the user chose what to do with it.
   draft_scope_kind?: 'new' | 'edit';
+  // ADR-0013 (review item 3): the restore banner offered a draft whose base is
+  // older than the published version (or that predates release 3).
+  is_conflict?: boolean;
   draft_age_ms?: number;
   // Staleness hint (staleness_hint_*). `drift_count` = page versions newer
   // than the diagram's last update at decision time; `is_diagram_author` =
@@ -745,11 +956,34 @@ export type AnalyticsProperties = {
   // `viewer_source_opened` / `viewer_source_copied` so read-only vs editor
   // audience for the View Source panel (#333) can be split.
   has_edit_permission?: boolean;
+  // `viewer_source_opened`: true when the panel was opened in the Fullscreen
+  // viewer, false in the inline page viewer. `surface` stays 'viewer' in both
+  // places so existing reports keep working. Added 2026-11-18; before that the
+  // split could only be inferred from session_replay_source.
+  is_fullscreen?: boolean;
   // Inline title rename from the viewer (viewer_rename_cancelled): why edit
   // mode was left without a write. 'escape' = Esc pressed; 'unchanged' =
   // committed the same title; 'empty' = committed a blank title (refused,
   // the previous title stands).
   rename_exit_reason?: 'escape' | 'unchanged' | 'empty';
+  // Inline title rename, on all four viewer_rename_* events: where the click
+  // that opened the rename landed, and whether the field changed before the
+  // exit. Together with the next action (Edit click, a new start) they split
+  // cancels into "clicked the title text / the pencil and typed nothing"
+  // (likely not a rename) and "typed, then left" (a rename that stopped).
+  // rename_trigger: 'title_text' = the title's text span; 'pencil' = the
+  // pencil icon; 'title_edge' = the button's padding outside both;
+  // 'keyboard' = Enter or Space on the focused button (click with
+  // event.detail 0); 'unknown' = started with no click event.
+  rename_trigger?: 'title_text' | 'pencil' | 'title_edge' | 'keyboard' | 'unknown';
+  // had_input (declared below with the editor's input summary, same meaning:
+  // at least one input event) is also sent on viewer_rename_*: true once the
+  // field changed after it opened. Deletion counts, so every 'empty' exit is
+  // had_input=true — true means "touched the field", not "typed a new name".
+  // viewer_rename_*: true once a `copy` event fired in the open rename field
+  // (Cmd/Ctrl+C or the context menu). Tests whether some title clicks are an
+  // attempt to copy the title. The copied text is never read.
+  had_copy?: boolean;
   // Copy outcome, shared by the "Copy diagram link" action (deeplink_copied —
   // catalog.ts), viewer_source_copied and the Connect MCP dialog copies:
   // 'copied' = clipboard write succeeded, 'clipboard_failed' = the write
@@ -849,6 +1083,8 @@ export type AnalyticsProperties = {
   // the macro lives on a page tagged with the `diagramly-demo-page` page
   // property. See utils/analytics/demoPageStatus.ts.
   is_demo_page?: boolean;
+  // macro_* on the sample page created at install (page property sample-diagrams).
+  is_sample_page?: boolean;
   // Export PNG dialog (export_png_succeeded / export_png_failed —
   // ExportModal.vue). `method` = delivery path the PNG went out through;
   // `background` mirrors the ExportState background option value
@@ -880,6 +1116,11 @@ export type AnalyticsProperties = {
   // 'swr_cache' (id-keyed content cache, the revisit fast path). Distinct from
   // cache_source (rendered-SVG cache). Absent when no content fetch was involved.
   content_source?: ContentSource;
+  // macro_viewed: the page that owns the custom content loaded by id. Differs
+  // from `page_id` (the page the macro is rendered on) for a macro on a copied
+  // page that still points at the source page's content. Absent when no by-id
+  // fetch completed before the event (e.g. a render from the content cache).
+  content_page_id?: string;
   duration_ms?: number;
   // Graph Diagram/Board chrome switch (graph_editor_mode_switch_*).
   // `from_mode` / `to_mode` are the chrome values, never document types.
@@ -904,13 +1145,27 @@ export type AnalyticsProperties = {
   // carries `sample_rate`. Absent when the browser cannot remember (no storage,
   // no macro id): that event is emitted.
   view_of_day?: "first" | "repeat";
+  // license_notice_shown: the dedupe rule the event was sent under. 2 = once per
+  // user x site x UTC day (from the release of PR #1401). Absent = earlier
+  // builds: first per browser x macro x UTC day plus 10% of repeats.
+  dedupe_version?: number;
+  // Marks a coverage event (one per unit, never sampled, no sample_rate), so
+  // it is not confused with sampled events. license_notice_shown:
+  // "user_site_utc_day".
+  coverage_unit?: "user_site_utc_day";
   // #113: body classification at render time (default starter / authored / empty). Wipe detection.
   content_state?: ContentState;
   // Full only: Forge `license.active` at render time. Absent on other variants
   // and whenever Forge supplies no boolean; Forge also reports false for free apps.
   license_active?: boolean;
   // Why the Full license notice was shown; missing license fields alone are never evidence.
-  license_notice_basis?: "forge_inactive" | "forge_legacy_free" | "marketplace_legacy_free" | "development_mock" | "site_policy_limit_reached";
+  // "lite_licence_inactive" (item 236): the Lite macro notice for a site whose
+  // free subscription was cancelled while the app is still installed.
+  license_notice_basis?: "forge_inactive" | "forge_legacy_free" | "marketplace_legacy_free" | "development_mock" | "site_policy_limit_reached" | "lite_licence_inactive";
+  // Lite licence-inactive macro notice: whole UTC days from today to the
+  // predicted uninstall date in KV. 0 on the day itself, negative once the
+  // date has passed and the app is still installed.
+  days_to_uninstall?: number;
   // Per-site paywall enforcement stage from /api/space-status `enforcement.stage`.
   enforcement_stage?: "notice" | "watermark" | "block_create" | "block_edit";
   // Full viewer evaluation completed, including hidden and unavailable decisions.
@@ -1032,6 +1287,17 @@ export type AnalyticsProperties = {
   // analysis extrapolates true volume as `count / sample_rate`. Absent ⇒ 1.0
   // (every occurrence emitted).
   sample_rate?: number;
+  // --- fullscreen_zoom_summary (utils/viewport/fullscreenZoomSummary.ts) ---
+  zoom_session_id?: string;
+  summary_seq?: number;
+  summary_trigger?: 'idle' | 'unload';
+  zoom_in_clicks?: number;
+  zoom_out_clicks?: number;
+  fit_clicks?: number;
+  wheel_gestures?: number;
+  zoom_ratio_end?: number;
+  zoom_ratio_max?: number;
+  session_ms?: number;
   // Live Agent Link (see catalog.ts agent_link_* events). `time_to_connect_ms`
   // = waiting→connected latency (agent_link_agent_connected); `render_ok` /
   // `dsl_len_delta` characterize an applied edit (agent_link_edit_applied);
@@ -1086,8 +1352,9 @@ export type AnalyticsProperties = {
   // data-loss round-trip check), so a rejected op's size can be correlated with
   // the reject reason. Their dedicated event (agent_link_guardrail_rejected)
   // was deleted 2026-09-02 as never-emitted; these ride other agent_link events.
-  input_len?: number;
-  output_len?: number;
+  // Characters; named by rule N7 of docs/analytics/property-naming.md (were input_len / output_len).
+  input_source_length?: number;
+  output_source_length?: number;
   // G (agent_link_session_resumed only): elapsed ms between the paired
   // agent_link_session_suspended and this resume. Absent when the session
   // never actually suspended (e.g. a duplicate/no-op resume signal).
@@ -1133,9 +1400,45 @@ export type AnalyticsProperties = {
   // `guardrail_rejected` call. `reason` there is only that code, which cannot
   // tell a source that did not parse from a suspected truncation.
   guardrail_reason?: AgentLinkGuardrailRejectReason;
+  // The same refusals, in enough detail to judge whether the guard was right
+  // (2026-11: 10% of headless update_diagram calls were refused and the
+  // reason alone could not separate false alarms from real ones).
+  // `guardrail_kept_pct` = new non-whitespace length as a % of the current
+  // (data_loss only; the threshold is 80, and only when 300 or more
+  // non-whitespace characters are removed). `guardrail_error_kind` = class of
+  // the first parse error (parse_error only); `guardrail_error_hint` = the
+  // known Mermaid mistake it matched, when one did (the refusal tells the agent
+  // the fix; 2026-12). `guardrail_dsl_kind` = the
+  // Mermaid diagram keyword of the refused source (Mermaid only). Sizes ride
+  // the shared `input_len` (current) / `output_len` (proposed) above.
+  guardrail_kept_pct?: number;
+  guardrail_error_kind?: AgentLinkGuardrailErrorKind;
+  guardrail_error_hint?: AgentLinkGuardrailErrorHint;
+  guardrail_dsl_kind?: AgentLinkGuardrailDslKind;
+  // Accepted headless update_diagram / update_page calls carry the same sizes
+  // and `guardrail_kept_pct` (2026-12), so a refusal can be compared with the
+  // write that followed it. `guardrail_overridden` = the data-loss check would
+  // have refused and the agent sent `confirmLargeRemoval: true`.
+  // `custom_content_id_hash` (update_diagram only, refused or accepted) = the
+  // first 16 hex characters of SHA-256 over `cloudId:contentId`: joins calls on
+  // one diagram without sending its id or content.
+  guardrail_overridden?: boolean;
+  custom_content_id_hash?: string;
   // agent_link_diagram_updated only: true when the call renamed the diagram
   // (a non-blank `title` that differs from the stored one, #789).
   title_changed?: boolean;
+  // Shadow MCP write quota (functions/agent-link/oauth/writeQuota.ts), on the
+  // four headless write events when the write changed Confluence. Measured,
+  // never enforced. `quota_month_write_count` = this write's position in the
+  // site's UTC calendar month, itself included. `quota_in_trial` = within the
+  // trial days (default 30) of the site's first counted write.
+  // `quota_full_status` = the D1 approximation of "site has Full".
+  // `quota_would_block` = past the trial, over the monthly limit (default 30)
+  // and no Full; absent when that turns on a `quota_full_status` of 'unknown'.
+  quota_month_write_count?: number;
+  quota_in_trial?: boolean;
+  quota_full_status?: AgentLinkQuotaFullStatus;
+  quota_would_block?: boolean;
   // Z — Connect MCP dialog (agent_link_mcp_dialog_*). `mcp_mode` says how the
   // dialog connects the agent (headless only, for now); `mcp_copy_target` says
   // which block a Copy click targeted. The copy outcome rides the shared
@@ -1151,6 +1454,9 @@ export type AnalyticsProperties = {
   // events also carry `header_stage`.
   mcp_button_placement?: AgentLinkMcpButtonPlacement;
   mcp_button_reveal?: AgentLinkMcpButtonReveal;
+  // The viewer-header Connect MCP button test arm (catalog.ts
+  // AgentLinkMcpButtonVariant), on every GenericViewer agent_link_mcp_* event.
+  mcp_button_variant?: AgentLinkMcpButtonVariant;
   // AA — headless MCP tool usage (agent_link_mcp_tool_called /
   // _initialized). `mcp_tool` is the tool name from the server's own list
   // ('unknown' for anything else); `mcp_tool_outcome` is how the call ended;
@@ -1177,14 +1483,52 @@ export type AnalyticsProperties = {
   identity_failure?: AgentLinkIdentityFailure;
   mcp_client_name?: string;
   mcp_client_version?: string;
-  // Set by our own smoke checks on the public render endpoint, which has no
-  // user or site for `is_internal_client_domain` to read. Absent is not proof
-  // of a customer: a person on the team testing a connector looks the same.
+  // MCP tracking v1 (functions/agent-link/mcpAnalytics.ts), on both MCP
+  // servers' events. `mcp_session_id` = the first 16 hex digits of the SHA-256
+  // of the Mcp-Session-Id the server minted at initialize (never the id); on
+  // the render server it is also the distinct id, as `render:<mcp_session_id>`.
+  // `server_version` = package.json version of the deployed server. `country` =
+  // Cloudflare's two-letter CF-IPCountry (never the address). `app_variant`
+  // (headless only) = the targeted site's installed app (AgentLinkAppVariant).
+  mcp_session_id?: string;
+  server_version?: string;
+  country?: string;
+  app_variant?: AgentLinkAppVariant;
+  // True on calls from our own checks (CI smoke, release verification, E2E),
+  // which have no user or site for `is_internal_client_domain` to read. The
+  // server decides: the x-zenuml-internal-probe header must equal its
+  // MCP_INTERNAL_PROBE_KEY secret; clientInfo and `?via=internal` never
+  // count. Since MCP tracking v1 both MCP servers send false otherwise. False is not proof of a customer: a
+  // person on the team testing a connector looks the same.
   internal_probe?: boolean;
+  // Render endpoint: true when the request comes from a known internet
+  // scanner (clientInfo `internet-census-mcp-scanner`, or a CensysInspect
+  // User-Agent), decided server-side (mcpAnalytics.ts isKnownBot). Separate
+  // from `internal_probe`, which marks our own traffic.
+  is_bot?: boolean;
+  // Headless `_tool_called`: how the call's session was found
+  // (AgentLinkMcpSessionSource).
+  mcp_session_source?: AgentLinkMcpSessionSource;
+  // Public render endpoint only: which published URL the connection came
+  // through (its `via` query parameter). See AgentLinkMcpChannel.
+  mcp_channel?: AgentLinkMcpChannel;
   // render_diagram on the public render endpoint (`mcp_mode: 'render'`): did
   // the source parse.
   render_validation?: AgentLinkRenderValidation;
   render_type_source?: AgentLinkRenderTypeSource;
+  // ZenUML sources only: recognised mistakes (lint warnings on a parsed
+  // source, targeted hints on a failed one), and whether warnings were sent.
+  render_issues?: AgentLinkRenderIssue[];
+  render_warnings_returned?: boolean;
+  // True when render_diagram also returned a rewritten source that parses
+  // with no warnings (today: the two `group` mistakes).
+  render_fix_suggested?: boolean;
+  // Attempt chain via the `revision` token render_diagram returns; the server
+  // stores nothing (see AgentLinkRenderRevisionState).
+  render_attempt?: number;
+  render_revision_state?: AgentLinkRenderRevisionState;
+  render_fix_applied?: boolean;
+  render_next_actions?: AgentLinkRenderNextAction[];
   // Starter-template gallery (#334). `template_id` identifies which curated
   // template was applied (editor_template_applied only) — flat across the
   // whole catalog (e.g. "mmd-auth-flow"), not scoped per macro_type, so it is
@@ -1208,6 +1552,13 @@ export type AnalyticsProperties = {
   // reusing MacroTypeValue rather than inventing a parallel enum since the
   // detectable dialects are already macro types users can switch to.
   detected_dialect?: MacroTypeValue;
+  // Paste handling (diagram_paste_handled, diagram_paste_move_undone) and the
+  // foreign-dialect hint events. `has_markdown_fence`: the source or paste
+  // carried a Markdown code fence. No property here carries diagram text.
+  has_markdown_fence?: boolean;
+  fence_language?: PasteFenceLanguage;
+  paste_action?: DiagramPasteAction;
+  paste_chars?: number;
   // convert_to_png toPng_failed / toPng_timeout (#1061). Bounded: no diagram
   // text, data URL or query string. See CaptureFailureStage in catalog.ts.
   capture_failure_stage?: CaptureFailureStage;
@@ -1238,6 +1589,18 @@ export type AnalyticsProperties = {
   // spot check on 2026-09-11 read 410 off the v1 route, which is why the
   // probe moved to v2.
   error_shape?: CreateNotFoundShape;
+  // ADR-0013 sync-state events (diagram_sync_*, local_copy_write_failed).
+  // `sync_state`/`from_sync_state`: not_synced | failed | conflict | syncing.
+  // `sync_outcome`: created | updated | found_existing. `conflict_reason`:
+  // newer_version | found_different | version_conflict.
+  sync_state?: string;
+  from_sync_state?: string;
+  sync_outcome?: string;
+  sync_attempt_count?: number;
+  local_copy_age_ms?: number;
+  sync_duration_ms?: number;
+  conflict_reason?: string;
+  conflict_resolution?: 'discarded' | 'published';
   probe_status?: SaveFailureProbeStatus;
   page_reachable?: boolean;
   page_status?: string;
@@ -1246,6 +1609,29 @@ export type AnalyticsProperties = {
   can_create_attachment?: boolean;
   can_create_page?: boolean;
   can_update_page?: boolean;
+  // Host page createdAt (ISO) when the probe could read the page.
+  page_created_at?: string;
+  // Space control read, made only when the page probe answered
+  // page_unreachable: tells "caller lost the whole space" (not_visible) from
+  // a page-level cause (ok). space_probe_http_status carries the error status.
+  space_probe_status?: SpaceProbeStatus;
+  space_probe_http_status?: number;
+  // saveWithTransientRetry: 0-based attempt that failed, and whether another
+  // automatic attempt follows. Only the bare Not Found + page_unreachable
+  // shape is ever scheduled.
+  auto_retry_attempt?: number;
+  auto_retry_scheduled?: boolean;
+  // Real HTTP status and Atlassian trace id (first of atl-traceid,
+  // x-trace-id, atl-request-id, x-arequestid, x-b3-traceid) of a failed
+  // custom-content write and of the two save-failure probe GETs. Lets
+  // Atlassian support find the request. No user content.
+  response_http_status?: number;
+  trace_id?: string;
+  trace_header?: string;
+  probe_response_status?: number;
+  probe_trace_id?: string;
+  draft_probe_response_status?: number;
+  draft_probe_trace_id?: string;
   // Attachment upload failures (#392). `via_app_fallback` is true when the
   // user-side write 401/403'd and the app-authenticated fallback
   // (/forge-upload-attachment) was attempted before this failure — so the
@@ -1263,6 +1649,10 @@ export type AnalyticsProperties = {
   // another iframe, #75) and the upload then landed as a new version. Absent on
   // every ordinary create/update.
   recovered_from?: 'same_name_400';
+  // `attachment_upload_succeeded` with `recovered_from` only: which re-read
+  // resolved the existing attachment. 'v1' is the write's own API; 'v2' is the
+  // fallback read (now, then once after 1.5 s) used when v1 returned nothing.
+  recovered_read_via?: 'v1' | 'v2';
   // `attachment_upload_succeeded` with `recovered_from: 'same_name_400'` only:
   // the v1 re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
@@ -1302,12 +1692,29 @@ export type AnalyticsProperties = {
   retry_after_s?: number;
   cooldown_ms?: number;
   cooldown_remaining_ms?: number;
+  // attachment_upload_suppressed: why the view-time backup upload was skipped
+  // ('permission_denied': 403 PermissionException for the user and the app
+  // fallback on this page in the last 24 h), how many uploads this account has
+  // skipped on the page since that denial, and the denial's age.
+  // attachment_upload_failed: `denial_memoized` is true on the failure that
+  // started such a window.
+  suppress_reason?: 'permission_denied';
+  // Where the denial was known from: 'memo' = the 24 h localStorage memo of an
+  // earlier load; 'in_flight' = this page load, from the first macro's upload
+  // that the other macro iframes waited for (permissionDenialFlight.ts).
+  suppress_source?: 'memo' | 'in_flight';
+  suppressed_count?: number;
+  denied_age_ms?: number;
+  denial_memoized?: boolean;
   // load_custom_content_v2_missing: why the custom content could not be
   // loaded. `load_status` is 'not_found' only for an all-404 NOT_FOUND
   // envelope (the case that triggers recovery), else 'other_error';
   // `error_class` is 'structured' for a Confluence `{ errors: [...] }` body
   // and 'malformed' for a body with no `body.raw.value`. `http_status` /
   // `error_code` come from the first structured error.
+  // `page_id` is the page the macro is rendered on, when the Forge context
+  // has one; join it with `content_page_id` on macro_viewed for the same
+  // content id to tell a cross-page reference from a same-page one.
   load_status?: 'not_found' | 'other_error';
   // load_failed_shown (GenericViewer) reuses `error_class`, `http_status` and
   // `direct_fetch_status` from the store's load error, and adds 'thrown' for a
@@ -1317,8 +1724,8 @@ export type AnalyticsProperties = {
   // chars (utils/fetchErrorDiagnostics.ts).
   error_class?: 'thrown' | 'structured' | 'malformed';
   error_message?: string;
-  // customcontent_orphan_observed: the by-id GET (the "direct fetch") that ran
-  // before any probe. Without these, `recoverable: 'probe_skipped_no_probe_result'`
+  // customcontent_orphan_observed and customcontent_fetch_unavailable (#1014):
+  // the by-id GET (the "direct fetch") that ran before any probe. Without these, `recoverable: 'probe_skipped_no_probe_result'`
   // could not say whether the fetch hit a 403, a 5xx, a thrown request or a
   // malformed body — they all collapsed to "no probe result" (#148).
   // `direct_fetch_status` mirrors fetchCustomContentByIdV2WithStatus;
@@ -1338,4 +1745,169 @@ export type AnalyticsProperties = {
   // Build info — auto-enriched from VITE_APP_VERSION / VITE_APP_COMMIT
   app_version?: string;
   app_commit?: string;
+
+  // ---------------------------------------------------------------------------
+  // Registered 2026-12-05 from propertyRegistryBaseline.json: names sent before
+  // the registry check (#1412). Types follow the current call sites; names and
+  // values are unchanged. Several overlap with older names (see the PR); do not
+  // rename them here, renames break saved Mixpanel reports.
+
+  // Legacy trackEvent() envelope (src/utils/window.ts) and the backend export
+  // upload outcome (functions/forge-upload-attachment.ts).
+  /** trackEvent() category argument; "unknown" when none was passed. */
+  event_category?: string;
+  /** trackEvent() label argument; "" when none was passed. */
+  event_label?: string;
+
+  // Paywall / upgrade prompt (trackUpgradeEvent, mountPaywallGate).
+  /** Paywalled action. Same members as PaywallActionType (src/utils/paywall/mountPaywallGate.ts). */
+  action_type?: 'page_editor' | 'page_editor_create' | 'byline_create' | 'fullscreen_viewer';
+  /** Milliseconds the upgrade modal had been open (replaces time_spent / time_to_decision, which were seconds). */
+  modal_open_duration_ms?: number;
+  /** Advocacy draft preview toggled open (true) or closed (false). */
+  expanded?: boolean;
+  /** Extension request click: request details were copied to the clipboard. */
+  copied_request_details?: boolean;
+  /** Extension request click: the support request URL opened. */
+  request_url?: string;
+  /** "Continue editing" attempts left before / after this click. */
+  remaining_attempts_before?: number;
+  remaining_attempts_after?: number;
+  /** Where the continue-attempt counter is stored. */
+  storage_source?: 'local_storage';
+  /** Paywall warning banner severity. */
+  severity?: 'none' | 'warning' | 'critical';
+  /** Macros used as a percentage of the plan limit (rounded). */
+  macro_usage_pct?: number;
+
+  // Orphaned custom content recovery (src/utils/orphanTelemetry.ts and the
+  // per-macro open paths).
+  /**
+   * Same value as `macro_type`, sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
+  diagram_kind?: 'sequence' | 'graph' | 'openapi' | 'embed';
+  /**
+   * Probe verdict. An enum, not a string boolean: the two `probe_skipped_*`
+   * values mean no probe ran. Rule R5 lists it as the one permitted exception.
+   */
+  recoverable?: 'true' | 'false' | 'probe_failed' | 'probe_skipped_no_page_id' | 'probe_skipped_no_probe_result';
+  recovery_used?: boolean;
+  /** Same-page children that matched the orphan's diagram body. */
+  candidate_count?: number;
+  page_children_total?: number;
+  /** Probe exception message. */
+  probe_error_message?: string;
+  /** Present (true) only when the page-children listing was cut short. */
+  truncated?: true;
+  /** searchCustomContent: custom-content records read across all pages (before the orphan filter). */
+  search_record_count?: number;
+  /** searchCustomContent: `/wiki/api/v2/custom-content` calls made (250 records each). */
+  search_page_count?: number;
+  /** searchCustomContent: more records existed past the 2000-record cap. */
+  is_search_truncated?: boolean;
+  /** searchCustomContent: a later page failed, so the list holds only the pages read before it. */
+  is_search_partial?: boolean;
+  /** Custom content id the orphan or legacy macro was recovered to. */
+  recovered_custom_content_id?: string;
+  /** Opened macro is a page copy. */
+  is_copy?: boolean;
+  old_custom_content_id?: string;
+  /** Custom content id created by a save or repair. */
+  new_custom_content_id?: string;
+  /** Embed macro: the custom content id the user picked. */
+  selected_custom_content_id?: string;
+  /** Save needed a macro-config writeback. */
+  writeback_required?: boolean;
+
+  // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  legacy_uuid?: string;
+  value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
+
+  // Editor open / save (src/forgeIndex.ts, forge-*-editor.ts, Header.vue).
+  /** Macro editor opened to insert a new macro. */
+  inserting?: boolean;
+  /** Macro editor opened from the macro config panel. */
+  configuring?: boolean;
+
+  // Viewer (src/components/Viewer/GenericViewer.vue).
+  /** load_failed_shown: the failed load had a custom content id or not. */
+  state?: 'with_id' | 'no_id';
+  /**
+   * Diagnostic bundle and PNG attachment upload: same value as `macro_type`,
+   * sent beside it during the dual-write window.
+   * TODO(property-naming G3): stop sending on 2027-01-05.
+   */
+  diagram_type?: string;
+  had_custom_content_id?: boolean;
+  latest_version_number?: number | null;
+  error_count?: number;
+  bundle_size_bytes?: number;
+
+  // PNG attachment upload (src/model/Attachment.ts, functions/forge-upload-attachment.ts).
+  /** Hash of the PNG content used to skip unchanged uploads. */
+  content_hash?: string;
+  attachment_id?: string;
+  /** Attachment id written by the app fallback. */
+  fallback_attachment_id?: string;
+  /** The upload ran as part of a save. */
+  from_save?: boolean;
+
+  // Forge export (src/export.js, src/asyncapi-export.js; Forge backend JavaScript).
+  /** Export requested by Confluence: 'word', 'pdf' or the host's exportType. */
+  format?: string;
+  /** AsyncAPI export path; only 'asyncapi_spec' is sent. */
+  export_path?: 'asyncapi_spec';
+  error_stack?: string;
+  media_width_px?: number | null;
+  media_height_px?: number | null;
+  /** The export retried the attachment read as the user. */
+  used_asuser_fallback?: true;
+  fallback_http_status?: number;
+  fallback_error_name?: string;
+
+  // Agent Link MCP (functions/agent-link/).
+  /** The MCP client declared the UI extension capability. */
+  client_declares_ui?: boolean;
+  /** Negotiated MCP protocol version string. */
+  protocol_version?: string;
+  oauth_client_id?: string;
+  oauth_client_name?: string;
+  /** Short detail beside `reason` on a failed MCP Apps view (truncated). */
+  reason_detail?: string;
+
+  // Backend (functions/).
+  /** app_installed: the installer account id was present. */
+  installer_known?: boolean;
+  /** Lite-to-Full conversion job. */
+  convert_scope?: 'space' | 'pages';
+  convert_page_count?: number;
+  /** Job status reported by the conversion worker. */
+  convert_status?: string;
+  /**
+   * macro_convert_job_completed: the job's merged stats, mapped from the D1
+   * camelCase keys by conversionStatsProps (functions/conversion/service.ts).
+   */
+  convert_pages_total?: number;
+  convert_pages_succeeded?: number;
+  convert_pages_failed?: number;
+  convert_macros_converted?: number;
+  convert_macros_skipped_embed?: number;
+  convert_macros_skipped_asyncapi?: number;
+  convert_macros_skipped_unknown_key?: number;
+  convert_macros_skipped_body_missing?: number;
+  /** Fullscreen recovery support command id (opaque). */
+  support_command_id?: string;
+
+  // Settings pages, document picker, analytics dashboard.
+  /** Global settings route. */
+  page_type?: 'global_settings_get_started' | 'ai_aide';
+  /** Get Started page content version, e.g. '2025.04'. */
+  version?: string;
+  /** Internal analytics dashboard: report id, saved-view slug, CSV export. */
+  report?: string;
+  slug?: string;
+  file_name?: string;
+  row_count?: number;
 };

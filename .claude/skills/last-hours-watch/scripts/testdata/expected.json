@@ -1,0 +1,316 @@
+{
+  "generated_at": "2026-12-04T12:00:00Z",
+  "window_hours": 24.0,
+  "window_from": "2026-12-03T12:00:00Z",
+  "source": "input",
+  "totals": {
+    "signatures": 5,
+    "events": 35.0,
+    "new_unknown": 2,
+    "known_spiking": 1,
+    "known_ok": 2
+  },
+  "new_unknown": [
+    {
+      "signature": "viewer_load_failed | mermaid | render | diagram_syntax_error",
+      "events": 1.0,
+      "events_received": 1,
+      "per_day": 1.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-a.atlassian.net",
+          1
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          1
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Firefox",
+          1
+        ]
+      ],
+      "first_in_window": "2026-12-04T07:00:00Z",
+      "last_in_window": "2026-12-04T07:00:00Z"
+    },
+    {
+      "signature": "render_failed | timeout after <n> ms | -",
+      "events": 1.0,
+      "events_received": 1,
+      "per_day": 1.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-b.atlassian.net",
+          1
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          1
+        ]
+      ],
+      "platforms": [
+        [
+          "other",
+          1
+        ]
+      ],
+      "first_in_window": "2026-12-04T06:00:00Z",
+      "last_in_window": "2026-12-04T06:00:00Z"
+    }
+  ],
+  "known_spiking": [
+    {
+      "signature": "load_custom_content_v2_missing | not_found | 404",
+      "events": 10.0,
+      "events_received": 10,
+      "per_day": 10.0,
+      "users": 4,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-b.atlassian.net",
+          10
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          10
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Safari",
+          10
+        ]
+      ],
+      "first_in_window": "2026-12-04T02:00:00Z",
+      "last_in_window": "2026-12-04T11:00:00Z",
+      "class": "C",
+      "baseline_per_day": 1.0,
+      "ratio": 10.0,
+      "cause": "synthetic",
+      "next_step": "watch"
+    }
+  ],
+  "known_ok": [
+    {
+      "signature": "customcontent_orphan_observed | not_found | False",
+      "events": 20.0,
+      "events_received": 2,
+      "per_day": 20.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-c.atlassian.net",
+          2
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          2
+        ]
+      ],
+      "platforms": [
+        [
+          "Windows / Edge",
+          2
+        ]
+      ],
+      "first_in_window": "2026-12-04T09:00:00Z",
+      "last_in_window": "2026-12-04T10:00:00Z",
+      "class": "C",
+      "baseline_per_day": 0,
+      "ratio": null,
+      "cause": "synthetic",
+      "next_step": "watch"
+    },
+    {
+      "signature": "save_failed | 409 | conflict",
+      "events": 3.0,
+      "events_received": 3,
+      "per_day": 3.0,
+      "users": 3,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-a.atlassian.net",
+          3
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          3
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Chrome",
+          3
+        ]
+      ],
+      "first_in_window": "2026-12-04T09:00:00Z",
+      "last_in_window": "2026-12-04T11:00:00Z",
+      "class": "B",
+      "baseline_per_day": 5.0,
+      "ratio": 0.6,
+      "cause": "synthetic",
+      "next_step": "none"
+    }
+  ],
+  "all": [
+    {
+      "signature": "customcontent_orphan_observed | not_found | False",
+      "events": 20.0,
+      "events_received": 2,
+      "per_day": 20.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-c.atlassian.net",
+          2
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          2
+        ]
+      ],
+      "platforms": [
+        [
+          "Windows / Edge",
+          2
+        ]
+      ],
+      "first_in_window": "2026-12-04T09:00:00Z",
+      "last_in_window": "2026-12-04T10:00:00Z"
+    },
+    {
+      "signature": "load_custom_content_v2_missing | not_found | 404",
+      "events": 10.0,
+      "events_received": 10,
+      "per_day": 10.0,
+      "users": 4,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-b.atlassian.net",
+          10
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          10
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Safari",
+          10
+        ]
+      ],
+      "first_in_window": "2026-12-04T02:00:00Z",
+      "last_in_window": "2026-12-04T11:00:00Z"
+    },
+    {
+      "signature": "save_failed | 409 | conflict",
+      "events": 3.0,
+      "events_received": 3,
+      "per_day": 3.0,
+      "users": 3,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-a.atlassian.net",
+          3
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          3
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Chrome",
+          3
+        ]
+      ],
+      "first_in_window": "2026-12-04T09:00:00Z",
+      "last_in_window": "2026-12-04T11:00:00Z"
+    },
+    {
+      "signature": "viewer_load_failed | mermaid | render | diagram_syntax_error",
+      "events": 1.0,
+      "events_received": 1,
+      "per_day": 1.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-a.atlassian.net",
+          1
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          1
+        ]
+      ],
+      "platforms": [
+        [
+          "Mac OS X / Firefox",
+          1
+        ]
+      ],
+      "first_in_window": "2026-12-04T07:00:00Z",
+      "last_in_window": "2026-12-04T07:00:00Z"
+    },
+    {
+      "signature": "render_failed | timeout after <n> ms | -",
+      "events": 1.0,
+      "events_received": 1,
+      "per_day": 1.0,
+      "users": 1,
+      "sites": 1,
+      "top_sites": [
+        [
+          "example-b.atlassian.net",
+          1
+        ]
+      ],
+      "top_versions": [
+        [
+          "1.2.3",
+          1
+        ]
+      ],
+      "platforms": [
+        [
+          "other",
+          1
+        ]
+      ],
+      "first_in_window": "2026-12-04T06:00:00Z",
+      "last_in_window": "2026-12-04T06:00:00Z"
+    }
+  ]
+}

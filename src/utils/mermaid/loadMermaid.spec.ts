@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { loadMermaid, __resetMermaidLoaderForTests } from './loadMermaid';
+import { MERMAID_CONFIG } from './mermaidConfig';
 
 // Production evidence, 2026-08-10: tenant `onstage` logged three
 // `The requested module '…'` failures plus one `r.initialize is not a function`
@@ -21,10 +22,9 @@ describe('loadMermaid', () => {
     const importer = vi.fn().mockResolvedValue({ default: instance });
     await Promise.all([loadMermaid({ importer }), loadMermaid({ importer })]);
     expect(registerExternalDiagrams).toHaveBeenCalledTimes(1);
-    expect(instance.initialize).toHaveBeenCalledWith({
-      startOnLoad: false,
-      theme: 'neutral',
-    });
+    // The one site config, by identity: mermaidConfig.spec.ts covers its values.
+    expect(instance.initialize).toHaveBeenCalledWith(MERMAID_CONFIG);
+    expect(MERMAID_CONFIG).toMatchObject({ startOnLoad: false, theme: 'neutral', layout: 'dagre' });
     const [extensions, options] = registerExternalDiagrams.mock.calls[0];
     expect(options).toEqual({ lazyLoad: true });
     expect(extensions[0].id).toBe('zenuml');

@@ -5,7 +5,14 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }));
 
 // draftStore pulls in @forge/bridge — mock the single function the banner uses.
+vi.mock('@/apis/aiTitleFeatureFlag', async (orig) => ({ ...(await orig<typeof import('@/apis/aiTitleFeatureFlag')>()), isLocalFirstSyncEnabled: vi.fn(async () => false) }))
 vi.mock('@/utils/draftStore', () => ({
+  // ADR-0013 batch 1: age never deletes; identical drafts are discarded.
+  decideDraftOnOpen: vi.fn((_d: any, i: any) => ({ action: i?.differs ? 'offer' : 'discard', conflict: false })),
+  setDraftBaseVersion: vi.fn(),
+  onDraftWriteFailed: vi.fn(),
+  resetDraftWriteFailureNotice: vi.fn(),
+  setLocalFirstDraftRules: vi.fn(),
   clearDraft: vi.fn(async () => {}),
 }));
 
@@ -114,5 +121,48 @@ describe('restoreDraftBanner visibility', () => {
     expect(seen).toEqual([false]);
 
     EventBus.$off('draft-banner-visibility', listener);
+  });
+});
+
+// Review item 3: the banner honours the conflict mark (someone else published
+// a newer version since the draft's base, or the draft predates release 3).
+describe('restoreDraftBanner conflict', () => {
+  const conflictBanner = () => document.querySelector<HTMLElement>('[data-zenuml-draft-banner]')!;
+  const part = (name: string) => conflictBanner().querySelector(`[data-part="${name}"]`)?.textContent;
+  const emitConflict = () => EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() - FIVE_MIN }, conflict: true });
+
+  // Copy: Figma 03.09 C2 (owner decision 2026-12-06).
+  it('shows the 03.09 conflict notice: title, body, restore line', () => {
+    emitConflict();
+    expect(conflictBanner().getAttribute('data-conflict')).toBe('true');
+    expect(part('title')).toBe('A newer version was published');
+    expect(part('body')).toBe('Someone published this diagram after your changes from 5 mins ago. Your changes are kept in this browser.');
+    expect(part('line')).toBe('"Use my changes" puts them in the editor; Publish then replaces the newer version. "Keep published" deletes your changes from this browser.');
+    expect([...conflictBanner().querySelectorAll('button')].map(b => b.textContent)).toEqual(['Use my changes', 'Keep published', 'Not now']);
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('draft_banner_shown', expect.objectContaining({ is_conflict: true }));
+  });
+
+  it('Use my changes restores, Keep published discards, as Restore and Discard did', async () => {
+    const restored = vi.fn();
+    const discarded = vi.fn();
+    EventBus.$on('draft-restore', restored);
+    EventBus.$on('draft-discard', discarded);
+    emitConflict();
+    buttonByText('Use my changes').click();
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('draft_restored', expect.objectContaining({ is_conflict: true }));
+    emitConflict();
+    buttonByText('Keep published').click();
+    await vi.waitFor(() => expect(discarded).toHaveBeenCalledTimes(1));
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('draft_discarded', expect.objectContaining({ is_conflict: true }));
+    EventBus.$off('draft-restore', restored);
+    EventBus.$off('draft-discard', discarded);
+  });
+
+  it('keeps the plain release-2 copy and buttons for an ordinary draft', () => {
+    EventBus.$emit('draft-available', { scope: 'edit:1', draft: { code: 'x', title: '', savedAt: Date.now() } });
+    expect(conflictBanner().textContent).toContain('Unsaved changes from');
+    expect([...conflictBanner().querySelectorAll('button')].map(b => b.textContent)).toEqual(['Restore', 'Discard', 'Not now']);
+    expect(conflictBanner().getAttribute('data-conflict')).toBeNull();
   });
 });

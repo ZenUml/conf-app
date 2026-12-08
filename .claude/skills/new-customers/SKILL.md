@@ -34,3 +34,5 @@ Legacy `all` uses the four conf-app entries in the shared `customer-data/product
 Output changed from `NEW` to **`CANDIDATE`**: no matching D1 record or history near the license start is only a candidate. Known history more than `--grace` days before start is **PRE-EXISTING**, which rules out first acquisition at that date but does not prove which migration/renewal mechanism created the new row. **INTERNAL** excludes the configured internal/test patterns; spot-check ambiguous matches before publishing cohort totals.
 
 A license maintenance-start date is not necessarily installation or first use. Confirm product/site identity, prior licenses and actual install evidence. The trend counts candidate license starts, not acquired companies. Do not label D1-absent sites Forge-direct as a fact. For all recent lifecycle changes use `customer-lifecycle`; for follow-up decisions use `customer-followup`.
+
+For the onboarding funnel per license-start cohort (nodes 1-6, same-diagram node 5), use [onboarding-funnel](../onboarding-funnel/SKILL.md).

@@ -35,6 +35,10 @@ _MIX = os.path.join(os.path.dirname(__file__), "..", "..", "mixpanel", "scripts"
 sys.path.insert(0, os.path.abspath(_MIX))
 sys.path.insert(0, os.path.expanduser("~/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts"))
 import mp_query  # noqa: E402
+try:
+    from sampling_boundary import boundary_note  # noqa: E402
+except ImportError:  # an older mixpanel skill checkout
+    boundary_note = None
 
 LAUNCH = "2026-07-08"          # paywall_gate_evaluated went live (Lite prod)
 INTERNAL = ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "diagramly", "danshuitaihejie"]
@@ -245,6 +249,14 @@ def main():
     result = detect(args.days, args.domain, secret)
     tenants = rollup(result)
     print(render_md(result, tenants))
+    if boundary_note:
+        today = datetime.now(timezone.utc).date()
+        note = boundary_note(["macro_viewed"], today - timedelta(days=SIZE_DAYS), today)
+        if note:
+            # "Confirmed" counts distinct macros seen in macro_viewed: under the
+            # December 2026 user cohort many macros are never seen, so a space
+            # can drop below the threshold. Unconfirmed is not "not over limit".
+            print("\n_" + note + " Confirmed-over-limit is a lower bound._")
     if args.json_out:
         with open(args.json_out, "w") as f:
             json.dump({"window": result["window"], "domain": result["domain"], "tenants": tenants,

@@ -6,9 +6,16 @@ Usage:
     python3 mp_query.py --file query.js
     python3 mp_query.py --script "..." --output results.json
 
-Reads API_Secret from .env.mixpanel in current directory or conf-app root.
+Auth, first match wins:
+  1. Service account: MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, from the environment or from
+     .env.mixpanel. The request then carries project_id.
+  2. Project API secret: MIXPANEL_API_SECRET in the environment or API_Secret in .env.mixpanel.
+     Mixpanel refuses this for project 3373228 since 2026-12-02
+     (401 query_api.request.api_secret_auth_blocked), so it is a fallback only.
+.env.mixpanel is looked up in the current directory, then the repo root, then the conf-app root.
 """
 
+import urllib.error
 import urllib.request
 import urllib.parse
 import json
@@ -18,34 +25,78 @@ import argparse
 import os
 import sys
 
+PROJECT_ID = "3373228"
+JQL_URL = "https://mixpanel.com/api/2.0/jql"
+SA_HINT = "Set MIXPANEL_SA_USER and MIXPANEL_SA_SECRET (environment or .env.mixpanel)."
+
+
+def env_file_paths():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return [".env.mixpanel",
+            os.path.join(here, "../../.env.mixpanel"),
+            os.path.join(here, "../../../../.env.mixpanel"),  # repo or worktree root
+            os.path.expanduser("~/workspaces/zenuml/conf-app/.env.mixpanel")]
+
+
+def _file_value(key):
+    """First KEY=value line across the .env.mixpanel candidates, or None."""
+    for path in env_file_paths():
+        if not os.path.exists(path):
+            continue
+        with open(path) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.strip().split("=", 1)[1].strip().strip('"').strip("'")
+    return None
+
+
+def _value(env_key, file_key=None):
+    return os.environ.get(env_key) or _file_value(file_key or env_key)
+
+
+def service_account():
+    """(user, secret) of the Mixpanel service account, or None when none is configured."""
+    user, secret = _value("MIXPANEL_SA_USER"), _value("MIXPANEL_SA_SECRET")
+    if user and secret:
+        return user, secret
+    if user or secret:
+        # Half a service account is a configuration mistake, not a cue to fall back to the API secret.
+        missing = "MIXPANEL_SA_USER" if not user else "MIXPANEL_SA_SECRET"
+        raise RuntimeError(f"{missing} is not set (the other half of the Mixpanel service account is).")
+    return None
+
 
 def load_api_secret():
-    """Load API_Secret from .env.mixpanel file."""
-    for path in [".env.mixpanel", os.path.join(os.path.dirname(__file__), "../../.env.mixpanel")]:
-        if os.path.exists(path):
-            with open(path) as f:
-                for line in f:
-                    if line.startswith("API_Secret="):
-                        return line.strip().split("=", 1)[1]
-    # Try conf-app project root
-    conf_app = os.path.expanduser("~/workspaces/zenuml/conf-app/.env.mixpanel")
-    if os.path.exists(conf_app):
-        with open(conf_app) as f:
-            for line in f:
-                if line.startswith("API_Secret="):
-                    return line.strip().split("=", 1)[1]
-    raise FileNotFoundError("Cannot find .env.mixpanel with API_Secret")
+    """The project API secret, or "" when a service account is configured instead."""
+    secret = _value("MIXPANEL_API_SECRET", "API_Secret")
+    if secret:
+        return secret
+    if service_account():
+        return ""
+    raise FileNotFoundError(f"Cannot find Mixpanel credentials. {SA_HINT}")
 
 
-def run_jql(script, api_secret, retries=5, pace=10):
+def request_auth(api_secret=None):
+    """(Authorization header value, extra request parameters) for a Mixpanel query API call.
+
+    A service account wins over api_secret and needs project_id on every request.
+    """
+    account = service_account()
+    if account:
+        token, extra = f"{account[0]}:{account[1]}", {"project_id": PROJECT_ID}
+    else:
+        token, extra = f"{api_secret or load_api_secret()}:", {}
+    return "Basic " + base64.b64encode(token.encode()).decode(), extra
+
+
+def run_jql(script, api_secret=None, retries=5, pace=10):
     """Execute a JQL script against Mixpanel API with retry logic."""
-    jql_url = "https://mixpanel.com/api/2.0/jql"
+    header, extra = request_auth(api_secret)
+    data = urllib.parse.urlencode({"script": script, **extra}).encode("utf-8")
     for attempt in range(retries):
         try:
-            data = urllib.parse.urlencode({"script": script}).encode("utf-8")
-            credentials = base64.b64encode(f"{api_secret}:".encode()).decode()
-            req = urllib.request.Request(jql_url, data=data, method="POST")
-            req.add_header("Authorization", f"Basic {credentials}")
+            req = urllib.request.Request(JQL_URL, data=data, method="POST")
+            req.add_header("Authorization", header)
             with urllib.request.urlopen(req, timeout=180) as resp:
                 result = json.loads(resp.read().decode())
             time.sleep(pace)
@@ -55,6 +106,11 @@ def run_jql(script, api_secret, retries=5, pace=10):
                 wait = 90 * (attempt + 1)
                 print(f"  Rate limited, waiting {wait}s...", file=sys.stderr)
                 time.sleep(wait)
+            elif isinstance(e, urllib.error.HTTPError) and e.code == 401:
+                # urllib's message is only "HTTP Error 401: Unauthorized"; the body says why.
+                body = e.read().decode(errors="replace")[:300]
+                hint = f" {SA_HINT}" if "api_secret_auth_blocked" in body else ""
+                raise RuntimeError(f"Mixpanel JQL HTTP 401: {body}{hint}") from None
             else:
                 raise
 

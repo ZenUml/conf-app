@@ -1,4 +1,5 @@
 import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
+import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
 import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
@@ -20,7 +21,6 @@ import macroMetrics from "@/services/MacroMetrics";
 import store from './model/store2'
 
 import Example from "./utils/sequence/Example";
-import { showCloseWithoutSavingDialog } from './utils/modalService';
 import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
@@ -30,10 +30,11 @@ import { isPageBannerHost } from './routes/pageBannerHost';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
+import { maybeSendPageEditorOpened } from '@/utils/pageEditorOpened';
 import { refreshUserCohortsIfStale } from '@/utils/cohorts/userCohorts';
 import { markWhatsNewAudience } from '@/utils/whatsNew/state';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { isFirstSave } from '@/model/ContentProvider/saveMode';
 import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPublishFlag } from '@/utils/analytics/publishTiming'
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
@@ -52,6 +53,7 @@ import {
   reportLegacyContentPropertyRestored,
   reportLegacyContentPropertyLoadFailed,
   reportLegacyContentPropertyValueUnexpected,
+  reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
 import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
@@ -61,16 +63,19 @@ import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/l
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
 import { trackEditorMutationLifecycleEvent } from '@/utils/analytics/editorMutationTelemetry';
-import { markEditorAuthoringStarted, trackEditorClosedWithoutSave } from '@/utils/analytics/editorCloseOutcome';
+import { markEditorAuthoringStarted } from '@/utils/analytics/editorCloseOutcome';
 import {
   EXPORT_SESSION_EVENT,
   readExportSession,
   receiveExportSession,
 } from '@/components/ExportModal/exportSession';
 import { openWithExportSessionHandoff } from '@/components/ExportModal/exportSessionHandoff';
-
-// Track editor session start time
-const editorStartTime = Date.now();
+import { newDraftKey } from '@/model/sync/draftKey';
+import { findByDraftKeyOnHostPage, findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
+import { guardCreateRetries } from '@/model/sync/createGuard';
+import { draftKeyLookupLoadError, renderNothingForUnsyncedMacro, reportDraftKeyLookupFailed, scheduleDraftKeyLookupRetry } from '@/model/sync/unsyncedMacroView';
+import { seedEditorDocFromLocalCopy } from '@/model/sync/editorSeed';
+import { offerLocalCopyThroughRestoreBanner } from '@/model/sync/restoreOffer';
 
 // Captured at editor open from extension.config.uuid; the 'save' EventBus
 // handler reads it back to forward through view.submit's replace-semantics
@@ -82,6 +87,17 @@ let originalConfigUuid: string | undefined;
 // the macro XML via view.submit({config:...}).
 let originalCustomContentId: string | undefined;
 let recoveryPageId: string | undefined;
+// ADR-0013 5.2: this macro's draftKey (config, forwarded modal context, or a
+// new one for a macro with no content yet) and whether the content was found
+// by draftKey on the host page without the macro config naming it (Bound on
+// the next Publish from the page editor).
+let macroDraftKey: string | undefined;
+let boundByDraftKey = false;
+// The macro config names its content by draftKey only (flagged, ADR-0013 5.2).
+let macroIsFlagged = false;
+// The macro already carries a draftKey (flagged, or bound with one); kept
+// even with local-first-sync-enabled OFF.
+let macroHasConfigDraftKey = false;
 
 // Initialize critical path rendering first
 async function initializeCriticalPath() {
@@ -258,6 +274,13 @@ async function initializeCriticalPath() {
     // in-flight requests. Never throws.
     await maybeSendFirstSeenPing();
 
+    // `page_editor_opened` (Lite, edit mode, signed in; once per account per
+    // site per 30 days): the experiment's common starting point, so it runs
+    // before decidePageBanner() and before any feature-flag check, and banner
+    // and control sites both send it. Awaited, with a 1.5 s deadline, because
+    // view.close() aborts in-flight requests. Never throws.
+    await maybeSendPageEditorOpened();
+
     const choice = decidePageBanner();
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The
@@ -414,9 +437,24 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // but its editor is a document picker, so a diagram placed that way could
   // never be edited again. The link persists in the page ADF, so this keeps
   // resolving on every later render with no config write needed.
-  const customContentId = resolveEffectiveCustomContentId(context);
-  originalCustomContentId = customContentId;
+  // ADR-0013 5.4: a flagged macro (draftKey, no content id) is looked up by
+  // draftKey among the host page's custom content. Found: it loads like any
+  // other macro. Not found: see the flagged branch below.
+  const configContentId = resolveEffectiveCustomContentId(context);
+  const flaggedMacro = await resolveFlaggedMacroForContext(context);
+  const customContentId = configContentId || flaggedMacro.foundId;
+  originalCustomContentId = configContentId;
+  boundByDraftKey = !configContentId && !!flaggedMacro.foundId;
+  macroIsFlagged = flaggedMacro.flagged;
+  macroHasConfigDraftKey = !!flaggedMacro.draftKey;
+  macroDraftKey = flaggedMacro.draftKey ?? (configContentId ? undefined : newDraftKey());
   recoveryPageId = context.extension?.content?.id;
+  // The author's own browser: show the sync state of its local copy and sync
+  // it in the background (ADR-0013 5.3). Viewer surfaces only.
+  // Graph runs its own (forge-graph-viewer.ts); other kinds are out of scope.
+  if (isSequenceFamilyEntry(context.moduleKey, context.extension.modal?.diagramType) && !(await isEditorMode())) {
+    startAuthorSync(context, customContentId, flaggedMacro.draftKey);
+  }
   // ZEN-1170 Defect 1: see forge-graph-editor.ts for why this uses
   // config.uuid and not forgeGlobal.localId.
   const storageUuid: string | undefined = context.extension?.config?.uuid;
@@ -545,7 +583,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
           maybeBackfillSnapshot({
             hostPageId: String(pageId),
             ccId: String(ccId),
-            ccPageId: loaded.customContent!.pageId,
+            ccPageId: customContentContainerId(loaded.customContent),
             diagram: fresh,
             ccVersion: loaded.customContent!.version?.number,
             isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -666,7 +704,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         maybeBackfillSnapshot({
           hostPageId: String(recoveryPageId),
           ccId: String(customContentId),
-          ccPageId: loaded.customContent!.pageId,
+          ccPageId: customContentContainerId(loaded.customContent),
           diagram: doc!,
           ccVersion: loaded.customContent!.version?.number,
           isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -807,13 +845,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       // found a real CC on a different storage layer — saving creates a
       // new CC, it cannot overwrite the content property we couldn't read.
       legacyLoadBlocked = false;
-      trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-        surface: 'editor',
-        macro_type: 'sequence',
-        recovered_id: String(recovered.id ?? ''),
-        is_copy: doc.isCopy ? 'true' : 'false',
-        ...(recoveryPageId && { page_id: recoveryPageId }),
-      });
+      reportLegacyCustomContentByUuidRestored(storageUuid, 'editor', 'sequence', recovered.id, doc.isCopy, recoveryPageId);
     }
   }
 
@@ -854,6 +886,28 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // blocked-doc branch below MUST be the one that runs — otherwise the
   // placeholder NULL_DIAGRAM would erase the sentinel and persistence
   // would happily save an empty doc over the legacy body.
+  // ADR-0013 5.4: a flagged macro whose content is not on the host page yet.
+  // The author's browser renders its local copy (and syncs it, above);
+  // everyone else sees nothing (P4). Never the example placeholder.
+  if (isSequence && !doc && flaggedMacro.flagged && !flaggedMacro.foundId) {
+    const own = findOwnLocalCopy(context, localCopyTargets(undefined, flaggedMacro.draftKey));
+    if (own) {
+      doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title, isNew: false, draftKey: flaggedMacro.draftKey ?? undefined } as Diagram;
+    } else if (!(await isEditorMode())) {
+      // Review item 7: "nothing visible" only when the lookup completed and
+      // found nothing. A failed lookup shows the load-failed state, is
+      // recorded, and is retried later.
+      if (flaggedMacro.lookup === 'failed') {
+        doc = { ...NULL_DIAGRAM };
+        ccLoadError = draftKeyLookupLoadError();
+        reportDraftKeyLookupFailed('viewer', 'sequence');
+        scheduleDraftKeyLookupRetry(flaggedMacro.draftKey);
+      } else {
+        renderNothingForUnsyncedMacro();
+        return;
+      }
+    }
+  }
   if (isSequence && !doc && customContentId && !legacyLoadBlocked) {
     doc = { ...NULL_DIAGRAM };
   }
@@ -915,6 +969,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // Start journey tracking for editor mode
   const editable = await isEditorMode();
   if (editable) {
+    // Prime the release-3 flag now, so Publish never waits on it (review B2).
+    void isLocalFirstSyncEnabled();
     // Refresh the macro-count cache while the editor is open. This is the safe
     // place for the full enumeration (~10s for a large space): the editing
     // session keeps the iframe alive long enough to finish and write KV,
@@ -1079,6 +1135,24 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       })) return;
     }
 
+    if (editable && doc) {
+      // ADR-0013 5.2: a macro with no content yet carries its draftKey into
+      // the body of the create.
+      if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
+      // The author's own unsynced edit, or (conflict) the restore banner.
+      const seed = seedEditorDocFromLocalCopy({
+        context,
+        doc,
+        contentId: customContentId,
+        draftKey: macroDraftKey,
+        loadedVersion: loadedCustomContentVersion(customContentId),
+      });
+      doc = seed.doc as Diagram;
+      if (seed.seeded === 'conflict' && seed.copy && customContentId) {
+        offerLocalCopyThroughRestoreBanner(`edit:${customContentId}`, context?.cloudId, seed.copy);
+      }
+    }
+
     const mountDoc = editable
       ? doc
       : applyViewerLoadOutcome({
@@ -1119,14 +1193,14 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       trackPageEditorAuthoringStarted();
     }
   } else if(isGraph) {
-    await import(editable ? "@/forge-graph-editor" : "@/forge-graph-viewer");
+    await (editable ? import("@/forge-graph-editor") : import("@/forge-graph-viewer"));
   } else if(isEmbed) {
-    await import(editable ? "@/forge-embed-editor" : "@/forge-embed-viewer");
-  } else if(isAsyncApi && (import.meta.env.PRODUCT_TYPE === 'asyncapi' || import.meta.env.PRODUCT_TYPE === 'lite')) {
+    await (editable ? import("@/forge-embed-editor") : import("@/forge-embed-viewer"));
+  } else if(isAsyncApi && import.meta.env.PRODUCT_TYPE !== 'diagramly') {
     // Build-time literal: Vite replaces PRODUCT_TYPE via `define` so
-    // full/diagramly short-circuit and dead-code-eliminate the dynamic
+    // diagramly short-circuits and dead-code-eliminates the dynamic
     // import. Keeps @asyncapi/parser (which pulls in Node `fs`) out of
-    // the full/diagramly dependency graph entirely. Lite ships the
+    // the diagramly dependency graph entirely. Lite and Full ship the
     // AsyncAPI macro per ADR-0005 Option A: forgeGlobal.isAsyncApi stays
     // FALSE there, so ApWrapper2.getContentKey() files the content under
     // the shared zenuml-content-sequence type (discriminated by the
@@ -1151,14 +1225,14 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         isEmbedMacro: isAsyncApiEmbed,
         isViewModeEditModal,
       });
-      await import(entry === 'embed-picker'
-        ? "@/forge-asyncapi-embed-editor"
-        : "@/forge-asyncapi-editor");
+      await (entry === 'embed-picker'
+        ? import("@/forge-asyncapi-embed-editor")
+        : import("@/forge-asyncapi-editor"));
     } else {
       await import("@/forge-asyncapi-viewer");
     }
   } else {
-    await import(editable ? "@/forge-swagger-editor" : "@/forge-swagger-ui");
+    await (editable ? import("@/forge-swagger-editor") : import("@/forge-swagger-ui"));
   }
 
   // Last, and for every macro kind: if THIS macro is the one the user just
@@ -1315,8 +1389,11 @@ EventBus.$on('edit', async(params: any) => {
   // Forward the macro's customContentId so the modal can load the right diagram
   // and the pre-edit paywall gate can fire. Without this the modal opens a blank
   // new diagram and the paywall check is skipped entirely.
-  // Resolved (not a raw config read) so a pasted macro forwards its real id.
-  const customContentId = resolveEffectiveCustomContentId(context);
+  // Resolved (not a raw config read) so a pasted macro forwards its real id;
+  // a flagged macro forwards the content found by its draftKey (ADR-0013 5.4)
+  // and the draftKey itself.
+  const flaggedForEdit = await resolveFlaggedMacroForContext(context);
+  const customContentId = resolveEffectiveCustomContentId(context) || flaggedForEdit.foundId;
 
   // In-viewer Edit gate (utils/guardEditClick.ts): when this macro's id is
   // shared by another macro on the page, saving from the modal forks a CC that
@@ -1344,6 +1421,7 @@ EventBus.$on('edit', async(params: any) => {
     context: {
       macroMode: 'editor',
       ...(customContentId && { customContentId }),
+      ...(flaggedForEdit.draftKey && { draftKey: flaggedForEdit.draftKey }),
       journey_id: journeyId,
       journey_start_time: journeyStartTime,
       macro_uuid: macroUuid,
@@ -1359,9 +1437,71 @@ EventBus.$on('edit', async(params: any) => {
 // top of the page; each editor's mount logic emits the event on reopen.
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
+import { customContentContainerId } from '@/utils/customContentContainer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
-import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from '@/model/saveFailureDiagnosis';
+import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
+import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
+import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
+import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPublish';
+import { clearCopiesAfterPublish } from '@/model/sync/publishedCopies';
 installRestoreDraftBanner();
+
+function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | undefined): Promise<number> {
+  const ctx: any = forgeGlobal.forgeContext;
+  return clearCopiesAfterPublish({
+    cloudId: ctx?.cloudId,
+    accountId: ctx?.accountId,
+    contentId,
+    draftKey,
+    macroType: (store.state.diagram?.diagramType as string) || 'sequence',
+  });
+}
+
+/**
+ * ADR-0013 5.1, sequence family: Publish still takes effect after a failed
+ * content write (model/sync/editorFailedPublish.ts). Only a local copy that
+ * cannot be kept stops the commit (P3) and interrupts the user.
+ */
+async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: 'no_create_permission'): Promise<void> {
+  const diagram: any = store.state.diagram;
+  const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
+  const contentId = diagram?.id ? String(diagram.id) : undefined;
+  const result = await commitEditorPublishAfterFailedWrite({
+    diagram,
+    context: forgeGlobal.forgeContext ?? (await initForgeContext()),
+    macroType,
+    draftKey: macroDraftKey,
+    boundByDraftKey,
+    pageId: recoveryPageId,
+    baseVersion: loadedCustomContentVersion(contentId),
+    configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
+    error,
+    failure,
+  });
+  if (result === 'not-committable') {
+    // A copied or legacy macro: stay open with the neutral line (Header.vue
+    // keeps the draft), as before release 3.
+    EventBus.$emit('save-error', error);
+    EventBus.$emit('save-failed-transient');
+    return;
+  }
+  if (result === 'local-copy-failed') {
+    EventBus.$emit('save-error', error);
+    // Figma 03.09 P3a: Header.vue shows the persistent notice.
+    EventBus.$emit('local-copy-failed');
+    return;
+  }
+  if (result === 'commit-failed') {
+    EventBus.$emit('publish-commit-failed', error);
+    EventBus.$emit('save-error', error);
+    trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+      error,
+      newCustomContentId: contentId ?? '',
+      writebackRequired: true,
+      macroType,
+    }));
+  }
+}
 
 EventBus.$on('save', async () => {
   // Belt for the publishBlock backstop (model/editDupGate.ts): Publish is
@@ -1394,10 +1534,39 @@ EventBus.$on('save', async () => {
   // there always return a new id, but writing it back would repoint the
   // macro at a blank new record.
   const sourceId = store.state.diagram.id ? String(store.state.diagram.id) : '';
+  // Review B2: release 3 behind local-first-sync-enabled.
+  const localFirstOn = await isLocalFirstSyncEnabled();
+  // Flag OFF = release 2: a new macro writes no draftKey (body or config).
+  // A macro that already carries one (flagged, or found by it) keeps it.
+  const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
+  if (!store.state.diagram.id) {
+    const diagram = store.state.diagram as any;
+    if (!writesDraftKey) delete diagram.draftKey;
+    else if (!diagram.draftKey && macroDraftKey) diagram.draftKey = macroDraftKey;
+  }
 
   let id: string;
   try {
-    id = await saveToPlatform(store.state.diagram);
+    // A transient failure (the transient-access 404, 429, 5xx, network, a
+    // bridge timeout) is retried silently for about 15 s while the Publish
+    // button stays "Publishing…"; anything else lands in the catch below at
+    // once. See model/saveFailureDiagnosis.ts.
+    id = await saveWithTransientRetry(
+      // A retried create first looks up by draftKey: an earlier attempt may
+      // have landed although its answer was lost (ADR-0013 5.5).
+      guardCreateRetries(() => saveToPlatform(store.state.diagram), {
+        // Release 3 looks up before every create; a flagged macro always does
+        // (an older-looking path must never create it blind).
+        isCreate: () => !store.state.diagram.id && (localFirstOn || macroIsFlagged),
+        body: () => store.state.diagram as any,
+        draftKey: () => (store.state.diagram as any).draftKey || macroDraftKey,
+        pageId: () => recoveryPageId,
+        findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
+      }),
+      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      globals.apWrapper,
+      { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
+    );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
     const failureReason = error instanceof LegacyLoadBlockedSaveError
@@ -1410,14 +1579,58 @@ EventBus.$on('save', async () => {
             ? error.name
             : 'unknown_error';
     trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
-    // ZEN-1170 Defect 1: persistence layer refused save because the legacy
-    // content-property load failed. Surface a clear message that does NOT
-    // suggest "retry" (retrying won't help; the user needs to refresh or
-    // contact support).
-    // Release the Publish button's loading state — the dialog stays open for
-    // retry, so the spinner must be cleared (Header.vue listens for this).
-    EventBus.$emit('save-error', error);
+    // local-first-sync-enabled OFF = release 2, verbatim (division decision
+    // 2026-12-05): no probe before the transient check, the byline editor
+    // gets the same toast as every other editor.
+    if (!localFirstOn) {
+      // ZEN-1170 Defect 1: persistence layer refused save because the legacy
+      // content-property load failed. Surface a clear message that does NOT
+      // suggest "retry" (retrying won't help; the user needs to refresh or
+      // contact support).
+      // Release the Publish button's loading state — the dialog stays open for
+      // retry, so the spinner must be cleared (Header.vue listens for this).
+      EventBus.$emit('save-error', error);
+      if (error instanceof LegacyLoadBlockedSaveError) {
+        toast({
+          message: 'Legacy diagram content failed to load — saving is disabled to prevent data loss. Please refresh the page or contact support.',
+          duration: 8000,
+        });
+        return;
+      }
+      console.error('save failed', error);
+      trackEvent('save_failed', 'save_failed', 'error', {
+        error_message: String((error as any)?.message || error).substring(0, 500),
+        ...httpStatusProp(error),
+        error_code: (error as any)?.code,
+        error_shape: (error as any)?.errorShape,
+        macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      });
+      // The automatic retries gave up on the transient-access shape: Header.vue
+      // writes the draft and shows the sticky notice (Try again / Copy code)
+      // instead of the timed toast.
+      if (isTransientAccessGiveUp(error)) {
+        EventBus.$emit('save-failed-transient');
+        return;
+      }
+      // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
+      // name a missing space permission instead of inviting a retry that cannot
+      // succeed — see model/saveFailureDiagnosis.ts. Any other failure keeps the
+      // generic copy; the dialog stays open either way.
+      const message = await diagnoseSaveFailure(
+        error,
+        { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+        globals.apWrapper,
+      );
+      toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
+      // Do NOT close the dialog — let the user retry
+      return;
+    }
+    // Release 3 (flag ON).
+    // ZEN-1170 Defect 1 (ADR-0013 E2): the persistence layer refused the save
+    // because the legacy content-property load failed. Retrying won't help and
+    // the editor stays open; release the Publish button (Header.vue).
     if (error instanceof LegacyLoadBlockedSaveError) {
+      EventBus.$emit('save-error', error);
       toast({
         message: 'Legacy diagram content failed to load — saving is disabled to prevent data loss. Please refresh the page or contact support.',
         duration: 8000,
@@ -1427,22 +1640,39 @@ EventBus.$on('save', async () => {
     console.error('save failed', error);
     trackEvent('save_failed', 'save_failed', 'error', {
       error_message: String((error as any)?.message || error).substring(0, 500),
-      http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
+      ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
       macro_type: store.state.diagram.diagramType as MacroTypeValue,
     });
-    // A create-time 404 is probed once (save_failed_diagnosed) so the toast can
-    // name a missing space permission instead of inviting a retry that cannot
-    // succeed — see model/saveFailureDiagnosis.ts. Any other failure keeps the
-    // generic copy; the dialog stays open either way.
-    const message = await diagnoseSaveFailure(
+    // A create-time 404 is probed once (save_failed_diagnosed); the result is
+    // kept on the error, so E1 below is proven, never guessed.
+    await diagnoseSaveFailure(
       error,
       { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
       globals.apWrapper,
     );
-    toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
-    // Do NOT close the dialog — let the user retry
+    // The byline editor has no macro to commit (owner 2026-12-05): it stays
+    // open; Header.vue keeps the draft and shows the neutral line.
+    if ((forgeGlobal.forgeContext as any)?.moduleKey === 'zenuml-byline-diagrams') {
+      EventBus.$emit('save-error', error);
+      EventBus.$emit('save-failed-transient');
+      return;
+    }
+    const failureClass = classifyPublishFailure(error);
+    // Review item 5 (ADR E2): a permanent answer is refused, not committed —
+    // the editor stays open. Header.vue keeps the proven draft and shows the
+    // refused notice (Figma 03.09 R1, owner 2026-12-06).
+    if (failureClass === 'refused') {
+      EventBus.$emit('save-error', error);
+      EventBus.$emit('save-refused');
+      return;
+    }
+    // ADR-0013 5.1: Publish still takes effect. Local copy (proven), then the
+    // macro is committed and the editor closes; the author's browser syncs it
+    // later. E1 commits too, with state Failed (review item 9). Nothing runs
+    // after the commit.
+    await commitSequencePublishAfterFailedWrite(error, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 
@@ -1535,6 +1765,7 @@ EventBus.$on('save', async () => {
         recoveredFromOrphan: !!(store.state.diagram as any)?.recoveredFromOrphan,
         inserting,
         configuring,
+        boundByDraftKey,
       })
     );
     // A save that produced an id but cannot bind it leaves an orphaned custom
@@ -1566,7 +1797,19 @@ EventBus.$on('save', async () => {
       content_id: String(id),
       custom_content_id: String(id),
     });
+    // The editor clears its local draft NOW, synchronously: view.submit /
+    // view.close below can tear the iframe down before their promise settles,
+    // so 'saved' (emitted after the await) is not a reliable place to clear.
+    // A failure below emits 'publish-commit-failed', and the editor writes the
+    // draft back as the retry anchor.
+    // ADR-0013: Confluence now holds this content, so any local copy this
+    // browser kept for the macro is synced.
+    // Cleared now; its Synced event is awaited (bounded) before the commit
+    // below, which can destroy the iframe (#112).
+    const copiesCleared = clearOwnLocalCopies(id, (store.state.diagram as any)?.draftKey || macroDraftKey);
+    EventBus.$emit('publish-committing', id);
     try {
+      await copiesCleared;
       if (needsWriteback && !isValidCustomContentId(id)) {
         // conf-app#320 defense-in-depth: never write a garbage customContentId
         // into the macro config. saveToPlatform should have thrown already;
@@ -1577,9 +1820,22 @@ EventBus.$on('save', async () => {
         });
         await (await getView()).close();
       } else if (needsWriteback) {
+        // ADR-0013 5.2: the draftKey stays in the config of every create;
+        // binding a macro found by draftKey also clears its flag here.
+        const configDraftKey = writesDraftKey ? ((store.state.diagram as any)?.draftKey || macroDraftKey) : undefined;
+        // Sent before view.submit, which can destroy the iframe (#112).
+        if (boundByDraftKey) {
+          await trackBeforeCommit('diagram_draft_key_bound', {
+            feature_area: 'macro',
+            surface: 'editor',
+            macro_type: store.state.diagram.diagramType as MacroTypeValue,
+            custom_content_id: String(id),
+          });
+        }
         await (await getView()).submit({config: {
           customContentId: id,
           updatedAt: new Date().toISOString(),
+          ...(configDraftKey && { draftKey: configDraftKey }),
           ...(originalConfigUuid && { uuid: originalConfigUuid }),
         }});
         if (attemptRepair && originalCustomContentId) {
@@ -1603,72 +1859,18 @@ EventBus.$on('save', async () => {
       // The 'saved' event is intentionally NOT emitted here so the local
       // draft survives as a retry anchor.
       console.error('view.submit/close failed after save', error);
+      EventBus.$emit('publish-commit-failed', error);
       // The dialog didn't close — release the Publish button (Header.vue).
       EventBus.$emit('save-error', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        new_custom_content_id: id,
-        writeback_required: String(needsWriteback),
-        macro_type: store.state.diagram.diagramType as MacroTypeValue,
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        newCustomContentId: id,
+        writebackRequired: Boolean(needsWriteback),
+        macroType: store.state.diagram.diagramType as MacroTypeValue,
+      }));
     }
   })();
 });
-
-EventBus.$on('exit', async (showWarning: boolean) => {
-  // Prepare event data
-  const isNewSequence = !store.state.diagram.id && store.state.diagram.diagramType === DiagramType.Sequence;
-  const elapsedTimeMs = Date.now() - editorStartTime;
-  
-  const eventProps = {
-    had_changes: showWarning,
-    source: 'editor',
-    elapsed_time_ms: elapsedTimeMs,
-    code_length: store.state.diagram.code?.length || 0,
-    journey_id: getEditJourneyId(),
-    session_id: getOrCreateSession(),
-  };
-  
-  if (showWarning) {
-    // Show custom modal dialog for Forge
-    const result = await showCloseWithoutSavingDialog();
-    
-    if (result === 'discard') {
-      // User confirmed exit - track exit event
-      const exitEventAction = isNewSequence ? 'create_macro_exit' : 'edit_macro_exit';
-      trackEvent('', exitEventAction, DiagramType.Sequence, eventProps);
-      // Awaited: view.close() below tears the iframe down, and the shared
-      // tracker suppresses the duplicate that view.onClose would otherwise
-      // send for this same close.
-      await trackEditorClosedWithoutSave('discard_dialog');
-      
-      // End journey on exit
-      if (getEditJourneyId()) {
-        endEditJourney('cancelled');
-      }
-      
-      await (await getView()).close();
-    } else {
-      // User cancelled exit (chose to keep editing) - track cancelled event
-      const cancelledEventAction = isNewSequence ? 'create_macro_exit_cancelled' : 'edit_macro_exit_cancelled';
-      trackEvent('', cancelledEventAction, DiagramType.Sequence, eventProps);
-      // Do NOT end journey - user continues editing
-    }
-  } else {
-    // No changes - immediate exit
-    const exitEventAction = isNewSequence ? 'create_macro_exit' : 'edit_macro_exit';
-    trackEvent('', exitEventAction, DiagramType.Sequence, eventProps);
-    
-    // End journey on exit
-    if (getEditJourneyId()) {
-      endEditJourney('window_close');
-    }
-    
-    await (await getView()).close();
-  }
-});
-
-
 
 // One open at a time. openModal() is an async bridge round trip with no
 // built-in guard, so a second click before it resolves issues a second modal.
@@ -1685,6 +1887,7 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
       || uuidv4();
 
     const exportSession = readExportSession();
+    const flaggedForFullscreen = await resolveFlaggedMacroForContext(context);
 
     // The listener's lifetime lives in openWithExportSessionHandoff, which is
     // unit-tested: the bridge resolves openModal() when the modal has OPENED,
@@ -1702,6 +1905,10 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
         size: 'fullscreen',
         context: {
           macroMode: 'fullscreen',
+          // ADR-0013 5.4: a flagged macro forwards its draftKey and the
+          // content found by it, so the modal renders the same thing.
+          ...(flaggedForFullscreen.draftKey ? { draftKey: flaggedForFullscreen.draftKey } : {}),
+          ...(flaggedForFullscreen.foundId && !resolveEffectiveCustomContentId(context) ? { customContentId: flaggedForFullscreen.foundId } : {}),
           macro_uuid: macroUuid,
           session_id: getOrCreateSession(),
           ...(exportSession ? { exportSession } : {}),

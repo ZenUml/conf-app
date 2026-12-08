@@ -38,6 +38,17 @@ vi.mock('@/model/globals', () => ({
 
 vi.mock('@/utils/cohorts/userCohorts', () => ({ refreshUserCohortsIfStale: vi.fn() }))
 
+// Mock factories survive vi.resetModules(), and the suite runs in random order,
+// so put the shared mocks back to their defaults before every test.
+beforeEach(async () => {
+  const getFeatureFlags = (await import('@/apis/featureFlags')).default
+  vi.mocked(getFeatureFlags).mockReset()
+  vi.mocked(getFeatureFlags).mockResolvedValue({ PAYWALL_EXEMPT: false })
+  const globals = await import('@/model/globals')
+  vi.mocked(globals.default.apWrapper.isLite).mockReset()
+  vi.mocked(globals.default.apWrapper.isLite).mockReturnValue(true)
+})
+
 describe('useCustomerSuccessService - Paid Space Detection', () => {
   beforeEach(async () => {
     // Clear localStorage before each test
@@ -459,17 +470,19 @@ describe('useCustomerSuccessService - enterprise bundle attribution', () => {
     ;(useCustomerSuccessService as any).__resetForTests()
   })
 
-  it('rides a tenant__space client_reference_id on the Stripe Payment Link', () => {
+  it('opens the checkout handoff page with a tenant__space ref (the Stripe client_reference_id)', () => {
     const { enterpriseBundleUrl } = useCustomerSuccessService()
     const url = new URL(enterpriseBundleUrl.value)
-    expect(`${url.origin}${url.pathname}`).toBe('https://buy.stripe.com/cNifZifkN7hzavK12H7IY05')
-    expect(url.searchParams.get('client_reference_id')).toBe('test-domain__ENG')
+    expect(url.pathname).toBe('/bundle-checkout')
+    expect(url.hostname.endsWith('.zenuml.com')).toBe(true)
+    expect(url.searchParams.get('ref')).toBe('test-domain__ENG')
+    expect(url.searchParams.get('surface')).toBe('upgrade_prompt')
   })
 
   it('sanitises characters Stripe rejects — a personal space key ("~…") must not void the parameter', () => {
     vi.mocked(getSpaceKey).mockReturnValue('~7120201234abc')
     const { enterpriseBundleUrl } = useCustomerSuccessService()
-    const reference = new URL(enterpriseBundleUrl.value).searchParams.get('client_reference_id')
+    const reference = new URL(enterpriseBundleUrl.value).searchParams.get('ref')
     expect(reference).toBe('test-domain___7120201234abc')
     expect(reference).toMatch(/^[A-Za-z0-9_-]+$/)
   })
@@ -495,6 +508,28 @@ describe('useCustomerSuccessService - site enforcement', () => {
     const { siteEnforcement, initialize } = useCustomerSuccessService()
     await initialize()
     expect(siteEnforcement.value?.stage ?? null).toBe(stage)
+  })
+
+  it.each([
+    ['present and well-formed', { predictedUninstall: '2026-12-13' }, { predictedUninstall: '2026-12-13' }],
+    ['absent', undefined, null],
+    ['malformed', { predictedUninstall: 'soon' }, null],
+  ])('keeps the space-status liteLicenceInactive record (item 236): %s', async (_name, record, expected) => {
+    const { callRemote } = await import('@/utils/requestUtil')
+    vi.mocked(callRemote).mockResolvedValue({ isPaid: false, decisionKnown: true, liteLicenceInactive: record })
+    const { useCustomerSuccessService } = await import('./useCustomerSuccessService')
+    const { liteLicenceInactive, initialize } = useCustomerSuccessService()
+    await initialize()
+    expect(liteLicenceInactive.value).toEqual(expected)
+  })
+
+  it('keeps the liteLicenceInactive record on a paid space too (the licence, not the space, is gone)', async () => {
+    const { callRemote } = await import('@/utils/requestUtil')
+    vi.mocked(callRemote).mockResolvedValue({ isPaid: true, decisionKnown: true, source: 'space_license', liteLicenceInactive: { predictedUninstall: '2026-12-13' } })
+    const { useCustomerSuccessService } = await import('./useCustomerSuccessService')
+    const { liteLicenceInactive, initialize } = useCustomerSuccessService()
+    await initialize()
+    expect(liteLicenceInactive.value).toEqual({ predictedUninstall: '2026-12-13' })
   })
 
   // The macro entry and the viewer both call initialize() while the first

@@ -6,8 +6,10 @@ import {
   assertCounts,
   authenticateMetricsRequest,
   claimKey,
+  errorResponse,
   isSnapshotEnrolled,
   latestPointerKey,
+  normalizeCounts,
   tenantSnapshotPrefix,
   type MacroCounts,
   type SnapshotEnv,
@@ -89,6 +91,35 @@ describe('snapshot authenticated context', () => {
     expect(testEnv._db.prepare).not.toHaveBeenCalled();
   });
 
+  it('logs the middleware FIT shape when a pre-verified call is rejected', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = await authenticateMetricsRequest(request(), env(), {
+      backendOnly: true,
+      forgeContext: {
+        ...backendContext,
+        invocationSource: 'frontend',
+        fitShape: {
+          moduleType: 'core:scheduledTrigger',
+          contextKeys: ['cloudId'],
+          hasPrincipal: false,
+        },
+      },
+    }).catch((caught: unknown) => caught);
+    errorResponse(error);
+
+    expect(warn).toHaveBeenCalledWith('[macro-count:snapshot] rejected', expect.objectContaining({
+      status: 403,
+      reason: 'Snapshot writes require a backend Forge invocation',
+      detail: expect.objectContaining({
+        invocationSource: 'frontend',
+        fitModuleType: 'core:scheduledTrigger',
+        fitContextKeys: ['cloudId'],
+        fitHasPrincipal: false,
+      }),
+    }));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('cloud-1');
+  });
+
   it('rejects spoofed compatibility identity hints', async () => {
     await expect(authenticateMetricsRequest(
       request({ url: 'https://example.test/metrics-cache/query?domain=other&addonKey=unknown' }),
@@ -122,6 +153,7 @@ describe('macro count validation', () => {
     mermaid: 0,
     plantuml: 0,
     asyncapi: 1,
+    markdown: 0,
     unknown: 0,
     ...over,
   });
@@ -146,6 +178,16 @@ describe('macro count validation', () => {
     const before = JSON.stringify(legacy);
     assertCounts(legacy);
     expect(JSON.stringify(legacy)).toBe(before);
+  });
+
+  it('accepts a payload without a markdown field and normalizes it to 0', () => {
+    const legacy = counts({ markdown: undefined as unknown as number });
+    expect(() => assertCounts(legacy)).not.toThrow();
+    expect(normalizeCounts(legacy)).toMatchObject({ markdown: 0 });
+  });
+
+  it('accepts a payload with a markdown bucket and a matching total', () => {
+    expect(() => assertCounts(counts({ total: 4, markdown: 1 }))).not.toThrow();
   });
 
   it('still rejects a genuine total-vs-buckets mismatch', () => {

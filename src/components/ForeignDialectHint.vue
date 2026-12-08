@@ -68,8 +68,10 @@
 import { computed, ref, watch } from "vue";
 import { useStore } from "vuex";
 import { DiagramType } from "@/model/Diagram/Diagram";
-import { detectForeignDialect } from "@/model/Diagram/detectForeignDialect";
+import { detectForeignDialect, extractMermaidSource } from "@/model/Diagram/detectForeignDialect";
+import { stripMarkdownFence } from "@/model/Diagram/markdownFence";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import Example from "@/utils/sequence/Example";
 
 const store = useStore();
 
@@ -105,6 +107,7 @@ function baseProps() {
     surface: "editor",
     macro_type: DiagramType.Sequence,
     detected_dialect: detectedDialect.value,
+    has_markdown_fence: stripMarkdownFence(code.value).fenced,
   };
 }
 
@@ -119,14 +122,25 @@ function dismiss() {
   dismissedForCode.value = code.value;
 }
 
+// The target tab may already hold the author's work (IMPACT-MAP F15): append
+// the moved source below it rather than replace it. An empty tab, the sample a
+// new macro seeds into every tab (forgeIndex.ts), or a tab that already holds
+// this exact source just takes the source.
+function keepExisting(existing, incoming, seed) {
+  const current = (existing ?? "").trim();
+  if (!current || current === incoming.trim() || current === seed.trim()) return incoming;
+  return `${existing.replace(/\s+$/, "")}\n\n${incoming}`;
+}
+
 function switchDialect() {
   trackAnalyticsEvent("foreign_dialect_hint_switch_clicked", baseProps());
   const source = code.value;
+  const diagram = store.state.diagram;
   if (detectedDialect.value === "mermaid") {
-    store.dispatch("updateMermaidCode", source);
+    store.dispatch("updateMermaidCode", keepExisting(diagram.mermaidCode, extractMermaidSource(source) ?? source, Example.Mermaid));
     store.commit("updateDiagramType", DiagramType.Mermaid);
   } else {
-    store.dispatch("updatePlantUmlCode", source);
+    store.dispatch("updatePlantUmlCode", keepExisting(diagram.plantUmlCode, source, Example.PlantUml));
     store.commit("updateDiagramType", DiagramType.PlantUml);
   }
   // Editor.vue's error-clearing watcher keys off its `code` computed's VALUE.

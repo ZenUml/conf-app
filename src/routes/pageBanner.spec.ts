@@ -24,6 +24,8 @@ vi.mock('@/components/CSAT/CsatBanner.vue', () => ({ default: { name: 'CsatBanne
 vi.mock('@/components/Byline/UnplacedDiagramsBanner.vue', () => ({ default: { name: 'UnplacedBanner' } }))
 vi.mock('@/components/WhatsNew/WhatsNewBanner.vue', () => ({ default: { name: 'WhatsNewBanner' } }))
 vi.mock('@/utils/whatsNew/state', () => ({ whatsNewCandidate: vi.fn() }))
+vi.mock('@/utils/insertHint', () => ({ isInsertHintPendingNow: vi.fn() }))
+vi.mock('@/components/InsertHint/InsertHintPageBanner.vue', () => ({ default: { name: 'InsertHintPageBanner' } }))
 const viewClose = vi.fn()
 vi.mock('@forge/bridge', () => ({ view: { close: () => viewClose() } }))
 vi.mock('@/components/TargetedSurvey/TargetedSurveyBanner.vue', () => ({ default: { name: 'TargetedSurveyBanner' } }))
@@ -51,6 +53,7 @@ const unplaced = vi.mocked(unplacedMarker.isUnplacedBannerCandidate)
 const unplacedIdentity = vi.mocked(unplacedMarker.deriveUnplacedIdentity)
 const UNPLACED_IDENTITY = { clientDomain: 'example-tenant', pageId: 'page-1' }
 const whatsNew = vi.mocked((await import('@/utils/whatsNew/state')).whatsNewCandidate)
+const insertHint = vi.mocked((await import('@/utils/insertHint')).isInsertHintPendingNow)
 const RELEASE = {
   id: '2026-10',
   publishedAt: '2026-10-01',
@@ -58,6 +61,61 @@ const RELEASE = {
   items: [{ id: 'a', title: 'A', body: 'Body A' }],
 }
 const loadSurvey = vi.mocked((await import('@/features/targetedSurvey/survey')).loadTargetedSurvey)
+
+// The mocks keep their return values across tests, and the suite runs in random
+// order: put "What's new" back to "nothing to show" before every test.
+beforeEach(() => {
+  whatsNew.mockReturnValue(null)
+  insertHint.mockReturnValue(false)
+})
+
+describe('decidePageBanner — insert hint', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    identity.mockReturnValue(IDENTITY)
+    paywall.mockReturnValue(false)
+    csat.mockReturnValue(false)
+    csatSuppressed.mockReturnValue(false)
+    isAdmin.mockReturnValue(false)
+    unplaced.mockReturnValue(false)
+    unplacedIdentity.mockReturnValue(UNPLACED_IDENTITY)
+    whatsNew.mockReturnValue(null)
+    insertHint.mockReturnValue(false)
+  })
+
+  it('is chosen when it is the only banner pending', () => {
+    insertHint.mockReturnValue(true)
+    expect(decidePageBanner()).toBe('insert-hint')
+  })
+
+  it('sits after the unplaced notice', () => {
+    insertHint.mockReturnValue(true)
+    unplaced.mockReturnValue(true)
+    expect(decidePageBanner()).toBe('unplaced')
+  })
+
+  it('outranks What\'s new', () => {
+    insertHint.mockReturnValue(true)
+    whatsNew.mockReturnValue(RELEASE as never)
+    expect(decidePageBanner()).toBe('insert-hint')
+  })
+
+  it('yields to the paywall and CSAT', () => {
+    insertHint.mockReturnValue(true)
+    paywall.mockReturnValue(true)
+    expect(decidePageBanner()).toBe('paywall')
+    paywall.mockReturnValue(false)
+    csat.mockReturnValue(true)
+    expect(decidePageBanner()).toBe('csat')
+  })
+
+  it('mounts its host component', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
+    createdWith = undefined
+    expect(await handlePageBannerRoute('insert-hint')).toBe('insert-hint')
+    expect(mountSpy).toHaveBeenCalled()
+  })
+})
 
 describe('decidePageBanner — central priority for page-banner slots', () => {
   beforeEach(() => {

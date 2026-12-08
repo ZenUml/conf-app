@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { mcpProbeHeaders } from './mcp-probe-key.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -34,12 +35,26 @@ const checkedFetch = async (url, init = {}) => {
   assert.ok(response.ok, `${url}: HTTP ${response.status}`);
   return response;
 };
+// The Mcp-Session-Id initialize returned. Sent back on every later request, as
+// a client must, so the smoke's own events are filed under its session.
+let session;
+// Production records the smoke in Mixpanel, so it must prove it is ours with
+// the probe key. The preview Worker has no Mixpanel token and may run without.
+const production = args.some(endpoint => ['zenuml.com', 'conf-lite.zenuml.com'].includes(new URL(endpoint).hostname));
+const probeKey = mcpProbeHeaders({ required: production });
+const probeHeaders = () => ({
+  'content-type': 'application/json',
+  accept: 'application/json, text/event-stream',
+  ...probeKey,
+  ...(session ? { 'mcp-session-id': session } : {}),
+});
 async function rpc(url, method, params = {}) {
   const response = await checkedFetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-zenuml-internal-probe': 'render-mcp-ci-smoke' },
+    headers: probeHeaders(),
     body: JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method, params }),
   });
+  if (method === 'initialize') session = response.headers.get('mcp-session-id') ?? undefined;
   const text = await response.text();
   // The stateless transport may return JSON or one JSON-RPC SSE message.
   const payload = response.headers.get('content-type')?.includes('text/event-stream')
@@ -61,15 +76,17 @@ try {
     assert.equal(health.dirty, false, `${endpoint}: deployed source was dirty`);
     assert.match(health.viewSha256 ?? '', /^[a-f0-9]{64}$/);
     record.health = health;
+    session = undefined;
     const initialized = await rpc(endpoint, 'initialize', {
       protocolVersion: '2025-06-18',
       capabilities: { extensions: { 'io.modelcontextprotocol/ui': {} } },
       clientInfo: { name: 'render-mcp-ci-smoke', version: '1' },
     });
     assert.ok(initialized.capabilities?.tools, 'Server must expose tools');
+    assert.ok(session, `${endpoint}: initialize returned no Mcp-Session-Id`);
     await checkedFetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-zenuml-internal-probe': 'render-mcp-ci-smoke' },
+      headers: probeHeaders(),
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     });
     const tools = await rpc(endpoint, 'tools/list');

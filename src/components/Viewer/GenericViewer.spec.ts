@@ -1,4 +1,4 @@
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { h, ref } from 'vue'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -13,6 +13,7 @@ import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEna
 import { openCreateGuide } from '@/features/createGuide/openCreateGuide'
 import globals from '@/model/globals'
 import forgeRuntime, { openUrl } from '@/model/globals/forgeGlobal'
+import { canEditPage } from '@/features/titleDraft/canEdit'
 import { persistSession } from '@/composables/agentLink/sessionHandoff'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import ExportModal from '@/components/ExportModal/ExportModal.vue'
@@ -76,6 +77,7 @@ vi.mock('@/composables/agentLink/connectInstructions', async (importOriginal) =>
   return { ...actual, get RELAY_SESSIONS_ENABLED() { return relaySwitch.on } }
 })
 
+vi.mock('@/features/titleDraft/canEdit', () => ({ canEditPage: vi.fn(() => Promise.resolve(false)) }))
 vi.mock('@/features/createGuide/openCreateGuide', () => ({ openCreateGuide: vi.fn(() => Promise.resolve()) }))
 
 vi.mock('@/model/globals', () => ({
@@ -159,6 +161,10 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
     getForgeCustomContentId: vi.fn(() => 'content-123'),
   }
 })
+
+// A wrapper left mounted keeps watching the shared store and fires analytics
+// and callRemote into whichever test runs next.
+enableAutoUnmount(afterEach)
 
 const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
 
@@ -514,6 +520,31 @@ describe('GenericViewer (chrome-less)', () => {
           await strip.findAll('button').find(b => b.text() === 'Original')!.trigger('click');
           expect(wrapper.find('[data-testid="magic-layout-feedback"]').text()).toContain('Thanks for sharing');
           expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_layout_feedback_submitted', expect.objectContaining({ surface: 'viewer', magic_layout_preference: 'original' }));
+
+          await vi.advanceTimersByTimeAsync(4100);
+          expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // The feedback is loaded twice: once when the artifact proves available,
+      // again after the Magic view attaches. This viewer has no accountId, so
+      // the vote has no storage key and lives only in the component. When the
+      // second load landed after the click it re-read storage, found nothing,
+      // and the survey came back after the thanks — the race that made the test
+      // above fail about one run in ten under load. Forced here in that order.
+      it('keeps a vote it could not store when the feedback reloads after the click', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+          const wrapper = await mountMagic();
+          await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(true));
+
+          await wrapper.find('[data-testid="magic-layout-feedback"]').findAll('button').find(b => b.text() === 'Original')!.trigger('click');
+          // The store's own (reactive) artifact: loadMagicFeedback ignores any other.
+          await (wrapper.vm as any).loadMagicFeedback(store.state.diagram.magic, store.state.diagram.mermaidCode);
+          expect((wrapper.vm as any).magicPreviousFeedback).toBe('original');
 
           await vi.advanceTimersByTimeAsync(4100);
           expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(false);
@@ -1125,6 +1156,40 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // viewer_source_opened must say where the panel was opened. The surface
+  // property stays 'viewer' in both places (existing reports filter on it),
+  // so the split lives in is_fullscreen.
+  describe('viewer_source_opened location', () => {
+    afterEach(() => {
+      if ((window as any).forgeGlobal?.forgeContext?.extension) {
+        delete (window as any).forgeGlobal.forgeContext.extension.modal
+      }
+    })
+
+    const openSource = async () => {
+      store.commit('updateDiagramType', DiagramType.Mermaid)
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      vi.mocked(trackAnalyticsEvent).mockClear()
+      await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
+      return vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'viewer_source_opened')?.[1]
+    }
+
+    it('sends is_fullscreen: false from the inline viewer', async () => {
+      const props = await openSource()
+      expect(props).toEqual(expect.objectContaining({ surface: 'viewer', macro_type: 'mermaid', is_fullscreen: false }))
+    })
+
+    it('sends is_fullscreen: true from the Fullscreen viewer', async () => {
+      ;(window as any).forgeGlobal ??= {}
+      ;(window as any).forgeGlobal.forgeContext ??= {}
+      ;(window as any).forgeGlobal.forgeContext.extension ??= {}
+      ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }
+      const props = await openSource()
+      expect(props).toEqual(expect.objectContaining({ surface: 'viewer', macro_type: 'mermaid', is_fullscreen: true }))
+    })
+  })
+
   // Inline title rename: rename a diagram from the viewer's top edge without
   // opening the editor modal. Same gate as the Edit button; persistence is
   // renameDiagramTitle (mocked above).
@@ -1312,6 +1377,85 @@ describe('GenericViewer (chrome-less)', () => {
       expect(trackAnalyticsEvent).toHaveBeenCalledWith('viewer_rename_cancelled', expect.objectContaining({
         rename_exit_reason: 'empty',
       }))
+    })
+
+    // Where the opening click landed and whether the field was touched ride on
+    // every rename event, so a cancel can be split into "clicked and typed
+    // nothing" vs "typed, then left". A mouse click has event.detail >= 1; a
+    // click synthesised by Enter/Space on the focused button has detail 0.
+    describe('rename_trigger and had_input', () => {
+      const lastCall = (name: string) => vi.mocked(trackAnalyticsEvent).mock.calls.filter(([n]) => n === name).at(-1)?.[1]
+      // VTU's trigger() cannot set the read-only UIEvent.detail; dispatch a real one.
+      const clickWithDetail = async (wrapper: ReturnType<typeof mountViewer>, selector: string, detail: number) => {
+        wrapper.find(selector).element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+        await flushPromises()
+      }
+      const openBy = async (selector: string, detail: number) => {
+        const wrapper = mountViewer()
+        await flushPromises()
+        await clickWithDetail(wrapper, selector, detail)
+        return wrapper
+      }
+
+      it.each([
+        ['title_text', '[data-testid="viewer-title-rename"] .viewer-title-text', 1],
+        ['pencil', '[data-testid="viewer-title-rename"] .viewer-title-pencil', 1],
+        ['title_edge', '[data-testid="viewer-title-rename"]', 1],
+        ['keyboard', '[data-testid="viewer-title-rename"]', 0],
+      ])('records rename_trigger=%s on started and on the cancel', async (trigger, selector, detail) => {
+        const wrapper = await openBy(selector, detail)
+        expect(lastCall('viewer_rename_started')).toEqual(expect.objectContaining({ rename_trigger: trigger, had_input: false }))
+        await titleInput(wrapper).trigger('keydown', { key: 'Escape' })
+        expect(lastCall('viewer_rename_cancelled')).toEqual(expect.objectContaining({
+          rename_trigger: trigger,
+          had_input: false,
+          rename_exit_reason: 'escape',
+        }))
+      })
+
+      it('records had_input=true once the field changed, and carries both on succeeded', async () => {
+        const wrapper = await openBy('[data-testid="viewer-title-rename"] .viewer-title-text', 1)
+        await titleInput(wrapper).setValue('Checkout flow')
+        await titleInput(wrapper).trigger('keydown', { key: 'Enter' })
+        await flushPromises()
+        expect(lastCall('viewer_rename_succeeded')).toEqual(expect.objectContaining({ rename_trigger: 'title_text', had_input: true }))
+      })
+
+      it('a blank blur is had_input=true (the text was deleted)', async () => {
+        const wrapper = await openBy('[data-testid="viewer-title-rename"] .viewer-title-pencil', 1)
+        await titleInput(wrapper).setValue('')
+        await titleInput(wrapper).trigger('blur')
+        expect(lastCall('viewer_rename_cancelled')).toEqual(expect.objectContaining({
+          rename_trigger: 'pencil',
+          had_input: true,
+          rename_exit_reason: 'empty',
+        }))
+      })
+
+      it('records had_copy=false by default and true after a copy in the field', async () => {
+        const wrapper = await openBy('[data-testid="viewer-title-rename"] .viewer-title-text', 1)
+        expect(lastCall('viewer_rename_started')).toEqual(expect.objectContaining({ had_copy: false }))
+        await titleInput(wrapper).trigger('copy')
+        await titleInput(wrapper).trigger('keydown', { key: 'Escape' })
+        expect(lastCall('viewer_rename_cancelled')).toEqual(expect.objectContaining({
+          rename_trigger: 'title_text',
+          had_input: false,
+          had_copy: true,
+        }))
+        await clickWithDetail(wrapper, '[data-testid="viewer-title-rename"] .viewer-title-text', 1)
+        expect(lastCall('viewer_rename_started')).toEqual(expect.objectContaining({ had_copy: false }))
+      })
+
+      it('carries both on failed, and a second start resets had_input', async () => {
+        renameMock.mockResolvedValueOnce({ ok: false, reason: 'save_error', durationMs: 7, error: new Error('403') } as any)
+        const wrapper = await openBy('[data-testid="viewer-title-rename"]', 0)
+        await titleInput(wrapper).setValue('Checkout flow')
+        await titleInput(wrapper).trigger('keydown', { key: 'Enter' })
+        await flushPromises()
+        expect(lastCall('viewer_rename_failed')).toEqual(expect.objectContaining({ rename_trigger: 'keyboard', had_input: true }))
+        await clickWithDetail(wrapper, '[data-testid="viewer-title-rename"] .viewer-title-text', 1)
+        expect(lastCall('viewer_rename_started')).toEqual(expect.objectContaining({ rename_trigger: 'title_text', had_input: false }))
+      })
     })
 
     it('disables the input AND the Edit button while the write is in flight, and ignores a blur during it', async () => {
@@ -1524,6 +1668,10 @@ describe('GenericViewer (chrome-less)', () => {
   // so these tests pin the contract the CSS keys off — data-stage — and the
   // rendered result is checked in a browser.
   describe('staged header', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
     const mounted: ReturnType<typeof mountViewer>[] = []
 
@@ -1685,9 +1833,44 @@ describe('GenericViewer (chrome-less)', () => {
       },
     )
 
+    // P4: OpenAPI readers used the editor only to read the spec. The panel
+    // shows the stored text unchanged: YAML stays YAML, JSON stays JSON.
+    it.each([
+      ['YAML', 'openapi: 3.0.0\ninfo:\n  title: Pets\n  version: 1.0.0\npaths: {}'],
+      ['JSON', '{\n  "openapi": "3.0.0",\n  "info": { "title": "Pets", "version": "1.0.0" },\n  "paths": {}\n}'],
+    ] as const)('shows Source for OpenAPI with the stored %s text unchanged', async (_format, spec) => {
+      store.state.diagram.code = spec
+      store.commit('updateDiagramType', DiagramType.OpenApi)
+      const wrapper = mountViewer()
+      await flushPromises()
+
+      const btn = wrapper.find('[data-testid="view-source-btn"]')
+      expect(btn.exists()).toBe(true)
+      await btn.trigger('click')
+      await wrapper.vm.$nextTick()
+
+      const panel = wrapper.find('[data-testid="view-source-panel"]')
+      expect(panel.find('#view-source-panel-title').text()).toBe('Diagram source · OpenAPI')
+      expect(panel.find('[data-testid="view-source-code"]').text()).toBe(spec)
+    })
+
+    it('does not truncate a large OpenAPI spec', async () => {
+      const lines = Array.from({ length: 13000 }, (_, i) => `    x-line-${i}: value`)
+      const spec = ['openapi: 3.0.0', 'info:', '  title: Big', ...lines].join('\n')
+      store.state.diagram.code = spec
+      store.commit('updateDiagramType', DiagramType.OpenApi)
+      const wrapper = mountViewer()
+      await flushPromises()
+      await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
+      await wrapper.vm.$nextTick()
+
+      const panel = wrapper.find('[data-testid="view-source-panel"]')
+      expect(panel.find('[data-testid="view-source-code"]').text()).toBe(spec)
+      expect(panel.find('[data-testid="view-source-meta"]').text()).toContain('13003 lines')
+    })
+
     it.each([
       DiagramType.Graph,
-      DiagramType.OpenApi,
       DiagramType.AsyncApi,
       DiagramType.Embed,
     ])('hides Source for non-text-DSL type %s', async (type) => {
@@ -1723,6 +1906,7 @@ describe('GenericViewer (chrome-less)', () => {
         surface: 'viewer',
         macro_type: DiagramType.Mermaid,
         has_edit_permission: true,
+        is_fullscreen: false,
       })
     })
 
@@ -2007,8 +2191,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(editBtn.exists()).toBe(true)
       expect(editBtn.attributes('disabled')).toBeDefined()
       const tooltip = editBtn.attributes('title') || ''
-      expect(tooltip).toContain('recovered from a backup')
-      expect(tooltip).toContain('Edit on the page')
+      expect(tooltip).toBe('Recovered copy. Save it from the page editor.')
     })
 
     it('leaves the Edit button enabled when recoveredFromOrphan is not set', async () => {
@@ -2022,14 +2205,17 @@ describe('GenericViewer (chrome-less)', () => {
     // Visible affordance (not just disabled-button tooltip): the recovery
     // chip and banner must render so touch / keyboard users discover the
     // repair path without hovering a disabled button. Variant A treatment:
-    // a neutral READ-ONLY chip + a thin info-style status row.
-    it('renders a visible READ-ONLY chip and explanatory banner when recoveredFromOrphan is true', async () => {
+    // an icon-only chip with a neutral tooltip (IMPACT-MAP F41, ADR-0013 P1)
+    // + a thin info-style status row.
+    it('renders an icon-only recovered chip and explanatory banner when recoveredFromOrphan is true', async () => {
       store.state.diagram.recoveredFromOrphan = true
       const wrapper = mountViewer()
       await wrapper.vm.$nextTick()
       const chip = wrapper.find('.viewer-recovered-chip')
       expect(chip.exists()).toBe(true)
-      expect(chip.text()).toBe('READ-ONLY')
+      expect(chip.text()).toBe('')
+      expect(chip.attributes('title')).toBe('Recovered copy. Save it from the page editor.')
+      expect(chip.attributes('aria-label')).toBe('Recovered copy. Save it from the page editor.')
       expect(chip.attributes('tabindex')).toBe('0')
       const banner = wrapper.find('[data-testid="recovered-banner"]')
       expect(banner.exists()).toBe(true)
@@ -2051,13 +2237,15 @@ describe('GenericViewer (chrome-less)', () => {
   // restored from a host-page JSON snapshot, Edit is disabled with an honest
   // "cached copy" notice rather than claiming the live source is available.
   describe('snapshot fallback cached-copy notice', () => {
-    it('editDisabledReason contains "cached copy" when snapshotFallback is true', () => {
+    it('editDisabledReason is a neutral recovered-copy notice (no cause) when snapshotFallback is true', () => {
       store.state.diagram.snapshotFallback = true
       store.state.diagram.snapshotAt = '2026-07-01T00:00:00.000Z'
       store.state.diagram.isCopy = false
       store.state.diagram.recoveredFromOrphan = false
       const wrapper = mountViewer()
-      expect((wrapper.vm as any).editDisabledReason).toContain('cached copy')
+      const reason = (wrapper.vm as any).editDisabledReason
+      expect(reason).toMatch(/^Recovered copy from .+\. Save it from the page editor\.$/)
+      expect(reason).not.toContain('deleted')
     })
   })
 
@@ -2085,6 +2273,18 @@ describe('GenericViewer (chrome-less)', () => {
   // The bottom pill is gone (staged header, 2026-10). Its actions moved into
   // the header More (⋯) menu, in the prototype's order.
   describe('header More menu', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
+
+    it('hides Versions from non-developers: it only prints to the console', async () => {
+      localStorage.removeItem('zenumlDebug')
+      vi.stubEnv('PRODUCT_TYPE', 'lite')
+      const wrapper = mountViewer()
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
+    })
     afterEach(() => { vi.unstubAllEnvs() })
 
     it('lists the former pill actions for a custom-content diagram, then debug info', async () => {
@@ -2242,6 +2442,10 @@ describe('GenericViewer (chrome-less)', () => {
   // Fullscreen header: diagram link and export remain buttons; Versions moves
   // to More, followed by a divider and debug info. Forge owns modal exit.
   describe('Fullscreen header actions', () => {
+
+    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
+    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
+    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     beforeEach(() => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }
@@ -2512,8 +2716,22 @@ describe('GenericViewer (chrome-less)', () => {
     let originalClipboard: PropertyDescriptor | undefined
     let originalIsSecureContext: PropertyDescriptor | undefined
     let writeText: ReturnType<typeof vi.fn>
+    let contextBefore: typeof forgeRuntime.forgeContext
+    let viewBefore: typeof forgeRuntime.view
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      // getView() imports '@forge/bridge' dynamically. The first import in a
+      // worker takes longer than one flushPromises(), so the test that happens
+      // to run first (the order is random) would assert before the copy
+      // settles. Load the module here so every test starts from the same state.
+      await import('@forge/bridge')
+      // These tests need cloudId to come from the lazy getContext() path, so
+      // the memoized context left by earlier tests must not be there.
+      // getView() also returns early once `view` is cached.
+      contextBefore = forgeRuntime.forgeContext
+      viewBefore = forgeRuntime.view
+      forgeRuntime.forgeContext = undefined
+      forgeRuntime.view = undefined
       originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
       originalIsSecureContext = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
       writeText = vi.fn(() => Promise.resolve())
@@ -2522,6 +2740,8 @@ describe('GenericViewer (chrome-less)', () => {
     })
 
     afterEach(() => {
+      forgeRuntime.forgeContext = contextBefore
+      forgeRuntime.view = viewBefore
       vi.unstubAllEnvs()
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
       else delete (navigator as any).clipboard
@@ -2594,8 +2814,10 @@ describe('GenericViewer (chrome-less)', () => {
     // every other test's fixture.
     it('surfaces a toast (never a thrown error) when cloudId cannot be resolved, and fires deeplink_copied with outcome unavailable', async () => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
-      const originalCloudId = (forgeRuntime as any).forgeContext?.cloudId
-      ;(forgeRuntime as any).forgeContext = { ...(forgeRuntime as any).forgeContext, cloudId: undefined }
+      // Restore the object itself: rebuilding it from a possibly-undefined
+      // original leaves a truthy context without a cloudId for later tests.
+      const previousContext = (forgeRuntime as any).forgeContext
+      ;(forgeRuntime as any).forgeContext = { ...previousContext, cloudId: undefined }
       try {
         const wrapper = mountViewer()
         await flushPromises()
@@ -2617,7 +2839,7 @@ describe('GenericViewer (chrome-less)', () => {
           outcome: 'unavailable',
         })
       } finally {
-        (forgeRuntime as any).forgeContext = { ...(forgeRuntime as any).forgeContext, cloudId: originalCloudId }
+        (forgeRuntime as any).forgeContext = previousContext
       }
     })
   })
@@ -2631,12 +2853,16 @@ describe('GenericViewer (chrome-less)', () => {
     // own test: with real frames, a viewer an earlier test left mounted could
     // report after the next test cleared the mocks and the per-day dedupe.
     let rafSpy: ReturnType<typeof vi.spyOn>
+    let nowSpy: ReturnType<typeof vi.spyOn>
     beforeEach(() => {
       localStorage.clear()
       rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { cb(0); return 0 })
+      // Outside the December 2026 emergency window unless a test says otherwise.
+      nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-20T03:00:00Z'))
     })
     afterEach(() => {
       rafSpy.mockRestore()
+      nowSpy.mockRestore()
       delete (window as any).forgeGlobal
     })
     const settleLayout = () => flushPromises()
@@ -2654,6 +2880,87 @@ describe('GenericViewer (chrome-less)', () => {
       expect(btn.find('svg path').attributes('d')).toMatch(/^M2\.05 11\.25/)
       expect(btn.attributes('aria-label')).toBe('Connect MCP')
       expect(wrapper.find('[data-testid="agent-link-live-badge"]').exists()).toBe(false)
+    })
+
+    describe('button test (mcp_button_variant)', () => {
+      // The treatment arm asks Confluence whether this person can edit the
+      // page; give it an account and a page, and answer per test.
+      let previousContext: any
+      beforeEach(() => {
+        previousContext = forgeRuntime.forgeContext
+        forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'acct-1' }
+        ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId: 'acct-1', extension: { content: { id: '42' } } } }
+        vi.mocked(canEditPage).mockReset()
+        vi.mocked(canEditPage).mockResolvedValue(false)
+      })
+      afterEach(() => {
+        forgeRuntime.forgeContext = previousContext
+      })
+
+      it('keeps the control arm as it was, reports it, and never asks about permissions', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'control')
+        const wrapper = mountViewer()
+        await settleLayout()
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.attributes('data-mcp-variant')).toBe('control')
+        expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'control', mcp_button_reveal: 'hover' })
+        expect(canEditPage).not.toHaveBeenCalled()
+        await btn.trigger('click')
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+          'agent_link_mcp_dialog_opened', expect.objectContaining({ mcp_button_variant: 'control' }))
+      })
+
+      it('labels the outcome and keeps the button visible at rest for someone Confluence says can edit the page', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        vi.mocked(canEditPage).mockResolvedValue(true)
+        const wrapper = mountViewer()
+        await settleLayout()
+        expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn.attributes('title')).toBe('Connect an AI agent (MCP)')
+        expect(btn.attributes('aria-label')).toBe('Connect MCP')
+        expect(btn.classes()).toContain('viewer-act-connect-mcp--pinned')
+        // At the right end of the row, after Fullscreen, not between Source and More.
+        const row = [...wrapper.find('.viewer-top-actions').element.children]
+        expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
+        expect(wrapper.findAll('[data-testid="connect-mcp-btn"]')).toHaveLength(1)
+        expect(shownCalls()).toHaveLength(1)
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'always' })
+        await btn.trigger('click')
+        await wrapper.find('[data-testid="connect-mcp-tab-cursor"]').trigger('click')
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
+      })
+
+      it('does not pin the button for a reader in the treatment arm', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        vi.mocked(canEditPage).mockResolvedValue(false)
+        const wrapper = mountViewer()
+        await settleLayout()
+        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        // In its usual place, before More.
+        const row = [...wrapper.find('.viewer-top-actions').element.children]
+        expect(row.indexOf(btn.element)).toBeLessThan(row.indexOf(wrapper.find('.viewer-act-more').element))
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
+      })
+
+      it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
+        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+        let answer!: (v: boolean) => void
+        vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+        mountViewer()
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(0)
+        answer(true)
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(1)
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })
+      })
     })
 
     it.each([
@@ -2744,6 +3051,41 @@ describe('GenericViewer (chrome-less)', () => {
       )
     })
 
+    it('reports where the dialog was opened from on its opened, tab, copy and close events', async () => {
+      localStorage.clear()
+      const wrapper = mountViewer()
+      await flushPromises()
+      await wrapper.find('[data-testid="connect-mcp-btn"]').trigger('click')
+      await wrapper.find('[data-testid="connect-mcp-tab-claude_app"]').trigger('click')
+      ;(wrapper.vm as any).onConnectMcpCopied('setup', true)
+      await wrapper.find('[data-testid="connect-mcp-done"]').trigger('click')
+
+      for (const event of [
+        'agent_link_mcp_dialog_opened',
+        'agent_link_mcp_client_selected',
+        'agent_link_mcp_dialog_copied',
+        'agent_link_mcp_dialog_closed',
+      ]) {
+        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(event, expect.objectContaining({ mcp_button_placement: 'toolbar' }))
+      }
+    })
+
+    it('reports more_menu on events from a dialog opened from the More menu', async () => {
+      const wrapper = mountViewer()
+      await flushPromises()
+      ;(wrapper.vm as any).openConnectMcpDialog('header_more_menu')
+      await flushPromises()
+      expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+        'agent_link_mcp_dialog_opened',
+        expect.objectContaining({ mcp_button_placement: 'more_menu', action_location: 'header_more_menu' })
+      )
+      ;(wrapper.vm as any).closeConnectMcpDialog('escape')
+      expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
+        'agent_link_mcp_dialog_closed',
+        expect.objectContaining({ mcp_button_placement: 'more_menu', mcp_close_source: 'escape' })
+      )
+    })
+
     it('shows in fullscreen too, and reports the fullscreen surface', async () => {
       ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', extension: { content: { id: '42' }, modal: { macroMode: 'fullscreen' } } } }
       const wrapper = mountViewer()
@@ -2795,6 +3137,31 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       await settleLayout()
       expect(shownCalls()).toHaveLength(1)
+    })
+
+    it('December 2026: keeps 10% of toolbar impressions, stamped sample_rate 0.1', async () => {
+      nowSpy.mockReturnValue(Date.parse('2026-12-10T03:00:00Z'))
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.05)
+      try {
+        mountViewer()
+        await flushPromises()
+        await settleLayout()
+        expect(shownCalls()).toEqual([[
+          'agent_link_mcp_button_shown',
+          expect.objectContaining({ mcp_button_placement: 'toolbar', sample_rate: 0.1 }),
+        ]])
+      } finally { random.mockRestore() }
+    })
+
+    it('December 2026: drops the other 90% of toolbar impressions', async () => {
+      nowSpy.mockReturnValue(Date.parse('2026-12-10T03:00:00Z'))
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+      try {
+        mountViewer()
+        await flushPromises()
+        await settleLayout()
+        expect(shownCalls()).toHaveLength(0)
+      } finally { random.mockRestore() }
     })
 
     describe('Fullscreen MCP promo card', () => {
@@ -3212,6 +3579,14 @@ describe('GenericViewer — Export PNG routes through Fullscreen', () => {
   // a 24px scroller over 312px of form. Rendering it in flow instead grows the
   // iframe but pushes the preview out of view while the controls are edited, so
   // the export UI belongs on the surface that has room — the Fullscreen modal.
+  beforeEach(() => {
+    // This describe sits outside 'GenericViewer (chrome-less)', so it does not
+    // get that block's context reset; start from the inline (non-modal) one.
+    window.forgeGlobal = {
+      forgeContext: { extension: { config: { customContentId: 'content-123' } } },
+    } as any
+  })
+
   it('opens Fullscreen carrying openExport instead of the inline dialog', async () => {
     const wrapper = mountViewer()
     const emitted: unknown[] = []
@@ -3406,7 +3781,16 @@ describe('GenericViewer embed module context', () => {
   })
 })
 
+// license_notice_shown is sent once per user x site x UTC day; each test is a
+// fresh viewer, so forget the previous test's record.
+function forgetLicenseNoticeShown() {
+  for (const key of Object.keys(window.localStorage)) {
+    if (key.startsWith('zenuml.licenseNoticeShownToday')) window.localStorage.removeItem(key)
+  }
+}
+
 describe('GenericViewer license notice (Full, license inactive)', () => {
+  beforeEach(forgetLicenseNoticeShown)
   const UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-sequence-diagram'
   let previousContext: typeof forgeRuntime.forgeContext
 
@@ -3555,6 +3939,7 @@ describe('GenericViewer license notice (Full, license inactive)', () => {
 })
 
 describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
+  beforeEach(forgetLicenseNoticeShown)
   const enforcement = (watermark: boolean, stage = 'watermark') => ({
     stage, count: 2282, limit: 100,
     effects: { datedBanner: true, watermark, blockCreate: false, requestEdit: false },
@@ -3597,11 +3982,12 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
     expect(wrapper.find('.screen-capture-content').element.contains(watermark)).toBe(false)
     expect(wrapper.find('.license-notice-title').text()).toBe('Lite diagram limit reached')
     expect(wrapper.find('[data-testid="license-notice-upgrade"]').exists()).toBe(false)
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith('license_notice_evaluated', expect.objectContaining({
-      license_notice_basis: 'site_policy_limit_reached', enforcement_stage: 'watermark', macro_count: 2282, license_notice_outcome: 'shown',
-    }))
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith('license_notice_shown', expect.objectContaining({
-      license_notice_basis: 'site_policy_limit_reached', enforcement_stage: 'watermark',
+    // One exposure event: the strip's `shown`. No duplicate `evaluated`.
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('license_notice_evaluated', expect.anything())
+    const shown = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'license_notice_shown')
+    expect(shown).toHaveLength(1)
+    expect(shown[0][1]).toEqual(expect.objectContaining({
+      license_notice_basis: 'site_policy_limit_reached', enforcement_stage: 'watermark', macro_count: 2282,
     }))
     wrapper.unmount()
   })
@@ -3633,12 +4019,104 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
     wrapper.unmount()
   })
 
+  it('keeps the watermark but leaves the strip out in the Fullscreen viewer', async () => {
+    // The reader saw the strip on the inline macro before opening Fullscreen.
+    window.forgeGlobal = { forgeContext: { extension: { modal: { macroMode: 'fullscreen' } } } } as any
+    siteEnforcement.value = enforcement(true)
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="license-notice-strip"]').exists()).toBe(false)
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('license_notice_shown', expect.anything())
+    wrapper.unmount()
+  })
+
   it('does not look up the space status on a Full build', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'full')
     siteEnforcement.value = enforcement(true)
     const wrapper = mountViewer()
     await flushPromises()
     expect(initialize).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+// Item 236, Figma 06.23: Lite licence inactive, one row on every Lite macro,
+// no watermark, hidden in Fullscreen, dismissable for 3 days per site.
+describe('GenericViewer license notice (Lite, licence inactive)', () => {
+  beforeEach(forgetLicenseNoticeShown)
+  const siteEnforcement = ref<any>(null)
+  const liteLicenceInactive = ref<any>(null)
+  let initialize: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.removeItem('zenuml.liteLicenceInactiveDismissedAt:example.atlassian.net')
+    siteEnforcement.value = null
+    liteLicenceInactive.value = { predictedUninstall: '2099-12-13' }
+    initialize = vi.fn(() => Promise.resolve())
+    const ownInitialize = initialize
+    vi.doMock('@/composables/useCustomerSuccessService', () => ({
+      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement, liteLicenceInactive }),
+    }))
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    store.state.diagram.source = DataSource.CustomContent
+    store.state.viewerLoadState = 'ready'
+    store.state.loadError = null
+    window.forgeGlobal = { forgeContext: { extension: {}, siteUrl: 'https://example-tenant.atlassian.net' } } as any
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+  })
+  afterEach(() => {
+    vi.doUnmock('@/composables/useCustomerSuccessService')
+    vi.unstubAllEnvs()
+  })
+
+  it('shows the one-row strip without a watermark', async () => {
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').text()).toContain('around 13 December')
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    const shown = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'license_notice_shown')
+    expect(shown).toHaveLength(1)
+    expect(shown[0][1]).toEqual(expect.objectContaining({ license_notice_basis: 'lite_licence_inactive', surface: 'viewer' }))
+    wrapper.unmount()
+  })
+
+  it('takes priority over the site-enforcement notice', async () => {
+    siteEnforcement.value = {
+      stage: 'watermark', count: 2282, limit: 100,
+      effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+    }
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    expect(wrapper.find('.license-notice-title').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides the strip on close, and falls back to the enforcement notice while dismissed', async () => {
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-dismiss"]').exists()).toBe(true))
+    await wrapper.find('[data-testid="license-notice-dismiss"]').trigger('click')
+    expect(wrapper.find('[data-testid="license-notice-strip"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    siteEnforcement.value = {
+      stage: 'watermark', count: 2282, limit: 100,
+      effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+    }
+    const next = mountViewer()
+    await vi.waitFor(() => expect(next.find('[data-testid="license-watermark"]').exists()).toBe(true))
+    expect(next.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(false)
+    next.unmount()
+  })
+
+  it('shows nothing in the Fullscreen viewer', async () => {
+    window.forgeGlobal = { forgeContext: { extension: { modal: { macroMode: 'fullscreen' } }, siteUrl: 'https://example-tenant.atlassian.net' } } as any
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled())
+    await flushPromises()
+    expect(wrapper.find('[data-testid="license-notice-strip"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
     wrapper.unmount()
   })

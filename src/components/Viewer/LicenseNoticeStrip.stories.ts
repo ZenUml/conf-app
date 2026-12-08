@@ -23,3 +23,9 @@ const liteArgs = { basis: 'site_policy_limit_reached', limit: 100, stage: 'water
 export const FullNoActiveLicense: Story = {}
 export const LiteCount2282: Story = { args: { ...liteArgs, count: 2282 } }
 export const LiteCount150: Story = { args: { ...liteArgs, count: 150 } }
+
+// Lite licence inactive (item 236, Figma 06.23): one row with a copy link and
+// a close button. Click the link to see "✓ Message copied" for 1.4 s.
+const liteInactiveArgs = { basis: 'lite_licence_inactive', macroType: 'sequence', predictedUninstall: '2099-12-13' } as const
+export const LiteLicenceInactive: Story = { args: liteInactiveArgs }
+export const LiteLicenceInactiveDatePassed: Story = { args: { ...liteInactiveArgs, predictedUninstall: '2020-01-01' } }

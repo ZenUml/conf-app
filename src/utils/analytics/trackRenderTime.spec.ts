@@ -123,9 +123,13 @@ describe("measureCacheState", () => {
   });
 });
 
+// Outside the December 2026 emergency window unless a test says otherwise.
+const NOVEMBER = Date.parse("2026-11-20T03:00:00Z");
+
 describe("trackRenderTime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     // Set the start marker the function reads; index.html sets this in prod.
     window.__macroLoadStart = performance.now();
   });
@@ -348,11 +352,13 @@ describe("scheduleRendererPrefetch (post-render hook)", () => {
 describe("trackRenderTime content_state (#113)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     window.__macroLoadStart = performance.now();
   });
 
   afterEach(() => {
     delete (window as { __macroLoadStart?: number }).__macroLoadStart;
+    vi.restoreAllMocks();
   });
 
   it("adds content_state to macro_viewed when the caller supplies one", () => {
@@ -379,6 +385,7 @@ describe("trackRenderTime view_of_day", () => {
     vi.clearAllMocks();
     localStorage.clear();
     window.__macroLoadStart = performance.now();
+    vi.spyOn(Date, "now").mockReturnValue(NOVEMBER);
     forgeGlobal.forgeContext = { ...originalContext, localId: "macro-local-1" };
   });
 
@@ -396,18 +403,18 @@ describe("trackRenderTime view_of_day", () => {
     expect(props).not.toHaveProperty("sample_rate");
   });
 
-  it("sends a sampled-in repeat with sample_rate 0.1", () => {
+  it("sends a sampled-in repeat with sample_rate 0.01", () => {
     trackRenderTime("mermaid", true);
-    vi.spyOn(Math, "random").mockReturnValue(0.05);
+    vi.spyOn(Math, "random").mockReturnValue(0.005);
     trackRenderTime("mermaid", true);
 
     const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[1];
-    expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.1 }));
+    expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.01 }));
   });
 
   it("drops a sampled-out repeat", () => {
     trackRenderTime("mermaid", true);
-    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    vi.spyOn(Math, "random").mockReturnValue(0.01);
     trackRenderTime("mermaid", true);
 
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1);
@@ -430,3 +437,7 @@ describe("trackRenderTime view_of_day", () => {
     expect(vi.mocked(trackAnalyticsEvent).mock.calls[1][1]).not.toHaveProperty("view_of_day");
   });
 });
+
+// December 2026 cohort sampling no longer applies to macro_viewed:
+// macroViewedSamplingRule.spec.ts holds that rule.
+

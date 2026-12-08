@@ -220,8 +220,349 @@ class KvAuth(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
 
 
+class WhoisByEntitlement(unittest.TestCase):
+    """`whois E-…` resolves an entitlement number to its site before building the card.
+
+    The Marketplace licence page links by the HOST entitlement number (the Confluence site's),
+    which is neither the hostname nor the app's own entitlement number. Before 2026-11-28 `whois`
+    printed "(no Marketplace license found)" for it, and the site had to be dug out of the
+    snapshot by hand."""
+
+    HOST_ENT, APP_ENT, CLOUD = "E-111-AAA-222-BBB", "E-333-CCC-444-DDD", "cloud-0001"
+
+    def setUp(self):
+        self.license = {
+            "addonKey": DIA, "cloudId": self.CLOUD, "cloudSiteHostname": "example-tenant.atlassian.net",
+            "appEntitlementNumber": self.APP_ENT, "hostEntitlementNumber": self.HOST_ENT,
+            "licenseType": "COMMERCIAL", "status": "active", "tier": "58 Users",
+            "maintenanceEndDate": "2099-12-19",
+        }
+        self.tx = {
+            "addonKey": DIA, "cloudId": self.CLOUD, "transactionId": "IN-000-000-001",
+            "appEntitlementNumber": self.APP_ENT, "hostEntitlementNumber": self.HOST_ENT,
+            "purchaseDetails": {"vendorAmount": 25.79, "billingPeriod": "Monthly", "saleType": "New",
+                                "saleDate": "2099-11-27", "maintenanceStartDate": "2099-11-26",
+                                "maintenanceEndDate": "2099-12-19"},
+        }
+        self.licenses, self.transactions = [self.license], [self.tx]
+        self._export, self._edge = mp_report.export, mp_report._tenant_info_cloudid
+        mp_report._tenant_info_cloudid = lambda *_: None      # never reach the network
+        mp_report.export = self.fake_export
+
+    def tearDown(self):
+        mp_report.export, mp_report._tenant_info_cloudid = self._export, self._edge
+
+    def fake_export(self, kind, auth, **filters):
+        """Same broad substring match the real `text=` filter and `--local` snapshot apply."""
+        import json as _json
+        rows = self.transactions if kind.startswith("sales") else self.licenses
+        text = str(filters.get("text") or "").lower()
+        return [r for r in rows if text in _json.dumps(r).lower()]
+
+    def whois(self, query):
+        args = argparse.Namespace(domain=query, json=True, no_kv=True, app="all")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            mp_report.cmd_whois(args, auth=None)
+        import json as _json
+        return _json.loads(buf.getvalue())
+
+    def test_host_entitlement_number_resolves_to_the_site(self):
+        out = self.whois(self.HOST_ENT)
+        self.assertEqual(out["domain"], "example-tenant.atlassian.net")
+        self.assertEqual(out["cloudIds"], [self.CLOUD])
+        self.assertEqual(out["entitlement"], {"number": self.HOST_ENT, "kind": "host",
+                                              "host": "example-tenant.atlassian.net", "cloudId": self.CLOUD})
+        self.assertEqual([a["users"] for a in out["apps"]], [58])
+        self.assertEqual(out["total_lifetime_vendor"], 25.79)
+
+    def test_app_entitlement_number_resolves_too(self):
+        out = self.whois(self.APP_ENT.lower())                # the number is matched case-insensitively
+        self.assertEqual(out["domain"], "example-tenant.atlassian.net")
+        self.assertEqual(out["entitlement"]["kind"], "app")
+
+    def test_number_known_only_to_a_transaction_resolves_through_cloud_id(self):
+        # A transaction has cloudId but no hostname; the licence row may carry an older number.
+        self.license = dict(self.license, hostEntitlementNumber="E-999-ZZZ-999-ZZZ")
+        self.licenses = [self.license]
+        out = self.whois(self.HOST_ENT)
+        self.assertEqual(out["domain"], "example-tenant.atlassian.net")
+        self.assertEqual(out["cloudIds"], [self.CLOUD])
+
+    def test_unknown_entitlement_number_stops_with_a_clear_message(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.whois("E-000-NOP-000-NOP")
+        self.assertIn("E-000-NOP-000-NOP", str(cm.exception))
+        self.assertIn("no license or transaction", str(cm.exception))
+
+    def test_a_number_that_only_appears_inside_another_field_does_not_match(self):
+        # text= is a substring search over the whole record: a hit is not yet a match.
+        self.license = dict(self.license, hostEntitlementNumber="E-999-ZZZ-999-ZZZ",
+                            appEntitlementNumber="E-888-YYY-888-YYY", note=self.HOST_ENT)
+        self.licenses, self.transactions = [self.license], []
+        with self.assertRaises(SystemExit):
+            self.whois(self.HOST_ENT)
+
+    def test_a_plain_domain_is_not_treated_as_an_entitlement(self):
+        out = self.whois("example-tenant")
+        self.assertEqual(out["domain"], "example-tenant")
+        self.assertNotIn("entitlement", out)
+
+
 def subprocess_result(code, stdout, stderr):
     return type("R", (), {"returncode": code, "stdout": stdout, "stderr": stderr})()
+
+
+def arr_tx(start, end, price, billing="Annual", vendor=None, sale_type="Renewal", cid="c1", key=FULL):
+    return {"cloudId": cid, "addonKey": key, "customerDetails": {"company": cid},
+            "paymentStatus": "Fully paid",
+            "purchaseDetails": {"purchasePrice": price, "vendorAmount": price if vendor is None else vendor,
+                                "billingPeriod": billing, "saleType": sale_type, "saleDate": start,
+                                "maintenanceStartDate": start, "maintenanceEndDate": end}}
+
+
+class SubscriptionArr(unittest.TestCase):
+    """Regression (2026-12-01): a hand-rolled ARR took each subscription's "latest" transaction
+    and annualised it. A same-day true-up ($1.56 over 0 days) stood in for a $1,852 annual
+    renewal, and a split annual invoice (three lines + a refunded duplicate) was counted as one
+    43-day line. Run-rate ARR must use every charge that covers the as-of date, net of refunds."""
+    ASOF = "2026-12-01"
+
+    def rate(self, txs, asof=None):
+        return mp_report.subscription_arr(txs, mp_report.pdate(asof or self.ASOF))
+
+    def test_same_day_true_up_does_not_replace_the_renewal(self):
+        r = self.rate([arr_tx("2026-07-15", "2026-07-15", 1.56),
+                       arr_tx("2026-07-15", "2027-07-15", 1852.44)])
+        self.assertAlmostEqual(r["list"], 1852.44, delta=1)
+
+    def test_monthly_charge_is_times_twelve(self):
+        r = self.rate([arr_tx("2026-11-05", "2026-12-05", 109.01, billing="Monthly"),
+                       arr_tx("2026-11-04", "2026-11-05", 0.70, billing="Monthly")])
+        self.assertAlmostEqual(r["list"], 1308.12, places=2)
+        self.assertEqual(r["billing"], "Monthly")
+
+    def test_split_annual_invoice_with_refunded_duplicate(self):
+        lines = [("2026-08-18", "2026-09-30", 332.49), ("2026-09-30", "2027-08-18", 2475.51),
+                 ("2027-08-18", "2027-09-30", 372.16)]
+        txs = [arr_tx(s, e, p) for s, e, p in lines] * 2
+        txs.append(arr_tx("2026-08-18", "2027-09-30", -3180.16, sale_type="Refund"))
+        r = self.rate(txs)
+        # true annual rate of the covering line is 2475.51 / 322 days * 365 = 2806
+        self.assertAlmostEqual(r["list"], 2806, delta=0.03 * 2806)
+
+    def test_vendor_amount_tracks_separately(self):
+        r = self.rate([arr_tx("2026-11-05", "2026-12-05", 116.20, billing="Monthly", vendor=87.15)])
+        self.assertAlmostEqual(r["vendor"], 87.15 * 12, places=2)
+
+    def test_renewal_due_today_not_yet_posted_counts_as_pending(self):
+        r = self.rate([arr_tx("2026-11-01", "2026-12-01", 35.99, billing="Monthly")])
+        self.assertAlmostEqual(r["list"], 35.99 * 12, places=2)
+        self.assertTrue(r["pending"])
+
+    def test_lapsed_beyond_grace_window_is_zero(self):
+        r = self.rate([arr_tx("2026-07-15", "2026-08-15", 50.0, billing="Monthly")])
+        self.assertEqual(r["list"], 0)
+
+    def test_zero_dollar_free_tier_is_zero(self):
+        r = self.rate([arr_tx("2026-11-26", "2026-12-26", 0.0, billing="Monthly")])
+        self.assertEqual(r["list"], 0)
+
+
+class ArrCommand(unittest.TestCase):
+    def run_arr(self, lics, txs, asof="2026-12-01"):
+        data = {"licenses": lics, "sales/transactions": txs}
+        orig = mp_report.export
+        mp_report.export = lambda kind, *_, **__: data[kind]
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                mp_report.cmd_arr(argparse.Namespace(asof=asof, json=True, app="all", top=10), None)
+        finally:
+            mp_report.export = orig
+        import json
+        return json.loads(out.getvalue())
+
+    def lic(self, cid, key=FULL, status="active", host=None):
+        return {"cloudId": cid, "addonKey": key, "status": status, "licenseType": "COMMERCIAL",
+                "cloudSiteHostname": host or f"{cid}.atlassian.net", "tier": "100 Users"}
+
+    def test_totals_by_app_and_exclusions(self):
+        lics = [self.lic("a"), self.lic("b", key=DIA), self.lic("gone", status="inactive"),
+                self.lic("z", host="zenuml.atlassian.net"),
+                # free Lite listing on the same site as a paying Full: no double count
+                self.lic("a", key=LITE)]
+        txs = [arr_tx("2026-11-10", "2026-12-10", 10.0, billing="Monthly", cid="a"),
+               arr_tx("2026-06-01", "2027-06-01", 365.0, cid="b", key=DIA),
+               arr_tx("2026-11-10", "2026-12-10", 99.0, billing="Monthly", cid="gone"),
+               arr_tx("2026-11-10", "2026-12-10", 99.0, billing="Monthly", cid="z")]
+        r = self.run_arr(lics, txs)
+        self.assertEqual(r["count"], 2)
+        self.assertAlmostEqual(r["total_list"], 120 + 365, places=0)
+        self.assertAlmostEqual(r["by_app"]["Full"]["list"], 120, places=2)
+        self.assertAlmostEqual(r["by_app"]["Diagramly"]["list"], 365, places=0)
+        self.assertEqual(r["rows"][0]["host"], "b.atlassian.net")
+
+
+class DuplicateLicenseRows(unittest.TestCase):
+    """Regression (2026-12-03): one site can hold two licence rows of the same app, for example
+    an old COMMERCIAL entitlement that ended and a new LEGACY_FREE one after a reinstall. Every
+    subcommand that joined transactions per licence row gave BOTH rows the site's whole
+    transaction aggregate, so `whois` reported $100.24 lifetime for a site that paid $50.12,
+    and the active LEGACY_FREE row read "LAPSED — was paying". Each transaction must count once
+    per site: it belongs to the row with its appEntitlementNumber, else to one designated row
+    of the same (cloudId, addonKey)."""
+    CID, OLD, NEW = "cloud-dup-0001", "E-OLD-AAA-111-BBB", "E-NEW-CCC-222-DDD"
+    HOST = "example-tenant.atlassian.net"
+
+    def lic(self, ent, lt, status, mend, key=FULL, cid=None):
+        return {"addonKey": key, "cloudId": cid or self.CID, "cloudSiteHostname": self.HOST,
+                "appEntitlementNumber": ent, "licenseType": lt, "status": status,
+                "tier": "10 Users", "maintenanceEndDate": mend, "inGracePeriod": "No",
+                "contactDetails": {"company": "Example Co"}}
+
+    def tx(self, ent, sale, amt, key=FULL, mend=None):
+        t = {"addonKey": key, "cloudId": self.CID, "transactionId": f"AT-{sale}-{amt}",
+             "customerDetails": {"company": "Example Co"},
+             "purchaseDetails": {"vendorAmount": amt, "billingPeriod": "Monthly", "saleType": "Renewal",
+                                 "saleDate": sale, "tier": "10 Users",
+                                 "maintenanceEndDate": mend or sale}}
+        if ent is not None:
+            t["appEntitlementNumber"] = ent
+        return t
+
+    def setUp(self):
+        self.licenses = [self.lic(self.NEW, "LEGACY_FREE", "active", None),
+                         self.lic(self.OLD, "COMMERCIAL", "inactive", "2024-03-02")]
+        self.transactions = [self.tx(self.OLD, "2024-01-02", 20.0, mend="2024-02-02"),
+                             self.tx(self.OLD, "2024-02-02", 30.12, mend="2024-03-02")]
+        self._export, self._edge = mp_report.export, mp_report._tenant_info_cloudid
+        mp_report._tenant_info_cloudid = lambda *_: None
+        mp_report.export = self.fake_export
+
+    def tearDown(self):
+        mp_report.export, mp_report._tenant_info_cloudid = self._export, self._edge
+
+    def fake_export(self, kind, auth, **filters):
+        import json as _json
+        rows = self.transactions if kind.startswith("sales") else self.licenses
+        if filters.get("addon"):
+            rows = [r for r in rows if r.get("addonKey") == filters["addon"]]
+        text = str(filters.get("text") or "").lower()
+        return [r for r in rows if text in _json.dumps(r).lower()]
+
+    def call(self, fn, **kw):
+        import json as _json
+        args = argparse.Namespace(json=True, no_kv=True, app="full", **kw)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fn(args, auth=None)
+        return _json.loads(buf.getvalue())
+
+    def whois(self):
+        return self.call(mp_report.cmd_whois, domain="example-tenant")
+
+    def by_ent(self, out):
+        return {a["mEnd"]: a for a in out["apps"]}
+
+    # ----- whois -----
+    def test_whois_counts_each_transaction_once(self):
+        out = self.whois()
+        self.assertEqual(out["total_lifetime_vendor"], 50.12)
+
+    def test_whois_gives_the_money_to_the_entitlement_that_paid(self):
+        rows = self.by_ent(self.whois())
+        self.assertEqual(rows["2024-03-02"]["lifetime_vendor"], 50.12)
+        self.assertEqual(rows["2024-03-02"]["state"], "LAPSED")
+        self.assertEqual(rows[None]["lifetime_vendor"], 0.0)
+        self.assertNotEqual(rows[None]["state"], "LAPSED")
+
+    def test_whois_transactions_split_across_rows_go_to_their_own_row(self):
+        self.licenses[0] = self.lic(self.NEW, "COMMERCIAL", "active", "2099-01-01")
+        self.transactions.append(self.tx(self.NEW, "2098-12-01", 7.0, mend="2099-01-01"))
+        out = self.whois()
+        rows = self.by_ent(out)
+        self.assertEqual(rows["2099-01-01"]["lifetime_vendor"], 7.0)
+        self.assertEqual(rows["2024-03-02"]["lifetime_vendor"], 50.12)
+        self.assertEqual(out["total_lifetime_vendor"], 57.12)
+
+    def test_whois_single_row_keeps_unmatched_and_missing_entitlement_money(self):
+        self.licenses = [self.lic(self.NEW, "COMMERCIAL", "active", "2099-01-01")]
+        self.transactions = [self.tx(self.OLD, "2024-01-02", 20.0), self.tx(None, "2024-02-02", 30.12)]
+        out = self.whois()
+        self.assertEqual(out["apps"][0]["lifetime_vendor"], 50.12)
+        self.assertEqual(out["total_lifetime_vendor"], 50.12)
+
+    def test_whois_rows_without_entitlement_numbers_count_once_on_the_active_row(self):
+        self.licenses = [self.lic(None, "COMMERCIAL", "inactive", "2024-03-02"),
+                         self.lic(None, "COMMERCIAL", "active", "2099-01-01")]
+        self.transactions = [self.tx(None, "2024-01-02", 20.0), self.tx(None, "2024-02-02", 30.12)]
+        out = self.whois()
+        rows = self.by_ent(out)
+        self.assertEqual(rows["2099-01-01"]["lifetime_vendor"], 50.12)
+        self.assertEqual(rows["2024-03-02"]["lifetime_vendor"], 0.0)
+        self.assertEqual(out["total_lifetime_vendor"], 50.12)
+
+    def test_whois_same_entitlement_on_two_rows_counts_once(self):
+        self.licenses = [self.lic(self.OLD, "COMMERCIAL", "inactive", "2024-03-02"),
+                         self.lic(self.OLD, "COMMERCIAL", "inactive", "2024-03-02")]
+        self.assertEqual(self.whois()["total_lifetime_vendor"], 50.12)
+
+    # ----- renewals / overdue -----
+    def test_renewals_puts_lifetime_on_one_row_only(self):
+        self.licenses[0] = self.lic(self.NEW, "LEGACY_FREE", "active", "2024-03-10")
+        rows = self.call(mp_report.cmd_renewals, frm="2024-01-01", to="2024-12-31",
+                        billing="any", paid_only=False)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(round(sum(r["lifetime_vendor"] for r in rows), 2), 50.12)
+        paid = self.call(mp_report.cmd_renewals, frm="2024-01-01", to="2024-12-31",
+                        billing="any", paid_only=True)
+        self.assertEqual([r["mEnd"] for r in paid], ["2024-03-02"])
+
+    def test_renewals_both_apps_keeps_full_money_off_the_lite_row(self):
+        self.licenses = [self.lic(self.OLD, "COMMERCIAL", "inactive", "2024-03-02"),
+                         self.lic("E-LITE-000-000-000", "FREE", "active", "2024-03-05", key=LITE)]
+        args = dict(frm="2024-01-01", to="2024-12-31", billing="any", paid_only=True)
+        import json as _json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            mp_report.cmd_renewals(argparse.Namespace(json=True, app="both", **args), None)
+        rows = _json.loads(buf.getvalue())
+        self.assertEqual([r["app"] for r in rows], ["Full"])
+
+    def test_overdue_paid_only_lists_the_paying_entitlement_once(self):
+        rows = self.call(mp_report.cmd_overdue, asof="2026-12-03", paid_only=True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["lifetime_vendor"], 50.12)
+        self.assertEqual(rows[0]["status"], "inactive")
+
+    def test_rows_without_cloud_id_get_no_transactions(self):
+        # Server / Data Center licences carry no cloudId and no entitlement number. They are
+        # not one site, so a transaction without a cloudId cannot be tied to any of them; the
+        # old join gave every such row the same $740.95 bucket (67 rows in the 2026-12-03 snapshot).
+        server = [dict(self.lic(None, "COMMERCIAL", "inactive", "2022-01-01"), cloudId=None),
+                  dict(self.lic(None, "EVALUATION", "inactive", "2021-01-01"), cloudId=None)]
+        tx = dict(self.tx(None, "2021-06-01", 99.0), cloudId=None)
+        aggs = mp_report.aggregate_tx_by_license(server, [tx])
+        self.assertEqual(aggs, [{}, {}])
+
+    def test_renewals_and_overdue_ignore_cloudless_rows_money(self):
+        self.licenses = [dict(self.lic(None, "COMMERCIAL", "inactive", "2022-01-01"), cloudId=None),
+                         dict(self.lic(None, "EVALUATION", "inactive", "2021-01-01"), cloudId=None)]
+        self.transactions = [dict(self.tx(None, "2021-06-01", 99.0), cloudId=None)]
+        rows = self.call(mp_report.cmd_renewals, frm="2000-01-01", to="2099-12-31",
+                         billing="any", paid_only=True)
+        self.assertEqual(rows, [])
+        self.assertEqual(self.call(mp_report.cmd_overdue, asof="2026-12-03", paid_only=True), [])
+
+    # ----- revenue / client already count transactions, not licence rows -----
+    def test_revenue_counts_once(self):
+        out = self.call(mp_report.cmd_revenue, period="any", top=10)
+        self.assertEqual(out["total_vendor"], 50.12)
+
+    def test_client_counts_once(self):
+        out = self.call(mp_report.cmd_client, name="example-tenant")
+        self.assertEqual(out["lifetime_vendor"], 50.12)
 
 
 if __name__ == "__main__":

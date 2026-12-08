@@ -5,6 +5,7 @@ import { trackEvent, addonKey, serializeError } from "@/utils/window";
 import ApWrapper2 from "@/model/ApWrapper2";
 import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import { callRemote } from "@/utils/requestUtil";
+import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
 
 export interface IMacroMetrics {
   space: string;
@@ -17,6 +18,7 @@ export interface IMacroMetrics {
   // Lite ships the AsyncAPI macro (ADR-0005 Option A). Its own bucket keeps
   // these out of `unknown`, which is the corrupt-content signal.
   asyncapi: number;
+  markdown: number;
   unknown: number;
   isLite: boolean;
   lastUpdated?: string;
@@ -27,6 +29,7 @@ export interface IMacroMetrics {
 }
 
 interface ContentResult {
+  pageId?: string | number;
   body?: {
     raw?: {
       value?: string;
@@ -140,8 +143,12 @@ export class MacroMetrics {
     const consumer = (data: { results?: ContentResult[] }) => {
       if (!data?.results?.length) return;
 
-      stats.total += data.results.length;
-      data.results.forEach((content) => this.processContentResult(stats, content));
+      // Diagrams created by the install sample page do not count (same rule as
+      // the daily snapshot). The v1 CQL fallback returns no pageId, so nothing
+      // is excluded there.
+      const counted = data.results.filter((content) => !isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId));
+      stats.total += counted.length;
+      counted.forEach((content) => this.processContentResult(stats, content));
     };
 
     // Errors here propagate to the caller (reportMacroMetrics / getMacroMetrics),
@@ -191,6 +198,7 @@ export class MacroMetrics {
       mermaid: 0,
       plantuml: 0,
       asyncapi: 0,
+      markdown: 0,
       unknown: 0
     };
   }
@@ -219,7 +227,9 @@ export class MacroMetrics {
   private updateDiagramStats(stats: Partial<IMacroMetrics>, diagramType: DiagramType): void {
     const field = (getDiagramConfig(diagramType)?.metricField as keyof IMacroMetrics | undefined)
       ?? EXTRA_METRIC_FIELDS[diagramType];
-    if (field) {
+    // A type without a bucket must land in `unknown`, never NaN: the backend
+    // rejects payloads whose buckets do not sum to total.
+    if (field && Object.prototype.hasOwnProperty.call(stats, field) && typeof stats[field] === 'number') {
       (stats[field] as number)++;
     } else {
       stats.unknown!++;

@@ -1,0 +1,262 @@
+[
+ {
+  "id": "557058:aaaa",
+  "bucket": 0.7761921824421734,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:bbbb",
+  "bucket": 0.2866058307699859,
+  "in_10pct": false
+ },
+ {
+  "id": "5d6e319a34b3",
+  "bucket": 0.5493770986795425,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:acct-0",
+  "bucket": 0.29059350257739425,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:acct-11",
+  "bucket": 0.05658231070265174,
+  "in_10pct": true
+ },
+ {
+  "id": "712020:acct-1",
+  "bucket": 0.2557079631369561,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:acct-2",
+  "bucket": 0.7592290844768286,
+  "in_10pct": false
+ },
+ {
+  "id": "557058:00000000-0000-0000-0000-000000000000",
+  "bucket": 0.8370000116992742,
+  "in_10pct": false
+ },
+ {
+  "id": "70121:5f1e2d3c4b5a69788796a5b4",
+  "bucket": 0.9019510117359459,
+  "in_10pct": false
+ },
+ {
+  "id": "a",
+  "bucket": 0.10352621669881046,
+  "in_10pct": false
+ },
+ {
+  "id": "",
+  "bucket": 0.6689221884589642,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:ü-unicode",
+  "bucket": 0.25286112260073423,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:0-golden",
+  "bucket": 0.8065226327162236,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:1eef-golden",
+  "bucket": 0.34124535555019975,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:3dde-golden",
+  "bucket": 0.7409702045843005,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:5ccd-golden",
+  "bucket": 0.9460686289239675,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:7bbc-golden",
+  "bucket": 0.11527165002189577,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:9aab-golden",
+  "bucket": 0.8092540672514588,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:b99a-golden",
+  "bucket": 0.11414304352365434,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:d889-golden",
+  "bucket": 0.200586304301396,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:f778-golden",
+  "bucket": 0.8077404603827745,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:11667-golden",
+  "bucket": 0.19781061704270542,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:13556-golden",
+  "bucket": 0.07768061151728034,
+  "in_10pct": true
+ },
+ {
+  "id": "712020:15445-golden",
+  "bucket": 0.28278020047582686,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:17334-golden",
+  "bucket": 0.3079063114710152,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:19223-golden",
+  "bucket": 0.4972852172795683,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:1b112-golden",
+  "bucket": 0.7925046677701175,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:1d001-golden",
+  "bucket": 0.13609267584979534,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:1eef0-golden",
+  "bucket": 0.26994352135807276,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:20ddf-golden",
+  "bucket": 0.8175287707708776,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:22cce-golden",
+  "bucket": 0.5053999267984182,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:24bbd-golden",
+  "bucket": 0.14761262550018728,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:26aac-golden",
+  "bucket": 0.1651844324078411,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:2899b-golden",
+  "bucket": 0.17948276293464005,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:2a88a-golden",
+  "bucket": 0.4040645840577781,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:2c779-golden",
+  "bucket": 0.3716157362796366,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:2e668-golden",
+  "bucket": 0.09188230964355171,
+  "in_10pct": true
+ },
+ {
+  "id": "712020:30557-golden",
+  "bucket": 0.6598359472118318,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:32446-golden",
+  "bucket": 0.21712120342999697,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:34335-golden",
+  "bucket": 0.4072731181513518,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:36224-golden",
+  "bucket": 0.9095005090348423,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:38113-golden",
+  "bucket": 0.1899447115138173,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:3a002-golden",
+  "bucket": 0.5470073868054897,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:3bef1-golden",
+  "bucket": 0.6631521449889988,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:3dde0-golden",
+  "bucket": 0.020671490114182234,
+  "in_10pct": true
+ },
+ {
+  "id": "712020:3fccf-golden",
+  "bucket": 0.9665308452676982,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:41bbe-golden",
+  "bucket": 0.9772565665189177,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:43aad-golden",
+  "bucket": 0.7169257295317948,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:4599c-golden",
+  "bucket": 0.6696049298625439,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:4788b-golden",
+  "bucket": 0.6694626191165298,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:4977a-golden",
+  "bucket": 0.10553258308209479,
+  "in_10pct": false
+ },
+ {
+  "id": "712020:4b669-golden",
+  "bucket": 0.47476287302561104,
+  "in_10pct": false
+ }
+]

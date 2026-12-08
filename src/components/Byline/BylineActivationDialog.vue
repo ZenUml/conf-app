@@ -10,17 +10,21 @@
     </section>
 
     <!-- PREVIEW: the curated diagram, read-only. No regenerate;
-         dissatisfaction routes to Edit. -->
+         dissatisfaction routes to Edit. A failed save stays here (ADR-0013 P1):
+         the preview is kept and the primary action becomes Retry. -->
     <section v-else-if="phase === 'preview'" class="ba-preview-wrap">
       <header class="ba-head">
-        <h1 class="ba-title">This page, as a diagram</h1>
-        <p class="ba-sub">Just a preview — nothing has been saved.</p>
+        <h1 class="ba-title">{{ saveFailed ? 'The diagram wasn’t saved' : 'This page, as a diagram' }}</h1>
+        <p class="ba-sub">{{ saveFailed ? errorCopy : 'Just a preview — nothing has been saved.' }}</p>
       </header>
       <div class="ba-preview">
         <DiagramPortal :hide-header="true" :read-only="true" />
       </div>
       <footer class="ba-actions">
-        <button class="ba-btn ba-primary" :disabled="busy" @click="useThisDiagram">
+        <button v-if="saveFailed" class="ba-btn ba-primary" :disabled="busy" @click="retry">
+          {{ busy ? 'Saving…' : 'Retry' }}
+        </button>
+        <button v-else class="ba-btn ba-primary" :disabled="busy" @click="useThisDiagram">
           {{ busy ? 'Saving…' : 'Use this diagram' }}
         </button>
         <button class="ba-btn ba-secondary" :disabled="busy" @click="editDiagram">
@@ -95,6 +99,10 @@ export default {
       savedContentId: undefined,
       preparedAge: undefined,
       pngBase64: undefined,
+      // Set when a save (Use this diagram / Edit diagram) did not complete;
+      // lastAction is what Retry runs again.
+      saveFailed: false,
+      lastAction: undefined,
     };
   },
   async mounted() {
@@ -158,6 +166,7 @@ export default {
     async useThisDiagram() {
       if (this.busy) return;
       this.busy = true;
+      this.lastAction = 'use';
       try {
         await this.captureNow();
         const saved = await globals.apWrapper.createCustomContentV2(store.state.diagram);
@@ -167,30 +176,52 @@ export default {
           macro_type: store.state.diagram.diagramType,
           activation_path: 'copy_link',
         }));
+        this.saveFailed = false;
         this.phase = 'completion';
       } catch (e) {
         console.error('byline: useThisDiagram failed', e);
-        // A create-time 404 is probed once (save_failed_diagnosed); a proven
-        // permission gap is named instead of "try again" (which cannot help).
-        const diagnosed = await diagnoseSaveFailure(
-          e, { surface: 'byline', macro_type: store.state.diagram.diagramType }, globals.apWrapper,
-        );
-        this.errorCopy = diagnosed === GENERIC_SAVE_FAILED_MESSAGE
-          ? 'Saving the diagram failed. Please try again.'
-          : diagnosed;
-        this.phase = 'error';
+        await this.showSaveFailed(e);
       } finally {
         this.busy = false;
       }
     },
 
+    // The save did not complete: keep the preview on screen and offer Retry.
+    // A create-time 404 is probed once (save_failed_diagnosed); a proven
+    // permission gap is named instead of "try again" (which cannot help).
+    async showSaveFailed(e) {
+      const diagnosed = await diagnoseSaveFailure(
+        e, { surface: 'byline', macro_type: store.state.diagram.diagramType }, globals.apWrapper,
+      );
+      this.errorCopy = diagnosed === GENERIC_SAVE_FAILED_MESSAGE
+        ? 'Nothing was saved yet. Try again.'
+        : diagnosed;
+      this.saveFailed = true;
+      this.phase = 'preview';
+    },
+
+    retry() {
+      return this.lastAction === 'edit' ? this.editDiagram() : this.useThisDiagram();
+    },
+
     async editDiagram() {
       if (this.busy) return;
       this.busy = true;
+      this.lastAction = 'edit';
       try {
         await this.captureNow();
         const saved = await globals.apWrapper.createCustomContentV2(store.state.diagram);
         this.savedContentId = saved?.id;
+      } catch (e) {
+        // The save itself failed: there is no diagram and no link yet, so the
+        // completion page ("Your diagram is ready") would be a false success.
+        console.error('byline: editDiagram save failed', e);
+        await this.showSaveFailed(e);
+        this.busy = false;
+        return;
+      }
+      this.saveFailed = false;
+      try {
         trackAnalyticsEvent('activation_diagram_edited', baseProps({
           macro_type: store.state.diagram.diagramType,
         }));
@@ -205,7 +236,8 @@ export default {
           onClose: async () => { await this.afterEdit(); },
         });
       } catch (e) {
-        console.error('byline: editDiagram failed', e);
+        // Saved, but the editor did not open: the link still works.
+        console.error('byline: editDiagram failed to open the editor', e);
         await this.mintDeeplink();
         this.phase = 'completion';
       } finally {

@@ -13,6 +13,7 @@
 // shared at *.cdn.prod.atlassian-dev.net/<app-id>/ across tenants).
 
 import { view } from '@forge/bridge';
+import { isUsablePageId } from '@/utils/pageId';
 
 export interface Draft {
   code: string;
@@ -22,6 +23,14 @@ export interface Draft {
   diagramType?: string;
   /** Independent buffers in the shared text editor. */
   buffers?: Record<string, string>;
+  /**
+   * Version number of the saved content this draft started from (ADR-0013
+   * batch 1). A newer saved version means someone else published meanwhile:
+   * a conflict, and the draft is kept.
+   */
+  baseVersion?: number;
+  /** ADR-0013: a local copy offered because it conflicts with what is saved. */
+  conflict?: boolean;
 }
 
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -46,8 +55,72 @@ export function isDraftNewerThanSaved(draft: Draft, updatedAt: unknown): boolean
   return draft.savedAt > savedVersionTimestamp(updatedAt);
 }
 
+export interface DraftOpenInput {
+  /** The draft differs from what the editor loaded. */
+  differs: boolean;
+  /** Version number of the content the editor loaded, when known. */
+  currentVersion?: number;
+  savedUpdatedAt?: unknown;
+}
+
+/**
+ * What an editor does with a draft it finds on open (ADR-0013 batch 1, G2).
+ * Age never deletes a draft any more: a draft older than the saved version is
+ * still the user's unsaved work. Only a draft identical to the loaded content
+ * is discarded. `conflict` marks a draft whose base version is older than the
+ * loaded one (someone else published meanwhile); it is kept and offered, never
+ * applied automatically.
+ */
+export function decideDraftOnOpen(draft: Draft, input: DraftOpenInput): { action: 'offer' | 'discard'; conflict: boolean } {
+  if (!input.differs) return { action: 'discard', conflict: false };
+  const conflict = draft.conflict === true || (typeof draft.baseVersion === 'number'
+    ? typeof input.currentVersion === 'number' && input.currentVersion > draft.baseVersion
+    // Review item 8: a draft from before release 3 records no base version.
+    // Older than the saved version means it may predate someone's publish:
+    // offer it with the conflict mark, never as a plain restore.
+    : !isDraftNewerThanSaved(draft, input.savedUpdatedAt));
+  return { action: 'offer', conflict };
+}
+
+let _draftBaseVersion: number | undefined;
+
+/** The saved version the open editor started from; stamped on every draft it writes. */
+export function setDraftBaseVersion(version: number | undefined): void {
+  _draftBaseVersion = typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : undefined;
+}
+
+function stamp(draft: Omit<Draft, 'savedAt'>): Draft {
+  return {
+    ...draft,
+    ...(_draftBaseVersion !== undefined && draft.baseVersion === undefined ? { baseVersion: _draftBaseVersion } : {}),
+    savedAt: Date.now(),
+  };
+}
+
+/** Draft text equality that ignores trailing whitespace the editor adds. */
+export function sameDraftText(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+$/, '') : v);
+  return norm(a) === norm(b);
+}
+
+/**
+ * The part of a draft that makes it worth keeping: the code, the per-type
+ * buffers and the diagram type. The title is left out on purpose — the AI
+ * auto-title sets one when an untitled diagram opens, and a title on its own
+ * must not create a draft (staging repro 2026-12-02: every open of an untitled
+ * diagram wrote a draft, so every reopen showed the banner). Trailing
+ * whitespace is ignored for the same reason.
+ */
+export function draftContentSignature(draft: Partial<Pick<Draft, 'code' | 'diagramType' | 'buffers'>>): string {
+  const trim = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+$/, '') : v);
+  const buffers: Record<string, unknown> = {};
+  for (const key of Object.keys(draft.buffers ?? {}).sort()) buffers[key] = trim(draft.buffers![key]);
+  return JSON.stringify({ code: trim(draft.code), diagramType: draft.diagramType ?? null, buffers });
+}
+
 let _cloudId: string | null = null;
 let _savedVersionUpdatedAt: unknown = null;
+let _pageId: string | null = null;
 
 async function getCloudId(): Promise<string> {
   if (_cloudId) return _cloudId;
@@ -55,9 +128,14 @@ async function getCloudId(): Promise<string> {
     const ctx = await view.getContext();
     _cloudId = (ctx as any)?.cloudId || 'unknown-cloud';
     _savedVersionUpdatedAt = (ctx as any)?.extension?.config?.updatedAt ?? null;
+    const pageId = (ctx as any)?.extension?.content?.id;
+    // conf-app#523: an unpublished page may report the sentinel "0"; keying
+    // drafts by it would share one slot across every such page.
+    _pageId = isUsablePageId(pageId) ? String(pageId) : null;
   } catch {
     _cloudId = 'unknown-cloud';
     _savedVersionUpdatedAt = null;
+    _pageId = null;
   }
   return _cloudId!;
 }
@@ -68,12 +146,44 @@ function keyFor(scope: string, cloudId: string): string {
 
 export async function saveDraft(scope: string, draft: Omit<Draft, 'savedAt'>): Promise<void> {
   const cloudId = await getCloudId();
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
   } catch {
-    // localStorage full / disabled — silently skip
+    // localStorage full / disabled. ADR-0013 G1 (P3): losing the only copy is
+    // the one case that may interrupt, so the editor is told — once.
+    notifyDraftWriteFailed();
   }
+}
+
+let _draftWriteFailureListener: (() => void) | null = null;
+let _draftWriteFailureNotified = false;
+
+/** The editor's handler for a failed draft write (called at most once per session). */
+export function onDraftWriteFailed(listener: () => void): void {
+  _draftWriteFailureListener = listener;
+}
+
+export function resetDraftWriteFailureNotice(): void {
+  _draftWriteFailureNotified = false;
+  _draftWriteFailureListener = null;
+}
+
+function notifyDraftWriteFailed(): void {
+  if (_draftWriteFailureNotified) return;
+  _draftWriteFailureNotified = true;
+  try { _draftWriteFailureListener?.(); } catch { /* the notice is best effort */ }
+}
+
+let _localFirstDraftRules = false;
+
+/**
+ * ADR-0013 batch 1 draft rules apply only with local-first-sync-enabled ON
+ * (division decision 2026-12-05). The editors set this from the flag before
+ * they load a draft; OFF (the default) = release 2: drafts expire.
+ */
+export function setLocalFirstDraftRules(on: boolean): void {
+  _localFirstDraftRules = on;
 }
 
 export async function loadDraft(scope: string): Promise<Draft | null> {
@@ -84,7 +194,10 @@ export async function loadDraft(scope: string): Promise<Draft | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Draft;
     if (typeof parsed?.savedAt !== 'number') return null;
-    if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+    // ADR-0013 batch 1 (B2 / P5), flag ON: a draft may be the only copy of
+    // the work — a gated (paywall) author never reaches Publish — so its age
+    // never deletes it. Flag OFF = release 2: it expires.
+    if (!_localFirstDraftRules && Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
       localStorage.removeItem(key);
       return null;
     }
@@ -108,9 +221,48 @@ export async function clearDraft(scope: string): Promise<void> {
 // timing report on the Forge EAP thread). The onClose handler MUST have
 // pre-resolved cloudId so this can run synchronously.
 export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft, 'savedAt'>): void {
-  const payload: Draft = { ...draft, savedAt: Date.now() };
+  const payload: Draft = stamp(draft);
   try {
     localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
+  } catch {
+    // noop
+  }
+}
+
+/**
+ * Write the draft synchronously at a save failure and report whether the
+ * NEXT editor mount will offer it back: the write must succeed, read back
+ * identically, and the scope must be one an editor restores (`edit:<id>` or
+ * a page-bound `new:<kind>:page:<id>`; the site-wide `new:<kind>` keys are
+ * never read). The transient save-failure notice claims "kept as a draft"
+ * only on `true`.
+ */
+export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'savedAt'>): boolean {
+  if (!scope || !_cloudId) return false;
+  const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
+  if (!restorable) return false;
+  const key = keyFor(scope, _cloudId);
+  const payload: Draft = stamp(draft);
+  try {
+    const serialized = JSON.stringify(payload);
+    localStorage.setItem(key, serialized);
+    return localStorage.getItem(key) === serialized;
+  } catch {
+    return false;
+  }
+}
+
+// Synchronous clear for the Publish commit point. view.submit / view.close
+// can destroy the iframe before any later microtask runs, so the async
+// clearDraft (which awaits getCloudId) may never reach removeItem. Falls back
+// to the async path when cloudId is not cached yet.
+export function clearDraftSync(scope: string): void {
+  if (!_cloudId) {
+    void clearDraft(scope);
+    return;
+  }
+  try {
+    localStorage.removeItem(keyFor(scope, _cloudId));
   } catch {
     // noop
   }
@@ -119,6 +271,19 @@ export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft,
 // Pre-warm the cloudId cache so saveDraftSync has it available.
 export async function primeCloudId(): Promise<string> {
   return getCloudId();
+}
+
+/**
+ * Draft scope for a macro that has no custom content yet. A new macro has no
+ * id of its own that survives closing it unsaved, so scope by the page: a
+ * user who closes a new macro by mistake and inserts one again on the same
+ * page gets the text back, and a new macro on another page never sees it
+ * (staging repro 2026-12-02: the site-wide `new:diagram` key restored text
+ * typed on one page into a new macro on another). Call after primeCloudId.
+ * Without a page in the context, falls back to the site-wide scope.
+ */
+export function newDraftScope(kind: string): string {
+  return _pageId ? `new:${kind}:page:${_pageId}` : `new:${kind}`;
 }
 
 // Cached for callers that need the synchronous path.

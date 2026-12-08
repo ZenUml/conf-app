@@ -116,7 +116,6 @@ import { getDiagramData, loadForgeViewerComponent } from "@/model/Diagram/Diagra
 import EventBus from "@/EventBus";
 import { AtlasPage } from "@/model/page/AtlasPage";
 import _ from 'lodash';
-import { trackEvent } from "@/utils/window";
 import { getContext as initForgeContext, openUrl } from '@/model/globals/forgeGlobal';
 import globals from '@/model/globals';
 import { setupCloseGuard } from "@/utils/closeGuard";
@@ -184,19 +183,6 @@ export default {
         window.picked = that.picked;
         that.startSaving();
         EventBus.$emit('save-embed', that.picked);
-      }
-    },
-    exit: function () {
-      return function () {
-        // Track exit from document list with context
-        const that = this;
-        trackEvent("exit", "document_list", DiagramType.Embed, {
-          selected_document: that.picked?.id || null,
-          doc_type_filter: that.docTypeFilter,
-          source: "document_list_exit"
-        });
-
-        EventBus.$emit('exit')
       }
     }
   },

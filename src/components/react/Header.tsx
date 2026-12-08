@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { trackEvent } from "@/utils/window";
 import { PublishButton } from "./PublishButton";
 import { setupCloseGuard } from "@/utils/closeGuard";
-import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved } from "@/utils/draftStore";
+import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import yaml from "js-yaml";
 import { openUrl } from "@/model/globals/forgeGlobal";
@@ -21,13 +21,11 @@ const HELP_URL =
 
 interface Props {
   saveAndExit: VoidFunction;
-  exit: VoidFunction;
   aiChatOpen?: boolean;
   onToggleAiChat?: VoidFunction;
 }
 const Component = ({
   saveAndExit,
-  exit: _exit,
   aiChatOpen = false,
   onToggleAiChat,
 }: Props) => {
@@ -92,14 +90,28 @@ const Component = ({
     if (!window.specListeners) window.specListeners = [];
     window.specListeners.push(captureBaseline);
 
-    const diagramId = (window as any).diagram?.id;
-    const scope = diagramId ? `edit:${diagramId}` : 'new:openapi';
-    const saver = makeDebouncedDraftSaver(scope, 500);
+    // Set after primeCloudId: a new macro's scope needs the page from the
+    // Forge context (newDraftScope).
+    let scope = '';
+    let saver: ReturnType<typeof makeDebouncedDraftSaver> | null = null;
     let saveOnChange: ((spec: string) => void) | null = null;
 
     let closeGuardOff: (() => void) | null = null;
     let onSaved: ((id: string) => void) | null = null;
     let onSaveError: (() => void) | null = null;
+    let onPublishCommitting: (() => void) | null = null;
+    let onPublishCommitFailed: (() => void) | null = null;
+    // Set between Publish commit and its outcome; no writer may re-create the
+    // draft while view.submit tears the iframe down.
+    let publishCommitting = false;
+    // The spec just published; it is not an unsaved change.
+    let publishedSpec: string | null = null;
+    const isUnsavedSpec = (spec: string) =>
+      !publishCommitting
+      && originalSpec.current !== null
+      && spec !== originalSpec.current
+      && spec !== publishedSpec;
+    const currentSpec = () => window.specContent ?? window.diagram?.code ?? '';
 
     const resetSaving = () => {
       setIsSaving(false);
@@ -112,6 +124,9 @@ const Component = ({
     (async () => {
       await primeCloudId();
       if (cancelled) return;
+      const diagramId = (window as any).diagram?.id;
+      scope = diagramId ? `edit:${diagramId}` : newDraftScope('openapi');
+      saver = makeDebouncedDraftSaver(scope, 500);
 
       // Restore prompt if a newer draft is sitting in localStorage.
       const draft = await loadDraft(scope);
@@ -127,15 +142,15 @@ const Component = ({
 
       // Per-keystroke draft via Swagger's spec listener pipeline.
       saveOnChange = (spec: string) => {
-        if (originalSpec.current === null || spec === originalSpec.current) return;
-        saver.save({ code: spec, title: (window as any).diagram?.title || '' });
+        if (!isUnsavedSpec(spec)) return;
+        saver?.save({ code: spec, title: (window as any).diagram?.title || '' });
       };
       window.specListeners!.push(saveOnChange);
 
       // view.onClose: synchronously flush the latest spec to localStorage.
       closeGuardOff = setupCloseGuard(() => {
-        const current = window.specContent ?? window.diagram?.code ?? '';
-        if (originalSpec.current === null || current === originalSpec.current) return;
+        const current = currentSpec();
+        if (!isUnsavedSpec(current)) return;
         const cloudId = getCachedCloudId();
         if (cloudId) {
           saveDraftSync(scope, cloudId, {
@@ -148,10 +163,36 @@ const Component = ({
       // Clear draft + release the Publish button after a successful publish.
       onSaved = () => {
         resetSaving();
-        saver.cancel();
+        saver?.cancel();
+        if (publishedSpec === null) publishedSpec = currentSpec();
+        publishCommitting = false;
         clearDraft(scope);
       };
       EventBus.$on('saved', onSaved);
+
+      // Publish saved the content and is about to call view.submit / view.close,
+      // which can destroy this iframe before 'saved' arrives: clear now.
+      onPublishCommitting = () => {
+        publishCommitting = true;
+        publishedSpec = currentSpec();
+        saver?.cancel();
+        clearDraftSync(scope);
+      };
+      EventBus.$on('publish-committing', onPublishCommitting);
+
+      // view.submit / view.close threw after commit: write the draft back as
+      // the retry anchor.
+      onPublishCommitFailed = () => {
+        if (!publishCommitting) return;
+        publishCommitting = false;
+        publishedSpec = null;
+        const current = currentSpec();
+        const cloudId = getCachedCloudId();
+        if (cloudId && isUnsavedSpec(current)) {
+          saveDraftSync(scope, cloudId, { code: current, title: (window as any).diagram?.title || '' });
+        }
+      };
+      EventBus.$on('publish-commit-failed', onPublishCommitFailed);
 
       // Release the Publish button when a save fails — the editor stays open
       // for retry (see forge-swagger-editor.ts), so the spinner must clear.
@@ -181,11 +222,13 @@ const Component = ({
       if (window.specListeners) {
         window.specListeners = window.specListeners.filter(l => l !== captureBaseline && l !== saveOnChange);
       }
-      saver.flush();
+      saver?.flush();
       closeGuardOff?.();
       if (savingTimeoutRef.current) clearTimeout(savingTimeoutRef.current);
       if (onSaved) EventBus.$off('saved', onSaved);
       if (onSaveError) EventBus.$off('save-error', onSaveError);
+      if (onPublishCommitting) EventBus.$off('publish-committing', onPublishCommitting);
+      if (onPublishCommitFailed) EventBus.$off('publish-commit-failed', onPublishCommitFailed);
       if (onRestoreRef.current) EventBus.$off('draft-restore', onRestoreRef.current);
     };
   }, []);

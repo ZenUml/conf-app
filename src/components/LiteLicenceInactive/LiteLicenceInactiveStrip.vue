@@ -11,7 +11,7 @@
         v-if="copyState === 'failed'"
         class="lli-banner__message"
         readonly
-        rows="3"
+        rows="4"
         aria-label="Message for your site admin"
         data-testid="lite-licence-inactive-message"
         :value="message"

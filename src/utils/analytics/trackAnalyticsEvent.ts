@@ -724,6 +724,37 @@ export async function trackAnalyticsEventBeforeUnload(
 }
 
 /**
+ * For an event tracked right before view.submit / view.close: the commit can
+ * destroy the iframe at once, so an event still being enriched or waiting in
+ * Mixpanel's batch queue (flushed every 5 s) never leaves (#112: on
+ * 2026-12-07 every create-path diagram_sync_deferred was lost while the viewer
+ * events of the same diagram arrived). Hands the event to sendBeacon and
+ * resolves; never rejects, and gives up waiting after `timeoutMs` so a slow
+ * analytics init cannot hold Publish.
+ */
+export const TRACK_BEFORE_COMMIT_TIMEOUT_MS = 1000;
+
+export async function trackBeforeCommit(
+  eventName: AnalyticsEventName,
+  properties: AnalyticsProperties,
+  timeoutMs = TRACK_BEFORE_COMMIT_TIMEOUT_MS
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      trackAnalyticsEventBeforeUnload(eventName, properties),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } catch {
+    // telemetry only
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
  * Replay id of this iframe's current recording, or undefined when it is not
  * recording. The recorder starts inside the first tracked event (after init),
  * so this waits for init and then polls briefly for the id to appear. Never

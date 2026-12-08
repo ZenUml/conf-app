@@ -10,7 +10,8 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
   isInserting: h.isInserting,
   isConfiguring: h.isConfiguring,
 }));
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn(), trackBeforeCommit: vi.fn(async () => undefined) }));
+import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 vi.mock('@/EventBus', () => ({ default: { $emit: vi.fn(), $on: vi.fn(), $off: vi.fn() } }));
 
 import { commitEditorPublishAfterFailedWrite } from './editorFailedPublish';
@@ -36,6 +37,18 @@ describe('commitEditorPublishAfterFailedWrite', () => {
     expect(r).toBe('committed');
     expect(h.view.submit).toHaveBeenCalledWith({ config: { graphEditorMode: 'board', draftKey: KEY, updatedAt: expect.any(String) } });
     expect(localStorage.getItem(`zenuml.sync.c1.dk:${KEY}`)).not.toBeNull();
+  });
+
+  it('sends diagram_sync_deferred through the unload-safe path before view.submit (#112)', async () => {
+    const order: string[] = [];
+    (trackBeforeCommit as any).mockImplementation(async (event: string) => { order.push(event); });
+    h.view.submit.mockImplementation(async () => { order.push('submit'); return undefined; });
+    await commitEditorPublishAfterFailedWrite({
+      diagram: { diagramType: 'sequence', code: 'A->B', draftKey: KEY },
+      context, macroType: 'sequence', draftKey: KEY, boundByDraftKey: false, pageId: '100',
+      configReferencesContent: false, error: new Error('x'),
+    });
+    expect(order).toEqual(['diagram_sync_deferred', 'submit']);
   });
 
   it('binds a macro found by draftKey when its edit fails on a submittable surface', async () => {

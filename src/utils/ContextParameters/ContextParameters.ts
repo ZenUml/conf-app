@@ -1,5 +1,6 @@
 // https://developer.atlassian.com/cloud/confluence/context-parameters/
 import forgeGlobal from '@/model/globals/forgeGlobal';
+import { toClientDomain } from '@/lib/clientDomain';
 
 export function getClientDomain() {
   // Dev sandbox fallback — `xdm_e` and `initialContext.currentPageUrl` are
@@ -93,10 +94,9 @@ export function getSpaceKey() {
   return urlSpaceKey || initialContextSpaceKey || resolveForgeSpace()?.key || NO_SPACE_CONTEXT;
 }
 
+/** Client domain of a site base URL (see src/lib/clientDomain.ts); '' when there is none. */
 export function getSubdomain(baseUrl: string) {
-  const regexp = new RegExp('https://([a-z0-9-_]+).atlassian.net');
-  const subdomainMatches = regexp.exec(baseUrl.toLowerCase());
-  return subdomainMatches && subdomainMatches[1] || '';
+  return toClientDomain(baseUrl) ?? '';
 }
 
 export function getUrlParam (param: string): string {

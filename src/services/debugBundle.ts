@@ -9,6 +9,7 @@
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { captureMacroType } from '@/model/captureFailure';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
+import { toClientDomain } from '@/lib/clientDomain';
 
 export interface AppVersion {
   gitHash: string;
@@ -107,10 +108,8 @@ export async function collectIdentity(
 
   const hostname = (typeof window !== 'undefined' && window.location?.hostname) || '';
 
-  // Strip the .atlassian.net suffix so this matches the Mixpanel/KV form.
-  const clientDomain = hostname && hostname.endsWith('.atlassian.net')
-    ? hostname.slice(0, -'.atlassian.net'.length)
-    : null;
+  // The Mixpanel/KV form (src/lib/clientDomain.ts).
+  const clientDomain = toClientDomain(hostname);
 
   const pageId = ext?.content?.id ? String(ext.content.id) : null;
 

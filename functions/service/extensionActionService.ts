@@ -1,3 +1,4 @@
+import { ATLASSIAN_SITE_SUFFIX, toSiteHost } from '../../src/lib/clientDomain';
 export type ExtensionAction = 'initial' | 'feedback';
 
 export interface ExtensionCommand {
@@ -106,13 +107,13 @@ function singleLabel(description: string, label: string): string {
 
 function normalizeDomain(value: string): string {
   const normalized = value.toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const bare = normalized.endsWith('.atlassian.net')
-    ? normalized.slice(0, -'.atlassian.net'.length)
+  const bare = normalized.endsWith(ATLASSIAN_SITE_SUFFIX)
+    ? normalized.slice(0, -ATLASSIAN_SITE_SUFFIX.length)
     : normalized;
   if (!bare || bare.length > 180 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(bare)) {
     throw new ExtensionActionError(400, 'invalid_client_domain', 'request_validation');
   }
-  return `${bare}.atlassian.net`;
+  return toSiteHost(bare);
 }
 
 function parseInitialRequest(description: string): ParsedRequest {

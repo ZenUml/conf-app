@@ -6,6 +6,7 @@ import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
 import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
 import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
+import { toClientDomain } from "../src/lib/clientDomain";
 
 // ---------------------------------------------------------------------------
 // Attachment-upload fallback (issue #166)
@@ -124,16 +125,6 @@ interface Env {
   DB?: D1Database;
 }
 
-/**
- * Mixpanel's `client_domain` is the bare subdomain (`example-tenant`), while
- * D1 stores the full hostname (`example-tenant.atlassian.net`). Convert, so a
- * backend-emitted event lands in the same bucket as the frontend ones instead
- * of forking every tenant into two spellings.
- */
-function toBareClientDomain(hostname: string | null): string | undefined {
-  if (!hostname) return undefined;
-  return hostname.split('.')[0] || undefined;
-}
 
 /**
  * Pull the diagnostic part out of a Confluence v1 error body.
@@ -228,9 +219,10 @@ async function reportAsyncOutcome(
     let clientDomain: string | undefined;
     if (env?.DB) {
       try {
-        clientDomain = toBareClientDomain(
+        // D1 stores the site host; Mixpanel client_domain is the client domain.
+        clientDomain = toClientDomain(
           await getAtlassianInstanceClientDomain(env.DB, forgeContext?.cloudId),
-        );
+        ) ?? undefined;
       } catch {
         // Attribution is a nice-to-have; never lose the event over it.
       }

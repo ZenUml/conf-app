@@ -3,6 +3,7 @@ import { captureError } from "./utils/sentry";
 import type { ForgeRequestData } from "./utils/authenticate";
 import { signTicket, imgKeyFor, IMG_TTL_SECONDS } from "./utils/deeplink";
 import type { Env as DeeplinkEnv } from "./utils/deeplink";
+import { ATLASSIAN_SITE_HOST_RE, toClientDomain } from "../src/lib/clientDomain";
 
 export { IMG_TTL_SECONDS };
 
@@ -36,7 +37,6 @@ export interface Env extends DeeplinkEnv {
 const MAX_PNG_BYTES = 2 * 1024 * 1024;
 const MAX_TITLE_CHARS = 300;
 const DIGITS_RE = /^\d+$/;
-const ATLASSIAN_HOST_RE = /^[a-z0-9][a-z0-9.-]*\.atlassian\.net$/i;
 
 function decodeBase64(b64: string): Uint8Array | undefined {
   try {
@@ -128,7 +128,7 @@ export const onRequest = async ({
   if (!domain && typeof body.siteHostname === "string") {
     domain = body.siteHostname;
   }
-  if (!domain || !ATLASSIAN_HOST_RE.test(domain)) {
+  if (!domain || !ATLASSIAN_SITE_HOST_RE.test(domain)) {
     return response(409, "Site hostname unknown for this cloudId; cannot mint a ticket");
   }
 
@@ -142,7 +142,7 @@ export const onRequest = async ({
   //   m = mint-time in Unix SECONDS (not an ISO string)
   //   no imgId field — the image KV key is DERIVED from the payload hash
   //   no w/h — Slack renders the big image via twitter:card=summary_large_image
-  const subdomain = domain.toLowerCase().replace(/\.atlassian\.net$/, "");
+  const subdomain = toClientDomain(domain)!; // validated *.atlassian.net above
   const payload = {
     v: 1,
     d: subdomain,

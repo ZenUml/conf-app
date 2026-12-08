@@ -7,6 +7,7 @@ import {
   type ExtensionActionStore,
   type LicenseGrant,
 } from './extensionActionService';
+import { fetchTenantInfo } from '../utils/http';
 
 export interface ExtensionActionEnv {
   DB: D1Database;
@@ -98,9 +99,7 @@ export function createD1ExtensionActionStore(db: D1Database): ExtensionActionSto
 async function resolveTenant(clientDomain: string): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`https://${clientDomain}/_edge/tenant_info`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'ZenUML-Support-Automation/1.0' },
-    });
+    response = await fetchTenantInfo(clientDomain);
   } catch {
     throw new ExtensionActionError(503, 'tenant_resolution_unavailable', 'tenant_resolution', true);
   }

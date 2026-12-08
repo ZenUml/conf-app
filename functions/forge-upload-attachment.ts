@@ -6,6 +6,7 @@ import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
 import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
 import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
+import { CONFLUENCE_TIMEOUT_MS, CONFLUENCE_UPLOAD_TIMEOUT_MS, fetchOut } from "./utils/http";
 
 // ---------------------------------------------------------------------------
 // Attachment-upload fallback (issue #166)
@@ -303,7 +304,9 @@ async function doUpload(
   // working user-token path in this repo (export.js asUser, forge-custom-content)
   // uses v2 for exactly this reason.
   const pageReadUrl = `${apiBaseUrl}/api/v2/pages/${p.pageId}`;
-  const readResp = await fetch(pageReadUrl, {
+  const readResp = await fetchOut(pageReadUrl, {
+    name: 'confluence',
+    timeoutMs: CONFLUENCE_TIMEOUT_MS,
     method: 'GET',
     headers: { Accept: 'application/json', Authorization: `Bearer ${userToken}` },
   });
@@ -343,7 +346,9 @@ async function doUpload(
     ? `${apiBaseUrl}/rest/api/content/${p.pageId}/child/attachment/${p.attachmentId}/data`
     : `${apiBaseUrl}/rest/api/content/${p.pageId}/child/attachment`;
 
-  const postData = (url: string) => fetch(url, {
+  const postData = (url: string) => fetchOut(url, {
+    name: 'confluence-upload',
+    timeoutMs: CONFLUENCE_UPLOAD_TIMEOUT_MS,
     method: 'POST',
     // X-Atlassian-Token: no-check disables the XSRF check for the multipart
     // attachment endpoint. Do NOT set Content-Type — fetch derives the
@@ -368,7 +373,9 @@ async function doUpload(
     // The caller's page read check above still applies to every write.
     let existing: any;
     try {
-      const lookup = await fetch(`${attachmentBase}?filename=${encodeURIComponent(p.attachmentName)}&expand=version,metadata`, {
+      const lookup = await fetchOut(`${attachmentBase}?filename=${encodeURIComponent(p.attachmentName)}&expand=version,metadata`, {
+        name: 'confluence',
+        timeoutMs: CONFLUENCE_TIMEOUT_MS,
         headers: { Accept: 'application/json', Authorization: `Bearer ${systemToken}` },
       });
       if (lookup.ok) {
@@ -396,7 +403,9 @@ async function doUpload(
       // api.atlassian.com gateway on lite-stg, 2026-12-04). The Forge bridge
       // 404s this PUT, so only this server-side path can use it. A failed PUT
       // keeps the original 400.
-      const upsertResp = await fetch(attachmentBase, {
+      const upsertResp = await fetchOut(attachmentBase, {
+        name: 'confluence-upload',
+        timeoutMs: CONFLUENCE_UPLOAD_TIMEOUT_MS,
         method: 'PUT',
         headers: { 'X-Atlassian-Token': 'no-check', Authorization: `Bearer ${systemToken}` },
         body: form,
@@ -438,7 +447,9 @@ async function doUpload(
   // Keeps end state identical to the successful user path so the frontend's
   // hash-based change detection (attachment.comment === metaKey) still skips
   // future re-uploads.
-  const putResp = await fetch(`${apiBaseUrl}/rest/api/content/${p.pageId}/child/attachment/${resolvedAttachmentId}`, {
+  const putResp = await fetchOut(`${apiBaseUrl}/rest/api/content/${p.pageId}/child/attachment/${resolvedAttachmentId}`, {
+    name: 'confluence',
+    timeoutMs: CONFLUENCE_TIMEOUT_MS,
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -575,7 +586,9 @@ export const onRequest = async ({
         const state = r.ok ? 'ready'
           : r.stage === 'upload' && r.status === 404 && r.pageStatus && r.pageStatus !== 'current' ? 'waiting_for_publish'
           : r.status === 401 || r.status === 403 ? 'upload_denied' : 'upload_failed';
-        const requestProperty = (url: string, method: string, value?: unknown) => fetch(`${apiBaseUrl}${url.replace(/^\/wiki/, '')}`, {
+        const requestProperty = (url: string, method: string, value?: unknown) => fetchOut(`${apiBaseUrl}${url.replace(/^\/wiki/, '')}`, {
+          name: 'confluence',
+          timeoutMs: CONFLUENCE_TIMEOUT_MS,
           method,
           headers: { Authorization: `Bearer ${systemToken}`, Accept: 'application/json',
             ...(value ? { 'Content-Type': 'application/json' } : {}) },

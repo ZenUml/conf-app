@@ -1,5 +1,6 @@
 import type { RecoveryFeature } from '../../shared/fullscreenRecovery';
 import { decryptRecoveryField, encryptRecoveryField, getRecoveryCase } from './fullscreenRecoveryService';
+import { RESEND_TIMEOUT_MS, timedFetch } from '../utils/http';
 
 export const FULLSCREEN_RECOVERY_MAIL_TEMPLATE_VERSION = 'requester-first-reply-v1';
 export type MailState = 'queued' | 'sending' | 'accepted' | 'delivered' | 'bounced' | 'failed' | 'delivery_unknown';
@@ -225,7 +226,7 @@ export async function sendResendFirstReply(input: {
     || !validEmail(input.email.replyTo)) throw new ResendDispatchError('resend_configuration_missing', false, false);
   let response: Response;
   try {
-    response = await (input.fetchImpl ?? fetch)('https://api.resend.com/emails', {
+    response = await (input.fetchImpl ?? timedFetch('resend', RESEND_TIMEOUT_MS))('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${input.apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': input.id },
       body: JSON.stringify({ from: input.email.from, to: [input.recipient], reply_to: input.email.replyTo,
         subject: input.email.subject, text: input.email.text, html: input.email.html }),

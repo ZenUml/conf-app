@@ -1,5 +1,6 @@
 import { json } from '../OkResponse';
 import type { SpaceLicenseRecord } from './space-license'
+import { fetchTenantInfo } from '../utils/http'
 
 interface Env {
   SPACE_LICENSE_KV: KVNamespace
@@ -126,7 +127,7 @@ export function parseClientReference(
 }
 
 async function resolveCloudId(domain: string): Promise<string | null> {
-  const res = await fetch(`https://${domain}.atlassian.net/_edge/tenant_info`)
+  const res = await fetchTenantInfo(`${domain}.atlassian.net`)
   if (!res.ok) return null
   const body = (await res.json()) as { cloudId?: string }
   return body.cloudId ?? null

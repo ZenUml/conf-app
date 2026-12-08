@@ -3,6 +3,9 @@ import {
   occurrencesForKeys,
   type OccurrenceRow,
 } from './repository';
+import { CONFLUENCE_TIMEOUT_MS, timedFetch } from '../utils/http';
+
+const confluenceFetch = timedFetch('confluence', CONFLUENCE_TIMEOUT_MS) as typeof fetch;
 
 export interface RelatedPage {
   contentId: string;
@@ -91,7 +94,7 @@ const CONTENT_BATCH = 100;
 export function confluencePageResolver(
   apiBaseUrl: string,
   forgeOAuthUser: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = confluenceFetch,
 ): PageResolver {
   return async (pageIds) => {
     const out: ConfluencePageInfo[] = [];
@@ -312,7 +315,7 @@ function budgetedPageIds(candidates: OccurrenceRow[]): string[] {
 export function confluenceContentResolver(
   apiBaseUrl: string,
   forgeOAuthUser: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = confluenceFetch,
 ): ContentResolver {
   return async (contentIds) => {
     const out: LiveContentMap = new Map<string, LiveContent>();

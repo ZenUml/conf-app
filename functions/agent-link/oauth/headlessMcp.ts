@@ -51,6 +51,7 @@ import {
 import { siteFactsFor } from './siteFacts';
 import { clientFromRegistration, lastSiteOf, noteSite, openSession, sessionForCall } from './headlessSession';
 import { isAccessTokenUsable, listAccessibleSites, type FetchLike } from './atlassianClient';
+import { CONFLUENCE_TIMEOUT_MS, timedFetch } from '../../utils/http';
 // Retain the existing module API for authenticated clients and tests.
 export { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
 
@@ -748,7 +749,7 @@ export async function handleHeadlessRpc(
   deps: HeadlessMcpDeps = {},
 ): Promise<Response> {
   const id = body.id ?? null;
-  const fetchImpl = deps.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init));
+  const fetchImpl = deps.fetchImpl ?? timedFetch('agent-link-atlassian', CONFLUENCE_TIMEOUT_MS);
   const now = deps.nowMs ?? Date.now;
   const defer = async (work: Promise<void>): Promise<void> => {
     const bounded = work.catch(() => undefined); // analytics never fails a response

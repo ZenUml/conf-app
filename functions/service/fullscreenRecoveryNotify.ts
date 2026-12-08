@@ -2,6 +2,7 @@ import { normalizeClientDomain } from '../metrics-cache/snapshot/common';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../utils/dbUtils';
 import type { RecoveryFeature } from '../../shared/fullscreenRecovery';
 import { validEmail, validSender } from './fullscreenRecoveryMail';
+import { RESEND_TIMEOUT_MS, timedFetch } from '../utils/http';
 
 /**
  * Internal "a request arrived" email for the support mailbox. It carries no requester email and no note
@@ -90,7 +91,7 @@ async function lookupSiteName(env: NotifyEnv, input: RequestNotification): Promi
  * warning with a reason code only.
  */
 export async function notifyFullscreenRecoveryRequest(
-  env: NotifyEnv, input: RequestNotification, fetchImpl: typeof fetch = fetch,
+  env: NotifyEnv, input: RequestNotification, fetchImpl: typeof fetch = timedFetch('resend', RESEND_TIMEOUT_MS) as typeof fetch,
 ): Promise<void> {
   try {
     const recipient = env.FULLSCREEN_RECOVERY_NOTIFY_TO || env.RESEND_REPLY_TO;

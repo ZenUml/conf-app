@@ -12,6 +12,7 @@ import {
   registerAudienceView,
   type DiagramAudienceScope,
 } from './repository';
+import { CONFLUENCE_TIMEOUT_MS, fetchOut } from '../utils/http';
 
 export interface DiagramImpactEnv {
   DB?: D1Database;
@@ -66,9 +67,11 @@ async function fetchReadableContent(
   contentId: string,
   forgeOAuthUser: string,
 ): Promise<ConfluenceCustomContent> {
-  const response = await fetch(
+  const response = await fetchOut(
     `${apiBaseUrl}/api/v2/custom-content/${encodeURIComponent(contentId)}?body-format=raw`,
     {
+      name: 'confluence',
+      timeoutMs: CONFLUENCE_TIMEOUT_MS,
       method: 'GET',
       headers: {
         Accept: 'application/json',

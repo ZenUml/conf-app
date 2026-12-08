@@ -69,6 +69,7 @@ import {
 } from './mcpAnalytics';
 import uuidv4 from '../utils/uuid';
 import { json } from '../OkResponse';
+import { DEFAULT_TIMEOUT_MS, timedFetch } from '../utils/http';
 
 export const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -227,7 +228,7 @@ export async function handleRenderRpc(
     });
   const id = body.id ?? null;
   const origin = new URL(request.url).origin;
-  const fetchImpl = deps.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init));
+  const fetchImpl = deps.fetchImpl ?? timedFetch('render-mcp-asset', DEFAULT_TIMEOUT_MS);
   const defer = async (work: Promise<void>): Promise<void> => {
     const bounded = work.catch(() => undefined);
     if (deps.waitUntil) deps.waitUntil(bounded);

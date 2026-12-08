@@ -14,7 +14,6 @@ vi.mock('@/model/globals', () => ({
       loadCustomContentWithOrphanRecovery: h.loadCustomContentWithOrphanRecovery,
       findLegacyCustomContentByUuid: vi.fn(),
       isDisplayMode: vi.fn(() => false),
-      canUserEdit: vi.fn(() => false),
     },
   },
 }));

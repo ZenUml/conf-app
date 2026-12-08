@@ -1758,11 +1758,6 @@ export default class ApWrapper2 {
     return this.locationTarget || (this.locationTarget = await this._page.getLocationTarget());
   }
 
-  async canUserEdit(): Promise<boolean> {
-    //TODO: check if the user has edit permission via Forge API
-    return true;
-  }
-
   isLite(): boolean {
     return forgeGlobal.isLite;
   }

@@ -952,9 +952,12 @@ export type AnalyticsProperties = {
   // authorId (picks the copy variant).
   drift_count?: number;
   is_diagram_author?: boolean;
-  // Whether the current user can edit the page/macro. Set on
-  // `viewer_source_opened` / `viewer_source_copied` so read-only vs editor
-  // audience for the View Source panel (#333) can be split.
+  /**
+   * @deprecated No longer sent from 2026-12-09 (#879). It was set on
+   * `viewer_source_opened`, `viewer_source_copied` and `create_guide_opened`
+   * from the `canUserEdit()` stub, which always answered true, so every
+   * recorded value is `true` and carries no information.
+   */
   has_edit_permission?: boolean;
   // `viewer_source_opened`: true when the panel was opened in the Fullscreen
   // viewer, false in the inline page viewer. `surface` stays 'viewer' in both

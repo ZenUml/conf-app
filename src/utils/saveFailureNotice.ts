@@ -17,7 +17,7 @@
 // "Copy code" exists only in the code editors (the Graph editor has no code
 // pane), "Send feedback" only where the feedback host is installed.
 import EventBus from '@/EventBus';
-import { writeClipboard } from '@/composables/agentLink/clipboard';
+import { writeClipboard } from '@/utils/clipboard';
 
 export type SaveFailureNoticeKind = 'refused' | 'local-copy-failed' | 'draft-write-failed';
 

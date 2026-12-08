@@ -204,7 +204,8 @@ Why this mechanism: a Forge condition holds at most 100 values and the Console h
 | New Lite install, customer site | Enabled |
 | New Diagramly install | Enabled; shows only after a Diagramly rule on `insertHintAuto` is added in production (not added on 2026-12-08: no Diagramly new installs in the last 14 days) |
 | New Full install | Skipped: Full has the hint in production only on 2 internal sites (Rule 2), so no customer site |
-| Internal host, bug-bounty host, dev/test host (until the worker welcomes dev/test sites), licence not active | Skipped |
+| Internal host, bug-bounty host, licence not active | Skipped |
+| A customer's dev, test or sandbox site (welcomed since PR #1491) | Enabled |
 | A 2026-12-07 control site (cloudId hash in `insertHint.ts`) | Skipped until the readout |
 | Site in the paywall banner programme (KV `CUSTOMER_SUCCESS_SERVICE`), or the list cannot be read | Skipped |
 | Only the email is skipped (existing customer of another app, no contact, Gmail thread) | Still enabled |

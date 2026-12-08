@@ -399,7 +399,7 @@
             </div>
             <!-- Full variant, license explicitly inactive, flag on. Sibling of
                  the capture node on purpose: exports never contain it. -->
-            <LicenseWatermark v-if="showLicenseNotice" v-bind="licenseWatermarkText" />
+            <LicenseWatermark v-if="showLicenseNotice && licenseNoticeBasis !== 'lite_licence_inactive'" v-bind="licenseWatermarkText" />
             <!-- Canvas overlay anchor: a zero-height block between the diagram
                  and the footer row. Slot content (the Mermaid highlight feedback
                  pill) positions itself against this box, so it floats over the
@@ -443,6 +443,8 @@
               :count="siteNotice?.count"
               :limit="siteNotice?.limit"
               :stage="siteNotice?.stage"
+              :predicted-uninstall="liteLicenceNotice?.predictedUninstall"
+              @dismiss="dismissLiteLicenceNotice"
             />
             <!-- Onboarding funnel "second diagram" prompt — build-time-gated,
                  defaults OFF (VITE_SECOND_DIAGRAM_PROMPT_ENABLED in
@@ -577,6 +579,7 @@ import { readSession, readAnySession } from '@/composables/agentLink/sessionHand
 import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { resolveLicenseNotice as evaluateLicenseNotice, readMockLicenseInactive } from '@/features/licenseNotice/licenseNotice'
 import { siteEnforcementNotice } from '@/features/licenseNotice/siteEnforcementNotice'
+import { isLiteLicenceInactiveDismissed } from '@/features/liteLicenceInactive/state'
 import { loadLicenseNoticeEvidence } from '@/features/licenseNotice/loadEvidence'
 import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
 import LicenseWatermark from '@/components/Viewer/LicenseWatermark.vue'
@@ -734,6 +737,8 @@ export default {
     licenseNoticeActive: false,
     // Lite per-site enforcement: { count, limit, stage } while the notice shows.
     siteNotice: null,
+    // Lite licence inactive (item 236): { predictedUninstall } while the notice shows.
+    liteLicenceNotice: null,
     licenseNoticeBasis: null,
     licenseNoticeRequestId: 0,
     licenseNoticeExpiryTimer: null,
@@ -2370,6 +2375,17 @@ export default {
         const customerSuccess = useCustomerSuccessService();
         await customerSuccess.initialize();
         if (requestId !== this.licenseNoticeRequestId) return;
+        // Item 236: a cancelled free Lite subscription outranks the space
+        // limit (the app itself is about to go). No watermark; the reader can
+        // close it for 3 days per site, and then the limit notice may show.
+        const liteRecord = customerSuccess.liteLicenceInactive?.value;
+        if (liteRecord && !isLiteLicenceInactiveDismissed()) {
+          this.siteNotice = null;
+          this.liteLicenceNotice = { predictedUninstall: liteRecord.predictedUninstall };
+          this.licenseNoticeBasis = 'lite_licence_inactive';
+          this.licenseNoticeActive = true;
+          return;
+        }
         const notice = siteEnforcementNotice({
           productType: import.meta.env.PRODUCT_TYPE,
           enforcement: customerSuccess.siteEnforcement.value,
@@ -2385,9 +2401,16 @@ export default {
       } catch {
         if (requestId !== this.licenseNoticeRequestId) return;
         this.siteNotice = null;
+        this.liteLicenceNotice = null;
         this.licenseNoticeActive = false;
         this.licenseNoticeBasis = null;
       }
+    },
+    dismissLiteLicenceNotice() {
+      // The strip already stored the 3-day dismissal for this site.
+      this.liteLicenceNotice = null;
+      this.licenseNoticeActive = false;
+      this.licenseNoticeBasis = null;
     },
     trackRename(eventName, extra = {}) {
       const id = String(this.diagram?.id ?? '');

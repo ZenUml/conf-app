@@ -4040,3 +4040,84 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
     wrapper.unmount()
   })
 })
+
+// Item 236, Figma 06.23: Lite licence inactive, one row on every Lite macro,
+// no watermark, hidden in Fullscreen, dismissable for 3 days per site.
+describe('GenericViewer license notice (Lite, licence inactive)', () => {
+  beforeEach(forgetLicenseNoticeShown)
+  const siteEnforcement = ref<any>(null)
+  const liteLicenceInactive = ref<any>(null)
+  let initialize: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.removeItem('zenuml.liteLicenceInactiveDismissedAt:example.atlassian.net')
+    siteEnforcement.value = null
+    liteLicenceInactive.value = { predictedUninstall: '2099-12-13' }
+    initialize = vi.fn(() => Promise.resolve())
+    const ownInitialize = initialize
+    vi.doMock('@/composables/useCustomerSuccessService', () => ({
+      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement, liteLicenceInactive }),
+    }))
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    store.state.diagram.source = DataSource.CustomContent
+    store.state.viewerLoadState = 'ready'
+    store.state.loadError = null
+    window.forgeGlobal = { forgeContext: { extension: {}, siteUrl: 'https://example-tenant.atlassian.net' } } as any
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+  })
+  afterEach(() => {
+    vi.doUnmock('@/composables/useCustomerSuccessService')
+    vi.unstubAllEnvs()
+  })
+
+  it('shows the one-row strip without a watermark', async () => {
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').text()).toContain('around 13 December')
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    const shown = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'license_notice_shown')
+    expect(shown).toHaveLength(1)
+    expect(shown[0][1]).toEqual(expect.objectContaining({ license_notice_basis: 'lite_licence_inactive', surface: 'viewer' }))
+    wrapper.unmount()
+  })
+
+  it('takes priority over the site-enforcement notice', async () => {
+    siteEnforcement.value = {
+      stage: 'watermark', count: 2282, limit: 100,
+      effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+    }
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    expect(wrapper.find('.license-notice-title').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides the strip on close, and falls back to the enforcement notice while dismissed', async () => {
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="license-notice-dismiss"]').exists()).toBe(true))
+    await wrapper.find('[data-testid="license-notice-dismiss"]').trigger('click')
+    expect(wrapper.find('[data-testid="license-notice-strip"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    siteEnforcement.value = {
+      stage: 'watermark', count: 2282, limit: 100,
+      effects: { datedBanner: true, watermark: true, blockCreate: false, requestEdit: false },
+    }
+    const next = mountViewer()
+    await vi.waitFor(() => expect(next.find('[data-testid="license-watermark"]').exists()).toBe(true))
+    expect(next.find('[data-testid="license-notice-lite-inactive-text"]').exists()).toBe(false)
+    next.unmount()
+  })
+
+  it('shows nothing in the Fullscreen viewer', async () => {
+    window.forgeGlobal = { forgeContext: { extension: { modal: { macroMode: 'fullscreen' } }, siteUrl: 'https://example-tenant.atlassian.net' } } as any
+    const wrapper = mountViewer()
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled())
+    await flushPromises()
+    expect(wrapper.find('[data-testid="license-notice-strip"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="license-watermark"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

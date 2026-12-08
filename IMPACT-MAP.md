@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **78 个 Feature、49 个 Interface**（编号到 F79，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、49 个 Interface**（编号到 F80，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -135,6 +135,7 @@
 | [F71 宏内容独立查看与全屏导航](#f71) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F78 Mermaid 图上编辑](#f78) | · | · | G | G | · | · | · | · | · | · | · | · | · |
 | [F79 入口曝光上报](#f79) | A | · | · | · | · | · | · | · | · | · | · | · | · |
+| [F80 Lite licence 失效提示](#f80) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 
 ## 矩阵 B · 查看、引用与输出
 
@@ -175,6 +176,7 @@
 | [F71 宏内容独立查看与全屏导航](#f71) | ↗ | ● | ● | G | · | · | · | · |
 | [F76 渲染事件与阶段遥测](#f76) | A | · | · | · | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
+| [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -1162,6 +1164,23 @@
 - **验证状态（本 PR）**：单元测试覆盖去重、身份、采样和路由顺序；UI 和事件到达见 PR 证据。
 
 **代码证据**：[functions/macro-icon/[name].ts](functions/macro-icon/[name].ts)；[src/utils/analytics/entryPointExposed.ts](src/utils/analytics/entryPointExposed.ts)；[src/routes/homepageFeed.ts](src/routes/homepageFeed.ts)；[src/routes/getStarted.ts](src/routes/getStarted.ts)；[src/routes/asyncApiDashboard.ts](src/routes/asyncApiDashboard.ts)；[scripts/forge-wizard.mjs](scripts/forge-wizard.mjs)。
+
+<a id="f80"></a>
+### F80 · Lite licence 失效提示 — `licence-inactive-notice`
+
+**能力**：Lite 站点的免费订阅已被取消、应用仍在安装时，在每个宏的查看器底部显示一行提示：图表预计何时停止显示、请站点管理员重新激活，并提供“Copy message for admin”（复制给管理员的英文短消息）。设计稿：Figma Conf App 06.23。
+
+**交互面**：`inline-viewer` G；`page-editor-preview` G（编辑页中的宏预览走同一查看器，同样显示，2026-12-08 在 PR 槽位实测）。`fullscreen-viewer` 不显示（与 LicenseNoticeStrip 现有规则一致）。
+
+**契约与边界**：
+- 数据：`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<cloudId 小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 uninstall-risk 巡检通过 `.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py --cloud-id` 写入和删除。`/api/space-status`（每次 Lite 宏渲染都已调用）只对 Lite 的 Forge token 读取该键，并以 `liteLicenceInactive` 返回；缺失、格式错或读取失败都不返回。不新增请求，首次打开即显示，无浏览器缓存。
+- 显示：仅 Lite；每个宏各自判断；所有读者可见；`LicenseNoticeStrip` basis `lite_licence_inactive`，一行布局（文本可折行，不截断），无水印；窄于 520 px 时链接移到文本下方。优先于按站点的 enforcement 提示（F54 IV）；关闭后同一浏览器 × 站点 3 天内不显示，期间 enforcement 提示照常。
+- 日期：`around 13 December`（UTC，含当天）；日期已过仍安装则为 `at any time`。
+- 事件：`license_notice_shown`（`license_notice_basis: lite_licence_inactive`、`surface: viewer`、`days_to_uninstall`），沿用该条的每用户 × 站点 × UTC 日去重，不强制 session replay；复制点击发 `license_notice_admin_message_copied`。
+- **验证状态（本 PR）**：单元测试覆盖后端键、Lite 门控与失败降级、组合式状态、查看器优先级与全屏、关闭、复制与日期边界；UI 证据见 PR：Storybook（宽、窄、日期已过），PR 槽位查看页与编辑页预览均显示、无水印，复制显示“✓ Message copied”，关闭后刷新仍隐藏。Forge tunnel 未跑（无头浏览器无 CLI 账号登录），由 PR 槽位代替。
+
+**代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/api/space-status.ts](functions/api/space-status.ts)；[src/composables/useCustomerSuccessService.ts](src/composables/useCustomerSuccessService.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/components/Viewer/LicenseNoticeStrip.vue](src/components/Viewer/LicenseNoticeStrip.vue)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)。
+
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |

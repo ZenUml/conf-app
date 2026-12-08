@@ -58,6 +58,29 @@ date (7 sites), and no listed site was past day 60 that day. There is no Atlassi
 it. Snapshot gaps widen the window, so the predicted date is a "from about this day" estimate, not a
 schedule. It was checked for Lite only; do not apply it to other apps without the same comparison.
 
+## Macro notice key (item 236)
+
+Every Lite macro on a site shows a one-row notice ("This diagram may stop displaying around
+<date> …", Figma 06.23) while `KV_FEATURE_FLAGS` holds
+`lite-licence-inactive:<cloudId>` = `{"predictedUninstall":"YYYY-MM-DD"}`. `/api/space-status`
+reads it; every Lite macro render already makes that call. The patrol keeps the key in step with
+the **At risk** list:
+
+```bash
+S=.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py
+python3 $S put    --env production --cloud-id <cloud_id> --date <predicted uninstall>           # dry run: prints the command
+python3 $S put    --env production --cloud-id <cloud_id> --date <predicted uninstall> --apply   # newly at risk, or date changed
+python3 $S delete --env production --cloud-id <cloud_id> --apply                                # back to active, or uninstalled
+python3 $S get    --env production --cloud-id <cloud_id>
+```
+
+- `--cloud-id` is the site's Atlassian cloudId. `risk.py` reports it as `cloud_id`, taken from the
+  site's latest Marketplace licence row; `state.json` does not store it.
+- `--env` is required; put and delete change nothing without `--apply`.
+- Production writes are the business owner's call. Use `--env staging` with a test site for checks.
+- No browser cache: a new or deleted key shows on the reader's next macro load (KV reads can lag
+  about a minute). A reader can close the notice; it returns after 3 days (per browser and site).
+
 ## Customer contact
 
 The script only reads. Whether to contact a site (for example a high-usage one at 7 days) is the

@@ -2354,6 +2354,13 @@ export type AnalyticsEventName =
   // clicked. Properties: feature_area 'license_notice', surface, macro_type,
   // license_notice_basis, enforcement_stage.
   | "license_notice_plan_usage_clicked"
+  // Lite licence-inactive notice on the macro (item 236, license_notice_basis
+  // 'lite_licence_inactive'): exposure is `license_notice_shown` from
+  // LicenseNoticeStrip; this is the click on "Copy message for admin", which
+  // copies a short reactivation request for the site admin. Properties:
+  // feature_area 'license_notice', surface 'viewer', macro_type,
+  // license_notice_basis, days_to_uninstall.
+  | "license_notice_admin_message_copied"
   // Foreign-dialect hint (#373: PlantUML pasted into a ZenUML sequence macro
   // renders as wrong-but-plausible nonsense — see detectForeignDialect.ts for
   // the detection rule). `shown` is the denominator, fired once per becoming-

@@ -213,6 +213,16 @@ function _forcedReplaySource(
   ) {
     return "first_authoring";
   }
+  // The Lite licence-inactive macro notice (item 236) reuses
+  // license_notice_shown but never forces a replay: it shows on every macro of
+  // a site about to lose the app, and the forced-replay budget is for the
+  // paywall and no-licence notices.
+  if (
+    eventName === "license_notice_shown" &&
+    callerProps.license_notice_basis === "lite_licence_inactive"
+  ) {
+    return undefined;
+  }
   return FORCED_REPLAY_SOURCES[eventName];
 }
 

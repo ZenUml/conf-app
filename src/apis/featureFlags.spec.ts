@@ -59,7 +59,11 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
     expect(trackEvent).not.toHaveBeenCalled()
   })
 
-  it('records one classified error after both attempts fail, keeping the legacy label', async () => {
+  // #1128: a request that never reaches our backend (browser offline, local
+  // network or proxy) is not a product error. Cloudflare saw no 5xx for real
+  // browser requests on /feature-flags, so these are client-side; the lookup
+  // already fails open. Recorded as a warning (kept, sampled), not an error.
+  it('records one warning, not an error, after both attempts fail on the network, keeping the legacy label', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -72,8 +76,46 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
     expect(trackEvent).toHaveBeenCalledWith(
       'Failed to fetch',
       'get_feature_flags',
-      'error',
+      'warning',
       expect.objectContaining({ error_kind: 'network', attempts: 2 }),
+    )
+  })
+
+  it('records whether the browser said it was offline on a network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    const promise = getFeatureFlags(['PAYWALL_EXEMPT'])
+    await vi.runAllTimersAsync()
+    await promise
+
+    expect(trackEvent).toHaveBeenCalledWith(
+      'Failed to fetch',
+      'get_feature_flags',
+      'warning',
+      expect.objectContaining({ browser_online: false }),
+    )
+    spy.mockRestore()
+  })
+
+  it('keeps an unexpected failure (not a network TypeError) as an error', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON')
+      },
+    } as unknown as Response)
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getFeatureFlags(['PAYWALL_EXEMPT'])).resolves.toEqual({})
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(trackEvent).toHaveBeenCalledWith(
+      'Unexpected token < in JSON',
+      'get_feature_flags',
+      'error',
+      expect.objectContaining({ error_kind: 'other' }),
     )
   })
 

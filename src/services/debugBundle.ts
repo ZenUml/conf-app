@@ -9,7 +9,7 @@
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { captureMacroType } from '@/model/captureFailure';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
-import { toClientDomain } from '@/lib/clientDomain';
+import { toAtlassianSubdomain } from '@/lib/clientDomain';
 
 export interface AppVersion {
   gitHash: string;
@@ -108,8 +108,9 @@ export async function collectIdentity(
 
   const hostname = (typeof window !== 'undefined' && window.location?.hostname) || '';
 
-  // The Mixpanel/KV form (src/lib/clientDomain.ts).
-  const clientDomain = toClientDomain(hostname);
+  // The Mixpanel/KV form for *.atlassian.net; null for any other host (the
+  // Forge iframe CDN host included).
+  const clientDomain = toAtlassianSubdomain(hostname);
 
   const pageId = ext?.content?.id ? String(ext.content.id) : null;
 

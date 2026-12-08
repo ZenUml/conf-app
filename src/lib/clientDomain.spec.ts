@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ATLASSIAN_SITE_HOST_RE, toClientDomain, toSiteHost } from './clientDomain';
+import { ATLASSIAN_SITE_HOST_RE, toAtlassianSubdomain, toClientDomain, toSiteHost } from './clientDomain';
 
 describe('toClientDomain', () => {
   it.each([
     ['bare client domain', 'example-tenant', 'example-tenant'],
+    ['all-digit bare label (not an IPv4 address)', '1024', '1024'],
+    ['bare label upper case', 'Example_1', 'example_1'],
     ['site host', 'example-tenant.atlassian.net', 'example-tenant'],
     ['origin', 'https://example-tenant.atlassian.net', 'example-tenant'],
     ['URL with a path', 'https://example-tenant.atlassian.net/wiki/spaces/ZS/pages/1', 'example-tenant'],
@@ -50,5 +52,21 @@ describe('ATLASSIAN_SITE_HOST_RE', () => {
     ['-bad.atlassian.net', false],
   ])('%j -> %s', (host, ok) => {
     expect(ATLASSIAN_SITE_HOST_RE.test(host)).toBe(ok);
+  });
+});
+
+describe('toAtlassianSubdomain', () => {
+  it.each([
+    ['https://example-tenant.atlassian.net/wiki', 'example-tenant'],
+    ['example-tenant.atlassian.net', 'example-tenant'],
+    ['https://1024.atlassian.net', '1024'],
+    ['https://wiki.example.com', null],
+    ['abc123.cdn.prod.atlassian-dev.net', null],
+    ['localhost', null],
+    ['https://localhost:8080', null],
+    ['https://1024.atlassian.ne', null],
+    ['', null],
+  ])('%j -> %j', (input, expected) => {
+    expect(toAtlassianSubdomain(input)).toBe(expected);
   });
 });

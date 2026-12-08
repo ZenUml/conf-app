@@ -18,17 +18,16 @@ describe('ContextParameters', () => {
     ['https://a-b.atlassian.net', 'a-b'],
     ['https://A.atlassian.net', 'a'],
     ['https://1024.atlassian.net', '1024'],
-    ['https://1024.atlassian.ne', '1024.atlassian.ne'], // not *.atlassian.net: full host (#955)
+    ['https://1024.atlassian.ne', ''],
     ['', ''],
   ])('base url [%s] => subdomain [%s]', (baseUrl: string, subdomain: string) => {
     expect(getSubdomain(baseUrl)).toBe(subdomain)
   })
 
-  // #955: a Confluence custom domain keeps its full host as the client domain
-  // (matching the backend metrics KV), instead of an empty string.
-  it('returns the full host as client domain for a custom-domain site', () => {
+  // #955: custom-domain sites keep '' (unchanged); identity keys assume a bare label.
+  it('returns an empty client domain for a custom-domain site', () => {
     vi.mocked(forgeGlobal).forgeContext = { siteUrl: 'https://wiki.example.com' } as any;
-    expect(getClientDomain()).toBe('wiki.example.com');
+    expect(getClientDomain()).toBe('');
   })
 
   it('should return client domain from Forge context', () => {

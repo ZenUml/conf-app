@@ -37,11 +37,25 @@ describe('trackViewerRenderCrash', () => {
     expect(props.failure_reason).toBe('plain string failure');
   });
 
-  it('stringifies a non-Error, non-string thrown value', () => {
+  it('serializes a non-Error object without a message as JSON, not "[object Object]" (#1001)', () => {
     trackViewerRenderCrash('openapi', true, { weird: 'object' });
 
     const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
-    expect(props.failure_reason).toBe('[object Object]');
+    expect(props.failure_reason).toBe('{"weird":"object"}');
+  });
+
+  it('names a thrown DOM Event instead of "[object Event]" (#1001)', () => {
+    trackViewerRenderCrash('graph', true, new Event('error'));
+
+    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
+    expect(props.failure_reason).toBe('DOM error event (no error message)');
+  });
+
+  it('caps failure_reason at 500 characters (#1001)', () => {
+    trackViewerRenderCrash('mermaid', true, new Error('x'.repeat(600)));
+
+    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
+    expect(props.failure_reason).toHaveLength(500);
   });
 
   it('does not fire when not in display mode (editor-preview crash)', () => {

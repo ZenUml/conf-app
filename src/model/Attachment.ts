@@ -10,6 +10,7 @@ import type { Attachment } from '@/model/ConfluenceTypes';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -1423,7 +1424,7 @@ async function createAttachmentIfContentChanged(
     // `Error` (anonymous `new Error(...)`), losing the HTTP status hidden in
     // the message. Use `http_<status>` when we can recover it.
     const errorName = (e instanceof Error && e.name) ? e.name : (e == null ? 'null' : typeof e);
-    const errorMessage = String((e as { message?: unknown })?.message ?? e ?? '').slice(0, 200);
+    const errorMessageText = errorMessage(e);
     const label = buildFailureLabel(e, httpStatus, viaAppFallback);
     // Explicit 'none' rather than omission — see NO_CONFLUENCE_ERROR_CLASS in
     // SnapshotAttachment.ts. An absent property cannot be told apart from an
@@ -1438,7 +1439,7 @@ async function createAttachmentIfContentChanged(
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
-      error_message: errorMessage,
+      error_message: errorMessageText,
       http_status: httpStatus,
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),

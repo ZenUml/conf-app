@@ -17,7 +17,7 @@ import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
 import { toast } from '@/utils/toast';
-import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import { trackAnalyticsEvent, trackBeforeCommit } from "@/utils/analytics/trackAnalyticsEvent";
 import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/publishTiming";
 import { markEditorAuthoringStarted } from "@/utils/analytics/editorCloseOutcome";
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
@@ -264,26 +264,30 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       custom_content_id: String(id),
     });
     // ADR-0013: Confluence now holds the content; any local copy this browser
-    // kept for the macro is synced.
-    clearCopiesAfterPublish({
+    // kept for the macro is synced. Cleared now; its events are awaited
+    // (bounded) before the commit below, which can destroy the iframe (#112).
+    const copiesCleared = clearCopiesAfterPublish({
       cloudId: (forgeGlobal.forgeContext as any)?.cloudId,
       accountId: (forgeGlobal.forgeContext as any)?.accountId,
       contentId: String(id),
       draftKey: configDraftKey,
       macroType: 'graph',
     });
-    if (needsWriteback && boundByDraftKey) {
-      trackAnalyticsEvent('diagram_draft_key_bound', {
-        feature_area: 'macro',
-        surface: 'editor',
-        macro_type: 'graph',
-        custom_content_id: String(id),
-      });
-    }
     // Clear the local draft now: view.submit / view.close can destroy the
     // iframe before 'saved' below is emitted. See forgeIndex.ts.
     EventBus.$emit('publish-committing', id);
     try {
+      await Promise.all([
+        copiesCleared,
+        needsWriteback && boundByDraftKey
+          ? trackBeforeCommit('diagram_draft_key_bound', {
+              feature_area: 'macro',
+              surface: 'editor',
+              macro_type: 'graph',
+              custom_content_id: String(id),
+            })
+          : undefined,
+      ]);
       if (needsWriteback && !isValidCustomContentId(id)) {
         // conf-app#320 defense-in-depth: never write a garbage customContentId
         // into the macro config. saveToPlatform should have thrown already;

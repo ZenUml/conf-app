@@ -34,7 +34,7 @@ import { maybeSendPageEditorOpened } from '@/utils/pageEditorOpened';
 import { refreshUserCohortsIfStale } from '@/utils/cohorts/userCohorts';
 import { markWhatsNewAudience } from '@/utils/whatsNew/state';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { isFirstSave } from '@/model/ContentProvider/saveMode';
 import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPublishFlag } from '@/utils/analytics/publishTiming'
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
@@ -1446,9 +1446,9 @@ import { commitEditorPublishAfterFailedWrite } from '@/model/sync/editorFailedPu
 import { clearCopiesAfterPublish } from '@/model/sync/publishedCopies';
 installRestoreDraftBanner();
 
-function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | undefined): void {
+function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | undefined): Promise<number> {
   const ctx: any = forgeGlobal.forgeContext;
-  clearCopiesAfterPublish({
+  return clearCopiesAfterPublish({
     cloudId: ctx?.cloudId,
     accountId: ctx?.accountId,
     contentId,
@@ -1804,9 +1804,12 @@ EventBus.$on('save', async () => {
     // draft back as the retry anchor.
     // ADR-0013: Confluence now holds this content, so any local copy this
     // browser kept for the macro is synced.
-    clearOwnLocalCopies(id, (store.state.diagram as any)?.draftKey || macroDraftKey);
+    // Cleared now; its Synced event is awaited (bounded) before the commit
+    // below, which can destroy the iframe (#112).
+    const copiesCleared = clearOwnLocalCopies(id, (store.state.diagram as any)?.draftKey || macroDraftKey);
     EventBus.$emit('publish-committing', id);
     try {
+      await copiesCleared;
       if (needsWriteback && !isValidCustomContentId(id)) {
         // conf-app#320 defense-in-depth: never write a garbage customContentId
         // into the macro config. saveToPlatform should have thrown already;
@@ -1820,8 +1823,9 @@ EventBus.$on('save', async () => {
         // ADR-0013 5.2: the draftKey stays in the config of every create;
         // binding a macro found by draftKey also clears its flag here.
         const configDraftKey = writesDraftKey ? ((store.state.diagram as any)?.draftKey || macroDraftKey) : undefined;
+        // Sent before view.submit, which can destroy the iframe (#112).
         if (boundByDraftKey) {
-          trackAnalyticsEvent('diagram_draft_key_bound', {
+          await trackBeforeCommit('diagram_draft_key_bound', {
             feature_area: 'macro',
             surface: 'editor',
             macro_type: store.state.diagram.diagramType as MacroTypeValue,

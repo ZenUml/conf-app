@@ -13,6 +13,7 @@ import {
   SESSION_REPLAY_CONFIG_TIMEOUT_MS,
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
+  trackBeforeCommit,
 } from "./trackAnalyticsEvent";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay } from "./clarityReplay";
@@ -2053,6 +2054,21 @@ describe("trackAnalyticsEvent", () => {
           surface: "viewer",
         })
       ).resolves.not.toThrow();
+    });
+  });
+
+  // #112: diagram_sync_deferred, fired just before view.submit, never reached
+  // Mixpanel on a create; the default batch queue (5 s flush) died with the
+  // iframe.
+  describe("trackBeforeCommit", () => {
+    it("sends with the sendBeacon transport, unbatched", async () => {
+      vi.mocked(mixpanel.track).mockReset();
+      await trackBeforeCommit("diagram_sync_deferred", { feature_area: "macro", surface: "editor" });
+      expect(mixpanel.track).toHaveBeenCalledWith(
+        "diagram_sync_deferred",
+        expect.any(Object),
+        { transport: "sendBeacon", send_immediately: true }
+      );
     });
   });
 

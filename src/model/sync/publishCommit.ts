@@ -29,12 +29,30 @@ export interface FailedPublishInput {
   commit: () => Promise<unknown>;
   /** Called after the local copy is proven, before the commit (sync draft clear). */
   beforeCommit?: () => void;
-  /** trackAnalyticsEvent in the app; injected for tests. */
-  track?: (event: any, props: any) => void;
+  /**
+   * trackBeforeCommit in the app; injected for tests. The deferred event is
+   * awaited before the commit (#112): the commit can destroy the iframe.
+   */
+  track?: (event: any, props: any) => void | Promise<void>;
   now?: () => number;
   error?: unknown;
   /** E1: the probe proved the author cannot create; the copy starts Failed. */
   failure?: LocalCopyFailure;
+}
+
+/** Upper bound on waiting for the deferred event before the commit. */
+export const DEFERRED_EVENT_WAIT_MS = 1500;
+
+async function settleWithin(p: void | Promise<void>, ms: number): Promise<void> {
+  if (!p || typeof (p as any).then !== 'function') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([p, new Promise<void>((r) => { timer = setTimeout(r, ms); })]);
+  } catch {
+    // telemetry only
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function commitFailedPublish(input: FailedPublishInput): Promise<FailedPublishResult> {
@@ -74,13 +92,14 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
   }
   const err: any = input.error;
   const status = err?.status ?? err?.statusCode;
-  track('diagram_sync_deferred', {
+  // Awaited, bounded: the commit below can destroy the iframe (#112).
+  await settleWithin(track('diagram_sync_deferred', {
     ...base,
     sync_state: copy.state,
     ...(input.failure ? { failure_reason: input.failure } : {}),
     ...(typeof status === 'number' ? { http_status: status } : {}),
     ...(err?.errorShape ? { error_shape: err.errorShape } : {}),
-  });
+  }), DEFERRED_EVENT_WAIT_MS);
   input.beforeCommit?.();
   try {
     await input.commit();

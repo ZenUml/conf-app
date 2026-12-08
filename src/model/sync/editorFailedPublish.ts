@@ -11,7 +11,7 @@ import EventBus from '@/EventBus';
 import { DataSource } from '@/model/Diagram/Diagram';
 import { getView, isConfiguring, isInserting } from '@/model/globals/forgeGlobal';
 import { markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 import { endEditJourney, getEditJourneyId } from '@/utils/journeyTracking';
 import { commitFailedPublish, type FailedPublishResult } from './publishCommit';
 
@@ -70,7 +70,7 @@ export async function commitEditorPublishAfterFailedWrite(input: EditorFailedPub
     body,
     error: input.error,
     failure: input.failure,
-    track: trackAnalyticsEvent,
+    track: trackBeforeCommit,
     beforeCommit: () => {
       // The local copy now holds the work: clear the typing draft, and do not
       // let the close-outcome tracker call this a cancel.

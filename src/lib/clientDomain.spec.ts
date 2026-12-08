@@ -49,7 +49,7 @@ describe('ATLASSIAN_SITE_HOST_RE', () => {
     ['example.atlassian.net.evil.test', false],
     ['exampleXatlassianXnet', false],
     ['wiki.example.com', false],
-    ['-bad.atlassian.net', false],
+    ['-example.atlassian.net', false],
   ])('%j -> %s', (host, ok) => {
     expect(ATLASSIAN_SITE_HOST_RE.test(host)).toBe(ok);
   });

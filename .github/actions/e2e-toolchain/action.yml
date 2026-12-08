@@ -1,0 +1,43 @@
+name: E2E toolchain
+description: >
+  Install the tests/e2e-tests dependencies (outside the pnpm workspace), then
+  restore the Playwright browser cache and install Chromium on a miss. The cache
+  key (<os>-pw-<hash of tests/e2e-tests/pnpm-lock.yaml>) is shared by every
+  caller, so it must stay byte-identical. Needs pnpm and Node set up first.
+  export-modal-nightly.yml does not use this: its suite installs Playwright
+  from the root lockfile, with its own key.
+inputs:
+  browsers:
+    description: "'false' to skip the browser cache and install (a runner image that already holds them)."
+    required: false
+    default: "true"
+  node-options:
+    description: NODE_OPTIONS for the dependency install.
+    required: false
+    default: ""
+outputs:
+  cache-hit:
+    description: "'true' when the Playwright browser cache hit."
+    value: ${{ steps.pw-cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Install E2E test dependencies
+      shell: bash
+      env:
+        INPUT_NODE_OPTIONS: ${{ inputs.node-options }}
+      # Set NODE_OPTIONS only when given, so a job-level value is not cleared.
+      run: |
+        if [ -n "$INPUT_NODE_OPTIONS" ]; then export NODE_OPTIONS="$INPUT_NODE_OPTIONS"; fi
+        cd tests/e2e-tests && pnpm install --ignore-workspace
+    - name: Cache Playwright browsers
+      if: inputs.browsers == 'true'
+      uses: actions/cache@v5
+      id: pw-cache
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
+    - name: Install Playwright browsers
+      if: inputs.browsers == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium

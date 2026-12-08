@@ -202,8 +202,11 @@ describe('forge-wizard manifest preview helpers', () => {
     // `pnpm build:lite` chains `build:studio`, which needs the submodule.
     it('every Lite-deploying workflow inits the asyncapi-studio submodule', () => {
       for (const file of LITE_WORKFLOWS) {
-        expect(fs.readFileSync(file, 'utf8'))
-          .toContain('git submodule update --init --depth 1 vendor/asyncapi-studio')
+        // Directly, or through the composite action that does it (#906).
+        const text = fs.readFileSync(file, 'utf8')
+        const initsDirectly = text.includes('git submodule update --init --depth 1 vendor/asyncapi-studio')
+        const usesAction = text.includes('uses: ./.github/actions/asyncapi-studio-cache')
+        expect(initsDirectly || usesAction, file).toBe(true)
       }
     })
   })

@@ -101,17 +101,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
-      - name: Install E2E test dependencies
-        run: cd tests/e2e-tests && pnpm install --ignore-workspace
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
-      - name: Install Playwright browsers
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
+      - name: Install E2E toolchain
+        uses: ./.github/actions/e2e-toolchain
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
       # The only tests that run the real Mermaid highlight runtime in a browser.
@@ -197,26 +188,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source-sha }}
-      - name: Init asyncapi-studio submodule
-        if: matrix.variant != 'diagramly'
-        run: git submodule update --init --depth 1 vendor/asyncapi-studio
-      - name: Resolve asyncapi-studio submodule SHA
+      # Init the submodule, resolve its pin and restore the shared Studio build cache.
+      - name: AsyncAPI Studio submodule and build cache
         if: matrix.variant != 'diagramly'
         id: studio-sha
-        run: echo "sha=$(git -C vendor/asyncapi-studio rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Cache asyncapi Studio build
-        if: matrix.variant != 'diagramly'
-        uses: actions/cache@v5
-        with:
-          path: |
-            static/asyncapi-studio
-            vendor/asyncapi-studio/node_modules
-            vendor/asyncapi-studio/apps/*/node_modules
-            vendor/asyncapi-studio/packages/*/node_modules
-          key: studio-${{ steps.studio-sha.outputs.sha }}-${{ hashFiles('scripts/build-studio.sh') }}
-          restore-keys: |
-            studio-${{ steps.studio-sha.outputs.sha }}-
-            studio-
+        uses: ./.github/actions/asyncapi-studio-cache
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:

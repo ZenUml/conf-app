@@ -6,8 +6,7 @@ vi.mock('./utils/dbUtils', () => ({
 }));
 vi.mock('./utils/analytics', () => ({
   normalizeForgeInstallAnalyticsEvent: vi.fn().mockReturnValue({}),
-  archiveAnalyticsEvent: vi.fn().mockResolvedValue('r2-key'),
-  insertAnalyticsEventFact: vi.fn().mockResolvedValue(undefined),
+  recordAnalyticsEvent: vi.fn(),
 }));
 vi.mock('./utils/sentry', () => ({ captureError: vi.fn() }));
 const importMock = vi.fn();
@@ -16,7 +15,7 @@ vi.mock('./service/mixpanelService', () => ({
 }));
 
 import { onRequest } from './forge-installed';
-import { insertAnalyticsEventFact } from './utils/analytics';
+import { recordAnalyticsEvent } from './utils/analytics';
 
 function call(eventType: string, env: Record<string, unknown> = { MIXPANEL_TOKEN: 'tok' }) {
   const waitUntil = vi.fn();
@@ -40,7 +39,7 @@ function call(eventType: string, env: Record<string, unknown> = { MIXPANEL_TOKEN
 describe('forge-installed app_installed emission', () => {
   beforeEach(() => {
     importMock.mockReset().mockResolvedValue(undefined);
-    vi.mocked(insertAnalyticsEventFact).mockClear();
+    vi.mocked(recordAnalyticsEvent).mockClear();
   });
 
   it('sends app_installed via waitUntil on a first install', async () => {
@@ -70,6 +69,19 @@ describe('forge-installed app_installed emission', () => {
     const { promise, waitUntil } = call('avi:forge:installed:app');
     expect((await promise).status).toBe(200);
     await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined();
-    expect(insertAnalyticsEventFact).toHaveBeenCalledTimes(1);
+    expect(recordAnalyticsEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('forge-installed analytics record', () => {
+  beforeEach(() => {
+    importMock.mockReset().mockResolvedValue(undefined);
+    vi.mocked(recordAnalyticsEvent).mockClear();
+  });
+
+  it('records the analytics event after the installation upsert, on every lifecycle event', async () => {
+    const { promise } = call('avi:forge:upgraded:app');
+    expect((await promise).status).toBe(200);
+    expect(recordAnalyticsEvent).toHaveBeenCalledTimes(1);
   });
 });

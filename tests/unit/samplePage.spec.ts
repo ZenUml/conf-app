@@ -129,11 +129,10 @@ interface SiteOptions {
   // Pages with a macro, by macro key; macros stay on pages after their app is
   // uninstalled.
   macrosOnPages?: Record<string, number>;
-  // Titles of sample pages found in current, archived or trashed status.
+  // Titles of sample pages that exist (current, archived or trashed).
   samplePageTitles?: string[];
   existingSamplePages?: number;
-  // Sample pages found by title in current, archived or trashed status.
-  // Sample pages of the installing app found by title (any status).
+  // Any title lookup finds a page (current, archived or trashed).
   samplePagesByTitle?: number;
   pages?: Array<{ spaceId: string; authorId: string; at: string }>;
   spaces?: Record<string, { key: string; type: string; status: string }>;

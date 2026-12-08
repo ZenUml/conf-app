@@ -72,7 +72,7 @@
 | BD | `byline-diagrams` — Diagrams / API Docs 弹窗 | 页面 byline 打开的图表清单、创建与放置操作。 | [src/components/Byline/BylineDiagrams.vue:122](src/components/Byline/BylineDiagrams.vue#L122) |
 | BA | `byline-activation` — View as diagram 弹窗 | 读取预制图表、接受、再编辑与分享。 | [src/components/Byline/BylineActivationDialog.vue:74](src/components/Byline/BylineActivationDialog.vue#L74) |
 | AA | `aide` — Diagramly Aide | byline 的独立问答聊天窗口。 | [src/routes/aiAide.ts:8](src/routes/aiAide.ts#L8) |
-| PB | `page-banner` — 共享 Page banner | Lite licence 失效提示、Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
+| PB | `page-banner` — 共享 Page banner | Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
 | UB | `unplaced-banner` — 未放置图表 Banner | 独立的 Forge banner 模块，由页面属性触发。 | [manifest.yml:492](manifest.yml#L492) |
 | DA | `admin-demo` — Diagramly Admin | 空间演示页 enrollment；CI 与本地 wizard 存在生成差异。 | [src/components/Admin/CreateDemoPage.vue:3](src/components/Admin/CreateDemoPage.vue#L3) |
 | CG | `create-guide` — Create 引导模态框 | Lite 内联查看器的 Create 入口打开的插入说明。 | [src/features/createGuide/CreateGuideModal.vue:1](src/features/createGuide/CreateGuideModal.vue#L1) |
@@ -175,6 +175,7 @@
 | [F71 宏内容独立查看与全屏导航](#f71) | ↗ | ● | ● | G | · | · | · | · |
 | [F76 渲染事件与阶段遥测](#f76) | A | · | · | · | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
+| [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -213,7 +214,6 @@
 | [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
 | [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · |
-| [F80 Lite licence 失效提示](#f80) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
@@ -1165,21 +1165,21 @@
 **代码证据**：[functions/macro-icon/[name].ts](functions/macro-icon/[name].ts)；[src/utils/analytics/entryPointExposed.ts](src/utils/analytics/entryPointExposed.ts)；[src/routes/homepageFeed.ts](src/routes/homepageFeed.ts)；[src/routes/getStarted.ts](src/routes/getStarted.ts)；[src/routes/asyncApiDashboard.ts](src/routes/asyncApiDashboard.ts)；[scripts/forge-wizard.mjs](scripts/forge-wizard.mjs)。
 
 <a id="f80"></a>
-### F80 · Lite licence 失效提示 — `licence-inactive-banner`
+### F80 · Lite licence 失效提示 — `licence-inactive-notice`
 
-**能力**：Lite 站点的免费订阅已被取消、应用仍在安装时，在 Page banner 告诉所有读者和编辑者 Atlassian 预计何时移除应用、移除后图表不再显示，并提供“复制给管理员的消息”。
+**能力**：Lite 站点的免费订阅已被取消、应用仍在安装时，在每个宏的查看器底部显示一行提示：图表预计何时停止显示、请站点管理员重新激活，并提供“Copy message for admin”（复制给管理员的英文短消息）。设计稿：Figma Conf App 06.23。
 
-**交互面**：`page-banner` G。
+**交互面**：`inline-viewer` G。`fullscreen-viewer` 不显示（与 LicenseNoticeStrip 现有规则一致）。
 
 **契约与边界**：
-- 条件：仅 Lite（`PRODUCT_TYPE === 'lite'`）；`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<子域名小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 uninstall-risk 巡检通过 `.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py` 写入和删除；`/feature-flags?features=LITE_LICENCE_INACTIVE` 返回该记录，缺失、格式错或读取失败都不返回（不显示）。
-- 优先级：PB 内最高，高于 paywall；`utils/banners/priority.ts` 同样返回 `licence-inactive`，独立的 UB 会让位。页面查看与编辑器都显示，面向全部读者和编辑者；无购买按钮。
-- 时序：宿主只按 localStorage 缓存同步决定，任何横幅都不等待查询。缓存缺失或否定结果超过 12 小时时，在 `none` 分支并行查询（最长 2.5 s，失败不显示、不缓存），所以横幅从下一次加载起出现。肯定结果由横幅挂载时重新查询，站点已恢复则关闭并缓存否定结果。
-- 日期：`around 13 December`（UTC，含当天）；日期已过仍安装则为 `at any time`。关闭后同一浏览器 × 站点 3 天内不再显示。
-- 事件：`license_notice_shown`（`license_notice_basis: lite_licence_inactive`、`surface: page_banner`、`days_to_uninstall`），每浏览器 × 站点 × UTC 日一次，不强制 session replay；复制点击发 `license_notice_admin_message_copied`。
-- **验证状态（本 PR）**：单元测试覆盖后端键与解析、缓存与截止、优先级、日期边界、复制与关闭；UI 证据见 PR。
+- 数据：`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<cloudId 小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 uninstall-risk 巡检通过 `.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py --cloud-id` 写入和删除。`/api/space-status`（每次 Lite 宏渲染都已调用）只对 Lite 的 Forge token 读取该键，并以 `liteLicenceInactive` 返回；缺失、格式错或读取失败都不返回。不新增请求，首次打开即显示，无浏览器缓存。
+- 显示：仅 Lite；每个宏各自判断；所有读者可见；`LicenseNoticeStrip` basis `lite_licence_inactive`，一行布局（文本可折行，不截断），无水印；窄于 520 px 时链接移到文本下方。优先于按站点的 enforcement 提示（F54 IV）；关闭后同一浏览器 × 站点 3 天内不显示，期间 enforcement 提示照常。
+- 日期：`around 13 December`（UTC，含当天）；日期已过仍安装则为 `at any time`。
+- 事件：`license_notice_shown`（`license_notice_basis: lite_licence_inactive`、`surface: viewer`、`days_to_uninstall`），沿用该条的每用户 × 站点 × UTC 日去重，不强制 session replay；复制点击发 `license_notice_admin_message_copied`。
+- **验证状态（本 PR）**：单元测试覆盖后端键、Lite 门控与失败降级、组合式状态、查看器优先级与全屏、关闭、复制与日期边界；UI 证据见 PR。
 
-**代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/feature-flags.ts](functions/feature-flags.ts)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)；[src/utils/banners/priority.ts](src/utils/banners/priority.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue](src/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue)。
+**代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/api/space-status.ts](functions/api/space-status.ts)；[src/composables/useCustomerSuccessService.ts](src/composables/useCustomerSuccessService.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/components/Viewer/LicenseNoticeStrip.vue](src/components/Viewer/LicenseNoticeStrip.vue)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)。
+
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |

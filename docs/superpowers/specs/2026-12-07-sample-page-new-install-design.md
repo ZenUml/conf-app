@@ -56,7 +56,8 @@ avi:forge:installed:app ──► samplePageInstalledFn (Forge function trigger,
    1. flag `sample-page-enabled` for installContext? ── off ─► return (no marker)
    2. kvs.set('sample-page:site', {state:'claimed', attempt, at}, {keyPolicy:'FAIL_IF_EXISTS'})
         └─ exists ─► read it: done / skipped_* ─► return; claimed+fresh ─► return
-   3. existing app custom content on site? ── yes ─► marker skipped_existing_usage (terminal)
+   3. any of our sample pages (label, or any variant's title in any status)? ── yes ─► skipped existing_sample_page
+      diagrams of ANY of our three apps (content types, then macros)? ── yes ─► skipped existing_usage
    4. choose space (below) ── none eligible ─► marker skipped_no_space (terminal)
    5. draft → custom content ×N → publish → page property `sample-diagrams`
    6. marker done {pageId, spaceKey, createdAt} (terminal) + server event
@@ -112,7 +113,7 @@ Forge feature flag `sample-page-enabled`, ID type `installContext`, default fals
 | Event | Emitted by | Key properties |
 |---|---|---|
 | `sample_page_created` | Forge function → remote → Mixpanel (server) | cloud_id, space_key, variant, page_id, editors_30d |
-| `sample_page_skipped` | same | reason (`existing_usage`, `no_space`, `failed`) |
+| `sample_page_skipped` | same | reason (`existing_usage`, `no_space`, `failed`); for `existing_usage`: `existing_product` (`lite`, `full`, `diagramly`, `full_or_diagramly`) and `existing_via` (`content_type`, `macro`) |
 | `sample_page_viewed` | frontend, when a macro renders on a page whose property `sample-diagrams` is set, once per user per page | page_id, variant |
 | `sample_page_removed` | best-effort: page trashed/archived trigger (`avi:confluence:trashed:page`, `archived:page`) filtered by page id | page_id, status |
 | "diagram created after the sample page" | no new event: funnel `sample_page_created` → `macro_create_succeeded` grouped by cloud_id | — |
@@ -184,7 +185,7 @@ Two editors (admin and member) each last-edited one page in a team space; the on
 | # | Scenario | Result (Forge logs) |
 |---|---|---|
 | 1 | First install | `sample_page_created`, group treatment, space OVNT, editors_30d 2; page by the app, label + property, 4 macros render for the member |
-| 2 | Uninstall + reinstall while the page exists | `sample_page_skipped` reason `existing_usage`; no second page |
+| 2 | Uninstall + reinstall while the page exists | `sample_page_skipped` reason `existing_usage`; no second page (since 2026-12-08 the sample-page check runs first, so this reads `existing_sample_page`) |
 | 3 | Trash the sample page / trash an unrelated page | sample page: `sample_page_removed` (trashed, days 0); unrelated page: no invocation (title filter) |
 | 4 | Uninstall + reinstall after the page is in the trash | first build: page **recreated** (CQL skips trashed content). Fixed: exact-title lookup on v2 pages with status current, archived, trashed. Rerun: `sample_page_skipped` reason `existing_sample_page` |
 
@@ -194,3 +195,28 @@ Two defects found only on the live site and fixed test-first:
 - Trashed sample pages were invisible to the guard (row 4). A purged page, or a renamed one, is still not seen; that remains the accepted gap.
 
 Payload facts: the install event carries `id, context, installerAccountId, app, environment, eventType, selfGenerated, permissions`; the context carries `principal, installContext, installation, workspaceId`. The trigger ran ~100 s after `forge install` returned.
+
+## Sites that already use another of our apps (2026-12-08)
+
+Rule (owner): a site that already has diagrams from any of our three Confluence apps (Full, Lite, Diagramly), or a sample page from any of them in any status, is not a new site and gets no page. The first build searched only the installing app's own content types and its own sample-page title, so a Diagramly install on a site full of Lite diagrams created a page (lite-dev, page 148176906).
+
+Probe, Diagramly development via tunnel on lite-dev, `asApp`, positive control `type = page` 4,067:
+
+| Query | Lite (installed, has diagrams) | Full (not installed) | Diagramly (self, none) |
+|---|---|---|---|
+| CQL `type = "ac:…"` | 200, 1,202 sequence / 32 graph | 400 `Unsupported value for type` | 200, 0 |
+| v2 `custom-content?type=` | 200, results | 400 `Invalid content type` | 200, 0 |
+| CQL `macro = "…"` | 200, 1,805 / 1,141 / 628 | 200, 0 | 200, 0 |
+
+So one app can search another app's custom content, a type list that names an uninstalled app fails as a whole, and macro search works for any key. All our diagram types are Connect-migrated (`migratedFromConnect: true`), so there is no separate Forge-native type to search.
+
+Guard, in order (`findExistingUsage` in `src/sample-page.js`, data in `USAGE_PRODUCTS`):
+
+1. Sample page: label `sample-diagrams`, then the exact title of every variant's page with status current, archived, trashed. Runs first, so another app's sample page reports `existing_sample_page`, not usage.
+2. Content types per product (Lite, Full, Diagramly), one CQL each; a 400 means that app is not installed and is not an error.
+3. Macros per product by distinctive key (`-lite` keys, `zenuml-sequence-macro`, `gpt-diagram-macro`), which also finds diagrams of an app that was uninstalled; then the keys Full and Diagramly share (`zenuml-graph-macro`, `zenuml-embed-macro`) as `full_or_diagramly`. The unsuffixed `zenuml-openapi-macro` is not searched: the AsyncAPI app declares it too.
+
+The skip event carries `existing_product` and `existing_via`, so these sites can be counted.
+
+The holdout hashes `installContext`. Its value is the site ARI, `ari:cloud:confluence::site/<cloudId>`, with no app part (Diagramly development on lite-dev logged that value), and Forge documents it as "the ARI identifying the cloud or Atlassian app context of this component installation"; the installation itself has a separate id (`installation.ari.installationId`, the event `id`). The value names the site, not the app, so every app on one site hashes to the same arm. Not yet compared: a Lite log line from the same site.
+

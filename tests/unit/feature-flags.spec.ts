@@ -235,4 +235,49 @@ describe('feature-flags onRequestGet', () => {
       expect('INSERT_HINT_AUTO' in body).toBe(false);
     });
   });
+
+  describe('LITE_LICENCE_INACTIVE', () => {
+    const ask = (kv: Record<string, string>, client = 'example-tenant') =>
+      onRequestGet(makeContext({ client, features: 'LITE_LICENCE_INACTIVE' }, kv)).then((r) => r.json() as Promise<Record<string, unknown>>);
+
+    it('returns the stored record for the site', async () => {
+      const body = await ask({ 'lite-licence-inactive:example-tenant': JSON.stringify({ predictedUninstall: '2026-12-13' }) });
+      expect(body.LITE_LICENCE_INACTIVE).toEqual({ predictedUninstall: '2026-12-13' });
+    });
+
+    it('matches the client case-insensitively', async () => {
+      const body = await ask({ 'lite-licence-inactive:example-tenant': JSON.stringify({ predictedUninstall: '2026-12-13' }) }, 'Example-Tenant');
+      expect(body.LITE_LICENCE_INACTIVE).toEqual({ predictedUninstall: '2026-12-13' });
+    });
+
+    it('omits the property for a site without a key', async () => {
+      const body = await ask({ 'lite-licence-inactive:other-tenant': JSON.stringify({ predictedUninstall: '2026-12-13' }) });
+      expect('LITE_LICENCE_INACTIVE' in body).toBe(false);
+    });
+
+    it('omits the property for a malformed value or date', async () => {
+      for (const raw of ['{bad', JSON.stringify(null), JSON.stringify(['2026-12-13']), JSON.stringify({}),
+        JSON.stringify({ predictedUninstall: '13 December' }), JSON.stringify({ predictedUninstall: '2026-02-30' }),
+        JSON.stringify({ predictedUninstall: 20261213 })]) {
+        const body = await ask({ 'lite-licence-inactive:example-tenant': raw });
+        expect('LITE_LICENCE_INACTIVE' in body, raw).toBe(false);
+      }
+    });
+
+    it('a rejected KV read omits the property', async () => {
+      const ctx = makeContext({ client: 'example-tenant', features: 'LITE_LICENCE_INACTIVE' });
+      const kv = ctx.env.KV_FEATURE_FLAGS as unknown as { get: () => Promise<string | null> };
+      kv.get = () => Promise.reject(new Error('KV unavailable'));
+      const body = await (await onRequestGet(ctx)).json() as Record<string, unknown>;
+      expect('LITE_LICENCE_INACTIVE' in body).toBe(false);
+    });
+
+    it('is not read unless asked for', async () => {
+      const ctx = makeContext({ client: 'example-tenant', features: 'INSERT_HINT_AUTO' }, {
+        'lite-licence-inactive:example-tenant': JSON.stringify({ predictedUninstall: '2026-12-13' }),
+      });
+      const body = await (await onRequestGet(ctx)).json() as Record<string, unknown>;
+      expect('LITE_LICENCE_INACTIVE' in body).toBe(false);
+    });
+  });
 });

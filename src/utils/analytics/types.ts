@@ -1159,7 +1159,13 @@ export type AnalyticsProperties = {
   // and whenever Forge supplies no boolean; Forge also reports false for free apps.
   license_active?: boolean;
   // Why the Full license notice was shown; missing license fields alone are never evidence.
-  license_notice_basis?: "forge_inactive" | "forge_legacy_free" | "marketplace_legacy_free" | "development_mock" | "site_policy_limit_reached";
+  // "lite_licence_inactive" (item 236): the Lite page banner for a site whose
+  // free subscription was cancelled while the app is still installed.
+  license_notice_basis?: "forge_inactive" | "forge_legacy_free" | "marketplace_legacy_free" | "development_mock" | "site_policy_limit_reached" | "lite_licence_inactive";
+  // Lite licence-inactive page banner: whole UTC days from today to the
+  // predicted uninstall date in KV. 0 on the day itself, negative once the
+  // date has passed and the app is still installed.
+  days_to_uninstall?: number;
   // Per-site paywall enforcement stage from /api/space-status `enforcement.stage`.
   enforcement_stage?: "notice" | "watermark" | "block_create" | "block_edit";
   // Full viewer evaluation completed, including hidden and unavailable decisions.

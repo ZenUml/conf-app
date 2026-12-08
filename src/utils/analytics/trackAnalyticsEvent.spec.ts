@@ -1583,6 +1583,28 @@ describe("trackAnalyticsEvent", () => {
     expect(properties).not.toHaveProperty("session_replay_source", "license_notice");
   });
 
+  // item 236: the Lite licence-inactive page banner reuses license_notice_shown
+  // but must not force a replay. Those sites lose the app within days; the
+  // replay quota is for the in-macro notices.
+  it("does not force replay for the licence-inactive page banner", async () => {
+    vi.mocked(getSessionReplayConfig).mockResolvedValue({
+      percent: 0,
+      source: "off",
+    });
+
+    await _awaitableTrackAnalyticsEvent("license_notice_shown", {
+      feature_area: "license_notice",
+      surface: "page_banner",
+      license_notice_basis: "lite_licence_inactive",
+      days_to_uninstall: 5,
+    });
+
+    expect(mixpanel.start_session_recording).not.toHaveBeenCalled();
+    const [, properties] = vi.mocked(mixpanel.track).mock.calls[0];
+    expect(properties).not.toHaveProperty("session_replay_source", "license_notice");
+    expect(properties).not.toHaveProperty("session_replay_start_call_outcome", "skipped_daily_cap");
+  });
+
   it("does not start replay for license notice clicks", async () => {
     vi.mocked(getSessionReplayConfig).mockResolvedValue({
       percent: 0,

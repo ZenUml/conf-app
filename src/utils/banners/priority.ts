@@ -2,6 +2,7 @@ import { deriveWarningBannerIdentity, shouldShowPaywallBanner } from '@/utils/pa
 import { isCurrentUserSpaceAdmin } from '@/utils/paywall/spaceAdminProbe'
 import { isCsatPendingFresh, isCsatSuppressed } from '@/utils/csat'
 import { isTeamSharePendingNow } from '@/utils/teamShare'
+import { liteLicenceInactiveCandidate } from '@/features/liteLicenceInactive/state'
 
 /**
  * Which banner outranks the unplaced-diagram notice on this page load.
@@ -36,13 +37,19 @@ import { isTeamSharePendingNow } from '@/utils/teamShare'
  * asked here now (isCsatSuppressed), off the same record and the same
  * synchronous read as everything else in this cascade.
  *
- * Order: paywall, paywall-admin, team-share, csat. The team-share strip (first
+ * The Lite licence-inactive banner (item 236) is first of all: the site is
+ * about to lose the app and every diagram on it, which outranks anything about
+ * one space or one page. Its verdict is cached in localStorage by the host, so
+ * it is the same kind of synchronous read.
+ *
+ * Order: licence-inactive, paywall, paywall-admin, team-share, csat. The team-share strip (first
  * diagram on a small Lite/Full site) is read from the same synchronous
  * localStorage facts, so the unplaced iframe stands down for it too.
  */
-export type HigherPriorityBanner = 'paywall' | 'paywall-admin' | 'team-share' | 'csat'
+export type HigherPriorityBanner = 'licence-inactive' | 'paywall' | 'paywall-admin' | 'team-share' | 'csat'
 
 export function higherPriorityBannerPending(now: number = Date.now()): HigherPriorityBanner | null {
+  if (liteLicenceInactiveCandidate(now)) return 'licence-inactive'
   const identity = deriveWarningBannerIdentity()
   // The author gate is first: an author who also administers the space keeps
   // the editor audience and copy.

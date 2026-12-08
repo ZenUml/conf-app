@@ -27,6 +27,7 @@ import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
 import { decidePageBanner, handlePageBannerRoute, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
+import { maybeRefreshLiteLicenceInactive } from './features/liteLicenceInactive/state';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
@@ -283,6 +284,12 @@ async function initializeCriticalPath() {
 
     const choice = decidePageBanner();
     if (choice === 'none') {
+      // Lite licence-inactive lookup (item 236): only when the cached verdict
+      // is missing or a negative older than 12 h, at most 2.5 s, fails closed.
+      // Started first and awaited only before view.close() below, so it delays
+      // no banner: the banner it arms shows from the next load. The survey and
+      // title-draft paths keep the iframe open, so the request still lands.
+      const licenceLookup = maybeRefreshLiteLicenceInactive();
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the
       // existing banners decline their slot, so it never delays their display.
@@ -304,6 +311,7 @@ async function initializeCriticalPath() {
         const { runRendererPrefetchIfDue } = await import('@/utils/prefetch/rendererPrefetch');
         await runRendererPrefetchIfDue({ host: 'banner', deadlineMs: 8_000 });
       }
+      await licenceLookup;
       const { view } = await import('@forge/bridge');
       view.close();
       return { macroData: null };

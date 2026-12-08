@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **78 个 Feature、49 个 Interface**（编号到 F79，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、49 个 Interface**（编号到 F80，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -72,7 +72,7 @@
 | BD | `byline-diagrams` — Diagrams / API Docs 弹窗 | 页面 byline 打开的图表清单、创建与放置操作。 | [src/components/Byline/BylineDiagrams.vue:122](src/components/Byline/BylineDiagrams.vue#L122) |
 | BA | `byline-activation` — View as diagram 弹窗 | 读取预制图表、接受、再编辑与分享。 | [src/components/Byline/BylineActivationDialog.vue:74](src/components/Byline/BylineActivationDialog.vue#L74) |
 | AA | `aide` — Diagramly Aide | byline 的独立问答聊天窗口。 | [src/routes/aiAide.ts:8](src/routes/aiAide.ts#L8) |
-| PB | `page-banner` — 共享 Page banner | Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
+| PB | `page-banner` — 共享 Page banner | Lite licence 失效提示、Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
 | UB | `unplaced-banner` — 未放置图表 Banner | 独立的 Forge banner 模块，由页面属性触发。 | [manifest.yml:492](manifest.yml#L492) |
 | DA | `admin-demo` — Diagramly Admin | 空间演示页 enrollment；CI 与本地 wizard 存在生成差异。 | [src/components/Admin/CreateDemoPage.vue:3](src/components/Admin/CreateDemoPage.vue#L3) |
 | CG | `create-guide` — Create 引导模态框 | Lite 内联查看器的 Create 入口打开的插入说明。 | [src/features/createGuide/CreateGuideModal.vue:1](src/features/createGuide/CreateGuideModal.vue#L1) |
@@ -213,6 +213,7 @@
 | [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
 | [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · |
+| [F80 Lite licence 失效提示](#f80) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
@@ -1162,6 +1163,23 @@
 - **验证状态（本 PR）**：单元测试覆盖去重、身份、采样和路由顺序；UI 和事件到达见 PR 证据。
 
 **代码证据**：[functions/macro-icon/[name].ts](functions/macro-icon/[name].ts)；[src/utils/analytics/entryPointExposed.ts](src/utils/analytics/entryPointExposed.ts)；[src/routes/homepageFeed.ts](src/routes/homepageFeed.ts)；[src/routes/getStarted.ts](src/routes/getStarted.ts)；[src/routes/asyncApiDashboard.ts](src/routes/asyncApiDashboard.ts)；[scripts/forge-wizard.mjs](scripts/forge-wizard.mjs)。
+
+<a id="f80"></a>
+### F80 · Lite licence 失效提示 — `licence-inactive-banner`
+
+**能力**：Lite 站点的免费订阅已被取消、应用仍在安装时，在 Page banner 告诉所有读者和编辑者 Atlassian 预计何时移除应用、移除后图表不再显示，并提供“复制给管理员的消息”。
+
+**交互面**：`page-banner` G。
+
+**契约与边界**：
+- 条件：仅 Lite（`PRODUCT_TYPE === 'lite'`）；`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<子域名小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 uninstall-risk 巡检通过 `.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py` 写入和删除；`/feature-flags?features=LITE_LICENCE_INACTIVE` 返回该记录，缺失、格式错或读取失败都不返回（不显示）。
+- 优先级：PB 内最高，高于 paywall；`utils/banners/priority.ts` 同样返回 `licence-inactive`，独立的 UB 会让位。页面查看与编辑器都显示，面向全部读者和编辑者；无购买按钮。
+- 时序：宿主只按 localStorage 缓存同步决定，任何横幅都不等待查询。缓存缺失或否定结果超过 12 小时时，在 `none` 分支并行查询（最长 2.5 s，失败不显示、不缓存），所以横幅从下一次加载起出现。肯定结果由横幅挂载时重新查询，站点已恢复则关闭并缓存否定结果。
+- 日期：`around 13 December`（UTC，含当天）；日期已过仍安装则为 `at any time`。关闭后同一浏览器 × 站点 3 天内不再显示。
+- 事件：`license_notice_shown`（`license_notice_basis: lite_licence_inactive`、`surface: page_banner`、`days_to_uninstall`），每浏览器 × 站点 × UTC 日一次，不强制 session replay；复制点击发 `license_notice_admin_message_copied`。
+- **验证状态（本 PR）**：单元测试覆盖后端键与解析、缓存与截止、优先级、日期边界、复制与关闭；UI 证据见 PR。
+
+**代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/feature-flags.ts](functions/feature-flags.ts)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)；[src/utils/banners/priority.ts](src/utils/banners/priority.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue](src/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue)。
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |

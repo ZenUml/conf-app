@@ -5,6 +5,7 @@ import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import { liteLicenceInactiveCandidate } from '@/features/liteLicenceInactive/state';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
@@ -42,6 +43,12 @@ import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
  * banner will actually show — inside handlePageBannerRoute().
  */
 export type PageBannerChoice =
+  /**
+   * Lite only, item 236: the site's free subscription was cancelled and
+   * Atlassian is about to remove the app. Above everything (utils/banners/
+   * priority.ts).
+   */
+  | 'licence-inactive'
   | 'paywall'
   | 'paywall-admin'
   | 'team-share'
@@ -110,6 +117,11 @@ export async function handlePageBannerRoute(
   // the audience, and the unplaced source because working it out in the
   // component would cost a property read on the very path that has no property.
   const MOUNTS: Record<Exclude<PageBannerChoice, 'none'>, () => Promise<{ component: unknown; props?: object }>> = {
+    'licence-inactive': async () => ({
+      component: (await import('@/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue')).default,
+      // Re-read, like whats-new: the same synchronous localStorage read.
+      props: { record: liteLicenceInactiveCandidate(now) },
+    }),
     paywall: async () => ({ component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default }),
     'paywall-admin': async () => ({
       component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default,
@@ -138,7 +150,10 @@ export async function handlePageBannerRoute(
   };
 
   const { component, props } = await MOUNTS[effective]();
-  if (effective === 'whats-new' && !(props as { release?: unknown } | undefined)?.release) {
+  if (
+    (effective === 'whats-new' && !(props as { release?: unknown } | undefined)?.release)
+    || (effective === 'licence-inactive' && !(props as { record?: unknown } | undefined)?.record)
+  ) {
     // The release window closed between the decision and the mount (a
     // millisecond boundary). Nothing to say; never leave an empty frame open.
     const { view } = await import('@forge/bridge');

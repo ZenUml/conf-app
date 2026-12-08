@@ -58,6 +58,26 @@ date (7 sites), and no listed site was past day 60 that day. There is no Atlassi
 it. Snapshot gaps widen the window, so the predicted date is a "from about this day" estimate, not a
 schedule. It was checked for Lite only; do not apply it to other apps without the same comparison.
 
+## Page banner key (item 236)
+
+Lite shows "ZenUML Lite is no longer active on this site" on every page of a site while
+`KV_FEATURE_FLAGS` holds `lite-licence-inactive:<subdomain>` = `{"predictedUninstall":"YYYY-MM-DD"}`.
+The patrol keeps that key in step with the **At risk** list:
+
+```bash
+S=.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py
+python3 $S put    --env production --site <site> --date <predicted uninstall>           # dry run: prints the command
+python3 $S put    --env production --site <site> --date <predicted uninstall> --apply   # newly at risk, or date changed
+python3 $S delete --env production --site <site> --apply                                # back to active, or uninstalled
+python3 $S get    --env production --site <site>
+```
+
+- `--site` takes the subdomain or the `*.atlassian.net` host; the key is the lowercase subdomain.
+- `--env` is required; put and delete change nothing without `--apply`.
+- Production writes are the business owner's call. Use `--env staging` with a test site for checks.
+- The banner caches per browser: a new key shows from the reader's next page load after their cached
+  negative expires (up to 12 hours); a deleted key closes the banner on its next load.
+
 ## Customer contact
 
 The script only reads. Whether to contact a site (for example a high-usage one at 7 days) is the

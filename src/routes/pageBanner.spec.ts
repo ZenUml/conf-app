@@ -25,6 +25,8 @@ vi.mock('@/components/Byline/UnplacedDiagramsBanner.vue', () => ({ default: { na
 vi.mock('@/components/WhatsNew/WhatsNewBanner.vue', () => ({ default: { name: 'WhatsNewBanner' } }))
 vi.mock('@/utils/whatsNew/state', () => ({ whatsNewCandidate: vi.fn() }))
 vi.mock('@/utils/insertHint', () => ({ isInsertHintPendingNow: vi.fn() }))
+vi.mock('@/features/liteLicenceInactive/state', () => ({ liteLicenceInactiveCandidate: vi.fn(() => null) }))
+vi.mock('@/components/LiteLicenceInactive/LiteLicenceInactiveBanner.vue', () => ({ default: { name: 'LiteLicenceInactiveBanner' } }))
 vi.mock('@/components/InsertHint/InsertHintPageBanner.vue', () => ({ default: { name: 'InsertHintPageBanner' } }))
 const viewClose = vi.fn()
 vi.mock('@forge/bridge', () => ({ view: { close: () => viewClose() } }))
@@ -60,6 +62,7 @@ const RELEASE = {
   headline: 'Two new things',
   items: [{ id: 'a', title: 'A', body: 'Body A' }],
 }
+const licenceInactive = vi.mocked((await import('@/features/liteLicenceInactive/state')).liteLicenceInactiveCandidate)
 const loadSurvey = vi.mocked((await import('@/features/targetedSurvey/survey')).loadTargetedSurvey)
 
 // The mocks keep their return values across tests, and the suite runs in random
@@ -125,6 +128,13 @@ describe('decidePageBanner — central priority for page-banner slots', () => {
     isAdmin.mockReturnValue(false)
     unplaced.mockReturnValue(false)
     unplacedIdentity.mockReturnValue(UNPLACED_IDENTITY)
+  })
+
+  it('chooses the Lite licence-inactive banner above everything else', () => {
+    licenceInactive.mockReturnValueOnce({ predictedUninstall: '2026-12-13' })
+    paywall.mockReturnValue(true)
+    csat.mockReturnValue(true)
+    expect(decidePageBanner()).toBe('licence-inactive')
   })
 
   it('chooses paywall when the paywall warning is eligible', () => {
@@ -278,6 +288,19 @@ describe('handlePageBannerRoute — paywall audiences', () => {
     expect(mountSpy).toHaveBeenCalledOnce()
     // The audience is handed to the component, never re-derived inside it.
     expect(createdWith).toEqual({ isSpaceAdmin: true })
+  })
+
+  it('mounts the licence-inactive banner with the cached record', async () => {
+    licenceInactive.mockReturnValueOnce({ predictedUninstall: '2026-12-13' })
+    await expect(handlePageBannerRoute('licence-inactive')).resolves.toBe('licence-inactive')
+    expect(mountSpy).toHaveBeenCalledOnce()
+    expect(createdWith).toEqual({ record: { predictedUninstall: '2026-12-13' } })
+  })
+
+  it('closes instead of mounting when the record vanished before the mount', async () => {
+    licenceInactive.mockReturnValueOnce(null)
+    await expect(handlePageBannerRoute('licence-inactive')).resolves.toBe('none')
+    expect(mountSpy).not.toHaveBeenCalled()
   })
 
   it('mounts the author banner without space-admin props', async () => {

@@ -189,19 +189,25 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
       // maybeBackfillSnapshot path already fixed this; reuse its extractor
       // rather than re-deriving the parse here.
       const { failure_reason, confluence_error_class } = snapshotFailureDetail(e);
-      // On save the editor has write permission, so a 404 here is the expected
-      // "page not published yet" draft case (the save-path/backfill self-heals
-      // after publish) — record it as a skip, not a failure. Anything else,
-      // including a 401/403 (an app-auth write anomaly the editor's own
-      // permission would not explain), stays a genuine snapshot_create_failed.
-      if (snapshotSkipReason(e) === 'page_not_published') {
+      // Two expected outcomes are skips, not failures:
+      // - 404: the page is not published yet (draft); the save-path/backfill
+      //   self-heals after publish.
+      // - 401/403: the upload runs as the APP, and the app has no attachment
+      //   permission on this page (page restriction or space setting).
+      //   Production reason: "PermissionException: User not permitted to create
+      //   attachments for content" (#1130). The user's own edit permission does
+      //   not cover the app, so this is a site setting, the same no_write_permission
+      //   the viewer backfill already skips.
+      // Anything else (5xx, transport, unexpected) stays snapshot_create_failed.
+      const skipReason = snapshotSkipReason(e);
+      if (skipReason) {
         trackAnalyticsEvent('snapshot_backfill_skipped', {
           feature_area: 'macro',
           surface: 'editor',
           macro_type: macroType,
           snapshot_trigger: 'save',
           custom_content_id: savedId,
-          snapshot_skip_reason: 'page_not_published',
+          snapshot_skip_reason: skipReason,
           failure_reason,
           confluence_error_class,
         });

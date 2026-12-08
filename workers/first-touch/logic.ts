@@ -111,6 +111,12 @@ export function select(rowsByApp: Partial<Record<App, Licence[]>>, from: string,
   return out.sort((a, b) => (a.start + a.site).localeCompare(b.start + b.site));
 }
 
+// Gmail search for any earlier contact with this site. The daily summary to the owner ("First-touch ...") names
+// every skipped site and its contact, so it is left out: it is not contact with the customer.
+export function priorContactQuery(email: string, site: string): string {
+  return `(to:${email} OR from:${email} OR "${site}") -subject:"First-touch"`;
+}
+
 export function firstName(name?: string): string {
   const word = (name ?? "").trim().split(" ")[0];
   return /^[A-Za-zÀ-ÿ'-]{2,}$/.test(word) ? word : "there";

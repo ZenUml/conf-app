@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Licence, localDate, mime, renderWelcome, select } from "./logic";
+import { type Licence, localDate, mime, priorContactQuery, renderWelcome, select } from "./logic";
 
 const template = readFileSync("workers/first-touch/welcome-zenuml.html", "utf8") // vitest runs from the repo root;
 
@@ -61,6 +61,15 @@ describe("select", () => {
     const hosts = ["example-bugbounty", "example-bug-bounty-1", "example-bugcrowd", "example-hackerone"].map((h) => `${h}.atlassian.net`);
     const rows = { lite: hosts.map((host) => lic({ host, start: "2026-11-22" })) };
     expect(select(rows, "2026-11-20", "2026-11-23").map((c) => c.exclude)).toEqual(hosts.map(() => ["bug-bounty host"]));
+  });
+});
+
+describe("priorContactQuery", () => {
+  // The daily summary to the owner names every skipped site; it is not contact with the customer.
+  // 2026-12-08: a sandbox site listed as skipped on 12-07 would otherwise never get its welcome.
+  it("matches the contact or the site, but not our own First-touch summary", () => {
+    expect(priorContactQuery("a@example.com", "example-sandbox2.atlassian.net"))
+      .toBe('(to:a@example.com OR from:a@example.com OR "example-sandbox2.atlassian.net") -subject:"First-touch"');
   });
 });
 

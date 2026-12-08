@@ -4,7 +4,7 @@ import { FeatureFlags } from '@forge/feature-flags';
 import { InvocationError, InvocationErrorCode } from '@forge/events';
 import { createDraftPage, createCustomContentForMacro, publishDraft } from './createDemoPage';
 import { heading, paragraph, macroExtension } from './demoPageContent';
-import { variantForAppId, isHoldout } from './sample-page-variants';
+import { variantForAppId, isHoldout, USAGE_PRODUCTS, SHARED_USAGE, samplePageTitles } from './sample-page-variants';
 import { chooseMostActiveSpace } from './sample-page-space';
 import { trackSamplePageEvent } from './sample-page-analytics';
 
@@ -88,33 +88,56 @@ async function claim() {
 }
 
 async function cql(query) {
+  const res = await searchCql(query);
+  if (!res.ok) throw new StepError('search', res.status);
+  return res.count;
+}
+
+async function searchCql(query) {
   const res = await api
     .asApp()
     .requestConfluence(route`/wiki/rest/api/search?cql=${query}&limit=1`, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new StepError('search', res.status);
+  if (!res.ok) return { ok: false, status: res.status };
   const body = await res.json();
-  return (body && body.results && body.results.length) || 0;
+  return { ok: true, count: (body && body.results && body.results.length) || 0 };
 }
 
-async function siteHasDiagrams(variant) {
-  const types = variant.usageContentTypes.map((t) => `"${t}"`).join(', ');
-  return (await cql(`type in (${types})`)) > 0;
+const quoted = (values) => values.map((v) => `"${v}"`).join(', ');
+
+// Which of our apps already has diagrams on the site, or null. Content types
+// first, since they name the product exactly; then macros on pages, which also
+// cover an app that is no longer installed. See USAGE_PRODUCTS.
+async function findExistingUsage() {
+  for (const { product, contentTypes } of USAGE_PRODUCTS) {
+    const res = await searchCql(`type in (${quoted(contentTypes)})`);
+    // 400: the type is not registered because that app is not installed here.
+    if (!res.ok && res.status !== 400) throw new StepError('search', res.status);
+    if (res.ok && res.count > 0) return { product, via: 'content_type' };
+  }
+  for (const { product, macroKeys } of [...USAGE_PRODUCTS, SHARED_USAGE]) {
+    if ((await cql(`macro in (${quoted(macroKeys)})`)) > 0) return { product, via: 'macro' };
+  }
+  return null;
 }
 
 // Search (CQL) does not return trashed content, so a sample page that is in
 // the trash would be missed after a reinstall. The v2 pages list can filter by
 // exact title and status, trashed included; a purged page is gone from both.
+// Every variant's title is looked up: a site with any of our sample pages is
+// not new.
 async function siteHasSamplePage(variant) {
   if ((await cql(`type = page and label = "${SAMPLE_LABEL}"`)) > 0) return true;
-  const res = await api
-    .asApp()
-    .requestConfluence(
-      route`/wiki/api/v2/pages?title=${samplePageTitle(variant)}&status=current,archived,trashed&limit=1`,
-      { headers: { accept: 'application/json' } },
-    );
-  if (!res.ok) throw new StepError('sample_page_lookup', res.status);
-  const body = await res.json();
-  return ((body && body.results && body.results.length) || 0) > 0;
+  for (const title of samplePageTitles(variant)) {
+    const res = await api
+      .asApp()
+      .requestConfluence(route`/wiki/api/v2/pages?title=${title}&status=current,archived,trashed&limit=1`, {
+        headers: { accept: 'application/json' },
+      });
+    if (!res.ok) throw new StepError('sample_page_lookup', res.status);
+    const body = await res.json();
+    if (((body && body.results && body.results.length) || 0) > 0) return true;
+  }
+  return false;
 }
 
 function buildAdf(variant, macros, idToContentId, appCtx) {
@@ -285,8 +308,15 @@ export async function handleInstalled(event, context = {}) {
         if (retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
         return finishSkipped('no_space', variant, context, event, true);
       }
-      if (await siteHasDiagrams(variant)) return finishSkipped('existing_usage', variant, context, event, true);
+      // Sample page first: its diagrams would otherwise read as usage.
       if (await siteHasSamplePage(variant)) return finishSkipped('existing_sample_page', variant, context, event, true);
+      const usage = await findExistingUsage();
+      if (usage) {
+        return finishSkipped('existing_usage', variant, context, event, true, {
+          existing_product: usage.product,
+          existing_via: usage.via,
+        });
+      }
       if (!choice.space) return finishSkipped('no_space', variant, context, event, true);
       guards = { space: choice.space, editors: choice.editors };
     } catch (e) {

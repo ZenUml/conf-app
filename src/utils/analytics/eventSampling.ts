@@ -440,6 +440,10 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "unplaced_banner_evaluated",
   "unplaced_banner_shown",
   "unplaced_banner_dismissed",
+  // Headless MCP, backend-emitted (2026-12-08): at most one per MCP session,
+  // only when its initialize named no site. 92 headless tool calls in all on
+  // 2026-12-07/08, so well under 1,000 a month.
+  "agent_link_mcp_session_site_resolved",
 ]);
 
 // Explicit conf-app browser success/info allowlist. Core lifecycle, paywall,

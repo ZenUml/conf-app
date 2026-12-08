@@ -72,6 +72,7 @@ import type {
   McpProductType,
   AgentLinkAppVariant,
   AgentLinkMcpSessionSource,
+  AgentLinkMcpSiteSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -1503,6 +1504,8 @@ export type AnalyticsProperties = {
   // Headless `_tool_called`: how the call's session was found
   // (AgentLinkMcpSessionSource).
   mcp_session_source?: AgentLinkMcpSessionSource;
+  // Headless `_initialized`: where its site came from (AgentLinkMcpSiteSource).
+  mcp_site_source?: AgentLinkMcpSiteSource;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.
   mcp_channel?: AgentLinkMcpChannel;

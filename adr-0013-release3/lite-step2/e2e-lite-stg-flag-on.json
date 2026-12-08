@@ -1,0 +1,535 @@
+{
+ "app": "zenuml-lite@stg",
+ "build_on_staging": "4b6363ac3decf52a8e9723a3ad40334a8326953b",
+ "flag": "local-first-sync-enabled ON (development+staging), created 2026-12-08T01:13:08Z",
+ "grep": "@feature:publishing|@feature:create-diagram|@feature:editing|@feature:draft-recovery|@smoke",
+ "grep_invert": "@status:retired",
+ "stats": {
+  "startTime": "2026-12-08T01:14:53.652Z",
+  "duration": 1059567.265,
+  "expected": 72,
+  "skipped": 2,
+  "unexpected": 0,
+  "flaky": 0
+ },
+ "tests": [
+  {
+   "project": "auth",
+   "file": "setup/auth.setup.ts",
+   "line": 36,
+   "title": "authenticate",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/byline-asyncapi.spec.ts",
+   "line": 103,
+   "title": "offers an AsyncAPI tile and hands back a typed asyncapi deeplink",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/byline-asyncapi.spec.ts",
+   "line": 157,
+   "title": "pasting that link places an AsyncAPI macro that renders the saved spec",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/byline-paywall.spec.ts",
+   "line": 79,
+   "title": "picking a type on an over-limit space still lands on a usable editor",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/edit-graph.spec.ts",
+   "line": 20,
+   "title": "insert Graph (DrawIO) macro, then edit and re-save",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/embed-deeplink-autoconvert.spec.ts",
+   "line": 24,
+   "title": "pasting a /d/ deeplink converts to the embed macro (not a smart-link)",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/graph.spec.ts",
+   "line": 19,
+   "title": "insert Graph (DrawIO) macro and verify render",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 123,
+   "title": "rename a participant in place: live preview, source written once on Enter",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 148,
+   "title": "edit a message text in place: only that message line changes",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 172,
+   "title": "select the second of two equal source labels, then type and edit it in the diagram",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 251,
+   "title": "Esc cancels the edit: code unchanged, no layer left",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 273,
+   "title": "a duplicate participant name is refused with a hint",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 304,
+   "title": "after publish the viewer shows the rename and offers no inline edit",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 374,
+   "title": "edit a node label in place: live preview, source written once on Enter",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 428,
+   "title": "edit an edge label in place: the pipe form stays",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 445,
+   "title": "a node that shows its id gets a label: C becomes C[text]",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid-inline-edit.spec.ts",
+   "line": 463,
+   "title": "Esc cancels a flowchart edit: code unchanged, no layer left",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/mermaid.spec.ts",
+   "line": 24,
+   "title": "insert Mermaid macro and verify render",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/openapi.spec.ts",
+   "line": 19,
+   "title": "insert OpenAPI / Swagger macro and verify render",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/plantuml.spec.ts",
+   "line": 25,
+   "title": "insert PlantUML macro and verify render",
+   "status": "expected"
+  },
+  {
+   "project": "insert",
+   "file": "insert/sequence.spec.ts",
+   "line": 27,
+   "title": "insert Diagram macro and verify render",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 38,
+   "title": "cross:0 \u2014 modal occupies full viewport, iframe sits below header",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 47,
+   "title": "cross:1 \u2014 single header X close button, none inside iframe",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 64,
+   "title": "cross:3 \u2014 modal has aria-modal=true (no chrome reachable)",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 70,
+   "title": "cross:4 \u2014 clean state: header X dismisses without prompt",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 80,
+   "title": "cross:5 \u2014 dirty draft survives header close",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/cross-cutting.spec.ts",
+   "line": 93,
+   "title": "cross:6 \u2014 Esc on dirty sequence editor does NOT close modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/draft-only-binding-fork.spec.ts",
+   "line": 55,
+   "title": "edit-via-modal of a draft-only-bound macro closes cleanly and does not fork",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/draft-only-binding-samepage.spec.ts",
+   "line": 79,
+   "title": "PHASE B (fixed): reopen that same page, edit succeeds (modal closes, no fork)",
+   "status": "skipped"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 41,
+   "title": "graph-create:0 \u2014 macro is findable in the element browser",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 47,
+   "title": "graph-create:1 \u2014 modal opens at fullscreen viewport",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 53,
+   "title": "graph-create:2 \u2014 DrawIO canvas and shape library mount",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 67,
+   "title": "graph-create:4 \u2014 Publish closes modal and inserts the macro",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 78,
+   "title": "graph-create:5 \u2014 clean editor: synthetic beforeunload is false",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-create.spec.ts",
+   "line": 85,
+   "title": "graph-create:6 \u2014 dirty draft survives header close",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 77,
+   "title": "graph-edit:0 \u2014 Edit button opens fullscreen modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 97,
+   "title": "graph-edit:1 \u2014 an autosave with xml reaches the persisted draft",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 112,
+   "title": "graph-edit:2 \u2014 Publish closes the modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 122,
+   "title": "graph-edit:5 \u2014 Diagram Publish is visible and closes the modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 142,
+   "title": "graph-edit:6 \u2014 Board Publish is visible and closes the modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 184,
+   "title": "graph-edit:7 \u2014 publish Board content and render it in the viewer",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 267,
+   "title": "graph-edit:3 \u2014 re-open clean: synthetic beforeunload is false",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/graph-edit.spec.ts",
+   "line": 283,
+   "title": "graph-edit:4 \u2014 a dirty autosave leaves a draft that survives the close",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 40,
+   "title": "openapi-create:0 \u2014 macro is findable in the element browser",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 46,
+   "title": "openapi-create:1 \u2014 modal opens at fullscreen viewport",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 52,
+   "title": "openapi-create:2 \u2014 default Sample API spec is mounted",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 61,
+   "title": "openapi-create:3 \u2014 typing in YAML editor changes the buffer",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 79,
+   "title": "openapi-create:4 \u2014 Publish closes modal and inserts the macro",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 94,
+   "title": "openapi-create:5 \u2014 clean dispatch returns a boolean (race-tolerant)",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-create.spec.ts",
+   "line": 105,
+   "title": "openapi-create:6 \u2014 a dirty editor persists a recoverable draft",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-edit.spec.ts",
+   "line": 33,
+   "title": "openapi-edit:0 \u2014 Edit button opens fullscreen modal with saved spec",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-edit.spec.ts",
+   "line": 40,
+   "title": "openapi-edit:1 \u2014 typing in YAML changes the buffer",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-edit.spec.ts",
+   "line": 57,
+   "title": "openapi-edit:2 \u2014 Publish closes the modal",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-edit.spec.ts",
+   "line": 68,
+   "title": "openapi-edit:3 \u2014 re-open clean: synthetic beforeunload is false",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/openapi-edit.spec.ts",
+   "line": 78,
+   "title": "openapi-edit:4 \u2014 a dirty re-opened editor persists a recoverable draft",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 40,
+   "title": "sequence-create:0 \u2014 macro is findable in the element browser",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 46,
+   "title": "sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px)",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 52,
+   "title": "sequence-create:2 \u2014 Sequence tab selected by default with sample code",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 64,
+   "title": "sequence-create:3 \u2014 Mermaid tab switches editor mode",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 76,
+   "title": "sequence-create:4 \u2014 PlantUML tab switches editor mode",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 97,
+   "title": "sequence-create:5 \u2014 Publish stays disabled while the title is empty (AI title unavailable)",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 114,
+   "title": "sequence-create:5b \u2014 with local-first-sync-enabled ON, Publish stays enabled while the title is empty",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 128,
+   "title": "sequence-create:6 \u2014 non-empty title enables Publish",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 135,
+   "title": "sequence-create:7 \u2014 Publish closes modal and inserts the macro",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 146,
+   "title": "sequence-create:8 \u2014 clean editor: synthetic beforeunload is false",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-create.spec.ts",
+   "line": 153,
+   "title": "sequence-create:9 \u2014 dirty draft survives header close",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 40,
+   "title": "sequence-edit:0 \u2014 Edit button opens fullscreen modal with existing source",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 47,
+   "title": "sequence-edit:1 \u2014 editor mounts with the saved source",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 64,
+   "title": "sequence-edit:2 \u2014 typing in editor changes the buffer",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 75,
+   "title": "sequence-edit:3 \u2014 Publish closes the modal after editing",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 84,
+   "title": "sequence-edit:4 \u2014 re-open clean: synthetic beforeunload is false",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 92,
+   "title": "sequence-edit:5 \u2014 dirty draft survives header close",
+   "status": "expected"
+  },
+  {
+   "project": "fullscreen",
+   "file": "fullscreen/sequence-edit.spec.ts",
+   "line": 111,
+   "title": "sequence-edit:6 \u2014 Publish leaves no new:diagram draft behind",
+   "status": "expected"
+  },
+  {
+   "project": "asyncapi",
+   "file": "asyncapi/dashboard-loads.spec.ts",
+   "line": 34,
+   "title": "\"My API Documents\" space-page loads",
+   "status": "skipped"
+  }
+ ]
+}

@@ -27,7 +27,6 @@
   "src/components/ExportModal/ExportPreview.vue": 40,
   "src/components/ExportModal/ExportSidebar.vue": 62,
   "src/components/ExportModal/ExportWorkspace.spec.ts": 3,
-  "src/components/ExportModal/OverlayLayer.vue": 172,
   "src/components/ExportModal/PlantUmlExportRepro.stories.ts": 1,
   "src/components/ExportModal/useExportState.ts": 6,
   "src/components/ForeignDialectHint.spec.ts": 6,

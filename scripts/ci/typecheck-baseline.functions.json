@@ -1,5 +1,4 @@
 {
-  "functions/admin/metrics-inspect/index.ts": 1,
   "functions/agent-link/AgentLinkSession.ts": 5,
   "functions/agent-link/mcp.ts": 3,
   "functions/agent-link/oauth/headlessTools.ts": 1,

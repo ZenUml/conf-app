@@ -1,5 +1,9 @@
-import { Env } from '../../utils/KVEnv';
 import { json } from '../../OkResponse';
+
+/** The binding this handler reads (wrangler*.toml: confluence_plugin_features). */
+interface MetricsInspectEnv {
+  confluence_plugin_features: KVNamespace;
+}
 
 interface SpaceMetrics {
   space: string;
@@ -145,7 +149,7 @@ function buildDomainResponse(
   };
 }
 
-export const onRequest = async ({ request, env }: { request: Request; env: Env }) => {
+export const onRequest = async ({ request, env }: { request: Request; env: MetricsInspectEnv }) => {
   const url = new URL(request.url);
   const domain = url.searchParams.get('domain');
   const space = url.searchParams.get('space');

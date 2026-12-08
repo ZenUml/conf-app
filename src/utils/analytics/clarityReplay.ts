@@ -25,7 +25,7 @@
  * have no such flag, so `checkFlag` returns the default false.
  */
 import { getContext } from "@/model/globals/forgeGlobal";
-import { mapEnvironment } from "@/utils/forgeFlagEnvironment";
+import { createForgeFlagClient, readSiteFlags, type FlagClient } from "@/utils/forgeFlags/siteFlags";
 import type { ClarityReplayOutcome } from "./catalog";
 
 export const CLARITY_FLAG = "clarity-replay-enabled";
@@ -56,18 +56,6 @@ interface ForgeContextLike {
     modal?: { macroMode?: string };
     macro?: { isConfiguring?: boolean };
   };
-}
-
-interface FlagClient {
-  initialize(
-    user: {
-      attributes?: Record<string, string | number>;
-      identifiers?: { installContext?: string; accountId?: string };
-    },
-    config?: { environment: "development" | "staging" | "production" },
-  ): Promise<void>;
-  checkFlag(flagName: string, defaultValue?: boolean): boolean;
-  shutdown(): void;
 }
 
 interface ClarityLike {
@@ -124,11 +112,6 @@ function replaySiteType({ siteUrl, environmentType }: ForgeContextLike): "intern
   return undefined;
 }
 
-async function defaultCreateFlagClient(): Promise<FlagClient> {
-  const { FeatureFlags } = await import("@forge/bridge");
-  return new FeatureFlags() as unknown as FlagClient;
-}
-
 async function defaultFetchGeo(): Promise<GeoAnswer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
@@ -157,28 +140,8 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
-async function isFlagOn(context: ForgeContextLike, createClient: () => Promise<FlagClient>): Promise<boolean> {
-  if (!context.cloudId) return false;
-  let client: FlagClient | undefined;
-  try {
-    client = await createClient();
-    await client.initialize(
-      {
-        attributes: { installContext: `ari:cloud:confluence::site/${context.cloudId}` },
-        identifiers: { accountId: context.accountId },
-      },
-      { environment: mapEnvironment(context.environmentType) },
-    );
-    return client.checkFlag(CLARITY_FLAG, false);
-  } catch {
-    return false;
-  } finally {
-    try {
-      client?.shutdown();
-    } catch {
-      // best-effort cleanup
-    }
-  }
+function isFlagOn(context: ForgeContextLike, createClient: () => Promise<FlagClient>): Promise<boolean> {
+  return readSiteFlags(context, (client) => client.checkFlag(CLARITY_FLAG, false), false, { createClient });
 }
 
 const GEO_CACHE_VALUES: Record<string, GeoAnswer> = { "1": "allow", "0": "deny", t: "timeout", u: "unreachable" };
@@ -278,7 +241,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   const surface = deps.surface ?? clarityReplaySurface(context);
   if (!context || !surface) return { outcome: "skipped_surface" };
 
-  if (!(await isFlagOn(context, deps.createFlagClient ?? defaultCreateFlagClient))) {
+  if (!(await isFlagOn(context, deps.createFlagClient ?? createForgeFlagClient))) {
     return { outcome: "skipped_flag" };
   }
 

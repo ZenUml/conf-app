@@ -41,6 +41,7 @@
  */
 
 import { getContext } from '@/model/globals/forgeGlobal';
+import { readSiteFlags, type FlagClient, type SiteFlagContext } from '@/utils/forgeFlags/siteFlags';
 
 export const FULL_FLAG = 'session-replay-full';
 export const SAMPLED_FLAG = 'session-replay';
@@ -56,80 +57,39 @@ export interface SessionReplayConfig {
   source: SessionReplaySource;
 }
 
-type FeatureFlagEnvironment = 'development' | 'staging' | 'production';
-
-// Forge context reports DEVELOPMENT/STAGING/PRODUCTION; the SDK wants
-// lowercase. Unknown/missing maps to 'production', where flags are off until
-// explicitly configured — the fail-closed direction.
-export function mapEnvironment(environmentType: unknown): FeatureFlagEnvironment {
-  const env = typeof environmentType === 'string' ? environmentType.toLowerCase() : '';
-  return env === 'development' || env === 'staging' ? env : 'production';
-}
-
-interface FlagClient {
-  initialize(
-    user: {
-      attributes?: Record<string, string | number>;
-      identifiers?: { installContext?: string; accountId?: string };
-    },
-    config?: { environment: FeatureFlagEnvironment },
-  ): Promise<void>;
-  checkFlag(flagName: string, defaultValue?: boolean): boolean;
-  shutdown(): void;
-}
-
-async function defaultCreateClient(): Promise<FlagClient> {
-  const { FeatureFlags } = await import('@forge/bridge');
-  return new FeatureFlags();
-}
+export { mapEnvironment } from '@/utils/forgeFlagEnvironment';
 
 const OFF: SessionReplayConfig = { percent: 0, source: 'off' };
 
 export async function getSessionReplayConfig(deps?: {
   createClient?: () => Promise<FlagClient>;
-  getForgeContext?: () => Promise<{ cloudId?: string; accountId?: string; environmentType?: string } | undefined>;
+  getForgeContext?: () => Promise<SiteFlagContext | undefined>;
 }): Promise<SessionReplayConfig> {
-  let client: FlagClient | undefined;
+  const onError = (e: unknown) => console.debug('[session-replay] off: evaluation failed', e);
   try {
     const context = await (deps?.getForgeContext ?? getContext)();
-    const cloudId = context?.cloudId;
-    if (!cloudId) {
-      // Fail-closed: without a cloudId there is no install to target
-      // (standalone dev, or an unexpected context shape). The Custom UI context
-      // has NO `installContext` field — the install ARI is constructed from
-      // cloudId and passed as an ATTRIBUTE, with accountId as the bucketing
-      // identifier (verified live on lite-dev, 2026-06-10).
-      return OFF;
-    }
-
-    client = await (deps?.createClient ?? defaultCreateClient)();
-    await client.initialize(
-      {
-        attributes: { installContext: `ari:cloud:confluence::site/${cloudId}` },
-        identifiers: { accountId: context?.accountId },
+    // Fail-closed without a cloudId: there is no install to target (standalone
+    // dev, or an unexpected context shape).
+    return await readSiteFlags(
+      context,
+      (client): SessionReplayConfig => {
+        // Targeted inspection wins over the general rate, so a full capture keeps
+        // running even while `session-replay` is dialed down.
+        if (client.checkFlag(FULL_FLAG, false)) {
+          return { percent: 100, source: 'targeted' };
+        }
+        if (client.checkFlag(SAMPLED_FLAG, false)) {
+          // In the rollout cohort: record this user's sessions at 100%. The cohort
+          // SIZE (the rollout %) is the live rate, set in the console.
+          return { percent: 100, source: 'sampled' };
+        }
+        return OFF;
       },
-      { environment: mapEnvironment(context?.environmentType) },
+      OFF,
+      { createClient: deps?.createClient, onError },
     );
-
-    // Targeted inspection wins over the general rate, so a full capture keeps
-    // running even while `session-replay` is dialed down.
-    if (client.checkFlag(FULL_FLAG, false)) {
-      return { percent: 100, source: 'targeted' };
-    }
-    if (client.checkFlag(SAMPLED_FLAG, false)) {
-      // In the rollout cohort: record this user's sessions at 100%. The cohort
-      // SIZE (the rollout %) is the live rate, set in the console.
-      return { percent: 100, source: 'sampled' };
-    }
-    return OFF;
   } catch (e) {
-    console.debug('[session-replay] off: evaluation failed', e);
+    onError(e);
     return OFF;
-  } finally {
-    try {
-      client?.shutdown();
-    } catch {
-      // shutdown is best-effort cleanup
-    }
   }
 }

@@ -1,6 +1,7 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
 import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
+import { readLocalStorageFlag } from '@/utils/forgeFlags/localStorageFlag'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
 const AI_REPAIR_FLAG_ID = 'ai-repair-enabled'
@@ -15,29 +16,17 @@ let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
 
 function standaloneAiRepairEnabled(): boolean {
-  try {
-    return localStorage.getItem('mockAiRepairEnabled') !== 'false'
-  } catch {
-    return true
-  }
+  return readLocalStorageFlag('mockAiRepairEnabled', true, { onError: true })
 }
 
 function standaloneAiChatEnabled(): boolean {
-  try {
-    return localStorage.getItem('mockAiChatEnabled') !== 'false'
-  } catch {
-    return false
-  }
+  return readLocalStorageFlag('mockAiChatEnabled', true, { onError: false })
 }
 
 // Defaults OFF everywhere: standalone dev opts in only through an explicit
 // localStorage override.
 function standaloneNoLicenseNoticeEnabled(): boolean {
-  try {
-    return localStorage.getItem('mockNoLicenseNoticeEnabled') === 'true'
-  } catch {
-    return false
-  }
+  return readLocalStorageFlag('mockNoLicenseNoticeEnabled', false, { onError: false })
 }
 
 function environmentFromContext(ctx: any): ForgeFeatureFlagConfig['environment'] {
@@ -82,11 +71,20 @@ async function getFeatureFlagsClient(): Promise<FeatureFlags> {
   }
 }
 
+/** Fail-closed: a missing flag or a lookup error reads false (logged with `label`). */
+async function checkForgeFlag(flagId: string, label: string): Promise<boolean> {
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(flagId, false)
+  } catch (error) {
+    console.error(`Failed to load ${label} feature flag:`, error)
+    return false
+  }
+}
+
 export async function isAiRepairEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return standaloneAiRepairEnabled()
-
-  const client = await getFeatureFlagsClient()
-  return client.checkFlag(AI_REPAIR_FLAG_ID, false)
+  return checkForgeFlag(AI_REPAIR_FLAG_ID, 'AI repair')
 }
 
 /**
@@ -96,22 +94,13 @@ export async function isAiRepairEnabled(): Promise<boolean> {
  */
 export async function isAiChatEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return standaloneAiChatEnabled()
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(AI_CHAT_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load AI Chat feature flag:', error)
-    return false
-  }
+  return checkForgeFlag(AI_CHAT_FLAG_ID, 'AI Chat')
 }
 
 /** Viewer "also appears in other diagrams" context. Pilot-tenant rule in prod; default false. */
 export async function isArchitectureTokensEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false
-
-  const client = await getFeatureFlagsClient()
-  return client.checkFlag(ARCHITECTURE_TOKENS_FLAG_ID, false)
+  return checkForgeFlag(ARCHITECTURE_TOKENS_FLAG_ID, 'Architecture Tokens')
 }
 
 /**
@@ -120,14 +109,7 @@ export async function isArchitectureTokensEnabled(): Promise<boolean> {
  */
 export async function isCreateGuideEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(CREATE_GUIDE_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load Create guide feature flag:', error)
-    return false
-  }
+  return checkForgeFlag(CREATE_GUIDE_FLAG_ID, 'Create guide')
 }
 
 /**
@@ -136,14 +118,7 @@ export async function isCreateGuideEnabled(): Promise<boolean> {
  */
 export async function isTitleDraftEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(TITLE_DRAFT_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load title draft feature flag:', error)
-    return false
-  }
+  return checkForgeFlag(TITLE_DRAFT_FLAG_ID, 'title draft')
 }
 
 /**
@@ -152,14 +127,7 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
  */
 export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return standaloneNoLicenseNoticeEnabled()
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(NO_LICENSE_NOTICE_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load no-license notice feature flag:', error)
-    return false
-  }
+  return checkForgeFlag(NO_LICENSE_NOTICE_FLAG_ID, 'no-license notice')
 }
 
 /**
@@ -182,11 +150,7 @@ const INSERT_HINT_AUTO_ATTRIBUTE = { insertHintAuto: 'new-install' }
  */
 export async function resolveInsertHintRollout(): Promise<InsertHintRollout | null> {
   if (!forgeGlobal.isForge) {
-    try {
-      return localStorage.getItem('mockInsertHintEnabled') === 'true' ? 'site_rule' : null
-    } catch {
-      return null
-    }
+    return readLocalStorageFlag('mockInsertHintEnabled', false, { onError: false }) ? 'site_rule' : null
   }
 
   try {
@@ -285,13 +249,7 @@ async function readLocalFirstSyncFlag(): Promise<boolean> {
     }
     if (!forgeGlobal.isForge) return false
   }
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(LOCAL_FIRST_SYNC_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load local-first sync feature flag:', error)
-    return false
-  }
+  return checkForgeFlag(LOCAL_FIRST_SYNC_FLAG_ID, 'local-first sync')
 }
 
 /**

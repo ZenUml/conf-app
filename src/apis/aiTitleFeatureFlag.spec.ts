@@ -103,6 +103,14 @@ describe('isAiRepairEnabled', () => {
     await expect(isAiRepairEnabled()).resolves.toBe(false)
     expect(featureFlagsState.instances).toHaveLength(0)
   })
+
+  // #887: every Forge flag helper fails closed, so no caller needs its own catch.
+  it('fails closed when the flag lookup throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    featureFlagsState.initializeError = new Error('initialize failed')
+    await expect(isAiRepairEnabled()).resolves.toBe(false)
+    error.mockRestore()
+  })
 })
 
 describe('isAiChatEnabled', () => {
@@ -199,6 +207,13 @@ describe('isArchitectureTokensEnabled', () => {
 
     const instance = featureFlagsState.instances[0]
     expect(instance.checkFlag).toHaveBeenCalledWith('architecture-tokens-enabled', false)
+  })
+
+  it('fails closed when the flag lookup throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    featureFlagsState.checkError = new Error('check failed')
+    await expect(isArchitectureTokensEnabled()).resolves.toBe(false)
+    error.mockRestore()
   })
 })
 

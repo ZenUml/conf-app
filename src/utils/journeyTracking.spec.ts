@@ -5,16 +5,19 @@ import {
   continueEditJourney,
   setEditJourneyMeta,
   getEditJourneyId,
+  endEditJourneyBeforeCommit,
 } from "@/utils/journeyTracking";
 import {
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
+  trackBeforeCommit,
 } from "@/utils/analytics/trackAnalyticsEvent";
 import { getEditorInputSummary } from "@/utils/analytics/editorMutationTelemetry";
 
 vi.mock("@/utils/analytics/trackAnalyticsEvent", () => ({
   trackAnalyticsEvent: vi.fn(),
   trackAnalyticsEventBeforeUnload: vi.fn(),
+  trackBeforeCommit: vi.fn(async () => undefined),
 }));
 vi.mock("@/utils/analytics/editorMutationTelemetry", () => ({
   getEditorInputSummary: vi.fn(() => ({})),
@@ -133,5 +136,40 @@ describe("macro_authoring_ended", () => {
     // The fallback consumed the journey — an explicit end must not double-report.
     endEditJourney("cancelled");
     expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+});
+
+// The failed-Publish path ends the journey right before view.submit, which can
+// destroy the iframe: on zenuml 2026-12-07 (Diagramly v2026.12.061816) two
+// Publishes produced one macro_authoring_ended; the forced-failure one was lost.
+describe("endEditJourneyBeforeCommit", () => {
+  beforeEach(() => {
+    endEditJourney("cancelled");
+    vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockReset();
+    vi.mocked(trackBeforeCommit).mockImplementation(async () => undefined);
+  });
+
+  it("sends macro_authoring_ended through trackBeforeCommit and resolves when it is handed off", async () => {
+    vi.mocked(trackBeforeCommit).mockClear();
+    let release!: () => void;
+    vi.mocked(trackBeforeCommit).mockImplementationOnce(() => new Promise<void>((r) => { release = r; }));
+    startEditJourney("macro-2", "macro", { macroType: "sequence", operationMode: "create" });
+    let settled = false;
+    const p = endEditJourneyBeforeCommit("saved").then(() => { settled = true; });
+    expect(getEditJourneyId()).toBeNull();
+    expect(trackBeforeCommit).toHaveBeenCalledWith("macro_authoring_ended", expect.objectContaining({ authoring_outcome: "saved" }));
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith("macro_authoring_ended", expect.anything());
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await p;
+    expect(settled).toBe(true);
+  });
+
+  it("resolves at once when no journey is open", async () => {
+    vi.mocked(trackBeforeCommit).mockClear();
+    await endEditJourneyBeforeCommit("saved");
+    expect(trackBeforeCommit).not.toHaveBeenCalled();
   });
 });

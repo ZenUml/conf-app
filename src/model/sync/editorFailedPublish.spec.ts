@@ -12,6 +12,12 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
 }));
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn(), trackBeforeCommit: vi.fn(async () => undefined) }));
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
+vi.mock('@/utils/journeyTracking', () => ({
+  getEditJourneyId: vi.fn(() => 'j1'),
+  endEditJourney: vi.fn(),
+  endEditJourneyBeforeCommit: vi.fn(async () => undefined),
+}));
+import { endEditJourneyBeforeCommit } from '@/utils/journeyTracking';
 vi.mock('@/EventBus', () => ({ default: { $emit: vi.fn(), $on: vi.fn(), $off: vi.fn() } }));
 
 import { commitEditorPublishAfterFailedWrite } from './editorFailedPublish';
@@ -49,6 +55,19 @@ describe('commitEditorPublishAfterFailedWrite', () => {
       configReferencesContent: false, error: new Error('x'),
     });
     expect(order).toEqual(['diagram_sync_deferred', 'submit']);
+  });
+
+  it('ends the journey through the unload-safe path and waits for it before view.submit', async () => {
+    const order: string[] = [];
+    (endEditJourneyBeforeCommit as any).mockImplementation(async () => { order.push('authoring_ended'); });
+    h.view.submit.mockImplementation(async () => { order.push('submit'); return undefined; });
+    await commitEditorPublishAfterFailedWrite({
+      diagram: { diagramType: 'sequence', code: 'A->B', draftKey: KEY },
+      context, macroType: 'sequence', draftKey: KEY, boundByDraftKey: false, pageId: '100',
+      configReferencesContent: false, error: new Error('x'),
+    });
+    expect(endEditJourneyBeforeCommit).toHaveBeenCalledWith('saved');
+    expect(order).toEqual(['authoring_ended', 'submit']);
   });
 
   it('binds a macro found by draftKey when its edit fails on a submittable surface', async () => {

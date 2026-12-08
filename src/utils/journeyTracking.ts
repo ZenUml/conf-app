@@ -1,4 +1,4 @@
-import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from '@/utils/analytics/trackAnalyticsEvent';
+import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 import { getEditorInputSummary } from '@/utils/analytics/editorMutationTelemetry';
 import type { AuthoringOutcome, MacroTypeValue, OperationMode } from '@/utils/analytics/catalog';
 
@@ -124,6 +124,22 @@ export function endEditJourney(reason: AuthoringOutcome): void {
 }
 
 /**
+ * endEditJourney for a caller that commits the macro right after (view.submit
+ * / view.close can destroy the iframe at once). Sends macro_authoring_ended by
+ * sendBeacon and resolves once it is handed off (bounded, see
+ * trackBeforeCommit). On zenuml 2026-12-07 the forced-failure Publish lost it.
+ */
+export function endEditJourneyBeforeCommit(reason: AuthoringOutcome): Promise<void> {
+  let sent: Promise<void> | void;
+  try {
+    sent = emitAuthoringEnded(reason, 'commit');
+  } finally {
+    endEditJourney(reason);
+  }
+  return Promise.resolve(sent).catch(() => undefined);
+}
+
+/**
  * Emit the one terminal event for this journey. Idempotent per journey: the
  * unload fallback and an explicit endEditJourney must not both report.
  *
@@ -132,7 +148,7 @@ export function endEditJourney(reason: AuthoringOutcome): void {
  * event is best-effort — it is the fallback for editors with no explicit cancel
  * hook, not a substitute for one.
  */
-function emitAuthoringEnded(reason: AuthoringOutcome, beforeUnload: boolean): void {
+function emitAuthoringEnded(reason: AuthoringOutcome, beforeUnload: boolean | 'commit'): Promise<void> | void {
   if (!currentEditJourneyId || ended) return;
   ended = true;
 
@@ -151,7 +167,9 @@ function emitAuthoringEnded(reason: AuthoringOutcome, beforeUnload: boolean): vo
   };
 
   try {
-    if (beforeUnload) {
+    if (beforeUnload === 'commit') {
+      return trackBeforeCommit('macro_authoring_ended', props);
+    } else if (beforeUnload) {
       void trackAnalyticsEventBeforeUnload('macro_authoring_ended', props);
     } else {
       trackAnalyticsEvent('macro_authoring_ended', props);

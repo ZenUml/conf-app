@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { commitFailedPublish, type FailedPublishInput } from './publishCommit';
+import { commitFailedPublish, DEFERRED_EVENT_WAIT_MS, type FailedPublishInput } from './publishCommit';
 import { localCopyStorageKey, readLocalCopy } from './localCopy';
 
 const KEY = 'abcdef0123456789abcd';
@@ -55,6 +55,37 @@ describe('commitFailedPublish (ADR-0013 5.1)', () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(await done).toBe('committed');
       expect(i.commit).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for the beforeCommit send (macro_authoring_ended) before the commit', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const i = input({
+      beforeCommit: () => new Promise<void>((r) => { release = () => { order.push('ended-sent'); r(); }; }),
+      commit: vi.fn(async () => { order.push('commit'); }),
+    });
+    const done = commitFailedPublish(i);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(i.commit).not.toHaveBeenCalled();
+    release();
+    expect(await done).toBe('committed');
+    expect(order).toEqual(['ended-sent', 'commit']);
+  });
+
+  it('shares one deadline between the deferred event and the beforeCommit send', async () => {
+    vi.useFakeTimers();
+    try {
+      const i = input({
+        track: vi.fn(() => new Promise<void>(() => {})) as any,
+        beforeCommit: () => new Promise<void>(() => {}),
+      });
+      const done = commitFailedPublish(i);
+      await vi.advanceTimersByTimeAsync(DEFERRED_EVENT_WAIT_MS + 10);
+      expect(i.commit).toHaveBeenCalledTimes(1);
+      expect(await done).toBe('committed');
     } finally {
       vi.useRealTimers();
     }

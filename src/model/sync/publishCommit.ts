@@ -27,8 +27,12 @@ export interface FailedPublishInput {
   body: Record<string, any>;
   /** Commit the macro: view.submit(config) or view.close(). Called last. */
   commit: () => Promise<unknown>;
-  /** Called after the local copy is proven, before the commit (sync draft clear). */
-  beforeCommit?: () => void;
+  /**
+   * Called after the local copy is proven, before the commit (draft clear,
+   * journey end). A returned promise is awaited within the same deadline as
+   * the deferred event: the commit can destroy the iframe.
+   */
+  beforeCommit?: () => void | Promise<void>;
   /**
    * trackBeforeCommit in the app; injected for tests. The deferred event is
    * awaited before the commit (#112): the commit can destroy the iframe.
@@ -40,7 +44,7 @@ export interface FailedPublishInput {
   failure?: LocalCopyFailure;
 }
 
-/** Upper bound on waiting for the deferred event before the commit. */
+/** Upper bound on waiting for the events sent before the commit (shared). */
 export const DEFERRED_EVENT_WAIT_MS = 1500;
 
 async function settleWithin(p: void | Promise<void>, ms: number): Promise<void> {
@@ -92,15 +96,23 @@ export async function commitFailedPublish(input: FailedPublishInput): Promise<Fa
   }
   const err: any = input.error;
   const status = err?.status ?? err?.statusCode;
-  // Awaited, bounded: the commit below can destroy the iframe (#112).
+  // Awaited, bounded by one shared deadline: the commit below can destroy the
+  // iframe (#112).
+  const deadline = Date.now() + DEFERRED_EVENT_WAIT_MS;
   await settleWithin(track('diagram_sync_deferred', {
     ...base,
     sync_state: copy.state,
     ...(input.failure ? { failure_reason: input.failure } : {}),
     ...(typeof status === 'number' ? { http_status: status } : {}),
     ...(err?.errorShape ? { error_shape: err.errorShape } : {}),
-  }), DEFERRED_EVENT_WAIT_MS);
-  input.beforeCommit?.();
+  }), deadline - Date.now());
+  let before: void | Promise<void>;
+  try {
+    before = input.beforeCommit?.();
+  } catch {
+    // telemetry and draft clearing must not block the commit
+  }
+  await settleWithin(before, Math.max(0, deadline - Date.now()));
   try {
     await input.commit();
     return 'committed';

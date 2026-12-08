@@ -81,12 +81,19 @@ export function __resetPageLeavingForTests(): void {
  * the product failed. The Forge bridge rejects with ConnectionClosedError (sometimes a
  * plain `{ code: 'CONNECTION_CLOSED' }` object) once the host has destroyed the iframe,
  * which happens when the reader moves to another page while the metrics refresh is in
- * flight (#1135). Kept as a `warning`, so it stays countable but is not an error event.
+ * flight (#1135); a fetch aborted after `pagehide` is the same case (#1136). Kept as a
+ * `warning`, so it stays countable but is not an error event.
  */
 export function isTeardownFailure(e: unknown): boolean {
   const failure = e as { name?: unknown; code?: unknown } | null;
-  return failure?.name === 'ConnectionClosedError' || failure?.code === 'CONNECTION_CLOSED';
+  if (failure?.name === 'ConnectionClosedError' || failure?.code === 'CONNECTION_CLOSED') return true;
+  // #1136: the browser aborts a fetch in flight when the page is left. Only after
+  // `pagehide`: the same TypeError on a page that is still open is a real network failure.
+  return pageLeaving && e instanceof TypeError && FETCH_ABORT_MESSAGE.test(e.message);
 }
+
+/** Chromium, Safari and Firefox wording of a fetch that never got a response. */
+const FETCH_ABORT_MESSAGE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/;
 
 export class MacroMetrics {
   constructor(

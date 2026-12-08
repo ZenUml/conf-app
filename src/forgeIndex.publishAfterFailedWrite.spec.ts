@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   createAttachment: vi.fn(),
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(async () => undefined),
   isInserting: vi.fn(),
   isConfiguring: vi.fn(),
   view: { close: vi.fn(), submit: vi.fn() },
@@ -67,7 +68,7 @@ vi.mock('@/utils/analytics/renderPerf', () => ({
   markContentSource: vi.fn(),
   time: vi.fn(async (_phase, action) => action()),
 }));
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent }));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent, trackBeforeCommit: h.trackBeforeCommit }));
 vi.mock('@/utils/cohorts/userCohorts', () => ({ refreshUserCohortsIfStale: vi.fn() }));
 vi.mock('@/utils/whatsNew/state', () => ({ markWhatsNewAudience: vi.fn() }));
 vi.mock('@/utils/renderGate/maybeGateViewerRender', () => ({
@@ -173,7 +174,7 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(names).toContain('publish-committing');
     expect(names).not.toContain('save-error');
     expect(names).not.toContain('save-failed-transient');
-    expect(h.trackAnalyticsEvent).toHaveBeenCalledWith('diagram_sync_deferred', expect.objectContaining({ operation_mode: 'create', sync_state: 'not_synced' }));
+    expect(h.trackBeforeCommit).toHaveBeenCalledWith('diagram_sync_deferred', expect.objectContaining({ operation_mode: 'create', sync_state: 'not_synced' }));
   });
 
   it('does not commit and interrupts when the local copy cannot be kept (P3)', async () => {
@@ -264,7 +265,7 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     let after = 0;
     h.view.submit.mockImplementation(async () => {
       const { default: EventBus } = await import('@/EventBus');
-      const before = vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length;
+      const before = vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length + h.trackBeforeCommit.mock.calls.length;
       await Promise.resolve();
       after = before;
     });
@@ -272,7 +273,7 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     await save();
     await new Promise((r) => setTimeout(r, 0));
     const { default: EventBus } = await import('@/EventBus');
-    expect(vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length).toBe(after);
+    expect(vi.mocked(EventBus.$emit).mock.calls.length + h.trackAnalyticsEvent.mock.calls.length + h.trackBeforeCommit.mock.calls.length).toBe(after);
   });
 
   it('a failed edit of an existing diagram keeps a copy keyed by content id with its base version, then closes', async () => {

@@ -26,6 +26,7 @@ import {
   UIComponent,
 } from '@/utils/upgradeTracking';
 import type { Surface } from '@/utils/analytics/catalog';
+import { paywallGateEvaluatedSampleRate } from '@/utils/analytics/eventSampling';
 import { isBylineModal } from '@/utils/paywall/modalOrigin';
 import {
   isPageEditorEditBlocked,
@@ -102,7 +103,7 @@ function trackGateEvaluated(
   gateFired: boolean,
 ): void {
   if (!globals.apWrapper.isLite()) return;
-  trackUpgradeEvent(UpgradeEventName.PAYWALL_GATE_EVALUATED, {
+  const props = {
     ...getUpgradeContext(),
     surface: surfaceForActionType(actionType),
     action_type: actionType,
@@ -114,6 +115,15 @@ function trackGateEvaluated(
     space_paid: customerSuccess.spacePaid.value,
     space_paid_scope: customerSuccess.spacePaidSource.value,
     is_lite: true,
+  };
+  // Routine non-firing decisions go out at 10% with sample_rate; fired gates,
+  // failed reads, anomalies and suspected bypasses at 100% (eventSampling.ts).
+  // Only the send is sampled: the gate decision above is already made.
+  const rate = paywallGateEvaluatedSampleRate(props);
+  if (rate < 1 && Math.random() >= rate) return;
+  trackUpgradeEvent(UpgradeEventName.PAYWALL_GATE_EVALUATED, {
+    ...props,
+    ...(rate < 1 ? { sample_rate: rate } : {}),
   });
 }
 

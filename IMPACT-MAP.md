@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **77 个 Feature、49 个 Interface**（编号到 F78，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **78 个 Feature、49 个 Interface**（编号到 F79，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -134,6 +134,7 @@
 | [F70 下载诊断信息](#f70) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F71 宏内容独立查看与全屏导航](#f71) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F78 Mermaid 图上编辑](#f78) | · | · | G | G | · | · | · | · | · | · | · | · | · |
+| [F79 入口曝光上报](#f79) | A | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## 矩阵 B · 查看、引用与输出
 
@@ -211,6 +212,7 @@
 | [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · | · |
 | [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
+| [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
@@ -827,9 +829,9 @@
 
 **交互面**：`plan-usage` ●；`page-banner` ↗。
 
-**契约与边界**：Plan and usage 接收 `/api/plan-usage` 的站点统计及空间计数，显示陈旧提示；此公开遥测读取只用于展示，不能作为付款／许可判断。页面仅在计数达到或超过 100 的行显示空间购买候选，随后用独立、已认证的批量 `/api/space-status` 查询许可状态。只有明确 `isPaid=false` 且 `decisionKnown=true` 的行可购买；已付费（含用户级许可）、未知或 pending 状态均不提供购买操作。该行操作面向任何能打开此页面的人，不继承 banner 的 space-admin 限制。Page banner 的 View plan and usage 跳转到此入口。统计数值不是某页面的图表内容清单。既有共享单空间状态语义及 `useCustomerSuccessService` 的 `enterpriseBundleCheckout` 构造器继续复用。
+**契约与边界**：Plan and usage 接收 `/api/plan-usage` 的站点统计及空间计数，显示陈旧提示；此公开遥测读取只用于展示，不能作为付款／许可判断。页面仅在计数达到或超过 100 的行显示空间购买候选，随后用独立、已认证的批量 `/api/space-status` 查询许可状态。只有明确 `isPaid=false` 且 `decisionKnown=true` 的行可购买；已付费（含用户级许可）、未知或 pending 状态均不提供购买操作。该行操作面向任何能打开此页面的人，不继承 banner 的 space-admin 限制。Page banner 的 View plan and usage 跳转到此入口。统计数值不是某页面的图表内容清单。既有共享单空间状态语义及 `useCustomerSuccessService` 的 `enterpriseBundleCheckout` 构造器继续复用。 **示例页排除（第 212 项）**：空间计数不含安装示例页创建的图表，即 body 的 `samplePageId` 等于自身 `pageId` 的自定义内容。复制到其他页面的示例图（`samplePageId` 不等于新页面）和用户在示例页上新建的图（无该字段）照常计数。判断函数只有一个（`isSamplePageDiagram`），每日快照（`macro-count-snapshot`）和前端 `MacroMetrics` 两个写入方共用；F54 付费墙、F57 Fullscreen 恢复和 agent-link 读同一个 KV 计数，所以随之一致。已有站点在下一次快照时整体替换空间计数，多算的部分减回；由前端维护计数的空间在下一次保存或缓存未命中时重算。v1 CQL 回退路径没有 `pageId`，不做排除。F53 的页面清单照常列出示例图，它本来就注明可能与站点计数不一致。
 
-**代码证据**：[src/components/PlanUsage/PlanUsage.vue:181](src/components/PlanUsage/PlanUsage.vue#L181)；[src/components/PlanUsage/PlanUsage.vue:189](src/components/PlanUsage/PlanUsage.vue#L189)；[src/components/PlanUsage/PlanUsage.vue:191](src/components/PlanUsage/PlanUsage.vue#L191)；[src/components/PlanUsage/PlanUsage.vue:204](src/components/PlanUsage/PlanUsage.vue#L204)；[src/components/PlanUsage/PlanUsage.vue:282](src/components/PlanUsage/PlanUsage.vue#L282)；[src/apis/spaceStatuses.ts:5](src/apis/spaceStatuses.ts#L5)；[functions/api/plan-usage.ts:1](functions/api/plan-usage.ts#L1)；[functions/api/space-status.ts:20](functions/api/space-status.ts#L20)；[src/composables/useCustomerSuccessService.ts:1](src/composables/useCustomerSuccessService.ts#L1)；[src/composables/useCustomerSuccessService.ts:88](src/composables/useCustomerSuccessService.ts#L88)；[src/utils/paywall/enterpriseBundleCheckout.ts:2](src/utils/paywall/enterpriseBundleCheckout.ts#L2)；[src/components/UpgradePrompt/PaywallWarningBanner.vue:184](src/components/UpgradePrompt/PaywallWarningBanner.vue#L184)。
+**代码证据**：[src/utils/samplePageContent.ts:8](src/utils/samplePageContent.ts#L8)；[src/macro-count-snapshot.ts:600](src/macro-count-snapshot.ts#L600)；[src/services/MacroMetrics.ts:149](src/services/MacroMetrics.ts#L149)；[src/components/PlanUsage/PlanUsage.vue:181](src/components/PlanUsage/PlanUsage.vue#L181)；[src/components/PlanUsage/PlanUsage.vue:189](src/components/PlanUsage/PlanUsage.vue#L189)；[src/components/PlanUsage/PlanUsage.vue:191](src/components/PlanUsage/PlanUsage.vue#L191)；[src/components/PlanUsage/PlanUsage.vue:204](src/components/PlanUsage/PlanUsage.vue#L204)；[src/components/PlanUsage/PlanUsage.vue:282](src/components/PlanUsage/PlanUsage.vue#L282)；[src/apis/spaceStatuses.ts:5](src/apis/spaceStatuses.ts#L5)；[functions/api/plan-usage.ts:1](functions/api/plan-usage.ts#L1)；[functions/api/space-status.ts:20](functions/api/space-status.ts#L20)；[src/composables/useCustomerSuccessService.ts:1](src/composables/useCustomerSuccessService.ts#L1)；[src/composables/useCustomerSuccessService.ts:88](src/composables/useCustomerSuccessService.ts#L88)；[src/utils/paywall/enterpriseBundleCheckout.ts:2](src/utils/paywall/enterpriseBundleCheckout.ts#L2)；[src/components/UpgradePrompt/PaywallWarningBanner.vue:184](src/components/UpgradePrompt/PaywallWarningBanner.vue#L184)。
 
 **验证状态**：候选源码 `a87551e99388d2a548ba837609b1d6c7a0037555` 的 Storybook（混合、pending、empty、unknown 行状态及 Fullscreen）、Forge Tunnel（SD 行）和 CI 部署 staging（两条 unpaid 行，含恰好 100 条；两个不同空间键生成不同 Stripe 跳转目标）均已观察；只验证了跳转目标，未付款。可审阅的 staging UI 证据：[PR 1192](https://github.com/ZenUml/conf-app/blob/59a61fc990aeeabe04c7979eaf4c394dd111d4c8/pr-1192/staging-ui-evidence.md)。
 
@@ -1144,6 +1146,22 @@
 
 **代码证据**：[src/components/Workspace.vue:189](src/components/Workspace.vue#L189)；[src/components/Workspace.vue:204](src/components/Workspace.vue#L204)；[src/forgeIndex.ts:1185](src/forgeIndex.ts#L1185)；[src/model/globals/forgeGlobal.ts:246](src/model/globals/forgeGlobal.ts#L246)；[src/components/Mermaid.vue:84](src/components/Mermaid.vue#L84)；[src/components/Mermaid.vue:216](src/components/Mermaid.vue#L216)；[src/utils/mermaid/mermaidConfig.ts:9](src/utils/mermaid/mermaidConfig.ts#L9)；[src/features/mermaidInlineEdit/ui/surface.ts:12](src/features/mermaidInlineEdit/ui/surface.ts#L12)；[src/features/mermaidInlineEdit/index.ts:26](src/features/mermaidInlineEdit/index.ts#L26)；[src/features/mermaidInlineEdit/types.ts:175](src/features/mermaidInlineEdit/types.ts#L175)；[src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts:333](src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts#L333)；[src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts:364](src/features/mermaidInlineEdit/sourcemap/getFlowchartSourceMap.ts#L364)；[src/features/mermaidInlineEdit/ui/controller.ts:852](src/features/mermaidInlineEdit/ui/controller.ts#L852)；[src/features/mermaidInlineEdit/ui/controller.ts:863](src/features/mermaidInlineEdit/ui/controller.ts#L863)；[src/features/mermaidInlineEdit/ui/sourceSelection.ts:14](src/features/mermaidInlineEdit/ui/sourceSelection.ts#L14)；[src/components/Editor/mermaidSourceSelection.ts:5](src/components/Editor/mermaidSourceSelection.ts#L5)；[src/components/Editor/Editor.vue:85](src/components/Editor/Editor.vue#L85)；[src/features/mermaidInlineIntro/seen.ts:10](src/features/mermaidInlineIntro/seen.ts#L10)；[src/features/mermaidInlineIntro/useMermaidInlineIntro.ts:48](src/features/mermaidInlineIntro/useMermaidInlineIntro.ts#L48)；[tests/e2e-tests/tests/insert/mermaid-inline-edit.spec.ts:120](tests/e2e-tests/tests/insert/mermaid-inline-edit.spec.ts#L120)。
 
+
+<a id="f79"></a>
+### F79 · 入口曝光上报 — `entry-point-exposure`
+
+**能力**：在能让人发现或插入我们宏的入口被展示时（曝光，不是点击）发送 `entry_point_exposed`，让新客户漏斗能区分“从未看到入口”和“看到了但没用”。
+
+**交互面**：`page-editor` A（斜杠菜单与宏浏览器，后端图标请求）；`dashboard` A（Apps 菜单里的应用页）；`get-started` A；`api-dashboard` A（AsyncAPI My API Documents）；`home-feed` A。
+
+**契约与边界**：
+- `page-editor`：Confluence 在斜杠菜单或宏浏览器列出我们的宏时，以跨站 `<img>` 请求 `/macro-icon/<name>.png`，后端写一行 D1 `MacroIconRequest`。同一站点、同一变体、同一 UTC 日的第一行发送一次事件（`entry_point_surface: insert_menu`，`exposure_window: site_variant_utc_day`），`distinct_id` 是 `site:<domain>`：请求不带用户，所以只有租户身份。不受 `macro_icon_requested` 每日 1,000 条上限和 12 月 10% 采样影响。只覆盖从后端加载图标的变体：Lite、Diagramly、Full（本 PR 起）；AsyncAPI 和 Embed 宏仍用打包图标，没有曝光。
+- 浏览器入口：Home 卡片、Admin Get Started、Apps 菜单应用页、AsyncAPI 空间页，在 Forge 上下文就绪后、挂载 UI 前发送；每账户 × 站点 × 入口 × 浏览器每 30 天一次（localStorage `entry_point_exposed-<site>`），带用户身份；没有 accountId 不发送；存储失败不发送，不抛错。
+- 不采样（`OCTOBER_RETAINED_EVENTS`，不在 12 月紧急采样名单）。
+- 不覆盖：页面 byline 入口（Confluence 自己渲染，iframe 只在点击后启动；用图标信标会按每次页面浏览计数，超出 D1 每日上限）；`View as diagram` byline（同理）。其他入口已有各自曝光事件：`insert_hint_shown`（page-banner）、`unplaced_banner_shown`、`page_editor_opened`（仅 Lite）。
+- **验证状态（本 PR）**：单元测试覆盖去重、身份、采样和路由顺序；UI 和事件到达见 PR 证据。
+
+**代码证据**：[functions/macro-icon/[name].ts](functions/macro-icon/[name].ts)；[src/utils/analytics/entryPointExposed.ts](src/utils/analytics/entryPointExposed.ts)；[src/routes/homepageFeed.ts](src/routes/homepageFeed.ts)；[src/routes/getStarted.ts](src/routes/getStarted.ts)；[src/routes/asyncApiDashboard.ts](src/routes/asyncApiDashboard.ts)；[scripts/forge-wizard.mjs](scripts/forge-wizard.mjs)。
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |

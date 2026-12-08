@@ -72,7 +72,16 @@ After exit 0 (or exit 2), spot check only the `behavioral` lines in the delta fi
 .claude/skills/release-app/scripts/release.sh <variant> --spot-check na --note "<why this variant cannot reach the change>"
 ```
 
-- A check that calls an MCP endpoint (render `https://zenuml.com/mcp`, headless `https://conf-lite.zenuml.com/agent-link/mcp`) goes through `node scripts/ci/mcp-verify.mjs <endpoint>` (headless: add `--bearer-env <VAR>` and `--tool <name> --args '<json>'`). It sends the `MCP_INTERNAL_PROBE_KEY` probe key (env or `.env.forge.local`) and refuses to run without it, so the server records the calls as `internal_probe: true`. Do not use curl or a connector: the clientInfo name alone does not mark a call internal, and an unmarked call counts as a customer in MCP usage.
+- A check that calls an MCP endpoint goes through the `MCP Release Verify` workflow, which holds the `MCP_INTERNAL_PROBE_KEY` probe key as a repository secret; no local key is needed:
+
+  ```bash
+  gh workflow run mcp-release-verify.yml --ref main -f targets=all [-f expected=<full SHA or tag>]
+  sleep 5; RUN=$(gh run list --workflow mcp-release-verify.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+  gh run watch "$RUN" --exit-status; gh run view "$RUN" --json jobs --jq '.jobs[0].url'
+  ```
+
+  `targets`: `render` (`https://zenuml.com/mcp`), `render-conf-lite` (`https://conf-lite.zenuml.com/mcp`), `headless-lite` (`https://conf-lite.zenuml.com/agent-link/mcp`) or `all`. `expected` is compared with the render Worker's `/mcp/health` commit; production Pages exposes no commit, so the headless row says so. The job summary has one row per target (result, server, deployed commit, UTC time); cite the run URL in the spot-check note. Render targets run initialize, tools/list and `render_diagram`. Actions has no user OAuth token, so `headless-lite` checks only the OAuth discovery documents and the 401 challenge, and its summary marks the authenticated tools SKIPPED. When the release changes a headless tool, also run that tool locally: `node scripts/ci/mcp-verify.mjs https://conf-lite.zenuml.com/agent-link/mcp --bearer-env <VAR> --tool <name> --args '<json>'`, which needs the key in env or `.env.forge.local` (optional otherwise). Without a key and token, record the headless tool check as not verified rather than `pass`.
+- Do not use curl or a connector against an MCP endpoint: the clientInfo name alone does not mark a call internal, and an unmarked call counts as a customer in MCP usage.
 - `na` when a behavioral path cannot be reached in this variant, or `behavioral` is 0. The note names the reason.
 - A UI assertion that could not be driven is not `pass`. Record `na` only when the variant truly cannot reach the change; otherwise stop and report the blocker.
 - The line goes on the variant's latest published release as `Spot check: PASS|N/A — <note>`. Re-running replaces it.

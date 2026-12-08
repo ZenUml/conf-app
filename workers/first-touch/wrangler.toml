@@ -1,5 +1,5 @@
 # First-touch email for new conf-app installs. See index.ts.
-# Deploy: npx wrangler deploy -c workers/first-touch/wrangler.toml
+# Deploy: CI (.github/workflows/first-touch-deploy.yml) on main; manual: npx wrangler deploy -c workers/first-touch/wrangler.toml
 # Dry run against live data (reads Marketplace, Gmail and KV; writes and sends nothing):
 #   npx wrangler dev -c workers/first-touch/wrangler.toml --remote --test-scheduled --var DRY_RUN:1
 #   curl "http://localhost:8787/__scheduled?cron=0+23+*+*+*"
@@ -18,7 +18,7 @@ crons = ["0 23 * * *"]
 REPORT_TO = "peng@zenuml.com"
 WINDOW_DAYS = "3"
 
-# Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` prefix.
+# Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` and `insert-hint:site:` prefixes.
 [[kv_namespaces]]
 binding = "KV"
 id = "fe9042cb20994651b0a2ef9e68f9037c"

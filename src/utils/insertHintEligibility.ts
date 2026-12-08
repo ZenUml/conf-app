@@ -1,5 +1,5 @@
 import globals from '@/model/globals';
-import { isInsertHintEnabled } from '@/apis/aiTitleFeatureFlag';
+import { resolveInsertHintRollout, type InsertHintRollout } from '@/apis/aiTitleFeatureFlag';
 import { forgeRequest } from '@/utils/requestUtil';
 import { INSERT_HINT_CYCLE_DAYS, markInsertHintActiveUntil } from '@/utils/insertHint';
 
@@ -9,7 +9,8 @@ import { INSERT_HINT_CYCLE_DAYS, markInsertHintActiveUntil } from '@/utils/inser
  * host keeps the frame empty until this resolves and shows the strip only on
  * `eligible`.
  *
- * - `flag-off`: the site is not on the `insert-hint-enabled` rollout list.
+ * - `flag-off`: the site is not on the `insert-hint-enabled` rollout list,
+ *   neither by a site rule nor as a new install (resolveInsertHintRollout).
  * - `eligible`: never created a diagram of this app here (`never_creator`), or
  *   the newest one is more than INSERT_HINT_CYCLE_DAYS days old (`lapsed_creator`).
  * - `active-creator`: created a diagram within the cycle; not shown. Remembered
@@ -19,7 +20,7 @@ import { INSERT_HINT_CYCLE_DAYS, markInsertHintActiveUntil } from '@/utils/inser
  */
 export type InsertHintAudience = 'never_creator' | 'lapsed_creator';
 export type InsertHintEligibility =
-  | { status: 'eligible'; audience: InsertHintAudience }
+  | { status: 'eligible'; audience: InsertHintAudience; rollout: InsertHintRollout }
   | { status: 'active-creator' }
   | { status: 'flag-off' }
   | { status: 'unknown' };
@@ -32,7 +33,8 @@ export function buildInsertHintCreatorCql(types: string[]): string {
 }
 
 export async function resolveInsertHintEligibility(): Promise<InsertHintEligibility> {
-  if (!(await isInsertHintEnabled())) return { status: 'flag-off' };
+  const rollout = await resolveInsertHintRollout();
+  if (!rollout) return { status: 'flag-off' };
   try {
     const types = globals.apWrapper.getMacroContentTypes();
     if (!types.length) return { status: 'unknown' };
@@ -44,7 +46,7 @@ export async function resolveInsertHintEligibility(): Promise<InsertHintEligibil
       `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=1&expand=content.history`,
     );
     if (!Array.isArray(search?.results)) return { status: 'unknown' };
-    if (search.results.length === 0) return { status: 'eligible', audience: 'never_creator' };
+    if (search.results.length === 0) return { status: 'eligible', audience: 'never_creator', rollout };
     const created = Date.parse(search.results[0]?.content?.history?.createdDate);
     if (!Number.isFinite(created)) return { status: 'unknown' };
     const activeUntil = created + CYCLE_MS;
@@ -52,7 +54,7 @@ export async function resolveInsertHintEligibility(): Promise<InsertHintEligibil
       markInsertHintActiveUntil(activeUntil);
       return { status: 'active-creator' };
     }
-    return { status: 'eligible', audience: 'lapsed_creator' };
+    return { status: 'eligible', audience: 'lapsed_creator', rollout };
   } catch (e) {
     console.warn('[insert-hint] creator search failed', e);
     return { status: 'unknown' };

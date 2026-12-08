@@ -821,6 +821,27 @@ export type AnalyticsProperties = {
   // ('page_read_failed', 'page_write_failed'). Absent for the others, which
   // never made a request that returned one.
   http_status?: number;
+  // Sample page (src/sample-page.js, server-side). editors_30d: distinct last
+  // editors in the chosen space over 30 days (sample_page_created).
+  // failed_step: draft | custom_content | publish | search | pages | spaces |
+  // space permissions (sample_page_skipped reason=failed). removal: trashed |
+  // archived | deleted, and days_since_created (sample_page_removed).
+  editors_30d?: number;
+  // Sample-page experiment arm: treatment (page created) or holdout (no page,
+  // stable SHA-256 split of the site with HOLDOUT_SALT in
+  // src/sample-page-variants.js). On _created, _removed and _skipped
+  // reason=holdout.
+  group?: "treatment" | "holdout";
+  // sample_page_skipped reason=existing_usage: which of our Confluence apps
+  // already has diagrams on the site (full_or_diagramly: only macro keys the
+  // two apps share were found), and how it was found (content_type: custom
+  // content of an installed app; macro: macros on pages, which also covers an
+  // uninstalled app).
+  existing_product?: "lite" | "full" | "diagramly" | "full_or_diagramly";
+  existing_via?: "content_type" | "macro";
+  failed_step?: string;
+  removal?: "trashed" | "archived" | "deleted";
+  days_since_created?: number;
   // Diagram locations (Plan and usage, plan_usage_locations_*). Counts and
   // outcomes only: no page ids, page titles, search text or space keys, which
   // are customer content. `page_index` counts fetched batches from 0.
@@ -876,6 +897,17 @@ export type AnalyticsProperties = {
   // created no diagram of this app on this site; 'lapsed_creator' last created
   // more than 30 days ago. Active creators are not shown the banner.
   insert_hint_audience?: 'never_creator' | 'lapsed_creator';
+  // All insert_hint_* events: how the site got the hint. 'site_rule' = a
+  // hand-kept installContext rule of the insert-hint-enabled flag;
+  // 'new_install' = enabled by the first-touch worker for a new install
+  // (attribute rule insertHintAuto = new-install). Events before 2026-12-08
+  // have no value and are all site_rule.
+  insert_hint_rollout?: 'site_rule' | 'new_install';
+  // entry_point_exposed: which entry point was shown, and the dedupe window.
+  entry_point_surface?: 'insert_menu' | 'homepage_feed' | 'admin_get_started' | 'apps_page' | 'space_page';
+  exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
+  // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
+  exposure_cycle_start?: string;
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
@@ -1051,6 +1083,8 @@ export type AnalyticsProperties = {
   // the macro lives on a page tagged with the `diagramly-demo-page` page
   // property. See utils/analytics/demoPageStatus.ts.
   is_demo_page?: boolean;
+  // macro_* on the sample page created at install (page property sample-diagrams).
+  is_sample_page?: boolean;
   // Export PNG dialog (export_png_succeeded / export_png_failed —
   // ExportModal.vue). `method` = delivery path the PNG went out through;
   // `background` mirrors the ExportState background option value

@@ -13,11 +13,12 @@ import {
   SESSION_REPLAY_CONFIG_TIMEOUT_MS,
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
+  trackBeforeCommit,
 } from "./trackAnalyticsEvent";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay } from "./clarityReplay";
 import { normalizeProductType } from "./productType";
-import { isCurrentPageDemoPage } from "./demoPageStatus";
+import { getCurrentPageMarkers } from "./demoPageStatus";
 import { EVENT_SAMPLE_RATES } from "./eventSampling";
 
 vi.mock("./mixpanelClient", () => ({
@@ -45,7 +46,7 @@ vi.mock("./clarityReplay", () => ({
 }));
 
 vi.mock("./demoPageStatus", () => ({
-  isCurrentPageDemoPage: vi.fn(),
+  getCurrentPageMarkers: vi.fn(),
 }));
 
 vi.mock("@/model/globals/forgeGlobal", () => ({
@@ -213,7 +214,7 @@ describe("trackAnalyticsEvent", () => {
       percent: 0,
       source: "off",
     });
-    vi.mocked(isCurrentPageDemoPage).mockResolvedValue(false);
+    vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: false, sample: false });
   });
 
   afterEach(() => {
@@ -1838,8 +1839,8 @@ describe("trackAnalyticsEvent", () => {
         environmentType: "production",
         extension: { content: { id: "page-789" } },
       } as any;
-      vi.mocked(isCurrentPageDemoPage).mockImplementation(
-        () => new Promise<boolean>(() => {}),
+      vi.mocked(getCurrentPageMarkers).mockImplementation(
+        () => new Promise<{ demo: boolean; sample: boolean }>(() => {}),
       );
 
       const tracking = _awaitableTrackAnalyticsEvent("macro_edit_started", {
@@ -1861,9 +1862,34 @@ describe("trackAnalyticsEvent", () => {
       );
       const [, properties] = vi.mocked(mixpanel.track).mock.calls.at(-1)!;
       expect(properties).not.toHaveProperty("is_demo_page");
+      expect(properties).not.toHaveProperty("is_sample_page");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(["macro_viewed", "macro_create_succeeded", "macro_save_succeeded"] as const)(
+    "marks %s on the sample page with is_sample_page",
+    async (eventName) => {
+      vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: false, sample: true });
+      await _awaitableTrackAnalyticsEvent(eventName, { feature_area: "macro", surface: "viewer", macro_type: "sequence" } as any);
+      const [, properties] = vi.mocked(mixpanel.track).mock.calls.at(-1)!;
+      expect(properties).toMatchObject({ is_sample_page: true });
+      expect(properties).not.toHaveProperty("is_demo_page");
+    },
+  );
+
+  it("adds no sample-page property off the sample page or on non-macro events", async () => {
+    vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: true, sample: false });
+    await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer", macro_type: "sequence" } as any);
+    let [, properties] = vi.mocked(mixpanel.track).mock.calls.at(-1)!;
+    expect(properties).toMatchObject({ is_demo_page: true });
+    expect(properties).not.toHaveProperty("is_sample_page");
+
+    vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: false, sample: true });
+    await _awaitableTrackAnalyticsEvent("sample_page_viewed", { feature_area: "sample_page", surface: "viewer", page_id: "p" } as any);
+    [, properties] = vi.mocked(mixpanel.track).mock.calls.at(-1)!;
+    expect(properties).not.toHaveProperty("is_sample_page");
   });
 
   it("still sends the authoring event when replay startup throws", async () => {
@@ -2028,6 +2054,21 @@ describe("trackAnalyticsEvent", () => {
           surface: "viewer",
         })
       ).resolves.not.toThrow();
+    });
+  });
+
+  // #112: diagram_sync_deferred, fired just before view.submit, never reached
+  // Mixpanel on a create; the default batch queue (5 s flush) died with the
+  // iframe.
+  describe("trackBeforeCommit", () => {
+    it("sends with the sendBeacon transport, unbatched", async () => {
+      vi.mocked(mixpanel.track).mockReset();
+      await trackBeforeCommit("diagram_sync_deferred", { feature_area: "macro", surface: "editor" });
+      expect(mixpanel.track).toHaveBeenCalledWith(
+        "diagram_sync_deferred",
+        expect.any(Object),
+        { transport: "sendBeacon", send_immediately: true }
+      );
     });
   });
 

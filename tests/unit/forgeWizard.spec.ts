@@ -455,7 +455,7 @@ describe('forge-wizard manifest preview helpers', () => {
     // asyncapi keeps the Connect lifecycle module — it still serves legacy
     // Connect (my-api / AsyncAPI-Conf-V2) installs.
     expect(desc).not.toContain('Remove Connect lifecycle module (connectModules)')
-    expect(desc).toContain('Remove Lite snapshot and Diagramly demo schedules from AsyncAPI')
+    expect(desc).toContain('Remove Lite snapshot, Diagramly demo schedules and the sample-page triggers from AsyncAPI')
 
     const yq = getManifestEditYqArgs('asyncapi').map((x) => x.expr)
     expect(yq).not.toContain('del(.connectModules)')

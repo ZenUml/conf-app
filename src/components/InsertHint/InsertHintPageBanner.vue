@@ -15,6 +15,7 @@ import { view } from '@forge/bridge';
 import { startClarityReplayFor, trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { markInsertHintDismissed, recordInsertHintImpression } from '@/utils/insertHint';
 import { resolveInsertHintEligibility, type InsertHintAudience } from '@/utils/insertHintEligibility';
+import type { InsertHintRollout } from '@/apis/aiTitleFeatureFlag';
 import InsertHintStrip from './InsertHintStrip.vue';
 import type { InsertHintSwitchSource, InsertHintTabId } from './insertHintTabs';
 
@@ -34,6 +35,7 @@ onMounted(async () => {
   const result = await resolveInsertHintEligibility();
   if (result.status === 'eligible') {
     audience = result.audience;
+    rollout = result.rollout;
     eligible.value = true;
     return;
   }
@@ -46,6 +48,7 @@ onMounted(async () => {
 
 let tab: InsertHintTabId = 'mermaid';
 let audience: InsertHintAudience | undefined;
+let rollout: InsertHintRollout | undefined;
 let shownAt = 0;
 let impression = 0;
 
@@ -54,7 +57,7 @@ function track(
   extra: Record<string, unknown> = {},
 ) {
   // Counts and kinds only: no page, title or account in the properties.
-  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, insert_hint_audience: audience, insert_hint_design: 'strip', ...extra } as never);
+  trackAnalyticsEvent(name, { feature_area: 'insert_hint', surface: 'page_banner', insert_hint_tab: tab, insert_hint_audience: audience, insert_hint_rollout: rollout, insert_hint_design: 'strip', ...extra } as never);
 }
 
 function onShown() {

@@ -15,7 +15,13 @@ export const RULE = "tests/unit/analyticsPropertyRegistry.spec.ts";
  * Mixpanel's values and are refused.
  */
 export const TRANSPORT_KEYS = new Set(["token", "time", "distinct_id"]);
-export const TRANSPORT_FILES = new Set(["functions/service/mixpanelService.ts", "src/export.js"]);
+// src/sample-page-analytics.js: the sample-page Forge function's /import
+// transport, the same shape as src/export.js.
+export const TRANSPORT_FILES = new Set([
+  "functions/service/mixpanelService.ts",
+  "src/export.js",
+  "src/sample-page-analytics.js",
+]);
 
 export interface Baseline {
   /** Unregistered names sent before this check, by name: the files allowed to send them. */

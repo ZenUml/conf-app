@@ -189,4 +189,50 @@ describe('feature-flags onRequestGet', () => {
       expect(body.PAYWALL_EXEMPT).toBe(true);
     });
   });
+
+  // New installs that the first-touch worker enabled for the insert hint
+  // (docs/features/insert-hint.md, "New installs"). One key per site:
+  // `insert-hint:site:<subdomain>` = { products: [...] , ... }.
+  describe('INSERT_HINT_AUTO', () => {
+    const ask = (kv: Record<string, string>, client = 'example-tenant') =>
+      onRequestGet(makeContext({ client, features: 'INSERT_HINT_AUTO' }, kv)).then((r) => r.json() as Promise<Record<string, unknown>>);
+
+    it('returns the products the site was enabled for', async () => {
+      const body = await ask({ 'insert-hint:site:example-tenant': JSON.stringify({ products: ['lite'], enabled_at: '2026-12-08T00:00:00Z' }) });
+      expect(body.INSERT_HINT_AUTO).toEqual(['lite']);
+    });
+
+    it('keeps only known product names', async () => {
+      const body = await ask({ 'insert-hint:site:example-tenant': JSON.stringify({ products: ['diagramly', 'nope', 3] }) });
+      expect(body.INSERT_HINT_AUTO).toEqual(['diagramly']);
+    });
+
+    it('omits the property for a site without a key', async () => {
+      const body = await ask({ 'insert-hint:site:other-tenant': JSON.stringify({ products: ['lite'] }) });
+      expect('INSERT_HINT_AUTO' in body).toBe(false);
+    });
+
+    it('omits the property for a malformed value', async () => {
+      for (const raw of ['{bad', JSON.stringify({ products: 'lite' }), JSON.stringify(['lite']), JSON.stringify(null)]) {
+        const body = await ask({ 'insert-hint:site:example-tenant': raw });
+        expect('INSERT_HINT_AUTO' in body, raw).toBe(false);
+      }
+    });
+
+    it('a rejected KV read omits the property', async () => {
+      const ctx = makeContext({ client: 'example-tenant', features: 'INSERT_HINT_AUTO' });
+      const kv = ctx.env.KV_FEATURE_FLAGS as unknown as { get: () => Promise<string | null> };
+      kv.get = () => Promise.reject(new Error('KV unavailable'));
+      const body = await (await onRequestGet(ctx)).json() as Record<string, unknown>;
+      expect('INSERT_HINT_AUTO' in body).toBe(false);
+    });
+
+    it('is not read unless asked for', async () => {
+      const ctx = makeContext({ client: 'example-tenant', features: 'PAYWALL_EXEMPT' }, {
+        'insert-hint:site:example-tenant': JSON.stringify({ products: ['lite'] }),
+      });
+      const body = await (await onRequestGet(ctx)).json() as Record<string, unknown>;
+      expect('INSERT_HINT_AUTO' in body).toBe(false);
+    });
+  });
 });

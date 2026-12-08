@@ -297,13 +297,12 @@ jobs:
   # at it, so a release that breaks it breaks every customer's insert menu. The name starts with
   # "Smoke Test" on purpose: .claude/skills/release-app/scripts/release-jobs.sh counts every job
   # with that prefix, so a failure here fails the release smoke (and holds Lite and Full).
-  # Lite and Diagramly share the conf-lite production backend. Full (conf-full.zenuml.com) and
-  # AsyncAPI are left out because their backends do not serve the endpoint yet. To enable Full,
-  # add `|| needs.release.outputs.license == 'full'` to the `if:` and a conf-full.zenuml.com
-  # branch to the base URL below, once the Full release that ships the endpoint is out.
+  # Lite and Diagramly share the conf-lite production backend; Full has its own (conf-full,
+  # icons loaded from it since 2026-12-07). AsyncAPI is left out: its backend does not serve
+  # the endpoint.
   # The probe sends no Referer, so it writes no D1 row and no Mixpanel event.
   smoke-test-macro-icons:
-    if: ${{ needs.release.outputs.license == 'lite' || needs.release.outputs.license == 'diagramly' }}
+    if: ${{ needs.release.outputs.license == 'lite' || needs.release.outputs.license == 'diagramly' || needs.release.outputs.license == 'full' }}
     needs: release
     name: Smoke Test (Prod icons) — ${{ needs.release.outputs.license }}
     runs-on: ubuntu-latest
@@ -327,7 +326,11 @@ jobs:
             echo "This tag predates the probe; skipped."
             exit 0
           fi
-          node scripts/ci/macro-icon-probe.mjs https://conf-lite.zenuml.com
+          if [ "${{ needs.release.outputs.license }}" = "full" ]; then
+            node scripts/ci/macro-icon-probe.mjs https://conf-full.zenuml.com
+          else
+            node scripts/ci/macro-icon-probe.mjs https://conf-lite.zenuml.com
+          fi
 
   # One comment per production release on the pinned "Release log" issue (scripts/ci/release-log.mjs):
   # who, variant and tag, commit, PRs since the previous release, time, deploy and smoke results.

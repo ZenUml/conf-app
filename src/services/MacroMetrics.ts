@@ -5,6 +5,7 @@ import { trackEvent, addonKey, serializeError } from "@/utils/window";
 import ApWrapper2 from "@/model/ApWrapper2";
 import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import { callRemote } from "@/utils/requestUtil";
+import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
 
 export interface IMacroMetrics {
   space: string;
@@ -28,6 +29,7 @@ export interface IMacroMetrics {
 }
 
 interface ContentResult {
+  pageId?: string | number;
   body?: {
     raw?: {
       value?: string;
@@ -141,8 +143,12 @@ export class MacroMetrics {
     const consumer = (data: { results?: ContentResult[] }) => {
       if (!data?.results?.length) return;
 
-      stats.total += data.results.length;
-      data.results.forEach((content) => this.processContentResult(stats, content));
+      // Diagrams created by the install sample page do not count (same rule as
+      // the daily snapshot). The v1 CQL fallback returns no pageId, so nothing
+      // is excluded there.
+      const counted = data.results.filter((content) => !isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId));
+      stats.total += counted.length;
+      counted.forEach((content) => this.processContentResult(stats, content));
     };
 
     // Errors here propagate to the caller (reportMacroMetrics / getMacroMetrics),

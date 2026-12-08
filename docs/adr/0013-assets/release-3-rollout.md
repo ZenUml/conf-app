@@ -1,6 +1,6 @@
 # ADR-0013 release 3 — rollout plan for `local-first-sync-enabled`
 
-Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC.** Lite and Full stay OFF in production. Watch Diagramly until 2026-12-08 00:55 UTC at the earliest (§2), then step 2 (Lite) after P4. Record: §8.
+Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC; its 24 h check found no stop signal. Step 2 (Lite): P4 done, the Lite flag exists with production OFF. The production change is on hold**, because another Lite flag (`insert-hint-enabled`) changed in production on 2026-12-08 00:18 UTC (§2 rule: one flag change a day). Full stays OFF. Record: §8.
 
 Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order"); #1447 (`b1a594516`) moved every release-3 UX change behind the flag. Failure copy: ADR-0013 §5.9, #1453.
 
@@ -137,3 +137,59 @@ Both test pages were purged (GET 404 after).
 
 With an external `save_failed` baseline of 0, the "> 2× baseline" stop signal cannot trigger. For Diagramly, read the counts directly: any external `save_failed`, `local_copy_write_failed` or `diagram_draft_key_lookup_failed` means stop and look. Internal events between 2026-12-07 00:57 and 01:07 UTC (creates, one deferred and one succeeded sync) come from the verification runs above, not from users.
 
+
+### Step 1 check: Diagramly after 24 h (2026-12-08 01:00 UTC)
+
+**Verdict: no stop signal.** Diagramly stays ON.
+
+Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "false"`, census counts. The window is project days 2026-12-07..12-08 (UTC+11), so it starts 2026-12-06 13:00 UTC and covers all time since the change.
+
+| Signal (§3) | External since the change | Stop rule | Result |
+|---|---|---|---|
+| `save_failed` | 0 | any (baseline 0) | pass |
+| `diagram_sync_*` (all seven) | 0 | see §3 | pass |
+| `local_copy_write_failed` | 0 | any | pass |
+| `diagram_draft_key_lookup_failed` | 0 | any | pass |
+| `macro_create_succeeded` + `macro_save_succeeded` | 0 + 0 | > 20 % drop | not measurable: the baseline is 2 creates a week |
+| All external Diagramly events | 14, from 3 sites: views, insert hint, home feed, icon, search, entry point | — | no event from the sync path |
+
+- Internal production (zenuml): `save_failed` 1 and `diagram_sync_failed` 1, both in the hour of the 2026-12-07 verification runs (00:57–01:07 UTC). No internal failure after that hour.
+- Error radar for UTC 2026-12-07: two alerts, both `report_macro_metrics` on Lite (a context-token error on one site; HTTP 500 on 12 sites). Neither comes from `src/model/sync/*`. Nothing for Diagramly.
+- ZEN queue: no ticket created since 2026-12-06. No "diagram missing" or "duplicate diagram" ticket.
+- **Watch gap:** the internal production verification on 2026-12-07 forced one deferred Publish, but Mixpanel has no `diagram_sync_deferred` from zenuml (the `diagram_sync_started` and `diagram_sync_succeeded` events did arrive). Cause found (item 112, PR #1496, merged `a2227ab` 2026-12-08): the event was fire-and-forget into Mixpanel's batch queue (5 s flush), and `view.submit` destroyed the editor iframe first. Every create-path `diagram_sync_deferred` was lost on all sites (0 of 11 create syncs since 2026-11-25); the staging events that did arrive were edits (`view.close`). PR #1496 sends it, and the published-copy and `diagram_draft_key_bound` events, by `sendBeacon` before the commit (bounded 1 s wait); on the CI-deployed PR build on lite-dev a forced create failure delivered `diagram_sync_deferred` to Mixpanel. Builds before the release that contains `a2227ab` still under-report `diagram_sync_deferred` on creates: until then count `diagram_sync_started` as well when reading §3.
+
+### Step 2: Lite (2026-12-08): P4 done, production change on hold
+
+**P4**
+
+| Step | Result |
+|---|---|
+| #1444 in Lite production | Yes. #1444 (`a34728d82`) is in every Lite release from `v2026.12.061816-lite` (published 2026-12-06 08:41 UTC) to `v2026.12.080734-lite`. P1 holds for it (see P1 below). |
+| Delete `ai-chat-repair-enabled` | Already done by someone else: Forge API history `DELETED` 2026-12-07T12:26:49Z. The Console list then showed 9 of 10 flags. |
+| Create `local-first-sync-enabled` | Done by support@zenuml.com in the Console. Forge API history: `CREATED` 2026-12-08T01:13:08.083Z. ID type `installContext` (same as `src/apis/aiTitleFeatureFlag.ts`), rule `Everyone`, 100 % pass, chips development ✓ staging ✓ production ○. Screens: [after create](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/lite-flag-after-create.png), [Activity](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/lite-flag-activity.png). |
+| Flag ON on Lite staging, shown in data | Yes. On lite-stg, macros created at 01:15 UTC carry `draft-key` and `custom-content-id` in their guest params. Macros created at 01:02 UTC, before the flag, carry no `draft-key`. |
+| Lite staging E2E with the flag ON | **72 passed, 2 skipped, 0 failed, 0 flaky** (17.7 min, 01:14:53 UTC; [per-test result](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/e2e-lite-stg-flag-on.json)). Build `4b6363ac3` on staging, unchanged during the run. Selection: `@feature:publishing`, `@feature:create-diagram`, `@feature:editing`, `@feature:draft-recovery` or `@smoke`, `@status:retired` excluded, `APP=zenuml-lite@stg`, 74 tests. The two skips are by design: `draft-only-binding-samepage` phase B and the AsyncAPI smoke test, which does not apply to Lite. |
+
+**Preconditions, checked 2026-12-08 01:00–01:35 UTC**
+
+| # | Result |
+|---|---|
+| P1 | **99.8 %.** External `macro_viewed`, `product_type = lite`, sum of `event_weight`, project days 2026-12-07..08: 14,261 of 14,290 on `v2026.12.061816-lite` or later (061816: 9,872; 071954: 1,743; 072242: 2,314; 080734: 332). All of those builds contain `38d7d51e5`. |
+| P2 | The Lite staging E2E above. |
+| P3 | **Partial.** No Lite staging recording exists. Lite has only the PR-environment recordings in #1434 (§7); the forced-failure recording on a Lite production site (step 5) closes this gap. |
+| P5 | Same as P1: `v2026.12.061816-lite` was built from `dd80748c1`, which is the #1453 merge commit. |
+| 8 h rule | The last Lite release, `v2026.12.080734-lite`, was published 2026-12-07 22:02:22 UTC, so the earliest change is 2026-12-08 06:03 UTC. Three Lite drafts exist (`081020`, `081033`, `081056`); publishing one moves this time. |
+| One change a day | **Fails for 2026-12-08.** `insert-hint-enabled` on Lite changed at 2026-12-08 00:15:30 and 00:18:14 UTC. The 00:18 change created Rule 4, which applies to **production only** (development ○, staging ○, production ✓; condition `insertHintAuto` is any of `new-install`, pass 100 %); both changes also updated Rule 2, the production site list. Screens: [Rule 4](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-rule4.png), [Activity](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-activity.png). That flag also changes the editor's create path, which §3 watches through creates, so the effects of the two changes could not be told apart. |
+
+**Lite production chip: still OFF.** Earliest change: 2026-12-09 UTC, on a day with no other Lite flag change and at least 8 h after the last Lite release. Before the change, re-check both rules and re-read the Lite flag list.
+
+**Baseline for §3 (Lite), recorded 2026-12-08.** Use it if the change happens by 2026-12-10; after that, take a new one. Mixpanel `3373228`, `product_type = lite`, `is_internal_client_domain = "false"`, census counts, project days 2026-12-01..12-07 (UTC+11).
+
+| Event | External |
+|---|---|
+| `save_failed` | 42 (daily: 0, 6, 0, 33, 3, 0, 0) |
+| `diagram_sync_*` (seven), `diagram_draft_key_bound`, `diagram_draft_key_lookup_failed`, `local_copy_write_failed` | 0 |
+| `macro_create_succeeded` | 1,012 |
+| `macro_save_succeeded` | 729 |
+
+Lite `save_failed` comes in bursts (33 on 12-04), so "> 2× the 7-day baseline" means more than 84 in 7 days. A single day above 33 is not a stop signal by itself; read the replays behind it.

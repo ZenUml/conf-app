@@ -28,6 +28,38 @@ describe('commitFailedPublish (ADR-0013 5.1)', () => {
     expect((i.track as any).mock.calls.map((c: any[]) => c[0])).toEqual(['diagram_sync_deferred']);
   });
 
+  it('hands diagram_sync_deferred to the transport BEFORE the commit (#112: view.submit destroys the iframe)', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const sent = new Promise<void>((r) => { release = r; });
+    const i = input({
+      track: vi.fn((event: string) => {
+        if (event !== 'diagram_sync_deferred') return;
+        return sent.then(() => { order.push('deferred-sent'); });
+      }) as any,
+      commit: vi.fn(async () => { order.push('commit'); }),
+    });
+    const done = commitFailedPublish(i);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(i.commit).not.toHaveBeenCalled();
+    release();
+    expect(await done).toBe('committed');
+    expect(order).toEqual(['deferred-sent', 'commit']);
+  });
+
+  it('still commits when the deferred event never settles (analytics must not block Publish)', async () => {
+    vi.useFakeTimers();
+    try {
+      const i = input({ track: vi.fn(() => new Promise<void>(() => {})) as any });
+      const done = commitFailedPublish(i);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await done).toBe('committed');
+      expect(i.commit).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keys an edit by content id and records the base version', async () => {
     await commitFailedPublish(input({ operation: 'update', contentId: '42', baseVersion: 7, draftKey: undefined }));
     expect(readLocalCopy('c1', { contentId: '42' }, 'me')).toMatchObject({ operation: 'update', baseVersion: 7, state: 'not_synced' });

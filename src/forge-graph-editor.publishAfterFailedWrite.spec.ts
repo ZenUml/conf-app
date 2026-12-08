@@ -43,7 +43,7 @@ vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryPageEditorPaywall: vi.fn(async () => false) }));
 vi.mock('@/components/DrawIoExtension/ForgeGraphEditor.vue', () => ({ default: {} }));
 vi.mock('@/utils/restoreDraftBanner', () => ({ installRestoreDraftBanner: vi.fn() }));
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn(), trackBeforeCommit: vi.fn(async () => undefined) }));
 vi.mock('@/utils/window', async (orig) => ({ ...(await orig<typeof import('@/utils/window')>()), trackEvent: vi.fn() }));
 vi.mock('@/utils/toast', () => ({ toast: h.toast }));
 vi.mock('@/EventBus', () => ({ default: { $on: vi.fn(), $off: vi.fn(), $emit: h.emit } }));

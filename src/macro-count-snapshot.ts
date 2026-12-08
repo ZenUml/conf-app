@@ -1,4 +1,5 @@
 import api, { getAppContext, invokeRemote, route } from '@forge/api';
+import { isSamplePageDiagramRaw } from './utils/samplePageContent';
 
 /**
  * Daily, tenant-wide macro inventory for the Lite Forge app.
@@ -596,6 +597,12 @@ async function invokeRemoteJson(
   throw new SnapshotFailure(stage, 'unknown', 'Snapshot Remote request failed');
 }
 
+function isSamplePageContent(content: unknown): boolean {
+  if (!content || typeof content !== 'object') return false;
+  const value = content as { pageId?: unknown; body?: { raw?: { value?: unknown } } };
+  return isSamplePageDiagramRaw(value.body?.raw?.value, value.pageId);
+}
+
 async function scanType(
   deps: ScannerDependencies,
   type: string,
@@ -616,8 +623,11 @@ async function scanType(
         now: deps.now,
       },
     );
+    // Diagrams created by the install sample page do not count (same rule as
+    // the client MacroMetrics collector).
+    const counted = page.results.filter((content) => !isSamplePageContent(content));
     const safeRows = await Promise.all(
-      page.results.map((content) => toPrivacySafeRow(content, type, deps.tenantScope)),
+      counted.map((content) => toPrivacySafeRow(content, type, deps.tenantScope)),
     );
     for (const item of safeRows) {
       const rows = grouped.get(item.spaceId) || [];

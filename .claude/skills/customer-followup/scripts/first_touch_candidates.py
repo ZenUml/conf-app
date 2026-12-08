@@ -41,7 +41,9 @@ PRODUCT_NAMES = {
     "diagramly": "Diagramly for Confluence",
     "asyncapi": "AsyncAPI for Confluence",
 }
-DEV_HOST = re.compile(r"(^|[-.])(test|testing|sandbox|stg|staging|bugbounty|bug-bounty|qa)([-.\d]|$)|bugcrowd|hackerone", re.I)
+# A customer's dev, test or sandbox site is still a customer and gets the welcome (owner, 2026-12-08).
+# Bug-bounty and security-researcher sites are not customers.
+BUG_BOUNTY_HOST = re.compile(r"bug-?bounty|bugcrowd|hackerone", re.I)
 INTERNAL_HOST = re.compile(r"zenuml|whimet|diagramly|z4c", re.I)
 PERSONAL_DEV_HOST = re.compile(r"developer-\d{10,}")
 FREEMAIL = {"gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "qq.com",
@@ -69,8 +71,8 @@ def classify(row, app, other_apps):
     excl = []
     if INTERNAL_HOST.search(host):
         excl.append("internal host")
-    if DEV_HOST.search(host):
-        excl.append("dev/test host")
+    if BUG_BOUNTY_HOST.search(host):
+        excl.append("bug-bounty host")
     if other_apps:
         excl.append("existing customer: " + ", ".join(sorted(other_apps)))
     if not tech.get("email"):

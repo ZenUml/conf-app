@@ -18,6 +18,13 @@ All conditions must hold:
 
 When a condition fails, the frame closes at 0 px and no impression is counted.
 
+A site passes the flag condition in one of two ways (`resolveInsertHintRollout`, `src/apis/aiTitleFeatureFlag.ts`); every `insert_hint_*` event says which in `insert_hint_rollout`:
+
+| `insert_hint_rollout` | How | Example |
+|---|---|---|
+| `site_rule` | The site's `installContext` is on a hand-kept rule (Lite Rule 2, Rule 3; Diagramly Rule 2). Checked first. | A 12-07 treatment site |
+| `new_install` | Not on a site rule, but the first-touch worker enabled it (KV `insert-hint:site:<subdomain>` lists this product) and the flag, asked again with the attribute `insertHintAuto = new-install`, passes on Lite Rule 4. See "New installs" below. | A Lite site installed on 2026-12-09 |
+
 ## "Created a diagram" is per app (decision, 2026-11-29)
 
 The CQL uses only the custom-content types of the app that renders the banner (`getMacroContentTypes()`, prefix from `ApWrapper2.getCustomContentTypePrefix()`):
@@ -128,3 +135,83 @@ Released in `v2026.12.021938-lite` (PR #1387, owner chose direction A in [Figma 
 - Whitelist, later on 2026-12-03 (11:45 UTC): Rule 2 went from 23 to 28 sites (owner approved five more). Selection rule: a site qualifies on the uninstall-risk gate (high switching cost, as above). Partner billing status is not a veto; an inactive or unpaid licence does not exclude a site. One of the five was added by owner decision although its licence is inactive. Existing entries were left unchanged; the Console Activity tab records the update ('Rule 2' updated, no environment change).
 
 - Whitelist, 2026-12-03 22:55 UTC (2026-12-04 Melbourne): Rule 2 went from 28 to 29 sites. The owner re-added one of the two large sites removed on 2026-11-29 22:13 UTC to limit the blast radius. The other of those two had already been re-added earlier on 2026-12-03. No other entry and no environment changed; the Console Activity tab records the update ('Rule 2' updated). In the Mixpanel site-group property (`insert_hint_site_group`) the site moved from the closed group to segment A (2026-11-22..29: adoption 28%, exposure 84%).
+
+## 2026-12-07: Diagramly production, first customer sites
+
+Owner approved on 2026-12-07. Until then Diagramly's `insert-hint-enabled` had no production selected, and Mixpanel showed 3 `insert_hint_shown` from Diagramly in 2026-11-28..12-07, all from internal sites.
+
+- Change: 2026-12-07 11:03 UTC, Console, Diagramly app (`01ede8b1-…`). Rule 2 (`installContext is any of`, values in the form `ari:cloud:confluence::site/<cloudId>`) went from 2 internal sites to 4 entries, and production was selected on Rule 2. Rule 2 had no development or staging chip before and still has none; the Everyone rule (development + staging, Pass 100%) was not changed. No other Diagramly flag and no Lite or Full flag was touched. Activity tab: "'Everyone' has been updated, 'Rule 2' has been updated" (the Console logs Everyone on every save; its chips read unchanged after a reload).
+- Selection: the Lite uninstall-risk gate, applied to Diagramly: more than 100 seats, at least 1 author or 5 viewers in 30 days (`product_type = diagramly`), an active Diagramly licence, not in the paywall banner programme, not internal or test. Only 3 Diagramly production sites have more than 100 seats; 2 passed and both were added (about 150 to 220 seats, 15 to 30 diagrams, 17 to 26 page editors in 30 days). The third (about 400 seats) had no diagram views or saves in 30 days and was left out. The list and the data are in the private ops repo (`operations/insert-hint/diagramly-2026-12-07.json`).
+- Swagger in the hint: Diagramly ships the OpenAPI / Swagger macro (only the AsyncAPI macros are removed from its manifest), so the strip's Swagger link points at a macro that exists. The owner kept the hint unchanged for Diagramly.
+- Small reach: about 43 page editors in 30 days across both sites, and only never-creators and lapsed creators see the banner. Expect few events; this rollout checks that the banner works on Diagramly customer sites, it cannot measure an effect.
+- First customer event: `insert_hint_shown` with `product_type = diagramly` at 2026-12-07 12:34:20 UTC, from one of the two sites, about 1.5 hours after the change (`insert_hint_audience = never_creator`, `insert_hint_design = strip`, app version `v2026.12.072143-diagramly`).
+- Rollback: unselect production on Rule 2 of Diagramly's `insert-hint-enabled`, then confirm on the Activity tab.
+
+## 2026-12-08: page_editor_opened first week, and strip against animation
+
+Basis: Mixpanel MCP (Insights and Funnels), project 3373228, `is_internal_client_domain = "false"`, 2026-12-01..07 UTC (12-07 is a partial day at the time of the run). No JQL credentials were available in the scheduled container, so nothing below is per (site, account) pair or first-shown-timestamp exact. D1 for step 3 (conf-zenuml-prod).
+
+### page_editor_opened, first week
+
+- Events sent: 16,536. Mixpanel unique users (`distinct_id`; the event has no separate account id property, so a person who was anonymous and then identified can count twice): 14,544. Sites: several hundred distinct `client_domain` values (the breakdown listed roughly 490; not counted exactly). Distinct (site, account) pairs: not available through the MCP.
+- Daily events: 12-01 4,475; 12-02 5,204; 12-03 3,613; 12-04 1,732; 12-05 1,115; 12-06 217; 12-07 180 (partial).
+- **The drop from 12-04 is mostly the December sampling (PR #1401), not a falling rate.** 1,865 of the 16,536 events carry `sample_rate = 0.1`; 14,671 are unsampled. Weighted by 1/sample_rate the week is about 33,300 events (14,671 + 1,865 x 10). Before sampling the rate was still falling (12-02 to 12-03: -31%).
+- Volume against 42,000-52,000 a month: not confirmed either way. Week one, weighted, is about 33,300 and includes everyone whose 30-day cycle began at release; the rate was still falling on the last unsampled day. Events actually sent now are about 200 a day (10% cohort), so billable volume is far below the estimate.
+
+### Openers per publisher
+
+- D1 `page_updated` (addonKey like `%8ad26115%`), distinct `userAccountId || clientDomain`: 14,667 for 2026-12-01..03 (the unsampled days); 19,088 for 12-01..07. D1 includes internal sites.
+- Openers on the same three days: 13,070 (sum of daily unique users; opens are once per 30 days, so days barely overlap). Ratio about **0.89**, below the plan's 1.2-1.5. The full-week ratio is not valid because openers are sampled from 12-04 (14,544 / 19,088 = 0.76 would be an artefact). Caveats: distinct_id vs pair, D1 includes internal sites (pushes the ratio down), and some publishers' first open may be before release.
+
+### Strip against animated banner (first shown 2026-11-30..12-06, 24-hour window)
+
+Basis: Funnels `insert_hint_shown` to `macro_create_started` to `macro_create_succeeded`, 24 h conversion window, unique users, date range 11-30..12-06, breakdown by `insert_hint_design` and `insert_hint_audience`. Approximation: people first shown in the last two hours of 12-06 do not have a full 24 hours (small), and a person is one entry per breakdown value. Animated viewers without an audience value count as never_creator.
+
+| Design / audience | Saw it | Started within 24 h | Rate | Succeeded within 24 h |
+|---|---|---|---|---|
+| Animated, never-creator (844 + 311 without audience) | 1,155 | 11 | 0.95% | 6 |
+| Animated, lapsed creator | 199 | 1 | 0.50% | 1 |
+| Animated, all | 1,336 | 11 | 0.82% | 7 |
+| Strip, never-creator | 1,382 | 6 | 0.43% | 3 |
+| Strip, lapsed creator | 274 | 7 | 2.55% | 7 |
+| Strip, all | 1,656 | 13 | 0.79% | 10 |
+
+- Strip, 2026-12-02..06: 1,660 viewers, 26 expanded (1.6%), 174 dismissed (10.5%).
+- **The strip's never-creator start rate (6 of 1,382, 0.43%) does not beat the animated banner (11 of 1,155, 0.95%) and is under the 2% floor.** The counts are 6 and 11, so the difference is within noise; the strip is not shown to be better, and may be worse. Lapsed creators: 7 of 274 on the strip against 1 of 199 animated, also tiny counts, and the lapsed floor is not set.
+- Control (first `page_editor_opened` on Lite sites where `insert_hint_shown` never fired): **not done**. It needs per-person JQL, and since 12-04 `page_editor_opened` is only sent for a 10% user cohort. Never-creator status of control people is not known in any case.
+
+### Regional split (Asian sites against the rest, and sites first shown on or after 2026-12-03 02:25 UTC)
+
+**Not done.** `.claude/skills/marketplace` needs Marketplace credentials, which this container does not have, and the MCP has no per-site country. No split is reported rather than guessing. It needs a run with Marketplace credentials and JQL.
+
+## New installs: enabled automatically (2026-12-08)
+
+Owner decision 2026-12-08: every new Lite or Diagramly install gets the hint, enabled when the first-touch worker (`workers/first-touch`) welcomes the site. New installs are their own group, not part of the 2026-12-21 treatment/control readout.
+
+```
+first-touch (daily 23:00 UTC)                      page banner (edit mode)
+  new licence, not excluded                          flag insert-hint-enabled (Rule 2/3)?  yes -> site_rule
+    -> KV insert-hint:site:<subdomain>                no -> GET /feature-flags?features=INSERT_HINT_AUTO
+       { products: [lite], enabled_at, ... }               lists this product?  no -> off
+    -> summary email: "insert hint: enabled"               yes -> flag again with insertHintAuto=new-install
+                                                              Rule 4 passes?  yes -> new_install, else off
+```
+
+Why this mechanism: a Forge condition holds at most 100 values and the Console has no write API, so a per-site Console list can neither scale nor be written by a Cloudflare worker. KV is already where the worker keeps its ledger, and the `/feature-flags` endpoint already serves per-site KV values to the frontend. The KV record alone never shows the hint: the Forge flag decides, so pausing stays in one place.
+
+| Case | Hint |
+|---|---|
+| New Lite install, customer site | Enabled |
+| New Diagramly install | Enabled; shows only after a Diagramly rule on `insertHintAuto` is added in production (not added on 2026-12-08: no Diagramly new installs in the last 14 days) |
+| New Full install | Skipped: Full has the hint in production only on 2 internal sites (Rule 2), so no customer site |
+| Internal host, bug-bounty host, licence not active | Skipped |
+| A customer's dev, test or sandbox site (welcomed since PR #1491) | Enabled |
+| A 2026-12-07 control site (cloudId hash in `insertHint.ts`) | Skipped until the readout |
+| Site in the paywall banner programme (KV `CUSTOMER_SUCCESS_SERVICE`), or the list cannot be read | Skipped |
+| Only the email is skipped (existing customer of another app, no contact, Gmail thread) | Still enabled |
+
+- The uninstall-risk gate used for the hand-picked expansions (over 100 seats, prior activity) would refuse every new install, so only its veto lists apply here. `PAYWALL_EXEMPTIONS` is not a veto (owner, 2026-12-07).
+- Kill switch: unselect production on Lite Rule 4 (`insertHintAuto is any of new-install`, Pass 100%, production only, created 2026-12-08 00:18 UTC). That stops every auto-enabled site and leaves the hand-kept rules alone. Disabling the flag stops everything.
+- Remove one site: delete its KV key `insert-hint:site:<subdomain>` in the production `KV_FEATURE_FLAGS`.
+- Checked 2026-12-08 from a Lite staging macro: `initFeatureFlags` with `environment: production` returned `insert-hint-enabled` true (rule 4) with `insertHintAuto = new-install`, and false (default) without it or with another value.
+- Analysis: split by `insert_hint_rollout`. The three new sites enabled by hand on 2026-12-08 (before the worker change) are on Rule 2 and therefore report `site_rule`; the private ops record lists them.

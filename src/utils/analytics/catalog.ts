@@ -41,7 +41,13 @@ export type FeatureArea =
   | "team_share"
   // The "insert a diagram with the slash menu" hint strip, shown in the page
   // editor. Its own area: it measures a how-to prompt on a page banner.
-  | "insert_hint";
+  | "insert_hint"
+  // The one sample page created asApp on a newly installed site (Forge
+  // function src/sample-page.js) and its views. Its own area: it measures an
+  // activation artifact, not a macro lifecycle step.
+  | "sample_page"
+  // entry_point_exposed: a surface that offers our macros was shown.
+  | "entry_point";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -1762,6 +1768,30 @@ export type AnalyticsEventName =
   // cloud_id, installation_id, app_version, client_domain (only when D1
   // already knows the site's domain — often absent on a brand-new install).
   | "app_installed"
+  // Sample page for a newly installed site (item 212; design:
+  // docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md).
+  // _created / _skipped / _removed are server-side: the Forge function
+  // src/sample-page.js sends them through Mixpanel's import API (surface
+  // forge_trigger).
+  // distinct_id is the installer's accountId when Forge supplies it, so the
+  // site's funnel joins app_installed. Properties: feature_area 'sample_page',
+  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // editors_30d; _skipped adds reason (flag_off | existing_usage |
+  // existing_sample_page | holdout | no_space | failed), and for
+  // existing_usage existing_product (lite | full | diagramly |
+  // full_or_diagramly: which of our apps already has diagrams on the site)
+  // and existing_via (content_type | macro); _removed adds
+  // page_id, space_key, removal (trashed | archived | deleted),
+  // days_since_created. "A diagram was created after the sample page" is the
+  // funnel sample_page_created -> macro_create_succeeded on cloud_id; the
+  // holdout arm is sample_page_skipped reason=holdout.
+  | "sample_page_created"
+  | "sample_page_skipped"
+  | "sample_page_removed"
+  // Browser: a macro on the sample page loaded, once per browser per page per
+  // day (utils/analytics/samplePageViewed.ts). Distinct users = unique
+  // distinct_id. Not derived from macro_viewed, which is cohort-sampled.
+  | "sample_page_viewed"
   // Confluence loaded one of our macro icons (slash menu / macro browser), from
   // functions/macro-icon/[name].ts. Backend-only, one per row inserted into D1
   // MacroIconRequest on a *.atlassian.net Referer, capped at MIXPANEL_MAX_PER_DAY
@@ -1771,6 +1801,30 @@ export type AnalyticsEventName =
   // is valid), event_source 'backend', $browser, $browser_version, $os, $city,
   // $region, mp_country_code.
   | "macro_icon_requested"
+  // An entry point that lets a person discover or insert our macros was shown
+  // (exposure, not a click), so a funnel can tell "never saw an entry point"
+  // from "saw one and did not use it". One event name for every surface;
+  // `entry_point_surface` says which:
+  //   insert_menu     backend, functions/macro-icon/[name].ts: Confluence loaded
+  //                   our macro icon for the slash menu or macro browser. First
+  //                   D1 row of the UTC day per site x variant; distinct_id
+  //                   `site:<domain>` (the request carries no user).
+  //                   exposure_window 'site_variant_utc_day'. Lite, Diagramly
+  //                   and Full (the variants whose manifest loads the icons from
+  //                   the backend).
+  //   homepage_feed   the Confluence Home "Create a diagram" card was mounted.
+  //   admin_get_started  the admin Get Started page (confluence:globalSettings).
+  //   apps_page       the app's page in the Apps menu (confluence:globalPage
+  //                   zenuml-dashboard-page).
+  //   space_page      AsyncAPI "My API Documents" space page.
+  // The four browser surfaces send once per account x site x surface x browser
+  // per 30-day cycle (localStorage `entry_point_exposed-<site>`), with the user
+  // identity; exposure_window 'account_site_30d'. Not sampled (an exposure
+  // that feeds a funnel must reach every tenant). Other entry points already
+  // have their own exposure event: insert_hint_shown (insert-hint page banner),
+  // unplaced_banner_shown, page_editor_opened (the page editor, Lite). The page
+  // byline item has none: Confluence renders it without our iframe.
+  | "entry_point_exposed"
   | "close_guard_rejected"
   // Close-guard draft-restore banner (utils/restoreDraftBanner.ts). Shipped
   // 2026-05-10 without instrumentation, so 2.5 months of usage are dark —

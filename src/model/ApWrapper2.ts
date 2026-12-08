@@ -20,6 +20,7 @@ import {Attachment} from './ConfluenceTypes';
 import { loadAllPaginatedData, loadPaginatedDataUntil } from '@/utils/requestUtil';
 import { keepLiveParentPageContent } from '@/utils/orphanFilter';
 import forgeGlobal from '@/model/globals/forgeGlobal';
+import { trackSamplePageViewed } from '@/utils/analytics/samplePageViewed';
 import { resolveForgeSpace } from '@/utils/ContextParameters/ContextParameters';
 import {forgeRequest} from '@/utils/requestUtil';
 import { SpaceAdmin } from './SpaceAdmin';
@@ -862,6 +863,11 @@ export default class ApWrapper2 {
     renderPerf.markContentPageId(customContent?.pageId);
     let diagram = JSON.parse(rawValue);
     diagram.source = DataSource.CustomContent;
+    try {
+      trackSamplePageViewed(diagram, this.isDisplayMode());
+    } catch {
+      // Telemetry only; never blocks the load.
+    }
 
     const containerId = customContentContainerId(customContent);
     const verdict = opts?.copyCheckMode === 'cross-page-only'

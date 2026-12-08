@@ -57,6 +57,23 @@ Scripts updated for this boundary: `client-health/health_score.py` (weighted vol
 
 ---
 
+## December 2026 event-volume cut (item 217)
+
+**Boundary:** the production release of each product after this change (Diagramly, then Lite, then Full; see the PR for the version tags). Not dated in code: these rates stay until changed.
+
+| Event | Before | After | `sample_rate` | Code |
+|---|---|---|---|---|
+| `searchDiagramsForge` (legacy `trackEvent`), category `info` (`found N diagrams`) | 100% | **0%** (stopped) | none | `EVENT_SAMPLE_RATES` in `eventSampling.ts` |
+| `searchDiagramsForge`, category `error` | 100% | 100% | none | `window.ts` sends `error` before it reads the table |
+| `paywall_gate_evaluated`, routine decision (see its entry) | 100% | 10% | `0.1` | `paywallGateEvaluatedSampleRate` in `eventSampling.ts`, applied in `mountPaywallGate.ts` |
+| `paywall_gate_evaluated`, every other decision | 100% | 100% | none | same |
+
+Measured before the change: `searchDiagramsForge` 333 info and 4 error in the 24 h to 2026-12-08. `paywall_gate_evaluated` averaged about 500 rows a day over 2026-11-23..12-07 (Export API, deduplicated on `$insert_id`), 70% routine; expected after: about 185 a day.
+
+**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the JQL weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
+
+---
+
 ## Macro lifecycle
 
 ### `macro_viewed`
@@ -431,6 +448,24 @@ All upgrade events are routed through `trackUpgradeEvent` in `src/utils/upgradeT
 
 ---
 
+### `paywall_gate_evaluated`
+
+**Trigger:** Every Lite editor or Fullscreen gate decision, fired or not (`trackGateEvaluated` in `mountPaywallGate.ts`). Lite only.
+
+| Property | Notes |
+|---|---|
+| `gate_fired` | Whether the gate blocked this mount |
+| `action_type` | `page_editor`, `page_editor_create`, `byline_create`, `fullscreen_viewer` |
+| `macro_count`, `macro_limit` | Space count and the Lite limit (100) |
+| `macro_count_source` | `kv`, `collect`, `undefined`, `zero`, `mock` (see `MacroCountSource` in `catalog.ts`) |
+| `css_enabled`, `paywall_policy_source` | Whether the paywall applies, and which policy decided it (`default_on`, `exemption`, `fail_open`) |
+| `space_paid`, `space_paid_scope` | Paid status and its source |
+| `sample_rate` | `0.1` on a kept routine decision; absent otherwise |
+
+**Sampling (from the item 217 release):** a routine decision is sent at 10%. Routine means all of: `gate_fired === false`; `macro_count_source === "kv"`; `macro_count` and `macro_limit` are finite numbers; `paywall_policy_source !== "fail_open"`; and at least one of `space_paid === true`, CSS off by an explicit exemption (`css_enabled === false` with `paywall_policy_source === "exemption"`), or `macro_count < macro_limit`. Everything else is sent at 100%: fired gates, `undefined` / `zero` / `collect` / `mock` sources, `fail_open`, missing or non-numeric values, and over-limit enforced unpaid spaces (suspected bypass).
+
+---
+
 ### `paywall_blocked_create`
 
 **Trigger:** Page-editor paywall fires specifically because the space has hit the create limit (`!customContentId && shouldBlockActions`). Fired alongside `paywall_triggered` in `mountPaywallGate.ts`.
@@ -585,6 +620,28 @@ Deduplicated events also carry `coverage_unit: "user_site_utc_day"`, a marker th
 | `dedupe_version` | `2`; absent on events from earlier builds |
 
 ---
+
+## Entry-point exposure
+
+### `entry_point_exposed`
+
+**Purpose:** onboarding funnel step "saw an entry point". It separates a tenant that never saw a way to insert our macros from one that saw it and did not act. Exposure, not a click. Not sampled; not in the December 2026 emergency list.
+
+| `entry_point_surface` | Where | Sent by | Dedupe (`exposure_window`) | Identity |
+|---|---|---|---|---|
+| `insert_menu` | Confluence slash menu or macro browser listed our macro (it loaded our icon) | Pages function `functions/macro-icon/[name].ts` | first `MacroIconRequest` row per site x variant x UTC day (`site_variant_utc_day`); `$insert_id` `ep-` + 32 hex of SHA-256(site, variant, date) | `distinct_id` `site:<host>`; no user (the icon request carries none) |
+| `homepage_feed` | Confluence Home "Create a diagram" card | browser, `src/routes/homepageFeed.ts` | once per account x site x surface x browser per 30 days (`account_site_30d`) | Atlassian account id |
+| `admin_get_started` | Admin Get Started page (`confluence:globalSettings`) | browser, `src/routes/getStarted.ts` | same | same |
+| `apps_page` | The app's page in the Apps menu (`confluence:globalPage`) | browser, `src/routes/getStarted.ts` | same | same |
+| `space_page` | AsyncAPI "My API Documents" space page | browser, `src/routes/asyncApiDashboard.ts` | same | same |
+
+Other properties: `feature_area: "entry_point"`, `surface` (`macro_icon`, `route`, `get_started`, `dashboard`), `client_domain`, `product_type`; browser events also carry `exposure_cycle_start` and the usual auto-injected properties; the backend event carries `event_source: "backend"`.
+
+**Coverage:** `insert_menu` covers the variants that load macro icons from the backend: Lite and Diagramly (conf-lite) and Full (conf-full). AsyncAPI and the Embed macros keep bundled icons. The page byline items are not covered: Confluence renders them without our iframe until a click. Other entry points have their own exposure events: `insert_hint_shown`, `unplaced_banner_shown`, `page_editor_opened` (Lite).
+
+**Volume:** about 200 `insert_menu` a day (D1 had 130-190 Lite sites and 1-7 Diagramly sites a weekday, 2026-11-30..12-07); browser surfaces at most ~9,000 a month (`homepage_feed_viewed` was 904 rows at 10% in 30 days, before the 30-day dedupe). Under ~15,000 a month in total.
+
+**Full-fidelity source:** D1 `MacroIconRequest` keeps every insert-menu request (cap 20,000 rows a day) with site, variant, coarse browser and city.
 
 ## Tenant activity (D1 only)
 

@@ -66,6 +66,14 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   // A 404 on the page-properties endpoint (draft/deleted/not visible), not a
   // fault. `png_export_state_persistence_failed` stays unsampled.
   png_export_state_persistence_skipped: 0.1,
+
+  // --- December 2026 cut (product data analyst, item 217) --------------------
+  // Legacy trackEvent action from ApWrapper2.searchDiagramsForge (homepage
+  // feed, Agent Link search). The info row only says "found N diagrams":
+  // 333 info vs 4 error in the 24 h to 2026-12-08. Rate 0 stops the info
+  // path; window.ts sends category 'error' before consulting this table, so
+  // every failure still arrives at full rate.
+  searchDiagramsForge: 0,
 };
 
 // macro_viewed stays at rate 1 in the tables above and below: its sampling is
@@ -93,6 +101,44 @@ export const TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE = 0.1;
 // a day on 2026-12-01..03 over ~250 user x day pairs.
 export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 
+// paywall_gate_evaluated is sampled per occurrence (utils/paywall/
+// mountPaywallGate.ts): only a routine decision is kept at this rate, with
+// `sample_rate`. Routine = gate not fired, count read from KV, count and limit
+// both numbers, a policy that is not fail_open, and at least one of: the space
+// is paid, CSS is off by an explicit exemption, or the count is under the
+// limit. Fired gates, failed or fresh count reads, fail_open policy, missing
+// values and over-limit enforced unpaid spaces (suspected bypass) stay at
+// 100%. A 15-day replay (2026-11-23..12-07, deduplicated raw export) found
+// 70% of rows routine, ~500 a day before and ~185 after, with the per-tenant
+// results of client-health (paywall_friction) and detect-bypassers unchanged:
+// neither reads a routine row.
+export const PAYWALL_GATE_ROUTINE_SAMPLE_RATE = 0.1;
+
+export interface PaywallGateEvaluatedSampleInput {
+  gate_fired?: unknown;
+  macro_count_source?: unknown;
+  macro_count?: unknown;
+  macro_limit?: unknown;
+  css_enabled?: unknown;
+  space_paid?: unknown;
+  paywall_policy_source?: unknown;
+}
+
+/** Keep-probability for one paywall_gate_evaluated occurrence. */
+export function paywallGateEvaluatedSampleRate(p: PaywallGateEvaluatedSampleInput): number {
+  if (p.gate_fired !== false) return 1;
+  if (p.macro_count_source !== "kv") return 1;
+  const count = p.macro_count;
+  const limit = p.macro_limit;
+  if (typeof count !== "number" || !Number.isFinite(count)) return 1;
+  if (typeof limit !== "number" || !Number.isFinite(limit)) return 1;
+  if (p.paywall_policy_source === "fail_open") return 1;
+  const paid = p.space_paid === true;
+  const cssExplicitlyOff = p.css_enabled === false && p.paywall_policy_source === "exemption";
+  const underLimit = count < limit;
+  return paid || cssExplicitlyOff || underLimit ? PAYWALL_GATE_ROUTINE_SAMPLE_RATE : 1;
+}
+
 // Events whose volume is controlled where they are emitted rather than by
 // name in the tables here: sampled per occurrence (the rates above) or
 // deduplicated per browser per UTC day. sampleRateFor() does not read this
@@ -105,6 +151,7 @@ export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
   "license_notice_evaluated", // licenseNotice/noticeOccurrence.ts
   "paywall_banner_shown", // PaywallWarningBanner.vue: once per browser x site x space x day
   "agent_link_mcp_button_shown", // agentLink/connectMcpShown.ts: once per viewer x day
+  "paywall_gate_evaluated", // paywall/mountPaywallGate.ts: routine decisions at PAYWALL_GATE_ROUTINE_SAMPLE_RATE
 ]);
 
 // Rates that change on a fixed date. Before `until` (exclusive, UTC) the
@@ -143,6 +190,14 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // Sample page for new installs (2026-12-07), rate 1. Created/skipped/removed
+  // are at most one each per new installation (Lite + Full + Diagramly saw
+  // ~27 installs in the 6 weeks to 2026-12-07); viewed is once per browser
+  // per sample page per day. Upper bound well under 1,000 events a month.
+  "sample_page_created",
+  "sample_page_skipped",
+  "sample_page_removed",
+  "sample_page_viewed",
   // ADR-0013 sync-state transitions (P6). Only the author's browser of a
   // diagram whose Publish could not reach Confluence emits them, at most one
   // attempt per diagram per browser per 5 minutes. save_failed volume bounds
@@ -194,6 +249,17 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
   // a further 10% there (src/lib/decemberEmergencySampling.js).
   "macro_icon_requested",
+  // Entry-point exposure (2026-12-07), rate 1, not in the December emergency
+  // list: a funnel exposure must reach every tenant. insert_menu is one per
+  // site x variant x UTC day: D1 MacroIconRequest had 130-190 Lite sites and
+  // 1-7 Diagramly sites a weekday (2026-11-30..12-07); with Full about 200 a
+  // day, ~6,000 a month. Browser surfaces are one per account x site x surface
+  // per 30 days: homepage_feed_viewed had 904 sampled rows in 30 days (~9,000
+  // mounts at 10%), so at most ~9,000 and likely far fewer after the 30-day
+  // dedupe; get started and the apps page ~55 a month (get_started_route_accessed).
+  // Total under ~15,000 a month (<1.5% of the 1M plan, <3% of December's
+  // ~20k-a-day budget).
+  "entry_point_exposed",
   // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
   // step was a sample while agent_link_oauth_authorized is sent in full: a
   // 30-day funnel showed 2 of 25 openers signing in when 35 users did. One

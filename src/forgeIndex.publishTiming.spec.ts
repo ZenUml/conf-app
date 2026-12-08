@@ -219,6 +219,25 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
 
     expect(order).toEqual(['attachment', 'publish_completed', 'redirect']);
   });
+  // #899: blocked site data makes every Storage call throw inside the Forge
+  // iframe. Carrying the preserved theme over is best-effort; it must not
+  // abort the publish before the backup, the event and the close.
+  it('finishes the publish when Storage throws (#899)', async () => {
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.diagramType = 'sequence' as any;
+    const save = await loadSaveHandler();
+    const denied = () => { throw new DOMException('The operation is insecure.', 'SecurityError'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(denied);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied);
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(denied);
+
+    await save();
+    await flushClosePath();
+
+    expect(h.createAttachment).toHaveBeenCalled();
+    expect(publishEvent()).toBeDefined();
+  });
+
   // operation_mode must follow the same create-versus-edit call as the save
   // event (macro_create_succeeded vs macro_save_succeeded): a diagram with no
   // saved id yet is a create. A byline-created diagram has no macro, so

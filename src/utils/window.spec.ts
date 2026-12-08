@@ -445,6 +445,17 @@ describe('window utils', async () => {
         setLocalState('key', state)
         expect(localStorage.getItem('key-test-domain')).toBe(JSON.stringify(state))
       })
+
+      it('returns false instead of throwing when storage is blocked (#899)', () => {
+        const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        })
+        try {
+          expect(setLocalState('key', { test: true })).toBe(false)
+        } finally {
+          setItem.mockRestore()
+        }
+      })
     })
   })
 })

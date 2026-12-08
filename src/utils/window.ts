@@ -8,6 +8,7 @@ import forgeGlobal from "@/model/globals/forgeGlobal";
 import { decideSample } from "@/utils/analytics/eventSampling";
 import { normalizeProductType, type ProductType } from "@/utils/analytics/productType";
 import { isOctoberReplayBudgetActive } from "@/utils/analytics/octoberReplayBudget";
+import { safeLocalStorage } from "@/utils/storage/safeStorage";
 
 let initialized = false;
 let identified = false;
@@ -243,6 +244,7 @@ export function getLocalState(key: string, DEFAULT_STATE: any) {
   }
 }
 
-export function setLocalState(key: string, state: any) {
-  window.localStorage.setItem(getLocalStorageKey(key), JSON.stringify(state));
+/** Best-effort: returns false instead of throwing when storage is blocked or full (#899). */
+export function setLocalState(key: string, state: any): boolean {
+  return safeLocalStorage.setJson(getLocalStorageKey(key), state);
 }

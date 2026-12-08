@@ -182,6 +182,38 @@ describe('Sequence render-failure telemetry', () => {
     expect(viewerLoadFailedCalls()).toHaveLength(0);
   });
 
+  // #899: a sandboxed Forge iframe with blocked site data throws on every
+  // Storage access. The theme lookup must not stop the diagram from rendering.
+  it.each([
+    ['a saved diagram (localStorage theme)', 'saved-id'],
+    ['a new diagram (sessionStorage theme)', ''],
+  ])('still renders %s when Storage throws (#899)', async (_label, id) => {
+    store.state.diagram = { ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()', id };
+    const denied = () => { throw new DOMException('The operation is insecure.', 'SecurityError'); };
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(denied);
+    try {
+      mount(Sequence, { global: { plugins: [store] } });
+      await vi.waitFor(() => expect(zenumlInstance.render).toHaveBeenCalledTimes(1));
+      expect(zenumlInstance.render.mock.calls[0][1]).toMatchObject({ theme: 'theme-default', enableScopedTheming: false });
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it('keeps working when saving a theme choice throws (#899)', async () => {
+    store.state.diagram = { ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()', id: 'saved-id' };
+    mount(Sequence, { global: { plugins: [store] } });
+    await vi.waitFor(() => expect(zenumlInstance.render).toHaveBeenCalledTimes(1));
+    const { onThemeChange } = zenumlInstance.render.mock.calls[0][1] as { onThemeChange: (e: { theme: string; scoped: boolean }) => void };
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError'); });
+    try {
+      expect(() => onThemeChange({ theme: 'theme-dark', scoped: false })).not.toThrow();
+      expect(() => onThemeChange({ theme: 'theme-dark', scoped: true })).not.toThrow();
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
   // #373: the foreign-dialect hint (ForeignDialectHint.vue) is a separate,
   // additive component — it must never change what actually gets rendered.
   // This locks in that zenuml.render() still receives PlantUML source

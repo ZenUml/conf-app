@@ -40,6 +40,7 @@ import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPub
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
 import { handleCreateDemoPageRoute } from './routes/createDemoPage';
 import { handleHomepageFeedRoute } from './routes/homepageFeed';
+import { safeLocalStorage, safeSessionStorage } from '@/utils/storage/safeStorage';
 import { type MacroTypeValue } from '@/utils/analytics/catalog';
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { NULL_DIAGRAM, DataSource } from '@/model/Diagram/Diagram';
@@ -1676,10 +1677,12 @@ EventBus.$on('save', async () => {
     return;
   }
 
-  const preservedTheme = sessionStorage.getItem(`${location.hostname}-preserve-zenuml-conf-theme`);
+  // Storage can throw in a sandboxed Forge iframe; carrying the theme over is
+  // best-effort and must not abort the rest of the publish (#899).
+  const preservedTheme = safeSessionStorage.getString(`${location.hostname}-preserve-zenuml-conf-theme`);
   if (isNewSequence && preservedTheme) {
-    sessionStorage.removeItem(`${location.hostname}-preserve-zenuml-conf-theme`);
-    localStorage.setItem(`${location.hostname}-${id}-zenuml-conf-theme`, preservedTheme);
+    safeSessionStorage.remove(`${location.hostname}-preserve-zenuml-conf-theme`);
+    safeLocalStorage.setString(`${location.hostname}-${id}-zenuml-conf-theme`, preservedTheme);
   }
 
   // End journey on save

@@ -25,6 +25,7 @@ import { trackViewerRenderCrash } from "@/utils/analytics/trackViewerRenderCrash
 import * as renderPerf from "@/utils/analytics/renderPerf";
 import { configureDiagramFonts } from "@/utils/fonts/configureDiagramFonts";
 import { detectDiagramFontState, setDiagramFontState } from "@/utils/fonts/diagramFontState";
+import { safeLocalStorage, safeSessionStorage } from "@/utils/storage/safeStorage";
 
 // Create a promise to load ZenUml only when needed
 const loadZenUml = () => import("@zenuml/core").then(module => module.default);
@@ -133,10 +134,12 @@ export default {
       }
 
       const id = this.$store.state.diagram.id;
-      const globalTheme = localStorage.getItem(getThemeStorageKey("global"));
+      // Storage can throw in a sandboxed Forge iframe; a missing theme falls
+      // back to the default instead of stopping the render (#899).
+      const globalTheme = safeLocalStorage.getString(getThemeStorageKey("global"));
       const scopeTheme = id
-        ? localStorage.getItem(getThemeStorageKey(id))
-        : sessionStorage.getItem(getThemeStorageKey());
+        ? safeLocalStorage.getString(getThemeStorageKey(id))
+        : safeSessionStorage.getString(getThemeStorageKey());
       const renderedCode = this.$store.state.diagram.code;
       await zenuml.render(renderedCode, {
         // stickyOffset is used only at view mode or edit when the iframe scroll out of the viewport
@@ -150,16 +153,16 @@ export default {
         onThemeChange: ({ theme, scoped }) => {
           if (!scoped) {
             trackEvent("set_theme_global", "click", DiagramType.Sequence);
-            localStorage.setItem(getThemeStorageKey("global"), theme);
-            localStorage.setItem(getThemeStorageKey(id), "");
+            safeLocalStorage.setString(getThemeStorageKey("global"), theme);
+            safeLocalStorage.setString(getThemeStorageKey(id), "");
             return;
           }
           trackEvent("set_theme_scoped", "click", DiagramType.Sequence);
           // there will not be an id when the diagram is just created
           if (id) {
-            localStorage.setItem(getThemeStorageKey(id), theme);
+            safeLocalStorage.setString(getThemeStorageKey(id), theme);
           } else {
-            sessionStorage.setItem(getThemeStorageKey(), theme);
+            safeSessionStorage.setString(getThemeStorageKey(), theme);
           }
         },
         onEventEmit: (event,data) =>{

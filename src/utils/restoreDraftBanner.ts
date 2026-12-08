@@ -6,10 +6,11 @@
 // singleton recovery card into document.body when EventBus fires 'draft-available',
 // and removes it when the user clicks Restore/Discard/Dismiss.
 //
-// The banner emits 'draft-restore' or 'draft-discard' on the same EventBus —
-// each editor's mount logic listens for the matching scope and either
-// dispatches the right state update (Restore) or clears localStorage
-// (Discard).
+// The banner emits 'draft-restore' or 'draft-discard' on the same EventBus.
+// On Restore, each editor's mount logic listens for the matching scope and
+// dispatches the state update. On Discard, the banner clears the draft itself;
+// 'draft-discard' is heard only by restoreOffer.ts, which then clears a kept
+// local copy of a failed Publish (ADR-0013).
 //
 // It also emits 'draft-banner-visibility' (true/false), so a surface that docks
 // in the same corner can keep out of its way (useEditorMcpPromo.ts).

@@ -56,7 +56,9 @@ export interface Candidate {
   exclude: string[];
 }
 
-const DEV_HOST = /(^|[-.])(test|testing|sandbox|stg|staging|bugbounty|bug-bounty|qa)([-.\d]|$)|bugcrowd|hackerone/i;
+// A customer's dev, test or sandbox site is still a customer and gets the welcome (owner, 2026-12-08).
+// Bug-bounty and security-researcher sites are not customers.
+const BUG_BOUNTY_HOST = /bug-?bounty|bugcrowd|hackerone/i;
 const INTERNAL_HOST = /zenuml|whimet|diagramly|z4c/i;
 
 export function startDate(r: Licence): string | undefined {
@@ -72,7 +74,7 @@ export function classify(r: Licence, app: App, otherApps: Set<string>): Candidat
   const partnerDom = domain(r.partnerDetails?.billingContact?.email);
   const exclude: string[] = [];
   if (INTERNAL_HOST.test(host)) exclude.push("internal host");
-  if (DEV_HOST.test(host)) exclude.push("dev/test host");
+  if (BUG_BOUNTY_HOST.test(host)) exclude.push("bug-bounty host");
   if (otherApps.size) exclude.push("existing customer: " + [...otherApps].sort().join(", "));
   if (!tech.email) exclude.push("no technical contact email");
   if (r.status !== "active") exclude.push("licence not active");
@@ -107,6 +109,12 @@ export function select(rowsByApp: Partial<Record<App, Licence[]>>, from: string,
     }
   }
   return out.sort((a, b) => (a.start + a.site).localeCompare(b.start + b.site));
+}
+
+// Gmail search for any earlier contact with this site. The daily summary to the owner ("First-touch ...") names
+// every skipped site and its contact, so it is left out: it is not contact with the customer.
+export function priorContactQuery(email: string, site: string): string {
+  return `(to:${email} OR from:${email} OR "${site}") -subject:"First-touch"`;
 }
 
 export function firstName(name?: string): string {

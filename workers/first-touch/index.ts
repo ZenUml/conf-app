@@ -9,12 +9,13 @@
 // The ledger is KV_FEATURE_FLAGS keys `first-touch:site:<host>`; a summary goes to REPORT_TO when anything
 // was sent or drafted. Failures are alerted by a Cloudflare monitor on the heartbeat log (see the handler).
 //
-// Deploy:  npx wrangler deploy -c workers/first-touch/wrangler.toml
+// Deploy:  CI, .github/workflows/first-touch-deploy.yml, on every main push that changes this folder
+//          (manual: npx wrangler deploy -c workers/first-touch/wrangler.toml). Backfill: see that workflow.
 // Secrets: MARKETPLACE_EMAIL, MARKETPLACE_TOKEN (FORGE_EMAIL / FORGE_API_TOKEN),
 //          GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (support@zenuml.com, gmail.modify scope)
 
 import template from "./welcome-zenuml.html";
-import { APPS, type App, type Candidate, type Email, type Licence, localDate, mime, renderDraft, renderWelcome, select } from "./logic";
+import { APPS, type App, type Candidate, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
 
 export interface Env {
   KV: KVNamespace;
@@ -128,7 +129,7 @@ export async function run(env: Env, now = new Date()): Promise<{ lines: Outcome[
     if (await env.KV.get(KEY(c.site))) continue; // handled on an earlier day
     const email = c.tech_email!;
     const base = { app: c.app, license_type: c.license_type, start: c.start, tech_email: email, at: stamp };
-    if (await gmail.hasThread(`(to:${email} OR from:${email} OR "${c.site}")`)) {
+    if (await gmail.hasThread(priorContactQuery(email, c.site))) {
       await put(c.site, { ...base, status: "contacted_before" });
       lines.push({ c, result: "跳过：Gmail 已有往来" });
       continue;

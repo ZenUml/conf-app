@@ -108,10 +108,31 @@ function res(body: unknown, status = 200) {
 
 const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
 
+type Product = 'lite' | 'full' | 'diagramly';
+const CONNECT_KEYS: Record<Product, string> = {
+  lite: 'com.zenuml.confluence-addon-lite',
+  full: 'com.zenuml.confluence-addon',
+  diagramly: 'gptdock-confluence',
+};
+const PRODUCT_BY_APP_ID: Record<string, Product> = {
+  '8ad26115-211f-4216-971b-0540f606303d': 'lite',
+  'd9e4002b-120b-426b-834b-402a4a5adce7': 'full',
+  '01ede8b1-4e88-451a-b9ef-89eeef93afaf': 'diagramly',
+};
+
 interface SiteOptions {
+  // Diagrams (custom content) of the installing app.
   existingDiagrams?: number;
+  // Diagrams of our other apps that are installed on the site, by product.
+  // CQL rejects (400) a custom-content type whose app is not installed.
+  otherAppDiagrams?: Partial<Record<Product, number>>;
+  // Pages with a macro, by macro key; macros stay on pages after their app is
+  // uninstalled.
+  macrosOnPages?: Record<string, number>;
+  // Titles of sample pages that exist (current, archived or trashed).
+  samplePageTitles?: string[];
   existingSamplePages?: number;
-  // Sample pages found by title in current, archived or trashed status.
+  // Any title lookup finds a page (current, archived or trashed).
   samplePagesByTitle?: number;
   pages?: Array<{ spaceId: string; authorId: string; at: string }>;
   spaces?: Record<string, { key: string; type: string; status: string }>;
@@ -158,10 +179,25 @@ function installSite(opts: SiteOptions = {}) {
       if (cql.includes('label = "sample-diagrams"')) {
         return res({ results: Array.from({ length: opts.existingSamplePages ?? 0 }, () => ({})), size: opts.existingSamplePages ?? 0 });
       }
-      return res({ results: Array.from({ length: opts.existingDiagrams ?? 0 }, () => ({})), size: opts.existingDiagrams ?? 0 });
+      const hits = (n: number) => res({ results: Array.from({ length: Math.min(n, 1) }, () => ({})), totalSize: n });
+      const ownProduct = PRODUCT_BY_APP_ID[getAppContext()?.appAri?.appId];
+      const typeKeys = [...cql.matchAll(/"ac:([^:"]+):[^"]+"/g)].map((m) => m[1]);
+      if (typeKeys.length) {
+        const counts: Partial<Record<string, number>> = {};
+        if (ownProduct) counts[CONNECT_KEYS[ownProduct]] = opts.existingDiagrams ?? 0;
+        for (const [p, n] of Object.entries(opts.otherAppDiagrams ?? {})) counts[CONNECT_KEYS[p as Product]] = n;
+        const unknown = typeKeys.find((k) => !(k in counts));
+        if (unknown) return res({ statusCode: 400, message: `BadRequestException: Unsupported value for type, got : ac:${unknown}:x` }, 400);
+        return hits([...new Set(typeKeys)].reduce((sum, k) => sum + (counts[k] ?? 0), 0));
+      }
+      const macroKeys = [...cql.matchAll(/macro (?:=|in) \(?([^)]*)\)?/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+      if (macroKeys.length) return hits(macroKeys.reduce((sum, k) => sum + (opts.macrosOnPages?.[k] ?? 0), 0));
+      return res({ message: `unmocked cql ${cql}` }, 500);
     }
     if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?title=')) {
-      return res({ results: Array.from({ length: opts.samplePagesByTitle ?? 0 }, (_, i) => ({ id: `old-${i}`, status: 'trashed' })), _links: {} });
+      const title = decodeURIComponent(url).split('title=')[1].split('&')[0];
+      const found = (opts.samplePageTitles ?? []).includes(title) || (opts.samplePagesByTitle ?? 0) > 0;
+      return res({ results: found ? [{ id: 'old-0', status: 'trashed' }] : [], _links: {} });
     }
     if (method === 'GET' && url.startsWith('/wiki/api/v2/pages?')) {
       return res({
@@ -453,6 +489,92 @@ describe('sample page on a new installation', () => {
     kvs.set.mockImplementation(realSet);
     expect(out.retryOptions).toBeUndefined();
     expect(out).toMatchObject({ outcome: 'created' });
+  });
+});
+
+describe('sites that already use another of our apps', () => {
+  const asApp = (product: Product) =>
+    getAppContext.mockReturnValue({
+      appAri: { appId: Object.keys(PRODUCT_BY_APP_ID).find((id) => PRODUCT_BY_APP_ID[id] === product) },
+      environmentAri: { environmentId: 'env-1' },
+      environmentType: 'PRODUCTION',
+    });
+  const skipped = () => sentEvents().find((e) => e.event === 'sample_page_skipped');
+
+  it.each([
+    ['lite', 'full'],
+    ['diagramly', 'full'],
+    ['diagramly', 'lite'],
+    ['lite', 'diagramly'],
+    ['full', 'lite'],
+  ] as Array<[Product, Product]>)('a %s install on a site with %s diagrams gets no page', async (installing, other) => {
+    asApp(installing);
+    installSite({ otherAppDiagrams: { [other]: 5 } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_usage' });
+    expect(drafts()).toHaveLength(0);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'existing_usage' });
+    expect(skipped()).toMatchObject({ reason: 'existing_usage', existing_product: other, existing_via: 'content_type' });
+  });
+
+  it('names the installing app itself when the site already has its diagrams', async () => {
+    asApp('lite');
+    installSite({ existingDiagrams: 2 });
+    await handleInstalled(installedEvent(), ctx());
+    expect(skipped()).toMatchObject({ reason: 'existing_usage', existing_product: 'lite', existing_via: 'content_type' });
+  });
+
+  it('still creates on a new site where our other apps are not installed (their types are rejected)', async () => {
+    asApp('lite');
+    installSite();
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'created' });
+  });
+
+  it('finds diagrams of an app that is no longer installed by their macros on pages', async () => {
+    asApp('lite');
+    installSite({ macrosOnPages: { 'zenuml-sequence-macro': 3 } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_usage' });
+    expect(skipped()).toMatchObject({ existing_product: 'full', existing_via: 'macro' });
+  });
+
+  it.each([
+    ['gpt-diagram-macro', 'diagramly'],
+    ['zenuml-graph-macro-lite', 'lite'],
+    ['zenuml-graph-macro', 'full_or_diagramly'],
+    ['zenuml-embed-macro', 'full_or_diagramly'],
+  ])('attributes macro %s to %s', async (macroKey, product) => {
+    asApp('lite');
+    installSite({ macrosOnPages: { [macroKey]: 1 } });
+    await handleInstalled(installedEvent(), ctx());
+    expect(skipped()).toMatchObject({ reason: 'existing_usage', existing_product: product, existing_via: 'macro' });
+  });
+
+  it('does not count an OpenAPI macro without a suffix, which the AsyncAPI app also uses', async () => {
+    asApp('lite');
+    installSite({ macrosOnPages: { 'zenuml-openapi-macro': 4 } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'created' });
+  });
+
+  it('reports another app\'s labelled sample page as an existing sample page, not as usage', async () => {
+    // The Lite sample page's diagrams are Lite custom content.
+    asApp('diagramly');
+    installSite({ existingSamplePages: 1, otherAppDiagrams: { lite: 4 } });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
+  });
+
+  it.each([
+    ['Sample diagrams from ZenUML for Confluence Lite'],
+    ['Sample diagrams from ZenUML for Confluence'],
+  ])('does not create when another app\'s sample page "%s" is in the trash', async (title) => {
+    asApp('diagramly');
+    installSite({ samplePageTitles: [title] });
+    const out = await handleInstalled(installedEvent(), ctx());
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_sample_page' });
+    expect(drafts()).toHaveLength(0);
   });
 });
 

@@ -1777,7 +1777,10 @@ export type AnalyticsEventName =
   // site's funnel joins app_installed. Properties: feature_area 'sample_page',
   // product_type, cloud_id, installation_id; _created adds space_key, page_id,
   // editors_30d; _skipped adds reason (flag_off | existing_usage |
-  // existing_sample_page | holdout | no_space | failed); _removed adds
+  // existing_sample_page | holdout | no_space | failed), and for
+  // existing_usage existing_product (lite | full | diagramly |
+  // full_or_diagramly: which of our apps already has diagrams on the site)
+  // and existing_via (content_type | macro); _removed adds
   // page_id, space_key, removal (trashed | archived | deleted),
   // days_since_created. "A diagram was created after the sample page" is the
   // funnel sample_page_created -> macro_create_succeeded on cloud_id; the

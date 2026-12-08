@@ -832,6 +832,13 @@ export type AnalyticsProperties = {
   // src/sample-page-variants.js). On _created, _removed and _skipped
   // reason=holdout.
   group?: "treatment" | "holdout";
+  // sample_page_skipped reason=existing_usage: which of our Confluence apps
+  // already has diagrams on the site (full_or_diagramly: only macro keys the
+  // two apps share were found), and how it was found (content_type: custom
+  // content of an installed app; macro: macros on pages, which also covers an
+  // uninstalled app).
+  existing_product?: "lite" | "full" | "diagramly" | "full_or_diagramly";
+  existing_via?: "content_type" | "macro";
   failed_step?: string;
   removal?: "trashed" | "archived" | "deleted";
   days_since_created?: number;

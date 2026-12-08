@@ -347,12 +347,12 @@ function onWindowResize() {
 function staleProperties(response: RelatedResponse) {
   if (response.error_kind !== 'stale_index') return {}
   return {
-    ...(response.stale_reason ? { stale_reason: response.stale_reason } : {}),
+    stale_reason: response.stale_reason,
     ...(typeof response.contentVersion === 'number'
       ? { indexed_version: response.contentVersion }
       : {}),
     ...(typeof response.live_version === 'number' ? { live_version: response.live_version } : {}),
-    ...(response.index_source ? { index_source: response.index_source } : {}),
+    index_source: response.index_source,
   }
 }
 
@@ -392,8 +392,7 @@ async function load() {
   trackAnalyticsEvent('related_diagrams_lookup_succeeded', {
     ...baseProperties(),
     ...countProperties(),
-    lookup_outcome: response.lookup_outcome
-      ?? (response.indexedAt === null ? 'index_miss' : 'indexed'),
+    lookup_outcome: response.lookup_outcome,
     duration_ms: Math.round(performance.now() - started),
   })
 

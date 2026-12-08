@@ -4,45 +4,21 @@ import {
   type OccurrenceRow,
 } from './repository';
 
-export interface RelatedPage {
-  contentId: string;
-  pageId: string;
-  pageTitle: string;
-  spaceKey: string;
-  rawLabelThere: string;
-}
+import type {
+  IndexSource,
+  RelatedPage,
+  RelatedParticipant,
+  RelatedResponse,
+  StaleReason,
+} from './relatedResponse';
 
-export interface RelatedParticipant {
-  actorId: string;
-  rawLabel: string;
-  /** At most PAGES_SHOWN distinct pages, nearest first; one page can hold several diagrams. */
-  related: RelatedPage[];
-  /** Every page the index holds for this name; the circle shows this, `related` is a slice. */
-  relatedTotal: number;
-}
-
-export interface RelatedResponse {
-  lookup_outcome?: 'indexed' | 'index_miss';
-  indexedAt: string | null;
-  contentVersion: number | null;
-  participants: RelatedParticipant[];
-  error_kind?: string;
-  /**
-   * Set with `error_kind: 'stale_index'`, which covers three cases. `version_mismatch`: the live
-   * diagram is at another version than its index rows. `not_in_live_read`: the viewer's live
-   * read did not return the diagram at all. `no_page_container`: it was returned, but without
-   * a pageId (for example on a blog post). `contentVersion` is the indexed version in all three.
-   */
-  stale_reason?: StaleReason;
-  /** The live version, when `stale_reason` is `version_mismatch`. */
-  live_version?: number;
-  /** Set with `error_kind: 'stale_index'`: which writer produced this diagram's index rows. */
-  index_source?: IndexSource;
-}
-
-export type StaleReason = 'version_mismatch' | 'not_in_live_read' | 'no_page_container';
-
-export type IndexSource = 'save' | 'heal' | 'backfill' | 'unknown';
+export type {
+  IndexSource,
+  RelatedPage,
+  RelatedParticipant,
+  RelatedResponse,
+  StaleReason,
+} from './relatedResponse';
 
 /**
  * Reads the writer from a row's run id: `save:N` (indexOnSave), `heal:N` (a repair by this

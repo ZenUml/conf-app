@@ -1,43 +1,11 @@
-import type {
-  ArchitectureTokenIndexSource,
-  ArchitectureTokenStaleReason,
-} from '@/utils/analytics/catalog'
 import { callRemote } from '@/utils/requestUtil'
+import type { RelatedResponse } from '../../functions/architecture-tokens/relatedResponse'
 
-export interface RelatedPage {
-  contentId: string
-  pageId: string
-  pageTitle: string
-  spaceKey: string
-  rawLabelThere: string
-}
-
-export interface RelatedParticipant {
-  actorId: string
-  rawLabel: string
-  /** The nearest few, already ordered and capped by the backend. */
-  related: RelatedPage[]
-  /** Every page the index holds for this name; `related` is a slice of it. */
-  relatedTotal: number
-}
-
-export interface RelatedResponse {
-  /** Optional only for compatibility with a backend deployed before outcome telemetry. */
-  lookup_outcome?: 'indexed' | 'index_miss'
-  indexedAt: string | null
-  contentVersion: number | null
-  participants: RelatedParticipant[]
-  error_kind?: string
-  /**
-   * Only with `error_kind: 'stale_index'`: which of its three cases this was. Absent from a
-   * backend deployed before the field existed. `contentVersion` is then the indexed version.
-   */
-  stale_reason?: ArchitectureTokenStaleReason
-  /** The live version, when `stale_reason` is `version_mismatch`. */
-  live_version?: number
-  /** Only with `error_kind: 'stale_index'`: which writer produced the stale index rows. */
-  index_source?: ArchitectureTokenIndexSource
-}
+export type {
+  RelatedPage,
+  RelatedParticipant,
+  RelatedResponse,
+} from '../../functions/architecture-tokens/relatedResponse'
 
 export class RelatedLookupError extends Error {
   constructor(public readonly kind: 'timeout' | 'network') {

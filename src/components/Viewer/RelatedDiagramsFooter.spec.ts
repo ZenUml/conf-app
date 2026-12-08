@@ -68,6 +68,7 @@ function host(): HTMLElement {
 }
 
 const twoParticipants = {
+  lookup_outcome: 'indexed' as const,
   indexedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
   contentVersion: 1,
   participants: [
@@ -332,23 +333,8 @@ describe('RelatedDiagramsFooter', () => {
     expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1)
   })
 
-  it('prefers the lookup outcome returned by the backend over the compatibility fallback', async () => {
+  it('records the lookup outcome the backend returns', async () => {
     related.value = { ...twoParticipants, lookup_outcome: 'index_miss' }
-    mountFooter()
-    await flushPromises()
-
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith(
-      'related_diagrams_lookup_succeeded',
-      expect.objectContaining({ lookup_outcome: 'index_miss' }),
-    )
-  })
-
-  it('derives index_miss for a successful response from an older backend', async () => {
-    related.value = {
-      indexedAt: null,
-      contentVersion: null,
-      participants: [],
-    }
     mountFooter()
     await flushPromises()
 
@@ -953,6 +939,7 @@ describe('RelatedDiagramsFooter', () => {
       contentVersion: 3,
       participants: [],
       error_kind: 'stale_index',
+      index_source: 'save',
       ...staleFields,
     }
     const { wrapper } = mountFooter()
@@ -962,23 +949,6 @@ describe('RelatedDiagramsFooter', () => {
     const properties = propertiesOf('related_diagrams_lookup_failed')
     expect(properties).toMatchObject({ error_kind: 'stale_index', ...expected })
     expect('live_version' in properties).toBe('live_version' in expected)
-  })
-
-  it('a stale_index answer from a backend without stale_reason still records the indexed version', async () => {
-    related.value = {
-      indexedAt: '2026-08-27T05:00:00Z',
-      contentVersion: 3,
-      participants: [],
-      error_kind: 'stale_index',
-    }
-    mountFooter()
-    await flushPromises()
-
-    const properties = propertiesOf('related_diagrams_lookup_failed')
-    expect(properties).toMatchObject({ error_kind: 'stale_index', indexed_version: 3 })
-    expect(properties).not.toHaveProperty('stale_reason')
-    expect(properties).not.toHaveProperty('live_version')
-    expect(properties).not.toHaveProperty('index_source')
   })
 
   it.each(['save', 'heal', 'backfill', 'unknown'] as const)(

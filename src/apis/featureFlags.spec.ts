@@ -77,25 +77,8 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
       'Failed to fetch',
       'get_feature_flags',
       'warning',
-      expect.objectContaining({ error_kind: 'network', attempts: 2 }),
+      expect.objectContaining({ error_kind: 'network' }),
     )
-  })
-
-  it('records whether the browser said it was offline on a network failure', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-
-    const promise = getFeatureFlags(['PAYWALL_EXEMPT'])
-    await vi.runAllTimersAsync()
-    await promise
-
-    expect(trackEvent).toHaveBeenCalledWith(
-      'Failed to fetch',
-      'get_feature_flags',
-      'warning',
-      expect.objectContaining({ browser_online: false }),
-    )
-    spy.mockRestore()
   })
 
   it('keeps an unexpected failure (not a network TypeError) as an error', async () => {
@@ -147,33 +130,13 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
     )
   })
 
-  it('empty client domain: no request, and the event says what the context looked like', async () => {
+  it('empty client domain: no request, unchanged error event (#1131 handles it)', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     state.clientDomain = ''
-    state.forgeGlobal.forgeContext = { siteUrl: 'https://wiki.example.test' }
 
     await expect(getFeatureFlags(['PAYWALL_EXEMPT'])).resolves.toEqual({})
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(trackEvent).toHaveBeenCalledWith(
-      'empty_client_domain',
-      'get_feature_flags',
-      'error',
-      expect.objectContaining({ context_resolved: true, site_host_kind: 'other' }),
-    )
-  })
-
-  it('empty client domain before the Forge context exists is reported as unresolved', async () => {
-    vi.stubGlobal('fetch', vi.fn())
-    state.clientDomain = ''
-    state.forgeGlobal.forgeContext = undefined
-
-    await getFeatureFlags(['PAYWALL_EXEMPT'])
-    expect(trackEvent).toHaveBeenCalledWith(
-      'empty_client_domain',
-      'get_feature_flags',
-      'error',
-      expect.objectContaining({ context_resolved: false, site_host_kind: 'none' }),
-    )
+    expect(trackEvent).toHaveBeenCalledWith('empty_client_domain', 'get_feature_flags', 'error')
   })
 })

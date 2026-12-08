@@ -6,23 +6,6 @@ import forgeGlobal from "@/model/globals/forgeGlobal";
 const RETRY_DELAY_MS = 750;
 const MAX_ATTEMPTS = 2;
 
-// Bounded, tenant-free description of why the client domain came out empty:
-// was the Forge context there, and does the site host look like *.atlassian.net
-// (the only shape getClientDomain parses)?
-function describeContext(): { context_resolved: boolean; site_host_kind: 'atlassian_net' | 'other' | 'none' } {
-  const ctx = (forgeGlobal as any).forgeContext;
-  const location = ctx?.siteUrl || ctx?.extension?.location;
-  let kind: 'atlassian_net' | 'other' | 'none' = 'none';
-  if (location) {
-    try {
-      kind = new URL(location).hostname.toLowerCase().endsWith('.atlassian.net') ? 'atlassian_net' : 'other';
-    } catch {
-      kind = 'other';
-    }
-  }
-  return { context_resolved: !!ctx, site_host_kind: kind };
-}
-
 // A fetch that fails because the page is going away (navigation, tab close,
 // iframe teardown) rejects with the same TypeError as a real network drop.
 // It is not a failure of the lookup, so it is not reported.
@@ -34,16 +17,6 @@ function pageIsLeaving(): boolean {
   }
 }
 
-// navigator.onLine is false only when the browser knows it has no network.
-// true does not prove the request could reach us.
-function browserOnline(): boolean | undefined {
-  try {
-    return typeof navigator === 'undefined' ? undefined : navigator.onLine;
-  } catch {
-    return undefined;
-  }
-}
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export default async function (features: string[]) {
@@ -51,7 +24,7 @@ export default async function (features: string[]) {
   const featuresParam = features.join(",");
 
   if (!client) {
-    trackEvent('empty_client_domain', 'get_feature_flags', 'error', describeContext());
+    trackEvent('empty_client_domain', 'get_feature_flags', 'error');
     return {};
   }
 
@@ -71,7 +44,6 @@ export default async function (features: string[]) {
           trackEvent(response.statusText, 'get_feature_flags', 'error', {
             error_kind: 'http',
             http_status: response.status,
-            attempts,
           });
           return {};
         }
@@ -100,13 +72,10 @@ export default async function (features: string[]) {
         // (10% sampled, stamped with sample_rate) so a rise stays visible.
         trackEvent(serializeError(error), 'get_feature_flags', 'warning', {
           error_kind: 'network',
-          attempts,
-          browser_online: browserOnline(),
         });
       } else {
         trackEvent(serializeError(error), 'get_feature_flags', 'error', {
           error_kind: 'other',
-          attempts,
         });
       }
     }

@@ -40,6 +40,7 @@ import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPub
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
 import { handleCreateDemoPageRoute } from './routes/createDemoPage';
 import { handleHomepageFeedRoute } from './routes/homepageFeed';
+import { withTimeout } from '@/lib/withTimeout';
 import { type MacroTypeValue } from '@/utils/analytics/catalog';
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { NULL_DIAGRAM, DataSource } from '@/model/Diagram/Diagram';
@@ -1711,27 +1712,28 @@ EventBus.$on('save', async () => {
     let attachmentTimedOut = false;
     try {
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
-      await Promise.race([
+      // With fromSave the slow Confluence write now runs server-side (the
+      // backend acks after validation and finishes in waitUntil — see
+      // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
+      // attachment.ts). So this await only bounds the client-side PNG capture
+      // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
+      // hang-guard for a wedged capture; 6s is generous headroom.
+      await withTimeout(
         createAttachmentIfContentChanged(getDiagramData(store.state.diagram), savedDiagramType, {
           customContentId: String(id),
           fromSave: true,
         }),
-        // With fromSave the slow Confluence write now runs server-side (the
-        // backend acks after validation and finishes in waitUntil — see
-        // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
-        // attachment.ts). So this await only bounds the client-side PNG capture
-        // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
-        // hang-guard for a wedged capture; 6s is generous headroom.
-        new Promise<never>((_, reject) => setTimeout(() => {
+        6000,
+        () => {
           attachmentTimedOut = true;
-          reject(new Error('save-attachment timeout'));
-        }, 6000)),
-      ]);
+          return new Error('save-attachment timeout');
+        },
+      );
     } catch (e) {
       console.warn('save-time attachment creation skipped (non-fatal):', (e as Error)?.message ?? e);
     } finally {
-      // Read here, when the race settles. The cap timer is never cleared, so
-      // it can fire later and flip the flag after a backup that finished first.
+      // withTimeout clears the cap timer when the backup settles first, so the
+      // flag can only be true when the cap actually fired.
       recordPublishStep('attachment_ack_ms', attachmentStartedAt);
       recordPublishFlag('attachment_timed_out', attachmentTimedOut);
     }

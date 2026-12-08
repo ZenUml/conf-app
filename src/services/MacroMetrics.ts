@@ -62,6 +62,21 @@ const EXTRA_METRIC_FIELDS: Partial<Record<DiagramType, keyof IMacroMetrics>> = {
 };
 
 /**
+ * Set once this document fires `pagehide`: the reader is leaving (top-level or iframe
+ * navigation). Checked in headless Chromium: `pagehide` fires first, then every fetch
+ * still in flight rejects with `TypeError: Failed to fetch`.
+ */
+let pageLeaving = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { pageLeaving = true; });
+}
+
+/** Test seam: forget an earlier `pagehide`. */
+export function __resetPageLeavingForTests(): void {
+  pageLeaving = false;
+}
+
+/**
  * A failure that says the macro iframe went away under a background request, not that
  * the product failed. The Forge bridge rejects with ConnectionClosedError (sometimes a
  * plain `{ code: 'CONNECTION_CLOSED' }` object) once the host has destroyed the iframe,

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MacroMetrics, IMacroMetrics } from './MacroMetrics';
+import { MacroMetrics, IMacroMetrics, __resetPageLeavingForTests } from './MacroMetrics';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { callRemote } from '@/utils/requestUtil';
 import { assertCounts } from '../../functions/metrics-cache/snapshot/common';
@@ -44,6 +44,7 @@ describe('MacroMetrics', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetPageLeavingForTests();
     // Create new instance with mocked dependencies
     // @ts-ignore - partial mock implementation
     macroMetrics = new MacroMetrics(mockApWrapper, mockEventTracker);
@@ -404,6 +405,46 @@ describe('MacroMetrics', () => {
       expect(mockEventTracker).toHaveBeenCalledTimes(2);
       expect(mockEventTracker).toHaveBeenNthCalledWith(1, label, 'report_macro_metrics', 'warning');
       expect(mockEventTracker).toHaveBeenNthCalledWith(2, label, 'report_macro_metrics', 'warning');
+    });
+
+    // #1136: a fetch that the browser aborts because the page is being left
+    // rejects with TypeError ("Failed to fetch", "Load failed", "NetworkError
+    // when attempting to fetch resource.") right after `pagehide` (checked in
+    // headless Chromium: top-level and iframe navigation both fire pagehide
+    // first). Only that case is a warning; the same TypeError on a page that
+    // is still open is a real network failure and stays an error.
+    it.each([
+      'Failed to fetch',
+      'Load failed',
+      'NetworkError when attempting to fetch resource.',
+    ])('reports TypeError "%s" after pagehide as a warning', async (message) => {
+      window.dispatchEvent(new Event('pagehide'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError(message));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(`TypeError: ${message}`, 'report_macro_metrics', 'warning');
+    });
+
+    it('keeps a TypeError on a page that is still open as an error', async () => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith('TypeError: Failed to fetch', 'report_macro_metrics', 'error');
+    });
+
+    it('keeps a non-network TypeError as an error even after pagehide', async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'key')"));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(
+        "TypeError: Cannot read properties of undefined (reading 'key')",
+        'report_macro_metrics',
+        'error',
+      );
     });
 
     it('still reports an HTTP failure as an error', async () => {

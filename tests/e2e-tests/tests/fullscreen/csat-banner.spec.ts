@@ -23,10 +23,14 @@
 
 import { test, expect, Page, FrameLocator } from '../../fixtures/mixpanel-test.js';
 import { testConfig } from '../../config/test-config.js';
-import { insertMacro, openEditModal } from '../../helpers/MacroFlowHelper.js';
+import { insertMacro, insertAndPublishMacro, openEditModal } from '../../helpers/MacroFlowHelper.js';
 import { clickEditorPublish, expectModalClosed, fillEditorTitle, modalContentFrame } from '../../helpers/FullscreenModalHelper.js';
 import { pageBannerFrame as csatBannerFrame, expectBannerAbsent, expectCsatAbsent, setAppMocks, clearPaywallMarkers } from '../../helpers/pageBanner.js';
 import { MacroPage } from '../../pages/MacroPage.js';
+
+// Time for the page banner to mount and decide (show, or view.close()) after a
+// page load. Used only where the assertion is an absence.
+const BANNER_DECISION_WINDOW_MS = 5_000;
 
 // Matches CsatBanner.vue's productName; Diagramly has its own survey branding.
 const CSAT_QUESTION = new RegExp(`how.s ${testConfig.productType === 'diagramly' ? 'Diagramly' : 'ZenUML'} working`, 'i');
@@ -106,11 +110,10 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
   // -------------------------------------------------------------------------
 
   test('banner appears after macro edit', async ({ page }) => {
-    if (!testConfig.existingPageId) {
-      test.skip(true, 'PAGE_ID not set — set PAGE_ID env var pointing to a page with a sequence macro');
-      return;
-    }
-    await page.goto(testConfig.pageUrl(testConfig.existingPageId));
+    // Seed a published page of our own rather than reading PAGE_ID: CI never
+    // sets PAGE_ID, so the old form of this test skipped on every run (#609).
+    await insertAndPublishMacro(page, 'sequence');
+    // The create save armed CSAT too; clear it so only the edit save below can.
     await clearCsatState(new MacroPage(page).getSequenceMacroFrame());
     await openEditModal(page, 'sequence');
     await clickEditorPublish(page);
@@ -225,17 +228,21 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
   // -------------------------------------------------------------------------
 
   test('banner does not appear on a fresh page load with no pending save', async ({ page }) => {
-    // Navigate directly to an existing page — no macro save has happened.
-    if (!testConfig.existingPageId) {
-      test.skip(true, 'PAGE_ID not set — skipping no-show guard (set PAGE_ID env var)');
-      return;
-    }
-    await page.goto(testConfig.pageUrl(testConfig.existingPageId));
+    // Own page instead of PAGE_ID (never set in CI, so this always skipped — #609).
+    await insertAndPublishMacro(page, 'sequence');
+    // Drop the trigger the create save armed: from here on no save is pending.
     await clearCsatState(new MacroPage(page).getSequenceMacroFrame());
+    // Keep the paywall warning out of the shared banner slot, as the positive
+    // tests do, so this asserts on CSAT rather than on whichever banner won.
+    await setAppMocks(page, { mockSpacePaid: 'true' });
+    await clearPaywallMarkers(page);
     await page.reload();
-    // Give the banner time to mount and call view.close().
-    await page.waitForTimeout(3_000);
-    await expectBannerAbsent(page);
+    await expect(new MacroPage(page).getSequenceMacroFrame().locator('body')).toBeVisible({ timeout: 30_000 });
+    // A banner that decides not to show closes itself and leaves no DOM state
+    // to wait on, so give it the window it would need to mount before
+    // asserting absence; an immediate check would pass before it could appear.
+    await page.waitForTimeout(BANNER_DECISION_WINDOW_MS);
+    await expectCsatAbsent(page);
   });
 
   // -------------------------------------------------------------------------

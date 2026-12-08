@@ -1,0 +1,3 @@
+INFO    11:11:29.312  <id>  {"event":"sample_page_invoked","eventKeys":["id","context","installerAccountId","app","environment","eventType","selfGenerated","permissions"],"contextKeys":["principal","installContext","installation","workspaceId"],"retryCount":0}
+INFO    11:11:33.713  <id>  {"analytics":"sample_page_skipped","product_type":"diagramly","cloud_id":"<id>","installation_id":"<id>","reason":"existing_usage","existing_product":"lite","existing_via":"content_type"}
+INFO    11:11:33.713  <id>  {"event":"sample_page_skipped","reason":"existing_usage","installContext":"ari:cloud:confluence::site/<id>"}

@@ -1,0 +1,22 @@
+INFO    11:02:49.209  <id>  {"event":"sample_page_probe","kind":"control:type=page","status":200,"n":1,"total":4067}
+INFO    11:02:49.704  <id>  {"event":"sample_page_probe","kind":"cql-type:ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence","status":200,"n":1,"total":1202}
+INFO    11:02:50.230  <id>  {"event":"sample_page_probe","kind":"cql-type:ac:com.zenuml.confluence-addon-lite:zenuml-content-graph","status":200,"n":1,"total":32}
+INFO    11:02:50.417  <id>  {"event":"sample_page_probe","kind":"cql-type:ac:com.zenuml.confluence-addon:zenuml-content-sequence","status":400,"n":0,"total":null,"msg":"{\"statusCode\":400,\"data\":{\"authorized\":true,\"valid\":true,\"errors\":[],\"successful\":true},\"message\":\"com.atlassian.confluence.api.service.exceptions.api.BadReques"}
+INFO    11:02:50.660  <id>  {"event":"sample_page_probe","kind":"cql-type:ac:com.zenuml.confluence-addon:zenuml-content-graph","status":400,"n":0,"total":null,"msg":"{\"statusCode\":400,\"data\":{\"authorized\":true,\"valid\":true,\"errors\":[],\"successful\":true},\"message\":\"com.atlassian.confluence.api.service.exceptions.api.BadReques"}
+INFO    11:02:51.354  <id>  {"event":"sample_page_probe","kind":"cql-type:ac:gptdock-confluence:gpt-custom-content-key","status":200,"n":0,"total":0}
+INFO    11:02:51.684  <id>  {"event":"sample_page_probe","kind":"v2:ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence","status":200,"n":1,"total":null}
+INFO    11:02:51.891  <id>  {"event":"sample_page_probe","kind":"v2:ac:com.zenuml.confluence-addon-lite:zenuml-content-graph","status":200,"n":1,"total":null}
+INFO    11:02:52.061  <id>  {"event":"sample_page_probe","kind":"v2:ac:com.zenuml.confluence-addon:zenuml-content-sequence","status":400,"n":0,"total":null,"msg":"{\"errors\":[{\"status\":400,\"code\":\"BAD_REQUEST\",\"title\":\"Invalid content type: ac:com.zenuml.confluence-addon:zenuml-content-sequence\",\"detail\":null}]}"}
+INFO    11:02:52.324  <id>  {"event":"sample_page_probe","kind":"v2:ac:com.zenuml.confluence-addon:zenuml-content-graph","status":400,"n":0,"total":null,"msg":"{\"errors\":[{\"status\":400,\"code\":\"BAD_REQUEST\",\"title\":\"Invalid content type: ac:com.zenuml.confluence-addon:zenuml-content-graph\",\"detail\":null}]}"}
+INFO    11:02:52.686  <id>  {"event":"sample_page_probe","kind":"v2:ac:gptdock-confluence:gpt-custom-content-key","status":200,"n":0,"total":null}
+INFO    11:02:53.200  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-sequence-macro-lite","status":200,"n":1,"total":1805}
+INFO    11:02:53.600  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-graph-macro-lite","status":200,"n":1,"total":1141}
+INFO    11:02:54.054  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-openapi-macro-lite","status":200,"n":1,"total":628}
+INFO    11:02:54.516  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-sequence-macro","status":200,"n":0,"total":0}
+INFO    11:02:54.815  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-graph-macro","status":200,"n":0,"total":0}
+INFO    11:02:55.144  <id>  {"event":"sample_page_probe","kind":"cql-macro:zenuml-openapi-macro","status":200,"n":0,"total":0}
+INFO    11:02:55.578  <id>  {"event":"sample_page_probe","kind":"cql-macro:gpt-diagram-macro","status":200,"n":0,"total":0}
+INFO    11:02:55.729  <id>  {"event":"sample_page_probe","kind":"v2-title:Sample diagrams from ZenUML for Confluence Lite","status":200,"n":0,"total":null}
+INFO    11:02:55.890  <id>  {"event":"sample_page_probe","kind":"v2-title:Sample diagrams from ZenUML for Confluence","status":200,"n":0,"total":null}
+INFO    11:02:56.066  <id>  {"event":"sample_page_probe","kind":"v2-title:Sample diagrams from Diagramly","status":200,"n":0,"total":null}
+INFO    11:02:56.066  <id>  {"event":"sample_page_probe_done","installContext":"ari:cloud:confluence::site/<id>"}

@@ -59,6 +59,20 @@ async function loadSummary() {
   try { summary.value = await getDiagramImpact(props.attribution.customContentId); } catch { /* non-critical */ }
 }
 
+/**
+ * Why a registration request failed, without any response text: the HTTP status, and the
+ * backend's own error code when the body is `{"error":"<snake_case code>"}` (for example
+ * `no_user_credential`, `content_unavailable`). `http_error` for any other body, `network`
+ * when the request never produced a status.
+ */
+function registrationFailureDetail(error: unknown): { http_status?: number; error_code: string } {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number') return { error_code: 'network' };
+  const message = error instanceof Error ? error.message : '';
+  const code = message.match(/^HTTP \d+: \{"error":"([a-z_]{1,64})"\}$/)?.[1];
+  return { http_status: status, error_code: code ?? 'http_error' };
+}
+
 async function qualify() {
   if (registered || !props.attribution || document.visibilityState !== 'visible') return;
   registered = true;
@@ -76,15 +90,15 @@ async function qualify() {
     if (registeredSummary.result === 'write_failed') {
       // 200, but no row was written. Counting it as a success would overstate
       // registrations by exactly the population that failed to register.
-      trackAnalyticsEvent('diagram_audience_registration_failed', { feature_area: 'diagram_impact', surface: 'viewer', macro_type: props.macroType as any, was_intersecting: wasIntersecting, gate_target: gateTarget, ...getGateTelemetry() });
+      trackAnalyticsEvent('diagram_audience_registration_failed', { feature_area: 'diagram_impact', surface: 'viewer', macro_type: props.macroType as any, was_intersecting: wasIntersecting, gate_target: gateTarget, error_code: 'write_failed', ...getGateTelemetry() });
       return;
     }
     // The backend result separates a counted registration from the creator's own
     // view ('excluded_contributor', no audience row written). Absent on a
     // response from an older backend, so omit rather than guess.
     trackAnalyticsEvent('diagram_audience_registration_succeeded', { feature_area: 'diagram_impact', surface: 'viewer', macro_type: props.macroType as any, was_intersecting: wasIntersecting, gate_target: gateTarget, ...(registeredSummary.result ? { result: registeredSummary.result } : {}), ...getGateTelemetry() });
-  } catch {
-    trackAnalyticsEvent('diagram_audience_registration_failed', { feature_area: 'diagram_impact', surface: 'viewer', macro_type: props.macroType as any, was_intersecting: wasIntersecting, gate_target: gateTarget, ...getGateTelemetry() });
+  } catch (error) {
+    trackAnalyticsEvent('diagram_audience_registration_failed', { feature_area: 'diagram_impact', surface: 'viewer', macro_type: props.macroType as any, was_intersecting: wasIntersecting, gate_target: gateTarget, ...registrationFailureDetail(error), ...getGateTelemetry() });
   }
 }
 function clearTimer() { if (timer) clearTimeout(timer); timer = undefined; }

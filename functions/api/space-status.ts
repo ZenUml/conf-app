@@ -4,6 +4,7 @@ import { captureError } from '../utils/sentry';
 import type { SpaceLicenseRecord } from './space-license';
 import { json } from '../OkResponse';
 import { resolveEnforcement, type SpaceEnforcement } from '../service/paywallEnforcement';
+import { readLiteLicenceInactive, type LiteLicenceInactiveRecord } from '../service/liteLicenceInactive';
 
 interface Env {
   SPACE_LICENSE_KV: KVNamespace;
@@ -22,12 +23,27 @@ export interface SpaceStatusResponse {
   decisionKnown: boolean;
   source?: 'user_license' | 'space_license' | 'paid_rail';
   enforcement?: SpaceEnforcement;
+  /** Lite only (item 236): this site's free subscription was cancelled. */
+  liteLicenceInactive?: LiteLicenceInactiveRecord;
 }
 
 // Full and Diagramly Forge app identifiers (our own app IDs, not tenant
 // data — see .claude/skills/forge-installs/SKILL.md).
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const DIAGRAMLY_APP_ID = '01ede8b1-4e88-451a-b9ef-89eeef93afaf';
+// Lite shares this backend with Diagramly; only Lite macros show the
+// licence-inactive notice, so only Lite tokens read its key.
+const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
+
+/** Re-emits a JSON response with the Lite licence-inactive record added, keeping status and headers. */
+async function withLiteLicenceInactive(response: Response, record: LiteLicenceInactiveRecord | null): Promise<Response> {
+  if (!record) return response;
+  const body = await response.json() as Record<string, unknown>;
+  return json({ ...body, liteLicenceInactive: record }, {
+    status: response.status,
+    headers: { 'Cache-Control': response.headers.get('Cache-Control') || 'no-store' },
+  });
+}
 
 // Atlassian's Forge trial is 30 days; +15 days buffer for install-to-decision
 // lag. Long-term paid Full/Diagramly tenants are handled by explicit
@@ -153,6 +169,9 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     // query param would let any user claim another user's accountId.
     const rawAccountId = payload?.payload?.principal;
     const accountId = typeof rawAccountId === 'string' && rawAccountId ? rawAccountId : undefined;
+    const liteLicenceInactive = cloudId && payload.forgeAppId === LITE_APP_ID
+      ? readLiteLicenceInactive(env.KV_FEATURE_FLAGS, cloudId)
+      : Promise.resolve(null);
     const batchKeys = url.searchParams.getAll('spaceKey');
     if (batchKeys.length > 1) {
       if (batchKeys.length > 200 || batchKeys.some(key => !/^[~A-Za-z0-9_-]{1,255}$/.test(key))) {
@@ -165,16 +184,24 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         const response = await resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey, { value: paidRail });
         return [spaceKey, await response.json()];
       }));
-      return json({ statuses: Object.fromEntries(statuses) }, { headers: NO_STORE });
+      const record = await liteLicenceInactive;
+      return json({ statuses: Object.fromEntries(statuses), ...(record ? { liteLicenceInactive: record } : {}) }, { headers: NO_STORE });
     }
     const spaceKey = url.searchParams.get('spaceKey') || undefined;
 
     if (!cloudId || !spaceKey) {
       console.log('space-status: missing cloudId or spaceKey', { cloudId, spaceKey });
-      return json({ isPaid: false, decisionKnown: false }, { status: 200, headers: NO_STORE });
+      return withLiteLicenceInactive(
+        json({ isPaid: false, decisionKnown: false }, { status: 200, headers: NO_STORE }),
+        await liteLicenceInactive,
+      );
     }
 
-    return await resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey);
+    const [response, record] = await Promise.all([
+      resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey),
+      liteLicenceInactive,
+    ]);
+    return await withLiteLicenceInactive(response, record);
   } catch (error) {
     console.error('Error checking space status:', error);
     captureError(error);

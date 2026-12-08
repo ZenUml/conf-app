@@ -1,12 +1,12 @@
 /**
- * Lite licence inactive page banner (item 236).
+ * Lite licence inactive notice on the macro (item 236).
  *
  * The uninstall-risk patrol (.claude/skills/uninstall-risk/scripts/
  * lite_licence_inactive_kv.py) writes one KV_FEATURE_FLAGS key per Lite site
- * whose free subscription was cancelled while the app is still installed;
- * GET /feature-flags?features=LITE_LICENCE_INACTIVE reads it back for the
- * page banner. The patrol deletes the key when the site reactivates or
- * uninstalls.
+ * (by cloudId) whose free subscription was cancelled while the app is still
+ * installed; GET /api/space-status, which every Lite macro render already
+ * calls, returns it as `liteLicenceInactive`. The patrol deletes the key when
+ * the site reactivates or uninstalls.
  *
  * Value: {"predictedUninstall":"YYYY-MM-DD"} — the day Atlassian is expected
  * to remove the app.
@@ -18,13 +18,22 @@ export interface LiteLicenceInactiveRecord {
   predictedUninstall: string;
 }
 
-/**
- * KV key for a site. Accepts the Confluence subdomain (`example`) or the full
- * host (`example.atlassian.net`); both map to the lowercase subdomain, which
- * is what the frontend sends as `client`.
- */
-export function liteLicenceInactiveKey(site: string): string {
-  return LITE_LICENCE_INACTIVE_PREFIX + site.trim().toLowerCase().replace(/\.atlassian\.net$/, '');
+/** KV key for a site, by its Atlassian cloudId (lowercase, as the uninstall-risk script writes it). */
+export function liteLicenceInactiveKey(cloudId: string): string {
+  return LITE_LICENCE_INACTIVE_PREFIX + cloudId.trim().toLowerCase();
+}
+
+/** Reads and validates the site's record; null when absent, malformed or on any KV failure. */
+export async function readLiteLicenceInactive(
+  kv: KVNamespace | undefined, cloudId: string,
+): Promise<LiteLicenceInactiveRecord | null> {
+  if (!kv) return null;
+  try {
+    return parseLiteLicenceInactive(await kv.get(liteLicenceInactiveKey(cloudId)));
+  } catch (error) {
+    console.error('lite-licence-inactive: KV read failed', error);
+    return null;
+  }
 }
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -38,7 +47,7 @@ export function isCalendarDate(value: unknown): value is string {
   return d.toISOString().slice(0, 10) === value;
 }
 
-/** The stored record; null when missing or malformed (no banner). */
+/** The stored record; null when missing or malformed (no notice). */
 export function parseLiteLicenceInactive(raw: string | null): LiteLicenceInactiveRecord | null {
   if (!raw) return null;
   try {

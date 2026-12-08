@@ -1,6 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
 import { insertHintAutoKey, parseInsertHintAutoProducts } from './service/insertHintAuto';
-import { liteLicenceInactiveKey, parseLiteLicenceInactive } from './service/liteLicenceInactive';
 
 interface Env {
   KV_FEATURE_FLAGS: KVNamespace;
@@ -76,24 +75,6 @@ async function handleInsertHintAuto(
   }
 }
 
-/**
- * Lite licence inactive banner (functions/service/liteLicenceInactive.ts):
- * the site's predicted uninstall date. Missing, malformed or unreadable
- * leaves LITE_LICENCE_INACTIVE absent, which the banner reads as "no banner".
- */
-async function handleLiteLicenceInactive(
-  kvService: KVNamespace,
-  clientDomainInQuery: string,
-  result: Record<string, unknown>,
-) {
-  try {
-    const record = parseLiteLicenceInactive(await kvService.get(liteLicenceInactiveKey(clientDomainInQuery)));
-    if (record) result.LITE_LICENCE_INACTIVE = record;
-  } catch (e) {
-    console.error(e);
-  }
-}
-
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -126,9 +107,6 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
     }
     if (queryAll || feat === 'INSERT_HINT_AUTO') {
       await handleInsertHintAuto(kvService, client, result);
-    }
-    if (queryAll || feat === 'LITE_LICENCE_INACTIVE') {
-      await handleLiteLicenceInactive(kvService, client, result);
     }
   }
 

@@ -12,7 +12,6 @@ vi.mock('@/utils/paywall/warningBanner', () => ({
 vi.mock('@/utils/paywall/spaceAdminProbe', () => ({ isCurrentUserSpaceAdmin: vi.fn() }))
 vi.mock('@/utils/csat', () => ({ isCsatPendingFresh: vi.fn(), isCsatSuppressed: vi.fn() }))
 vi.mock('@/utils/teamShare', () => ({ isTeamSharePendingNow: vi.fn() }))
-vi.mock('@/features/liteLicenceInactive/state', () => ({ liteLicenceInactiveCandidate: vi.fn() }))
 
 const IDENTITY = { clientDomain: 'example-tenant', spaceKey: 'ENG' }
 const paywall = vi.mocked(shouldShowPaywallBanner)
@@ -20,7 +19,6 @@ const csat = vi.mocked(isCsatPendingFresh)
 const csatSuppressed = vi.mocked(isCsatSuppressed)
 const isAdmin = vi.mocked(isCurrentUserSpaceAdmin)
 const teamShare = vi.mocked(isTeamSharePendingNow)
-const licenceInactive = vi.mocked((await import('@/features/liteLicenceInactive/state')).liteLicenceInactiveCandidate)
 
 describe('higherPriorityBannerPending — the order both banner iframes obey', () => {
   beforeEach(() => {
@@ -31,17 +29,6 @@ describe('higherPriorityBannerPending — the order both banner iframes obey', (
     csatSuppressed.mockReturnValue(false)
     isAdmin.mockReturnValue(false)
     teamShare.mockReturnValue(false)
-    licenceInactive.mockReturnValue(null)
-  })
-
-  // item 236: the site is about to lose the app; nothing on the page matters
-  // more, and the unplaced iframe must stand down for it like for the others.
-  it('names the Lite licence-inactive banner above the paywall', () => {
-    licenceInactive.mockReturnValue({ predictedUninstall: '2026-12-13' })
-    paywall.mockReturnValue(true)
-    csat.mockReturnValue(true)
-    expect(higherPriorityBannerPending()).toBe('licence-inactive')
-    expect(paywall).not.toHaveBeenCalled()
   })
 
   it('is null when the page is free — the unplaced notice may take it', () => {

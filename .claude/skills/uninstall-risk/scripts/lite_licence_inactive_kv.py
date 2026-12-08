@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Write, read or delete the Lite licence-inactive banner key in KV_FEATURE_FLAGS.
+"""Write, read or delete the Lite licence-inactive notice key in KV_FEATURE_FLAGS.
 
-The page banner "ZenUML Lite is no longer active on this site" (item 236) shows
-on a Lite site while KV_FEATURE_FLAGS holds
+The macro notice "This diagram may stop displaying around <date>" (item 236)
+shows on every Lite macro of a site while KV_FEATURE_FLAGS holds
 
-    lite-licence-inactive:<subdomain>  =  {"predictedUninstall":"YYYY-MM-DD"}
+    lite-licence-inactive:<cloudId>  =  {"predictedUninstall":"YYYY-MM-DD"}
 
-(functions/service/liteLicenceInactive.ts). The daily uninstall-risk patrol
+(functions/service/liteLicenceInactive.ts; read by GET /api/space-status). The daily uninstall-risk patrol
 puts the key for every at-risk site with its predicted uninstall date, and
 deletes it when the site is back to active or uninstalled.
 
 Usage:
-    lite_licence_inactive_kv.py put    --env staging|production --site SITE --date YYYY-MM-DD [--apply]
-    lite_licence_inactive_kv.py delete --env staging|production --site SITE [--apply]
-    lite_licence_inactive_kv.py get    --env staging|production --site SITE
+    lite_licence_inactive_kv.py put    --env staging|production --cloud-id ID --date YYYY-MM-DD [--apply]
+    lite_licence_inactive_kv.py delete --env staging|production --cloud-id ID [--apply]
+    lite_licence_inactive_kv.py get    --env staging|production --cloud-id ID
 
-SITE is the subdomain (`example`) or the host (`example.atlassian.net`); the key
-uses the lowercase subdomain, exactly as the backend does.
+ID is the site's Atlassian cloudId (a UUID): risk.py prints it as `cloud_id`
+from the Marketplace licence row. The key uses it lowercased, as the backend
+reads it from the Forge token.
 
 Safety:
   - --env is required; there is no default namespace.
@@ -43,18 +44,16 @@ NAMESPACES = {
     "staging": "fd87eed34f864190880a4b44d25c0e91",
 }
 KEY_PREFIX = "lite-licence-inactive:"
-SITE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+CLOUD_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
 
 
-def site_key(site: str) -> str:
-    sub = site.strip().lower()
-    sub = re.sub(r"^https?://", "", sub).split("/")[0]
-    sub = re.sub(r"\.atlassian\.net$", "", sub)
-    if not SITE_RE.match(sub):
-        raise ValueError(f"not a Confluence site subdomain or host: {site!r}")
-    return KEY_PREFIX + sub
+def cloud_key(cloud_id: str) -> str:
+    value = cloud_id.strip().lower()
+    if not CLOUD_ID_RE.match(value):
+        raise ValueError(f"not an Atlassian cloudId (UUID): {cloud_id!r}")
+    return KEY_PREFIX + value
 
 
 def value_for(date: str) -> str:
@@ -82,13 +81,13 @@ def main(argv: Sequence[str] | None = None, runner: Runner = _run) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("action", choices=["put", "delete", "get"])
     parser.add_argument("--env", required=True, choices=sorted(NAMESPACES))
-    parser.add_argument("--site", required=True)
+    parser.add_argument("--cloud-id", required=True, dest="cloud_id")
     parser.add_argument("--date", help="predicted uninstall date, YYYY-MM-DD (put only)")
     parser.add_argument("--apply", action="store_true", help="really write (put/delete); default is a dry run")
     args = parser.parse_args(argv)
 
     try:
-        key = site_key(args.site)
+        key = cloud_key(args.cloud_id)
         value = None
         if args.action == "put":
             if not args.date:

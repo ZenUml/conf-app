@@ -190,8 +190,8 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
-  // Lite licence-inactive page banner (item 236), rate 1. A click on "Copy
-  // message for admin": at most a handful per site, and the banner runs only on
+  // Lite licence-inactive macro notice (item 236), rate 1. A click on "Copy
+  // message for admin": at most a handful per site, and the notice runs only on
   // the ~25 Lite sites the uninstall-risk patrol lists. Under 100 a month.
   "license_notice_admin_message_copied",
   // Sample page for new installs (2026-12-07), rate 1. Created/skipped/removed

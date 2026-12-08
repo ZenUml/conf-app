@@ -858,7 +858,7 @@ describe('Forge export resolver (src/export.js)', () => {
     vi.mocked(fetch).mockClear();
 
     const placeholder = await handler(payload) as any;
-    expect(placeholder.content[0].content[0].text).toContain('missing');
+    expect(placeholder.content[0].content[0].text).toBe("Diagram image isn't available in this export yet.");
     rows = mixpanelBodiesFromFetch(fetch) as typeof rows;
     expect(rows.filter(r => r.event === 'macro_export_placeholder_shown')).toHaveLength(1);
     expect(rows.filter(r => r.event === 'macro_export_failed')).toHaveLength(0);
@@ -870,6 +870,49 @@ describe('Forge export resolver (src/export.js)', () => {
     expect(asAppRequest.mock.calls.filter(([url]) => String(url).includes('/properties'))).toHaveLength(4);
     rows = mixpanelBodiesFromFetch(fetch) as typeof rows;
     expect(rows.some(r => r.event === 'macro_export_succeeded')).toBe(true);
+  });
+
+  // Review item 11 (ADR-0013): a flagged macro (draftKey, no content id) that
+  // synced exports its image: the export resolves the draftKey on the host
+  // page (asApp, both diagram types) and uses that content's PNG.
+  it('resolves a flagged macro by draftKey on the host page and exports its PNG', async () => {
+    const KEY = 'abcdef0123456789abcd';
+    asAppRequest.mockImplementation(async (url: any) => {
+      const u = String(url);
+      if (u.includes('/custom-content?type=')) {
+        return { ok: true, status: 200, json: async () => ({ results: u.includes('zenuml-content-sequence') ? [{ id: '7001', version: { createdAt: '2026-12-05T00:00:00Z' }, body: { raw: { value: JSON.stringify({ code: 'A->B', draftKey: KEY }) } } }] : [] }) };
+      }
+      if (u.includes('/attachments?filename=zenuml-7001.png')) {
+        return { ok: true, status: 200, json: async () => ({ results: [{ id: 'att', title: 'zenuml-7001.png', downloadLink: '/download/zenuml-7001.png', _links: { download: '/download/zenuml-7001.png' } }], _links: { base: 'https://acme.atlassian.net/wiki' } }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) };
+    });
+    const payload = {
+      exportType: 'pdf',
+      context: { cloudId: 'cloud-dk', siteUrl: 'https://acme.atlassian.net', spaceKey: 'SP', accountId: 'acc', extension: { content: { id: '891' } } },
+      extensionPayload: { config: { draftKey: KEY } },
+    };
+    const doc: any = await handler(payload);
+    expect(JSON.stringify(doc)).not.toContain('Diagram content not available for export');
+    expect(asAppRequest.mock.calls.some(([u]) => String(u).includes('/pages/891/custom-content?type='))).toBe(true);
+    expect(asAppRequest.mock.calls.some(([u]) => String(u).includes('zenuml-7001.png'))).toBe(true);
+  });
+
+  it('follows pagination when resolving a draftKey for export', async () => {
+    const KEY = 'abcdef0123456789abcd';
+    asAppRequest.mockImplementation(async (url: any) => {
+      const u = String(url);
+      if (u.includes('cursor=p2')) {
+        return { ok: true, status: 200, json: async () => ({ results: [{ id: '7002', version: { createdAt: '2026-12-05T00:00:00Z' }, body: { raw: { value: JSON.stringify({ draftKey: KEY }) } } }] }) };
+      }
+      if (u.includes('/custom-content?type=') && u.includes('zenuml-content-sequence') && u.includes('lite')) {
+        return { ok: true, status: 200, json: async () => ({ results: [], _links: { base: 'https://acme.atlassian.net/wiki', next: '/wiki/api/v2/pages/891/custom-content?cursor=p2' } }) };
+      }
+      if (u.includes('/custom-content')) return { ok: true, status: 200, json: async () => ({ results: [] }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+    const { resolveDraftKeyContentId } = await import('../../src/export.js');
+    expect(await resolveDraftKeyContentId('891', KEY)).toBe('7002');
   });
 
   it('#435: records macro_type "none" (not omitted) when the type genuinely cannot be determined — no customContentId', async () => {

@@ -22,6 +22,11 @@ on:
         description: 'Also install/upgrade the app on whimet4 (needed after a module or scope change)'
         type: boolean
         default: true
+      variant:
+        description: 'App to build and deploy. Full deploys the Full app (its own "yanhui" environment) next to Lite on whimet4; the two use different Connect keys, so both can be installed.'
+        type: choice
+        options: [lite, full]
+        default: lite
 
 concurrency:
   # One deploy at a time to a single shared dev environment — a second run
@@ -49,6 +54,7 @@ jobs:
       # named custom environment (see `forge install list`).
       FORGE_ENV: yanhui
       SITE: whimet4.atlassian.net
+      VARIANT: ${{ inputs.variant || 'lite' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -77,85 +83,28 @@ jobs:
 
       # `resources.main` in manifest.yml points at dist/, so the Custom UI
       # assets have to exist before `forge deploy` packages the app.
-      - name: Build Lite frontend
-        run: pnpm build:lite
+      # build:lite chains build:studio (AsyncAPI macro); build:full does too
+      # from ADR-0005 Half 1 (PR #1344) on.
+      - name: Build ${{ env.VARIANT }} frontend
+        run: pnpm build:$VARIANT
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
           VITE_MIXPANEL_TOKEN: ${{ vars.VITE_MIXPANEL_TOKEN }}
           VITE_APP_VERSION: "${{ github.ref_name }}-${{ github.sha }}"
 
-      # ---------------------------------------------------------------------
-      # Manifest edits for the Lite variant.
-      #
-      # KEEP IN SYNC with the lite-applicable steps in staging-deploy.yml,
-      # which in turn mirror the lite manifestEdits in scripts/forge-wizard.mjs
-      # (the source of truth). Deploying the unedited manifest would ship
-      # modules Lite does not have — and any scope change that implies would
-      # make the install need re-consent, which --non-interactive cannot give.
-      # ---------------------------------------------------------------------
-      # ADR-0005 Option A — Lite KEEPS the page-rendered AsyncAPI macro
-      # (`zenuml-asyncapi-macro`); its content is stored under the shared
-      # zenuml-content-sequence type, discriminated by diagramType, like
-      # OpenAPI. Strip only the embed macro, BY EXACT KEY — the broad
-      # test("zenuml-asyncapi") filter this step used to carry would take the
-      # page macro with it — plus the async-api-doc custom content and the
-      # dashboard spacePage. Grant unsafe-eval for AsyncAPI Studio's runtime
-      # schema compilation. Mirrors the lite manifestEdits in
-      # scripts/forge-wizard.mjs.
-      - name: Remove asyncapi embed/content/dashboard from manifest, allow unsafe-eval (Lite keeps the AsyncAPI macro)
+      # Variant manifest edits come from scripts/forge-wizard.mjs, the same
+      # list the wizard applies for development, so staging and production
+      # cannot drift from it (see scripts/ci/manifest-edits.mjs).
+      - name: Write the variant manifest edits
+        run: node scripts/ci/manifest-edits.mjs "$VARIANT" manifest-edits.sh
+      - name: Apply the variant manifest edits
         uses: mikefarah/yq@master
         with:
-          cmd: yq eval 'del(.modules.macro[] | select(.key == "zenuml-asyncapi-embed-macro")) | del(.modules["confluence:customContent"][] | select(.key | test("async-api-doc"))) | del(.modules["confluence:spacePage"]) | .permissions.content.scripts = ["unsafe-eval"]' -i manifest.yml
-
-      - name: Remove Connect lifecycle module (connectModules) from manifest
-        uses: mikefarah/yq@master
-        with:
-          cmd: yq eval 'del(.connectModules)' -i manifest.yml
-
-      # Keep Lite's byline entry, drop the others — this deploys the Lite app,
-      # and `zenuml-byline-diagrams` IS Lite's byline. Deleting the whole
-      # contentBylineItem block (what this step used to do) shipped a build with
-      # the feature silently absent, which is exactly the failure #78204e5 fixed
-      # in release.yml / staging-deploy.yml. Mirrors staging-deploy.yml:81-85.
-      - name: Keep only the Lite byline entry in manifest
-        uses: mikefarah/yq@master
-        with:
-          cmd: yq eval 'del(.modules["confluence:contentBylineItem"][] | select(.key != "zenuml-byline-diagrams"))' -i manifest.yml
-
-      - name: Remove licensing (Lite is free)
-        uses: mikefarah/yq@master
-        with:
-          cmd: yq eval 'del(.app.licensing)' -i manifest.yml
-
-      - name: Remove diagramly admin module from Lite manifest
-        uses: mikefarah/yq@master
-        with:
-          cmd: |
-            yq eval '
-              del(.modules["confluence:globalSettings"][] | select(.key == "diagramly-admin-create-demo-page"))
-              | del(.modules.function[] | select(.key == "createDemoPage"))
-              | del(.modules.function[] | select(.key == "createDemoPageScheduled"))
-              | del(.modules.scheduledTrigger[] | select(.key == "diagramly-demo-page-pipeline"))
-            ' -i manifest.yml
-
-      # Mirrors staging-deploy.yml "Remove Full conversion modules from
-      # non-Full variants". fullPresenceFn is not just wrong-variant baggage
-      # here — it writes the `zenuml-full-active` space property that the
-      # byline display condition SUBTRACTS, so shipping it inside the Lite app
-      # would make this deployment hide the very byline it exists to test.
-      - name: Remove Full-only modules from Lite manifest
-        uses: mikefarah/yq@master
-        with:
-          cmd: |
-            yq eval '
-              del(.modules.function[] | select(.key == "liteFullConversionFn" or .key == "fullPresenceFn"))
-              | del(.modules.scheduledTrigger[] | select(.key == "full-lite2full-hourly" or .key == "full-presence-daily"))
-            ' -i manifest.yml
-
+          cmd: sh manifest-edits.sh
       - name: Upload final manifest
         uses: actions/upload-artifact@v4
         with:
-          name: manifest-lite-whimet4
+          name: manifest-${{ env.VARIANT }}-whimet4
           path: manifest.yml
           retention-days: 7
 
@@ -164,9 +113,24 @@ jobs:
           MIXPANEL_TOKEN: ${{ vars.VITE_MIXPANEL_TOKEN }}
         run: |
           pnpm forge:deploy:disable-analytics
-          # Default APP_ID (no override) is the Lite app — the one whimet4 has.
+          if [ "$VARIANT" = full ]; then
+            # Same identity as forge:deploy:full:staging in package.json; the
+            # fixed Full Connect key is fine because whimet4 has no other Full
+            # environment installed.
+            export APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7
+            export CONNECT_KEY=com.zenuml.confluence-addon
+            export SEQUENCE_MACRO_KEY=zenuml-sequence-macro
+            export CUSTOM_CONTENT_KEY=zenuml-content-sequence
+            export LITE_KEY_SUFFIX=
+            export LITE_TITLE_SUFFIX=
+            export APP_LABEL='ZenUML for Confluence'
+            export BACKEND_API_BASE_URL=https://conf-stg-full.zenuml.com
+          else
+            # Default APP_ID (no override) is the Lite app.
+            export BACKEND_API_BASE_URL=https://conf-stg-lite.zenuml.com
+          fi
           pnpm exec forge variables set MIXPANEL_TOKEN "$MIXPANEL_TOKEN" -e "$FORGE_ENV"
-          pnpm exec forge variables set BACKEND_API_BASE_URL "https://conf-stg-lite.zenuml.com" -e "$FORGE_ENV"
+          pnpm exec forge variables set BACKEND_API_BASE_URL "$BACKEND_API_BASE_URL" -e "$FORGE_ENV"
           pnpm exec forge deploy -e "$FORGE_ENV" --non-interactive --verbose
 
       # Non-fatal, for two reasons learned from the first real run:
@@ -189,6 +153,7 @@ jobs:
         if: inputs.install
         continue-on-error: true
         run: |
+          if [ "$VARIANT" = full ]; then export APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7; fi
           pnpm exec forge install --site "$SITE" --product confluence -e "$FORGE_ENV" --non-interactive \
             || pnpm exec forge install --upgrade --site "$SITE" --product confluence -e "$FORGE_ENV" --non-interactive
 
@@ -201,7 +166,7 @@ jobs:
             echo "|----------|-------|"
             echo "| Branch | \`${{ github.ref_name }}\` |"
             echo "| Commit | \`${{ github.sha }}\` |"
-            echo "| Variant | lite |"
+            echo "| Variant | $VARIANT |"
             echo "| Forge environment | \`$FORGE_ENV\` |"
             echo "| Site | https://$SITE/wiki |"
             echo "| Deploy | succeeded |"

@@ -1,4 +1,5 @@
 import globals from "@/model/globals";
+import { viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext } from './model/globals/forgeGlobal';
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/analytics/trackAnalyticsEvent";
@@ -21,6 +22,7 @@ import { markRecentMacroActivity } from '@/utils/paywall/warningBanner';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { markEditorAuthoringStarted, markEditorSaved, registerEditorCloseTracking } from '@/utils/analytics/editorCloseOutcome';
 import { toast } from '@/utils/toast';
+import { reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 
 // Captured at editor open from extension.config.uuid; forwarded back through
@@ -148,17 +150,13 @@ async function saveEmbedAndExit(selectedCustomContentId: string) {
       console.error('view.submit failed after embed save', error);
       // Dialog didn't close — release the Publish button (DocumentList.vue).
       EventBus.$emit('save-error', error);
-      trackEvent('save_failed', 'view_submit_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
-        selected_custom_content_id: selectedCustomContentId,
-        macro_type: 'embed',
-      });
+      trackEvent('save_failed', 'view_submit_failed', 'error', viewSubmitFailedProps({
+        error,
+        selectedCustomContentId,
+        macroType: 'embed',
+      }));
     }
   }, 500);
-}
-
-async function exit() {
-  await (await getView()).close();
 }
 
 async function initializeMacro() {
@@ -218,13 +216,7 @@ async function initializeMacro() {
       if (recovered?.value) {
         doc = recovered.value;
         doc.recoveredFromOrphan = true;
-        trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-          surface: 'editor',
-          macro_type: 'embed',
-          recovered_id: String(recovered.id ?? ''),
-          is_copy: doc.isCopy ? 'true' : 'false',
-          ...(context.extension?.content?.id && { page_id: context.extension.content.id }),
-        });
+        reportLegacyCustomContentByUuidRestored(storageUuid, 'editor', 'embed', recovered.id, doc.isCopy, context.extension?.content?.id);
       }
     }
   }
@@ -237,7 +229,7 @@ async function initializeMacro() {
   window.diagram = doc ?? NULL_DIAGRAM;
   console.log('loadDiagram - window.diagram', window.diagram);
 
-  const contentProps = { saveEmbedAndExit, exit, doc };
+  const contentProps = { saveEmbedAndExit, doc };
   const paywalled = await tryPageEditorPaywall({
     doc: doc ?? NULL_DIAGRAM,
     content: ForgeEmbedEditor,

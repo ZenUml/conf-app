@@ -49,6 +49,7 @@ function setupStore({
   // isNew and id live directly on the diagram state object.
   ;(store.state as any).diagram.isNew = isNew
   ;(store.state as any).diagram.id = id
+  store.commit('setPublishBlock', null)
 }
 
 // ---------------------------------------------------------------------------
@@ -114,6 +115,31 @@ export const SequenceWithTitle: Story = {
         isNew: false,
         id: 'cc-123456',
       })
+      return { template: '<story />' }
+    },
+  ],
+}
+
+// ---------------------------------------------------------------------------
+// Publish blocked (copy of a diagram) — IMPACT-MAP F04
+// ---------------------------------------------------------------------------
+
+/**
+ * The editor opened on a copy whose save cannot be linked back to the macro
+ * (store.state.publishBlock, model/editDupGate.ts). A quiet line under the
+ * toolbar names the reason and says the changes are kept in this browser;
+ * Publish stays disabled with the same text on hover.
+ */
+export const PublishBlocked: Story = {
+  decorators: [
+    () => {
+      setupStore({
+        diagramType: DiagramType.Sequence,
+        title: 'Payment Flow',
+        code: 'Client->Server: pay()\nServer-->Client: receipt',
+        id: 'cc-123456',
+      })
+      store.commit('setPublishBlock', 'same-page-duplicate')
       return { template: '<story />' }
     },
   ],
@@ -213,4 +239,3 @@ export const AutoOpenStarterGallery: Story = {
     },
   ],
 }
-

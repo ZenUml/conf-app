@@ -7,6 +7,9 @@ import {createRequire} from 'node:module';
 import {readMermaidFlowchartModel, attachMermaidHighlights, attachPreparedSvgHighlights, requireMountedFlowchart, installValidatedBindings} from '../src/mermaid-highlights.mjs';
 import {installInteractiveSvg, INTERACTIVE_SVG_STYLE} from '../src/interactive-runtime.mjs';
 import {exportMermaidInteractive} from '../src/mermaid-interactive-export.mjs';
+// The product's own site config: Mermaid 12 defaults to the elk layout and the
+// neo look, which the viewer never uses. A copied literal would drift from it.
+import {MERMAID_CONFIG} from '../../../src/utils/mermaid/mermaidConfig.ts';
 
 const enabled=!!process.env.MERMAID_HIGHLIGHTS_PLAYWRIGHT_MODULE&&!!process.env.MERMAID_HIGHLIGHTS_MERMAID_BUNDLE;
 // Skipping is for a plain local checkout. Under CI it would hide that the runtime never ran.
@@ -21,15 +24,15 @@ async function setup(browser,source=SOURCE,options={}){
   await page.setContent('<!doctype html><div id="diagram"></div><p id="status">Initial status</p>');
   await page.addScriptTag({content:fs.readFileSync(process.env.MERMAID_HIGHLIGHTS_MERMAID_BUNDLE,'utf8')});
   await page.addScriptTag({content:`const INTERACTIVE_SVG_STYLE=${JSON.stringify(INTERACTIVE_SVG_STYLE)};const installInteractiveSvg=(${installInteractiveSvg.toString()});const readMermaidFlowchartModel=(${readMermaidFlowchartModel.toString()});const requireMountedFlowchart=(${requireMountedFlowchart.toString()});const installValidatedBindings=(${installValidatedBindings.toString()});const attachMermaidHighlights=(${attachMermaidHighlights.toString()});const attachPreparedSvgHighlights=(${attachPreparedSvgHighlights.toString()});`});
-  await page.evaluate(async source=>{
-    mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'strict'});
+  await page.evaluate(async ({source,config})=>{
+    mermaid.initialize({...config,securityLevel:'strict'});
     const parsed=await mermaid.mermaidAPI.getDiagramFromText(source);window.model=readMermaidFlowchartModel(parsed);
     const result=await mermaid.render('test-render',source);document.getElementById('diagram').innerHTML=result.svg;
     result.bindFunctions?.(document.getElementById('diagram'));await document.fonts.ready;
     const svg=document.querySelector('svg');svg.style.maxWidth='none';svg.style.width=svg.viewBox.baseVal.width+'px';svg.style.height=svg.viewBox.baseVal.height+'px';
     window.originalSvg=svg.outerHTML;window.paths=[...svg.querySelectorAll('path.flowchart-link')].map(e=>e.getAttribute('d'));
     window.control=attachMermaidHighlights(svg,window.model,{status:document.getElementById('status')});
-  },source);
+  },{source,config:MERMAID_CONFIG});
   return {page,errors};
 }
 const state=page=>page.evaluate(()=>({edges:[...document.querySelectorAll('path[data-edge].is-active')].map(e=>e.dataset.edge).sort(),nodes:[...document.querySelectorAll('g[data-node].is-active')].map(e=>e.dataset.node).sort(),kind:document.querySelector('svg').dataset.selectionKind}));

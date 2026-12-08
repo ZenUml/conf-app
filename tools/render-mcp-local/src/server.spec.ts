@@ -31,9 +31,23 @@ describe('local render MCP server', () => {
       params: { name: 'render_diagram', arguments: { source: 'A.call() {\n  B.reply()\n}' } },
     });
     expect(res?.result).toMatchObject({
-      structuredContent: { diagramType: 'sequence', source: 'A.call() {\n  B.reply()\n}', valid: true, detected: true },
+      structuredContent: { diagramType: 'sequence', source: 'A.call() {\n  B.reply()\n}', valid: true, detected: true, mcpMode: 'local' },
     });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('carries the same attempt chain as the public server', async () => {
+    const handle = createLocalServer({ fetchImpl: viewFetch() });
+    const call = (id: number, args: Record<string, unknown>) =>
+      handle({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'render_diagram', arguments: args } });
+    const first = (await call(6, { source: 'A->B: msg' }))?.result as { structuredContent: { attempt: number; revision: string } };
+    expect(first.structuredContent.attempt).toBe(1);
+    const second = (await call(7, { source: 'A->B: msg', revision: first.structuredContent.revision }))?.result as {
+      structuredContent: { attempt: number };
+      content: Array<{ text: string }>;
+    };
+    expect(second.structuredContent.attempt).toBe(2);
+    expect(second.content[0].text).toContain('offer_to_save');
   });
 
   it('reports bad params as a tool error the model can read', async () => {
@@ -66,6 +80,9 @@ describe('local render MCP server', () => {
     const handle = createLocalServer({ fetchImpl: viewFetch() });
     const guide = await handle({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'zenuml://dsl-guide' } });
     expect((guide?.result as { contents: Array<{ mimeType: string }> }).contents[0].mimeType).toBe('text/markdown');
+    const text = (guide?.result as { contents: Array<{ text: string }> }).contents[0].text;
+    expect(text).toContain('render_diagram');
+    expect(text).not.toMatch(/update_diagram|read_diagram/);
     const unknown = await handle({ jsonrpc: '2.0', id: 8, method: 'resources/read', params: { uri: 'file:///etc/passwd' } });
     expect(unknown?.error?.code).toBe(-32602);
   });

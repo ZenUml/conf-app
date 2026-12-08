@@ -7,6 +7,14 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { callRemote } from '@/utils/requestUtil';
 import { awaitExternalIcons } from '@/utils/graph/externalIcons';
 
+// These specs check rendering, not volume: keep every macro_viewed regardless
+// of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
+vi.mock('@/lib/decemberEmergencySampling.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decemberEmergencySampling.js')>()),
+  userCohortSample: () => ({ keep: true, rate: 1 }),
+}))
+
+
 vi.mock('@/utils/requestUtil', () => ({ callRemote: vi.fn() }));
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -45,8 +53,11 @@ function wheel(element: Element, init: WheelEventInit): WheelEvent {
 
 const VALID_XML = '<mxGraphModel><root></root></mxGraphModel>';
 
+// File-wide: a wrapper left mounted by one test keeps emitting macro_viewed
+// into the next test's analytics spy.
+enableAutoUnmount(afterEach);
+
 describe('ForgeGraphViewer render-failure telemetry', () => {
-  enableAutoUnmount(afterEach);
 
   beforeEach(() => {
     vi.clearAllMocks();

@@ -26,6 +26,7 @@ import {
   UIComponent,
 } from '@/utils/upgradeTracking';
 import type { Surface } from '@/utils/analytics/catalog';
+import { paywallGateEvaluatedSampleRate } from '@/utils/analytics/eventSampling';
 import { isBylineModal } from '@/utils/paywall/modalOrigin';
 import {
   isPageEditorEditBlocked,
@@ -102,7 +103,7 @@ function trackGateEvaluated(
   gateFired: boolean,
 ): void {
   if (!globals.apWrapper.isLite()) return;
-  trackUpgradeEvent(UpgradeEventName.PAYWALL_GATE_EVALUATED, {
+  const props = {
     ...getUpgradeContext(),
     surface: surfaceForActionType(actionType),
     action_type: actionType,
@@ -114,6 +115,15 @@ function trackGateEvaluated(
     space_paid: customerSuccess.spacePaid.value,
     space_paid_scope: customerSuccess.spacePaidSource.value,
     is_lite: true,
+  };
+  // Routine non-firing decisions go out at 10% with sample_rate; fired gates,
+  // failed reads, anomalies and suspected bypasses at 100% (eventSampling.ts).
+  // Only the send is sampled: the gate decision above is already made.
+  const rate = paywallGateEvaluatedSampleRate(props);
+  if (rate < 1 && Math.random() >= rate) return;
+  trackUpgradeEvent(UpgradeEventName.PAYWALL_GATE_EVALUATED, {
+    ...props,
+    ...(rate < 1 ? { sample_rate: rate } : {}),
   });
 }
 
@@ -241,14 +251,19 @@ export async function tryPageEditorPaywall(opts: {
     ? 'page_editor'
     : await resolveCreateActionType();
 
-  // Edit request gate (site at `block_edit`): the server says whether it applies and, on lookup,
-  // what this user's request is. Existing diagrams only; any failure leaves the editor open.
+  // Edit request gate: the server says whether it applies and, on lookup, what this user's
+  // request is. Editing an existing diagram is gated from `block_edit`, creating one from
+  // `block_create`; one `edit` grant covers both. Any failure leaves the editor open.
+  const requestGateApplies = opts.customContentId
+    ? customerSuccess.editRequestGateApplies?.value === true
+    : customerSuccess.createRequestGateApplies?.value === true;
   let editRecovery: 'handled' | 'disabled' | 'unavailable' = 'disabled';
-  if (opts.customContentId && !editBlocked && globals.apWrapper.isLite()
-    && customerSuccess.editRequestGateApplies?.value === true && customerSuccess.spaceKey.value) {
+  if (!editBlocked && !createBlocked && globals.apWrapper.isLite()
+    && requestGateApplies && customerSuccess.spaceKey.value) {
     try {
       editRecovery = await mountFullscreenRecovery({
-        feature: 'edit', doc: opts.doc, spaceKey: customerSuccess.spaceKey.value,
+        feature: 'edit', editTarget: opts.customContentId ? 'existing_diagram' : 'new_diagram',
+        doc: opts.doc, spaceKey: customerSuccess.spaceKey.value,
         content: opts.content, contentProps: opts.contentProps, onOpen: opts.onContinueEditing,
       });
     } catch { editRecovery = 'unavailable'; }

@@ -21,11 +21,11 @@ const MERMAID_BODY = `flowchart LR
   Draft --> Review
   Review --> Ship`;
 
-const GRAPH_XML = `<mxGraphModel dx="800" dy="600" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="827" pageHeight="1169"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Start" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="120" y="80" width="120" height="40" as="geometry"/></mxCell><mxCell id="3" value="Try Diagramly" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="120" y="160" width="120" height="40" as="geometry"/></mxCell><mxCell id="4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="2" target="3"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel>`;
+const GRAPH_XML = `<mxGraphModel dx="800" dy="600" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="827" pageHeight="1169"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Browser" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="80" width="120" height="50" as="geometry"/></mxCell><mxCell id="3" value="Web server" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="220" y="80" width="120" height="50" as="geometry"/></mxCell><mxCell id="4" value="API service" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="400" y="80" width="120" height="50" as="geometry"/></mxCell><mxCell id="5" value="Database" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="580" y="80" width="120" height="50" as="geometry"/></mxCell><mxCell id="6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="2" target="3"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="3" target="4"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="4" target="5"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel>`;
 
 const OPENAPI_BODY = `openapi: 3.0.0
 info:
-  title: Demo API
+  title: Greeting API
   version: 0.1.0
 paths:
   /hello:
@@ -47,7 +47,7 @@ export const MACROS = [
     sectionLead: 'Describe how components or actors talk to each other.',
     contentTitle: 'Demo · Sequence diagram',
     body: {
-      title: 'Order Service (Demonstration only)',
+      title: 'Order Service',
       code: SEQUENCE_BODY,
       mermaidCode: '',
       diagramType: 'sequence',
@@ -75,6 +75,7 @@ export const MACROS = [
     sectionLead: 'Free-form diagrams powered by DrawIO.',
     contentTitle: 'Demo · Graph',
     body: {
+      title: 'Web App Architecture',
       diagramType: 'graph',
       graphXml: GRAPH_XML,
     },
@@ -87,7 +88,7 @@ export const MACROS = [
     sectionLead: 'Render an API spec inline.',
     contentTitle: 'Demo · OpenAPI',
     body: {
-      title: '',
+      title: 'Greeting API',
       code: OPENAPI_BODY,
       mermaidCode: '',
       styles: '',
@@ -101,12 +102,12 @@ export const MACROS = [
 // intentionally omitted — CI strips it from the diagramly build.
 export const MACRO_KEYS = Array.from(new Set(MACROS.map(m => m.macroKey)));
 
-const paragraph = (text) => ({
+export const paragraph = (text) => ({
   type: 'paragraph',
   content: [{ type: 'text', text }],
 });
 
-const heading = (level, text) => ({
+export const heading = (level, text) => ({
   type: 'heading',
   attrs: { level },
   content: [{ type: 'text', text }],
@@ -130,7 +131,7 @@ const heading = (level, text) => ({
 //     forgeEnvironment: 'DEVELOPMENT' | 'STAGING' | 'PRODUCTION',
 //     guestParams: { customContentId: <id-as-string>, updatedAt: <iso> }
 //   }
-const macroExtension = ({ macroKey, customContentId, appId, environmentId, environmentType }) => {
+export const macroExtension = ({ macroKey, customContentId, appId, environmentId, environmentType }) => {
   const extensionKey = `${appId}/${environmentId}/static/${macroKey}`;
   return {
     type: 'extension',

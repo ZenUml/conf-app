@@ -1,0 +1,66 @@
+name: MCP Release Verify
+
+# Release verification of the production MCP endpoints as our own traffic.
+# The probe key lives only in the repository secret, so whoever releases
+# dispatches this instead of needing MCP_INTERNAL_PROBE_KEY locally.
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        type: choice
+        options: [all, render, render-conf-lite, headless-lite]
+        default: all
+        required: true
+        description: Endpoints to verify (render = zenuml.com/mcp, headless-lite = conf-lite agent-link)
+      expected:
+        type: string
+        required: false
+        description: Optional full commit SHA or tag the render Worker must report in /mcp/health
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve the expected commit
+        id: expected
+        env:
+          EXPECTED: ${{ inputs.expected }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EXPECTED" ]; then
+            sha=''
+          elif [[ "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]; then
+            sha="$EXPECTED"
+          elif [[ "$EXPECTED" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED" --jq .sha)
+          else
+            echo "expected must be a full SHA or a tag name" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Verify production MCP endpoints
+        env:
+          # The server marks the calls internal_probe only with this key.
+          MCP_INTERNAL_PROBE_KEY: ${{ secrets.MCP_INTERNAL_PROBE_KEY }}
+          TARGETS: ${{ inputs.targets }}
+          EXPECTED: ${{ inputs.expected }}
+          EXPECTED_SHA: ${{ steps.expected.outputs.sha }}
+        run: node scripts/ci/mcp-release-verify.mjs --targets "$TARGETS" --expect-sha "$EXPECTED_SHA" --expect-ref "$EXPECTED" --output mcp-release-verify.json
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mcp-release-verify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mcp-release-verify.json
+          if-no-files-found: warn

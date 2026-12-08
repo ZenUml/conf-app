@@ -71,7 +71,6 @@ import { DiagramType } from "@/model/Diagram/Diagram";
 import { getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import {
   isAiChatEnabled as checkAiChatEnabled,
-  isAiChatRepairEnabled as checkAiChatRepairEnabled,
   isAiRepairEnabled as checkAiRepairEnabled,
 } from '@/apis/aiTitleFeatureFlag';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
@@ -87,7 +86,12 @@ const store = useStore();
 const showAIRepairDialog = ref(false);
 const aiRepairFeatureEnabled = ref(false);
 const aiChatFeatureEnabled = ref(false);
-const aiChatRepairFeatureEnabled = ref(false);
+// AI Repair used to delegate to AI Chat behind the Forge flag
+// ai-chat-repair-enabled. No production site has taken that path since
+// 2026-09-02 (Mixpanel ai_chat_opened entry_point=ai_repair: last production
+// event 2026-09-02, zero after), so the gate is fixed to false and the flag can
+// be deleted from the Console to free its Lite slot. Re-enabling needs a flag.
+const AI_CHAT_REPAIR_ENABLED = false;
 const aiRepairModel = computed(() => props.aiRepairModel);
 const aiRepairDisableReasoning = computed(() => props.aiRepairDisableReasoning);
 // Get the error from the store
@@ -105,7 +109,7 @@ const isSupportedDiagramType = computed(() => [
   DiagramType.OpenApi,
 ].includes(diagramType.value));
 const useAiChatRepair = computed(() => (
-  aiChatFeatureEnabled.value && aiChatRepairFeatureEnabled.value
+  aiChatFeatureEnabled.value && AI_CHAT_REPAIR_ENABLED
 ));
 const shouldShowAiRepair = computed(() => (
   (aiRepairFeatureEnabled.value || useAiChatRepair.value) && isSupportedDiagramType.value
@@ -138,8 +142,7 @@ watch(aiRepairVisible, (visible, wasVisible) => {
     });
   }
 }, { immediate: true });
-// Load the independent entry-point flags when component mounts. Chat repair
-// only needs evaluating when Chat itself is available.
+// Load the independent entry-point flags when component mounts.
 onMounted(async () => {
   const [repairEnabled, chatEnabled] = await Promise.all([
     checkAiRepairEnabled().catch((error) => {
@@ -152,18 +155,8 @@ onMounted(async () => {
     }),
   ]);
 
-  let chatRepairEnabled = false;
-  if (chatEnabled) {
-    try {
-      chatRepairEnabled = await checkAiChatRepairEnabled();
-    } catch (error) {
-      console.error('Failed to load AI Chat repair feature flag:', error);
-    }
-  }
-
   aiRepairFeatureEnabled.value = repairEnabled;
   aiChatFeatureEnabled.value = chatEnabled;
-  aiChatRepairFeatureEnabled.value = chatRepairEnabled;
 });
 </script>
 <style scoped>

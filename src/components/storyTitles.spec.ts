@@ -36,6 +36,8 @@ const ALLOWED_GROUPS = [
   // Components whose surface is decided by their caller (UpgradePrompt's comes from
   // surfaceForActionType(): editor | viewer | byline) or that belong to no surface
   // at all (Icons). See CONTEXT.md, "Cross-surface component".
+  // The `dashboard` Surface value: the AsyncAPI variant's space page.
+  'Dashboard',
   'Shared',
 ] as const
 

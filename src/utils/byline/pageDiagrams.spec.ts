@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parsePageDiagrams, summarizeDiagrams, summarizeListing, sortPageDiagrams, typeLabel, toMacroType, toModalDiagramType } from './pageDiagrams'
+import { parsePageDiagrams, summarizeDiagrams, summarizeListing, sortPageDiagrams, resolvePlacedOrder, typeLabel, toMacroType, toModalDiagramType } from './pageDiagrams'
 import { DiagramType } from '@/model/Diagram/Diagram'
 
 const child = (id: string, title: string, body: any) => ({
@@ -97,9 +97,11 @@ describe('parsePageDiagrams', () => {
       DiagramType.Graph,
       DiagramType.Unknown,
       DiagramType.OpenApi,
-      // Full has no AsyncAPI macro to place it with.
-      DiagramType.Unknown,
+      // Full ships the AsyncAPI macro (ADR-0005).
+      DiagramType.AsyncApi,
     ])
+    // Diagramly has no AsyncAPI macro to place it with.
+    expect(parsePageDiagrams(responses, 'diagramly').at(-1)?.diagramType).toBe(DiagramType.Unknown)
     const [legacy] = parsePageDiagrams(responses, 'full')
     expect(legacy.copyable).toBe(true)
     expect(legacy.source).toBe('title Order Service\n@Lambda OrderController')
@@ -368,3 +370,23 @@ describe('stored diagramType casing (lite-dev, 2026-08-21)', () => {
     expect(toMacroType('kroki')).toBe('none')
   })
 })
+
+// ADR-0013 5.4: content synced from the author's browser is on the page
+// through a flagged macro (draftKey token) until it is Bound. It must not be
+// listed as "not on this page" (that would tell everyone about unfinished
+// work and offer to place it a second time).
+describe('resolvePlacedOrder', () => {
+  const d = (id: string, draftKey?: string, createdAt = '2026-12-05T00:00:00Z') => ({ id, title: id, diagramType: 'sequence', source: '', copyable: false, createdAt, ...(draftKey ? { draftKey } : {}) });
+  it('replaces a draftKey token with the content carrying that key, keeping order', () => {
+    expect(resolvePlacedOrder(['1', 'draftkey:kkkkkkkkkkkkkkkkkkkk', '3'], [d('1'), d('2', 'kkkkkkkkkkkkkkkkkkkk'), d('3')])).toEqual(['1', '2', '3']);
+  });
+  it('uses the newest of two contents with the same key, and drops a token nothing matches', () => {
+    expect(resolvePlacedOrder(['draftkey:kkkkkkkkkkkkkkkkkkkk', 'draftkey:zzzzzzzzzzzzzzzzzzzz'], [
+      d('5', 'kkkkkkkkkkkkkkkkkkkk', '2026-12-05T01:00:00Z'), d('6', 'kkkkkkkkkkkkkkkkkkkk', '2026-12-05T02:00:00Z'),
+    ])).toEqual(['6']);
+  });
+  it('reads the draftKey from the stored body', () => {
+    const [entry] = parsePageDiagrams([{ results: [{ id: '9', title: 't', body: { raw: { value: JSON.stringify({ diagramType: 'sequence', code: 'A', draftKey: 'kkkkkkkkkkkkkkkkkkkk' }) } } }] }], 'lite');
+    expect(entry.draftKey).toBe('kkkkkkkkkkkkkkkkkkkk');
+  });
+});

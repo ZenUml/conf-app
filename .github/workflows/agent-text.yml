@@ -1,0 +1,30 @@
+name: Agent text
+
+# Checks that replace prose rules about agent-facing text and client privacy
+# (scripts/ci/agent-text/). They run on every PR and every push to main, because
+# the changes they guard (CLAUDE.md, docs/, .claude/skills/, .md files) skip the
+# unit job and may be committed straight to main. Node only, no install.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+concurrency:
+  group: agent-text-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Agent text checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run checks
+        run: node --test scripts/ci/agent-text/*.node-test.mjs
+      - name: Skill script tests (node only)
+        run: node --test .claude/skills/customer-feedback/scripts/*.node-test.mjs

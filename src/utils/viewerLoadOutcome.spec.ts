@@ -305,3 +305,13 @@ describe('setSequenceViewerLoadState — content-SWR mount path regression (comm
     expect(store.state.viewerLoadState).toBe('failed_with_source');
   });
 });
+
+// Review item 7 (ADR-0013): a flagged macro whose draftKey lookup FAILED has
+// no content id yet, but the content may well exist: the retryable
+// "This diagram isn't available / Try again" state, not "no longer available".
+describe('classifyViewerLoadOutcome: retryable load error without a content id', () => {
+  it('is failed_with_source when the error is retryable', () => {
+    const out = classifyViewerLoadOutcome({ doc: undefined, customContentId: undefined, loadError: { directFetchStatus: 'other_error', retryable: true } as any, macroKind: 'sequence' } as any);
+    expect(out.state).toBe('failed_with_source');
+  });
+});

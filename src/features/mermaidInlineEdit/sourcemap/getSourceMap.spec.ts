@@ -6,7 +6,8 @@ import type { SequenceSourceMap } from '../types';
 vi.mock('@/utils/mermaid/loadMermaid', async () => {
   const m = (await import('mermaid')).default;
   // loadMermaid() initializes once; getDiagramFromText needs the registered diagrams.
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 
@@ -160,7 +161,7 @@ describe('getSourceMap: participants', () => {
     const map = await expectMap(code);
     expect(map.participants.get('Big Alice')!.idRanges).toHaveLength(2);
     expect(map.participants.get('Bob Smith')!.idRanges).toHaveLength(1);
-    // 11.17.2 has no alias for an id with spaces: the whole rest is the id.
+    // 12.4.1 has no alias for an id with spaces: the whole rest is the id.
     expect(map.participants.has('Big Carl as Carl')).toBe(true);
   });
 

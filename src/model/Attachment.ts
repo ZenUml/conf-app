@@ -2,7 +2,6 @@ import { captureBlob } from '@/model/captureBlob';
 import { captureMacroType, captureStageOf, describeCaptureError } from '@/model/captureFailure';
 import md5 from 'md5';
 import {trackEvent} from '@/utils/window';
-import { toast } from '@/utils/toast';
 import global from '@/model/globals';
 import forgeGlobal, { getContext as initForgeContext } from '@/model/globals/forgeGlobal';
 import {forgeRequest, callRemote} from '@/utils/requestUtil';
@@ -14,6 +13,10 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
+import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
+import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
+import { toast } from '@/utils/toast';
+import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -127,6 +130,13 @@ interface UploadContext {
   cloud_id: string | undefined;
   attachment_name: string | undefined;
   content_hash: string | undefined;
+  /** Canonical diagram-kind dimension (docs/analytics/property-naming.md, G3). */
+  macro_type: string | undefined;
+  /**
+   * Same value as `macro_type`, kept for saved reports during the dual-write window.
+   * TODO(property-naming G3): stop sending `diagram_type` on 2027-01-05
+   * (30 days after the release that added `macro_type`).
+   */
   diagram_type: string | undefined;
   /**
    * The Forge `extension.content.status` / `.type` at upload time. Recorded so
@@ -161,7 +171,19 @@ interface UploadContext {
  * not this one.
  */
 async function getIdentifier(): Promise<string | undefined> {
-  return resolveEffectiveCustomContentId(await initForgeContext());
+  // ADR-0013 (review item 11): a flagged macro names its content by draftKey
+  // until it is Bound; its backup PNG is named after that content so PDF/Word
+  // export finds it (foundIdForThisMacro, memoized per iframe).
+  return resolveEffectiveCustomContentId(await initForgeContext()) || (await foundIdForThisMacro());
+}
+
+async function foundIdForThisMacro(): Promise<string | undefined> {
+  try {
+    const { foundIdForCurrentMacro } = await import('@/model/sync/authorSync');
+    return await foundIdForCurrentMacro();
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -452,6 +474,9 @@ async function buildUploadContext(
     cloud_id: getCloudId(),
     attachment_name: customContentId ? `zenuml-${customContentId}.png` : undefined,
     content_hash: contentHash,
+    // Canonical value (lowercase MacroTypeValue, e.g. 'OpenAPI' -> 'openapi').
+    // diagram_type keeps the raw value so saved reports see no change during the dual-write.
+    macro_type: captureMacroType(diagramType),
     diagram_type: diagramType,
     content_status: getContentStatus(),
     content_type: getContentType(),
@@ -491,6 +516,9 @@ function buildPostRequestToUploadAttachment(uri: string, hash: string, file: Fil
  * share ONE render — the fallback can't drift from what the user attempted,
  * and we don't pay for a second screen capture on the recovery path.
  */
+/** Pause before the one background re-capture of a failed backup PNG. */
+export const BACKUP_CAPTURE_RETRY_MS = 30_000;
+
 async function renderAttachmentPng(
   hash: string,
   content?: string,
@@ -507,9 +535,13 @@ async function renderAttachmentPng(
     }
   }
   if (!blob) {
-    // Show a toast only when the diagram has content — an empty diagram is already
-    // surfaced by the Viewer's empty state, so no redundant message needed there.
-    if (content?.trim()) {
+    // ADR-0013 P1/P4 (G4), local-first-sync-enabled ON: never a toast. The
+    // backup is a background write, and whoever is viewing (often a reader)
+    // can do nothing about it; the next view retries because no hash was
+    // written. Flag OFF = release 2: show a toast only when the diagram has
+    // content — an empty diagram is already surfaced by the Viewer's empty
+    // state, so no redundant message needed there.
+    if (content?.trim() && !(await isLocalFirstSyncEnabled())) {
       toast({ message: 'Diagram backup could not be saved — try re-saving.', duration: 4000 });
     }
     throw new ToPngError();
@@ -797,6 +829,35 @@ async function findAttachmentViaV1(
   return results[0];
 }
 
+/** Wait before the second v2 re-read; long enough for the v2 index to catch up. */
+export const SAME_NAME_V2_REREAD_DELAY_MS = 1500;
+
+/**
+ * Last resort after a "same file name" 400 when the v1 re-read returned nothing
+ * (production, week to 2026-12-04: no same-name 400 recovered through v1, one
+ * failure per macro, about half of them seconds after the save-time backend
+ * write created the attachment). Re-read through v2, the read the existence
+ * gate uses and the one proven through the Forge bridge, now and once more
+ * after a short wait. The v1 collection PUT (create-or-update) is not an
+ * option here: the Forge bridge answers 404 to PUT on /child/attachment.
+ */
+async function findAttachmentViaV2(
+  pageId: string,
+  attachmentName: string,
+): Promise<AttachmentWithLinks | undefined> {
+  const read = async () => {
+    const found = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName })
+      .catch(() => []) as AttachmentWithLinks[];
+    return found
+      .filter((a) => a?.id && (!a.title || a.title === attachmentName))
+      .sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0))[0];
+  };
+  const first = await read();
+  if (first) return first;
+  await new Promise((resolve) => setTimeout(resolve, SAME_NAME_V2_REREAD_DELAY_MS));
+  return read();
+}
+
 /**
  * Turn the raw upload response into AttachmentMeta, surfacing the two
  * "HTTP 200 with an error wrapped in the body" shapes the v1 API produces:
@@ -950,7 +1011,7 @@ async function updateAttachmentProperties(attachmentMeta: AttachmentMeta): Promi
 async function createAttachmentIfContentChanged(
   content: string,
   diagramType?: string,
-  opts?: { customContentId?: string; fromSave?: boolean },
+  opts?: { customContentId?: string; fromSave?: boolean; backgroundRetry?: boolean },
 ): Promise<void> {
   const hash = md5(content);
   const ctx = await buildUploadContext(hash, diagramType);
@@ -972,7 +1033,9 @@ async function createAttachmentIfContentChanged(
   // — the next save migrates the macro and subsequent calls write the
   // correctly-named attachment. Centralised here so embed/swagger/other
   // viewer call sites are covered without per-caller guards.
-  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext);
+  // ADR-0013 (review item 11): a flagged macro has no id in its config;
+  // getIdentifier (behind ctx.custom_content_id) resolved it by draftKey.
+  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
   if (!macroCustomContentId) {
     return;
   }
@@ -1035,6 +1098,21 @@ async function createAttachmentIfContentChanged(
     return;
   }
 
+  // View-time backup only: a page where this account's upload, and the app
+  // fallback after it, was refused with a 403 PermissionException in the last
+  // 24 h is not retried (utils/attachment/permissionDenialMemo.ts). The save-time
+  // write is a single user action, so it always tries.
+  const accountId = forgeGlobal.forgeContext?.accountId;
+  const denialKey: DenialKey | undefined = !opts?.fromSave && accountId
+    ? { siteKey: rateLimitSite, pageId: attachmentPageId, accountId }
+    : undefined;
+
+  // Set when this call leads the page's upload attempt for denialKey
+  // (utils/attachment/permissionDenialFlight.ts); settled in the finally.
+  let denialFlight: DenialFlight | undefined;
+  let permissionDenied = false;
+  let uploadAllowed = false;
+
   window.createAttachmentInProgress = true;
 
   // Set once the user-side write 401/403s and the app-authenticated fallback is
@@ -1061,6 +1139,26 @@ async function createAttachmentIfContentChanged(
     // When diagramType is absent injection is skipped, so no version token.
     const metaKey = diagramType ? `${hash}|${diagramType}|itxt:v1` : hash;
     if (!attachment || metaKey !== attachment.comment) {
+      // Denial already known: this page load first (memory, then the macro
+      // iframes' shared in-flight attempt), then the 24 h localStorage memo.
+      // Several macros on one page start together; only the first uploads,
+      // the others wait for its result (permissionDenialFlight.ts).
+      const check = denialKey ? await checkUploadDenial(denialKey) : undefined;
+      denialFlight = check?.flight;
+      const denial = check?.denial;
+      if (denialKey && denial) {
+        trackAnalyticsEvent('attachment_upload_suppressed', {
+          feature_area: 'macro', surface: 'viewer',
+          page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+          attachment_name: ctx.attachment_name,
+          suppress_reason: 'permission_denied',
+          suppress_source: denial.source,
+          http_status: 403,
+          suppressed_count: noteSuppressedRetry(denialKey),
+          denied_age_ms: Date.now() - denial.deniedAt,
+        });
+        return;
+      }
       await recordPngState(attachmentPageId, macroCustomContentId, 'generating',
         pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true);
       pngAttemptStarted = true;
@@ -1115,6 +1213,9 @@ async function createAttachmentIfContentChanged(
       // Set when the create POST hit v1's "same file name" 400 and we recovered
       // by uploading a new version of the attachment v2 had missed (#75).
       let recoveredFrom: 'same_name_400' | undefined;
+      // Which re-read resolved the name after a same-name 400: v1 (the write's
+      // own API) or the v2 fallback.
+      let sameNameReadVia: 'v1' | 'v2' = 'v1';
       // Set when the v1 re-read shows another writer already stored this exact
       // metaKey: the upload is already done, so no second version is written.
       let skippedDuplicate = false;
@@ -1128,13 +1229,18 @@ async function createAttachmentIfContentChanged(
         } catch (createError) {
           // The existence gate read v2 but this write is v1. If v1 already
           // holds the name, retry ONCE as a new version of it. Only the create
-          // path can produce this; anything v1 can't find re-throws the
-          // original error unchanged.
+          // path can produce this.
           if (target.isUpdate || !isSameFileNameError(createError)) throw createError;
-          const existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
-          if (!existing) throw createError;
-          recoveredFrom = 'same_name_400';
+          let existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
+          if (!existing) {
+            const viaV2 = await findAttachmentViaV2(pageId, attachmentName);
+            if (!viaV2) throw createError;
+            sameNameReadVia = 'v2';
+            // v2 carries the upload comment at the top level; v1 under metadata.
+            existing = { ...viaV2, metadata: { ...(viaV2 as any).metadata, comment: viaV2.comment } } as AttachmentWithLinks;
+          }
           if (existing.metadata?.comment === metaKey) {
+            recoveredFrom = 'same_name_400';
             // Racing iframe (#75) wrote this exact content first; uploading
             // again would add a byte-identical version. Same gate as the
             // normal path above (`metaKey !== attachment.comment`).
@@ -1147,6 +1253,7 @@ async function createAttachmentIfContentChanged(
             };
             attachmentMeta = { attachmentId: existing.id, versionNumber: target.versionNumber, hash: effectiveHash };
           } else {
+            recoveredFrom = 'same_name_400';
             target = {
               isUpdate: true,
               attachmentId: existing.id,
@@ -1175,16 +1282,16 @@ async function createAttachmentIfContentChanged(
         if (stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
           fallbackFromStatus = e.status;
           // Emit BEFORE the fallback call so attempts are counted even when the
-          // backend itself throws. `recovered_from_status` is the headline join.
+          // backend itself throws. `fallback_from_status` is the headline join.
           trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_started', 'export', {
             ...ctx,
-            recovered_from_status: e.status,
+            fallback_from_status: e.status,
           });
           attachmentMeta = await uploadAttachmentViaApp(pageId, target, attachmentName, effectiveHash, blob, undefined, pngAttemptId);
           viaAppFallback = true;
           trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_succeeded', 'export', {
             ...ctx,
-            recovered_from_status: e.status,
+            fallback_from_status: e.status,
             fallback_attachment_id: attachmentMeta.attachmentId,
           });
         } else {
@@ -1192,6 +1299,7 @@ async function createAttachmentIfContentChanged(
         }
       }
 
+      uploadAllowed = true;
       // Success path — gives us a denominator for `_failed` and tells the
       // `created` vs `updated` story. Emit only once the write (and its
       // properties PUT) really landed, whether via the user or the app path.
@@ -1200,7 +1308,7 @@ async function createAttachmentIfContentChanged(
         version_number: attachmentMeta.versionNumber,
         attachment_id: attachmentMeta.attachmentId,
         via_app_fallback: viaAppFallback,
-        ...(recoveredFrom ? { recovered_from: recoveredFrom } : {}),
+        ...(recoveredFrom ? { recovered_from: recoveredFrom, recovered_read_via: sameNameReadVia } : {}),
         ...(skippedDuplicate ? { skipped_duplicate: true } : {}),
         ...(opts?.fromSave ? { from_save: true } : {}),
       });
@@ -1288,11 +1396,18 @@ async function createAttachmentIfContentChanged(
       return;
     }
     // ToPngError: diagram is empty or not yet rendered. The Viewer already shows
-    // an empty state for blank diagrams; for non-empty diagrams a toast was shown
-    // in uploadAttachment. Either way, skip the upload — don't count as a failure.
+    // an empty state for blank diagrams. Skip the upload — don't count as a
+    // failure.
     if (e instanceof ToPngError) {
       if (pngAttemptStarted) await recordPngState(attachmentPageId, macroCustomContentId,
         'generation_failed', pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
+      // ADR-0013 batch 1 (G4): no toast; retry once in the background after
+      // the render has had time to settle. A later view retries again.
+      if (!opts?.backgroundRetry && content?.trim() && (await isLocalFirstSyncEnabled())) {
+        setTimeout(() => {
+          void createAttachmentIfContentChanged(content, diagramType, { ...opts, backgroundRetry: true }).catch(() => undefined);
+        }, BACKUP_CAPTURE_RETRY_MS);
+      }
       return;
     }
     if (pngAttemptStarted) await recordPngState(attachmentPageId, macroCustomContentId,
@@ -1315,6 +1430,11 @@ async function createAttachmentIfContentChanged(
     // unparseable class, nor from an event that predates this field.
     const confluenceErrorClass =
       (e instanceof AttachmentUploadHttpError ? e.confluenceErrorClass : undefined) || 'none';
+    // The app fallback was refused too: the next views would only repeat it.
+    // Report this one and skip the upload on this page for 24 h.
+    permissionDenied = Boolean(denialKey) && httpStatus === 403 && viaAppFallback
+      && confluenceErrorClass === 'PermissionException';
+    const denialMemoized = permissionDenied && markUploadDenied(denialKey!);
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
@@ -1323,6 +1443,7 @@ async function createAttachmentIfContentChanged(
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),
       confluence_error_class: confluenceErrorClass,
+      ...(denialMemoized ? { denial_memoized: true } : {}),
       // ForgeRequestError only: which call got the response (the attachments GET
       // or the properties PUT). The response_* properties describe a non-JSON
       // body, so a JSON-status error (opt-in throwOnHttpError) does not carry them.
@@ -1335,6 +1456,9 @@ async function createAttachmentIfContentChanged(
     throw e;
   } finally {
     window.createAttachmentInProgress = false;
+    // Release the macros waiting on this attempt: they skip on a denial, run
+    // their own upload after a success, and pass the lead on otherwise.
+    denialFlight?.settle(permissionDenied ? 'denied' : uploadAllowed ? 'allowed' : 'none');
   }
 }
 

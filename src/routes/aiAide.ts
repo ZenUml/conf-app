@@ -23,6 +23,6 @@ export async function handleAiAideRoute() {
     });
   } catch (e) {
     console.error('Error rendering AiAide component:', e);
-    trackEvent(JSON.stringify(e), 'ai_aide_render_error', 'error', { error: (e && (e as any).message) || String(e) });
+    trackEvent(JSON.stringify(e), 'ai_aide_render_error', 'error', { error_message: (e && (e as any).message) || String(e) });
   }
 }

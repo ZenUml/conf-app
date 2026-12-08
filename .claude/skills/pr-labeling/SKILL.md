@@ -1,6 +1,6 @@
 ---
 name: pr-labeling
-description: Decide and publish the E2E test scope when creating or updating a conf-app PR. Queue full-suite or unresolved decisions for manual test triage.
+description: Decide and publish the E2E test scope when creating or updating a conf-app PR. Queue unresolved decisions for manual test triage; a PR never runs the full suite.
 ---
 
 # PR Labeling
@@ -11,7 +11,7 @@ Create a current-commit E2E decision before waiting for PR E2E. Use the agent's 
 
 ## Trusted helper checkout
 
-Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for manual full decisions on catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
+Analyze the candidate diff in its feature checkout. Run `inspect`, `publish` and `request-pr-e2e` from a separate clean checkout of the trusted default branch, including for catalog-changing PRs. The helper stamps its local catalogs; invoking the candidate's helper would publish candidate fingerprints that the trusted controller rejects. Do not pass candidate hashes as a workaround.
 
 Prepare the helper checkout without running candidate setup:
 
@@ -22,7 +22,7 @@ trusted_controller_dir=$(mktemp -d "${TMPDIR:-/tmp}/conf-app-pr-controller.XXXXX
 git worktree add --detach "$trusted_controller_dir" "$trusted_controller_sha"
 ```
 
-Use `node "$trusted_controller_dir/scripts/test-selection/pr-decision.mjs" ...` and `node "$trusted_controller_dir/scripts/test-selection/request-pr-e2e.mjs" ...` for the commands below. Keep decision JSON at an absolute path. After completion, remove the clean helper checkout with `git worktree remove "$trusted_controller_dir"`. If the default branch lacks this policy version, report the bootstrap blocker; do not execute candidate authorization code instead.
+Use `node "$trusted_controller_dir/scripts/test-selection/pr-decision.mjs" ...` and `node "$trusted_controller_dir/scripts/test-selection/request-pr-e2e.mjs" ...` for the commands below. Both commands also work behind a GitHub proxy that refuses `/collaborators/<login>/permission` (the Claude Code cloud container's): they then read the signed-in account's own permission from `GET /repos/<repo>`, and only for that account. CI's `check`, `sync` and `draft` keep the collaborator endpoint and fail closed. Keep decision JSON at an absolute path. After completion, remove the clean helper checkout with `git worktree remove "$trusted_controller_dir"`. If the default branch lacks this policy version, report the bootstrap blocker; do not execute candidate authorization code instead.
 
 
 ### Explicit labels-only bootstrap exercise
@@ -39,19 +39,11 @@ When the user explicitly asks to try labeling an existing PR before the trusted 
 
    Use its `decision_template`, current identity, changed files, product scenario catalog, uncovered scenarios and coverage floor. Retrieve the full patch with `gh pr diff <PR_NUMBER> --repo ZenUml/conf-app`, or read the complete local merge-base diff when GitHub cannot provide it. Read the changed code, callers and relevant tests. Explain the effect of every changed path, including renames and deletions. If the checkout does not match the PR head, use the correct isolated checkout before analyzing code.
 
-2. Choose `selected` only when a concrete subset covers the changed behavior. Retain smoke, directly changed E2E specs and the known dependency selectors in the reported floor. Read the relevant contracts and conditional boundaries in root [IMPACT-MAP.md](../../../IMPACT-MAP.md). Record exact `{feature, interface}` pairs from nonempty cells. A pair is AND; multiple pairs are OR. Never generate a Cartesian product from dimension labels or expand parent interfaces. Scenarios may be empty only for a justified floor-only decision. Check assertion-backed coverage, known dependencies, variants and actual PR suite applicability; a registered product relation alone is not E2E coverage. A declared pair without registered E2E coverage cannot authorize a subset. A path that reaches shared code needs its actual callers assessed; a filename alone does not establish the coverage.
+2. For a UI change, decide from the same pairs as the map update and the regression matrix ([rule](../../../docs/policies/pr-test-decisions.md#ui-changes-update-the-map-derive-the-matrix-select-from-it)). Choose `selected` only when a concrete subset covers the changed behavior. Retain smoke, directly changed E2E specs and the known dependency selectors in the reported floor. Read the relevant contracts and conditional boundaries in root [IMPACT-MAP.md](../../../IMPACT-MAP.md). Record exact `{feature, interface}` pairs from nonempty cells. A pair is AND; multiple pairs are OR. Never generate a Cartesian product from dimension labels or expand parent interfaces. Scenarios may be empty only for a justified floor-only decision. Check assertion-backed coverage, known dependencies, variants and actual PR suite applicability; a registered product relation alone is not E2E coverage. A declared pair without registered E2E coverage cannot authorize a subset. A path that reaches shared code needs its actual callers assessed; a filename alone does not establish the coverage.
 
-   A PR that changes the scenario catalog can still get `selected` when the change is additive only:
+   Map, test-catalog and selector changes all keep `selected`; what each adds to the run is in [No full run in the PR flow](../../../docs/policies/pr-test-decisions.md#no-full-run-in-the-pr-flow). Choose pairs that the trusted catalog covers (`inspect` shows them).
 
-   | PR change to the scenario catalog | `selected` decision |
-   | --- | --- |
-   | None | Valid |
-   | Only adds scenario-tagged tests and/or new pairs; every test entry and pair in the trusted (`main`) catalog is unchanged | Valid. Choose pairs that the trusted catalog covers (`inspect` shows them); the new spec runs through the direct-spec floor |
-   | Removes, renames or retags an existing scenario test, or changes `API_LANES`, `product-impact.mjs` (IMPACT-MAP.md) or `categories.mjs` | Invalid; choose `triage` |
-
-   A pair that only the PR's new test covers is still uncovered in the trusted catalog and cannot be selected. Details: [PR test-decision policy](../../../docs/policies/pr-test-decisions.md#activation-and-limits).
-
-3. When a product relation, test pairing, applicable variant/suite or dependency cannot be established, choose `triage`; do not invent tags or treat source-only/UI-unverified wiring as passed E2E. When full coverage appears necessary, or the diff, dependencies or evidence are incomplete, choose `triage` and explain the gap. Full coverage is always a manual triage decision. Do not invoke `pr-triage` automatically or extend an earlier full approval to a new commit.
+3. When a product relation, test pairing, applicable variant/suite or dependency cannot be established, choose `triage`; do not invent tags or treat source-only/UI-unverified wiring as passed E2E. When the diff, dependencies or evidence are incomplete, choose `triage` and explain the gap. Never choose `all`: a PR never runs the full suite ([rule](../../../docs/policies/pr-test-decisions.md#no-full-run-in-the-pr-flow)). Do not invoke `pr-triage` automatically.
 
 ## Publish the decision
 
@@ -69,22 +61,29 @@ Use decision schema v2; category-only v1 records are invalid. Retain the inspect
 node "$trusted_controller_dir/scripts/test-selection/pr-decision.mjs" publish --pr <PR_NUMBER> --repo ZenUml/conf-app --file <DECISION_JSON>
 ```
 
-The helper checks the current identity and publishes a new decision comment. Edited comments are invalid. A trusted GitHub collaborator must publish executable decisions. Labels display the result; the comment and current commit identity authorize execution. Use the helper instead of editing labels directly.
+The helper checks the current identity and publishes a new decision comment. Edited comments are invalid. In a Claude Code cloud container the GitHub proxy appends `---` and a `_Generated by [Claude Code](https://claude.ai/code)_` line to the comment; the parser accepts exactly that footer, so publish from the container as usual. Do not add any other text to the comment or edit it to remove the footer: other trailing text is rejected as `edited-or-malformed-decision`, and an edit invalidates the decision. A trusted GitHub collaborator must publish executable decisions. Labels display the result; the comment and current commit identity authorize execution. Use the helper instead of editing labels directly.
 
 - `test:selected` plus `feature:<id>` / `interface:<id>` display labels: an executable subset.
 - `test:triage`: E2E blocked, PR remains or returns to Draft.
-- `test:all-approved`: only manual triage can issue this for the current commit.
 
-If publishing reports a stale identity, inspect the new diff and decide again. A push or base change invalidates the previous decision; it does not inherit permission to run full coverage.
+If publishing reports a stale identity, inspect the new diff and decide again. A push invalidates the previous decision. A base change invalidates it only in the cases below.
 
 ### Recover when the base branch moved
 
-A decision binds the PR head and the base tip. When `main` moves after publishing, CI blocks E2E even though the PR itself did not change. Read the blocking line in the `Select E2E for this PR` job, then act on it:
+A decision binds the PR head and a base commit. A `selected` decision stays valid while `main` moves, as long as its base is in `main`'s history and no new commit on `main` touches a path the PR changes ([policy table](../../../docs/policies/pr-test-decisions.md#authorization-record)). So do not merge `main` and republish as a routine step. CI still blocks E2E when:
+
+| `main` since the decision's base | Result |
+|---|---|
+| A commit touches a file the PR changes, or renames one | Stale |
+| A catalog changed (`IMPACT-MAP.md`, scenario coverage, categories, selectors) | Stale (`stale-policy-or-catalog`) |
+| 300 or more files changed, or the decision is `all` | Stale |
+
+Read the blocking line in the `Select E2E for this PR` job, then act on it:
 
 | CI message | Meaning | Action |
 |---|---|---|
 | `E2E blocked: missing-or-stale-decision` | The published decision names an older head or base. | Run the full cycle below. |
-| `E2E blocked: stale or unrelated candidate` | The decision is current, but the tested merge commit does not have the current base and head as its parents: GitHub built the PR's merge ref from an older base. Publishing again does not change it. | Run the full cycle below; the push in step 2 rebuilds the merge ref. |
+| `E2E blocked: stale or unrelated candidate` | The decision is current, but the tested merge commit is not the PR head merged into a base that carries over: `main` changed a PR file after GitHub built the merge ref. Publishing again does not change it. | Run the full cycle below; the push in step 2 rebuilds the merge ref. |
 
 Full cycle, in this order:
 

@@ -46,6 +46,8 @@ export interface ICustomContentResponseBodyV2 {
     }
   },
   pageId: number | string;
+  // Set instead of pageId when the content lives in a blog post.
+  blogPostId?: number | string;
   spaceId: number | string;
   authorId: string;
   createdAt: string;

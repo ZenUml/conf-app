@@ -1,6 +1,6 @@
 import { NULL_DIAGRAM } from '@/model/Diagram/Diagram';
-import { trackEvent } from '@/utils/window';
 import globals from '@/model/globals';
+import { reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import type { LegacyFallback, ResolvedTarget, TargetSpec } from '@/utils/documentOpening/types';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 
@@ -34,13 +34,7 @@ function makeUuidTitleFallback(surface: 'viewer' | 'editor'): LegacyFallback {
     if (!recovered?.value) return undefined;
     const doc = recovered.value;
     doc.recoveredFromOrphan = true;
-    trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
-      surface,
-      macro_type: 'openapi',
-      recovered_id: String(recovered.id ?? ''),
-      is_copy: doc.isCopy ? 'true' : 'false',
-      ...(pageId && { page_id: pageId }),
-    });
+    reportLegacyCustomContentByUuidRestored(storageUuid, surface, 'openapi', recovered.id, doc.isCopy, pageId);
     return doc;
   };
 }

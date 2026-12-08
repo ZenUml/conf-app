@@ -1,5 +1,5 @@
 <template>
-  <div class="workspace-container">
+  <div ref="workspaceRoot" class="workspace-container">
     <div class="content h-screen flex flex-col" style="height: 100vh; overflow: hidden;">
       <div class="flex-shrink-0">
         <Header
@@ -66,6 +66,7 @@
              while the starter code is untouched. -->
         <McpPromoCard
           v-if="mcpShowNewDiagramCard"
+          :ref="mcpNewCardFeedbackClearance"
           class="editor-mcp-new-card"
           title="Start from your code"
           body="Let Claude, Cursor or VS Code draft this diagram from your codebase, then paste it here."
@@ -119,6 +120,14 @@
         <SyntaxErrorBox @request-ai-chat-repair="requestAIChatSyntaxRepair" />
       </div>
     </div>
+    <MermaidInlineIntro
+      v-if="mermaidIntro.intro.value"
+      :type="mermaidIntro.intro.value.type"
+      :workspace="workspaceRoot"
+      :can-open="mermaidIntro.canOpen"
+      @shown="mermaidIntro.onShown"
+      @dismiss="mermaidIntro.onDismiss"
+    />
   </div>
 </template>
 
@@ -128,6 +137,8 @@
   import Header from "@/components/Header/Header.vue";
   import DiagramPortal from "@/components/DiagramPortal.vue";
   import { MERMAID_INLINE_EDIT_SURFACE } from '@/features/mermaidInlineEdit/ui/surface'
+  import MermaidInlineIntro from '@/features/mermaidInlineIntro/MermaidInlineIntro.vue'
+  import { useMermaidInlineIntro } from '@/features/mermaidInlineIntro/useMermaidInlineIntro'
   import SyntaxErrorBox from '@/components/SyntaxErrorBox.vue'
   import ForeignDialectHint from '@/components/ForeignDialectHint.vue'
   import AIChatPanel from '@/components/AIChat/AIChatPanel.vue'
@@ -137,11 +148,13 @@
   import type { CodePanelToggleTrigger } from '@/utils/analytics/catalog'
   import { DiagramType } from '@/model/Diagram/Diagram'
   import { getCodeFromDiagram, getStoreUpdateAction } from '@/model/Diagram/DiagramTypeConfig'
-  import { computed, ref } from 'vue'
+  import { computed, inject, ref } from 'vue'
   import { useStore } from 'vuex'
+  import { editorPaywallContinued } from '@/utils/paywall/editorContinueContext'
   import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
   import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
   import { useEditorMcpPromo } from '@/composables/agentLink/useEditorMcpPromo'
+  import { useFeedbackClearance } from '@/features/feedback/feedbackDock'
   import { createPreviewClickTracker, type PreviewClickTracker } from '@/utils/viewport/previewClickTracker'
 
   // split.js reports pane sizes as percentages of the workspace width.
@@ -186,7 +199,22 @@
         diagramId: computed(() => store.state.diagram.id || undefined),
         covered: computed(() => showAIChat.value || templateGalleryOpen.value),
       })
+      const workspaceRoot = ref<HTMLElement | null>(null)
+      const paywallContinued = inject(editorPaywallContinued)
+      const mermaidIntro = useMermaidInlineIntro({
+        workspace: workspaceRoot,
+        mermaidCode: computed(() => store.state.diagram.diagramType === DiagramType.Mermaid
+          ? store.state.diagram.mermaidCode ?? null : null),
+        covered: computed(() => showAIChat.value || templateGalleryOpen.value
+          || promo.dialogVisible.value || paywallContinued?.value === false),
+      })
+      // The new-diagram card holds the preview's bottom-right corner, where the
+      // editor's feedback button also sits: lift the button above the card.
+      const mcpNewCardFeedbackClearance = useFeedbackClearance()
       return {
+        workspaceRoot,
+        mermaidIntro,
+        mcpNewCardFeedbackClearance,
         showAIChat,
         templateGalleryOpen,
         mcpShowNewDiagramCard: promo.showNewDiagramCard,
@@ -411,6 +439,7 @@
       ChevronDoubleRightIcon,
       McpPromoCard,
       ConnectMcpDialog,
+      MermaidInlineIntro,
     }
   }
 </script>

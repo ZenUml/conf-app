@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, { type Env } from './index';
 import * as renderer from '../../functions/agent-link/renderMcp';
 import { DIAGRAM_VIEW_URI, VIEW_MARKER } from '../../functions/agent-link/oauth/mcpApps';
+import rootPackage from '../../package.json';
 
 const ORIGIN = 'https://zenuml.com';
 const VIEW = `<!doctype html>${VIEW_MARKER}<script type="module" src="./assets/view-test.js"></script>`;
@@ -49,7 +50,17 @@ describe('independent render MCP routing and protocol', () => {
     const body: any = await response.json();
     expect(body.id).toBe(7);
     expect(body.result.serverInfo.name).toBe('zenuml-render');
+    // Same source as /mcp/health's version (build.mjs reads the root package.json).
+    expect(body.result.serverInfo.version).toBe(rootPackage.version);
     expect(body.result.protocolVersion).toBe('2025-06-18');
+  });
+
+  it('passes the ?via= tag through to the handler and answers as without it', async () => {
+    const spy = vi.spyOn(renderer, 'handleRenderRequest');
+    const tagged = await worker.fetch(post(`${ORIGIN}/mcp?via=docs`, 'initialize', { protocolVersion: '2025-06-18' }), environment(), ctx);
+    const plain = await worker.fetch(post(`${ORIGIN}/mcp`, 'initialize', { protocolVersion: '2025-06-18' }), environment(), ctx);
+    expect(spy.mock.calls.map(([request]) => request.url)).toEqual([`${ORIGIN}/mcp?via=docs`, `${ORIGIN}/mcp`]);
+    expect(await tagged.json()).toEqual(await plain.json());
   });
 
   it('makes both production hosts and aliases return the same resource HTML and CSP', async () => {
@@ -166,7 +177,8 @@ describe('independent render MCP routing and protocol', () => {
     const body: any = await response.json();
     expect(body.result.structuredContent.source).toBe(source);
     expect(body.result.structuredContent.diagramType).toBe('graph');
-    expect(prepare.mock.calls.every(([sql]) => String(sql).includes('McpRenderRate'))).toBe(true);
+    // The rate counter, and the untracked-event counter (this call has no session).
+    expect(prepare.mock.calls.every(([sql]) => /McpRenderRate|McpRenderUntracked/.test(String(sql)))).toBe(true);
     expect(JSON.stringify(bind.mock.calls)).not.toContain(source);
     expect(network).not.toHaveBeenCalled();
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();

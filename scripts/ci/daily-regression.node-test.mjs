@@ -12,10 +12,12 @@ test('daily fans out all four product transactions behind one shared migration g
   const daily = workflow('daily-regression');
   assert.deepEqual(dependencies(daily.jobs.migrations), ['target']);
   assert.equal(daily.jobs.migrations.environment, 'staging-lite');
-  const migrationSteps = daily.jobs.migrations.steps.filter(step => step.run?.includes('d1 migrations apply'));
+  // The apply command lives in one script shared by every migrations job.
+  const migrationSteps = daily.jobs.migrations.steps.filter(step => step.run?.includes('staging-d1-migrations.sh'));
   assert.equal(migrationSteps.length, 1);
-  assert.match(migrationSteps[0].run, /cp wrangler-stg\.toml wrangler\.toml/);
-  assert.match(migrationSteps[0].run, /d1 migrations apply DB --remote --env production/);
+  const migrationScript = readFileSync('scripts/ci/staging-d1-migrations.sh', 'utf8');
+  assert.match(migrationScript, /cp wrangler-stg\.toml wrangler\.toml/);
+  assert.match(migrationScript, /d1 migrations apply DB --remote --env production/);
   for (const variant of ['lite', 'full', 'diagramly', 'asyncapi']) {
     assert.deepEqual(dependencies(daily.jobs[variant]), ['target', 'migrations']);
     assert.equal(daily.jobs[variant].if, undefined);
@@ -93,4 +95,24 @@ test('migration skip is opt-in and independent callers retain their migration de
       }
     }
   }
+});
+
+test('daily regression shards default to the AWS pool; GCP is retired and PR code never reaches a pool', () => {
+  const runner = workflow('staging-transaction').jobs.tests.with.runner;
+  // Unset E2E_POOL_RUNNER means AWS. `hosted` and AsyncAPI stay on GitHub-hosted runners.
+  assert.equal(
+    runner,
+    "${{ (vars.E2E_POOL_RUNNER == 'hosted' || inputs.variant == 'asyncapi') && 'ubuntu-24.04' || 'aws-conf' }}",
+  );
+  const files = readdirSync(new URL('.github/workflows/', root)).filter(file => file.endsWith('.yml'));
+  const text = file => readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
+  for (const file of files) assert.doesNotMatch(text(file), /gcp-conf/, `${file} still selects the retired GCP pool`);
+  // Only the daily transaction routes a job to the pool, and only the daily regression calls it.
+  const routesToPool = file => Object.values(workflow(file.replace(/\.yml$/, '')).jobs ?? {})
+    .some(job => /aws-conf/.test(`${job['runs-on'] ?? ''} ${job.with?.runner ?? ''}`));
+  assert.deepEqual(files.filter(routesToPool), ['staging-transaction.yml']);
+  const callers = files.filter(file => text(file).includes('./.github/workflows/staging-transaction.yml'));
+  assert.deepEqual(callers, ['daily-regression.yml']);
+  const triggers = Object.keys(workflow('daily-regression').on);
+  assert.ok(!triggers.includes('pull_request') && !triggers.includes('pull_request_target'), 'daily regression must not run PR code');
 });

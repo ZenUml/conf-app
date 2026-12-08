@@ -126,6 +126,76 @@ class RadarTest(unittest.TestCase):
                 radar.auth_header()
         self.assertIn("MIXPANEL_SA_USER is not set", str(ctx.exception))
 
+    def test_service_account_in_env_file_is_used_when_the_environment_has_none(self):
+        # Local runs: Mixpanel refuses the project API secret since 2026-12-02.
+        import base64
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = os.path.join(tmp, ".env.mixpanel")
+            with open(env_file, "w") as f:
+                f.write("API_Secret=legacy\nMIXPANEL_SA_USER=file-user\nMIXPANEL_SA_SECRET=file-secret\n")
+            sys.path.insert(0, os.path.join(radar.REPO_ROOT, ".claude/skills/mixpanel/scripts"))
+            import mp_query
+            with unittest.mock.patch.dict(os.environ, {}, clear=True), \
+                    unittest.mock.patch.object(mp_query, "env_file_paths", lambda: [env_file]):
+                header = radar.auth_header()
+        self.assertEqual(base64.b64decode(header.split(" ", 1)[1]).decode(), "file-user:file-secret")
+
+    def test_export_filter_covers_every_error_suffix_and_legacy_category(self):
+        # The query service account has no JQL (403 since 2026-12-02), so the
+        # radar pulls Raw Export. Its server-side filter must be a superset of
+        # radarIsErrorEvent, or a new error event name would never be seen.
+        where = radar.EXPORT_WHERE
+        for fragment in ("_failed", "_error", "_missing", "_timeout", "_exception", "orphan_observed"):
+            self.assertIn(f'"{fragment}" in properties["$event_name"]', where)
+        self.assertIn('properties["event_category"] == "error"', where)
+
+    def _fake_export(self, calls, failures=()):
+        import io
+        import json
+        import urllib.error
+        failures = list(failures)
+        lines = [
+            {"event": "save_failed", "properties": {"time": 1796513400, "distinct_id": "u1", "$insert_id": "a",
+                                                    "client_domain": "acme.atlassian.net", "sample_rate": 0.5}},
+            {"event": "save_failed_diagnosed", "properties": {"time": 1796513400, "distinct_id": "u1", "$insert_id": "b"}},
+        ]
+        body = "\n".join(json.dumps(x) for x in lines).encode() + b"\n"
+
+        def urlopen(req, timeout=None):
+            calls.append(req.full_url)
+            if failures:
+                code, msg = failures.pop(0)
+                raise urllib.error.HTTPError(req.full_url, code, "err", {}, io.BytesIO(msg.encode()))
+            resp = io.BytesIO(body)
+            resp.__enter__ = lambda *a: resp  # noqa: E731
+            return resp
+        return urlopen
+
+    def test_fetch_reads_raw_export_and_keeps_the_jql_row_shape(self):
+        import urllib.parse
+        calls = []
+        with unittest.mock.patch.object(radar.urllib.request, "urlopen", self._fake_export(calls)), \
+                unittest.mock.patch.object(radar, "auth_header", lambda: "Basic x"):
+            raw = radar.fetch(dt.date(2026, 12, 1), dt.date(2026, 12, 5))
+        self.assertEqual(len(calls), 1)
+        url = urllib.parse.urlparse(calls[0])
+        self.assertEqual((url.netloc, url.path), ("data.mixpanel.com", "/api/2.0/export"))
+        q = urllib.parse.parse_qs(url.query)
+        self.assertEqual((q["from_date"], q["to_date"], q["where"]), (["2026-11-30"], ["2026-12-06"], [radar.EXPORT_WHERE]))
+        self.assertEqual(raw["counts"], [{"key": ["2026-12-05", "save_failed | - | - | - | -", "acme.atlassian.net", "-"],
+                                          "value": {"count": 1, "sum": 2}}])
+        self.assertEqual(raw["users"], [{"key": ["2026-12-05", "save_failed | - | - | - | -"], "value": 1}])
+
+    def test_fetch_retries_with_the_project_today_when_padding_runs_past_it(self):
+        import urllib.parse
+        calls = []
+        failure = (400, '{"error": "to_date cannot be later than today: today=2026-12-06"}')
+        with unittest.mock.patch.object(radar.urllib.request, "urlopen", self._fake_export(calls, [failure])), \
+                unittest.mock.patch.object(radar, "auth_header", lambda: "Basic x"):
+            radar.fetch(dt.date(2026, 12, 1), dt.date(2026, 12, 6))
+        self.assertEqual([urllib.parse.parse_qs(urllib.parse.urlparse(c).query)["to_date"] for c in calls],
+                         [["2026-12-07"], ["2026-12-06"]])
+
     def test_render_quiet_day_and_alert_text(self):
         self.assertIn("Nothing new or unusual", radar.render(DAY, [], [], 0))
         data = rows(history(OTHER, 40) + [(DAY, SIG, "tenant-a", 6, 6)])

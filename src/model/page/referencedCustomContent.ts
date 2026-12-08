@@ -43,3 +43,19 @@ export function referencedCustomContentId(
   }
   return undefined
 }
+
+/** Prefix of the order token for a macro that names its content by draftKey only. */
+export const DRAFT_KEY_REF_PREFIX = 'draftkey:'
+
+/**
+ * ADR-0013 5.4: a flagged macro (draftKey, no content id) names its content by
+ * draftKey until it is Bound. Returns that draftKey, or undefined.
+ */
+export function referencedDraftKey(parameters: unknown): string | undefined {
+  const p: any = parameters || {}
+  for (const params of [p.guestParams, p.macroParams, p]) {
+    const key = params?.draftKey
+    if (typeof key === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(key)) return key
+  }
+  return undefined
+}

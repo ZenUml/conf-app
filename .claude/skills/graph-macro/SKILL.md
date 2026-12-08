@@ -23,7 +23,7 @@ This skill is **variant-agnostic**. It reports observations; the caller (you) in
 
 - Chrome already logged in to a Confluence site.
 - A Confluence page URL is open in the active Chrome tab (view or edit mode is fine — the skill clicks Confluence's page-level Edit button itself if Insert is needed and the page is in view mode).
-- `agent-browser` on PATH. Every call takes `--session conf-app --restore=stg` (see `CLAUDE.md` § "Browser automation and Forge iframes").
+- `agent-browser` on PATH. Every call takes `--session conf-app --restore=stg` (see `docs/reference/browser-automation.md`).
 
 You do **not** need to specify a variant. Drive whichever site is open; interpret the report at the end.
 

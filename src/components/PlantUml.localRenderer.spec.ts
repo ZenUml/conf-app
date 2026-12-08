@@ -7,6 +7,14 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { renderPlantUmlLocally, PlantUmlLocalRenderError } from '@/utils/plantuml/engine';
 import { PLANTUML_RENDERER_STORAGE_KEY } from '@/utils/plantuml/renderer';
 
+// These specs check rendering, not volume: keep every macro_viewed regardless
+// of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
+vi.mock('@/lib/decemberEmergencySampling.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decemberEmergencySampling.js')>()),
+  userCohortSample: () => ({ keep: true, rate: 1 }),
+}))
+
+
 // ADR-0010: with the local renderer chosen, the viewer draws with the
 // in-browser engine and never contacts plantuml.com, unless the engine cannot
 // draw the diagram, in which case it falls back to the server. The engine

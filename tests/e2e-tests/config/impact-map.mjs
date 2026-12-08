@@ -59,7 +59,10 @@ export const IMPACT = [
   // ── diagram types ──────────────────────────────────────────────────────
   { glob: 'src/components/Mermaid.vue', tags: ['@mermaid', '@viewer', '@editor', '@viewport'] },
   { glob: 'src/utils/mermaid/**', tags: ['@mermaid', '@viewer', '@editor'] },
-  { glob: 'src/features/mermaidInlineEdit/**', tags: ['@mermaid', '@editor'] },
+  // IMPACT-MAP F78 mermaid-inline-edit: the editor-preview inline edit and its
+  // once-per-account intro, both mounted only under Workspace.vue (ED/FE).
+  { glob: 'src/features/mermaidInlineEdit/**', tags: ['@mermaid', '@editor', '@feature:mermaid-inline-edit'] },
+  { glob: 'src/features/mermaidInlineIntro/**', tags: ['@mermaid', '@editor', '@feature:mermaid-inline-edit'] },
   { glob: 'src/components/Sequence.vue', tags: ['@sequence', '@viewer', '@editor', '@viewport'] },
   { glob: 'src/utils/sequence/**', tags: ['@sequence', '@viewer', '@editor'] },
   { glob: 'src/components/PlantUml.vue', tags: ['@plantuml', '@viewer', '@editor', '@viewport'] },
@@ -109,7 +112,6 @@ export const IMPACT = [
   { glob: 'src/components/{SyntaxErrorBox,ForeignDialectHint,Workspace,PublishButton,DiagramPortal}.vue', tags: ['@editor'] },
   { glob: 'src/editorPreview.ts', tags: ['@editor'] },
   { glob: 'src/utils/{closeGuard,guardEditClick,draftStore,restoreDraftBanner}.ts', tags: ['@editor'] },
-  { glob: 'src/utils/modalService.ts', tags: ['@fullscreen', '@modal'] },
   { glob: 'src/components/ExportModal/**', tags: ['@export', '@modal'] },
   { glob: 'src/export.js', tags: ['@export', '@modal'] },
   { glob: 'src/lib/**', tags: ['@export'] },
@@ -193,6 +195,6 @@ export const NO_E2E_IMPACT = [
   'tests/unit/**', 'tests/export-modal/**', 'src/sandbox.ts', 'sandbox.html', 'src/test-viewer.ts',
   'test-viewer.html', 'src/components/Debug/**',
   'docs/**', '**/*.md', '.claude/**', '.cursor/**', 'private', 'private/**',
-  'public/image/**', 'scripts/**', 'eslint.config.mjs', '.storybook/**',
+  'public/image/**', 'scripts/**', '.oxlintrc.json', '.storybook/**',
   '.gitignore', '.gitmodules', '.nvmrc', '.npmrc', '.prettierrc*', '.editorconfig', 'LICENSE*',
 ];

@@ -1,0 +1,55 @@
+name: Follow-up collector Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/followup-collector/**'
+      - '.github/workflows/followup-collector-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: followup-collector-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # Synced as a Worker secret, then awaited by run-now.mjs, so the check reads the version that holds this sync.
+      DEPLOY_NONCE: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test
+        run: pnpm exec vitest run workers/followup-collector
+      - name: Apply database migrations
+        run: pnpm exec wrangler d1 migrations apply DB --remote --config workers/followup-collector/wrangler.toml
+      - name: Deploy
+        run: pnpm exec wrangler deploy --config workers/followup-collector/wrangler.toml
+      - name: Sync the Worker secrets that GitHub already holds
+        env:
+          FORGE_EMAIL: ${{ vars.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+          MARKETPLACE_EMAIL: ${{ vars.FORGE_EMAIL }}
+          MARKETPLACE_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+          JSM_EMAIL: support@zenuml.com
+          JSM_API_TOKEN: ${{ secrets.JSM_API_TOKEN }}
+          MIXPANEL_SA_USER: ${{ vars.MIXPANEL_SA_USER }}
+          MIXPANEL_SA_SECRET: ${{ secrets.MIXPANEL_SA_SECRET }}
+        run: node workers/followup-collector/ci/sync-secrets.mjs
+      - name: Run the credential check once
+        run: node workers/followup-collector/ci/run-now.mjs credentials

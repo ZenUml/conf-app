@@ -34,7 +34,20 @@ export type FeatureArea =
   // Full variant: the "no active license" watermark and upgrade strip in the
   // viewer. Its own area because it measures a licensing notice, not a macro
   // lifecycle step.
-  | "license_notice";
+  | "license_notice"
+  // The "share it with your team" strip shown once after a person's first
+  // diagram on a small site. Its own area: it measures a sharing prompt on a
+  // page banner, not a macro lifecycle step.
+  | "team_share"
+  // The "insert a diagram with the slash menu" hint strip, shown in the page
+  // editor. Its own area: it measures a how-to prompt on a page banner.
+  | "insert_hint"
+  // The one sample page created asApp on a newly installed site (Forge
+  // function src/sample-page.js) and its views. Its own area: it measures an
+  // activation artifact, not a macro lifecycle step.
+  | "sample_page"
+  // entry_point_exposed: a surface that offers our macros was shown.
+  | "entry_point";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -186,6 +199,8 @@ export type Surface =
   // #368 misclassification (see MEMORY project_368_surface_misclassification).
   | "byline"
   | "forge_trigger"
+  // Public /macro-icon/<name>.png beacon (backend, no UI).
+  | "macro_icon"
   | "scheduled_job"
   // Vendor-operated actions launched from the ZenUML JSM agent view. This is
   // deliberately separate from `route`: it measures a support workflow, not
@@ -193,6 +208,11 @@ export type Surface =
   | "support_automation"
   // The MCP Apps view, in the host's frame (src/mcp-app-view.ts).
   | "mcp_app_view"
+  // An MCP server's own events: agent_link_mcp_tool_called and
+  // agent_link_mcp_initialized on both the render and headless servers
+  // (functions/agent-link/mcpAnalytics.ts). Before MCP tracking v1
+  // (2026-12) they carried `backend`.
+  | "mcp"
   // The Fullscreen Connect rail (AgentLink/ConnectPanel.vue) — distinct from
   // the small-macro `viewer` surface that hosts the initial Connect button.
   | "fullscreen"
@@ -342,6 +362,20 @@ export type McpViewPlantUmlRenderer = "local" | "failed";
 // What the host did when the MCP Apps view asked for fullscreen or to leave it
 // (agent_link_app_view_fullscreen_requested).
 export type McpViewFullscreenOutcome = "entered" | "exited" | "declined" | "failed";
+// What the MCP Apps view's keep-it buttons did (agent_link_app_view_action_used, #1271).
+// `save_confluence` sends "save this to Confluence" into the chat (ui/message);
+// the agent does the save, so `done` means the host took the message.
+// `open_diagramly` opens the diagram in Diagramly.ai with ui/open-link (the
+// host confirms first); `done` means the host opened the link.
+export type McpViewAction = "copy_source" | "download" | "save_confluence" | "open_diagramly";
+// `svg` for a drawing (sequence, mermaid, plantuml, graph); `source` for a
+// document (openapi, asyncapi, markdown), whose source is the useful file.
+export type McpViewDownloadFormat = "svg" | "source";
+// `done`: the clipboard accepted the text, or the browser was handed the file.
+// The sandbox may still refuse to save it without telling the frame, so a
+// download `done` is "started", not "saved". `failed`: copy refused, or the
+// image could not be produced.
+export type McpViewActionOutcome = "done" | "failed";
 
 // Why the local PlantUML engine produced no diagram (ADR-0010). A syntax error
 // is NOT a failure: the engine draws it like the server did, and the existing
@@ -510,8 +544,12 @@ export type SessionReplayStartCallOutcome =
  *                     no cookies, no account id).
  * `skipped_surface` — not an editor or fullscreen iframe.
  * `skipped_flag`    — `clarity-replay-enabled` is off for this user/site.
- * `skipped_geo`     — stats.zenuml.com/clarity/allow refused (EEA/UK/CH
- *                     visitor) or could not be reached.
+ * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
+ *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
+ * `skipped_timeout` — no answer from the Worker within 2 s.
+ * `skipped_unreachable` — the browser could not get an answer from
+ *                     stats.zenuml.com (network error, blocked host,
+ *                     unreadable body).
  * `failed`          — the SDK threw while starting.
  */
 export type ClarityReplayOutcome =
@@ -519,6 +557,8 @@ export type ClarityReplayOutcome =
   | "skipped_surface"
   | "skipped_flag"
   | "skipped_geo"
+  | "skipped_timeout"
+  | "skipped_unreachable"
   | "failed";
 
 /**
@@ -534,6 +574,11 @@ export type CreateNotFoundShape = "bare_not_found" | "container_not_found" | "ot
 
 /** Outcome of the operations probe behind save_failed_diagnosed. */
 export type SaveFailureProbeStatus = "ok" | "page_unreachable" | "failed";
+// Space control read made only when the page probe says page_unreachable:
+// "ok" = the caller still sees the space, "not_visible" = the space read was
+// refused too (empty ?keys= listing or an error envelope), "failed" = no
+// answer (request threw, no space context, unknown body).
+export type SpaceProbeStatus = "ok" | "not_visible" | "failed";
 
 /** How an optional screenshot was added to an in-product support request. */
 export type FeedbackCaptureMethod = "current_view" | "upload";
@@ -606,6 +651,44 @@ export type AnalyticsEventName =
   // `probe_http_status`) so the cause is read off the event instead of
   // inferred. One probe per failure; never fired on success.
   | "save_failed_diagnosed"
+  // ADR-0013 (release 3) sync-state transitions, one event per transition (P6).
+  // Fired only from the author's own browser, which holds the local copy; low
+  // volume (a failed Publish, then at most one attempt per diagram per
+  // browser per 5 minutes while it is unsynced). `operation_mode` create|edit,
+  // `sync_state` the state entered (not_synced|failed), `sync_outcome`
+  // created|updated|found_existing, `sync_attempt_count` 1-based,
+  // `local_copy_age_ms` since Publish kept the copy.
+  // - diagram_sync_deferred: Publish committed the macro although the content
+  //   write failed after the silent retries; the local copy is kept (editor).
+  // - diagram_sync_started: a background sync attempt began (-> Syncing).
+  // - diagram_sync_succeeded: Confluence holds the content (-> Synced); the
+  //   local copy is cleared.
+  // - diagram_sync_failed: the attempt failed (-> Not synced yet, or Failed
+  //   when the probe proved the create permission is missing, E1).
+  // - diagram_sync_conflict_detected: someone else published a newer version,
+  //   or the content found by draftKey differs; nothing is overwritten and
+  //   the copy is kept (`conflict_reason`).
+  // - diagram_draft_key_bound: a macro found by draftKey got its content id
+  //   written back from the page editor (Bound).
+  // - local_copy_write_failed: Publish could not keep even a local copy (P3);
+  //   the editor stays open and interrupts the user.
+  | "diagram_sync_deferred"
+  | "diagram_sync_started"
+  | "diagram_sync_succeeded"
+  | "diagram_sync_failed"
+  | "diagram_sync_conflict_detected"
+  | "diagram_draft_key_bound"
+  | "local_copy_write_failed"
+  // Review of PR #1434:
+  // - diagram_sync_superseded: a background attempt finished after a NEWER
+  //   local copy was kept (a later failed Publish); it left that copy alone.
+  // - diagram_sync_conflict_resolved: the author settled a conflict
+  //   (`conflict_resolution` discarded | published).
+  // - diagram_draft_key_lookup_failed: the draftKey lookup of a flagged macro
+  //   failed (or hit the page cap); the viewer shows the load-failed state.
+  | "diagram_sync_superseded"
+  | "diagram_sync_conflict_resolved"
+  | "diagram_draft_key_lookup_failed"
   // Terminal event for ONE authoring session, emitted exactly once per
   // startEditJourney. This is the event the create funnel was missing: before
   // it, an attempt that did not save produced no event at all, so
@@ -828,7 +911,9 @@ export type AnalyticsEventName =
   // and any backend timing/attempt/config metadata returned by job-status.
   // backend_duration_ms covers the whole Diagramly worker interval, while
   // backend_llm_duration_ms sums only its LLM calls across repair attempts.
-  // failed additionally carries failure_phase; never attach diagram code,
+  // failed additionally carries failure_phase, backend_failure_kind (+
+  // backend_syntax_error_kind) for a FAILED job and start_http_status for a
+  // failed start — enums/numbers only; never attach diagram code,
   // error source text, or a job id to these events.
   | "ai_repair_requested"
   | "ai_repair_succeeded"
@@ -919,7 +1004,9 @@ export type AnalyticsEventName =
   // time) and `advocacy_message_copied` (asks SOMEONE ELSE to act).
   // Also fires on a Plan and usage row click: surface=dashboard, space_key,
   // macro_count, macro_limit, bundle_price_usd and client_reference_id identify
-  // the selected space and its checkout attribution.
+  // the selected space and its checkout attribution. bundle_offer identifies a
+  // seasonal price on the existing CTA and handoff events. The campaign adds
+  // no event sends, sampling changes, or replay sources.
   | "paywall_bundle_cta_clicked"
   // Bundle checkout path (spec 2026-11-20-bundle-checkout-path-design.md).
   // The Bundle CTA opens our own handoff page on the backend host, because
@@ -971,6 +1058,45 @@ export type AnalyticsEventName =
   | "csat_displayed"
   | "csat_submitted"
   | "csat_dismissed"
+  // "Share it with your team" strip (page banner), Lite/Full, once per account
+  // per site after a first diagram create on a site with at most 5 diagrams.
+  // shown = committed to display; copied = a copy action completed; dismissed =
+  // "Not now". Properties carry counts and kinds only: never a page or diagram
+  // title, URL or the copied message text.
+  | "team_share_prompt_shown"
+  | "team_share_copied"
+  | "team_share_dismissed"
+  // "Insert a diagram" hint strip (page banner), edit mode, Lite/Full/Diagramly,
+  // at most 3 impressions per account per browser. shown = one impression;
+  // tab_changed = a person switched tab (auto rotation is never tracked);
+  // replayed = the Replay button; dismissed = the close button.
+  // Insert-hint page banner. All four events carry insert_hint_audience
+  // ('never_creator' | 'lapsed_creator'). `shown` is sent once per 30-day
+  // cycle (first impression of the cycle); volume decision: full rate.
+  | "insert_hint_shown"
+  | "insert_hint_tab_changed"
+  | "insert_hint_replayed"
+  | "insert_hint_dismissed"
+  // Insert-hint strip (2026-12-02): "Show me" clicked in the one-line strip,
+  // which opens the animated banner below it. Trigger: one per click (Hide and
+  // a second Show me each count; Hide fires nothing). Properties: feature_area
+  // 'insert_hint', surface 'page_banner', insert_hint_tab (the word in the
+  // chip), insert_hint_design 'strip', insert_hint_audience. Volume: full rate;
+  // estimated 30-100 a day (5-15% of impressions, a guess), 1,000-3,000 a
+  // month. The whole insert_hint family measured about 990 events a day on 21
+  // sites on 2026-12-01 (~30,000 a month, 3% of the 1M plan). Not a forced
+  // session-replay source.
+  | "insert_hint_expanded"
+  // The person opened the Confluence page editor (page-banner host, Lite only).
+  // Sent before any banner or feature-flag decision, so banner sites and control
+  // sites share one starting point for the insert-hint experiment. Trigger: a
+  // page-banner load in edit mode with an accountId. Dedupe: once per account per
+  // site per browser per 30-day cycle (localStorage `page_editor_opened-<site>`).
+  // Properties: feature_area 'insert_hint', surface 'page_banner',
+  // editor_cycle_start (ISO start of this cycle). Volume: full rate, about
+  // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
+  // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
+  | "page_editor_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.
@@ -1039,7 +1165,9 @@ export type AnalyticsEventName =
   // two features. `feature` ('fullscreen' | 'edit') tells them apart; for `edit`,
   // `surface` is 'editor' and activation (first successful save) is reported with the
   // same `_activation_completed` / `_activation_failed` events. `fullscreen_view_ready`
-  // is Fullscreen-only (the editor has no equivalent moment).
+  // is Fullscreen-only (the editor has no equivalent moment). For `edit`, `edit_target`
+  // says whether the gated editor opened an existing diagram (`block_edit`) or a new
+  // one (`block_create`); both share one 7-day grant.
   // Contact recovery: intent, durable request, successful view and support outcomes
   // stay separate. Never put email addresses or free-form customer text in events.
   | "fullscreen_recovery_gate_shown"
@@ -1603,6 +1731,14 @@ export type AnalyticsEventName =
   // site's rate-limit cooldown is still running. Properties: page_id,
   // custom_content_id, cooldown_remaining_ms.
   | "attachment_upload_deferred"
+  // A view-time backup upload skipped without any request because this
+  // account's upload on this page, and the app fallback after it, was refused
+  // with a 403 PermissionException in the last 24 h
+  // (utils/attachment/permissionDenialMemo.ts), or because another macro on
+  // the same page load was just refused (permissionDenialFlight.ts).
+  // Properties: page_id, custom_content_id, attachment_name, suppress_reason,
+  // suppress_source, http_status, suppressed_count, denied_age_ms.
+  | "attachment_upload_suppressed"
   // Daily macro-count inventory snapshots. These are emitted by the
   // Cloudflare snapshot service, not by the browser tracker. Registering them
   // here keeps the shared analytics vocabulary explicit before the scheduled
@@ -1632,6 +1768,63 @@ export type AnalyticsEventName =
   // cloud_id, installation_id, app_version, client_domain (only when D1
   // already knows the site's domain — often absent on a brand-new install).
   | "app_installed"
+  // Sample page for a newly installed site (item 212; design:
+  // docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md).
+  // _created / _skipped / _removed are server-side: the Forge function
+  // src/sample-page.js sends them through Mixpanel's import API (surface
+  // forge_trigger).
+  // distinct_id is the installer's accountId when Forge supplies it, so the
+  // site's funnel joins app_installed. Properties: feature_area 'sample_page',
+  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // editors_30d; _skipped adds reason (flag_off | existing_usage |
+  // existing_sample_page | holdout | no_space | failed), and for
+  // existing_usage existing_product (lite | full | diagramly |
+  // full_or_diagramly: which of our apps already has diagrams on the site)
+  // and existing_via (content_type | macro); _removed adds
+  // page_id, space_key, removal (trashed | archived | deleted),
+  // days_since_created. "A diagram was created after the sample page" is the
+  // funnel sample_page_created -> macro_create_succeeded on cloud_id; the
+  // holdout arm is sample_page_skipped reason=holdout.
+  | "sample_page_created"
+  | "sample_page_skipped"
+  | "sample_page_removed"
+  // Browser: a macro on the sample page loaded, once per browser per page per
+  // day (utils/analytics/samplePageViewed.ts). Distinct users = unique
+  // distinct_id. Not derived from macro_viewed, which is cohort-sampled.
+  | "sample_page_viewed"
+  // Confluence loaded one of our macro icons (slash menu / macro browser), from
+  // functions/macro-icon/[name].ts. Backend-only, one per row inserted into D1
+  // MacroIconRequest on a *.atlassian.net Referer, capped at MIXPANEL_MAX_PER_DAY
+  // (1,000) a day in the function. distinct_id is `site:<client_domain>`: the
+  // request carries no user. Properties: feature_area 'insert_hint', surface
+  // 'macro_icon', client_domain (bare subdomain), icon, product_type (when ?v=
+  // is valid), event_source 'backend', $browser, $browser_version, $os, $city,
+  // $region, mp_country_code.
+  | "macro_icon_requested"
+  // An entry point that lets a person discover or insert our macros was shown
+  // (exposure, not a click), so a funnel can tell "never saw an entry point"
+  // from "saw one and did not use it". One event name for every surface;
+  // `entry_point_surface` says which:
+  //   insert_menu     backend, functions/macro-icon/[name].ts: Confluence loaded
+  //                   our macro icon for the slash menu or macro browser. First
+  //                   D1 row of the UTC day per site x variant; distinct_id
+  //                   `site:<domain>` (the request carries no user).
+  //                   exposure_window 'site_variant_utc_day'. Lite, Diagramly
+  //                   and Full (the variants whose manifest loads the icons from
+  //                   the backend).
+  //   homepage_feed   the Confluence Home "Create a diagram" card was mounted.
+  //   admin_get_started  the admin Get Started page (confluence:globalSettings).
+  //   apps_page       the app's page in the Apps menu (confluence:globalPage
+  //                   zenuml-dashboard-page).
+  //   space_page      AsyncAPI "My API Documents" space page.
+  // The four browser surfaces send once per account x site x surface x browser
+  // per 30-day cycle (localStorage `entry_point_exposed-<site>`), with the user
+  // identity; exposure_window 'account_site_30d'. Not sampled (an exposure
+  // that feeds a funnel must reach every tenant). Other entry points already
+  // have their own exposure event: insert_hint_shown (insert-hint page banner),
+  // unplaced_banner_shown, page_editor_opened (the page editor, Lite). The page
+  // byline item has none: Confluence renders it without our iframe.
+  | "entry_point_exposed"
   | "close_guard_rejected"
   // Close-guard draft-restore banner (utils/restoreDraftBanner.ts). Shipped
   // 2026-05-10 without instrumentation, so 2.5 months of usage are dark —
@@ -1642,6 +1835,16 @@ export type AnalyticsEventName =
   | "draft_restored"
   | "draft_discarded"
   | "draft_banner_dismissed"
+  // The by-id GET of a macro's custom content failed without proving it absent
+  // (429, 403, 5xx, a thrown request or a malformed body), so no orphan probe
+  // ran. Emitted by orphanTelemetry.reportOrphanObserved (legacy trackEvent,
+  // category 'warning') INSTEAD of `customcontent_orphan_observed`, which now
+  // means only "the content is confirmed gone" (#1014). Before this event
+  // existed the same case went out as an orphan with
+  // `recoverable: 'probe_skipped_no_probe_result'`. Properties: diagram_kind,
+  // page_id, direct_fetch_status, direct_fetch_http_status,
+  // direct_fetch_error_code, direct_fetch_error_class.
+  | "customcontent_fetch_unavailable"
   // In-viewer Edit gate for same-page shared-id macros (view-fork silent
   // orphan: view-editing a macro whose customContentId is shared by N>1
   // macros on the page forks a new CC on save, but the in-viewer modal cannot
@@ -1748,6 +1951,12 @@ export type AnalyticsEventName =
   // transient failures (5xx, network) are not reported. There is no
   // user-initiated disconnect yet, so `reason: 'user'` is not emitted.
   | "agent_link_oauth_authorized"
+  // `_failed`: an MCP sign-in that did not finish, with `reason`: the
+  // Atlassian leg's failure (atlassian_denied | state_mismatch | missing_code
+  // | exchange_failed | me_failed | config, from oauth/callback.ts) or
+  // 'consent_declined' (Cancel on our consent screen, oauth/consent.ts).
+  // Callback failures carry no user (the account is not known yet).
+  | "agent_link_oauth_failed"
   | "agent_link_oauth_refresh_failed"
   // OUR MCP authorization-server refresh endpoint (oauth/authServer.ts), not
   // the upstream Atlassian grant refresh above. One event per inbound refresh
@@ -1787,6 +1996,9 @@ export type AnalyticsEventName =
   // listed `fullscreen` in its availableDisplayModes (so the view showed its
   // fullscreen button). Never carries the source, a title or any free text,
   // and no user or site: the endpoint accepts these enums and nothing else.
+  // `mcp_mode: 'local'` on this, _fullscreen_requested and _zoomed = the
+  // result came from the local @zenuml/render-mcp server (0.1.3+); absent =
+  // a remote server (render or headless).
   | "agent_link_app_view_rendered"
   // The MCP Apps view's fullscreen button was pressed, and what the host did
   // with `ui/request-display-mode` (POST /mcp/view-event, like _rendered).
@@ -1805,6 +2017,20 @@ export type AnalyticsEventName =
   // gesture counts once, as in the Confluence viewer) and `fullscreen_active` (whether the view was in fullscreen).
   // Enums only, like _rendered.
   | "agent_link_app_view_zoomed"
+  // A press of the view's Copy or Download button (POST /mcp/view-event, like
+  // _rendered; #1271). Carries `macro_type`, `mcp_mode`, `view_action`
+  // (copy_source | download | save_confluence | open_diagramly;
+  // open_diagramly opens diagramly.ai/import with ui/open-link and is `done`
+  // when the host opened it, `failed` when it refused, the user cancelled, or
+  // the diagram is too large for the link; save_confluence posts a
+  // request into the chat with ui/message, and the agent saves it, so its
+  // `done` means the host accepted the message, not that a diagram was
+  // saved), `download_format` (download only: svg for a
+  // drawing, source for a document) and `action_outcome` (done | failed; a
+  // download `done` means the browser was handed the file, which a host's
+  // sandbox can still block silently). Denominator: _rendered with
+  // `render_outcome: rendered`. Enums only, like _rendered.
+  | "agent_link_app_view_action_used"
   // One per MCP initialize. Carries what the CLIENT advertised, which is the
   // only way to tell "the host never offered MCP Apps" apart from "it offered
   // them and did not render" — the view-fetch events cover the second case
@@ -1838,6 +2064,10 @@ export type AnalyticsEventName =
   // site in `cloud_id` (from the tool's `cloudId` argument), so outcomes and
   // gate branches can be split per customer without joining on
   // agent_link_mcp_tool_called.
+  // Successful writes that changed Confluence (`result` added | updated) on
+  // X and Y also carry the shadow MCP write quota (2026-12, never enforced):
+  // `quota_month_write_count`, `quota_in_trial`, `quota_full_status` and
+  // `quota_would_block`; see types.ts.
   | "agent_link_diagram_created"
   | "agent_link_diagram_updated"
   // Y — headless PAGE writes, as distinct from the diagram writes above. A
@@ -1900,17 +2130,39 @@ export type AnalyticsEventName =
   // It carries the tool in `mcp_tool`, the target site in `cloud_id` (absent
   // for list_sites / get_status, which take none), how the call ended in
   // `mcp_tool_outcome`, the closed-vocabulary error code (if any) in `reason`,
-  // why the guard refused in `guardrail_reason`, the host in `oauth_client_id` /
+  // why the guard refused in `guardrail_reason` (with `guardrail_kept_pct`,
+  // `guardrail_error_kind`, `guardrail_error_hint`, `guardrail_dsl_kind`, `input_source_length`, `output_source_length`
+  // saying how; an accepted update carries the sizes and `guardrail_kept_pct`
+  // too, plus `guardrail_overridden` when `confirmLargeRemoval` let a suspected
+  // truncation through; update_diagram carries `custom_content_id_hash`), the host in `oauth_client_id` /
   // `oauth_client_name`, the site in `client_domain`, and server-side latency in
   // `duration_ms`. A `reason: 'upstream'` failure also names the step that
   // failed in `failure_step`, the HTTP status Confluence/Atlassian answered in
   // `upstream_status` (absent when there was none, e.g. an unparseable body),
   // and, for step 'identity', the resolver's refusal in `identity_failure`. The write events stay
   // separate: they carry write-specific properties (paywall_gate, result) this
-  // one does not, and the same `cloud_id`. `_initialized` fires on each `initialize` handshake and carries
+  // one does not, and the same `cloud_id`. `_initialized` fires once per MCP session and carries
   // the MCP client's self-reported `clientInfo` (`mcp_client_name`,
   // `mcp_client_version`), so usage can be split by agent (Claude Code,
-  // Cursor, …). Tool arguments and results are never sent.
+  // Cursor, …). Tool arguments and results are never sent. MCP tracking v1
+  // (2026-12): both events carry `product_type: 'agent-link-mcp'`,
+  // `surface: 'mcp'`, `mcp_session_id`, `server_version`, `internal_probe` and
+  // `country`; `_tool_called` adds `app_variant`, `error_code` on every
+  // failure, `mcp_client_name` / `mcp_client_version` (from the session the
+  // call belongs to; `oauth_client_name` stays but is not the client), a
+  // `cloud_id` for calls naming no site when the grant reaches one, and a
+  // `client_domain` that falls back to D1 by `cloud_id`, then to 'unknown'.
+  // The server mints the session id at initialize (Mcp-Session-Id); a
+  // re-initialize from the same OAuth client with the same clientInfo within
+  // 30 minutes continues the session and sends no second `_initialized`.
+  // Since 2026-12-07 sessions live in D1 McpHeadlessSession, decided by one
+  // UPSERT, so concurrent initializes share one session and one event.
+  // `_initialized` also carries `app_variant`, `client_domain` and
+  // `cloud_id` (the site of the user's latest call, else the grant's only
+  // site; 'unknown' when neither). `_tool_called` adds `mcp_session_source`
+  // (AgentLinkMcpSessionSource); a call from a client with no session on
+  // record starts one, named from its OAuth registration when that is a
+  // known host (Claude Code, Cursor).
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
   // The public render endpoint (POST /mcp/render, no sign-in) reuses
@@ -1922,9 +2174,26 @@ export type AnalyticsEventName =
   // `diagramType` is optional and inferred from the source when omitted. No user or site exists on this path. A call refused
   // by the per-address limit is `mcp_tool_outcome: 'rate_limited'`; when the
   // limiter could not decide (D1 missing or failing) and let the call through,
-  // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke
-  // checks identify themselves with the `x-zenuml-internal-probe` header and
-  // carry `internal_probe: true`.
+  // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke,
+  // release-verification and E2E calls carry `internal_probe: true`: the
+  // server sets it only when the `x-zenuml-internal-probe` header equals its
+  // MCP_INTERNAL_PROBE_KEY secret, never from clientInfo or `?via=`. For a ZenUML source, `render_issues` lists
+  // the recognised mistakes (AgentLinkRenderIssue; omitted when none) and
+  // `render_warnings_returned` says whether lint warnings went back with a
+  // source that parsed, so first-attempt pass rate and the mistake mix are
+  // readable without a new event. `render_fix_suggested` says whether a
+  // rewritten source (checked to parse with no warnings) went back too.
+  // `render_attempt` is the call's position in the agent's chain of
+  // revisions (1 when none was passed or it did not decode),
+  // `render_revision_state` says which (AgentLinkRenderRevisionState),
+  // `render_fix_applied` is true when the source equals the previous
+  // result's suggested rewrite, and `render_next_actions` lists what the
+  // result told the agent to do (AgentLinkRenderNextAction). MCP tracking v1
+  // (2026-12): render events carry `product_type: 'render-mcp'`,
+  // `surface: 'mcp'` and the v1 session fields, and their distinct id is
+  // `render:<mcp_session_id>` (before: unknown_user_account_id). A request
+  // with no session id of ours sends nothing; it is counted per day in D1
+  // McpRenderUntracked instead.
   | "activation_nudge_clicked"
   | "activation_served"
   // Should be ~impossible by construction (the pipeline stamps the property only
@@ -2041,11 +2310,18 @@ export type AnalyticsEventName =
   // editor_inline_edit_* event once flowchart inline edit ships, absent on events
   // sent before it). Flowchart labels use inline_edit_kind 'node_label' /
   // 'edge_label'. Never diagram text or ids. docs/features/mermaid-inline-edit.md.
+  // First visible source-selection hint per editor mount (surface=editor, macro_type=Mermaid).
+  | "editor_source_selection_hint_shown"
   | "editor_inline_edit_started"
   | "editor_inline_edit_succeeded"
   | "editor_inline_edit_rejected"
   | "editor_inline_edit_cancelled"
   | "editor_inline_edit_unavailable"
+  // Mermaid inline-edit introduction (#1312): fires when the blocking modal
+  // actually opens for an account and diagram type, before playback ends.
+  // feature_area 'macro', surface 'editor', macro_type 'mermaid',
+  // inline_edit_diagram, inline_edit_intro_reduced_motion. No diagram text.
+  | "mermaid_inline_edit_intro_shown"
   // Onboarding funnel — "second diagram" prompt (registered ahead of its
   // producer: this task only registers the event names + properties so the
   // catalog/types are ready; no call site exists yet in this codebase. A
@@ -2078,6 +2354,13 @@ export type AnalyticsEventName =
   // clicked. Properties: feature_area 'license_notice', surface, macro_type,
   // license_notice_basis, enforcement_stage.
   | "license_notice_plan_usage_clicked"
+  // Lite licence-inactive notice on the macro (item 236, license_notice_basis
+  // 'lite_licence_inactive'): exposure is `license_notice_shown` from
+  // LicenseNoticeStrip; this is the click on "Copy message for admin", which
+  // copies a short reactivation request for the site admin. Properties:
+  // feature_area 'license_notice', surface 'viewer', macro_type,
+  // license_notice_basis, days_to_uninstall.
+  | "license_notice_admin_message_copied"
   // Foreign-dialect hint (#373: PlantUML pasted into a ZenUML sequence macro
   // renders as wrong-but-plausible nonsense — see detectForeignDialect.ts for
   // the detection rule). `shown` is the denominator, fired once per becoming-
@@ -2220,10 +2503,66 @@ export type AgentLinkRenderOutcome = "rendered" | "failed" | "timeout";
 // never-emitted; the type survives because it still widens the shared `reason`
 // union in types.ts. 'parse_error' = the DSL didn't parse in the
 // real parser (ZenUML/Mermaid/best-effort PlantUML — see charter §4-C);
-// 'data_loss' = it parsed but the semantic round-trip diff showed the output
-// dropping content present in the input (participant/message count collapse);
+// 'data_loss' = the replacement kept under 80% of the current content's
+// non-whitespace length (updateDiagramGuard.ts DATA_LOSS_MIN_RATIO) while
+// removing at least 300 of them (DATA_LOSS_MIN_REMOVED_NONWS); the page guard
+// uses the same test, and `confirmLargeRemoval: true` lets either through
+// (recorded as `guardrail_overridden`) — a length check, not a semantic diff;
 // 'other' = any other pre-persist guardrail rejection not covered above.
 export type AgentLinkGuardrailRejectReason = "parse_error" | "data_loss" | "other";
+
+// What kind of parse error a `guardrail_reason: 'parse_error'` refusal was
+// (guardrail_error_kind). Derived from the first parser error's text, which
+// itself never leaves the backend. 'unknown_diagram' = Mermaid found no
+// diagram type it knows (the shape of the 2026-11 false refusals on Mermaid
+// `zenuml` blocks); 'unexpected_end' = the source ends mid-construct (got
+// 'EOF', a missing @end, an unclosed brace) — the truncation signature;
+// 'syntax' = any other grammar error.
+export type AgentLinkGuardrailErrorKind = "unknown_diagram" | "unexpected_end" | "syntax";
+
+// The known Mermaid mistake a parse refusal matched (guardrail_error_hint;
+// functions/agent-link/mermaidParseErrors.ts), absent when none did. The
+// refusal names the fix. 'semicolon_in_text' = a `;` on a sequenceDiagram line
+// (Mermaid ends the statement there); 'reserved_end' = lowercase `end` used as
+// an id; 'unquoted_label' = ( ) [ ] { } inside an unquoted flowchart label;
+// 'angle_generic' = `List<T>` instead of `List~T~` in a classDiagram.
+export type AgentLinkGuardrailErrorHint = "semicolon_in_text" | "reserved_end" | "unquoted_label" | "angle_generic";
+
+// The diagram keyword at the top of a refused Mermaid source
+// (guardrail_dsl_kind), from Mermaid's own keyword list. 'other' = a first
+// word not on that list (never the word itself); 'empty' = no keyword at all.
+export type AgentLinkGuardrailDslKind =
+  | "flowchart"
+  | "graph"
+  | "sequenceDiagram"
+  | "classDiagram"
+  | "stateDiagram"
+  | "stateDiagram-v2"
+  | "erDiagram"
+  | "journey"
+  | "gantt"
+  | "pie"
+  | "quadrantChart"
+  | "requirementDiagram"
+  | "gitGraph"
+  | "C4Context"
+  | "C4Container"
+  | "C4Component"
+  | "C4Dynamic"
+  | "C4Deployment"
+  | "mindmap"
+  | "timeline"
+  | "zenuml"
+  | "sankey-beta"
+  | "xychart-beta"
+  | "block-beta"
+  | "packet-beta"
+  | "architecture-beta"
+  | "kanban"
+  | "radar-beta"
+  | "treemap-beta"
+  | "other"
+  | "empty";
 
 // Why an agent_link session moved to/from 'suspended' (agent_link_session_suspended
 // / agent_link_session_resumed — charter §7.2). 'fullscreen_closed' = the
@@ -2338,6 +2677,11 @@ export type AgentLinkMcpCloseSource = "done" | "close_button" | "backdrop" | "es
 // Fullscreen viewer), 'editor_new_diagram' (card over a new, untouched
 // diagram in the macro editor) and 'editor_tip' (tip in the editor's code
 // pane after sustained manual typing).
+// Viewer dialog rows (opened, client_selected, install_clicked, copied, closed)
+// carry the placement the dialog was opened from. Before the 2026-12 fix only
+// More-menu and Fullscreen-card opens did: a header-button open sent none, and
+// no copy, tab or close row sent one, so a null placement there means 'toolbar'
+// or unknown, never a separate entry.
 export type AgentLinkMcpButtonPlacement =
   | "toolbar"
   | "more_menu"
@@ -2347,8 +2691,22 @@ export type AgentLinkMcpButtonPlacement =
   | "editor_tip";
 
 // How the button showed: 'hover' = only on hover or focus, like the other
-// inline header actions; 'always' = visible at rest (Fullscreen headers).
+// inline header actions; 'always' = visible at rest (Fullscreen headers, and
+// the inline button for editors in the 'outcome_label' arm below).
 export type AgentLinkMcpButtonReveal = "always" | "hover";
+
+// The viewer-header Connect MCP button test (from 2026-11, `mcp_button_variant`
+// on every agent_link_mcp_* event GenericViewer sends: button_shown,
+// dialog_opened/_copied/_closed, client_selected, install_clicked,
+// promo_dismissed). Accounts split 50/50 by a stable hash
+// (mcpButtonExperiment.ts), so a person sees one arm on every page and site.
+// 'control' = the button as before: labelled "MCP", revealed on hover inline.
+// 'outcome_label' = labelled "Use with AI", and kept visible at rest inline
+// for viewers who can edit the diagram (they then report
+// `mcp_button_reveal: 'always'`). Read: dialog opens per viewer-day of
+// agent_link_mcp_button_shown, by arm. Viewers without an account (anonymous)
+// get 'control'.
+export type AgentLinkMcpButtonVariant = "control" | "outcome_label";
 
 // How a Connect MCP dialog connects the agent: 'headless' = the agent signs
 // in with OAuth and edits through Confluence directly (the only mode offered
@@ -2356,7 +2714,12 @@ export type AgentLinkMcpButtonReveal = "always" | "hover";
 // 'render' = the public render-only endpoint (POST /mcp/render), which
 // needs no sign-in and no Atlassian site. Its events carry no user id, so they
 // all share Mixpanel's unknown_user_account_id; split them by `mcp_mode`.
-export type AgentLinkMcpMode = "headless" | "relay" | "render";
+// 'local' = the @zenuml/render-mcp stdio server on the user's own machine
+// (tools/render-mcp-local). It sends no events itself; only the MCP Apps view's
+// agent_link_app_view_rendered / _zoomed / _fullscreen_requested carry it, when
+// the tool result says it came from that server. Absent on those three = a
+// remote server (render or headless), or a local package older than 0.1.3.
+export type AgentLinkMcpMode = "headless" | "relay" | "render" | "local";
 
 // Whether render_diagram's source parsed (agent_link_mcp_tool_called with
 // `mcp_mode: 'render'`). 'valid' = the dialect's parser accepted it;
@@ -2370,15 +2733,94 @@ export type AgentLinkRenderValidation = "valid" | "invalid" | "unvalidated";
 // watching: it can mean detection picked the wrong language.
 export type AgentLinkRenderTypeSource = "given" | "detected";
 
-// How one headless `tools/call` ended (agent_link_mcp_tool_called).
-// 'success' = the tool returned a result; 'tool_error' = the tool refused with
-// a HeadlessToolError (its code rides `reason`); 'scope_denied' = the token
-// lacks the diagram.read / diagram.write scope the tool needs;
-// 'unknown_tool' = no such tool (`mcp_tool` is then 'unknown', never the
-// client's string); 'exception' = an unexpected throw (a 500);
-// 'rate_limited' = the public render endpoint (`mcp_mode: 'render'`) refused
-// the call because its caller's address passed the per-minute limit.
-export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "scope_denied" | "unknown_tool" | "exception" | "rate_limited";
+// Which published URL a public render MCP connection came through: the `via`
+// query parameter each channel's URL carries (`https://zenuml.com/mcp?via=docs`).
+// On every `mcp_mode: 'render'` backend event. `none` = no `via` (existing
+// installs, a bare URL); `other` = a value outside this list (the raw value is
+// client-controlled text and is never recorded). `internal` is our own
+// connectors; it does not set `internal_probe`, which needs the probe key.
+export type AgentLinkMcpChannel =
+  | "docs"
+  | "plugin-claude"
+  | "plugin-openai"
+  | "claude-dir"
+  | "chatgpt-dir"
+  | "readme"
+  | "internal"
+  | "other"
+  | "none";
+
+// What render_diagram recognised in a ZenUML ("sequence") source
+// (agent_link_mcp_tool_called, `render_issues`). Lint warnings on a source
+// that parsed but draws the wrong diagram: 'group_with_messages' = a message
+// inside `group Name { }` (the group ends at its name and draws empty);
+// 'block_in_async_message' = a one-line `A->B: text { ... }` whose block is
+// read as message text. Parse failures with a targeted hint:
+// 'group_after_message' = `group` after the first message;
+// 'block_after_async_message' = a multi-line `{ }` block after `A->B: text`.
+// 'unrecognised' = a failed parse that matched none of these, so the mistake
+// mix has a complete denominator. A list rather than one code, because one
+// source can carry several mistakes at once.
+// render_diagram's attempt chain (agent_link_mcp_tool_called, `mcp_mode:
+// 'render'`, `render_revision_state`). Each result carries a `revision` token
+// the agent may pass back on its next call; the server keeps nothing.
+// 'none' = no revision passed (a first attempt); 'valid' = a readable token
+// from an earlier result; 'invalid' = a token that did not decode, treated
+// as a first attempt.
+export type AgentLinkRenderRevisionState = "none" | "valid" | "invalid";
+
+// What render_diagram told the agent to do next (`render_next_actions`).
+// 'apply_suggested_source' = call again with the checked rewrite;
+// 'fix_and_retry' = fix the listed problems, no rewrite offered;
+// 'confirm_with_user' = the rewrite guessed which participants belong in a
+// group, so ask before relying on it; 'offer_to_save' = the diagram drew
+// cleanly; offer to keep it in Confluence if a tool for that is connected.
+export type AgentLinkRenderNextAction =
+  | "apply_suggested_source"
+  | "fix_and_retry"
+  | "confirm_with_user"
+  | "offer_to_save";
+
+export type AgentLinkRenderIssue =
+  | "group_with_messages"
+  | "block_in_async_message"
+  | "group_after_message"
+  | "block_after_async_message"
+  | "unrecognised";
+
+// How one MCP `tools/call` ended (agent_link_mcp_tool_called), on both
+// servers; MCP tracking v1 §2.2 allows these six and no others
+// (functions/agent-link/mcpAnalytics.ts MCP_TOOL_OUTCOMES). Every value but
+// 'success' carries `error_code`. 'success' = the tool returned a result;
+// 'tool_error' = the tool refused or failed (a HeadlessToolError code, a
+// missing scope as `error_code: 'scope_denied'`, an unexpected throw as
+// 'internal_error'); 'invalid_input' = the arguments were wrong
+// (bad_params, too_large); 'unknown_tool' = no such tool (`mcp_tool` is then
+// 'unknown', never the client's string); 'rate_limited' = the public render
+// endpoint refused the call because its caller's address passed the
+// per-minute limit; 'timeout' = the work timed out (an upstream 408/504, or an
+// abort). Before v1 (2026-12) events also carried 'scope_denied' and
+// 'exception', and bad_params was 'tool_error'.
+export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "invalid_input" | "unknown_tool" | "rate_limited" | "timeout";
+
+// `product_type` of MCP server events (MCP tracking v1). 'render-mcp' = the
+// public render server; 'agent-link-mcp' = the headless Confluence server,
+// whose one endpoint serves every variant, so the site's own variant rides
+// `app_variant` instead.
+export type McpProductType = "render-mcp" | "agent-link-mcp";
+
+// How a headless `_tool_called` found its session. 'header' = the
+// Mcp-Session-Id the client echoed; 'last_session' = none sent, so this OAuth
+// client's latest session on record; 'started_by_call' = none on record, so
+// the call started one (client named from its OAuth registration);
+// 'none' = no session could be found or started.
+export type AgentLinkMcpSessionSource = "header" | "last_session" | "started_by_call" | "none";
+
+// Which of our apps the site a headless MCP call targeted has installed
+// (`app_variant`), from its ForgeInstallation rows (oauth/siteFacts.ts),
+// matched by cloudId or, for rows without one (backfills), by domain.
+// 'multiple' = more than one; 'unknown' = none on record, or no site known.
+export type AgentLinkAppVariant = "lite" | "full" | "diagramly" | "asyncapi" | "multiple" | "unknown";
 
 // Which branch of the §9.1 Lite paywall gate decided a headless create.
 // 'paid' = a live space or user licence, or a non-Lite variant, so the limit
@@ -2389,6 +2831,13 @@ export type AgentLinkMcpToolOutcome = "success" | "tool_error" | "scope_denied" 
 // and the create was allowed. 'limit_reached' = counted and refused; no longer
 // emitted, kept so historical events still type-check in queries.
 export type AgentLinkPaywallGate = "paid" | "under_limit" | "over_limit" | "limit_reached" | "count_unknown";
+
+// Whether a site has ZenUML Full, as the shadow MCP write quota approximates it
+// (`quota_full_status` on headless write events; functions/agent-link/oauth/writeQuota.ts).
+// 'installed' = our D1 has a Full install record for the site; that record
+// survives uninstall and carries no license state, so it overstates Full.
+// 'not_installed' = no such record. 'unknown' = the lookup failed.
+export type AgentLinkQuotaFullStatus = "installed" | "not_installed" | "unknown";
 
 // Which step of a headless tools/call failed, on agent_link_mcp_tool_called
 // when `mcp_tool_outcome: 'tool_error'` with `reason: 'upstream'`. Every

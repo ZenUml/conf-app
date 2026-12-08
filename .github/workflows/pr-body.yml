@@ -1,0 +1,31 @@
+name: PR body
+
+# Checks the PR description for required sections (scripts/ci/pr-body-sections.mjs).
+# Replaces a prose rule that agents and people forgot. It reads only the event
+# payload, so it needs no install and no write permission.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-body-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sections:
+    name: PR body sections
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci/pr-body-sections.mjs
+          sparse-checkout-cone-mode: false
+      - name: Check required sections
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node scripts/ci/pr-body-sections.mjs

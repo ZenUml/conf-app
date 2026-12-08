@@ -2,7 +2,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 
-import { confirm, input, select } from '@inquirer/prompts'
+// Loaded in main() only: CI imports this module for its manifest edits
+// (scripts/ci/manifest-edits.mjs) without installing dependencies.
+let confirm, input, select
+
+// Insert-menu icon counter: a variant with this edit loads the three macro icons
+// from GET /macro-icon/<name>.png on its own backend, so each load is one request
+// we can count (functions/macro-icon/[name].ts). ${BACKEND_API_BASE_URL} is the
+// Forge environment variable, so staging counts in staging and production in
+// production. An image URL in `icon` is not an egress entry, so this is not a
+// major version. Add it to a variant only when that variant's production backend
+// serves the endpoint; otherwise the insert menu shows a broken image.
+const macroIconEdit = (variant) => ({
+  description: 'Load the Mermaid, OpenAPI and Graph macro icons from the backend icon endpoint',
+  yqEvalExpr: ['mermaid', 'swagger', 'drawio']
+    .map(
+      (name) =>
+        `(.modules.macro[] | select(.icon == "resource:main;image/macro_icon_${name}.png")).icon = "\${BACKEND_API_BASE_URL}/macro-icon/${name}.png?v=${variant}"`,
+    )
+    .join(' | '),
+})
 
 /**
  * Single source of truth for all (app, environment) configuration required by Forge.
@@ -23,6 +42,7 @@ export const APPS = {
       production: 'https://conf-lite.zenuml.com',
     },
     manifestEdits: [
+      macroIconEdit('lite'),
       {
         description: 'Remove licensing (lite is free)',
         yqEvalExpr: 'del(.app.licensing)',
@@ -80,6 +100,14 @@ export const APPS = {
         yqEvalExpr:
           'del(.modules["confluence:globalSettings"][] | select(.key == "diagramly-admin-create-demo-page")) | del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "liteFullConversionFn" or .key == "fullPresenceFn")) | del(.modules.scheduledTrigger[] | select(.key == "diagramly-demo-page-pipeline" or .key == "full-lite2full-hourly" or .key == "full-presence-daily"))',
       },
+      {
+        // Sample page (item 212): Lite keeps the install trigger; the removal
+        // trigger runs on every page trash/archive/delete of every site, so it
+        // ships on Diagramly first and Lite decides after a week of its counts.
+        description: 'Remove the sample-page removal trigger (Diagramly only for now)',
+        yqEvalExpr:
+          'del(.modules.function[] | select(.key == "samplePageRemovedFn")) | del(.modules.trigger[] | select(.key == "sample-page-removed-trigger"))',
+      },
     ],
     sites: {
       staging: ['lite-stg.atlassian.net'],
@@ -102,6 +130,9 @@ export const APPS = {
       production: 'https://conf-full.zenuml.com',
     },
     manifestEdits: [
+      // conf-full serves /macro-icon/<name>.png (checked 2026-12-07: production and
+      // staging answer 200 image/png), so Full counts insert-menu exposure too.
+      macroIconEdit('full'),
       {
         // Plan and Usage is the Lite limit page; keep other globalPage entries
         // intact for Full. Mirrored in staging-deploy.yml and release.yml.
@@ -110,12 +141,14 @@ export const APPS = {
           'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page"))',
       },
       {
-        // Strip both `zenuml-asyncapi-macro` (page-rendered spec) and
-        // `zenuml-asyncapi-embed-macro` (embed reference) — only the
-        // asyncapi variant ships these.
-        description: 'Remove asyncapi macros (zenuml-asyncapi-macro + zenuml-asyncapi-embed-macro)',
+        // ADR-0005 "To lift" Half 1: Full ships the page-rendered AsyncAPI
+        // macro (`zenuml-asyncapi-macro`), stored under the shared
+        // `zenuml-content-sequence` type like Lite. Only the embed macro is
+        // stripped — it references `async-api-doc` documents, which stay
+        // asyncapi-variant-only along with the dashboard spacePage.
+        description: 'Remove asyncapi embed macro (zenuml-asyncapi-embed-macro; Full keeps zenuml-asyncapi-macro per ADR-0005)',
         yqEvalExpr:
-          'del(.modules.macro[] | select(.key | test("zenuml-asyncapi")))',
+          'del(.modules.macro[] | select(.key == "zenuml-asyncapi-embed-macro"))',
       },
       {
         description: 'Remove asyncapi custom content (async-api-doc)',
@@ -125,6 +158,12 @@ export const APPS = {
       {
         description: 'Remove asyncapi spacePage (zenuml-asyncapi-dashboard-page)',
         yqEvalExpr: 'del(.modules["confluence:spacePage"])',
+      },
+      {
+        // AsyncAPI Studio compiles JSON Schema validators at runtime via
+        // `new Function()`; same edit as Lite's and the asyncapi variant's.
+        description: "Allow 'unsafe-eval' in CSP (required by AsyncAPI Studio runtime schema compilation)",
+        yqEvalExpr: '.permissions.content.scripts = ["unsafe-eval"]',
       },
       {
         // Strip the Connect lifecycle module (connectModules) — kept in
@@ -173,6 +212,14 @@ export const APPS = {
           'del(.modules["confluence:globalSettings"][] | select(.key == "diagramly-admin-create-demo-page")) | del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn")) | del(.modules.scheduledTrigger[] | select(.key == "lite-macro-count-daily" or .key == "diagramly-demo-page-pipeline"))',
       },
       {
+        // Sample page (item 212): not on Full in this slice. Most Full installs
+        // land on sites that already run Lite, which the guard cannot see, so
+        // the build carries no trigger rather than relying on the flag.
+        description: 'Remove the sample-page triggers and functions (Full gets no sample page yet)',
+        yqEvalExpr:
+          'del(.modules.function[] | select(.key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
+      },
+      {
         description: 'Point embed deeplink autoConvert matcher at conf-full.zenuml.com',
         yqEvalExpr:
           '(.modules.macro[] | select(.key | test("zenuml-embed-macro")) | .autoConvert.matchers[0].pattern) = "https://conf-full.zenuml.com/d/*/*"',
@@ -201,15 +248,15 @@ export const APPS = {
     },
     // Diagramly includes licensing; remove only the global UI modules. The
     // embed macro ships in Diagramly (task 6 deeplink productization) — do
-    // NOT add a "remove embed macro" edit here. CI (.github/workflows/
-    // release.yml + staging-deploy.yml) maintains its OWN parallel copy of
-    // these manifest edits, independent of this array — if you change what
-    // this wizard strips/keeps for diagramly, change both CI workflows too.
+    // NOT add a "remove embed macro" edit here. Staging and production CI
+    // apply these same edits (scripts/ci/manifest-edits.mjs).
     manifestEdits: [
+      macroIconEdit('diagramly'),
       {
-        description: 'Remove globalSettings + globalPage + spacePage',
+        // Diagramly keeps its own admin page (diagramly-admin-create-demo-page).
+        description: 'Remove ZenUML-only globalSettings entry, globalPage and spacePage',
         yqEvalExpr:
-          'del(.modules["confluence:globalSettings"]) | del(.modules["confluence:globalPage"]) | del(.modules["confluence:spacePage"])',
+          'del(.modules["confluence:globalSettings"][] | select(.key == "zenuml-get-started-settings")) | del(.modules["confluence:globalPage"]) | del(.modules["confluence:spacePage"])',
       },
       {
         // Strip both `zenuml-asyncapi-macro` (page-rendered spec) and
@@ -402,9 +449,9 @@ export const APPS = {
           'del(.modules.macro[].autoConvert.matchers[] | select(.pattern | test("zenuml[.]com/new/"))) | (.modules.macro[].autoConvert.matchers[] | select(.pattern | test("^https://confluence[.]zenuml[.]com/d/(sequence|mermaid|plantuml|openapi|graph|asyncapi)/")) | .pattern) |= sub("^https://confluence[.]zenuml[.]com/"; "https://zenapi.zenuml.com/") | del(.modules.macro[] | select((.autoConvert.matchers // []) | length == 0) | .autoConvert)',
       },
       {
-        description: 'Remove Lite snapshot and Diagramly demo schedules from AsyncAPI',
+        description: 'Remove Lite snapshot, Diagramly demo schedules and the sample-page triggers from AsyncAPI',
         yqEvalExpr:
-          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn")) | del(.modules.scheduledTrigger)',
+          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn" or .key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.scheduledTrigger) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
       },
     ],
     sites: {
@@ -679,6 +726,12 @@ function getForgeEnvVarsForApp({ app, backendApiBaseUrl, appEnvironmentChoice, d
       appEnvVars.DIAGRAMLY_BACKEND_API_BASE_URL =
         devEnvVars.DIAGRAMLY_BACKEND_API_BASE_URL
     }
+    // A development environment that shares a site with another environment
+    // of the same app needs its own Connect key; build dist/ with the same
+    // CONNECT_KEY_OVERRIDE. See docs/reference/dev-connect-key.md.
+    if (devEnvVars.CONNECT_KEY_OVERRIDE) {
+      appEnvVars.CONNECT_KEY = devEnvVars.CONNECT_KEY_OVERRIDE
+    }
   }
 
   return appEnvVars
@@ -734,6 +787,7 @@ async function isAppInstalledOnSite({ site, forgeEnv, appEnvVars }) {
 }
 
 async function main() {
+  ;({ confirm, input, select } = await import('@inquirer/prompts'))
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log([
       'Forge wizard (deterministic, command-logging)',

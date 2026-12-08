@@ -49,16 +49,18 @@
          };
        }
      ;
-@@ -377,7 +378,7 @@
- // 	| actor_actor
+@@ -378,8 +379,8 @@
  // 	;
  
--actor: ACTOR {$$={ type: 'addParticipant', actor:$1}};
-+actor: ACTOR {$$={ type: 'addParticipant', actor:$1, idLoc:@1.range}};
+ actor
+-    : ACTOR {$$={ type: 'addParticipant', actor:$1}}
+-    | 'link' {$$={ type: 'addParticipant', actor:$1}}
++    : ACTOR {$$={ type: 'addParticipant', actor:$1, idLoc:@1.range}}
++    | 'link' {$$={ type: 'addParticipant', actor:$1, idLoc:@1.range}}
+     ;
  // actor_actor: ACTOR {$$={type: 'addActor', actor:$1}};
  
- signaltype
-@@ -415,7 +416,7 @@
+@@ -418,7 +419,7 @@
  	;
  
  text2

@@ -2,11 +2,12 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/mermaid/loadMermaid', async () => {
   const m = (await import('mermaid')).default;
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 
-import corpus from '../sourcemap/__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import corpus from '../sourcemap/__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getSourceMap } from '../sourcemap';
 import { NAMED_ENTITIES } from './mermaidText';
 import {

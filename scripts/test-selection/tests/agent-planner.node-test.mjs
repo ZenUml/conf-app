@@ -58,15 +58,14 @@ test('zero selected categories retains only mandatory coverage', () => {
   const raw = selection({scenarios:[]});
   assert.deepEqual(plan(raw).tests.map(t => t.id), ['smoke','direct']);
 });
-test('triage-approved full selection retains full inventory', () => {
-  const result = plan(selection({mode:'all',source:'triage',full_reason:'Shared persistence contract affects all app entrypoints.'}));
-  assert.equal(result.tests.length, 4);
-  assert.equal(result.selection_metrics.mode, 'all');
-  assert.equal(result.fallback_reason, null);
+test('an agent full selection is not part of the PR flow', () => {
+  for (const patch of [{mode:'all'},{mode:'all',source:'triage'},{mode:'all',source:'triage',full_reason:'Shared persistence contract affects all app entrypoints.'}]) {
+    assert.throws(() => plan(selection(patch)), /full-not-in-pr-flow/);
+  }
 });
-test('full from labeling or missing explanation is blocked', () => {
-  assert.throws(() => plan(selection({mode:'all'})), /full-requires-triage/);
-  assert.throws(() => plan(selection({mode:'all',source:'triage'})), /full-requires-triage/);
+test('non-agent selection keeps its full fallback for main and the daily regression', () => {
+  const result = resolveSelection({ selection: null, files: ['unmapped/file.xyz'], head, tree });
+  assert.equal(result.mode, 'all');
 });
 test('missing or stale resolved artifacts block instead of widening', () => {
   assert.throws(() => plan(selection(), {resolved:null}), /blocked/);
@@ -111,8 +110,6 @@ test('removed and renamed-away specs require evidence but are not executable flo
   const previous = 'tests/e2e-tests/tests/fullscreen/previous.spec.ts';
   const raw = selection({source_paths:[...files,previous],removed_paths:[previous]});
   assert.deepEqual(plan(raw).tests.map(t=>t.id), ['smoke','chosen','direct']);
-  const full = plan({...raw,mode:'all',source:'triage',full_reason:'All persistence and viewer entrypoints changed.'});
-  assert.equal(full.tests.length,4);
 });
 test('removed-path metadata cannot exclude a different path from direct coverage', () => {
   assert.throws(()=>plan(selection({removed_paths:['not-a-changed-path.spec.ts']})), /invalid-agent-decision/);
@@ -123,8 +120,6 @@ test('direct render specs belong only to the render inventory even when regressi
   const regression = plan(raw,{inventoryProjects:['auth','fullscreen']});
   assert.deepEqual(regression.selection_metrics.direct_test_files,[]);
   assert.ok(regression.tests.some(test=>test.id==='smoke'));
-  const full = plan({...raw,mode:'all',source:'triage',full_reason:'Full staging coverage is required.'},{inventoryProjects:['auth','fullscreen']});
-  assert.equal(full.tests.length,4);
   assert.throws(()=>plan(raw,{inventoryProjects:['auth','render','fullscreen']}),/directly changed spec absent/);
 });
 
@@ -135,7 +130,7 @@ test('direct specs explicitly targeting another variant do not block selected or
   other.tags=other.tags.map(tag=>tag==='@variant:lite'?'@variant:asyncapi':tag);
   const mixed={...inventory,suites:[...inventory.suites,{title:'asyncapi',specs:[other]}]};
   const raw=selection({source_paths:[path]});
-  for (const current of [raw,{...raw,mode:'all',source:'triage',full_reason:'Full Lite coverage is required.'}]) {
+  for (const current of [raw]) {
     const result=plan(current,{discover:()=>mixed,inventoryProjects:['auth','fullscreen','asyncapi']});
     assert.deepEqual(result.selection_metrics.direct_test_files,[]);
     assert.ok(result.tests.length>0);
@@ -176,18 +171,10 @@ test('exact pair union excludes crossed combinations and selects a multi-pair te
   assert.equal(result.tests.filter(t=>t.id==='shared').length,1);
 });
 
-test('manual full survives candidate product catalog drift while selected fails closed', () => {
+test('a stale map without trusted map data fails closed and full is never a fallback', () => {
   const stale = { product_impact_fingerprint: 'e'.repeat(64), scenario_coverage_fingerprint: 'f'.repeat(64), scenarios: [{feature:'removed-feature',interface:'removed-interface'}] };
   assert.throws(() => plan(selection(stale)), /invalid-agent-decision/);
-  const full = selection({...stale, mode:'all', source:'triage', full_reason:'Catalog maintenance requires the full candidate inventory.'});
-  const resolved = resolveSelection({selection:full,files,head,tree});
-  assert.equal(resolved.mode, 'all');
-  assert.equal(resolved.product_impact_fingerprint, stale.product_impact_fingerprint);
-  assert.equal(resolved.scenario_coverage_fingerprint, stale.scenario_coverage_fingerprint);
-  assert.deepEqual(resolved.agent_scenario_tags, []);
-  assert.deepEqual(resolved.agent_categories, []);
-  assert.equal(plan(full).tests.length, 4);
-  assert.throws(() => plan({...full, product_impact_fingerprint:'bad'}), /invalid-agent-decision/);
+  assert.throws(() => plan(selection({...stale, mode:'all', source:'triage', full_reason:'Catalog maintenance.'})), /full-not-in-pr-flow/);
 });
 
 test('directly changed sequence edit spec retains rendering dependency', () => {
@@ -204,4 +191,17 @@ test('registered runnable scenario missing from actual discovery blocks instead 
 
 test('partial scenario inventory loss blocks when another file still matches the same pair', () => {
   assert.throws(()=>plan(selection(),{scenarioInventory:[...fixtureCoverage,{file:'fullscreen/missing.spec.ts',variants:['lite'],scenarios:[pair]}]}),/scenario absent from inventory.*missing/);
+});
+
+test('a selected decision survives a prose-only map change through the trusted structure fingerprint', async () => {
+  const { PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } = await import('../../../tests/e2e-tests/config/product-impact.mjs');
+  // The trusted controller hashed a map whose text differs from the candidate's.
+  const prose = selection({ product_impact_fingerprint: 'e'.repeat(64), product_impact_structure_fingerprint: PRODUCT_IMPACT_STRUCTURE_FINGERPRINT });
+  assert.equal(decisionError({ selection: prose, head, tree }), null);
+  assert.equal(plan(prose).tests.some(t => t.id === 'chosen'), true);
+  // Any structural difference, or no trusted structure at all, still fails closed.
+  for (const product_impact_structure_fingerprint of ['f'.repeat(64), undefined, 'bad']) {
+    const raw = selection({ product_impact_fingerprint: 'e'.repeat(64), product_impact_structure_fingerprint });
+    assert.equal(decisionError({ selection: raw, head, tree }), 'invalid-agent-decision');
+  }
 });

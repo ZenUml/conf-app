@@ -106,7 +106,7 @@ describe('MCP Apps view analytics', () => {
     expect(event.event).toBe('agent_link_app_view_requested');
     expect(event.properties.oauth_client_id).toBe('client-A');
     expect(event.properties.oauth_client_name).toBe('Claude');
-    expect(event.properties).not.toHaveProperty('detail');
+    expect(event.properties).not.toHaveProperty('reason_detail');
   });
 
   it('says what the guard found when the view asset is the SPA shell', async () => {
@@ -121,8 +121,8 @@ describe('MCP Apps view analytics', () => {
     const [event] = viewEvents(events);
     expect(event.event).toBe('agent_link_app_view_failed');
     expect(event.properties.reason).toBe('fetch_failed');
-    expect(event.properties.detail).toMatch(/did not carry/);
-    expect(event.properties.detail.length).toBeLessThanOrEqual(120);
+    expect(event.properties.reason_detail).toMatch(/did not carry/);
+    expect(event.properties.reason_detail.length).toBeLessThanOrEqual(120);
     expect(event.properties.oauth_client_name).toBe('Claude');
   });
 
@@ -133,7 +133,7 @@ describe('MCP Apps view analytics', () => {
 
     const [event] = viewEvents(events);
     expect(event.properties.reason).toBe('unknown_uri');
-    expect(event.properties.detail).toBe('ui://elsewhere/x');
+    expect(event.properties.reason_detail).toBe('ui://elsewhere/x');
   });
 
   it('caps a long detail so an event never carries a page of text', async () => {
@@ -141,7 +141,7 @@ describe('MCP Apps view analytics', () => {
     const events = captureEvents();
     await readView(env, { uri: `ui://${'x'.repeat(500)}`, asset: () => new Response(VIEW_HTML, { status: 200 }) });
 
-    expect(viewEvents(events)[0].properties.detail.length).toBeLessThanOrEqual(120);
+    expect(viewEvents(events)[0].properties.reason_detail.length).toBeLessThanOrEqual(120);
   });
 
   it('still emits, with an unknown name, when the client registration is gone', async () => {

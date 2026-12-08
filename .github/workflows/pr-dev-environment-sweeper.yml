@@ -1,0 +1,99 @@
+# Removes per-PR Forge environments (`pr-N`) that outlived their PR.
+#
+# pr-dev-environment.yml removes `pr-N` when PR #N closes. That run happens
+# once: if it fails (Forge CLI error, expired token) or never runs, nothing
+# retries it, and the environment stays installed on the PR dev site. This
+# workflow finds those leftovers and runs the same cleanup again.
+#
+#   plan:    every Forge environment named pr-<number> whose PR closed more
+#            than GRACE_MINUTES ago. Open PRs, recently closed PRs (left to the
+#            close-time job) and numbers GitHub has no PR for are kept.
+#   cleanup: per PR, in the same concurrency group as pr-dev-environment.yml,
+#            so it never runs alongside a deploy or close-time cleanup of that
+#            PR. It re-reads the PR first and keeps the environment if the PR
+#            was reopened.
+#
+# Logic and tests: scripts/ci/pr-dev-env-sweep.mjs. The shared PR slot
+# environment is named `pr` and never matches.
+name: PR dev environment sweeper
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # daily, 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'List what would be removed, change nothing'
+        type: boolean
+        default: true
+
+concurrency:
+  group: pr-dev-environment-sweeper
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  FORGE_EMAIL: "${{ vars.FORGE_EMAIL }}"
+  FORGE_API_TOKEN: "${{ secrets.FORGE_API_TOKEN }}"
+  GH_TOKEN: ${{ github.token }}
+  GRACE_MINUTES: '60'
+  # A scheduled run has no inputs and removes; a manual run is dry unless unticked.
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+
+jobs:
+  plan:
+    name: 'Find orphaned PR dev environments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      prs: ${{ steps.plan.outputs.prs }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: plan
+        name: List pr-N environments and their PR state
+        run: |
+          pnpm forge:deploy:disable-analytics
+          node scripts/ci/pr-dev-env-sweep.mjs plan
+
+  cleanup:
+    name: 'Clean up pr-${{ matrix.pr }}'
+    needs: plan
+    if: needs.plan.outputs.prs != '' && needs.plan.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pr: ${{ fromJSON(needs.plan.outputs.prs) }}
+    # Same group as pr-dev-environment.yml for this PR.
+    concurrency:
+      group: pr-dev-environment-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Uninstall pr-${{ matrix.pr }} and delete it
+        run: |
+          pnpm forge:deploy:disable-analytics
+          node scripts/ci/pr-dev-env-sweep.mjs cleanup "${{ matrix.pr }}"

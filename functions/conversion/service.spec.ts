@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { unwrapMirrorBody, handleBodies, handleReport, mergeStats } from './service';
+import { unwrapMirrorBody, handleBodies, handleReport, mergeStats, conversionStatsProps } from './service';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 
 vi.mock('../service/mixpanelService', () => ({
@@ -145,9 +145,32 @@ describe('handleBodies tenant scope', () => {
     expect(events[0].properties).toMatchObject({
       convert_status: 'done',
       cloud_id: 'cloud-a',
-      pagesTotal: 1,
-      macrosConverted: 2,
+      convert_pages_total: 1,
+      convert_macros_converted: 2,
+      convert_dry_run: false,
     });
+    // docs/analytics/property-naming.md G14: no camelCase keys reach Mixpanel.
+    for (const key of Object.keys(events[0].properties)) expect(key).toMatch(/^\$?[a-z][a-z0-9]*(_[a-z0-9]+)*$/);
+  });
+
+  it('maps every stats key to a snake_case convert_ property and keeps its value type', () => {
+    const props = conversionStatsProps({
+      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, macrosConverted: 5,
+      macrosSkippedEmbed: 1, macrosSkippedAsyncApi: 0, macrosSkippedUnknownKey: 2, macrosSkippedBodyMissing: 4,
+      dryRun: true,
+    });
+    expect(props).toEqual({
+      convert_pages_total: 3,
+      convert_pages_succeeded: 2,
+      convert_pages_failed: 1,
+      convert_macros_converted: 5,
+      convert_macros_skipped_embed: 1,
+      convert_macros_skipped_asyncapi: 0,
+      convert_macros_skipped_unknown_key: 2,
+      convert_macros_skipped_body_missing: 4,
+      convert_dry_run: true,
+    });
+    expect(conversionStatsProps({ pagesTotal: 1 })).toEqual({ convert_pages_total: 1 });
   });
 
   it('hands the delivery to waitUntil so the response cannot cancel it', async () => {

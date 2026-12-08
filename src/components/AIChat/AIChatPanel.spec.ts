@@ -270,7 +270,7 @@ describe('AIChatPanel core flow', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('No changes were needed for the current diagram.')
-    expect(wrapper.text()).not.toContain('could not apply the change')
+    expect(wrapper.text()).not.toContain("couldn't make this change")
     const noChangeMessage = wrapper.findAll('[data-testid="ai-chat-message"]').at(-1)!
     expect(noChangeMessage.classes()).toContain('is-assistant')
     expect(noChangeMessage.classes()).not.toContain('is-error')
@@ -631,6 +631,9 @@ describe('AIChatPanel core flow', () => {
       ([eventName]) => eventName === 'ai_chat_version_restore_failed',
     )
     expect(JSON.stringify(failureCall?.[1])).not.toContain('Sensitive backend detail')
+    // F18: fixed copy on screen, no raw detail.
+    expect(wrapper.text()).toContain("AI Chat couldn't restore this version. Try again.")
+    expect(wrapper.text()).not.toContain('Sensitive backend detail')
   })
 
   it('aborts active work when closing or unmounting', async () => {
@@ -682,7 +685,9 @@ describe('AIChatPanel core flow', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('AI Chat could not apply the change: Diagramly unavailable')
+    // F17: fixed copy; the raw error stays in telemetry, not on screen.
+    expect(wrapper.text()).toContain("AI Chat couldn't make this change. Try again.")
+    expect(wrapper.text()).not.toContain('Diagramly unavailable')
     expect(wrapper.findAll('[data-testid="ai-chat-message"]').at(-1)?.classes())
       .toContain('is-error')
     expect((wrapper.get('[data-testid="ai-chat-send"]').element as HTMLButtonElement).disabled).toBe(true)

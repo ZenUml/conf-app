@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createConnectMcpShownRecord } from './connectMcpShown'
+import { createConnectMcpShownRecord, mcpButtonShownSample } from './connectMcpShown'
 
 const DAY = 24 * 60 * 60 * 1000
 const T0 = Date.UTC(2026, 9, 15, 9, 0, 0)
@@ -44,5 +44,24 @@ describe('createConnectMcpShownRecord', () => {
       setItem: () => { throw new Error('denied') },
     }
     expect(createConnectMcpShownRecord(scope, throwing, () => T0).recordShown()).toBe(false)
+  })
+})
+
+describe('mcpButtonShownSample (December 2026 emergency window)', () => {
+  const DEC = Date.parse('2026-12-10T03:00:00Z')
+  const NOV = Date.parse('2026-11-20T03:00:00Z')
+
+  it.each(['toolbar', 'more_menu'])('keeps 10%% of %s impressions, stamped 0.1', (placement) => {
+    expect(mcpButtonShownSample(placement, DEC, () => 0.05)).toEqual({ keep: true, rate: 0.1 })
+    expect(mcpButtonShownSample(placement, DEC, () => 0.1)).toEqual({ keep: false, rate: 0.1 })
+  })
+
+  it.each(['fullscreen_card', 'editor_new_diagram', 'editor_tip'])('leaves the promotional entry point %s unchanged', (placement) => {
+    expect(mcpButtonShownSample(placement, DEC, () => 0.99)).toEqual({ keep: true, rate: 1 })
+  })
+
+  it('is off outside December 2026', () => {
+    expect(mcpButtonShownSample('toolbar', NOV, () => 0.99)).toEqual({ keep: true, rate: 1 })
+    expect(mcpButtonShownSample('toolbar', Date.parse('2027-01-01T00:00:00Z'), () => 0.99)).toEqual({ keep: true, rate: 1 })
   })
 })

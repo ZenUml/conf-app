@@ -15,6 +15,7 @@
 // Single source of truth: change a rate here, and it takes effect on the next
 // deploy across every call site of that event — no per-site edits.
 import { isEventBudgetActive } from "@/lib/octoberBudgetWindow.js";
+import { decemberEmergencyFactor, roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 
 export const EVENT_SAMPLE_RATES: Record<string, number> = {
   // --- Sampled to 10% -------------------------------------------------------
@@ -26,12 +27,19 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   attachment_upload_app_fallback_started: 0.1,
   attachment_upload_app_fallback_succeeded: 0.1,
   attachment_upload_skipped: 0.1,
+  // 403 PermissionException negative memo (2026-12-04): one per view of a page
+  // whose backup upload was denied in the last 24 h. Replaces the repeat
+  // `attachment_upload_failed` http_403 events (638 in the 7 days to
+  // 2026-12-04, sent in full), so 10% is ~270 a month. `suppressed_count`
+  // carries the running total per page and account.
+  attachment_upload_suppressed: 0.1,
   sync_custom_content: 0.1, // services/CustomContent.ts (success path)
   update_custom_content: 0.1, // model/ApWrapper2.ts (info path)
   report_macro_metrics: 0.1, // KV metrics reporting
   duplication_detect: 0.1, // model/ApWrapper2.ts — cross/same-page warning probe
   click: 0.1, // generic UI-click telemetry (edit/fullscreen/copy_link/…)
   close_guard_rejected: 0.1, // editor close-guard diagnostic
+  mermaid_inline_edit_intro_shown: 0.1,
 
   // Phase-5a admin-activity probe (spaceAdminProbe.ts). The measurement question
   // — "do admins load Confluence pages on Lite installs?" — is answered (~38k
@@ -58,13 +66,23 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   // A 404 on the page-properties endpoint (draft/deleted/not visible), not a
   // fault. `png_export_state_persistence_failed` stays unsampled.
   png_export_state_persistence_skipped: 0.1,
+
+  // --- December 2026 cut (product data analyst, item 217) --------------------
+  // Legacy trackEvent action from ApWrapper2.searchDiagramsForge (homepage
+  // feed, Agent Link search). The info row only says "found N diagrams":
+  // 333 info vs 4 error in the 24 h to 2026-12-08. Rate 0 stops the info
+  // path; window.ts sends category 'error' before consulting this table, so
+  // every failure still arrives at full rate.
+  searchDiagramsForge: 0,
 };
 
 // macro_viewed stays at rate 1 in the tables above and below: its sampling is
 // per occurrence, not per name. trackRenderTime sends the first render of a
 // macro per browser per UTC day and this fraction of the repeats
-// (utils/analytics/macroViewOfDay.ts).
-export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.1;
+// (utils/analytics/macroViewOfDay.ts). 0.1 from 2026-11-06; 0.01 from the
+// release of PR #1410 (owner, 2026-12-04). The per-day dedupe and this rate are
+// the only sampling macro_viewed takes (macroViewedSamplingRule.spec.ts).
+export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.01;
 
 // title_draft_requested is also sampled per occurrence (features/titleDraft/
 // offer.ts): `ready` is the offer's denominator and stays at 100%; `pending`
@@ -73,12 +91,53 @@ export const MACRO_VIEWED_REPEAT_SAMPLE_RATE = 0.1;
 // `no_diagram`, 2% `ready`.
 export const TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE = 0.1;
 
-// license_notice_shown and license_notice_evaluated (outcome `shown`) are also
-// sampled per occurrence (features/licenseNotice/noticeOccurrence.ts): the
-// first per browser x macro x UTC day is always sent, repeats at this rate with
-// `sample_rate`. On 2026-11-16 one enforced Lite site sent 15,440 + 15,710 of
-// them over 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_evaluated (outcome `shown`) is sampled per occurrence
+// (features/licenseNotice/noticeOccurrence.ts): the first per browser x macro x
+// UTC day is always sent, repeats at this rate with `sample_rate`. On
+// 2026-11-16 one enforced Lite site sent 15,440 + 15,710 notice events over
+// 4,905 user x macro keys (~31k billable events in one day).
+// license_notice_shown used the same rule until 2026-12; since then it is sent
+// once per user x site x UTC day, unsampled (licenseNoticeShownOfDay): ~4,050
+// a day on 2026-12-01..03 over ~250 user x day pairs.
 export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
+
+// paywall_gate_evaluated is sampled per occurrence (utils/paywall/
+// mountPaywallGate.ts): only a routine decision is kept at this rate, with
+// `sample_rate`. Routine = gate not fired, count read from KV, count and limit
+// both numbers, a policy that is not fail_open, and at least one of: the space
+// is paid, CSS is off by an explicit exemption, or the count is under the
+// limit. Fired gates, failed or fresh count reads, fail_open policy, missing
+// values and over-limit enforced unpaid spaces (suspected bypass) stay at
+// 100%. A 15-day replay (2026-11-23..12-07, deduplicated raw export) found
+// 70% of rows routine, ~500 a day before and ~185 after, with the per-tenant
+// results of client-health (paywall_friction) and detect-bypassers unchanged:
+// neither reads a routine row.
+export const PAYWALL_GATE_ROUTINE_SAMPLE_RATE = 0.1;
+
+export interface PaywallGateEvaluatedSampleInput {
+  gate_fired?: unknown;
+  macro_count_source?: unknown;
+  macro_count?: unknown;
+  macro_limit?: unknown;
+  css_enabled?: unknown;
+  space_paid?: unknown;
+  paywall_policy_source?: unknown;
+}
+
+/** Keep-probability for one paywall_gate_evaluated occurrence. */
+export function paywallGateEvaluatedSampleRate(p: PaywallGateEvaluatedSampleInput): number {
+  if (p.gate_fired !== false) return 1;
+  if (p.macro_count_source !== "kv") return 1;
+  const count = p.macro_count;
+  const limit = p.macro_limit;
+  if (typeof count !== "number" || !Number.isFinite(count)) return 1;
+  if (typeof limit !== "number" || !Number.isFinite(limit)) return 1;
+  if (p.paywall_policy_source === "fail_open") return 1;
+  const paid = p.space_paid === true;
+  const cssExplicitlyOff = p.css_enabled === false && p.paywall_policy_source === "exemption";
+  const underLimit = count < limit;
+  return paid || cssExplicitlyOff || underLimit ? PAYWALL_GATE_ROUTINE_SAMPLE_RATE : 1;
+}
 
 // Events whose volume is controlled where they are emitted rather than by
 // name in the tables here: sampled per occurrence (the rates above) or
@@ -88,10 +147,11 @@ export const LICENSE_NOTICE_REPEAT_SAMPLE_RATE = 0.1;
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
-  "license_notice_shown", // licenseNotice/noticeOccurrence.ts
+  "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day
   "license_notice_evaluated", // licenseNotice/noticeOccurrence.ts
   "paywall_banner_shown", // PaywallWarningBanner.vue: once per browser x site x space x day
   "agent_link_mcp_button_shown", // agentLink/connectMcpShown.ts: once per viewer x day
+  "paywall_gate_evaluated", // paywall/mountPaywallGate.ts: routine decisions at PAYWALL_GATE_ROUTINE_SAMPLE_RATE
 ]);
 
 // Rates that change on a fixed date. Before `until` (exclusive, UTC) the
@@ -130,14 +190,106 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // Lite licence-inactive macro notice (item 236), rate 1. A click on "Copy
+  // message for admin": at most a handful per site, and the notice runs only on
+  // the ~25 Lite sites the uninstall-risk patrol lists. Under 100 a month.
+  "license_notice_admin_message_copied",
+  // Sample page for new installs (2026-12-07), rate 1. Created/skipped/removed
+  // are at most one each per new installation (Lite + Full + Diagramly saw
+  // ~27 installs in the 6 weeks to 2026-12-07); viewed is once per browser
+  // per sample page per day. Upper bound well under 1,000 events a month.
+  "sample_page_created",
+  "sample_page_skipped",
+  "sample_page_removed",
+  "sample_page_viewed",
+  // ADR-0013 sync-state transitions (P6). Only the author's browser of a
+  // diagram whose Publish could not reach Confluence emits them, at most one
+  // attempt per diagram per browser per 5 minutes. save_failed volume bounds
+  // diagram_sync_deferred (a few hundred a month); started/succeeded/failed
+  // follow it. Failure-class, never reduced.
+  "diagram_sync_deferred",
+  "diagram_sync_started",
+  "diagram_sync_succeeded",
+  "diagram_sync_failed",
+  "diagram_sync_conflict_detected",
+  "diagram_draft_key_bound",
+  "local_copy_write_failed",
+  "diagram_sync_superseded",
+  "diagram_sync_conflict_resolved",
+  "diagram_draft_key_lookup_failed",
+  // By-id custom content fetch failed without proving the content absent
+  // (#1014), rate 1. Carved out of customcontent_orphan_observed, where it was
+  // `recoverable: probe_skipped_no_probe_result`: 290 weighted events in the 7
+  // days to 2026-12-04 (orphan_observed is sampled at 0.1). At full rate that
+  // is ~1,250 a month (0.13% of the 1M cap). Failure-class, so never reduced.
+  "customcontent_fetch_unavailable",
+  // "Share it with your team" strip (2026-11-28), rate 1. One shown event per
+  // first diagram create on a Lite/Full site with at most 5 diagrams, shown once
+  // per account per site; copied and dismissed follow at most once each.
+  // Estimated upper bound 5,710 events a month in total (0.6% of the 1M cap).
+  "team_share_prompt_shown",
+  "team_share_copied",
+  "team_share_dismissed",
+  // "Insert a diagram" hint strip (2026-11-29), rate 1. Edit mode only, at most
+  // 3 shown per account per browser; tab_changed, replayed and dismissed follow
+  // user clicks. Estimate: see PR (well under 1% of the 1M cap).
+  "insert_hint_shown",
+  "insert_hint_tab_changed",
+  "insert_hint_replayed",
+  "insert_hint_dismissed",
+  // Strip "Show me" (2026-12-02), rate 1: one per click, an estimated 30-100 a
+  // day (1,000-3,000 a month, 0.1-0.3% of the 1M cap); the insert_hint family
+  // was about 990 a day on 21 sites on 2026-12-01.
+  "insert_hint_expanded",
+  // Page editor opened (2026-12-01), rate 1, Lite only. One per account per site
+  // per browser per 30-day cycle. Estimate: 34,938 Lite person x site publishers
+  // in 30 days x 1.2-1.5 openers per publisher = 42,000-52,000 events a month
+  // (4-5% of the 1M cap). Owner accepted the overage cost.
+  // December 2026: only the stable 10% user cohort sends it
+  // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
+  "page_editor_opened",
+  // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
+  // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
+  // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
+  // a further 10% there (src/lib/decemberEmergencySampling.js).
+  "macro_icon_requested",
+  // Entry-point exposure (2026-12-07), rate 1, not in the December emergency
+  // list: a funnel exposure must reach every tenant. insert_menu is one per
+  // site x variant x UTC day: D1 MacroIconRequest had 130-190 Lite sites and
+  // 1-7 Diagramly sites a weekday (2026-11-30..12-07); with Full about 200 a
+  // day, ~6,000 a month. Browser surfaces are one per account x site x surface
+  // per 30 days: homepage_feed_viewed had 904 sampled rows in 30 days (~9,000
+  // mounts at 10%), so at most ~9,000 and likely far fewer after the 30-day
+  // dedupe; get started and the apps page ~55 a month (get_started_route_accessed).
+  // Total under ~15,000 a month (<1.5% of the 1M plan, <3% of December's
+  // ~20k-a-day budget).
+  "entry_point_exposed",
+  // Connect MCP dialog funnel, rate 1 (2026-11-26). At 10% the funnel's first
+  // step was a sample while agent_link_oauth_authorized is sent in full: a
+  // 30-day funnel showed 2 of 25 openers signing in when 35 users did. One
+  // event per deliberate click; 66 sampled rows in 30 days, so ~700 a month
+  // at full rate (0.07% of the 1M cap).
+  "agent_link_mcp_dialog_opened",
+  "agent_link_mcp_dialog_copied",
+  "agent_link_mcp_dialog_closed",
+  "agent_link_mcp_promo_dismissed",
+  // Backend: a failed MCP sign-in (oauth/callback.ts, oauth/consent.ts). At
+  // most one per attempt; ~70 Atlassian sign-ins started in 30 days.
+  "agent_link_oauth_failed",
   // Rate 1 on purpose: fullscreenZoomSummary.ts keeps 10% of Fullscreen views
   // and stamps sample_rate itself, so a kept view sends every row. About 500 a
   // month. Must not sit in OCTOBER_REDUCED_EVENTS (a second, per-row cut).
   "fullscreen_zoom_summary",
+  // MCP Apps view Copy / Download / Save / Open buttons (#1271): one per
+  // deliberate press, sent by functions/agent-link/viewEvent.ts, so bounded by
+  // presses on views already counted, unsampled, by agent_link_app_view_rendered.
+  // Rate 1: the per-action, per-outcome splits are the point.
+  "agent_link_app_view_action_used",
   // Mermaid sequence inline edit: user actions in the editor preview only, and
   // `unavailable` at most once per editor session (a few hundred a month at
   // most). Rate 1 on purpose, so it must not sit in OCTOBER_REDUCED_EVENTS: a
   // 10% cut would leave too few rejections per reason to read.
+  "editor_source_selection_hint_shown", // First visible hint per Mermaid editor mount.
   "editor_inline_edit_started",
   "editor_inline_edit_succeeded",
   "editor_inline_edit_rejected",
@@ -413,10 +565,6 @@ export const OCTOBER_REDUCED_EVENTS = new Set<string>([
   "agent_link_diagram_updated",
   "agent_link_page_created",
   "agent_link_page_updated",
-  "agent_link_mcp_dialog_opened",
-  "agent_link_mcp_dialog_copied",
-  "agent_link_mcp_dialog_closed",
-  "agent_link_mcp_promo_dismissed",
   "agent_link_mcp_initialized",
   "activation_nudge_clicked",
   "activation_served",
@@ -466,8 +614,16 @@ export const OCTOBER_REDUCED_EVENTS = new Set<string>([
   "writeback_unbound_first_save",
 ]);
 
-/** Keep-probability for an event name/action. Defaults to 1 (always emit). */
+/**
+ * Keep-probability for an event name/action. Defaults to 1 (always emit).
+ * The December 2026 emergency factor (src/lib/decemberEmergencySampling.js)
+ * multiplies on top for its listed events.
+ */
 export function sampleRateFor(name: string, now = Date.now()): number {
+  return roundSampleRate(baseSampleRateFor(name, now) * decemberEmergencyFactor(name, now));
+}
+
+function baseSampleRateFor(name: string, now: number): number {
   let currentRate = 1;
   const dated = Object.prototype.hasOwnProperty.call(DATED_SAMPLE_RATES, name)
     ? DATED_SAMPLE_RATES[name]

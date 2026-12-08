@@ -9,7 +9,27 @@
  * emitted: without the dedupe, an event per macro is the cost being avoided.
  */
 
+import { isDecemberEmergencyBudgetActive } from '@/lib/octoberBudgetWindow.js'
+import { DECEMBER_EMERGENCY_RATE, DECEMBER_SAMPLED_MCP_PLACEMENTS } from '@/lib/decemberEmergencySampling.js'
+
 const KEY_PREFIX = 'zenuml.connectMcpShown'
+
+/**
+ * December 2026 emergency window: the header button placements (toolbar,
+ * more_menu) keep 10% of their daily impressions, stamped `sample_rate`; the
+ * promotional entry points are unchanged. Applied after the daily dedupe, so
+ * a dropped impression is not retried that day.
+ */
+export function mcpButtonShownSample(
+  placement: string | null | undefined,
+  now: number = Date.now(),
+  random: () => number = Math.random,
+): { keep: boolean; rate: number } {
+  if (!placement || !DECEMBER_SAMPLED_MCP_PLACEMENTS.has(placement) || !isDecemberEmergencyBudgetActive(now)) {
+    return { keep: true, rate: 1 }
+  }
+  return { keep: random() < DECEMBER_EMERGENCY_RATE, rate: DECEMBER_EMERGENCY_RATE }
+}
 
 export interface ShownScope {
   cloudId?: string | null

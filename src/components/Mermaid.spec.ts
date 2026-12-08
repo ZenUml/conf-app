@@ -1,6 +1,7 @@
 import { mount, enableAutoUnmount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Mermaid from '@/components/Mermaid.vue';
+import Example from '@/utils/sequence/Example';
 import store from '@/model/store2';
 import { DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import {
@@ -9,6 +10,14 @@ import {
 } from '@/utils/analytics/trackAnalyticsEvent';
 import { _resetForTesting as resetRenderPerf } from '@/utils/analytics/renderPerf';
 import { maybeGateViewerRender } from '@/utils/renderGate/maybeGateViewerRender';
+
+// These specs check rendering, not volume: keep every macro_viewed regardless
+// of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
+vi.mock('@/lib/decemberEmergencySampling.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decemberEmergencySampling.js')>()),
+  userCohortSample: () => ({ keep: true, rate: 1 }),
+}))
+
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -128,7 +137,7 @@ describe('Mermaid render-failure telemetry', () => {
 
   it.each([
     ['authored', 'graph TD\nA-->B', 'authored'],
-    ['bundled example', 'sequenceDiagram\n    Alice->>John: Hello John, how are you?\n    John-->>Alice: Great!\n    Alice-)John: See you later!\n', 'default'],
+    ['bundled example', Example.Mermaid, 'default'],
   ])('macro_viewed carries content_state for a %s body (#113)', async (_label, code, expected) => {
     loadMermaidMock.mockResolvedValue({
       render: vi.fn(() => Promise.resolve({ svg: '<svg>ok</svg>' })),

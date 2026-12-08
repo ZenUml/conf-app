@@ -8,7 +8,7 @@
 #   release.sh <variant> --publish --notes-file <file>
 #     Publish that draft, then block until its deploy and smoke finish.
 #     Lite waits until Diagramly's smoke for the same commit succeeded.
-#     Full waits until Lite's smoke succeeded, after the 24-hour soak gate.
+#     Full waits until Lite's smoke succeeded, after the 8-hour soak and its error check.
 #     Exit 0 smoke passed. Exit 2 deploy passed and no smoke jobs ran.
 #     Any other non-zero exit means do not publish the next variant.
 #     Lite and Full also refuse to publish until the prerequisite variant's
@@ -17,11 +17,22 @@
 #   release.sh <variant> --spot-check pass|na --note "<evidence or reason>"
 #     Record the post-release spot check on the variant's latest published
 #     release as "Spot check: PASS|N/A — <note>". PASS needs the evidence,
-#     N/A the reason the variant cannot reach the change.
+#     N/A the reason the variant cannot reach the change. The line is also
+#     added to the release log issue.
+#
+# Prepare and publish first run scripts/ci/release-gate.mjs: they stop while
+# another Release or render production run is in flight, or while the owner's
+# RELEASE_HOLD covers this variant, and they print the release log. Publish
+# runs the gate again right before publishing.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../../../.." && pwd)"
 repo="${RELEASE_REPO:-ZenUml/conf-app}"
+# Releases are read and edited over REST only (gh-rest.sh): `gh release
+# list/view` use GraphQL, which cloud agent sessions cannot reach.
+# shellcheck source=gh-rest.sh
+source "$here/gh-rest.sh"
 
 usage() {
   printf 'usage: release.sh <diagramly|lite|full|asyncapi> [--publish --notes-file FILE | --spot-check pass|na --note TEXT]\n' >&2
@@ -98,16 +109,22 @@ esac
 if [[ -n "$spot_check" ]]; then
   [[ "$publish" -eq 0 ]] || usage
   line="$(bash "$here/spot-check.sh" format "$spot_check" "$spot_note")" || exit 1
-  latest="$(gh release list --repo "$repo" --exclude-drafts --limit 40 --json tagName \
-    --jq "[.[] | select(.tagName | endswith(\"-${variant}\"))][0].tagName // empty")"
+  latest="$(rest_latest_published_tag "$variant")"
   [[ -n "$latest" ]] || { printf 'BLOCK: no published %s release\n' "$variant"; exit 1; }
   body="$(mktemp)"; updated="$(mktemp)"
   trap 'rm -f "$body" "$updated"' EXIT
-  gh release view "$latest" --repo "$repo" --json body --jq .body >"$body"
+  rest_release_body "$latest" >"$body"
   bash "$here/spot-check.sh" apply "$body" "$line" >"$updated"
-  gh release edit "$latest" --repo "$repo" --notes-file "$updated" >/dev/null
+  rest_release_edit "$latest" "$updated" || { printf 'BLOCK: could not update %s\n' "$latest"; exit 1; }
   printf 'RECORDED %s\n%s\n' "$latest" "$line"
+  node "$root/scripts/ci/release-log.mjs" note --text "$latest $line" || true
   exit 0
+fi
+
+# Lock, hold and release log, before anything else is read.
+if ! node "$root/scripts/ci/release-gate.mjs" "$variant"; then
+  printf 'BLOCK: release gate (above)\n'
+  exit 1
 fi
 
 if [[ "$publish" -eq 1 && ! -f "${notes_file:-}" ]]; then
@@ -126,8 +143,7 @@ skips="$(grep '^SKIP:' <<<"$select_out" || true)"
 
 gate="$(bash "$here/check-prerequisite.sh" "$variant" "$tag" 2>&1)" && gate_status=0 || gate_status=$?
 
-previous="$(gh release list --repo "$repo" --exclude-drafts --limit 40 --json tagName \
-  --jq "[.[] | select(.tagName | endswith(\"-${variant}\"))][0].tagName // empty")"
+previous="$(rest_latest_published_tag "$variant")"
 
 delta_file="${RELEASE_DELTA_DIR:-${TMPDIR:-/tmp}}/release-${variant}-${tag}.delta"
 {
@@ -215,7 +231,8 @@ if [[ "$variant" == lite || "$variant" == full ]]; then
     exit 1
   fi
   prereq_body="$(mktemp)"
-  gh release view "$prereq_tag" --repo "$repo" --json body --jq .body >"$prereq_body"
+  rest_releases_reset
+  rest_release_body "$prereq_tag" >"$prereq_body"
   if ! spot_line="$(bash "$here/spot-check.sh" check "$prereq_body")"; then
     rm -f "$prereq_body"
     printf '%s\nBLOCK: %s has no spot check; record it with release.sh %s --spot-check pass|na --note "..."\n' \
@@ -229,10 +246,19 @@ fi
 draft_body="$(mktemp)"
 combined="$(mktemp)"
 trap 'rm -f "$draft_body" "$combined"' EXIT
-gh release view "$tag" --repo "$repo" --json body --jq .body >"$draft_body"
+rest_releases_reset
+rest_release_body "$tag" >"$draft_body"
 bash "$here/notes-body.sh" "$notes_file" "$draft_body" >"$combined"
+# The Release workflow copies this line into the release log as the publisher.
+printf '\nPublished from: %s\n' "$(node "$root/scripts/ci/release-github.mjs" identity)" >>"$combined"
 
-gh release edit "$tag" --repo "$repo" --notes-file "$combined" --draft=false
+# Waiting for the prerequisite can take many minutes; check lock and hold again.
+if ! node "$root/scripts/ci/release-gate.mjs" "$variant" --no-log; then
+  printf 'BLOCK: release gate (above); %s was not published\n' "$tag"
+  exit 1
+fi
+
+rest_release_edit "$tag" "$combined" publish || { printf 'BLOCK: could not publish %s\n' "$tag"; exit 1; }
 printf 'PUBLISHED %s\n' "$tag"
 own_status=0
 wait_for_release "$tag" || own_status=$?

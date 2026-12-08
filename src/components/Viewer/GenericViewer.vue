@@ -46,14 +46,13 @@
                 v-if="diagram.recoveredFromOrphan"
                 class="viewer-recovered-chip"
                 role="status"
-                aria-label="Diagram recovered from a backup, read-only until you re-save via the page editor."
+                :aria-label="recoveredFromOrphanMessage"
                 tabindex="0"
                 :title="recoveredFromOrphanMessage"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="viewer-recovered-chip-icon" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
                 </svg>
-                READ-ONLY
               </span>
               <!-- Inline title rename: the title itself is the affordance.
                    Click swaps it for a plain input (Enter / blur commit, Esc
@@ -106,6 +105,9 @@
                 @copy="renameHadCopy = true"
               />
               <span v-else class="viewer-title" :title="title">{{ title }}</span>
+              <!-- ADR-0013 5.6: the author's own sync state, from this
+                   browser's local copy only (never shown to anyone else). -->
+              <SyncStatusIcon v-if="!isEmbedded" />
               <!-- Fullscreen: multi-page navigation (Graph) sits beside the title. -->
               <div v-if="isFullscreenMode && $slots['header-nav']" class="viewer-header-nav" role="group" aria-label="Diagram pages">
                 <slot name="header-nav"></slot>
@@ -200,21 +202,20 @@
                    reveals on hover like the rest of the header. Fullscreen
                    always labels it. Tooltip and accessible name say
                    "Connect MCP". -->
+              <!-- The button test's pinned button (connectMcpPinned) renders at the
+                   right end of the row instead, before Create: visible at rest
+                   while its neighbours are hidden, it would otherwise float
+                   mid-row. Moved in the DOM, not with CSS order, so Tab still
+                   follows what is seen. -->
               <button
-                v-if="showAgentLinkConnect"
-                type="button"
-                class="viewer-btn-ghost viewer-act-connect-mcp"
-                aria-label="Connect MCP"
-                title="Connect MCP"
-                data-testid="connect-mcp-btn"
-                aria-haspopup="dialog"
-                :aria-expanded="showConnectMcpDialog ? 'true' : 'false'"
+                v-if="showAgentLinkConnect && !connectMcpPinned"
+                v-bind="connectMcpButtonAttrs"
                 @click="openConnectMcpDialog('toolbar')"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" :d="connectMcpIcon" />
                 </svg>
-                <span class="viewer-btn-label">MCP</span>
+                <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
               <span v-if="showViewSource && !isFullscreenMode" class="viewer-header-sep viewer-act-sep" aria-hidden="true"></span>
               <OverflowMenu ref="moreMenu" class="viewer-act-more" trigger-label="More" menu-label="More actions"
@@ -262,6 +263,16 @@
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
                 </svg>
                 <span class="viewer-btn-label">Fullscreen</span>
+              </button>
+              <button
+                v-if="showAgentLinkConnect && connectMcpPinned"
+                v-bind="connectMcpButtonAttrs"
+                @click="openConnectMcpDialog('toolbar')"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" :d="connectMcpIcon" />
+                </svg>
+                <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
               <!-- Create: opens the slash-command creation guide (src/features/createGuide).
                    Last in the row and visible without hover — a discovery affordance. -->
@@ -351,7 +362,7 @@
                   Other people on this page might still see it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support — or, if you manage this page, remove and recreate this macro.
+                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
                 </template>
               </p>
 
@@ -388,7 +399,7 @@
             </div>
             <!-- Full variant, license explicitly inactive, flag on. Sibling of
                  the capture node on purpose: exports never contain it. -->
-            <LicenseWatermark v-if="showLicenseNotice" v-bind="licenseWatermarkText" />
+            <LicenseWatermark v-if="showLicenseNotice && licenseNoticeBasis !== 'lite_licence_inactive'" v-bind="licenseWatermarkText" />
             <!-- Canvas overlay anchor: a zero-height block between the diagram
                  and the footer row. Slot content (the Mermaid highlight feedback
                  pill) positions itself against this box, so it floats over the
@@ -421,14 +432,19 @@
                 :diagram-host="getCaptureNode"
               />
             </div>
+            <!-- Inline macro only. Fullscreen opens from the inline macro, where
+                 the reader has already seen this strip; there the watermark
+                 alone carries the message. -->
             <LicenseNoticeStrip
-              v-if="showLicenseNotice"
-              :surface="isFullscreenMode ? 'fullscreen' : 'viewer'"
+              v-if="showLicenseNotice && !isFullscreenMode"
+              surface="viewer"
               :macro-type="diagramType ?? 'none'"
               :basis="licenseNoticeBasis"
               :count="siteNotice?.count"
               :limit="siteNotice?.limit"
               :stage="siteNotice?.stage"
+              :predicted-uninstall="liteLicenceNotice?.predictedUninstall"
+              @dismiss="dismissLiteLicenceNotice"
             />
             <!-- Onboarding funnel "second diagram" prompt — build-time-gated,
                  defaults OFF (VITE_SECOND_DIAGRAM_PROMPT_ENABLED in
@@ -543,15 +559,18 @@ import ExportModal from '@/components/ExportModal/ExportModal.vue'
 import OverflowMenu from '@/components/Viewer/OverflowMenu.vue'
 import ViewSourcePanel from '@/components/Viewer/ViewSourcePanel.vue'
 import { toast } from '@/utils/toast'
-import { buildAndDownloadDebugBundle } from '@/services/debugBundle'
+import { buildAndDownloadDebugBundle, debugBundleDownloadedProps } from '@/services/debugBundle'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
-import { createConnectMcpShownRecord } from '@/composables/agentLink/connectMcpShown'
+import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
+import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
+import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
 import LiveBadge from '@/components/AgentLink/LiveBadge.vue'
+import SyncStatusIcon from '@/components/SyncStatus/SyncStatusIcon.vue'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import { useAgentLinkSession } from '@/composables/agentLink/useAgentLinkSession'
 import { createBridgeOps, createUnwiredBridgeOps } from '@/composables/agentLink/bridgeOps'
@@ -560,6 +579,7 @@ import { readSession, readAnySession } from '@/composables/agentLink/sessionHand
 import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { resolveLicenseNotice as evaluateLicenseNotice, readMockLicenseInactive } from '@/features/licenseNotice/licenseNotice'
 import { siteEnforcementNotice } from '@/features/licenseNotice/siteEnforcementNotice'
+import { isLiteLicenceInactiveDismissed } from '@/features/liteLicenceInactive/state'
 import { loadLicenseNoticeEvidence } from '@/features/licenseNotice/loadEvidence'
 import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
 import LicenseWatermark from '@/components/Viewer/LicenseWatermark.vue'
@@ -589,6 +609,11 @@ import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/s
 import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
 
 const DEFAULT_TITLE = 'Untitled diagram'
+// Developer-only menu items (Versions) follow the same switch as the Debug
+// panel (components/Debug/Debug.vue). Storage can throw in a sandboxed iframe.
+function readDeveloperMode() {
+  try { return !!localStorage.getItem('zenumlDebug') } catch { return false }
+}
 // Where the click that opened an inline rename landed (rename_trigger).
 // A click synthesised by Enter/Space on the focused button has detail 0.
 function renameTriggerFromClick(event) {
@@ -662,6 +687,7 @@ export default {
   },
   emits: ['capture-mode-change', 'magic-highlight-ready', 'magic-highlight-used'],
   data: () => ({
+    developerMode: readDeveloperMode(),
     zoomHeaderTarget: null,
     canUserEdit: true,
     isHovering: false,
@@ -683,6 +709,9 @@ export default {
     isDownloadingDebug: false,
     // Connect MCP dialog (ConnectMcpDialog.vue) — inline only.
     showConnectMcpDialog: false,
+    // Where the open dialog was opened from (AgentLinkMcpButtonPlacement), so
+    // every dialog event carries the same placement as its opened row.
+    connectMcpOpenPlacement: null,
     // MCP promo (mcpPromo.ts): the shared state, whether it allowed a promo
     // when the flag resolved, and whether this mount has since hidden it
     // (dismissed, CTA clicked, or the viewer copied from the dialog).
@@ -693,6 +722,9 @@ export default {
     // Per-viewer daily dedupe for agent_link_mcp_button_shown
     // (connectMcpShown.ts); null until mounted() has the viewer's identity.
     connectMcpShownRecord: null,
+    // Button test, treatment arm: can this person edit the page? null until
+    // Confluence answers (or for the control arm, which never asks).
+    connectMcpCanEditPage: null,
     connectMcpShownTracked: false,
     // Set on unmount so a shown event still waiting for the header layout
     // is dropped instead of reporting a viewer that no longer exists.
@@ -705,6 +737,8 @@ export default {
     licenseNoticeActive: false,
     // Lite per-site enforcement: { count, limit, stage } while the notice shows.
     siteNotice: null,
+    // Lite licence inactive (item 236): { predictedUninstall } while the notice shows.
+    liteLicenceNotice: null,
     licenseNoticeBasis: null,
     licenseNoticeRequestId: 0,
     licenseNoticeExpiryTimer: null,
@@ -772,6 +806,7 @@ export default {
     };
   },
   components: {
+    SyncStatusIcon,
     Debug,
     ExportModal,
     OverflowMenu,
@@ -824,6 +859,7 @@ export default {
         pages: 0,
         hasEdit: this.showEdit && !this.isFullscreenMode,
         connectMcp: this.showAgentLinkConnect && !this.isFullscreenMode,
+        connectMcpLabel: this.connectMcpLabel,
       };
     },
     // Anything that changes the header's content without resizing the viewer.
@@ -839,6 +875,7 @@ export default {
         isCustomContent: this.isCustomContent,
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
+        developer: this.developerMode,
       });
     },
     moreMenuMeta() {
@@ -947,7 +984,8 @@ export default {
       return this.canUserEdit && (isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback);
     },
     recoveredFromOrphanMessage() {
-      return 'This diagram was recovered from a backup. To save changes, click Edit on the page (top right), then click Edit on this macro.';
+      // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
+      return 'Recovered copy. Save it from the page editor.';
     },
     editDisabledReason() {
       // ZEN-1170 Defect 2b / Defect 1: when the diagram was loaded via
@@ -966,7 +1004,7 @@ export default {
       // the honest cached-copy notice (not a cross-page-copy message).
       if (this.diagram.snapshotFallback) {
         const when = this.diagram.snapshotAt ? new Date(this.diagram.snapshotAt).toLocaleDateString() : '';
-        return `Showing a cached copy${when ? ` from ${when}` : ''}. The original diagram is unavailable — it may have been deleted, or you may not have permission to view its source page.`;
+        return `Recovered copy${when ? ` from ${when}` : ''}. Save it from the page editor.`;
       }
       if (!this.diagram.isCopy) return null;
       return this.diagram.copyReason === 'cross-page'
@@ -1028,15 +1066,56 @@ export default {
         && this.connectMcpShownRecord !== null
         && this.isDisplayMode
         && !this.hideHeader
-        && !this.isLoadFailed;
+        && !this.isLoadFailed
+        && this.connectMcpPinResolved;
+    },
+    // What the treatment arm's permission check needs, once the account is
+    // known; null for control, Fullscreen, or before the account resolves.
+    connectMcpPinQuery() {
+      if (this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId) return null;
+      return { pageId: this.currentPageId ? String(this.currentPageId) : '', accountId: this.currentAccountId };
+    },
+    // The impression waits for the treatment arm's permission answer, so its
+    // mcp_button_reveal says what the person actually saw.
+    connectMcpPinResolved() {
+      return this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId
+        || this.connectMcpCanEditPage !== null;
     },
     // Where the button sits and how it shows, for the analytics properties.
     connectMcpPlacement() {
       return !this.isFullscreenMode && this.headerStage >= 3 ? 'more_menu' : 'toolbar';
     },
-    // Fullscreen headers are always visible; inline ones reveal on hover.
+    // Fullscreen headers are always visible; inline ones reveal on hover,
+    // except the pinned button of the test's treatment arm.
     connectMcpEffectiveReveal() {
-      return this.isFullscreenMode ? 'always' : 'hover';
+      return this.isFullscreenMode || this.connectMcpPinned ? 'always' : 'hover';
+    },
+    // The Connect MCP button test (mcpButtonExperiment.ts): one arm per account.
+    connectMcpVariant() {
+      return mcpButtonVariant(this.currentAccountId);
+    },
+    connectMcpLabel() {
+      return MCP_BUTTON_LABEL[this.connectMcpVariant];
+    },
+    // Shared by the button's two places in the header (see the template).
+    connectMcpButtonAttrs() {
+      return {
+        type: 'button',
+        class: ['viewer-btn-ghost', 'viewer-act-connect-mcp', { 'viewer-act-connect-mcp--pinned': this.connectMcpPinned }],
+        'aria-label': 'Connect MCP',
+        title: this.connectMcpVariant === 'outcome_label' ? 'Connect an AI agent (MCP)' : 'Connect MCP',
+        'data-mcp-variant': this.connectMcpVariant,
+        'data-testid': 'connect-mcp-btn',
+        'aria-haspopup': 'dialog',
+        'aria-expanded': this.showConnectMcpDialog ? 'true' : 'false',
+      };
+    },
+    // Treatment arm, inline, for viewers who can edit the page (Confluence's
+    // answer, not the canUserEdit() stub): visible at rest, like a pinned Edit.
+    // Readers keep the quiet hover header.
+    connectMcpPinned() {
+      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
+        && this.headerStage < 3;
     },
     viewSourceCode() {
       return getCodeFromDiagram(this.diagram, this.diagramType) || '';
@@ -1193,6 +1272,17 @@ export default {
     },
   },
   watch: {
+    // Button test, treatment arm: ask Confluence once whether this person can
+    // edit the page (see connectMcpPinned). Control never asks.
+    connectMcpPinQuery: {
+      immediate: true,
+      async handler(query) {
+        if (!query || this.connectMcpCanEditPage !== null) return;
+        if (!query.pageId) { this.connectMcpCanEditPage = false; return; }
+        const editable = await canEditPageCached(query.pageId, query.accountId, canEditPage);
+        if (!this.connectMcpUnmounted) this.connectMcpCanEditPage = editable;
+      },
+    },
     showExportModal: {
       flush: 'sync',
       handler(active) {
@@ -1243,10 +1333,13 @@ export default {
       this.$nextTick(() => raf(() => raf(() => {
         if (this.connectMcpUnmounted || !this.connectMcpShownEligible) return;
         if (!this.connectMcpShownRecord?.recordShown()) return;
+        const sample = mcpButtonShownSample(this.connectMcpPlacement);
+        if (!sample.keep) return;
         trackAnalyticsEvent('agent_link_mcp_button_shown', this.connectMcpAnalytics({
           mcp_button_placement: this.connectMcpPlacement,
           mcp_button_reveal: this.connectMcpEffectiveReveal,
           ...(this.isFullscreenMode ? {} : { header_stage: this.headerStage }),
+          ...(sample.rate < 1 ? { sample_rate: sample.rate } : {}),
         }));
       })));
     },
@@ -1840,9 +1933,16 @@ export default {
       try {
         const generation = await magicGenerationKey(artifact);
         if (this.diagram?.magic !== artifact || this.diagram?.mermaidCode !== source) return;
+        const sameGeneration = this.magicFeedbackGeneration === generation;
         this.magicFeedbackGeneration = generation;
         const sessionKey = this.magicSessionKey(artifact.sourceHash) + ':' + generation;
-        this.magicPreviousFeedback = readMagicFeedback(this.magicIdentity(artifact.sourceHash), generation);
+        // This runs twice (when the artifact proves available, and again after
+        // the Magic view attaches). A vote cast in between has no stored copy
+        // when there is no storage key (anonymous viewers, blocked
+        // localStorage), so a plain re-read erased it and the survey came back
+        // after the thanks. Keep this view's own vote for the same generation.
+        this.magicPreviousFeedback = readMagicFeedback(this.magicIdentity(artifact.sourceHash), generation)
+          ?? (sameGeneration ? this.magicLayoutFeedback : null);
         // Inline, the survey only shows to viewers who have not voted yet.
         if (!this.magicFeedbackPrompted[sessionKey] && (this.isFullscreenMode || this.magicPreviousFeedback == null)) {
           this.magicFeedbackPrompted[sessionKey] = true;
@@ -1972,6 +2072,8 @@ export default {
     },
     onMoreMenuOpened() {
       this.moreMenuOpen = true;
+      // Re-read on every open so setting zenumlDebug needs no reload.
+      this.developerMode = readDeveloperMode();
       trackAnalyticsEvent('viewer_more_menu_opened', {
         feature_area: 'macro',
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
@@ -2273,6 +2375,17 @@ export default {
         const customerSuccess = useCustomerSuccessService();
         await customerSuccess.initialize();
         if (requestId !== this.licenseNoticeRequestId) return;
+        // Item 236: a cancelled free Lite subscription outranks the space
+        // limit (the app itself is about to go). No watermark; the reader can
+        // close it for 3 days per site, and then the limit notice may show.
+        const liteRecord = customerSuccess.liteLicenceInactive?.value;
+        if (liteRecord && !isLiteLicenceInactiveDismissed()) {
+          this.siteNotice = null;
+          this.liteLicenceNotice = { predictedUninstall: liteRecord.predictedUninstall };
+          this.licenseNoticeBasis = 'lite_licence_inactive';
+          this.licenseNoticeActive = true;
+          return;
+        }
         const notice = siteEnforcementNotice({
           productType: import.meta.env.PRODUCT_TYPE,
           enforcement: customerSuccess.siteEnforcement.value,
@@ -2288,9 +2401,16 @@ export default {
       } catch {
         if (requestId !== this.licenseNoticeRequestId) return;
         this.siteNotice = null;
+        this.liteLicenceNotice = null;
         this.licenseNoticeActive = false;
         this.licenseNoticeBasis = null;
       }
+    },
+    dismissLiteLicenceNotice() {
+      // The strip already stored the 3-day dismissal for this site.
+      this.liteLicenceNotice = null;
+      this.licenseNoticeActive = false;
+      this.licenseNoticeBasis = null;
     },
     trackRename(eventName, extra = {}) {
       const id = String(this.diagram?.id ?? '');
@@ -2365,6 +2485,7 @@ export default {
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
         macro_type: this.diagramType ?? 'none',
         mcp_mode: 'headless',
+        mcp_button_variant: this.connectMcpVariant,
         ...extra,
       };
     },
@@ -2373,12 +2494,22 @@ export default {
       this.showConnectMcpDialog = true;
       this.connectMcpOpenedAt = Date.now();
       this.connectMcpClient = rememberedMcpClient();
-      trackAnalyticsEvent('agent_link_mcp_dialog_opened', this.connectMcpAnalytics({
+      // The header button passes 'toolbar', the More menu 'header_more_menu',
+      // the promo card its placement. Until 2026-12 a header-button open sent
+      // no placement at all, so toolbar opens could not be told from the rest.
+      this.connectMcpOpenPlacement = where === 'header_more_menu' ? 'more_menu' : where;
+      trackAnalyticsEvent('agent_link_mcp_dialog_opened', this.connectMcpDialogAnalytics({
         mcp_client_choice: this.connectMcpClient,
         mcp_button_reveal: this.connectMcpEffectiveReveal,
-        ...(where === 'header_more_menu' ? { action_location: where, mcp_button_placement: 'more_menu' } : {}),
-        ...(where === 'fullscreen_card' ? { mcp_button_placement: where } : {}),
+        ...(where === 'header_more_menu' ? { action_location: where } : {}),
       }));
+    },
+    // Dialog events: the base props plus where this dialog was opened from.
+    connectMcpDialogAnalytics(extra = {}) {
+      return this.connectMcpAnalytics({
+        ...(this.connectMcpOpenPlacement ? { mcp_button_placement: this.connectMcpOpenPlacement } : {}),
+        ...extra,
+      });
     },
     onMcpPromoCta(placement) {
       this.mcpPromoHidden = true;
@@ -2394,7 +2525,7 @@ export default {
     closeConnectMcpDialog(source = 'close_button') {
       if (!this.showConnectMcpDialog) return;
       this.showConnectMcpDialog = false;
-      trackAnalyticsEvent('agent_link_mcp_dialog_closed', this.connectMcpAnalytics({
+      trackAnalyticsEvent('agent_link_mcp_dialog_closed', this.connectMcpDialogAnalytics({
         dwell_ms: Date.now() - this.connectMcpOpenedAt,
         mcp_close_source: source,
         mcp_client_choice: this.connectMcpClient,
@@ -2402,18 +2533,18 @@ export default {
     },
     onConnectMcpClientSelected(client) {
       this.connectMcpClient = client;
-      trackAnalyticsEvent('agent_link_mcp_client_selected', this.connectMcpAnalytics({ mcp_client_choice: client }));
+      trackAnalyticsEvent('agent_link_mcp_client_selected', this.connectMcpDialogAnalytics({ mcp_client_choice: client }));
     },
     onConnectMcpInstall(client) {
       this.mcpPromoState?.markEngaged();
-      trackAnalyticsEvent('agent_link_mcp_install_clicked', this.connectMcpAnalytics({ mcp_client_choice: client }));
+      trackAnalyticsEvent('agent_link_mcp_install_clicked', this.connectMcpDialogAnalytics({ mcp_client_choice: client }));
     },
     onConnectMcpCopied(target, ok, client = this.connectMcpClient) {
       if (ok) {
         this.mcpPromoState?.markEngaged();
         this.mcpPromoHidden = true;
       }
-      trackAnalyticsEvent('agent_link_mcp_dialog_copied', this.connectMcpAnalytics({
+      trackAnalyticsEvent('agent_link_mcp_dialog_copied', this.connectMcpDialogAnalytics({
         mcp_copy_target: target,
         mcp_client_choice: client,
         outcome: ok ? 'copied' : 'clipboard_failed',
@@ -2631,15 +2762,7 @@ export default {
             getMacroUuid:       () => globals.apWrapper.getMacroData().then(m => m?.uuid ?? null),
           },
         );
-        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, {
-          diagram_type:           bundle.identity.diagramType,
-          product_type:           bundle.identity.productType,
-          had_custom_content_id:  !!bundle.identity.customContentId,
-          latest_version_number:  bundle.saved.latest?.versionNumber ?? null,
-          error_count:            bundle.errors.length,
-          bundle_size_bytes:      serialisedSize,
-          ...(actionLocation ? { action_location: actionLocation } : {}),
-        });
+        trackEvent('debug_bundle_downloaded', 'click', this.diagramType, debugBundleDownloadedProps(bundle, serialisedSize, actionLocation));
       } catch (err) {
         console.error('[debug-bundle] failed', err);
         toast({ message: 'Could not produce debug bundle. Please retry.', duration: 3000 });
@@ -2857,6 +2980,25 @@ export default {
   display: block;
   width: max-content;
   min-width: 100%;
+}
+/* Fullscreen ZenUML pans and zooms inside the 1000px column above, but the reader
+   looks through the whole canvas. Clipping at the column cut a zoomed diagram off
+   at the column's edges while the canvas beside it stayed empty (Clarity replay,
+   2026-12-03). The column still sets the opening size and the pan limits; only
+   the side clip moves out to the canvas. `.zenuml`'s own overflow is the next
+   clipper inside the viewport, so it goes too. Top and bottom still clip at the
+   viewport box (the inset's 0), so a tall zoomed diagram never paints over the
+   header or the byline row under it. The export-entry host has no interactive
+   viewport and keeps the scroll rule above. */
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive),
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive .zenuml) {
+  overflow: visible;
+}
+.viewer-frame--fullscreen :deep(.transform-viewport--interactive) {
+  clip-path: inset(0 -100vw);
+}
+.viewer-frame--fullscreen .viewer-canvas:has(.transform-viewport--interactive) {
+  overflow: hidden;
 }
 /* PlantUML gets the same treatment as .zenuml above, for the same reason
    (conf-app#626). Normalising the server SVG makes it scale proportionally, but a
@@ -3084,24 +3226,19 @@ export default {
    header. The previous amber alert read like a critical error; "recovered"
    is informational, so it should look like metadata, not a warning. */
 .viewer-recovered-chip {
+  /* Icon + tooltip only (IMPACT-MAP F41): a quiet status, not a label. */
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  padding: 2px 7px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: #4B5563;
-  background: #F3F4F6;
-  border: 1px solid #E5E7EB;
+  padding: 3px;
+  color: #6B7280;
   border-radius: 4px;
-  text-transform: uppercase;
   outline-offset: 2px;
+  cursor: help;
 }
 .viewer-recovered-chip-icon {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
 }
 .viewer-recovered-chip:focus-visible {
@@ -3139,7 +3276,7 @@ export default {
    affordance), the page navigation and a pressed Refined toggle stay visible
    at rest. Opacity only — a hidden control still takes focus, which reveals. */
 .viewer-top-actions > * { transition: opacity 200ms ease; }
-.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-btn-create):not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned) {
+.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-btn-create):not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
   opacity: 0;
 }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:

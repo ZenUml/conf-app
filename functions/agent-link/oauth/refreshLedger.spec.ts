@@ -7,6 +7,7 @@ import { hashSecret, issueAccessToken, issueRefreshToken, loadAccessToken, revok
 import { createRefreshLedger } from './refreshLedger';
 import { resourceFor } from './asMetadata';
 import { authenticateHeadless } from './headlessAuth';
+import { loadGrant, saveGrant } from './tokenStore';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 const ORIGIN = 'https://example.zenuml.com';
@@ -270,5 +271,69 @@ describe('D1 refresh retry ledger', () => {
       onRefreshCompleted: (event) => { events.push(event); } });
     expect(response.status).toBe(400);
     expect(events).toEqual([{ outcome: 'rejected', reason: 'missing_refresh_token' }]);
+  });
+});
+
+// The client's way out of a dead Atlassian grant. Every tool call answers 401
+// no_grant, and a client answers that by refreshing; if the refresh succeeds it
+// tries again and loops instead of going to sign-in.
+describe('refresh against the upstream Atlassian grant', () => {
+  const GRANT_SECRET = 'test-only-atlassian-grant-secret';
+  const record = { userId: 'acct-1', clientId: 'client-A', scope: 'diagram.read', resource: resourceFor(ORIGIN), chainId: 'chain-a' };
+  // As token.ts wires it.
+  const hasUpstreamGrant = (store: GrantStoreLike) => async (userId: string) => (await loadGrant(store, GRANT_SECRET, userId)) !== null;
+  const atlassianGrant = { accessToken: 'at', refreshToken: 'rt', accessTokenExpiresAtMs: 2_000_000, scope: 'offline_access' };
+
+  it('refuses with invalid_grant when the user has no Atlassian grant', async () => {
+    const { store, ledger } = fixture();
+    const events: unknown[] = [];
+    const initial = await ledger.issue(record, 1_000_000);
+    const response = await handleToken(refresh(initial), { store, refreshLedger: ledger, nowMs: () => 1_000_000,
+      hasUpstreamGrant: hasUpstreamGrant(store), onRefreshCompleted: (event) => { events.push(event); } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
+    expect(events).toEqual([{ outcome: 'rejected', reason: 'upstream_grant_missing', userId: 'acct-1' }]);
+  });
+
+  it('refuses when the stored grant no longer decrypts, which tool calls also read as no grant', async () => {
+    const { store, ledger } = fixture();
+    await saveGrant(store, 'a-rotated-away-secret', 'acct-1', atlassianGrant, 1_000_000);
+    const initial = await ledger.issue(record, 1_000_000);
+    const response = await handleToken(refresh(initial), { store, refreshLedger: ledger, nowMs: () => 1_000_000,
+      hasUpstreamGrant: hasUpstreamGrant(store) });
+    expect(response.status).toBe(400);
+  });
+
+  it('rotates as before while the grant is live, including the concurrent pair and a retry', async () => {
+    const { db, store } = fixture();
+    await saveGrant(store, GRANT_SECRET, 'acct-1', atlassianGrant, 1_000_000);
+    const ledgerA = createRefreshLedger(db as never, SECRET, ORIGIN);
+    const ledgerB = createRefreshLedger(db as never, SECRET, ORIGIN);
+    const initial = await ledgerA.issue(record, 1_000_000);
+    const deps = { store, hasUpstreamGrant: hasUpstreamGrant(store), nowMs: () => 1_000_000 };
+    const [first, second] = await Promise.all([
+      handleToken(refresh(initial), { ...deps, refreshLedger: ledgerA }),
+      handleToken(refresh(initial), { ...deps, refreshLedger: ledgerB }),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const a = await first.json() as any;
+    expect((await second.json() as any).refresh_token).toBe(a.refresh_token);
+    const retry = await handleToken(refresh(initial), { ...deps, refreshLedger: ledgerB, nowMs: () => 1_090_000 });
+    expect(retry.status).toBe(200);
+    expect((await retry.json() as any).refresh_token).toBe(a.refresh_token);
+    expect((await handleToken(refresh(a.refresh_token), { ...deps, refreshLedger: ledgerA, nowMs: () => 1_100_000 })).status).toBe(200);
+  });
+
+  it('answers 503, not invalid_grant, when the grant cannot be read, and keeps the sign-in', async () => {
+    const { store, ledger } = fixture();
+    await saveGrant(store, GRANT_SECRET, 'acct-1', atlassianGrant, 1_000_000);
+    const initial = await ledger.issue(record, 1_000_000);
+    const down = await handleToken(refresh(initial), { store, refreshLedger: ledger, nowMs: () => 1_000_000,
+      hasUpstreamGrant: async () => { throw new Error('KV unavailable'); } });
+    expect(down.status).toBe(503);
+    const retry = await handleToken(refresh(initial), { store, refreshLedger: ledger, nowMs: () => 1_010_000,
+      hasUpstreamGrant: hasUpstreamGrant(store) });
+    expect(retry.status).toBe(200);
+    expect(await ledger.chainState('chain-a')).toBe(false);
   });
 });

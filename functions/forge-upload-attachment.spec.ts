@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 
 import { onRequest } from './forge-upload-attachment';
 
@@ -122,9 +122,15 @@ describe('forge-upload-attachment', () => {
 
   describe('same-name create recovery (#75)', () => {
     const duplicate = 'Cannot add a new attachment with same file name as an existing attachment';
-    function recoveryFetch(options: { matching?: boolean; missing?: boolean; lookupStatus?: number; retryStatus?: number; wrapped?: boolean } = {}) {
+    function recoveryFetch(options: { matching?: boolean; missing?: boolean; lookupStatus?: number; retryStatus?: number; wrapped?: boolean; upsertStatus?: number } = {}) {
       fetchMock.mockImplementation(async (url: string, init: any = {}) => {
         if (String(url).includes('/api/v2/pages/')) return fetchResponse(200, '{"status":"current"}');
+        // v1 collection PUT = Confluence's create-or-update (multipart body).
+        if (init.method === 'PUT' && String(url).endsWith('/child/attachment')) {
+          return options.upsertStatus && options.upsertStatus >= 400
+            ? fetchResponse(options.upsertStatus, 'upsert failed')
+            : fetchResponse(200, JSON.stringify({ results: [{ id: 'att-upsert-3', version: { number: 8 } }], size: 1 }));
+        }
         if (init.method === 'PUT') return fetchResponse(200, '{}');
         if (init.method === 'POST') {
           if (String(url).endsWith('/data')) return fetchResponse(options.retryStatus ?? 200, 'success');
@@ -159,11 +165,26 @@ describe('forge-upload-attachment', () => {
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     });
 
-    it.each([{ missing: true }, { lookupStatus: 403 }])('preserves the original 400 when lookup cannot resolve the name (%j)', async (options) => {
+    // Production (2026-11-27..12-04): 30 same-name 400s came back through this
+    // endpoint, none recovered: the lookup did not return the name Confluence
+    // had just refused. The v1 collection PUT is Confluence's create-or-update;
+    // through the api.atlassian.com gateway it adds a version to the existing
+    // same-name attachment (lite-stg, 2026-12-04).
+    it.each([{ missing: true }, { lookupStatus: 403 }])('updates through the create-or-update PUT when lookup cannot resolve the name (%j)', async (options) => {
       recoveryFetch(options);
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toMatchObject({ ok: false, status: 400, body: expect.stringContaining(duplicate) });
+      expect(json).toEqual({ ok: true, attachmentId: 'att-upsert-3', versionNumber: 8 });
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+      const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      expect(puts[0][0]).toMatch(/\/child\/attachment$/);
+      expect(puts[0][1].headers.Authorization).toBe('Bearer sys-token');
+      expect(JSON.parse(puts[1][1].body)).toMatchObject({ id: 'att-upsert-3', version: { number: 8 }, metadata: { comment: basePayload.hash } });
+    });
+
+    it('preserves the original 400 when the create-or-update PUT also fails', async () => {
+      recoveryFetch({ missing: true, upsertStatus: 404 });
+      const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
+      expect(json).toMatchObject({ ok: false, status: 400, body: expect.stringContaining(duplicate) });
     });
 
     it('does not retry a failed recovery POST again', async () => {
@@ -438,7 +459,30 @@ describe('forge-upload-attachment', () => {
         return { property, events, ack: await readJson(ack) };
       }
 
+      it('December 2026: keeps 10% of png_export_state_changed, stamped sample_rate 0.1', async () => {
+        vi.useFakeTimers({ now: Date.parse('2026-12-10T03:00:00Z'), toFake: ['Date'] });
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.05);
+        try {
+          const { events } = await runWithPngState(200);
+          const changed = events.find(e => e.event === 'png_export_state_changed');
+          expect(changed?.properties).toMatchObject({ sample_rate: 0.1, png_export_state: 'ready' });
+        } finally { random.mockRestore(); vi.useRealTimers() }
+      });
+
+      it('December 2026: drops the other 90% of png_export_state_changed, never the outcome events', async () => {
+        vi.useFakeTimers({ now: Date.parse('2026-12-10T03:00:00Z'), toFake: ['Date'] });
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        try {
+          const { property, events } = await runWithPngState(200);
+          expect(property.value.state).toBe('ready');
+          expect(events.some(e => e.event === 'png_export_state_changed')).toBe(false);
+          expect(events.some(e => e.event === 'attachment_upload_async_succeeded')).toBe(true);
+        } finally { random.mockRestore(); vi.useRealTimers() }
+      });
+
       it('writes ready for the matching async attempt after a successful upload', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0); // kept by the December sample
+        onTestFinished(() => random.mockRestore());
         const { property, events, ack } = await runWithPngState(200);
         expect(ack).toEqual({ ok: true, queued: true });
         expect(property.value).toMatchObject({ state: 'ready', attemptId: 'attempt-12345678', attachmentId: 'att-ready' });

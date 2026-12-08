@@ -24,6 +24,11 @@ import {
 } from '../../helpers/CloseGuardHelper.js';
 import { createPageAndSetup } from '../insert/insert-helpers.js';
 
+// Each test builds its own page, so the planner may place tests of this
+// file on different shards (scripts/test-selection/plan.mjs splits a
+// file per test only when it declares parallel mode).
+test.describe.configure({ mode: 'parallel' });
+
 test.describe('Sequence — Create flow', { tag: ['@test:sequence-create', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:create-diagram', '@interface:editor', '@scenario:create-diagram:editor', '@feature:publishing', '@scenario:publishing:editor'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
@@ -78,10 +83,6 @@ test.describe('Sequence — Create flow', { tag: ['@test:sequence-create', '@var
     await expect(frame.locator('.cm-content, .CodeMirror').first()).toContainText(/@startuml|@enduml/);
   });
 
-  // LEFT FAILING (2026-09-03): "empty title disables Publish" is no longer
-  // generally true. useAutoTitle.ts's `aiTitleEnabled` ref defaults `true`
-  // unconditionally (no feature-flag gate) and DiagramTitleInput.vue wires it
-  // up via scheduleAutoGenerate() on a 1.5s debounce (AUTO_DEBOUNCE_MS) — so
   // sequence-create:5 — Publish stays disabled while the title is empty.
   //
   // In normal operation an empty title is transient: useAutoTitle fires on
@@ -91,11 +92,34 @@ test.describe('Sequence — Create flow', { tag: ['@test:sequence-create', '@var
   // isPublishDisabled) is what prevents an untitled publish when the AI title
   // service is unavailable, which is the scenario this test pins: fail
   // /ai-generate-title, then assert the gate holds and releases on input.
+  // This is release 2, which stays in force while local-first-sync-enabled is
+  // OFF (division decision 2026-12-05); the override pins OFF on every site.
   test('sequence-create:5 — Publish stays disabled while the title is empty (AI title unavailable)', async ({ page }) => {
+    test.skip(testConfig.isProd, 'production follows the Forge flag; the override is ignored there');
+    await page.context().addInitScript(() => {
+      try { localStorage.setItem('zenuml.localFirstSync', 'off'); } catch { /* storage blocked */ }
+    });
     await page.route('**/ai-generate-title*', route =>
       route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }));
     await insertMacro(page, 'sequence');
     await expectPublishButtonState(page, 'disabled');
+    await fillEditorTitle(page, `seq-title-${Date.now()}`);
+    await expectPublishButtonState(page, 'enabled');
+  });
+
+  // ADR-0013 batch 1 (G3), local-first-sync-enabled ON: Publish is never
+  // refused for a missing title; Publish names the diagram from its content
+  // (model/sync/autoTitle.ts, unit-tested in Header.publishWithoutTitle.spec.ts).
+  // The override is ignored in production, so the case runs only off production.
+  test('sequence-create:5b — with local-first-sync-enabled ON, Publish stays enabled while the title is empty', async ({ page }) => {
+    test.skip(testConfig.isProd, 'the local-first-sync override is ignored in production');
+    await page.context().addInitScript(() => {
+      try { localStorage.setItem('zenuml.localFirstSync', 'on'); } catch { /* storage blocked */ }
+    });
+    await page.route('**/ai-generate-title*', route =>
+      route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }));
+    await insertMacro(page, 'sequence');
+    await expectPublishButtonState(page, 'enabled');
     await fillEditorTitle(page, `seq-title-${Date.now()}`);
     await expectPublishButtonState(page, 'enabled');
   });

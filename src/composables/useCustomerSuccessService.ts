@@ -8,6 +8,7 @@ import globals from '@/model/globals'
 import { callRemote } from '@/utils/requestUtil'
 import { MARKETPLACE_UPGRADE_URL } from '@/features/licenseNotice/licenseNotice'
 import { parseSiteEnforcement, type SiteEnforcement } from '@/features/licenseNotice/siteEnforcementNotice'
+import { parseLiteLicenceInactive, type LiteLicenceInactiveRecord } from '@/features/liteLicenceInactive/state'
 import { writeTargetingMarker, toMarkerSeverity } from '@/utils/paywall/warningBanner'
 
 export const MACROS_LIMIT = 100
@@ -43,6 +44,8 @@ const spacePaidSource = ref<'user_license' | 'space_license' | 'paid_rail' | und
 const currentSpaceKey = ref<string>('')
 // Per-site enforcement decision from /api/space-status; null = off or unreadable.
 const siteEnforcement = ref<SiteEnforcement | null>(null)
+// Lite only (item 236): this site's free subscription was cancelled; null = no record.
+const liteLicenceInactive = ref<LiteLicenceInactiveRecord | null>(null)
 
 let initializing: Promise<void> | null = null
 let macroMetricsLoaded = false;
@@ -66,6 +69,8 @@ export function useCustomerSuccessService() {
   const shouldBlockActions = computed(() => false)
   // Server-decided: the site is at `block_edit` and this space is enforced. Never compare a count here.
   const editRequestGateApplies = computed(() => siteEnforcement.value?.effects.requestEdit === true)
+  // Server-decided: the site is at `block_create` or later. Creating asks for the same `edit` request.
+  const createRequestGateApplies = computed(() => siteEnforcement.value?.effects.blockCreate === true)
 
   const severity = computed(() => {
     if (macrosCreated.value >= MACROS_LIMIT) return 'critical'
@@ -240,6 +245,7 @@ export function useCustomerSuccessService() {
         spacePaidStatusKnown.value = response.decisionKnown === true && !response.error
         spacePaidSource.value = response.isPaid ? response.source : undefined
         siteEnforcement.value = parseSiteEnforcement(response.enforcement)
+        liteLicenceInactive.value = parseLiteLicenceInactive(response.liteLicenceInactive)
         console.log('💳 Space paid status:', {
           isPaid: response.isPaid,
           source: response.source,
@@ -296,6 +302,7 @@ export function useCustomerSuccessService() {
     actionRequired,
     shouldBlockActions,
     editRequestGateApplies,
+    createRequestGateApplies,
     severity,
     upgradeUrl,
     enterpriseBundleUrl,
@@ -304,6 +311,7 @@ export function useCustomerSuccessService() {
     spacePaidStatusKnown,
     spacePaidSource,
     siteEnforcement,
+    liteLicenceInactive,
     // Legacy-named alias of the effective paywall-enabled boolean, kept for
     // saved-query compatibility until downstream consumers migrate to
     // paywallPolicySource.
@@ -322,6 +330,7 @@ export function useCustomerSuccessService() {
   spacePaidStatusKnown.value = false
   spacePaidSource.value = undefined
   siteEnforcement.value = null
+  liteLicenceInactive.value = null
   initializing = null
   currentSpaceKey.value = ''
   macroMetricsLoaded = false

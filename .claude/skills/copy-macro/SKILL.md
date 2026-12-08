@@ -67,8 +67,8 @@ Never auto-discover on prod.
 ## Why a browser rather than the REST API
 
 Forge Custom UI iframes are sandboxed and cross-origin. Three tools drive UI inside them —
-`agent-browser` (the default), `ego lite`, and Playwright MCP; see `CLAUDE.md`
-§ "Browser automation and Forge iframes". For pure REST inspection the skill runs `fetch()` from
+`agent-browser` (the default), `ego lite`, and Playwright MCP; see
+`docs/reference/browser-automation.md`. For pure REST inspection the skill runs `fetch()` from
 inside the logged-in browser session, which avoids re-authenticating with API tokens:
 
 ```bash

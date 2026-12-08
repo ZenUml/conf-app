@@ -367,6 +367,16 @@ describe('token endpoint', () => {
     const refresh = (store: GrantStoreLike, refresh_token: string, deps: Partial<Parameters<typeof handleToken>[1]> = {}, client_id = 'client-A') =>
       handleToken(tokenRequest({ grant_type: 'refresh_token', refresh_token, client_id }), { store, ...deps });
 
+    it('refuses a refresh with invalid_grant once the Atlassian grant is gone', async () => {
+      const store = memoryStore().store;
+      const t0 = await signIn(store);
+      const gone = await refresh(store, t0.refresh_token, { hasUpstreamGrant: async () => false });
+      expect(gone.status).toBe(400);
+      expect(await gone.json()).toMatchObject({ error: 'invalid_grant' });
+      const t1 = await signIn(store);
+      expect((await refresh(store, t1.refresh_token, { hasUpstreamGrant: async () => true })).status).toBe(200);
+    });
+
     it('revokes the whole chain when a used refresh token comes back, access tokens included', async () => {
       const { store } = memoryStore();
       const revoked: unknown[] = [];

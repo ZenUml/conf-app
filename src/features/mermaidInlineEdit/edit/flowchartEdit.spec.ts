@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/utils/mermaid/loadMermaid', async () => {
   const m = (await import('mermaid')).default;
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 
@@ -335,7 +336,7 @@ describe('flowSourceTextOf', () => {
 
 // --- Round trip over the upstream corpus ---
 
-import corpus from '../sourcemap/__fixtures__/upstream-flowchart-corpus.11.17.2.json';
+import corpus from '../sourcemap/__fixtures__/upstream-flowchart-corpus.12.4.1.json';
 
 const NASTY = [
   'Ünïcødé 日本 🎉',

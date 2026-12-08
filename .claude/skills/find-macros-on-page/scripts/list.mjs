@@ -8,7 +8,7 @@
 //   node list.mjs --site <site> --page <pageId> [--json]
 //
 // --site accepts either a known short name (lite-dev, lite-stg, zenuml-stg,
-// zenuml) or a raw hostname ('gip-onshore' → gip-onshore.atlassian.net,
+// zenuml) or a raw hostname ('example-tenant' → example-tenant.atlassian.net,
 // 'foo.atlassian.net' passed through).
 
 import { parseArgs } from "node:util";

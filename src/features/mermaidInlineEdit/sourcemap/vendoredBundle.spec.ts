@@ -8,12 +8,13 @@ vi.mock('@/utils/mermaid/loadMermaid', async () => {
   // @ts-expect-error the minified bundle ships without its own type declarations
   const mod: any = await import('mermaid/dist/mermaid.esm.min.mjs');
   const m = mod.default ?? mod;
-  m.initialize({ startOnLoad: false, theme: 'neutral' });
+  const { MERMAID_CONFIG } = await import('@/utils/mermaid/mermaidConfig');
+  m.initialize({ ...MERMAID_CONFIG });
   return { loadMermaid: async () => m };
 });
 
-import flowchartCorpus from './__fixtures__/upstream-flowchart-corpus.11.17.2.json';
-import corpus from './__fixtures__/upstream-sequence-corpus.11.17.2.json';
+import flowchartCorpus from './__fixtures__/upstream-flowchart-corpus.12.4.1.json';
+import corpus from './__fixtures__/upstream-sequence-corpus.12.4.1.json';
 import { getFlowchartSourceMap } from './getFlowchartSourceMap';
 import { getSourceMap } from './getSourceMap';
 

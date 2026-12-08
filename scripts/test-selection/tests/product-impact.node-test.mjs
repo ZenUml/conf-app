@@ -42,3 +42,35 @@ test('opt-in byline activation stays mapped but cannot authorize default PR cove
   assert.deepEqual(optInTestIgnores({BYLINE_ACTIVATION_LIVE:'1'}),[]);
   assert.equal(isDefaultPrSpec('insert/byline-activation.spec.ts'),false);
 });
+
+// A synthetic map in the same format, so each structural edit is explicit.
+const mini = (cells = '● | ·', relations = '`alpha` ●', prose = 'evidence one', codes = ['AA', 'BB']) => `| 短码 | Interface ID | 交互面与边界 | 入口证据 |
+| --- | --- | --- | --- |
+| ${codes[0]} | \`alpha\` — Alpha | first | a |
+| ${codes[1]} | \`beta\` — Beta | second | b |
+
+| Feature | ${codes[0]} • alpha | ${codes[1]} • beta |
+| --- | --- | --- |
+| [F01 One](#f01) | ${cells} |
+
+### F01 · One — \`one\`
+
+**交互面**：${relations}。
+**代码证据**：${prose}
+`;
+
+test('the structure fingerprint ignores prose and evidence but not pairs, marks or the registry', async () => {
+  const { productImpactStructureFingerprint, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } = await import('../../../tests/e2e-tests/config/product-impact.mjs');
+  const base = productImpactStructureFingerprint(mini());
+  assert.match(base, /^[a-f0-9]{64}$/);
+  assert.equal(PRODUCT_IMPACT_STRUCTURE_FINGERPRINT, productImpactStructureFingerprint(document));
+  // Same pairs, same marks: contract prose, evidence links and registry descriptions may change.
+  assert.equal(productImpactStructureFingerprint(mini(undefined, undefined, 'evidence two, with [a link](src/x.ts#L1)')), base);
+  assert.equal(productImpactStructureFingerprint(mini().replace('| first |', '| first, reworded |')), base);
+  // A changed mark, an added pair, or a changed interface code is structural.
+  assert.notEqual(productImpactStructureFingerprint(mini('G | ·', '`alpha` G')), base);
+  assert.notEqual(productImpactStructureFingerprint(mini('G | ·')), base, 'matrix mark alone');
+  assert.notEqual(productImpactStructureFingerprint(mini(undefined, '`alpha` G')), base, 'contract mark alone');
+  assert.notEqual(productImpactStructureFingerprint(mini('● | ●', '`alpha` ●；`beta` ●')), base);
+  assert.notEqual(productImpactStructureFingerprint(mini(undefined, undefined, undefined, ['AA', 'BC'])), base);
+});

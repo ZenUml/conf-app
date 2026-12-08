@@ -23,6 +23,11 @@ import {
   readPersistedDraft,
 } from '../../helpers/CloseGuardHelper.js';
 
+// Each test builds its own page, so the planner may place tests of this
+// file on different shards (scripts/test-selection/plan.mjs splits a
+// file per test only when it declares parallel mode).
+test.describe.configure({ mode: 'parallel' });
+
 test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor', '@feature:publishing', '@scenario:publishing:fullscreen-editor'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
@@ -100,11 +105,14 @@ test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant
   // view.submit tears the editor iframe down before its promise settles; the
   // draft used to be cleared only after that await, so the published diagram
   // stayed behind as a `new:diagram` draft and the next new macro offered it
-  // back in the "Unsaved changes" banner.
+  // back in the "Unsaved changes" banner. A new macro's draft key is
+  // `new:diagram:page:<pageId>` (site-wide `new:diagram` before it), and only
+  // a content change writes one — a title alone does not.
   test('sequence-edit:6 — Publish leaves no new:diagram draft behind', async ({ page }) => {
-    const isNewDiagramDraft = (key: string) => key.endsWith('.new:diagram');
+    const isNewDiagramDraft = (key: string) => /\.new:diagram(:page:[^.]+)?$/.test(key);
     const { editorPage } = await insertMacro(page, 'sequence');
     await fillEditorTitle(page, `seq-draft-clear-${Date.now()}`);
+    await dirtyEditor(page, 'sequence');
 
     await test.step('positive control: the create draft exists before Publish', async () => {
       await expect

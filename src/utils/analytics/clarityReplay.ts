@@ -1,14 +1,21 @@
 /**
- * Microsoft Clarity session replay for the editor and fullscreen iframes.
+ * Microsoft Clarity session replay for the editor and fullscreen iframes, and
+ * for the page-banner iframe while it shows the insert hint (the banner asks
+ * for it with `surface: "insert_hint"`; other banners are never recorded).
  *
  * Privacy contract (stated on the Marketplace Privacy & Security tab):
  * - `content: false` masks all text and images, so diagram source, titles and
  *   rendered labels never leave the browser.
  * - `track: false` sets no Clarity cookies and denies ad/analytics storage.
- * - No `clarity.identify`: no Atlassian account id or site goes to Microsoft.
+ * - `clarity.identify(accountId)` names the session by the viewer's Atlassian
+ *   account id (an opaque id, not a name or email). The Clarity SDK hashes it
+ *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
+ *   the raw account id and hashes it to match. No friendly name and no site URL
+ *   is sent. Anonymous viewers (no account id) stay unidentified.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
- *   and any failure to get a yes means no recording.
+ *   and anything but a clear yes means no recording (a "no", a timeout and an
+ *   unreachable host are told apart in the outcome, not in the behaviour).
  *
  * Network: the SDK is bundled from npm and uploads to stats.zenuml.com, which
  * forwards to s.clarity.ms. The manifest already allows https://*.zenuml.com,
@@ -29,9 +36,14 @@ const GEO_CACHE_KEY = "zenuml.clarityGeoAllow";
 const GEO_TIMEOUT_MS = 2000;
 const SESSION_ID_TIMEOUT_MS = 5000;
 
+/** What the geo check learned: the Worker's answer, or why there was none. */
+export type GeoAnswer = "allow" | "deny" | "timeout" | "unreachable";
+
 export interface ClarityReplayResult {
   outcome: ClarityReplayOutcome;
   sessionId?: string;
+  /** Player link of this recording (needs Clarity's visitor id as well). */
+  replayUrl?: string;
 }
 
 interface ForgeContextLike {
@@ -61,15 +73,21 @@ interface FlagClient {
 interface ClarityLike {
   start(config: Record<string, unknown>): void;
   set(key: string, value: string): void;
-  metadata(cb: (data: { sessionId?: string }) => void, wait?: boolean): void;
+  identify(customId: string): unknown;
+  metadata(cb: (data: { sessionId?: string; userId?: string }) => void, wait?: boolean): void;
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
+export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint";
+
 export interface ClarityReplayDeps {
+  /** Set by a host that knows it should be recorded (the insert-hint banner). */
+  surface?: ClarityReplaySurface;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
   createFlagClient?: () => Promise<FlagClient>;
-  fetchGeo?: () => Promise<boolean>;
+  /** A boolean is accepted as allow/deny; a rejection counts as unreachable. */
+  fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
   storage?: StorageLike | null;
 }
@@ -111,14 +129,16 @@ async function defaultCreateFlagClient(): Promise<FlagClient> {
   return new FeatureFlags() as unknown as FlagClient;
 }
 
-async function defaultFetchGeo(): Promise<boolean> {
+async function defaultFetchGeo(): Promise<GeoAnswer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
   try {
     const res = await fetch(`${CLARITY_PROXY}/clarity/allow`, { signal: controller.signal });
-    if (!res.ok) return false;
+    if (!res.ok) return "deny";
     const body = (await res.json()) as { allow?: unknown };
-    return body.allow === true;
+    return body.allow === true ? "allow" : "deny";
+  } catch {
+    return controller.signal.aborted ? "timeout" : "unreachable";
   } finally {
     clearTimeout(timer);
   }
@@ -161,54 +181,91 @@ async function isFlagOn(context: ForgeContextLike, createClient: () => Promise<F
   }
 }
 
-async function isGeoAllowed(fetchGeo: () => Promise<boolean>, storage: StorageLike | null): Promise<boolean> {
+const GEO_CACHE_VALUES: Record<string, GeoAnswer> = { "1": "allow", "0": "deny", t: "timeout", u: "unreachable" };
+const GEO_CACHE_CODES: Record<GeoAnswer, string> = { allow: "1", deny: "0", timeout: "t", unreachable: "u" };
+
+async function getGeoAnswer(
+  fetchGeo: () => Promise<GeoAnswer | boolean>,
+  storage: StorageLike | null,
+): Promise<GeoAnswer> {
   try {
     const cached = storage?.getItem(GEO_CACHE_KEY);
-    if (cached === "1") return true;
-    if (cached === "0") return false;
+    if (cached === "1" || cached === "0" || cached === "t" || cached === "u") return GEO_CACHE_VALUES[cached];
   } catch {
     // storage unavailable: ask the Worker
   }
-  let allow = false;
+  let answer: GeoAnswer;
   try {
-    allow = await fetchGeo();
+    const raw = await fetchGeo();
+    answer = raw === true ? "allow" : raw === false ? "deny" : raw;
   } catch {
-    allow = false;
+    answer = "unreachable";
   }
+  // An injected fetchGeo may return something outside the union: not a yes.
+  if (answer !== "allow" && answer !== "timeout" && answer !== "unreachable") answer = "deny";
   try {
-    storage?.setItem(GEO_CACHE_KEY, allow ? "1" : "0");
+    storage?.setItem(GEO_CACHE_KEY, GEO_CACHE_CODES[answer]);
   } catch {
     // caching is optional
   }
-  return allow;
+  return answer;
 }
 
-function readSessionId(clarity: ClarityLike): Promise<string | undefined> {
+interface ClarityIds {
+  sessionId?: string;
+  userId?: string;
+}
+
+function readIds(clarity: ClarityLike): Promise<ClarityIds> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), SESSION_ID_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve({}), SESSION_ID_TIMEOUT_MS);
     try {
       clarity.metadata((data) => {
         clearTimeout(timer);
-        resolve(data?.sessionId || undefined);
+        resolve({ sessionId: data?.sessionId || undefined, userId: data?.userId || undefined });
       }, true);
     } catch {
       clearTimeout(timer);
-      resolve(undefined);
+      resolve({});
     }
   });
 }
 
-let started: Promise<ClarityReplayResult> | null = null;
+/** The Clarity player URL for one recording: project, visitor id, session id. */
+export function clarityReplayUrl(userId: string, sessionId: string): string {
+  return `https://clarity.microsoft.com/player/${CLARITY_PROJECT_ID}/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}/`;
+}
 
-/** Starts Clarity at most once per iframe. Never rejects. */
+let started: Promise<ClarityReplayResult> | null = null;
+let startedWithSurface = false;
+
+/**
+ * Starts Clarity at most once per iframe. Never rejects.
+ * A call without a surface (Mixpanel init) that ran first in a banner iframe
+ * only ever resolves to `skipped_surface`, so a later call that names a
+ * surface runs again instead of reusing that answer.
+ */
 export function startClarityReplay(deps: ClarityReplayDeps = {}): Promise<ClarityReplayResult> {
-  if (!started) started = run(deps);
+  if (!started || (deps.surface && !startedWithSurface)) {
+    started = run(deps);
+    startedWithSurface = Boolean(deps.surface);
+  }
   return started;
 }
 
 /** Test hook. */
 export function _resetClarityReplayForTests(): void {
   started = null;
+  startedWithSurface = false;
+}
+
+// Same sentinel trackAnalyticsEvent uses before the Forge context resolves; it
+// belongs to no one, so it must never name a recording.
+const UNKNOWN_USER_ACCOUNT_ID = "unknown_user_account_id";
+
+function identifiableAccountId(context: ForgeContextLike): string | undefined {
+  const id = context.accountId;
+  return id && id !== UNKNOWN_USER_ACCOUNT_ID ? id : undefined;
 }
 
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
@@ -218,7 +275,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   } catch {
     context = undefined;
   }
-  const surface = clarityReplaySurface(context);
+  const surface = deps.surface ?? clarityReplaySurface(context);
   if (!context || !surface) return { outcome: "skipped_surface" };
 
   if (!(await isFlagOn(context, deps.createFlagClient ?? defaultCreateFlagClient))) {
@@ -226,9 +283,10 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   }
 
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
-  if (!(await isGeoAllowed(deps.fetchGeo ?? defaultFetchGeo, storage))) {
-    return { outcome: "skipped_geo" };
-  }
+  const geo = await getGeoAnswer(deps.fetchGeo ?? defaultFetchGeo, storage);
+  if (geo === "timeout") return { outcome: "skipped_timeout" };
+  if (geo === "unreachable") return { outcome: "skipped_unreachable" };
+  if (geo !== "allow") return { outcome: "skipped_geo" };
 
   try {
     const clarity = await (deps.loadClarity ?? defaultLoadClarity)();
@@ -242,8 +300,15 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     const siteType = replaySiteType(context);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
-    const sessionId = await readSessionId(clarity);
-    return { outcome: "started", sessionId };
+    const accountId = identifiableAccountId(context);
+    // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
+    // failure there must not stop the recording or surface as unhandled.
+    if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});
+    const { sessionId, userId } = await readIds(clarity);
+    if (!sessionId) return { outcome: "started" };
+    return userId
+      ? { outcome: "started", sessionId, replayUrl: clarityReplayUrl(userId, sessionId) }
+      : { outcome: "started", sessionId };
   } catch {
     return { outcome: "failed" };
   }

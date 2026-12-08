@@ -6,10 +6,10 @@
 // guessing which one you want. Prints a summary by default; pass --full to
 // include the captured page body (can be large).
 //
-//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex
-//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex --content-id 141000755
-//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex --content-id 141000755 --version 5
-//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain airwallex --content-id 141000755 --full
+//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant
+//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant --content-id 141000755
+//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant --content-id 141000755 --version 5
+//   node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tenant --content-id 141000755 --full
 
 import { APPS, d1Query, r2ListObjects, r2ObjectGet } from './lib.mjs';
 

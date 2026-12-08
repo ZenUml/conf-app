@@ -6,6 +6,8 @@ import {
   OCTOBER_REDUCED_EVENTS,
   OCTOBER_RETAINED_EVENTS,
   OCTOBER_STOP_EVENTS,
+  PAYWALL_GATE_ROUTINE_SAMPLE_RATE,
+  paywallGateEvaluatedSampleRate,
 } from "./eventSampling";
 
 describe("eventSampling", () => {
@@ -24,6 +26,25 @@ describe("eventSampling", () => {
         .toEqual({ keep: true, rate: 0.1 });
       expect(decideSample("editor_preview_element_clicked", () => 0.5, firstSampledDay))
         .toEqual({ keep: false, rate: 0.1 });
+    });
+  });
+
+  describe("December 2026 emergency window", () => {
+    const december = Date.parse("2026-12-10T00:00:00Z");
+    const january = Date.parse("2027-01-01T00:00:00Z");
+    it("keeps a further 10% of the listed browser events on top of their current rate", () => {
+      for (const name of ["png_export_state_changed", "related_diagrams_lookup_succeeded",
+        "related_token_indicators_shown", "diagram_audience_registration_succeeded"]) {
+        expect(sampleRateFor(name, december)).toBe(0.01);
+        expect(sampleRateFor(name, january)).toBe(0.1);
+      }
+    });
+    it("leaves error events, per-occurrence events and everything else at their current rate", () => {
+      for (const name of ["related_diagrams_lookup_failed", "diagram_audience_registration_failed",
+        "macro_viewed", "page_editor_opened", "license_notice_shown", "title_draft_requested",
+        "agent_link_mcp_button_shown", "macro_save_succeeded", "viewport_control_used"]) {
+        expect(sampleRateFor(name, december)).toBe(sampleRateFor(name, january));
+      }
     });
   });
 
@@ -317,5 +338,53 @@ describe("eventSampling", () => {
       expect(rate).toBeGreaterThanOrEqual(0);
       expect(rate).toBeLessThanOrEqual(1);
     }
+  });
+
+  describe("searchDiagramsForge (December 2026 cut)", () => {
+    it("stops the info path in every window; window.ts keeps the error path at full rate", () => {
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2026-09-15T00:00:00Z"))).toBe(0);
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2026-12-10T00:00:00Z"))).toBe(0);
+      expect(sampleRateFor("searchDiagramsForge", Date.parse("2027-02-01T00:00:00Z"))).toBe(0);
+      expect(decideSample("searchDiagramsForge", () => 0)).toEqual({ keep: false, rate: 0 });
+    });
+  });
+
+  describe("paywall_gate_evaluated per-occurrence rule", () => {
+    const routine = {
+      gate_fired: false,
+      macro_count_source: "kv",
+      macro_count: 40,
+      macro_limit: 100,
+      css_enabled: true,
+      space_paid: false,
+      paywall_policy_source: "default_on",
+    };
+    const R = PAYWALL_GATE_ROUTINE_SAMPLE_RATE;
+
+    it("is 10%", () => expect(R).toBe(0.1));
+
+    it.each([
+      ["under the limit, enforced, unpaid", {}, R],
+      ["already paid, over the limit", { macro_count: 150, space_paid: true }, R],
+      ["CSS explicitly off (exemption), over the limit", { macro_count: 150, css_enabled: false, paywall_policy_source: "exemption" }, R],
+      ["count one below the limit", { macro_count: 99 }, R],
+      ["gate fired", { gate_fired: true, macro_count: 150 }, 1],
+      ["count equals the limit, enforced, unpaid (suspected bypass)", { macro_count: 100 }, 1],
+      ["over the limit, enforced, unpaid (suspected bypass)", { macro_count: 150 }, 1],
+      ["source zero (read failed)", { macro_count_source: "zero" }, 1],
+      ["source undefined (read failed)", { macro_count_source: "undefined" }, 1],
+      ["source collect", { macro_count_source: "collect" }, 1],
+      ["source mock", { macro_count_source: "mock" }, 1],
+      ["macro count missing", { macro_count: undefined }, 1],
+      ["macro count not a number", { macro_count: "40" }, 1],
+      ["macro count NaN", { macro_count: Number.NaN }, 1],
+      ["limit missing", { macro_limit: undefined }, 1],
+      ["policy fail_open (anomaly), under the limit", { paywall_policy_source: "fail_open", css_enabled: false }, 1],
+      ["CSS off but not by an exemption, over the limit", { macro_count: 150, css_enabled: false, paywall_policy_source: "default_on" }, 1],
+      ["CSS unknown, paid unknown, over the limit", { macro_count: 150, css_enabled: undefined, space_paid: undefined }, 1],
+      ["gate_fired missing", { gate_fired: undefined }, 1],
+    ])("%s -> %s", (_label, override, expected) => {
+      expect(paywallGateEvaluatedSampleRate({ ...routine, ...override })).toBe(expected);
+    });
   });
 });

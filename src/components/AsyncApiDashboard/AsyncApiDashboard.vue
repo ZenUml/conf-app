@@ -191,8 +191,9 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import yaml from 'js-yaml'
 import globals from '@/model/globals'
 import { openModal, openUrl } from '@/model/globals/forgeGlobal'
+import { isSavedClose } from '@/utils/editorClosePayload'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
-import { derivePageUrl } from '@/model/asyncapi/derivePageUrl'
+import { fetchPageMetaBulk, type PageMeta } from '@/model/asyncapi/fetchPageMetaBulk'
 import { docMatchesSearch } from './docMatchesSearch'
 import type { ICustomContent } from '@/model/ICustomContent'
 
@@ -344,40 +345,33 @@ function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max).trimEnd() + '…' : s
 }
 
-interface PageMeta {
-  title?: string
-  url?: string
-}
-
 // Session-scoped cache of pageId → { title, url }, populated lazily during
 // loadDocuments(). The v2 custom-content list endpoint includes a top-level
 // pageId but NO container link, so the card has no working page URL on its
-// own — we look up each parent page separately to get both the title and a
-// navigable URL. Cache survives across refresh() so the second load is
-// instant for any page the user has already seen.
+// own — we look the parent pages up in bulk (250 per call) to get both the
+// title and a navigable URL. Cache survives across refresh() so the second
+// load is instant for any page the user has already seen.
 const pageMetaCache = new Map<string, PageMeta>()
 
-async function fetchPageMeta(pageId: string): Promise<PageMeta> {
-  const cached = pageMetaCache.get(pageId)
-  if (cached) return cached
-  try {
-    const { requestConfluence } = await import('@forge/bridge')
-    const resp = await requestConfluence(`/wiki/api/v2/pages/${pageId}`, {
-      headers: { Accept: 'application/json' },
-    })
-    if (!resp.ok) return {}
-    const page = await resp.json()
-    const title = page?.title as string | undefined
-    // Absolute page URL from `_links.base + _links.webui` (same source the
-    // viewer's Copy-link uses). Without it the "Page:" reference has no href
-    // and renders as dead text.
-    const url = derivePageUrl(page)
-    const meta: PageMeta = { title, url }
-    if (title || url) pageMetaCache.set(pageId, meta)
-    return meta
-  } catch {
-    return {}
+async function confluenceGetJson(path: string): Promise<any> {
+  const { requestConfluence } = await import('@forge/bridge')
+  const resp = await requestConfluence(path, { headers: { Accept: 'application/json' } })
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  return resp.json()
+}
+
+async function fetchPageMetas(pageIds: string[]): Promise<Map<string, PageMeta>> {
+  const missing = pageIds.filter((id) => !pageMetaCache.has(id))
+  if (missing.length) {
+    const fetched = await fetchPageMetaBulk(missing, confluenceGetJson)
+    fetched.forEach((meta, id) => pageMetaCache.set(id, meta))
   }
+  const out = new Map<string, PageMeta>()
+  pageIds.forEach((id) => {
+    const meta = pageMetaCache.get(id)
+    if (meta) out.set(id, meta)
+  })
+  return out
 }
 
 function formatTime(iso?: string, prefix?: string): string | undefined {
@@ -475,9 +469,7 @@ async function loadDocuments(isRefresh = false): Promise<void> {
       new Set(documents.value.map((d) => d.pageId).filter((id): id is string => !!id)),
     )
     if (uniquePageIds.length) {
-      const metas = await Promise.all(uniquePageIds.map(fetchPageMeta))
-      const metaByPageId = new Map<string, PageMeta>()
-      uniquePageIds.forEach((id, i) => metaByPageId.set(id, metas[i]))
+      const metaByPageId = await fetchPageMetas(uniquePageIds)
       documents.value = documents.value.map((d) => {
         if (!d.pageId) return d
         const meta = metaByPageId.get(d.pageId)
@@ -579,8 +571,10 @@ async function createNew(format: 'asyncapi' | 'openapi' = 'asyncapi') {
         // Read by the editor iframe for macro_create_* (#614).
         creationOrigin: 'dashboard',
       },
-      onClose: async () => {
-        showIndexingNotice()
+      onClose: async (payload: unknown) => {
+        // Only a completed save says "saved" (F01); Cancel and a failed save
+        // close the modal with no payload.
+        if (isSavedClose(payload)) showIndexingNotice()
         await loadDocuments(true)
       },
     })
@@ -634,8 +628,10 @@ async function openEdit(doc: AsyncApiDoc) {
         diagramType: doc.format || 'asyncapi',
         customContentId: doc.contentId,
       },
-      onClose: async () => {
-        showIndexingNotice()
+      onClose: async (payload: unknown) => {
+        // Only a completed save says "saved" (F01); Cancel and a failed save
+        // close the modal with no payload.
+        if (isSavedClose(payload)) showIndexingNotice()
         await loadDocuments(true)
       },
     })

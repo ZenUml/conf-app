@@ -36,6 +36,9 @@ describe('MacroMetrics', () => {
     buildTypesClauseFilter: vi.fn(),
     requestAllPaginatedData: vi.fn(),
     requestPaginatedDataUntil: vi.fn(),
+    // GET /api/v2/spaces?keys=<key> resolves the numeric space id (#1249).
+    request: vi.fn(),
+    getMacroContentTypes: vi.fn(),
     isLite: vi.fn()
   };
 
@@ -51,6 +54,13 @@ describe('MacroMetrics', () => {
     // Default mock implementations
     mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace });
     mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=page');
+    mockApWrapper.request.mockResolvedValue({ results: [{ id: 'space-1', key: mockSpace }] });
+    (mockApWrapper as any).getMacroContentTypes = vi.fn().mockReturnValue(['T-seq']);
+    // The gate path pages with a stop condition; by default it behaves like
+    // requestAllPaginatedData so one mock drives both paths. Re-set each test:
+    // clearAllMocks keeps an implementation a previous test installed.
+    mockApWrapper.requestPaginatedDataUntil.mockImplementation((url: string, consumer: (d: any) => void) =>
+      mockApWrapper.requestAllPaginatedData(url, consumer));
     mockApWrapper.isLite.mockReturnValue(false);
   });
 
@@ -461,20 +471,35 @@ describe('MacroMetrics', () => {
     });
   });
 
-  describe('URL building', () => {
-    it('should build correct search URL', async () => {
-      // Mock KV miss to force new collection
+  // #1249: a space known only by key (page banner after SPA navigation, a
+  // context without space) used to fall back to the under-counting v1 CQL
+  // search with no gate-path ceiling. Resolve the numeric id and count via V2.
+  describe('space without a numeric id', () => {
+    it('resolves the id from the key and counts through V2 with the gate ceiling', async () => {
       (callRemote as any).mockResolvedValueOnce(null);
-
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
       mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
 
       await macroMetrics.getMacroMetrics();
 
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
+      expect(mockApWrapper.request).toHaveBeenCalledWith(`/api/v2/spaces?keys=${mockSpace}&limit=1`);
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledWith(
+        '/api/v2/spaces/space-1/custom-content?type=T-seq&body-format=raw&limit=250',
+        expect.any(Function),
+        expect.any(Function),
       );
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalledWith(
+        expect.stringContaining('/rest/api/content/search'), expect.anything());
+    });
+
+    it('does not count when the key does not resolve to a space id', async () => {
+      (callRemote as any).mockResolvedValueOnce(null);
+      mockApWrapper.request.mockResolvedValue({ results: [] });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result).toBeUndefined();
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      expect(mockApWrapper.requestPaginatedDataUntil).not.toHaveBeenCalled();
     });
   });
 
@@ -551,19 +576,6 @@ describe('MacroMetrics', () => {
       );
     });
 
-    it('falls back to the v1 CQL search when no numeric space id is available', async () => {
-      mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace }); // no id
-      (callRemote as any).mockResolvedValueOnce(null);
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
-      mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
-
-      await macroMetrics.getMacroMetrics();
-
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
-      );
-    });
   });
 
   // A silent (swallowed) KV write failure left stale-low counts cached with no

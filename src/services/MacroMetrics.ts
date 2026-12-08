@@ -144,8 +144,7 @@ export class MacroMetrics {
       if (!data?.results?.length) return;
 
       // Diagrams created by the install sample page do not count (same rule as
-      // the daily snapshot). The v1 CQL fallback returns no pageId, so nothing
-      // is excluded there.
+      // the daily snapshot).
       const counted = data.results.filter((content) => !isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId));
       stats.total += counted.length;
       counted.forEach((content) => this.processContentResult(stats, content));
@@ -154,31 +153,32 @@ export class MacroMetrics {
     // Errors here propagate to the caller (reportMacroMetrics / getMacroMetrics),
     // which already catches and fires the same trackError('report_macro_metrics')
     // event — a local catch here would only duplicate that single error event.
-    if (spaceId) {
-      // Count from the V2 space custom-content endpoint (system of record),
-      // paginated per content type. The v1 CQL content search is
-      // search-index-backed and under-returns for large / bulk-grown spaces,
-      // which silently under-counted the macro total used by the paywall.
-      //
-      // When `ceiling` is set (latency-critical read/gate path) stop as soon
-      // as the total crosses it — the paywall decision can't change above the
-      // limit, so a huge space must not stall the awaited editor/fullscreen
-      // mount enumerating thousands of items. The save path passes no ceiling
-      // and enumerates fully so the cached/analytics count stays accurate.
-      for (const type of this.apWrapper.getMacroContentTypes()) {
-        const url = `/api/v2/spaces/${spaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
-        if (ceiling != null) {
-          await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total >= ceiling);
-          if (stats.total >= ceiling) break;
-        } else {
-          await this.apWrapper.requestAllPaginatedData(url, consumer);
-        }
+    // A context that yields only a space key (page banner after SPA
+    // navigation, non-Forge contexts) resolves the numeric id first. The old
+    // v1 CQL fallback here was search-index-backed, under-counted large
+    // spaces and ignored the gate-path ceiling (#1249).
+    const resolvedSpaceId = spaceId || await this.resolveSpaceId(space);
+    if (!resolvedSpaceId) {
+      console.warn('[metrics:collect] space id not resolved', { space });
+      return undefined;
+    }
+
+    // Count from the V2 space custom-content endpoint (system of record),
+    // paginated per content type.
+    //
+    // When `ceiling` is set (latency-critical read/gate path) stop as soon
+    // as the total crosses it — the paywall decision can't change above the
+    // limit, so a huge space must not stall the awaited editor/fullscreen
+    // mount enumerating thousands of items. The save path passes no ceiling
+    // and enumerates fully so the cached/analytics count stays accurate.
+    for (const type of this.apWrapper.getMacroContentTypes()) {
+      const url = `/api/v2/spaces/${resolvedSpaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
+      if (ceiling != null) {
+        await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total >= ceiling);
+        if (stats.total >= ceiling) break;
+      } else {
+        await this.apWrapper.requestAllPaginatedData(url, consumer);
       }
-    } else {
-      // Fallback when no numeric space id is available (e.g. non-Forge
-      // contexts where getCurrentSpace() yields only a key).
-      const searchUrl = this.buildSearchUrl(space);
-      await this.apWrapper.requestAllPaginatedData(searchUrl, consumer);
     }
 
     console.debug('[metrics:collect] success', { space, total: stats.total });
@@ -236,10 +236,10 @@ export class MacroMetrics {
     }
   }
 
-  private buildSearchUrl(space: string): string {
-    const typesFilter = this.apWrapper.buildTypesClauseFilter();
-    const spacesFilter = `space in ("${space}")`;
-    return `/rest/api/content/search?expand=body.raw&cql=${spacesFilter} and (${typesFilter})`;
+  private async resolveSpaceId(space: string): Promise<string | undefined> {
+    const data = await this.apWrapper.request(`/api/v2/spaces?keys=${encodeURIComponent(space)}&limit=1`);
+    const id = data?.results?.[0]?.id;
+    return id == null ? undefined : String(id);
   }
 
   private async readFromKV(domain: string, space: string): Promise<MacroMetricsQueryResult | null> {

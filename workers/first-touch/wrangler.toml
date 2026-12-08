@@ -18,7 +18,7 @@ crons = ["0 23 * * *"]
 REPORT_TO = "peng@zenuml.com"
 WINDOW_DAYS = "3"
 
-# Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` prefix.
+# Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` and `insert-hint:site:` prefixes.
 [[kv_namespaces]]
 binding = "KV"
 id = "fe9042cb20994651b0a2ef9e68f9037c"

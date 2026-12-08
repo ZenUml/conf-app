@@ -7,7 +7,10 @@
 // Rules: .claude/skills/customer-followup/references/contact-policy.md. One email per site, ever: a site is
 // skipped when the ledger has it or Gmail has any thread with the contact or the site.
 // The ledger is KV_FEATURE_FLAGS keys `first-touch:site:<host>`; a summary goes to REPORT_TO when anything
-// was sent or drafted. Failures are alerted by a Cloudflare monitor on the heartbeat log (see the handler).
+// was sent, drafted or enabled. Failures are alerted by a Cloudflare monitor on the heartbeat log (see the handler).
+// Insert hint (owner 2026-12-08): each new Lite or Diagramly site also gets the editor insert hint, recorded as
+// KV `insert-hint:site:<subdomain>` (insertHint.ts); every line of the summary says "insert hint: enabled" or
+// "insert hint: skipped: <reason>".
 //
 // Deploy:  CI, .github/workflows/first-touch-deploy.yml, on every main push that changes this folder
 //          (manual: npx wrangler deploy -c workers/first-touch/wrangler.toml). Backfill: see that workflow.
@@ -15,7 +18,9 @@
 //          GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (support@zenuml.com, gmail.modify scope)
 
 import template from "./welcome-zenuml.html";
-import { APPS, type App, type Candidate, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
+import { APPS, type App, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
+import { applyInsertHint, CONTROL_2026_12_07, readPaywallSites, sha256Hex } from "./insertHint";
+import { type Outcome, type RunResult, renderReport } from "./report";
 
 export interface Env {
   KV: KVNamespace;
@@ -97,9 +102,7 @@ class Gmail {
   }
 }
 
-interface Outcome { c: Candidate; result: string }
-
-export async function run(env: Env, now = new Date()): Promise<{ lines: Outcome[]; waiting: string[]; window: string }> {
+export async function run(env: Env, now = new Date()): Promise<RunResult> {
   const dry = env.DRY_RUN === "1";
   const days = Number(env.WINDOW_DAYS ?? "3");
   const from = localDate(now, "Australia/Melbourne", days);
@@ -123,59 +126,54 @@ export async function run(env: Env, now = new Date()): Promise<{ lines: Outcome[
   const rows: Partial<Record<App, Licence[]>> = {};
   for (const [app, addon] of Object.entries(APPS) as [App, string][]) rows[app] = await exportLicences(env, addon);
   const lines: Outcome[] = [];
+  const paywallSites = await readPaywallSites(env.KV);
 
   for (const c of select(rows, from, to)) {
-    if (c.exclude.length) { lines.push({ c, result: "跳过：" + c.exclude.join("; ") }); continue; }
-    if (await env.KV.get(KEY(c.site))) continue; // handled on an earlier day
+    // The hint is decided on its own rules, before any email rule can skip the site.
+    const controlHash = c.cloud_id ? CONTROL_2026_12_07.has(await sha256Hex(c.cloud_id)) : false;
+    const hint = await applyInsertHint(env.KV, c, { controlHash, paywallSites }, now, dry);
+    if (c.exclude.length) { lines.push({ c, result: "跳过：" + c.exclude.join("; "), hint }); continue; }
+    if (await env.KV.get(KEY(c.site))) { // email handled on an earlier day
+      if (hint.acted) lines.push({ c, result: "邮件：之前已处理", hint });
+      continue;
+    }
     const email = c.tech_email!;
     const base = { app: c.app, license_type: c.license_type, start: c.start, tech_email: email, at: stamp };
     if (await gmail.hasThread(priorContactQuery(email, c.site))) {
       await put(c.site, { ...base, status: "contacted_before" });
-      lines.push({ c, result: "跳过：Gmail 已有往来" });
+      lines.push({ c, result: "跳过：Gmail 已有往来", hint });
       continue;
     }
     if (c.app === "lite" || c.app === "full") {
       const e = renderWelcome(template, c.app, c.site, c.tech_name);
-      if (dry) { lines.push({ c, result: `演练：会发送「${e.subject}」` }); continue; }
+      if (dry) { lines.push({ c, result: `演练：会发送「${e.subject}」`, hint }); continue; }
       // Claim the site before sending, so a failed or unclear send is never repeated.
       await put(c.site, { ...base, status: "send_unverified" });
       try {
         const sent = await gmail.send(email, e);
         await put(c.site, { ...base, status: "sent", message_id: sent.id });
-        lines.push({ c, result: `已发送 https://mail.google.com/mail/u/0/#all/${sent.id}` });
+        lines.push({ c, result: `已发送 https://mail.google.com/mail/u/0/#all/${sent.id}`, hint });
       } catch (err) {
         await put(c.site, { ...base, status: "send_unverified", note: String(err).slice(0, 300) });
-        lines.push({ c, result: `发送状态不明，先查 Gmail 已发送再处理：${String(err).slice(0, 160)}` });
+        lines.push({ c, result: `发送状态不明，先查 Gmail 已发送再处理：${String(err).slice(0, 160)}`, hint });
       }
     } else {
       const e = renderDraft(c.app, c.license_type, c.tech_name);
-      if (dry) { lines.push({ c, result: `演练：会建草稿「${e.subject}」` }); continue; }
+      if (dry) { lines.push({ c, result: `演练：会建草稿「${e.subject}」`, hint }); continue; }
       const d = await gmail.draft(email, e);
       await put(c.site, { ...base, status: "draft_waiting_owner", draft_id: d.id });
-      lines.push({ c, result: "已建草稿（support@zenuml.com Drafts），等你发" });
+      lines.push({ c, result: "已建草稿（support@zenuml.com Drafts），等你发", hint });
     }
   }
   return { lines, waiting, window: `${from}..${to}` };
-}
-
-function report(r: Awaited<ReturnType<typeof run>>): Email | null {
-  const acted = r.lines.filter((l) => !l.result.startsWith("跳过"));
-  if (!acted.length) return null;
-  const sent = acted.filter((l) => l.result.startsWith("已发送")).length;
-  const drafts = acted.filter((l) => l.result.startsWith("已建草稿")).length;
-  const rows = r.lines.map(({ c, result }) =>
-    `- ${c.site} | ${c.app} | ${c.license_type} | ${c.start} | ${c.tech_email}${c.reseller_contact ? "（经销商联系人）" : ""} | ${result}`);
-  const text = [`新站点 ${r.lines.length} 个，已发 ${sent} 封，草稿 ${drafts} 封（窗口 ${r.window}）`, "", ...rows,
-    ...(r.waiting.length ? ["", "草稿还在等你发：", ...r.waiting.map((w) => "- " + w)] : [])].join("\n");
-  return { subject: `First-touch ${r.window}: sent ${sent}, drafts ${drafts}`, text };
 }
 
 export default {
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
       const r = await run(env);
-      console.log(JSON.stringify({ window: r.window, lines: r.lines.map((l) => ({ site: l.c.site, app: l.c.app, result: l.result })), waiting: r.waiting }));
-      const e = report(r);
+      console.log(JSON.stringify({ window: r.window, lines: r.lines.map((l) => ({ site: l.c.site, app: l.c.app, result: l.result, hint: l.hint?.text })), waiting: r.waiting }));
+      const e = renderReport(r);
       if (e && env.DRY_RUN !== "1") await new Gmail(env).send(env.REPORT_TO, e);
       // Heartbeat. The Cloudflare monitor "conf-first-touch heartbeat" emails the owner when no such line
       // appears for 25 hours, which covers a thrown error, a revoked Gmail token and a cron that never fired.

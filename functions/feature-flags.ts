@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { insertHintAutoKey, parseInsertHintAutoProducts } from './service/insertHintAuto';
 
 interface Env {
   KV_FEATURE_FLAGS: KVNamespace;
@@ -55,6 +56,25 @@ async function handlePaywallExempt(
   }
 }
 
+/**
+ * Insert hint for new installs: the products the first-touch worker enabled
+ * this site for (functions/service/insertHintAuto.ts). Missing, malformed or
+ * unreadable leaves INSERT_HINT_AUTO absent, which the banner reads as "not
+ * enabled".
+ */
+async function handleInsertHintAuto(
+  kvService: KVNamespace,
+  clientDomainInQuery: string,
+  result: Record<string, unknown>,
+) {
+  try {
+    const products = parseInsertHintAutoProducts(await kvService.get(insertHintAutoKey(clientDomainInQuery)));
+    if (products) result.INSERT_HINT_AUTO = products;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -84,6 +104,9 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
     }
     if (queryAll || feat === 'PAYWALL_EXEMPT') {
       await handlePaywallExempt(kvService, client, result);
+    }
+    if (queryAll || feat === 'INSERT_HINT_AUTO') {
+      await handleInsertHintAuto(kvService, client, result);
     }
   }
 

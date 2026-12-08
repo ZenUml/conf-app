@@ -47,6 +47,7 @@ export interface Licence {
 export interface Candidate {
   app: App;
   site: string;
+  cloud_id?: string;
   license_type?: string;
   start: string;
   tech_name?: string;
@@ -81,6 +82,7 @@ export function classify(r: Licence, app: App, otherApps: Set<string>): Candidat
   return {
     app,
     site: host,
+    cloud_id: r.cloudId,
     license_type: r.licenseType,
     start: startDate(r)!,
     tech_name: tech.name,

@@ -1,3 +1,4 @@
+import { licenseKey } from '../service/spaceLicense'
 import { json } from '../OkResponse';
 import type { SpaceLicenseRecord } from './space-license'
 
@@ -62,7 +63,7 @@ async function activateLicense(
   stripeSessionId: string,
   activatedBy: string
 ): Promise<void> {
-  const key = `license:${cloudId}:${spaceKey}`
+  const key = licenseKey(cloudId, spaceKey)
   const now = new Date().toISOString()
   const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
 

@@ -1,3 +1,4 @@
+import { checkExpiry, licenseKey, parseLicense } from './spaceLicense';
 import type { SpaceLicenseRecord } from '../api/space-license';
 import {
   ExtensionActionError,
@@ -164,14 +165,18 @@ async function hasActiveSpaceLicense(
   now: Date,
 ): Promise<boolean> {
   try {
-    const raw = await kv.get(`license:${cloudId}:${spaceKey}`);
-    if (!raw) return false;
-    const record = JSON.parse(raw) as Partial<SpaceLicenseRecord>;
-    const expiry = typeof record.expiresAt === 'string' ? new Date(record.expiresAt).getTime() : Number.NaN;
-    if (!Number.isFinite(expiry)) {
+    const record = parseLicense(await kv.get(licenseKey(cloudId, spaceKey)));
+    if (!record) return false;
+    if (record === 'invalid') {
+      throw new ExtensionActionError(503, 'space_license_unavailable', 'paid_status', true);
+    }
+    // Support automation fails closed: an expiry it cannot read stops the
+    // action for a human, whatever the status.
+    const expiry = checkExpiry(record, now);
+    if (expiry === 'missing' || expiry === 'invalid') {
       throw new ExtensionActionError(503, 'space_license_invalid', 'paid_status', true);
     }
-    return record.status === 'active' && expiry > now.getTime();
+    return record.status === 'active' && expiry === 'future';
   } catch (error) {
     if (error instanceof ExtensionActionError) throw error;
     throw new ExtensionActionError(503, 'space_license_unavailable', 'paid_status', true);
@@ -205,7 +210,7 @@ async function updateLicenseIndex(kv: KVNamespace, grant: LicenseGrant): Promise
 }
 
 async function applyLicense(kv: KVNamespace, grant: LicenseGrant, now: Date): Promise<void> {
-  const key = `license:${grant.cloudId}:${grant.spaceKey}:${grant.userAccountId}`;
+  const key = licenseKey(grant.cloudId, grant.spaceKey, grant.userAccountId);
   let existing: SpaceLicenseRecord | null = null;
   try {
     const raw = await kv.get(key);

@@ -1,3 +1,4 @@
+import { licenseKey } from '../service/spaceLicense';
 import { json } from '../OkResponse';
 interface Env {
   SPACE_LICENSE_KV: KVNamespace;
@@ -30,11 +31,7 @@ function validateAdminAuth(request: Request, env: Env): boolean {
   return parts[1] === env.ADMIN_API_SECRET;
 }
 
-function kvKey(cloudId: string, spaceKey: string, userAccountId?: string): string {
-  return userAccountId
-    ? `license:${cloudId}:${spaceKey}:${userAccountId}`
-    : `license:${cloudId}:${spaceKey}`;
-}
+const kvKey = licenseKey;
 
 async function getIndex(kv: KVNamespace): Promise<LicenseIndexEntry[]> {
   const raw = await kv.get('license-index');

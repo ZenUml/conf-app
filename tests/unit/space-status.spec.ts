@@ -129,6 +129,32 @@ describe('space-status API (KV-only)', () => {
       expect(body.source).toBe('space_license');
     });
 
+    // #973 pins: space-status treats an active record without a usable
+    // expiresAt as paid, and a non-JSON record as a 500.
+    it.each([
+      ['missing expiresAt', { status: 'active' }, true],
+      ['unparsable expiresAt', { status: 'active', expiresAt: 'soon' }, true],
+    ])('active license with %s -> isPaid %s', async (_label, record, expected) => {
+      (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
+      (validateContextToken as any).mockResolvedValue({ payload: { context: { cloudId: 'cloud-abc' } } });
+      kv._set('license:cloud-abc:ENG', record);
+      const response = await onRequest(createMockContext({
+        url: 'https://example.com/api/space-status?spaceKey=ENG', headers: forgeHeaders(), env: makeEnv(),
+      }));
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as SpaceStatusResponse).isPaid).toBe(expected);
+    });
+
+    it('answers 500 for a non-JSON license record', async () => {
+      (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
+      (validateContextToken as any).mockResolvedValue({ payload: { context: { cloudId: 'cloud-abc' } } });
+      await kv.put('license:cloud-abc:ENG', 'not json');
+      const response = await onRequest(createMockContext({
+        url: 'https://example.com/api/space-status?spaceKey=ENG', headers: forgeHeaders(), env: makeEnv(),
+      }));
+      expect(response.status).toBe(500);
+    });
+
     it('returns isPaid: false for expired license', async () => {
       (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
       (validateContextToken as any).mockResolvedValue({

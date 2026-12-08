@@ -34,6 +34,16 @@ function pageIsLeaving(): boolean {
   }
 }
 
+// navigator.onLine is false only when the browser knows it has no network.
+// true does not prove the request could reach us.
+function browserOnline(): boolean | undefined {
+  try {
+    return typeof navigator === 'undefined' ? undefined : navigator.onLine;
+  } catch {
+    return undefined;
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export default async function (features: string[]) {
@@ -82,10 +92,23 @@ export default async function (features: string[]) {
   } catch (error) {
     console.error("Fetching feature flags failed:", error);
     if (!pageIsLeaving()) {
-      trackEvent(serializeError(error), 'get_feature_flags', 'error', {
-        error_kind: error instanceof TypeError ? 'network' : 'other',
-        attempts,
-      });
+      if (error instanceof TypeError) {
+        // The request never reached our backend: the browser was offline, or a
+        // local network or proxy dropped it. Cloudflare records no 5xx for real
+        // browser requests to /feature-flags (#1128), and the lookup fails open,
+        // so this is a warning, not a product error. It is still recorded
+        // (10% sampled, stamped with sample_rate) so a rise stays visible.
+        trackEvent(serializeError(error), 'get_feature_flags', 'warning', {
+          error_kind: 'network',
+          attempts,
+          browser_online: browserOnline(),
+        });
+      } else {
+        trackEvent(serializeError(error), 'get_feature_flags', 'error', {
+          error_kind: 'other',
+          attempts,
+        });
+      }
     }
     return {};
   }

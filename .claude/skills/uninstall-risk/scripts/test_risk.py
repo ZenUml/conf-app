@@ -51,47 +51,47 @@ class Join(unittest.TestCase):
         self.by = {s["site"]: s for s in self.at_risk}
 
     def test_active_row_means_skip(self):
-        self.assertNotIn("bravo.atlassian.net", self.by)
-        self.assertEqual(self.active, {"bravo.atlassian.net", "foxtrot.atlassian.net"})
+        self.assertNotIn("example-bravo.atlassian.net", self.by)
+        self.assertEqual(self.active, {"example-bravo.atlassian.net", "example-foxtrot.atlassian.net"})
 
     def test_latest_end_date_row_wins_and_seats_parse(self):
-        a = self.by["alpha.atlassian.net"]
+        a = self.by["example-alpha.atlassian.net"]
         self.assertEqual((a["licence_end"], a["seats"], a["licence_rows"]), ("2026-10-12", 4, 2))
 
     def test_no_licence_row_is_listed_as_unknown_not_dropped(self):
         # echo has only a Full licence row: Lite licence is unknown.
-        self.assertEqual([s["site"] for s in self.unknown], ["echo.atlassian.net"])
+        self.assertEqual([s["site"] for s in self.unknown], ["example-echo.atlassian.net"])
 
     def test_staging_installs_are_ignored(self):
-        self.assertNotIn("golf.atlassian.net", self.by)
+        self.assertNotIn("example-golf.atlassian.net", self.by)
 
     def test_cancelled_counts_as_not_active(self):
-        self.assertEqual(self.by["charlie.atlassian.net"]["licence"], "cancelled")
+        self.assertEqual(self.by["example-charlie.atlassian.net"]["licence"], "cancelled")
 
     def test_missing_end_date_gives_unknown_dates(self):
-        d = self.by["delta.atlassian.net"]
+        d = self.by["example-delta.atlassian.net"]
         self.assertEqual((d["licence_end"], d["predicted_uninstall"], d["days_left"]), (None, None, None))
 
     def test_hostname_match_ignores_case(self):
-        at_risk, unknown, _ = core.classify({"alpha.atlassian.net"}, [
-            {"addonKey": core.LITE_ADDON, "cloudSiteHostname": "Alpha.Atlassian.net",
+        at_risk, unknown, _ = core.classify({"example-alpha.atlassian.net"}, [
+            {"addonKey": core.LITE_ADDON, "cloudSiteHostname": "Example-Alpha.Atlassian.net",
              "status": "inactive", "maintenanceEndDate": "2026-10-12"}], TODAY)
         self.assertEqual((len(at_risk), unknown), (1, []))
 
 
 class DateMaths(unittest.TestCase):
     def test_sixty_days_after_end(self):
-        a = {s["site"]: s for s in classify()[0]}["alpha.atlassian.net"]
+        a = {s["site"]: s for s in classify()[0]}["example-alpha.atlassian.net"]
         self.assertEqual((a["predicted_uninstall"], a["days_left"]), ("2026-12-11", 3))
 
     def test_crosses_year_and_leap_day(self):
-        lic = [{"addonKey": core.LITE_ADDON, "cloudSiteHostname": "x.atlassian.net", "status": "inactive",
+        lic = [{"addonKey": core.LITE_ADDON, "cloudSiteHostname": "example-x.atlassian.net", "status": "inactive",
                 "maintenanceEndDate": "2027-12-31T00:00:00"}]
-        s = core.classify({"x.atlassian.net"}, lic, dt.date(2028, 2, 1))[0][0]
+        s = core.classify({"example-x.atlassian.net"}, lic, dt.date(2028, 2, 1))[0][0]
         self.assertEqual((s["predicted_uninstall"], s["days_left"]), ("2028-02-29", 28))
 
     def test_past_prediction_is_negative(self):
-        a = {s["site"]: s for s in classify(dt.date(2026, 12, 13))[0]}["alpha.atlassian.net"]
+        a = {s["site"]: s for s in classify(dt.date(2026, 12, 13))[0]}["example-alpha.atlassian.net"]
         self.assertEqual(a["days_left"], -2)
 
     def test_seat_parsing(self):
@@ -119,7 +119,7 @@ class Usage(unittest.TestCase):
         self.assertEqual((u["status"], u["viewers_30d"], u["last_view"]), ("ok", 0, None))
 
     def test_where_uses_bare_subdomain(self):
-        self.assertEqual(core.export_where("acme.atlassian.net"), 'properties["client_domain"] == "acme"')
+        self.assertEqual(core.export_where("example-acme.atlassian.net"), 'properties["client_domain"] == "example-acme"')
 
 
 class UnknownNotZero(unittest.TestCase):
@@ -127,18 +127,18 @@ class UnknownNotZero(unittest.TestCase):
 
     def test_truncated_body_is_unknown(self):
         body = (DATA / "export.ndjson").read_text() + '{"event": "macro_vi'
-        u = risk.site_usage("alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=lambda *a: body)
+        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=lambda *a: body)
         self.assertEqual(u["status"], "unknown")
         self.assertNotIn("viewers_30d", u)
 
     def test_http_error_is_unknown(self):
         def fail(*a):
             raise urllib.error.HTTPError("u", 500, "boom", {}, None)
-        u = risk.site_usage("alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fail)
+        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fail)
         self.assertEqual(u, {"status": "unknown", "reason": "HTTP 500"})
 
     def test_no_credentials_is_unknown(self):
-        self.assertEqual(risk.site_usage("a.atlassian.net", "2026-04-18", TODAY, None)["status"], "unknown")
+        self.assertEqual(risk.site_usage("example-a.atlassian.net", "2026-04-18", TODAY, None)["status"], "unknown")
 
     def test_429_backs_off_then_succeeds(self):
         calls, sleeps = [], []
@@ -155,7 +155,7 @@ class UnknownNotZero(unittest.TestCase):
             if len(calls) < 3:
                 raise urllib.error.HTTPError(req.full_url, 429, "slow down", {}, None)
             return Resp(b"")
-        body = risk.fetch_export("alpha.atlassian.net", "2026-04-18", "2026-12-08", self.AUTH,
+        body = risk.fetch_export("example-alpha.atlassian.net", "2026-04-18", "2026-12-08", self.AUTH,
                                  opener=opener, sleep=sleeps.append, backoff=60)
         self.assertEqual((body, sleeps), ("", [60, 120]))
         self.assertIn("client_domain", calls[0])
@@ -166,7 +166,7 @@ class UnknownNotZero(unittest.TestCase):
 
         def fetch(*a):
             return risk.fetch_export(*a, opener=opener, sleep=lambda s: None)
-        u = risk.site_usage("alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fetch)
+        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fetch)
         self.assertEqual(u, {"status": "unknown", "reason": "HTTP 429"})
 
     def test_follow_up_needs_known_usage_to_say_no(self):
@@ -262,7 +262,7 @@ class EndToEndOffline(unittest.TestCase):
         r = json.loads(out)
         self.assertEqual(r["counts"], {"installed_production": 6, "active": 2, "at_risk": 3,
                                        "licence_unknown": 1, "follow_up": 1})
-        self.assertEqual([s["site"].split(".")[0] for s in r["at_risk"]], ["alpha", "charlie", "delta"])
+        self.assertEqual([s["site"].split(".")[0] for s in r["at_risk"]], ["example-alpha", "example-charlie", "example-delta"])
         self.assertEqual(r["sources"]["usage"], "skipped")
         self.assertTrue(r["first_run"])
         self.assertEqual(len(r["changes"]["newly_at_risk"]), 4)
@@ -275,7 +275,7 @@ class EndToEndOffline(unittest.TestCase):
         code, out, _ = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn("## Licence unknown (installed, no Lite licence row): 1", out)
-        self.assertIn("| alpha.atlassian.net | 4 | 2026-10-12 | 2026-12-11 | 3 |", out)
+        self.assertIn("| example-alpha.atlassian.net | 4 | 2026-10-12 | 2026-12-11 | 3 |", out)
 
     def test_no_save_leaves_state_untouched(self):
         self.run_main("--no-save")

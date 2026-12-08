@@ -86,7 +86,7 @@ def classify(installed, licences, today):
 # ---------------------------------------------------------------- Mixpanel usage
 
 def subdomain(host):
-    """'acme.atlassian.net' -> 'acme' (the value Mixpanel stores in client_domain)."""
+    """'example-acme.atlassian.net' -> 'example-acme' (the value Mixpanel stores in client_domain)."""
     return host.split(".")[0]
 
 

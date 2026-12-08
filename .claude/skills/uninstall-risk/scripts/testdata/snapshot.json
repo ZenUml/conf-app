@@ -9,37 +9,37 @@
   {
    "id": "i1",
    "environment": "production",
-   "site": "alpha.atlassian.net"
+   "site": "example-alpha.atlassian.net"
   },
   {
    "id": "i2",
    "environment": "production",
-   "site": "bravo.atlassian.net"
+   "site": "example-bravo.atlassian.net"
   },
   {
    "id": "i3",
    "environment": "production",
-   "site": "charlie.atlassian.net"
+   "site": "example-charlie.atlassian.net"
   },
   {
    "id": "i4",
    "environment": "production",
-   "site": "delta.atlassian.net"
+   "site": "example-delta.atlassian.net"
   },
   {
    "id": "i5",
    "environment": "production",
-   "site": "echo.atlassian.net"
+   "site": "example-echo.atlassian.net"
   },
   {
    "id": "i6",
    "environment": "production",
-   "site": "foxtrot.atlassian.net"
+   "site": "example-foxtrot.atlassian.net"
   },
   {
    "id": "i7",
    "environment": "staging",
-   "site": "golf.atlassian.net"
+   "site": "example-golf.atlassian.net"
   }
  ]
 }

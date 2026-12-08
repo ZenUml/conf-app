@@ -33,6 +33,18 @@ check "smoke shard failed" 1 '[
   {"name":"Smoke Test (Prod) — lite / shard 1/5","status":"completed","conclusion":"success"}
 ]'
 
+check "held: deploy skipped" 1 '[
+  {"name":"Release hold check","status":"completed","conclusion":"failure"},
+  {"name":"v1-lite to production","status":"completed","conclusion":"skipped"},
+  {"name":"Deploy Cron Worker to Production","status":"completed","conclusion":"skipped"},
+  {"name":"Smoke Test (Prod) — lite","status":"completed","conclusion":"skipped"}
+]'
+
+check "hold check still running" 3 '[
+  {"name":"Release hold check","status":"in_progress","conclusion":null},
+  {"name":"v1-lite to production","status":"queued","conclusion":null}
+]'
+
 check "smoke still running" 3 '[
   {"name":"v1-diagramly to production","status":"completed","conclusion":"success"},
   {"name":"Deploy Cron Worker to Production","status":"completed","conclusion":"success"},

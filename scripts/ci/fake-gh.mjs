@@ -5,15 +5,19 @@ import { delimiter, join } from 'node:path';
 // Test helper: runs `run` with a fake `gh` first on PATH, so the real
 // execFileSync('gh', ...) call sites execute unchanged. `routes` maps a substring
 // of the gh command line to the stdout the fake prints for it (first match wins);
-// any other command fails.
+// any other command fails. A route may instead be { stdout, stderr, exitCode } to fail
+// like gh does (for example stderr "HTTP 404" with exitCode 1).
 export async function withFakeGh(routes, run) {
   const directory = mkdtempSync(join(tmpdir(), 'fake-gh-'));
   const path = process.env.PATH;
   try {
-    const cases = Object.entries(routes).map(([match, stdout], index) => {
+    const cases = Object.entries(routes).map(([match, response], index) => {
+      const { stdout = '', stderr = '', exitCode = 0 } = typeof response === 'string' ? { stdout: response } : response;
       const file = join(directory, `response-${index}`);
+      const errFile = join(directory, `stderr-${index}`);
       writeFileSync(file, stdout);
-      return `  *'${match}'*) exec cat '${file}' ;;`;
+      writeFileSync(errFile, stderr);
+      return `  *'${match}'*) cat '${file}'; cat '${errFile}' >&2; exit ${Number(exitCode)} ;;`;
     });
     const script = join(directory, 'gh');
     writeFileSync(script, `#!/bin/sh\ncase "$*" in\n${cases.join('\n')}\n  *) echo "fake gh: unexpected command: $*" >&2; exit 1 ;;\nesac\n`);

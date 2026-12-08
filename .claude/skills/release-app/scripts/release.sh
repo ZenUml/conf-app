@@ -17,10 +17,17 @@
 #   release.sh <variant> --spot-check pass|na --note "<evidence or reason>"
 #     Record the post-release spot check on the variant's latest published
 #     release as "Spot check: PASS|N/A — <note>". PASS needs the evidence,
-#     N/A the reason the variant cannot reach the change.
+#     N/A the reason the variant cannot reach the change. The line is also
+#     added to the release log issue.
+#
+# Prepare and publish first run scripts/ci/release-gate.mjs: they stop while
+# another Release or render production run is in flight, or while the owner's
+# RELEASE_HOLD covers this variant, and they print the release log. Publish
+# runs the gate again right before publishing.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../../../.." && pwd)"
 repo="${RELEASE_REPO:-ZenUml/conf-app}"
 # Releases are read and edited over REST only (gh-rest.sh): `gh release
 # list/view` use GraphQL, which cloud agent sessions cannot reach.
@@ -110,7 +117,14 @@ if [[ -n "$spot_check" ]]; then
   bash "$here/spot-check.sh" apply "$body" "$line" >"$updated"
   rest_release_edit "$latest" "$updated" || { printf 'BLOCK: could not update %s\n' "$latest"; exit 1; }
   printf 'RECORDED %s\n%s\n' "$latest" "$line"
+  node "$root/scripts/ci/release-log.mjs" note --text "$latest $line" || true
   exit 0
+fi
+
+# Lock, hold and release log, before anything else is read.
+if ! node "$root/scripts/ci/release-gate.mjs" "$variant"; then
+  printf 'BLOCK: release gate (above)\n'
+  exit 1
 fi
 
 if [[ "$publish" -eq 1 && ! -f "${notes_file:-}" ]]; then
@@ -235,6 +249,14 @@ trap 'rm -f "$draft_body" "$combined"' EXIT
 rest_releases_reset
 rest_release_body "$tag" >"$draft_body"
 bash "$here/notes-body.sh" "$notes_file" "$draft_body" >"$combined"
+# The Release workflow copies this line into the release log as the publisher.
+printf '\nPublished from: %s\n' "$(node "$root/scripts/ci/release-github.mjs" identity)" >>"$combined"
+
+# Waiting for the prerequisite can take many minutes; check lock and hold again.
+if ! node "$root/scripts/ci/release-gate.mjs" "$variant" --no-log; then
+  printf 'BLOCK: release gate (above); %s was not published\n' "$tag"
+  exit 1
+fi
 
 rest_release_edit "$tag" "$combined" publish || { printf 'BLOCK: could not publish %s\n' "$tag"; exit 1; }
 printf 'PUBLISHED %s\n' "$tag"

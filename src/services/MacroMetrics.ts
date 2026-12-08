@@ -61,6 +61,18 @@ const EXTRA_METRIC_FIELDS: Partial<Record<DiagramType, keyof IMacroMetrics>> = {
   [DiagramType.AsyncApi]: 'asyncapi',
 };
 
+/**
+ * A failure that says the macro iframe went away under a background request, not that
+ * the product failed. The Forge bridge rejects with ConnectionClosedError (sometimes a
+ * plain `{ code: 'CONNECTION_CLOSED' }` object) once the host has destroyed the iframe,
+ * which happens when the reader moves to another page while the metrics refresh is in
+ * flight (#1135). Kept as a `warning`, so it stays countable but is not an error event.
+ */
+export function isTeardownFailure(e: unknown): boolean {
+  const failure = e as { name?: unknown; code?: unknown } | null;
+  return failure?.name === 'ConnectionClosedError' || failure?.code === 'CONNECTION_CLOSED';
+}
+
 export class MacroMetrics {
   constructor(
     private readonly apWrapper: ApWrapper2 = globals.apWrapper,
@@ -282,7 +294,7 @@ export class MacroMetrics {
   private trackError(e: unknown): void {
     // JSON.stringify(new Error('x')) is '{}': message and stack are not enumerable, so the cause was lost.
     const label = e instanceof Error ? `${e.name}: ${e.message}` : serializeError(e);
-    this.eventTracker(label, 'report_macro_metrics', 'error');
+    this.eventTracker(label, 'report_macro_metrics', isTeardownFailure(e) ? 'warning' : 'error');
   }
 }
 

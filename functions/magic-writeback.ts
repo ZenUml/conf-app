@@ -1,6 +1,7 @@
 import { OkResponse, response } from './OkResponse';
 import type { ForgeRequestData } from './utils/authenticate';
 import { requireForgeUserToken } from './utils/forgeUserToken';
+import { isConfluenceId } from './utils/ids';
 
 const MAX_ARTIFACT_BYTES = 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -87,7 +88,7 @@ export async function onRequest({ request, data, env }: {
     const text = await request.text();
     if (text.length > 256) return response(400, 'Invalid request');
     const { contentId } = JSON.parse(text);
-    if (typeof contentId !== 'string' || !/^\d{1,30}$/.test(contentId)) return response(400, 'Invalid content id');
+    if (!isConfluenceId(contentId)) return response(400, 'Invalid content id');
     // An idle queue makes no Confluence requests. Expired payloads are never delivered.
     await env.DB.prepare('DELETE FROM MagicWriteback WHERE expiresAt <= ?1').bind(Date.now()).run();
     const pending = await env.DB.prepare(

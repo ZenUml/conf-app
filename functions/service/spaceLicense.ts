@@ -31,24 +31,51 @@ export function parseLicense(raw: string | null | undefined): Partial<SpaceLicen
 
 export type ExpiryCheck = 'future' | 'past' | 'missing' | 'invalid';
 
-/** 'future' when `expiresAt` is strictly after `now`. */
-export function checkExpiry(record: Partial<SpaceLicenseRecord>, now: Date = new Date()): ExpiryCheck {
-  if (record.expiresAt === undefined || record.expiresAt === null || record.expiresAt === '') return 'missing';
-  const at = typeof record.expiresAt === 'string' ? new Date(record.expiresAt).getTime() : Number.NaN;
+/**
+ * How a reader turns the stored `expiresAt` into a time.
+ *
+ * - `string`: only a string is a date; 'future' when strictly after `now`.
+ * - `legacy_paywall`: space-status's old `!(new Date(expiresAt) < now)`. Any
+ *   stored value goes through `new Date`, so `null`, `false` or a small number
+ *   is the epoch (past); a value equal to `now` is still live.
+ * - `legacy_agent_gate`: headlessGate's old `expiresAt ? new Date(expiresAt) : null`.
+ *   A falsy value has no end; any other value goes through `new Date`.
+ *
+ * The admin writer did not check the type before #1521, so KV can hold any of
+ * these. The legacy readings keep each reader's old answer for those records.
+ */
+export type ExpiryReading = 'string' | 'legacy_paywall' | 'legacy_agent_gate';
+
+export function checkExpiry(
+  record: Partial<SpaceLicenseRecord>,
+  now: Date = new Date(),
+  reading: ExpiryReading = 'string',
+): ExpiryCheck {
+  const value: unknown = record.expiresAt;
+  if (reading === 'string') {
+    if (value === undefined || value === null || value === '') return 'missing';
+    const at = typeof value === 'string' ? new Date(value).getTime() : Number.NaN;
+    if (!Number.isFinite(at)) return 'invalid';
+    return at > now.getTime() ? 'future' : 'past';
+  }
+  if (reading === 'legacy_agent_gate' ? !value : value === undefined) return 'missing';
+  const at = new Date(value as string).getTime();
   if (!Number.isFinite(at)) return 'invalid';
+  if (reading === 'legacy_paywall') return at < now.getTime() ? 'past' : 'future';
   return at > now.getTime() ? 'future' : 'past';
 }
 
 /** What a reader does with an active record whose expiry is missing or unparsable. */
 export interface ExpiryPolicy {
+  reading: ExpiryReading;
   missing: 'live' | 'not_live';
   invalid: 'live' | 'not_live';
 }
 
 /** space-status (paywall): only a known past expiry ends an active licence. */
-export const PAYWALL_EXPIRY_POLICY: ExpiryPolicy = { missing: 'live', invalid: 'live' };
+export const PAYWALL_EXPIRY_POLICY: ExpiryPolicy = { reading: 'legacy_paywall', missing: 'live', invalid: 'live' };
 /** agent-link create gate: no expiry means no end; an unparsable one is not live. */
-export const AGENT_GATE_EXPIRY_POLICY: ExpiryPolicy = { missing: 'live', invalid: 'not_live' };
+export const AGENT_GATE_EXPIRY_POLICY: ExpiryPolicy = { reading: 'legacy_agent_gate', missing: 'live', invalid: 'not_live' };
 
 export function isLicenseLive(
   record: Partial<SpaceLicenseRecord>,
@@ -56,7 +83,7 @@ export function isLicenseLive(
   now: Date = new Date(),
 ): boolean {
   if (record.status !== 'active') return false;
-  const expiry = checkExpiry(record, now);
+  const expiry = checkExpiry(record, now, policy.reading);
   if (expiry === 'future') return true;
   if (expiry === 'past') return false;
   return policy[expiry] === 'live';

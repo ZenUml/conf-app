@@ -80,7 +80,9 @@ async function handlePost(
   }
 
   // Validate expiresAt is a valid date
-  if (isNaN(Date.parse(expiresAt))) {
+  // A string only: Date.parse(2020) is valid, but readers take a stored
+  // number as milliseconds (1970).
+  if (typeof expiresAt !== 'string' || isNaN(Date.parse(expiresAt))) {
     return json({
       error: 'invalid_date',
       message: 'expiresAt must be a valid ISO 8601 date string',

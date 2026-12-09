@@ -230,6 +230,20 @@ describe('space-license API', () => {
       expect(body.error).toBe('invalid_date');
     });
 
+    // Codex review of #1521: Date.parse(2020) is valid, so main stored a
+    // number that space-status then read as the epoch (expired).
+    it.each([2020, 1893456000000])('returns 400 when expiresAt is the number %s', async (expiresAt) => {
+      const ctx = createMockContext({
+        method: 'POST',
+        headers: authHeaders(),
+        env: makeEnv(),
+        body: { cloudId: 'cloud-123', spaceKey: 'ENG', expiresAt, activatedBy: 'ops-jane' },
+      });
+      const response = await onRequest(ctx);
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('invalid_date');
+    });
+
     it('updates the index on creation', async () => {
       const ctx = createMockContext({
         method: 'POST',

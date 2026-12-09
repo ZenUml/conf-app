@@ -22,12 +22,12 @@ describe('ActivationPrepared', () => {
     });
 
     it('maps a 404 (thrown by callRemote) to undefined → cache miss', async () => {
-      (callRemote as any).mockRejectedValueOnce(new RemoteCallError({ status: 404, endpoint: '/activation-prepared', body: 'not found' }));
+      (callRemote as any).mockRejectedValueOnce(new RemoteCallError(404, 'not found'));
       expect(await fetchPreparedDiagram('123')).toBeUndefined();
     });
 
     it('rethrows a non-404 error (real failure, not a miss)', async () => {
-      (callRemote as any).mockRejectedValueOnce(new RemoteCallError({ status: 500, endpoint: '/activation-prepared', body: 'boom' }));
+      (callRemote as any).mockRejectedValueOnce(new RemoteCallError(500, 'boom'));
       await expect(fetchPreparedDiagram('123')).rejects.toThrow('HTTP 500');
     });
 

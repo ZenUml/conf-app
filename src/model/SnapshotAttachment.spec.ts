@@ -299,11 +299,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
   const diagram = { diagramType: DiagramType.Mermaid, mermaidCode: 'graph TD; A-->B' } as any;
   // What callRemote throws for a non-2xx answer from /forge-upload-attachment.
   const envelope = (status: number, cls: string, msg: string) =>
-    new RemoteCallError({
-      status,
-      endpoint: '/forge-upload-attachment',
-      body: { statusCode: status, data: {}, message: `com.atlassian.x.${cls}: ${msg}` },
-    });
+    new RemoteCallError(status, { statusCode: status, data: {}, message: `com.atlassian.x.${cls}: ${msg}` });
 
   beforeEach(() => {
     // The 403 case records a per-page write-denial memo in localStorage; the
@@ -439,6 +435,13 @@ describe('snapshotSkipReason', () => {
 
   it('classifies 404 as page_not_published (unpublished draft)', () => {
     expect(snapshotSkipReason(Object.assign(new Error('x'), { status: 404 }))).toBe('page_not_published');
+  });
+
+  it('reads the status of a wrapped transport RemoteCallError from cause (#927)', () => {
+    const wrapped = (status: number) => new Error('snapshot upload transport error', { cause: new RemoteCallError(status, '') });
+    expect(snapshotSkipReason(wrapped(403))).toBe('no_write_permission');
+    expect(snapshotSkipReason(wrapped(404))).toBe('page_not_published');
+    expect(snapshotSkipReason(wrapped(500))).toBeUndefined();
   });
 
   it('does not parse a status out of the message text (#927)', () => {

@@ -26,7 +26,6 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import { callRemote } from '@/utils/requestUtil';
-import { RemoteCallError } from '@/utils/remoteCallError';
 import { extractConfluenceMessage, parseConfluenceErrorClass } from '@/model/Attachment';
 import { isSnapshotWriteDenied, markSnapshotWriteDenied } from '@/utils/snapshot/denialMemo';
 
@@ -155,12 +154,9 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
   } catch (e) {
     // callRemote throws a RemoteCallError on a non-2xx transport response
     // (e.g. the function itself 500'd); normalise so the failure is labelled
-    // consistently, same as Attachment.ts's uploadAttachmentViaApp, and keep
-    // its status for snapshotSkipReason.
-    throw Object.assign(
-      new Error(`snapshot upload transport error: ${(e as Error)?.message ?? e}`),
-      e instanceof RemoteCallError ? { status: e.status } : {},
-    );
+    // consistently, same as Attachment.ts's uploadAttachmentViaApp. The cause
+    // keeps its status for snapshotSkipReason.
+    throw new Error(`snapshot upload transport error: ${(e as Error)?.message ?? e}`, { cause: e });
   }
   const result: any = typeof raw === 'string' ? JSON.parse(raw) : raw;
   if (!result?.ok) {
@@ -191,9 +187,9 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
  *   publish (same benign 404 the PNG backup recovers from).
  *
  * Returns `undefined` for anything else (5xx, transport error, unexpected) —
- * those remain genuine `snapshot_create_failed` failures. Reads the numeric
- * `.status` that `uploadSnapshot` sets on every error it throws for an HTTP
- * answer (a non-ok backend result, or a RemoteCallError from callRemote).
+ * those remain genuine `snapshot_create_failed` failures. Reads the `.status`
+ * `uploadSnapshot` sets on a backend answer, or the status of the
+ * RemoteCallError it wraps as `cause` on a transport answer.
  */
 /**
  * Build the analytics failure fields for a snapshot write error (#398).
@@ -232,7 +228,8 @@ export function snapshotFailureDetail(e: unknown): {
 export function snapshotSkipReason(
   e: unknown,
 ): 'no_write_permission' | 'page_not_published' | undefined {
-  const status = (e as { status?: number } | undefined)?.status;
+  const err = e as { status?: number; cause?: { status?: number } } | undefined;
+  const status = err?.status ?? err?.cause?.status;
   if (status === 401 || status === 403) return 'no_write_permission';
   if (status === 404) return 'page_not_published';
   return undefined;

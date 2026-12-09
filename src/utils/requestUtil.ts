@@ -128,7 +128,7 @@ export async function callRemote(
 
   const response = await forgeCallRemote(url, method, data);
   if (response.status !== 200 && response.status !== 201) {
-    throw new RemoteCallError({ status: response.status, endpoint, body: response.body });
+    throw new RemoteCallError(response.status, response.body);
   }
 
   return response.body;

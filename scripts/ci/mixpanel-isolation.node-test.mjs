@@ -11,7 +11,9 @@ for (const name of ['pr-checks', 'main-build-preparation']) {
     const isolation = index('Verify Mixpanel isolation without network egress');
     assert.ok(isolation >= 0);
     // Dependencies, browser cache and Chromium come from one composite action.
-    const toolchain = steps.findIndex(step => step.uses === './.github/actions/e2e-toolchain');
+    // pr-checks uses the composite action; main-build-preparation keeps the inline
+    // steps (it checks out an older source SHA, which may lack the action).
+    const toolchain = steps.findIndex(step => step.uses === './.github/actions/e2e-toolchain' || step.name === 'Install Playwright browsers');
     assert.ok(toolchain >= 0, 'E2E toolchain action is present');
     assert.ok(toolchain < isolation);
     assert.ok(index('Run preview specs against a local Vite dev server') >= 0);

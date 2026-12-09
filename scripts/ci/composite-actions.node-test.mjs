@@ -35,7 +35,7 @@ test('every hand-written Studio cache step uses the same path, key and restore k
 
 test('Studio action callers keep the studio-sha step id', () => {
   const callers = allSteps.filter(({ step }) => step.uses === './.github/actions/asyncapi-studio-cache');
-  assert.deepEqual(callers.map(({ name }) => name).sort(), ['main-build-preparation.yml', 'pr-checks.yml', 'release.yml']);
+  assert.deepEqual(callers.map(({ name }) => name).sort(), ['pr-checks.yml', 'release.yml']);
   for (const { name, step } of callers) assert.equal(step.id, 'studio-sha', name);
 });
 
@@ -50,5 +50,16 @@ test('every hand-written tests/e2e-tests Playwright cache uses the action key', 
 
 test('E2E toolchain action callers', () => {
   const callers = allSteps.filter(({ step }) => step.uses === './.github/actions/e2e-toolchain');
-  assert.deepEqual([...new Set(callers.map(({ name }) => name))].sort(), ['e2e-auth.yml', 'main-build-preparation.yml', 'pr-checks.yml']);
+  assert.deepEqual([...new Set(callers.map(({ name }) => name))].sort(), ['e2e-auth.yml', 'pr-checks.yml']);
+});
+
+// A local action is read from the job's checkout. These workflows run the YAML of
+// the branch tip but check out an input revision (source-sha / ref), which can
+// predate an action, for example a rerun of a root run pinned before it landed.
+// They keep inline steps (Codex review on #1520).
+test('mixed-revision workflows use no local composite action', () => {
+  for (const name of ['main-build-preparation.yml', 'e2e-test.yml']) {
+    const local = allSteps.filter(s => s.name === name && s.step.uses?.startsWith('./.github/actions/'));
+    assert.deepEqual(local.map(({ job, step }) => `${job}: ${step.uses}`), [], name);
+  }
 });

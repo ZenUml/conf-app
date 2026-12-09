@@ -36,7 +36,9 @@ for (const name of ['pr-checks', 'main-build-preparation']) {
     const gate = steps.findIndex(step => step.run === 'pnpm test:mermaid-highlights');
     assert.ok(gate >= 0, 'a step runs `pnpm test:mermaid-highlights`');
     // Chromium cache and install come from the E2E toolchain composite action.
-    const toolchain = steps.findIndex(step => step.uses === './.github/actions/e2e-toolchain');
+    // pr-checks uses the composite action; main-build-preparation keeps the inline
+    // steps (it checks out an older source SHA, which may lack the action).
+    const toolchain = steps.findIndex(step => step.uses === './.github/actions/e2e-toolchain' || step.name === 'Install Playwright browsers');
     for (const [label, at] of [['Install dependencies', index('Install dependencies')], ['E2E toolchain action', toolchain]]) {
       assert.ok(at >= 0, `${label} is present`);
       assert.ok(at < gate, `${label} runs before the highlight tests`);

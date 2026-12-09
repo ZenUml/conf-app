@@ -12,6 +12,9 @@
  *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
  *   the raw account id and hashes it to match. No friendly name and no site URL
  *   is sent. Anonymous viewers (no account id) stay unidentified.
+ * - A site or account that asked support to opt out is never recorded: the
+ *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
+ *   anything but a clear "not opted out" means no recording.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
  *   and anything but a clear yes means no recording (a "no", a timeout and an
@@ -26,7 +29,7 @@
 import { getContext } from "@/model/globals/forgeGlobal";
 import type { ClarityReplayOutcome } from "./catalog";
 
-const RECORDED_VARIANTS = ["lite", "diagramly"];
+const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);
 // Public project id (it appears in every page that runs Clarity).
 export const CLARITY_PROJECT_ID = "zg2ym7yzjh";
 export const CLARITY_PROXY = "https://stats.zenuml.com";
@@ -73,6 +76,8 @@ export interface ClarityReplayDeps {
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
   /** Build variant; defaults to the PRODUCT_TYPE the bundle was built for. */
   productType?: string;
+  /** The backend feature-flag answer; CLARITY_OPT_OUT must be false to record. */
+  fetchOptOut?: (accountId: string | undefined) => Promise<Record<string, unknown>>;
   /** A boolean is accepted as allow/deny; a rejection counts as unreachable. */
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
@@ -124,6 +129,11 @@ async function defaultFetchGeo(): Promise<GeoAnswer> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function defaultFetchOptOut(accountId: string | undefined): Promise<Record<string, unknown>> {
+  const { default: getFeatureFlags } = await import("@/apis/featureFlags");
+  return (await getFeatureFlags(["CLARITY_OPT_OUT"], accountId)) as Record<string, unknown>;
 }
 
 async function defaultLoadClarity(): Promise<ClarityLike> {
@@ -236,9 +246,12 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   const surface = deps.surface ?? clarityReplaySurface(context);
   // No cloudId: a standalone or local build, not a Confluence iframe.
   if (!context?.cloudId || !surface) return { outcome: "skipped_surface" };
-  if (!RECORDED_VARIANTS.includes(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
+  if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
     return { outcome: "skipped_variant" };
   }
+  const accountId = identifiableAccountId(context);
+  const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
+  if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
 
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
   const geo = await getGeoAnswer(deps.fetchGeo ?? defaultFetchGeo, storage);
@@ -258,7 +271,6 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     const siteType = replaySiteType(context);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
-    const accountId = identifiableAccountId(context);
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
     // failure there must not stop the recording or surface as unhandled.
     if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});

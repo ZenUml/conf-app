@@ -14,6 +14,9 @@ const editorContext = {
   extension: { modal: { macroMode: "editor" } },
 };
 
+const notOptedOut = async () => ({ CLARITY_OPT_OUT: false });
+const lite = { productType: "lite", fetchOptOut: notOptedOut };
+
 function fakeClarity(sessionId = "sess-1", userId?: string) {
   return {
     start: vi.fn(),
@@ -58,7 +61,7 @@ describe("startClarityReplay", () => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -80,7 +83,7 @@ describe("startClarityReplay", () => {
     clarity.identify.mockRejectedValue(new Error("no crypto.subtle"));
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -96,7 +99,7 @@ describe("startClarityReplay", () => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
       getForgeContext: async () => ({ ...editorContext, accountId }),
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -122,7 +125,7 @@ describe("startClarityReplay", () => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
       getForgeContext: async () => ({ ...editorContext, siteUrl, environmentType }),
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -142,7 +145,7 @@ describe("startClarityReplay", () => {
     ["a context without a Confluence site", { ...editorContext, cloudId: undefined }],
   ])("skips %s without asking the geo endpoint", async (_label, context) => {
     const fetchGeo = vi.fn().mockResolvedValue(true);
-    const result = await startClarityReplay({ getForgeContext: async () => context, productType: "lite", fetchGeo });
+    const result = await startClarityReplay({ getForgeContext: async () => context, ...lite, fetchGeo });
     expect(result.outcome).toBe("skipped_surface");
     expect(fetchGeo).not.toHaveBeenCalled();
   });
@@ -154,10 +157,35 @@ describe("startClarityReplay", () => {
     expect(fetchGeo).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["opted out", { CLARITY_OPT_OUT: true }],
+    ["unknown (lookup failed)", {}],
+  ])("skips when the site or account is %s and never asks the geo endpoint", async (_label, answer) => {
+    const fetchGeo = vi.fn().mockResolvedValue(true);
+    const fetchOptOut = vi.fn().mockResolvedValue(answer);
+    const result = await startClarityReplay({ getForgeContext: async () => editorContext, ...lite, fetchOptOut, fetchGeo });
+    expect(result.outcome).toBe("skipped_opt_out");
+    expect(fetchOptOut).toHaveBeenCalledWith("acc-1");
+    expect(fetchGeo).not.toHaveBeenCalled();
+  });
+
+  it("skips when the opt-out lookup throws", async () => {
+    const result = await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      ...lite,
+      fetchOptOut: async () => {
+        throw new Error("offline");
+      },
+      fetchGeo: async () => true,
+    });
+    expect(result.outcome).toBe("skipped_opt_out");
+  });
+
   it("records the diagramly variant", async () => {
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
       productType: "diagramly",
+      fetchOptOut: notOptedOut,
       fetchGeo: async () => true,
       loadClarity: async () => fakeClarity(),
       storage: memoryStorage(),
@@ -173,7 +201,7 @@ describe("startClarityReplay", () => {
     const storage = memoryStorage();
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo,
       loadClarity: async () => clarity,
       storage,
@@ -187,7 +215,7 @@ describe("startClarityReplay", () => {
     const fetchGeo = vi.fn();
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo,
       loadClarity: async () => fakeClarity(),
       storage: memoryStorage({ "zenuml.clarityGeoAllow": "1" }),
@@ -199,7 +227,7 @@ describe("startClarityReplay", () => {
   it("reports failed when the SDK throws", async () => {
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => ({
         ...fakeClarity(),
@@ -216,7 +244,7 @@ describe("startClarityReplay", () => {
     const clarity = fakeClarity();
     const deps = {
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -230,7 +258,7 @@ describe("startClarityReplay", () => {
     const bannerContext = { ...editorContext, moduleKey: "zenuml-page-banner", extension: {} };
     const deps = {
       getForgeContext: async () => bannerContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => clarity,
       storage: memoryStorage(),
@@ -263,7 +291,7 @@ describe("startClarityReplay", () => {
   it("returns the recording's player link when Clarity reports the visitor id", async () => {
     const result = await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       fetchGeo: async () => true,
       loadClarity: async () => fakeClarity("rlthf3", "u9x2k1"),
       storage: memoryStorage(),
@@ -282,7 +310,7 @@ describe("geo check outcomes (default fetch path)", () => {
   function run(storage: ReturnType<typeof memoryStorage> | null, clarity = fakeClarity()) {
     return startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       loadClarity: async () => clarity,
       storage,
     });
@@ -399,7 +427,7 @@ describe("geo check outcomes (default fetch path)", () => {
     };
     expect((await startClarityReplay({
       getForgeContext: async () => editorContext,
-      productType: "lite",
+      ...lite,
       loadClarity: async () => fakeClarity(),
       storage: throwing,
     })).outcome).toBe("started");
@@ -411,7 +439,7 @@ describe("geo check outcomes (default fetch path)", () => {
       _resetClarityReplayForTests();
       const result = await startClarityReplay({
         getForgeContext: async () => editorContext,
-        productType: "lite",
+        ...lite,
         fetchGeo: async () => answer,
         loadClarity: async () => fakeClarity(),
         storage: memoryStorage(),

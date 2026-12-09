@@ -544,6 +544,8 @@ export type SessionReplayStartCallOutcome =
  *                     no cookies, no account id).
  * `skipped_surface` — not an editor or fullscreen iframe, or no Confluence site.
  * `skipped_variant` — Full or AsyncAPI (only Lite and Diagramly record).
+ * `skipped_opt_out` — the site or account opted out via support, or the
+ *                     opt-out lookup gave no clear answer.
  * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
  *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
  * `skipped_timeout` — no answer from the Worker within 2 s.
@@ -556,6 +558,7 @@ export type ClarityReplayOutcome =
   | "started"
   | "skipped_surface"
   | "skipped_variant"
+  | "skipped_opt_out"
   | "skipped_geo"
   | "skipped_timeout"
   | "skipped_unreachable"

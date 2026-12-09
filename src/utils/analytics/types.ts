@@ -790,6 +790,12 @@ export type AnalyticsProperties = {
   // reading the comments back found it saved.
   has_creator_mention?: boolean;
   is_read_back?: boolean;
+  // diagram_comment_posted / post_failed: a new thread or a reply to one.
+  comment_kind?: 'thread' | 'reply';
+  // diagram_comment_posted (thread): the thread has a pin on the diagram.
+  has_pin?: boolean;
+  // diagram_comment_state_changed / state_change_failed.
+  state_change?: 'resolved' | 'reopened' | 'pin_moved';
   // diagram_added_to_page: which step produced a 'forbidden' or 'failed'
   // result. `result` alone is a bucket — 'failed' covers a Confluence 5xx, an
   // unparsable page body and a macro key we refused to guess, which need

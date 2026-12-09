@@ -2,7 +2,7 @@
 // creator, the reader's text, then one line that links back to the diagram.
 // The link (diagramLink in features/diagramLink) is what ties the comment to the
 // diagram; clicking it in Confluence opens the page and reveals the macro.
-import { readDiagramLink } from '@/features/diagramLink/linkReveal';
+import { readDiagramLink, type DiagramLinkData, type PinPosition } from '@/features/diagramLink/linkReveal';
 
 interface AdfNode {
   type?: string;
@@ -20,6 +20,16 @@ export interface DiagramComment {
   text: string;
   diagramId: string;
   nonce: string | null;
+  /** Where the link places the pin; null for a list-only comment. */
+  pin: PinPosition | null;
+}
+
+/** A reply to a diagram comment: a Confluence reply, with no back-link of its own. */
+export interface CommentReply {
+  id: string;
+  authorId: string;
+  createdAt: string;
+  text: string;
 }
 
 /** A short random token that makes each comment's link unique, so a read-back can find it. */
@@ -31,7 +41,8 @@ export function buildCommentAdf(input: {
   text: string;
   /** `text` is required: without it Confluence's notification shows "@unknown" (CONFCLOUD-84905). */
   mention: { accountId: string; displayName: string } | null;
-  link: { href: string; label: string };
+  /** Null for a reply: it belongs to the thread, not to a point on the diagram. */
+  link: { href: string; label: string } | null;
 }) {
   const paragraphs: AdfNode[] = input.text
     .replace(/\r\n/g, '\n')
@@ -53,14 +64,14 @@ export function buildCommentAdf(input: {
       ...(first.content ?? []),
     ];
   }
-  paragraphs.push({
+  if (input.link) paragraphs.push({
     type: 'paragraph',
     content: [{ type: 'text', text: input.link.label, marks: [{ type: 'link', attrs: { href: input.link.href } }] }],
   });
   return { version: 1, type: 'doc', content: paragraphs };
 }
 
-function linkOf(node: AdfNode): { diagramId: string; nonce: string | null } | null {
+function linkOf(node: AdfNode): DiagramLinkData | null {
   for (const mark of node.marks ?? []) {
     const href = mark.type === 'link' ? mark.attrs?.href : undefined;
     const link = typeof href === 'string' ? readDiagramLink(href) : null;
@@ -90,4 +101,14 @@ export function readComment(raw: { id: string; authorId: string; createdAt: stri
     .filter(Boolean)
     .join('\n');
   return { id: raw.id, authorId: raw.authorId, createdAt: raw.createdAt, text, ...link };
+}
+
+/** The plain text of a reply's body. */
+export function replyText(adf: AdfNode): string {
+  return (adf.content ?? []).map(block => plainText(block).trim()).filter(Boolean).join('\n');
+}
+
+/** A reply body: the reader's text only. */
+export function buildReplyAdf(text: string) {
+  return buildCommentAdf({ text, mention: null, link: null });
 }

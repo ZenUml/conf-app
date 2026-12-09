@@ -1,5 +1,5 @@
 <template>
-  <DiagramCommentEntry v-if="commentsEnabled && (!shouldSuppressDuringExport || !exportOpen)" />
+  <DiagramCommentEntry v-if="commentsEnabled && comments && (!shouldSuppressDuringExport || !exportOpen)" :store="comments" />
   <div
     v-if="!shouldSuppressDuringExport || !exportOpen"
     data-testid="feedback-edge"
@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import BugAntIcon from '@heroicons/vue/24/outline/BugAntIcon'
 import ChatBubbleOvalLeftEllipsisIcon from '@heroicons/vue/24/outline/ChatBubbleOvalLeftEllipsisIcon'
 import { openModal } from '@/model/globals/forgeGlobal'
@@ -46,6 +46,7 @@ import { captureFeedbackSurface } from './feedbackCapture'
 import { serveFeedbackCapture } from './feedbackBridge'
 import { feedbackAnalyticsProperties, type FeedbackContext } from './feedbackSession'
 import { createFeedbackTransport } from './feedbackTransport'
+import type { CommentsStore } from '@/features/diagramComments/commentsStore'
 
 const props = withDefaults(defineProps<{
   context: FeedbackContext
@@ -53,14 +54,17 @@ const props = withDefaults(defineProps<{
   captureCurrentView?: typeof captureFeedbackSurface
   suppressDuringExport?: boolean
   /**
-   * Diagram comments (#1047): show the Comment button above this one and call
-   * this one "Report a bug" (owner, 2026-11-14). Viewer surface only.
+   * Diagram comments (#1047, pins), viewer surface only. When the reader may
+   * comment, the Comment button sits above this one and this one is called
+   * "Report a bug" (owner, 2026-11-14).
    */
-  commentsEnabled?: boolean
+  comments?: CommentsStore | null
 }>(), {
   suppressDuringExport: true,
-  commentsEnabled: false,
+  comments: null,
 })
+
+const commentsEnabled = computed(() => !!props.comments?.canComment)
 
 const DiagramCommentEntry = defineAsyncComponent(() => import('@/features/diagramComments/DiagramCommentEntry.vue'))
 

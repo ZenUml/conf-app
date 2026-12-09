@@ -1,4 +1,4 @@
-import { createApp, h, ref } from 'vue'
+import { createApp, h, shallowRef } from 'vue'
 import store from '@/model/store2'
 import { isDiagramCommentsEnabled } from '@/apis/aiTitleFeatureFlag'
 import { getView } from '@/model/globals/forgeGlobal'
@@ -9,6 +9,7 @@ import { requestFeedbackCapture } from './feedbackBridge'
 import { createFeedbackTransport } from './feedbackTransport'
 import { registerAnalyticsSuperProperties } from '@/utils/analytics/trackAnalyticsEvent'
 import type { FeedbackContext } from './feedbackSession'
+import type { CommentsStore } from '@/features/diagramComments/commentsStore'
 
 const HOST_ID = 'zenuml-feedback-host'
 
@@ -18,29 +19,28 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
   container.id = HOST_ID
   document.body.appendChild(container)
   const context = deriveFeedbackContext(forgeContext, store.state.diagram)
-  const commentsAllowed = ref(false)
-  // The Comment button also waits for the diagram's attribution (its id and creator).
+  const comments = shallowRef<CommentsStore | null>(null)
   createApp({
-    render: () => h(FeedbackHost, { context, commentsEnabled: commentsAllowed.value && !!store.state.diagramAttribution }),
+    render: () => h(FeedbackHost, { context, comments: comments.value }),
   }).mount(container)
   if (context.surface === 'viewer') {
-    // A rejection (flag or permission lookup failed) leaves the button off and reaches the global error handler.
-    void offerDiagramComments(forgeContext).then(allowed => { commentsAllowed.value = allowed })
+    // A rejection (flag, permission or comment lookup failed) leaves comments off and reaches the global error handler.
+    void offerDiagramComments(forgeContext).then(started => { comments.value = started })
   }
 }
 
 /**
- * Diagram comments (#1047) are offered to a signed-in viewer who may comment on
- * the host page. The flag is read first: with it off, no comments code loads and
- * no permission request is made. Not in the Confluence page editor
- * (`extension.isEditing`): the page there is an unsaved edit, and a back-link
- * would point at the editor.
+ * Diagram comments (#1047, pins) start for a signed-in viewer. The flag is read
+ * first: with it off, no comments code loads and no Confluence request is made.
+ * A reader who cannot comment still sees pins and threads (no Comment button,
+ * no reply box). Not in the Confluence page editor (`extension.isEditing`): the
+ * page there is an unsaved edit, and a back-link would point at the editor.
  */
-async function offerDiagramComments(forgeContext: Record<string, any>): Promise<boolean> {
-  if (!forgeContext.accountId || forgeContext.extension?.isEditing === true) return false
-  if (!(await isDiagramCommentsEnabled())) return false
-  const { canCommentOn, commentHostOf } = await import('@/features/diagramComments/confluenceComments')
-  return canCommentOn(commentHostOf(forgeContext))
+async function offerDiagramComments(forgeContext: Record<string, any>): Promise<CommentsStore | null> {
+  if (!forgeContext.accountId || forgeContext.extension?.isEditing === true) return null
+  if (!(await isDiagramCommentsEnabled())) return null
+  const { startDiagramComments } = await import('@/features/diagramComments/mountDiagramComments')
+  return startDiagramComments(forgeContext)
 }
 
 function isFeedbackContext(value: unknown): value is FeedbackContext {

@@ -38,6 +38,9 @@ export interface EventMap {
   'viewerContentReady': [ready: { element: HTMLElement; macroType: MacroTypeValue }];
   'updateContent': [diagram: Diagram];
   'open-feedback': [];
+  // Diagram comments (#1047): what the viewer shows now, so pins match it.
+  'diagram-graph-page': [index: number];
+  'diagram-layout-refined': [on: boolean];
 }
 
 export type EventName = keyof EventMap;

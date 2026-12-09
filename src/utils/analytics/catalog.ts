@@ -1573,19 +1573,24 @@ export type AnalyticsEventName =
   // the round trip took; a value near the TTL is a page slow enough that the
   // next one would have missed it.
   | "diagram_revealed"
-  // Diagram comments (#1047, feature_area "diagram_comments", surface "modal").
-  // panel_opened fires when the Comment button's modal mounts; load_failed when
-  // it could not read the comments or their authors (http_status when
-  // Confluence answered). posted carries has_creator_mention (false when the
-  // creator is an app account or unknown) and is_read_back (true when the post
-  // got a 5xx or no answer and the read-back found it). post_failed carries
-  // failure_reason: rejected (4xx, nothing saved), not_saved (uncertain answer,
-  // read-back did not find it), unconfirmed (the read-back itself failed).
-  // Never the comment text, an author or an account id.
-  | "diagram_comment_panel_opened"
+  // Diagram comments (#1047, pins; feature_area "diagram_comments"; surface
+  // "viewer" in the macro, "modal" in the small-macro Forge modal).
+  // thread_opened: a pin or list row opened a thread. load_failed: the
+  // comments, the page property or the authors could not be read (http_status
+  // when Confluence answered). posted: comment_kind thread | reply; a thread
+  // also carries has_pin (false for list-only types) and has_creator_mention;
+  // is_read_back is true when the post got a 5xx or no answer and the
+  // read-back found it. post_failed: comment_kind and failure_reason rejected
+  // (4xx, nothing saved), not_saved (uncertain answer, read-back did not find
+  // it), unconfirmed (the read-back itself failed). state_changed and
+  // state_change_failed: state_change resolved | reopened | pin_moved (the
+  // page property write). Never the comment text, an author or an account id.
+  | "diagram_comment_thread_opened"
   | "diagram_comment_load_failed"
   | "diagram_comment_posted"
   | "diagram_comment_post_failed"
+  | "diagram_comment_state_changed"
+  | "diagram_comment_state_change_failed"
   // Two independent producers, disambiguated by `failure_stage` (reliability
   // audit 2026-08-06 §3/§4/§12 items 1-2, conf-app#149/#150):
   // - unset/'syntax': GenericViewer's `$store.state.error` watcher — client-

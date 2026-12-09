@@ -1,11 +1,11 @@
 import { createApp } from 'vue'
-import DiagramCommentsPanel from './DiagramCommentsPanel.vue'
-import type { CommentsModalContext } from './constants'
+import CommentsModal from './CommentsModal.vue'
+import type { CommentsModalContext } from './commentsModal'
 
-/** Mount the comments panel in the Forge modal the Comment button opened. */
+/** Mount panel F in the Forge modal a macro opened (thread, composer or list). */
 export function mountCommentsModal(forgeContext: Record<string, any>): void {
   const context = forgeContext.extension.modal.comments as CommentsModalContext
   const container = document.getElementById('app')
   if (!container) throw new Error('Diagram comments modal root not found')
-  createApp(DiagramCommentsPanel, { context }).mount(container)
+  createApp(CommentsModal, { context }).mount(container)
 }

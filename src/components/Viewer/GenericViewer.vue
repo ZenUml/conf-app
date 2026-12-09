@@ -441,6 +441,9 @@
           </div>
         </div>
         <slot name="viewer-sidebar"></slot>
+        <!-- Diagram comments (#1047, panel D): the list teleports in here, and
+             the diagram re-fits to the remaining width. Empty otherwise. -->
+        <div v-if="!isFullscreenMode" id="zenuml-comments-sidebar" class="viewer-comments-sidebar"></div>
         <!-- Fullscreen Connect rail (design §5.1, §9) — only mounted when the
              relay sessions are on, the diagram type is MVP-supported, and we're actually
              in the Fullscreen modal. See connectToAgent()'s comment: this
@@ -1208,6 +1211,10 @@ export default {
     },
   },
   watch: {
+    // Diagram comments (#1047): a pin placed on the Refined layout belongs to that picture.
+    magicActive(on) {
+      EventBus.$emit('diagram-layout-refined', on);
+    },
     // Button test, treatment arm: ask Confluence once whether this person can
     // edit the page (see connectMcpPinned). Control never asks.
     connectMcpPinQuery: {
@@ -3513,6 +3520,10 @@ export default {
 }
 
 .viewer-body--with-sidebar { display: flex; }
+.viewer-body:has(> .viewer-comments-sidebar:not(:empty)) { display: flex; }
+.viewer-body:has(> .viewer-comments-sidebar:not(:empty)) > .viewer-surface { flex: 1 1 auto; min-width: 0; }
+.viewer-comments-sidebar:empty { display: none; }
+.viewer-comments-sidebar { flex: none; display: flex; }
 .viewer-frame--fullscreen .viewer-body--with-sidebar { flex-direction: row; }
 .viewer-body--with-sidebar > .viewer-surface { flex: 1 1 auto; min-width: 0; }
 </style>

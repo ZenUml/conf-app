@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、49 个 Interface**（编号到 F82，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记；F82 与 Interface `diagram-comments-panel` 于 2026-12-10 在基线 `fd9729dcc` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、49 个 Interface**（编号到 F82，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记；F82 与 Interface `diagram-comments-panel` 于 2026-12-10 在基线 `fd9729dcc` 上登记；同日（PR #1575 改为图上钉评论）该 Interface 改为 `diagram-comments-modal`。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -57,7 +57,7 @@
 | CMD | `connect-mcp-dialog` — Connect MCP 设置框 | 复制 MCP 接入命令、URL 和带上下文的 prompt。 | [src/components/AgentLink/ConnectMcpDialog.vue:1](src/components/AgentLink/ConnectMcpDialog.vue#L1) |
 | RC | `fullscreen-recovery` — Fullscreen 恢复申请界面 | 申请、开启临时访问、剩余期限与后续请求；嵌套于 FV 的 RecoveryHost 或 PU 的 fullscreen_request 视图，Lite 独立策略。 | [src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1) |
 | FD | `feedback-dialog` — 反馈报告框 | 文字、可选图片、上下文披露、提交结果与支持入口。 | [src/features/feedback/FeedbackDialog.vue:1](src/features/feedback/FeedbackDialog.vue#L1) |
-| DCP | `diagram-comments-panel` — 图上评论面板 | 查看器右侧 Comment 按钮打开的 Forge medium modal：列出页面上链接到本图的评论、计数、一个发表输入框；回复、编辑、删除在 Confluence 原生评论区。 | [src/features/diagramComments/DiagramCommentsPanel.vue:1](src/features/diagramComments/DiagramCommentsPanel.vue#L1) |
+| DCP | `diagram-comments-modal` — 图上评论 modal | 宏太小、放不下 360 × 240 的评论卡片时打开的 Forge large modal（`macroMode: 'diagram-comments'`）：左边是带钉的图片，右边是线程、新评论或评论列表。宏宽度不足 640px 时列表也在这里打开。 | [src/features/diagramComments/CommentsModal.vue:1](src/features/diagramComments/CommentsModal.vue#L1) |
 | OS | `oauth-consent` — 外部授权页面 | Atlassian 登录、客户端同意、拒绝、账户切换。 | [functions/agent-link/oauth/consent.ts:43](functions/agent-link/oauth/consent.ts#L43) |
 | MAV | `mcp-app-view` — MCP Apps 图表视图 | ChatGPT 等 MCP 宿主 iframe 内的工具结果图表。 | [src/mcp-app-view.ts:201](src/mcp-app-view.ts#L201) |
 | ESP | `external-share-preview` — 分享链接预览页 | 签名票据的临时 PNG/HTML 预览和 Confluence 回链。 | [functions/d/[[path]].ts:23](functions/d/[[path]].ts#L23) |
@@ -216,7 +216,7 @@
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
-| Feature | EX • export-workspace | CMD • connect-mcp-dialog | RC • fullscreen-recovery | FD • feedback-dialog | OS • oauth-consent | AM • external-agent | DCP • diagram-comments-panel |
+| Feature | EX • export-workspace | CMD • connect-mcp-dialog | RC • fullscreen-recovery | FD • feedback-dialog | OS • oauth-consent | AM • external-agent | DCP • diagram-comments-modal |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [F01 创建宏内容](#f01) | · | · | · | · | · | G | · |
 | [F02 编辑宏内容](#f02) | · | · | · | · | · | G | · |
@@ -235,7 +235,7 @@
 | [F66 Agent 发现与读取](#f66) | · | · | · | · | · | G | · |
 | [F67 Agent 创建、更新和页面写入](#f67) | · | · | · | · | · | G | · |
 | [F68 MCP Apps 工具结果预览](#f68) | · | · | · | · | · | ↗ | · |
-| [F82 图上评论](#f82) | · | · | · | · | · | · | ● |
+| [F82 图上评论](#f82) | · | · | · | G | · | · | ● |
 
 ## 矩阵 E · 运维入口
 
@@ -894,7 +894,7 @@
 
 **契约与边界**：真实安装由 feedbackSurfaceForContext 判定；排除 contentBylineItem/pageBanner/Home feed，因此保留父 byline 类型的 modal 也可能被排除。图片只能一张，可预览/重拍/替换/删除；current-view capture 限当前 ZenUML 视图。支持 handoff 与失败重试。 API Dashboard 的 viewer modal 若仍带 spacePage 上下文，也会按 dashboard 分类。宏 moduleKey 判定涵盖 PEP／EV；Diagramly Admin 在保留 globalSettings 的生成包中也安装反馈宿主，并归为 get_started。DA 的 G 保留 CI／本地 wizard 差异。此处确认分类和安装接线，新增宿主中的按钮、截图与提交交互**待 UI 验证**。 FRA 表示反馈 API 的验证和存储契约，按 FIT 身份、报告／截图字段、存储可用性区分失败；截图许可与用户填写仍在 FD。组件提交成功不覆盖所有真实 FIT／网关错误。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
-**与图上评论并列（F82）**：`diagram-comments-enabled` 打开、读者有评论权限且查看器已发布图的 attribution 时，`inline-viewer`／`embedded-viewer` 右侧多一个 Comment 按钮（在本按钮上方），本按钮改名 “Report a bug”（图标换成虫子，展开宽度 124px）；打开的仍是同一个反馈对话框，`feedback_report_opened` 不加属性。开关关闭或条件不满足时按钮、文案、CSS 和事件与之前完全相同。验证状态：单元测试（`FeedbackHost.spec.ts`、`mountFeedback.comments.spec.ts`）与 Storybook `Viewer/DiagramComments` 的 EdgeButtons／EdgeButtonsFlagOff。
+**与图上评论并列（F82）**：`diagram-comments-enabled` 打开、读者有评论权限且查看器已发布图的 attribution 时，`inline-viewer`／`embedded-viewer` 右侧多一个 Comment 按钮（在本按钮上方，带打开线程数），本按钮改名 “Report a bug”（图标换成虫子，展开宽度 124px）；打开的仍是同一个反馈对话框，`feedback_report_opened` 不加属性。开关关闭或条件不满足时按钮、文案、CSS 和事件与之前完全相同。验证状态：单元测试（`FeedbackHost.spec.ts`、`mountFeedback.comments.spec.ts`）与 Storybook `Viewer/DiagramComments` 的 A_AtRest、A_ReaderWithoutCommentPermission、EdgeButtonsFlagOff。
 
 **保存失败提示入口（ADR-0013 5.9 R1）**：`local-first-sync-enabled` 打开时，Publish 被拒绝的提示有 "Send feedback" 按钮，发 EventBus `open-feedback`，由已安装的 FeedbackHost 打开同一个对话框；没有反馈宿主时不显示该按钮。验证状态：单元测试覆盖（`FeedbackHost.spec.ts`、`saveFailureNotice.spec.ts`）。
 
@@ -1184,21 +1184,26 @@
 <a id="f82"></a>
 ### F82 · 图上评论 — `diagram-comments`
 
-**能力**：读者在查看器里对一张图发评论。评论是宿主页面（或博客文章）的 footer comment，正文最后一行是回到本宏的链接（F81 的链接格式）；面板只列出链接到本图的评论和数量，并提供一个输入框。回复、编辑、删除在 Confluence 原生评论区完成（每条评论的 “Open in Confluence”）。issue #1047 第 2 步。
+**能力**：读者在查看器里把评论钉在图上（Figma／Miro 式）。评论是宿主页面（或博客文章）的 footer comment，正文最后一行 “On diagram” 链接回到本宏（F81 的链接格式），链接参数里带钉的位置；钉以第一个评论者的首字母和评论数显示在图上，点开是线程卡片（回复、Resolve、Move pin、Copy link），右侧列表分 Open／Resolved。issue #1047 第 2 步，设计见 Figma Conf App 节点 849:553 面板 A–H。
 
-**交互面**：`inline-viewer` G、`embedded-viewer` G（入口：右侧 Comment 按钮）；`diagram-comments-panel` ●（Forge medium modal，`macroMode: 'diagram-comments'`）。`fullscreen-viewer`、编辑器、页面编辑器里的宏预览（`extension.isEditing`）、匿名读者没有入口。
+**交互面**：`inline-viewer` G、`embedded-viewer` G（Comment 按钮、钉、线程卡片、列表都在查看器里）；`diagram-comments-modal` ●（宏太小时的 Forge modal）；`feedback-dialog` G（反馈按钮改名 “Report a bug”）。`fullscreen-viewer`（v1 不显示钉）、编辑器、页面编辑器里的宏预览（`extension.isEditing`）、匿名读者没有入口。
 
 **契约与边界**：
-- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面（`feedbackSurfaceForContext` = `viewer`）和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。代价（2026-12-10 实测，单宏页面）：开关读取本身在 Lite／Diagramly 查看器上是每个宏 iframe 新增一次 `client/feature-flags` 请求（`main` 的查看器不读任何开关；Full 查看器已为 license notice 初始化同一客户端）；开关打开时再加一次 `operations`。
-- 权限：渲染按钮前读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`，有 `create comment` 才显示；访客或只读读者看不到入口，没有“发了才 403”的流程。按钮还要等查看器发布 `diagramAttribution`（图的 id 和创建者）。
-- 存储：`POST /wiki/api/v2/footer-comments`，页面用 `pageId`，博客文章用 `blogPostId`；Embed 的评论挂在宿主页，链接里的 `zenumlDiagram` 是被嵌入图的 id。
-- 提及：每条新评论 @ 图的创建者（custom content `authorId`，经 `users-bulk` 取名字和 `accountType`）。创建者是 app 账号（示例页、Lite→Full 转换用 asApp 写的图）时不 @；Confluence 没有返回创建者时也不 @。面板底部一行说明会 @ 谁或为什么不 @。
-- 结果不确定（5xx 或桥接调用没有回答）：先读回评论，按链接里的随机串 `zn` 查找；找到算已发表，找不到才提示重试；读回本身失败时提示“无法确认”，不提示重试。4xx 是拒绝，不读回。
-- 列表：按创建时间倒序，跟随 `_links.next` 读完所有页；不读回复，不缓存。
-- 事件：`diagram_comment_panel_opened`、`diagram_comment_load_failed`、`diagram_comment_posted`（`has_creator_mention`、`is_read_back`）、`diagram_comment_post_failed`（`failure_reason` = rejected／not_saved／unconfirmed，`http_status`）；不发评论文字、作者或账号 id。
-- **验证状态（本 PR）**：单元测试覆盖链接、正文、读写、读回、权限门、页面编辑器无入口和开关关闭不加载评论代码；Storybook `Viewer/DiagramComments`；真实产品证据（Lite，PR 环境 whimet6 与 lite-dev PR slot）见 PR #1575。Full、Diagramly 未在真实产品上验证。
+- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。
+- 权限：读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`。有 `create comment` 才有 Comment 按钮和回复框；有 `update page|blogpost` 才有 Resolve／Reopen 和 Move pin。没有评论权限的读者仍看到钉和线程；匿名读者什么都看不到。
+- 钉的数据（URL 参数，按名读取，未知参数忽略）：`px`、`py` 是钉在绘图框内的百分比（0–100，两位小数），绘图框按渲染器取：sequence 用 `.frame`，Mermaid／PlantUML 用 svg-pan-zoom 的 `.svg-pan-zoom_viewport`，Graph 用 `.graph-viewer-canvas svg > g`；`dv` 是发评论时图的版本；可选 `gp`（Graph 页）、`ml=r`（Mermaid 精排布局）。`px`／`py` 缺失或越界时评论不是钉，只在列表里。
+- 类型：sequence、Mermaid、PlantUML、Graph 有钉；OpenAPI、AsyncAPI 只有列表（列表里有新评论框）。Embed 的评论挂在宿主页。
+- Resolve 与移动后的位置：存在页面属性 `zenuml-diagram-comments`（`{threads: {<rootCommentId>: {resolved?, pin?}}}`）。写入用属性版本号：409 时重读、只合并自己的那一条、重试，最多 5 次；不覆盖整张表；不存在的评论的条目在下一次写入时删掉。
+- 过期：图的版本比 `dv` 新（或精排布局状态不同）时钉变成琥珀色虚线并在卡片里提示；作者或页面编辑者可以 Move pin。
+- 小宏：放不下 360 × 240 的卡片时打开 `diagram-comments-modal`；宏小于 480 × 320 时钉缩成 16px 圆点。
+- 读取：`GET /wiki/rest/api/content/{id}/child/comment?depth=all&limit=100`，跟随 `_links.next` 读完全部（超过 100 条也显示所有钉）；回复按 `ancestors[0]` 归到根评论；只取 footer comment。
+- 提及：新线程默认 @ 图的创建者（可删除）；创建者是 app 账号或就是读者本人时不 @。
+- 结果不确定（5xx 或桥接调用没有回答）：先读回（新线程按链接里的 `zn`，回复按作者、正文和时间）；找到算已发表，找不到才提示重试。4xx 是拒绝，不读回。
+- 事件：`diagram_comment_thread_opened`、`diagram_comment_load_failed`、`diagram_comment_posted`（`comment_kind`、`has_pin`）、`diagram_comment_post_failed`、`diagram_comment_state_changed`（`state_change`）、`diagram_comment_state_change_failed`；`surface` = viewer／modal。不发评论文字、作者或账号 id。
+- 不在本 PR：按评论时的版本显示旧图、Fullscreen 里的钉、隐藏钉的开关。
+- **验证状态（本 PR）**：单元测试覆盖链接参数、正文、分页读取、读回、页面属性并发合并、钉的几何换算和卡片定位；Storybook `Viewer/DiagramComments`（A–F、H，带 play 检查）；真实产品证据见 PR #1575。
 
-**代码证据**：[src/features/diagramComments/confluenceComments.ts](src/features/diagramComments/confluenceComments.ts)；[src/features/diagramComments/commentBody.ts](src/features/diagramComments/commentBody.ts)；[src/features/diagramComments/DiagramCommentsPanel.vue](src/features/diagramComments/DiagramCommentsPanel.vue)；[src/features/diagramComments/DiagramCommentEntry.vue](src/features/diagramComments/DiagramCommentEntry.vue)；[src/features/feedback/mountFeedback.ts](src/features/feedback/mountFeedback.ts)；[src/features/feedback/FeedbackHost.vue](src/features/feedback/FeedbackHost.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/apis/aiTitleFeatureFlag.ts](src/apis/aiTitleFeatureFlag.ts)。
+**代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/features/diagramComments/confluenceComments.ts](src/features/diagramComments/confluenceComments.ts)；[src/features/diagramComments/threadState.ts](src/features/diagramComments/threadState.ts)；[src/features/diagramComments/commentsStore.ts](src/features/diagramComments/commentsStore.ts)；[src/features/diagramComments/pinGeometry.ts](src/features/diagramComments/pinGeometry.ts)；[src/features/diagramComments/PinLayer.vue](src/features/diagramComments/PinLayer.vue)；[src/features/diagramComments/CommentsModal.vue](src/features/diagramComments/CommentsModal.vue)；[src/features/diagramComments/mountDiagramComments.ts](src/features/diagramComments/mountDiagramComments.ts)；[src/features/feedback/mountFeedback.ts](src/features/feedback/mountFeedback.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)。
 
 ## 跨 Feature 的共同边界
 

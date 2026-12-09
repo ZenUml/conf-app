@@ -4,7 +4,7 @@
 // the macro. Its last paragraph links back to the diagram; that link is how a
 // comment is tied to one diagram (see commentBody.ts).
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
-import { readComment, type DiagramComment } from './commentBody';
+import { readComment, replyText, type CommentReply, type DiagramComment } from './commentBody';
 
 /** The page or blog post that holds the macro. An Embed's comments go on its host page too. */
 export interface CommentHost {
@@ -33,39 +33,74 @@ async function getJson<T>(url: string, method = 'GET', body?: unknown): Promise<
   return (await res.json()) as T;
 }
 
-/** Whether the current user may add a comment to the host. Decided before the entry renders. */
-export async function canCommentOn(host: CommentHost): Promise<boolean> {
+/** What the current user may do on the host page. Read once, from one `operations` call. */
+export interface CommentPermissions {
+  /** Add comments and replies. */
+  comment: boolean;
+  /** Edit the page: resolve, reopen and move pins (they are kept in a page property). */
+  edit: boolean;
+}
+
+export async function readPermissions(host: CommentHost): Promise<CommentPermissions> {
   const data = await getJson<{ operations: Array<{ operation: string; targetType: string }> }>(
     `/wiki/api/v2/${collection(host)}/${host.id}/operations`,
   );
-  return data.operations.some(op => op.operation === 'create' && op.targetType === 'comment');
+  const has = (operation: string, targetType: string) =>
+    data.operations.some(op => op.operation === operation && op.targetType === targetType);
+  return { comment: has('create', 'comment'), edit: has('update', host.kind) };
 }
 
-interface RawComment {
+/** One diagram comment and the Confluence replies under it. */
+export interface DiagramThread {
+  root: DiagramComment;
+  replies: CommentReply[];
+}
+
+interface RawV1Comment {
   id: string;
-  version: { authorId: string; createdAt: string };
+  ancestors?: Array<{ id: string }>;
+  extensions?: { location?: string };
+  history?: { createdDate?: string; createdBy?: { accountId?: string } };
+  version: { when: string; by?: { accountId?: string } };
   body: { atlas_doc_format: { value: string } };
 }
 
-/** The host's top-level footer comments that link to this diagram, newest first. Reads every page of results. */
-export async function readDiagramComments(host: CommentHost, diagramId: string): Promise<DiagramComment[]> {
-  const comments: DiagramComment[] = [];
+/**
+ * Every diagram thread on the host page, for all its diagrams, oldest first,
+ * with replies. One request per 100 comments: Confluence's v1 child-comment
+ * list returns top-level comments and replies together (depth=all). Footer
+ * comments only; a top-level comment without a diagram link is not a thread.
+ */
+export async function readPageThreads(host: CommentHost): Promise<DiagramThread[]> {
+  const raws: RawV1Comment[] = [];
   let url: string | undefined =
-    `/wiki/api/v2/${collection(host)}/${host.id}/footer-comments?body-format=atlas_doc_format&sort=-created-date&limit=100`;
+    `/wiki/rest/api/content/${host.id}/child/comment?depth=all&limit=100` +
+    '&expand=body.atlas_doc_format,version,ancestors,history,extensions.location';
   while (url) {
-    const data: { results: RawComment[]; _links: { next?: string } } = await getJson(url);
-    for (const raw of data.results) {
-      const comment = readComment({
-        id: raw.id,
-        authorId: raw.version.authorId,
-        createdAt: raw.version.createdAt,
-        adf: JSON.parse(raw.body.atlas_doc_format.value),
-      });
-      if (comment?.diagramId === diagramId) comments.push(comment);
-    }
-    url = data._links.next;
+    const data: { results: RawV1Comment[]; _links: { next?: string } } = await getJson(url);
+    raws.push(...data.results);
+    // v1 `next` is relative to /wiki.
+    url = data._links.next ? `/wiki${data._links.next.replace(/^\/wiki/, '')}` : undefined;
   }
-  return comments;
+  const authorOf = (raw: RawV1Comment) => raw.history?.createdBy?.accountId ?? raw.version.by?.accountId ?? '';
+  const createdOf = (raw: RawV1Comment) => raw.history?.createdDate ?? raw.version.when;
+  const adfOf = (raw: RawV1Comment) => JSON.parse(raw.body.atlas_doc_format.value);
+
+  const threads = new Map<string, DiagramThread>();
+  for (const raw of raws) {
+    if ((raw.extensions?.location ?? 'footer') !== 'footer' || raw.ancestors?.length) continue;
+    const root = readComment({ id: raw.id, authorId: authorOf(raw), createdAt: createdOf(raw), adf: adfOf(raw) });
+    if (root) threads.set(root.id, { root, replies: [] });
+  }
+  for (const raw of raws) {
+    const rootId = raw.ancestors?.[0]?.id;
+    const thread = rootId ? threads.get(rootId) : undefined;
+    if (thread) thread.replies.push({ id: raw.id, authorId: authorOf(raw), createdAt: createdOf(raw), text: replyText(adfOf(raw)) });
+  }
+  const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
+  const list = [...threads.values()].sort((a, b) => byTime(a.root, b.root));
+  for (const thread of list) thread.replies.sort(byTime);
+  return list;
 }
 
 export interface ConfluenceUser {
@@ -119,6 +154,36 @@ export async function postDiagramComment(
     // No answer (the bridge failed or timed out): the comment may or may not exist. Read back below.
     console.warn('[diagram comments] post got no answer; reading back', error);
   }
-  const saved = (await readDiagramComments(host, diagramId)).some(c => c.nonce === nonce);
+  const saved = (await readPageThreads(host)).some(t => t.root.diagramId === diagramId && t.root.nonce === nonce);
+  return saved ? { kind: 'posted', readBack: true } : { kind: 'not_saved', ...(status ? { status } : {}) };
+}
+
+/**
+ * Post a reply to a thread. A reply has no link, so an uncertain answer is
+ * read back by its author and exact text among the thread's replies that are
+ * newer than `since`.
+ */
+export async function postReply(
+  host: CommentHost,
+  rootId: string,
+  author: string,
+  text: string,
+  adf: unknown,
+  since: string,
+): Promise<PostOutcome> {
+  let status: number | undefined;
+  try {
+    const res = await requestConfluenceJson('/wiki/api/v2/footer-comments', 'POST', {
+      parentCommentId: rootId,
+      body: { representation: 'atlas_doc_format', value: JSON.stringify(adf) },
+    });
+    if (res.ok) return { kind: 'posted', readBack: false };
+    if (res.status < 500) return { kind: 'rejected', status: res.status };
+    status = res.status;
+  } catch (error) {
+    console.warn('[diagram comments] reply got no answer; reading back', error);
+  }
+  const thread = (await readPageThreads(host)).find(t => t.root.id === rootId);
+  const saved = thread?.replies.some(r => r.authorId === author && r.text === text.trim() && r.createdAt >= since);
   return saved ? { kind: 'posted', readBack: true } : { kind: 'not_saved', ...(status ? { status } : {}) };
 }

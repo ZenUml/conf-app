@@ -1,0 +1,343 @@
+// The comments of one diagram in one macro (#1047, pins): what is loaded, what
+// the reader is doing (placing a pin, reading a thread, browsing the list), and
+// the writes. The pin layer, the list and the Forge modal all render from it.
+import { computed, reactive } from 'vue';
+import { diagramLink, type PinPosition } from '@/features/diagramLink/linkReveal';
+import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import type { AnalyticsProperties } from '@/utils/analytics/types';
+import type { MacroTypeValue } from '@/utils/analytics/catalog';
+import { buildCommentAdf, buildReplyAdf, newNonce } from './commentBody';
+import {
+  ConfluenceStatusError,
+  postDiagramComment,
+  postReply,
+  readPageThreads,
+  readUsers,
+  type CommentHost,
+  type CommentPermissions,
+  type ConfluenceUser,
+  type DiagramThread,
+  type PostOutcome,
+} from './confluenceComments';
+import { readThreadState, updateThreadEntry, type ThreadState } from './threadState';
+
+/** Everything a macro knows about its diagram and reader. Serialisable: the Forge modal gets a copy. */
+export interface CommentsSetup {
+  host: CommentHost;
+  /** The host page's url (forgeContext.extension.location). */
+  pageUrl: string;
+  localId: string;
+  /** The diagram's custom content id. For an Embed, the embedded diagram's. */
+  diagramId: string;
+  diagramTitle: string;
+  /** The version the reader sees; a pin placed on another version is "stale". */
+  diagramVersion?: number;
+  creatorAccountId?: string;
+  macroType: MacroTypeValue;
+  /** The reader's accountId. */
+  me: string;
+  /** False for OpenAPI and AsyncAPI: list only. */
+  pins: boolean;
+  permissions: CommentPermissions;
+  /** draw.io / Graph page shown now (0-based). */
+  graphPage?: number;
+  /** Mermaid Refined layout shown now. */
+  refined?: boolean;
+}
+
+export interface ViewThread extends DiagramThread {
+  /** Where the pin is drawn: moved position, else the link's. Null: list only. */
+  pin: PinPosition | null;
+  resolved: boolean;
+  /** Placed on another diagram version or layout: drawn amber and dashed, with a notice. */
+  stale: boolean;
+  /** Placed on another draw.io page: listed, not drawn here. */
+  elsewhere: boolean;
+}
+
+export type Notice = { threadId: string | null; text: string } | null;
+
+export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'modal' = 'viewer') {
+  const state = reactive({
+    status: 'loading' as 'loading' | 'ready' | 'error',
+    threads: [] as DiagramThread[],
+    /** Every diagram thread id on the page (all diagrams), from the last complete read. */
+    liveIds: null as Set<string> | null,
+    threadState: { threads: {} } as ThreadState,
+    users: new Map<string, ConfluenceUser>(),
+    /** Comment mode: the next click on the diagram drops a pin. */
+    placing: false,
+    /** The pin dropped in comment mode, waiting for its first comment. */
+    draftPin: null as PinPosition | null,
+    selectedId: null as string | null,
+    /** The selected thread's pin is being moved: the next click places it. */
+    moving: false,
+    listOpen: false,
+    listTab: 'open' as 'open' | 'resolved',
+    /** Hovered or focused in the list or on the diagram: highlighted in both. */
+    highlightId: null as string | null,
+    busy: false,
+    notice: null as Notice,
+  });
+
+  const base = (): AnalyticsProperties => ({ feature_area: 'diagram_comments', surface, macro_type: setup.macroType });
+  const statusOf = (error: unknown) => (error instanceof ConfluenceStatusError ? { http_status: error.status } : {});
+
+  const view = computed<ViewThread[]>(() =>
+    state.threads.map(thread => {
+      const entry = state.threadState.threads[thread.root.id] ?? {};
+      const pin = setup.pins ? (entry.pin ?? thread.root.pin) : null;
+      const elsewhere = !!pin && (pin.graphPage ?? 0) !== (setup.graphPage ?? 0);
+      const stale = !!pin && (
+        (pin.dv !== undefined && setup.diagramVersion !== undefined && pin.dv !== setup.diagramVersion)
+        || !!pin.refined !== !!setup.refined
+      );
+      return { ...thread, pin, resolved: !!entry.resolved, stale, elsewhere };
+    }),
+  );
+  const open = computed(() => view.value.filter(t => !t.resolved));
+  const resolved = computed(() => view.value.filter(t => t.resolved));
+  /** Pins drawn on the diagram: open threads with a position on this page. */
+  const pinned = computed(() => open.value.filter(t => t.pin && !t.elsewhere));
+  const selected = computed(() => view.value.find(t => t.root.id === state.selectedId) ?? null);
+
+  const creator = computed(() => (setup.creatorAccountId ? state.users.get(setup.creatorAccountId) : undefined));
+  /** Auto-mention on a new thread: the creator, unless an app made the diagram or the reader is the creator. */
+  const suggestedMention = computed(() => {
+    const user = creator.value;
+    if (!user || user.accountType === 'app' || user.accountId === setup.me) return null;
+    return user;
+  });
+  const canReply = setup.permissions.comment;
+  const canResolve = setup.permissions.edit;
+  /** Move a pin: page editors (the thread author too, when they can edit the page). */
+  const canMove = (thread: ViewThread) => setup.pins && setup.permissions.edit && !!thread.pin;
+
+  async function load() {
+    state.status = 'loading';
+    try {
+      const [all, threadState] = await Promise.all([readPageThreads(setup.host), readThreadState(setup.host)]);
+      const mine = all.filter(t => t.root.diagramId === setup.diagramId);
+      const ids = mine.flatMap(t => [t.root.authorId, ...t.replies.map(r => r.authorId)]);
+      state.users = await readUsers([setup.me, ...(setup.creatorAccountId ? [setup.creatorAccountId] : []), ...ids]);
+      state.threads = mine;
+      state.liveIds = new Set(all.map(t => t.root.id));
+      state.threadState = threadState;
+      state.status = 'ready';
+    } catch (error) {
+      console.error('[diagram comments] load failed', error);
+      state.status = 'error';
+      trackAnalyticsEvent('diagram_comment_load_failed', { ...base(), ...statusOf(error) });
+    }
+  }
+
+  function startPlacing() {
+    state.placing = true;
+    state.draftPin = null;
+    state.selectedId = null;
+    state.moving = false;
+    state.notice = null;
+  }
+
+  function stopPlacing() {
+    state.placing = false;
+    state.draftPin = null;
+  }
+
+  function togglePlacing() {
+    if (state.placing) stopPlacing();
+    else startPlacing();
+  }
+
+  /** A click in comment mode (or with Move pin armed) at this share of the diagram. */
+  function placeAt(at: { x: number; y: number }) {
+    const pin: PinPosition = {
+      x: at.x,
+      y: at.y,
+      ...(setup.diagramVersion !== undefined ? { dv: setup.diagramVersion } : {}),
+      ...(setup.graphPage ? { graphPage: setup.graphPage } : {}),
+      ...(setup.refined ? { refined: true } : {}),
+    };
+    if (state.moving && state.selectedId) {
+      void movePin(state.selectedId, pin);
+      return;
+    }
+    if (state.placing) state.draftPin = pin;
+  }
+
+  function select(id: string | null) {
+    state.selectedId = id;
+    state.moving = false;
+    state.notice = null;
+    if (id) {
+      stopPlacing();
+      trackAnalyticsEvent('diagram_comment_thread_opened', base());
+    }
+  }
+
+  function noticeFor(outcome: PostOutcome, threadId: string | null): Notice {
+    if (outcome.kind === 'rejected') {
+      return {
+        threadId,
+        text: outcome.status === 403
+          ? "You don't have permission to comment on this page."
+          : `Confluence didn't accept this comment (HTTP ${outcome.status}). Your text is kept.`,
+      };
+    }
+    return { threadId, text: 'Your comment was not posted. Your text is kept; try again.' };
+  }
+
+  function failed(outcome: PostOutcome, kind: 'thread' | 'reply') {
+    trackAnalyticsEvent('diagram_comment_post_failed', {
+      ...base(),
+      comment_kind: kind,
+      failure_reason: outcome.kind,
+      ...('status' in outcome && outcome.status ? { http_status: outcome.status } : {}),
+    });
+  }
+
+  function unconfirmed(error: unknown, kind: 'thread' | 'reply', threadId: string | null): Notice {
+    console.error('[diagram comments] could not confirm the post', error);
+    trackAnalyticsEvent('diagram_comment_post_failed', { ...base(), comment_kind: kind, failure_reason: 'unconfirmed', ...statusOf(error) });
+    return {
+      threadId,
+      text: "We couldn't confirm whether your comment was posted. Check the page comments in Confluence before posting again.",
+    };
+  }
+
+  /** Post a new thread at the draft pin (or without a pin: list only). True when posted. */
+  async function postThread(text: string, mention: ConfluenceUser | null): Promise<boolean> {
+    const body = text.trim();
+    if (!body || state.busy) return false;
+    state.busy = true;
+    state.notice = null;
+    const nonce = newNonce();
+    const pin = setup.pins ? state.draftPin : null;
+    const adf = buildCommentAdf({
+      text: body,
+      mention,
+      link: {
+        href: diagramLink(setup.pageUrl, { diagramId: setup.diagramId, localId: setup.localId, nonce, pin }),
+        label: `On diagram: ${setup.diagramTitle}${pin ? ' · view at pin' : ''}`,
+      },
+    });
+    try {
+      const outcome = await postDiagramComment(setup.host, setup.diagramId, nonce, adf);
+      if (outcome.kind !== 'posted') {
+        failed(outcome, 'thread');
+        state.notice = noticeFor(outcome, null);
+        return false;
+      }
+      trackAnalyticsEvent('diagram_comment_posted', {
+        ...base(),
+        comment_kind: 'thread',
+        has_pin: !!pin,
+        has_creator_mention: !!mention,
+        is_read_back: outcome.readBack,
+      });
+      await load();
+      const posted = state.threads.find(t => t.root.nonce === nonce);
+      state.placing = false;
+      state.draftPin = null;
+      if (posted) state.selectedId = posted.root.id;
+      return true;
+    } catch (error) {
+      state.notice = unconfirmed(error, 'thread', null);
+      return false;
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function reply(threadId: string, text: string): Promise<boolean> {
+    const body = text.trim();
+    if (!body || state.busy) return false;
+    state.busy = true;
+    state.notice = null;
+    const since = new Date(Date.now() - 60_000).toISOString();
+    try {
+      const outcome = await postReply(setup.host, threadId, setup.me, body, buildReplyAdf(body), since);
+      if (outcome.kind !== 'posted') {
+        failed(outcome, 'reply');
+        state.notice = noticeFor(outcome, threadId);
+        return false;
+      }
+      trackAnalyticsEvent('diagram_comment_posted', { ...base(), comment_kind: 'reply', is_read_back: outcome.readBack });
+      await load();
+      return true;
+    } catch (error) {
+      state.notice = unconfirmed(error, 'reply', threadId);
+      return false;
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function changeEntry(threadId: string, change: 'resolved' | 'reopened' | 'pin_moved', apply: Parameters<typeof updateThreadEntry>[2]) {
+    if (state.busy) return;
+    state.busy = true;
+    state.notice = null;
+    try {
+      state.threadState = await updateThreadEntry(setup.host, threadId, apply, state.liveIds);
+      trackAnalyticsEvent('diagram_comment_state_changed', { ...base(), state_change: change });
+    } catch (error) {
+      console.error('[diagram comments] could not save', change, error);
+      trackAnalyticsEvent('diagram_comment_state_change_failed', { ...base(), state_change: change, ...statusOf(error) });
+      state.notice = { threadId, text: "Couldn't save this change in Confluence. Try again." };
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function resolve(threadId: string) {
+    await changeEntry(threadId, 'resolved', entry => ({ ...entry, resolved: { by: setup.me, at: new Date().toISOString() } }));
+    if (!state.notice && state.selectedId === threadId && !state.listOpen) state.selectedId = null;
+  }
+
+  async function reopen(threadId: string) {
+    await changeEntry(threadId, 'reopened', entry => ({ ...entry, resolved: undefined }));
+  }
+
+  async function movePin(threadId: string, pin: PinPosition) {
+    state.moving = false;
+    await changeEntry(threadId, 'pin_moved', entry => ({ ...entry, pin }));
+  }
+
+  function threadLink(thread: ViewThread): string {
+    return diagramLink(setup.pageUrl, {
+      diagramId: setup.diagramId,
+      localId: setup.localId,
+      nonce: thread.root.nonce ?? thread.root.id,
+      pin: thread.pin,
+    });
+  }
+
+  return {
+    setup,
+    state,
+    view,
+    open,
+    resolved,
+    pinned,
+    selected,
+    suggestedMention,
+    canComment: setup.permissions.comment,
+    canReply,
+    canResolve,
+    canMove,
+    load,
+    startPlacing,
+    stopPlacing,
+    togglePlacing,
+    placeAt,
+    select,
+    postThread,
+    reply,
+    resolve,
+    reopen,
+    movePin,
+    threadLink,
+  };
+}
+
+export type CommentsStore = ReturnType<typeof createCommentsStore>;

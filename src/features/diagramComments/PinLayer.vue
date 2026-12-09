@@ -1,0 +1,323 @@
+<template>
+  <div class="dc-layer" data-testid="diagram-comments-layer">
+    <!-- B: comment mode frames the diagram window; zoom and pan still work. -->
+    <template v-if="framing && clipBox">
+      <div class="dc-frame" data-testid="diagram-comments-frame" :style="boxStyle(clipBox)"></div>
+      <div class="dc-hint" role="status" data-testid="diagram-comments-hint" :style="hintStyle(clipBox)">
+        {{ store.state.moving ? 'Click the new spot for this pin · Esc to cancel' : 'Click anywhere on the diagram to comment · Esc to cancel' }}
+      </div>
+    </template>
+
+    <template v-if="contentBox && clipBox">
+      <CommentPin
+        v-for="pin in visiblePins"
+        :key="pin.thread.root.id"
+        :thread-id="pin.thread.root.id"
+        :x="pin.x"
+        :y="pin.y"
+        :text="initials(nameOf(pin.thread.root.authorId))"
+        :colour="avatarColour(pin.thread.root.authorId)"
+        :count="1 + pin.thread.replies.length"
+        :label="`Comment by ${nameOf(pin.thread.root.authorId)}: ${pin.thread.root.text}`"
+        :selected="store.state.selectedId === pin.thread.root.id"
+        :highlight="store.state.highlightId === pin.thread.root.id"
+        :stale="pin.thread.stale"
+        :dim="framing && store.state.selectedId !== pin.thread.root.id"
+        :dot="small"
+        @select="openThread(pin.thread.root.id)"
+        @hover="on => (store.state.highlightId = on ? pin.thread.root.id : null)"
+      />
+      <CommentPin
+        v-if="draftPoint"
+        thread-id="draft"
+        :x="draftPoint.x"
+        :y="draftPoint.y"
+        :text="initials(nameOf(store.setup.me))"
+        colour="#0c66e4"
+        :count="0"
+        label="New comment"
+        draft
+        :dot="small"
+      />
+    </template>
+
+    <div
+      v-if="cardPlace"
+      ref="cardEl"
+      class="dc-card-place"
+      :style="{ left: `${cardPlace.left}px`, top: `${cardPlace.top}px` }"
+    >
+      <ThreadCard
+        class="dc-card-scroll"
+        :style="{ maxHeight: `${room.height}px` }"
+        :key="cardThread?.root.id ?? 'new'"
+        :store="store"
+        :thread="cardThread"
+        closable
+        @close="closeCard"
+        @move="store.state.moving = true"
+        @open-in-confluence="openInConfluence"
+      />
+    </div>
+
+    <Teleport v-if="sidebar && store.state.listOpen" :to="sidebar">
+      <CommentsList class="dc-list-docked" :store="store" closable @close="store.state.listOpen = false" @move="store.state.moving = true" @open-in-confluence="openInConfluence" />
+    </Teleport>
+  </div>
+</template>
+
+<script setup lang="ts">
+// The comments on the diagram in a viewer macro (#1047, pins): panels A-E.
+// Pins sit over the drawing in fixed position, recomputed whenever the
+// drawing moves (zoom, pan, re-fit, re-render). Nothing here is inside the
+// capture root, so Export PNG and Report a bug pictures carry no pins.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import CommentPin from './CommentPin.vue';
+import CommentsList from './CommentsList.vue';
+import ThreadCard from './ThreadCard.vue';
+import type { CommentsStore, ViewThread } from './commentsStore';
+import { CARD_SIZE, COMMENTS_SIDEBAR_ID, LIST_MIN_MACRO_WIDTH, SMALL_MACRO } from './constants';
+import { boxOf, contains, findDiagramSurface, placeCard, toClient, toPercent, type Box, type DiagramSurface } from './pinGeometry';
+import { avatarColour, initials } from './ui';
+import type { ModalView } from './commentsModal';
+
+const props = defineProps<{
+  store: CommentsStore;
+  /** Open panel F (the Forge modal). Supplied by the mount so stories can stub it. */
+  openModal: (view: ModalView) => void;
+  openInConfluence: (commentId: string | null) => void;
+}>();
+
+const store = props.store;
+const contentBox = ref<Box | null>(null);
+const clipBox = ref<Box | null>(null);
+const room = ref({ width: window.innerWidth, height: window.innerHeight });
+const sidebar = ref<HTMLElement | null>(null);
+let surface: DiagramSurface | null = null;
+let frame = 0;
+let mutation: MutationObserver | null = null;
+let resize: ResizeObserver | null = null;
+
+const framing = computed(() => store.state.placing || store.state.moving);
+const small = computed(() => room.value.width < SMALL_MACRO.width || room.value.height < SMALL_MACRO.height);
+
+function measure() {
+  frame = 0;
+  const found = findDiagramSurface();
+  if (found !== surface) {
+    surface = found;
+    resize?.disconnect();
+    if (surface) {
+      resize?.observe(surface.clip);
+      mutation?.observe(surface.clip, { attributes: true, childList: true, subtree: true, attributeFilter: ['transform', 'style', 'width', 'height', 'viewBox'] });
+    }
+  }
+  contentBox.value = surface ? boxOf(surface.content) : null;
+  clipBox.value = surface ? boxOf(surface.clip) : null;
+  room.value = { width: window.innerWidth, height: window.innerHeight };
+  sidebar.value = room.value.width >= LIST_MIN_MACRO_WIDTH ? document.getElementById(COMMENTS_SIDEBAR_ID) : null;
+}
+
+function schedule() {
+  if (!frame) frame = requestAnimationFrame(measure);
+}
+
+const visiblePins = computed(() => {
+  const content = contentBox.value;
+  const clip = clipBox.value;
+  if (!content || !clip) return [];
+  return store.pinned.value
+    .map(thread => ({ thread, ...toClient(content, thread.pin!) }))
+    .filter(pin => contains(clip, pin));
+});
+
+const draftPoint = computed(() => {
+  const pin = store.state.draftPin;
+  return pin && contentBox.value ? toClient(contentBox.value, pin) : null;
+});
+
+/** The thread at a drawn pin, when one is selected. */
+const cardThread = computed<ViewThread | null>(() => {
+  const thread = store.selected.value;
+  return thread && !thread.resolved && thread.pin && !thread.elsewhere ? thread : null;
+});
+
+const anchor = computed(() => {
+  if (store.state.draftPin) return draftPoint.value;
+  const thread = cardThread.value;
+  return thread && contentBox.value ? toClient(contentBox.value, thread.pin!) : null;
+});
+
+// The real card height: a stale notice or a long thread makes it taller than CARD_SIZE.
+const PIN_HALF = 14;
+const cardEl = ref<HTMLElement | null>(null);
+const cardHeight = ref(0);
+const cardResize = new ResizeObserver(() => { cardHeight.value = cardEl.value?.offsetHeight ?? 0; });
+watch(cardEl, (el, old) => {
+  if (old) cardResize.unobserve(old);
+  if (el) cardResize.observe(el);
+});
+
+const cardPlace = computed(() => {
+  if (!anchor.value || (!store.state.draftPin && !cardThread.value)) return null;
+  // Whether the card fits beside the pin is decided on CARD_SIZE; the top is
+  // clamped with the measured height so the whole card stays in the macro.
+  // Measure from the pin's centre (the pin is 28 px, drawn up and right of its point) so the card never covers it.
+  const centre = { x: anchor.value.x + PIN_HALF, y: anchor.value.y - PIN_HALF };
+  const place = placeCard(centre, CARD_SIZE, room.value, PIN_HALF + 8);
+  if (!place) return null;
+  const height = Math.min(Math.max(cardHeight.value, CARD_SIZE.height), room.value.height);
+  return { ...place, top: Math.max(0, Math.min(place.top, room.value.height - height)) };
+});
+
+// Panel F: no room beside the pin, so the thread or the composer opens in the modal.
+watch(
+  () => [store.state.draftPin, store.state.selectedId, cardPlace.value] as const,
+  () => {
+    if (!anchor.value || cardPlace.value) return;
+    if (store.state.draftPin) {
+      const pin = store.state.draftPin;
+      store.stopPlacing();
+      props.openModal({ kind: 'compose', pin: { x: pin.x, y: pin.y } });
+    } else if (cardThread.value) {
+      const id = cardThread.value.root.id;
+      store.select(null);
+      props.openModal({ kind: 'thread', threadId: id });
+    }
+  },
+);
+
+function openThread(id: string) {
+  if (store.state.moving) return;
+  store.select(store.state.selectedId === id ? null : id);
+}
+
+function closeCard() {
+  if (store.state.draftPin) store.stopPlacing();
+  else store.select(null);
+}
+
+/** Comment mode and Move pin: a click (not a drag) on the drawing places the pin. */
+let downAt: { x: number; y: number } | null = null;
+
+function isOurs(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest('.dc-layer, #zenuml-feedback-host, [data-testid="diagram-comments-list"]');
+}
+
+function onPointerDown(event: PointerEvent) {
+  downAt = framing.value && !isOurs(event.target) ? { x: event.clientX, y: event.clientY } : null;
+}
+
+function onClick(event: MouseEvent) {
+  if (!framing.value || isOurs(event.target) || !downAt) {
+    if (!framing.value && cardPlace.value && !isOurs(event.target) && !store.state.draftPin) store.select(null);
+    return;
+  }
+  const moved = Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y);
+  downAt = null;
+  if (moved > 4 || !clipBox.value || !contains(clipBox.value, { x: event.clientX, y: event.clientY })) return;
+  // The click is ours: keep it from the diagram (a ZenUML name would start editing).
+  event.preventDefault();
+  event.stopPropagation();
+  const at = contentBox.value && toPercent(contentBox.value, event.clientX, event.clientY);
+  if (at) store.placeAt(at);
+}
+
+function isTyping(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+function onKey(event: KeyboardEvent) {
+  if (isTyping(event.target)) return;
+  if (event.key === 'Escape') {
+    if (store.state.moving) store.state.moving = false;
+    else if (store.state.placing) store.stopPlacing();
+    else if (store.state.selectedId) store.select(null);
+    return;
+  }
+  if ((event.key === 'c' || event.key === 'C') && !event.metaKey && !event.ctrlKey && !event.altKey && store.canComment && store.setup.pins) {
+    event.preventDefault();
+    store.togglePlacing();
+  }
+}
+
+watch(framing, on => document.documentElement.classList.toggle('dc-placing', on));
+
+onMounted(() => {
+  mutation = new MutationObserver(schedule);
+  resize = new ResizeObserver(schedule);
+  resize.observe(document.body);
+  mutation.observe(document.body, { childList: true, subtree: false });
+  window.addEventListener('resize', schedule);
+  window.addEventListener('scroll', schedule, true);
+  window.addEventListener('wheel', schedule, { passive: true, capture: true });
+  window.addEventListener('pointermove', schedule, { passive: true });
+  window.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('keydown', onKey);
+  measure();
+});
+
+onBeforeUnmount(() => {
+  mutation?.disconnect();
+  resize?.disconnect();
+  cardResize.disconnect();
+  cancelAnimationFrame(frame);
+  window.removeEventListener('resize', schedule);
+  window.removeEventListener('scroll', schedule, true);
+  window.removeEventListener('wheel', schedule, true);
+  window.removeEventListener('pointermove', schedule);
+  window.removeEventListener('pointerdown', onPointerDown, true);
+  window.removeEventListener('click', onClick, true);
+  window.removeEventListener('keydown', onKey);
+  document.documentElement.classList.remove('dc-placing');
+});
+
+// The list goes beside the diagram; in a macro narrower than 640 px (or a
+// viewer without the column) it opens in the modal instead (panel D, F).
+// Either way the diagram re-fits, so measure again.
+watch(() => store.state.listOpen, open => {
+  if (open) {
+    measure();
+    if (!sidebar.value) {
+      store.state.listOpen = false;
+      props.openModal({ kind: 'list' });
+      return;
+    }
+  }
+  requestAnimationFrame(schedule);
+});
+
+function nameOf(accountId: string) {
+  return store.state.users.get(accountId)?.displayName ?? '';
+}
+
+function boxStyle(box: Box) {
+  return { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` };
+}
+
+function hintStyle(box: Box) {
+  return { left: `${box.left + box.width / 2}px`, top: `${box.top + box.height - 12}px` };
+}
+</script>
+
+<style scoped>
+.dc-layer { position: fixed; inset: 0; z-index: 10003; pointer-events: none; }
+.dc-frame { position: fixed; box-sizing: border-box; border: 2px solid #0c66e4; border-radius: 4px; pointer-events: none; }
+.dc-hint { position: fixed; transform: translate(-50%, -100%); padding: 6px 12px; border-radius: 14px; background: #172b4d; color: #fff; font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; }
+.dc-card-place { position: fixed; z-index: 10004; pointer-events: auto; }
+.dc-list-docked { margin-right: 32px; } /* clear of the Comment and Report a bug edge buttons */
+.dc-card-scroll { overflow-y: auto; box-sizing: border-box; }
+</style>
+
+<style>
+/* Comment mode: the pointer becomes a pin over the diagram (B). Not scoped: it styles the viewer. */
+html.dc-placing .diagram-viewport,
+html.dc-placing .transform-viewport,
+html.dc-placing .graph-viewport,
+html.dc-placing .diagram-viewport *,
+html.dc-placing .transform-viewport *,
+html.dc-placing .graph-viewport * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M2 22V12a10 10 0 1 1 10 10z' fill='%230c66e4' stroke='white' stroke-width='2'/%3E%3C/svg%3E") 2 22, crosshair;
+}
+</style>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCommentAdf, newNonce, readComment } from './commentBody'
+import { buildCommentAdf, buildReplyAdf, newNonce, readComment, replyText } from './commentBody'
 
 const HREF = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title?zenumlDiagram=9&zenumlLocal=L1&zn=abc'
 const link = { href: HREF, label: 'Diagram: Checkout flow' }
@@ -32,7 +32,7 @@ describe('readComment', () => {
     const adf = buildCommentAdf({ text: 'Is step 3 right?\n\nThanks', mention: { accountId: 'a1', displayName: 'Ada' }, link })
     expect(readComment(raw(adf))).toEqual({
       id: 'c1', authorId: 'u1', createdAt: '2026-12-10T01:00:00.000Z',
-      text: '@Ada Is step 3 right?\nThanks', diagramId: '9', nonce: 'abc',
+      text: '@Ada Is step 3 right?\nThanks', diagramId: '9', nonce: 'abc', pin: null,
     })
   })
 
@@ -46,5 +46,22 @@ describe('newNonce', () => {
   it('is 8 characters and differs between calls', () => {
     expect(newNonce()).toMatch(/^[0-9a-f]{8}$/)
     expect(newNonce()).not.toBe(newNonce())
+  })
+})
+
+describe('pins and replies (#1047, pins)', () => {
+  it('reads the pin out of the back-link', () => {
+    const adf = buildCommentAdf({
+      text: 'Is this async?',
+      mention: null,
+      link: { href: 'https://example.atlassian.net/wiki/x?zenumlDiagram=9&zn=a&px=12.5&py=80&dv=4', label: 'On diagram: Flow · view at pin' },
+    })
+    expect(readComment({ id: 'c1', authorId: 'u1', createdAt: 't', adf })?.pin).toEqual({ x: 12.5, y: 80, dv: 4 })
+  })
+
+  it('a reply carries no back-link line', () => {
+    const adf = buildReplyAdf('Thanks, fixed.')
+    expect(JSON.stringify(adf)).not.toContain('zenumlDiagram')
+    expect(replyText(adf)).toBe('Thanks, fixed.')
   })
 })

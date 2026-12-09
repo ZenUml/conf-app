@@ -131,6 +131,10 @@ export default {
     }
   },
   watch: {
+    // Diagram comments (#1047): pins belong to the draw.io page they were placed on.
+    currentPage(index) {
+      EventBus.$emit('diagram-graph-page', index);
+    },
     effectiveGraphXml() {
       this.renderViewer();
     },

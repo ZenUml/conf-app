@@ -6,6 +6,16 @@
 //   zenumlLocal=<macro localId>      which macro on the page to reveal
 //   dv=<diagram version>, zn=<nonce> optional; they tell two links to the same macro apart
 //
+// A diagram comment's link also carries its pin (#1047, pins):
+//
+//   px, py   the pin's position in percent of the rendered diagram's own box
+//   gp       optional: the draw.io / Graph page the pin was placed on (0-based)
+//   ml       optional: 'r' when placed on Mermaid's Refined layout
+//
+// Links are read by parameter name only. An unknown parameter is ignored, so a
+// later kind of pin (for example one anchored to an element) still reads here
+// as a position pin.
+//
 // Every macro reads its page url from forgeContext.extension.location (it keeps the
 // query string through Confluence's redirect to the titled url, checked on lite-stg
 // 2026-12-09). The macro whose localId is `zenumlLocal` scrolls the page to itself
@@ -17,23 +27,91 @@ const P_DIAGRAM = 'zenumlDiagram';
 const P_LOCAL = 'zenumlLocal';
 const P_VERSION = 'dv';
 const P_NONCE = 'zn';
+const P_X = 'px';
+const P_Y = 'py';
+const P_GRAPH_PAGE = 'gp';
+const P_LAYOUT = 'ml';
+
+/** Where a comment's pin sits: a share of the rendered diagram's box, and the diagram it was placed on. */
+export interface PinPosition {
+  /** 0..100, percent of the diagram's width from its left edge. */
+  x: number;
+  /** 0..100, percent of the diagram's height from its top edge. */
+  y: number;
+  /** The diagram (custom content) version the pin was placed on. */
+  dv?: number;
+  /** draw.io / Graph: the page index the pin was placed on. */
+  graphPage?: number;
+  /** Mermaid: placed on the Refined layout. */
+  refined?: boolean;
+}
+
+export interface DiagramLinkData {
+  diagramId: string;
+  nonce: string | null;
+  /** Null for a link without a valid position: a list-only comment. */
+  pin: PinPosition | null;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function readPercent(value: string | null): number | null {
+  if (value === null || value.trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+function readCount(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined;
+  return Number(value);
+}
 
 /** A link to one macro on a page: the page url without its query or hash, plus the link params. */
-export function diagramLink(pageUrl: string, link: { diagramId: string; localId: string; nonce: string }): string {
+export function diagramLink(
+  pageUrl: string,
+  link: { diagramId: string; localId: string; nonce: string; pin?: PinPosition | null },
+): string {
   const page = new URL(pageUrl);
   const out = new URL(page.origin + page.pathname);
   out.searchParams.set(P_DIAGRAM, link.diagramId);
   out.searchParams.set(P_LOCAL, link.localId);
   out.searchParams.set(P_NONCE, link.nonce);
+  const pin = link.pin;
+  if (pin) {
+    out.searchParams.set(P_X, String(round2(pin.x)));
+    out.searchParams.set(P_Y, String(round2(pin.y)));
+    if (pin.dv !== undefined) out.searchParams.set(P_VERSION, String(pin.dv));
+    if (pin.graphPage !== undefined) out.searchParams.set(P_GRAPH_PAGE, String(pin.graphPage));
+    if (pin.refined) out.searchParams.set(P_LAYOUT, 'r');
+  }
   return out.toString();
 }
 
-/** The diagram and nonce a link names, or null when it is not a diagram link. */
-export function readDiagramLink(href: string): { diagramId: string; nonce: string | null } | null {
+/** What a link names, or null when it is not a diagram link. Unknown parameters are ignored. */
+export function readDiagramLink(href: string): DiagramLinkData | null {
   if (!href.includes(`${P_DIAGRAM}=`) || !URL.canParse(href)) return null;
   const params = new URL(href).searchParams;
   const diagramId = params.get(P_DIAGRAM);
-  return diagramId ? { diagramId, nonce: params.get(P_NONCE) } : null;
+  if (!diagramId) return null;
+  const x = readPercent(params.get(P_X));
+  const y = readPercent(params.get(P_Y));
+  const dv = readCount(params.get(P_VERSION));
+  const graphPage = readCount(params.get(P_GRAPH_PAGE));
+  const pin: PinPosition | null = x === null || y === null ? null : {
+    x,
+    y,
+    ...(dv !== undefined ? { dv } : {}),
+    ...(graphPage !== undefined ? { graphPage } : {}),
+    ...(params.get(P_LAYOUT) === 'r' ? { refined: true } : {}),
+  };
+  return { diagramId, nonce: params.get(P_NONCE), pin };
+}
+
+/** The nonce of the comment a page url links to on THIS macro, so the macro can open that thread. */
+export function linkedThreadNonce(location: string | undefined, localId: string | undefined): string | null {
+  if (!location || !localId || !location.includes(`${P_DIAGRAM}=`) || !URL.canParse(location)) return null;
+  const params = new URL(location).searchParams;
+  return params.get(P_LOCAL) === localId ? params.get(P_NONCE) : null;
 }
 
 /** sessionStorage prefix: one reveal per tab, kept across a reload of the same link. */

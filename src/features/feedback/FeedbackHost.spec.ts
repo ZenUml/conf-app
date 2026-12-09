@@ -1,4 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { computed, markRaw, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import FeedbackHost from './FeedbackHost.vue'
@@ -17,9 +18,9 @@ const context: FeedbackContext = {
   userAccountId: 'account-example', clientDomain: 'example-tenant', spaceName: 'Example space',
   macroUuid: 'macro-example', contentId: 'content-example', customContentId: 'custom-content-example',
 }
-const wrappers: ReturnType<typeof mount>[] = []
-function show(options: Parameters<typeof mount>[1]) {
-  const wrapper = mount(FeedbackHost, options)
+const wrappers: VueWrapper[] = []
+function show(options: { props: Record<string, unknown>; attachTo?: Element | string }): VueWrapper {
+  const wrapper = mount(FeedbackHost as never, options) as VueWrapper
   wrappers.push(wrapper)
   return wrapper
 }
@@ -62,7 +63,15 @@ describe('FeedbackHost', () => {
   })
 
   describe('with diagram comments (#1047)', () => {
-    it('without commentsEnabled: no Comment button, no comments chunk, and the trigger keeps its name', async () => {
+    const fakeComments = (canComment: boolean) => markRaw({
+      canComment,
+      setup: { pins: true },
+      state: reactive({ placing: false, listOpen: false }),
+      open: computed(() => []),
+      togglePlacing: vi.fn(),
+    }) as any
+
+    it('without comments: no Comment button, no comments chunk, and the trigger keeps its name', async () => {
       const wrapper = show({ props: { context } })
       await flushPromises()
       expect(wrapper.find('[data-testid="comment-edge"]').exists()).toBe(false)
@@ -71,11 +80,19 @@ describe('FeedbackHost', () => {
       expect(wrapper.get('[data-testid="feedback-edge"]').classes()).not.toContain('report-bug')
     })
 
-    it('with commentsEnabled: the Comment button sits above, and the trigger becomes "Report a bug"', async () => {
-      const wrapper = show({ props: { context, commentsEnabled: true } })
+    it('a reader who may not comment: no Comment button, the trigger keeps its name', async () => {
+      const wrapper = show({ props: { context, comments: fakeComments(false) } })
       await vi.dynamicImportSettled()
       await flushPromises()
-      expect(wrapper.find('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment')
+      expect(wrapper.find('[data-testid="comment-edge"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="feedback-trigger"]').attributes('aria-label')).toBe('Send feedback')
+    })
+
+    it('a reader who may comment: the Comment button sits above, and the trigger becomes "Report a bug"', async () => {
+      const wrapper = show({ props: { context, comments: fakeComments(true) } })
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C)')
       const trigger = wrapper.get('[data-testid="feedback-trigger"]')
       expect(trigger.attributes('aria-label')).toBe('Report a bug')
       expect(trigger.text()).toBe('Report a bug')

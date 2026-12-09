@@ -1,125 +1,346 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { markRaw } from 'vue'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue'
 import { storyFeedbackContext } from '@/features/feedback/feedbackStoryFixtures'
 import { buildCommentAdf } from './commentBody'
-import DiagramCommentsPanel from './DiagramCommentsPanel.vue'
-import type { CommentsModalContext } from './constants'
+import { createCommentsStore, type CommentsSetup, type CommentsStore } from './commentsStore'
+import { THREAD_STATE_KEY, type ThreadState } from './threadState'
+import PinLayer from './PinLayer.vue'
+import CommentsModal from './CommentsModal.vue'
+import type { CommentsModalContext, DiagramSnapshot } from './commentsModal'
 
-// Diagram comments (#1047, step 2). The panel runs in a Forge medium modal
-// (600 x 520 here); requestConfluence is the Storybook bridge stub.
+// Diagram comments pinned on the diagram (#1047; Figma Conf App 07.08, panels
+// A-F). The macro is a static fixture with the DOM svg-pan-zoom gives a
+// Mermaid or PlantUML diagram, so pins find the drawing the way they do in the
+// product. Confluence is the Storybook bridge stub.
 
 const PAGE_URL = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Checkout+design'
-const context: CommentsModalContext = {
-  host: { id: '123', kind: 'page' },
-  pageUrl: PAGE_URL,
-  localId: 'local-1',
-  diagramId: '9',
-  diagramTitle: 'Checkout flow',
-  creatorAccountId: 'creator-1',
-  macroType: 'mermaid',
-}
-
-function comment(id: string, authorId: string, createdAt: string, text: string, diagramId = '9') {
-  const adf = buildCommentAdf({
-    text,
-    mention: null,
-    link: { href: `${PAGE_URL}?zenumlDiagram=${diagramId}&zenumlLocal=local-1&zn=n${id}`, label: 'Diagram: Checkout flow' },
-  })
-  return { id, version: { authorId, createdAt }, body: { atlas_doc_format: { value: JSON.stringify(adf) } } }
-}
+const NOW = Date.now()
+const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString()
 
 const USERS = [
-  { accountId: 'creator-1', displayName: 'Ada Lovelace', accountType: 'atlassian' },
-  { accountId: 'reader-2', displayName: 'Ben Okafor', accountType: 'atlassian' },
-  { accountId: 'reader-3', displayName: 'Chen Wei', accountType: 'atlassian' },
+  { accountId: 'robert', displayName: 'Robert Lee', accountType: 'atlassian' },
+  { accountId: 'maria', displayName: 'Maria Kowalska', accountType: 'atlassian' },
+  { accountId: 'aiko', displayName: 'Aiko Tanaka', accountType: 'atlassian' },
+  { accountId: 'peng', displayName: 'Peng Xiao', accountType: 'atlassian' },
 ]
-const APP_CREATOR = { accountId: 'creator-1', displayName: 'ZenUML Mermaid & Sequence Diagrams Lite', accountType: 'app' }
 
-function stub(opts: { comments?: unknown[]; listStatus?: number; postStatus?: number; creator?: typeof APP_CREATOR }) {
+function root(id: string, author: string, hours: number, text: string, pin: string) {
+  return {
+    id,
+    ancestors: [],
+    extensions: { location: 'footer' },
+    history: { createdDate: ago(hours), createdBy: { accountId: author } },
+    version: { when: ago(hours) },
+    body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({
+      text,
+      mention: null,
+      link: { href: `${PAGE_URL}?zenumlDiagram=9&zenumlLocal=L1&zn=n${id}${pin}`, label: 'On diagram: Checkout — order flow · view at pin' },
+    })) } },
+  }
+}
+
+function reply(id: string, parent: string, author: string, hours: number, text: string) {
+  return {
+    id,
+    ancestors: [{ id: parent }],
+    extensions: { location: 'footer' },
+    history: { createdDate: ago(hours), createdBy: { accountId: author } },
+    version: { when: ago(hours) },
+    body: { atlas_doc_format: { value: JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }) } },
+  }
+}
+
+const COMMENTS = [
+  root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=27&py=14&dv=4'),
+  reply('11', '1', 'maria', 24, 'Schema check only. Stock is checked in Order Service.'),
+  reply('12', '1', 'peng', 3, 'Added a note on the arrow. OK to resolve?'),
+  root('2', 'maria', 24, 'Should charge be idempotent on retry?', '&px=73&py=32&dv=4'),
+  root('3', 'aiko', 5, 'Which provider is this, Stripe or Adyen?', '&px=93&py=4&dv=4'),
+  root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4'),
+  root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3'),
+]
+const RESOLVED: ThreadState = { threads: { 4: { resolved: { by: 'robert', at: ago(2) } }, 5: { resolved: { by: 'robert', at: ago(2) } } } }
+
+function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: number } = {}) {
   resetStubResponses()
   stubResponses.confluence = [
-    {
-      match: 'pages/123/footer-comments',
-      status: opts.listStatus ?? 200,
-      body: { results: opts.comments ?? [], _links: {} },
-    },
-    { match: 'api/v2/footer-comments', status: opts.postStatus ?? 200, body: { id: 'new' } },
-    { match: 'users-bulk', body: { results: opts.creator ? [opts.creator, ...USERS.slice(1)] : USERS } },
+    { match: '/child/comment', body: { results: opts.comments ?? COMMENTS, _links: {} } },
+    { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? RESOLVED }] } },
+    { match: 'api/v2/footer-comments', status: opts.postStatus ?? 201, body: { id: 'new' } },
+    { match: 'users-bulk', body: { results: USERS } },
   ]
 }
 
-const LISTED = [
-  comment('3', 'reader-3', '2026-12-09T22:15:00.000Z', '@Ada Lovelace Does the retry arrow go back to Payment or to Cart?'),
-  comment('2', 'reader-2', '2026-12-08T03:40:00.000Z', 'The timeout box is missing from the legend.\nCan we add it?'),
-  comment('1', 'creator-1', '2026-12-05T09:05:00.000Z', 'Updated after the design review.'),
-  comment('0', 'reader-2', '2026-12-04T09:05:00.000Z', 'About a different diagram on the page.', 'other'),
-]
+const baseSetup = (over: Partial<CommentsSetup> = {}): CommentsSetup => ({
+  host: { id: '123', kind: 'page' },
+  pageUrl: PAGE_URL,
+  localId: 'L1',
+  diagramId: '9',
+  diagramTitle: 'Checkout — order flow',
+  diagramVersion: 4,
+  creatorAccountId: 'robert',
+  macroType: 'mermaid',
+  me: 'peng',
+  pins: true,
+  permissions: { comment: true, edit: true },
+  ...over,
+})
 
-const meta: Meta<typeof DiagramCommentsPanel> = {
+/** A sequence diagram drawn the way svg-pan-zoom leaves a Mermaid one: an svg window and a moving group. */
+const DIAGRAM_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 720 340" preserveAspectRatio="xMidYMin meet" style="display:block">
+  <g class="svg-pan-zoom_viewport" transform="matrix(1,0,0,1,40,20)">
+    <g font-family="-apple-system, Segoe UI, sans-serif" font-size="12" fill="#172b4d">
+      ${['Client', 'API Gateway', 'Order Service', 'Payment'].map((name, i) => `
+        <rect x="${i * 170}" y="0" width="110" height="32" rx="3" fill="#fff" stroke="#8590a2"/>
+        <text x="${i * 170 + 55}" y="20" text-anchor="middle">${name}</text>
+        <line x1="${i * 170 + 55}" y1="32" x2="${i * 170 + 55}" y2="300" stroke="#b3b9c4" stroke-dasharray="4 4"/>`).join('')}
+      <g stroke="#44546f" fill="none">
+        <path d="M55 70 H225"/><path d="M225 110 H395"/><path d="M395 150 H565"/>
+        <path d="M565 190 H395" stroke-dasharray="4 3"/><path d="M395 230 H225" stroke-dasharray="4 3"/><path d="M225 270 H55" stroke-dasharray="4 3"/>
+      </g>
+      <text x="140" y="64" text-anchor="middle">POST /orders</text>
+      <text x="310" y="104" text-anchor="middle">createOrder(cart)</text>
+      <text x="480" y="144" text-anchor="middle">charge(card, total)</text>
+      <text x="480" y="184" text-anchor="middle">paymentId</text>
+      <text x="310" y="224" text-anchor="middle">order</text>
+      <text x="140" y="264" text-anchor="middle">201 Created</text>
+    </g>
+  </g>
+</svg>`
+
+interface MacroArgs {
+  setup: CommentsSetup
+  width: number
+  height: number
+  prepare?: (store: CommentsStore) => void
+  stubOpts?: Parameters<typeof stub>[0]
+}
+
+/** The macro: title, diagram window, the list column, the edge buttons and the pin layer. */
+function macroStory(args: MacroArgs): StoryObj {
+  return {
+    loaders: [async () => {
+      stub(args.stubOpts)
+      const store = createCommentsStore(args.setup)
+      await store.load()
+      args.prepare?.(store)
+      return { store: markRaw(store) }
+    }],
+    render: (_a, { loaded }) => ({
+      components: { FeedbackHost, PinLayer },
+      setup: () => ({
+        store: loaded.store as CommentsStore,
+        context: storyFeedbackContext('viewer'),
+        openModal: (view: unknown) => console.info('[story] open the comments modal', view),
+        openInConfluence: (id: unknown) => console.info('[story] open in Confluence', id),
+      }),
+      template: `
+        <div style="width:100vw;height:100vh;box-sizing:border-box;border:1px solid #dcdfe4;background:#fff;display:flex;flex-direction:column;font-family:-apple-system,Segoe UI,sans-serif">
+          <div style="padding:10px 14px;font-weight:600;color:#172b4d;font-size:14px">Checkout — order flow</div>
+          <div class="viewer-body" style="flex:1;min-height:0;display:flex">
+            <div class="viewer-surface" style="flex:1;min-width:0;position:relative">
+              <div class="diagram-viewport" style="position:absolute;inset:0 0 8px 0">
+                <div class="diagram-viewport-content" style="width:100%;height:100%">${DIAGRAM_SVG}</div>
+              </div>
+            </div>
+            <div id="zenuml-comments-sidebar" style="display:flex"></div>
+          </div>
+          <FeedbackHost :context="context" :comments="store" :suppress-during-export="false" />
+          <PinLayer :store="store" :open-modal="openModal" :open-in-confluence="openInConfluence" />
+        </div>`,
+    }),
+    // In Confluence the Forge iframe is the macro, so the macro fills the story's viewport.
+    parameters: {
+      layout: 'fullscreen',
+      viewport: { options: { macro: { name: `Macro ${args.width} × ${args.height}`, styles: { width: `${args.width}px`, height: `${args.height}px` } } } },
+    },
+    globals: { viewport: { value: 'macro', isRotated: false } },
+  }
+}
+
+const meta: Meta = {
   title: 'Viewer/DiagramComments',
-  component: DiagramCommentsPanel,
-  parameters: { layout: 'centered' },
-  args: { context },
-  render: (args) => ({
-    components: { DiagramCommentsPanel },
-    setup: () => ({ args }),
-    template: '<div style="width:600px;height:520px;border:1px solid #dfe1e6;overflow:hidden;"><DiagramCommentsPanel v-bind="args" style="height:100%" /></div>',
-  }),
 }
 export default meta
-type Story = StoryObj<typeof DiagramCommentsPanel>
 
-export const ThreeComments: Story = {
-  loaders: [async () => stub({ comments: LISTED })],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await expect(await canvas.findByTestId('diagram-comments-count')).toHaveTextContent('· 3')
-    await expect(canvas.getByTestId('diagram-comments-mention')).toHaveTextContent('Mentions @Ada Lovelace')
+/** A · At rest: one pin per open thread, the comment count on the Comment button. Resolved threads are off the diagram. */
+export const A_AtRest = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420 }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await waitFor(() => expect(canvas.getAllByTestId('diagram-comment-pin')).toHaveLength(3))
+    await expect(await canvas.findByTestId('comment-count')).toHaveTextContent('3')
+    await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Report a bug')
   },
 }
 
-export const NoCommentsYet: Story = {
-  loaders: [async () => stub({ comments: [] })],
-}
-
-export const AppCreatedDiagram: Story = {
-  loaders: [async () => stub({ comments: [], creator: APP_CREATOR })],
-  play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('No one is mentioned: an app created this diagram.')).toBeVisible()
+/** A · A reader who cannot comment: pins and threads, no Comment button. */
+export const A_ReaderWithoutCommentPermission = {
+  ...macroStory({ setup: baseSetup({ permissions: { comment: false, edit: false } }), width: 900, height: 420 }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await waitFor(() => expect(canvas.getAllByTestId('diagram-comment-pin')).toHaveLength(3))
+    await expect(canvas.queryByTestId('comment-trigger')).toBeNull()
+    await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Send feedback')
   },
 }
 
-export const LoadFailed: Story = {
-  loaders: [async () => stub({ listStatus: 500 })],
-}
+/** B · Comment mode: blue frame, hint pill, other pins dim. */
+export const B_CommentMode = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() })
 
-/** The post got a 503 and reading the comments back did not find it: keep the text, ask to retry. */
-export const PostNotSaved: Story = {
-  loaders: [async () => stub({ comments: LISTED, postStatus: 503 })],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await canvas.findByTestId('diagram-comments-count')
-    await userEvent.type(canvas.getByTestId('diagram-comments-input'), 'Is the 30s timeout per step or overall?')
-    await userEvent.click(canvas.getByTestId('diagram-comments-post'))
-    await expect(await canvas.findByTestId('diagram-comments-notice')).toHaveTextContent('Your comment was not posted.')
+/** B · One click dropped the pin; the composer opens beside it with the creator mentioned (removable). */
+export const B_Composer = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => { s.startPlacing(); s.placeAt({ x: 60, y: 47 }) } }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findByTestId('diagram-comment-mention')).toHaveTextContent('@Robert Lee')
   },
 }
 
-/** The viewer's right edge with the flag on and comment permission: Comment above "Report a bug". */
-export const EdgeButtons: StoryObj<typeof FeedbackHost> = {
+/** B · The reader created the diagram: no mention of themselves. */
+export const B_ComposerSelfComment = {
+  ...macroStory({ setup: baseSetup({ me: 'robert' }), width: 900, height: 420, prepare: s => { s.startPlacing(); s.placeAt({ x: 60, y: 47 }) } }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await canvas.findByTestId('diagram-comment-composer')
+    await expect(canvas.queryByTestId('diagram-comment-mention')).toBeNull()
+  },
+}
+
+/** B · Clicking a point in comment mode drops the pin (the real click path). */
+export const B_ClickToPlace = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    const canvas = within(body)
+    const svgGroup = body.querySelector('.svg-pan-zoom_viewport')!
+    const box = svgGroup.getBoundingClientRect()
+    await userEvent.pointer({ keys: '[MouseLeft]', coords: { clientX: box.left + box.width * 0.5, clientY: box.top + box.height * 0.5 } })
+    await expect(await canvas.findByTestId('diagram-comment-composer')).toBeVisible()
+  },
+}
+
+/** C · A thread beside its pin, with replies, Resolve and Copy link. */
+export const C_Thread = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.select('1') }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findAllByTestId('diagram-comment')).toHaveLength(3)
+    await expect(canvas.getByTestId('diagram-comment-resolve')).toBeVisible()
+  },
+}
+
+/** C · Near the right edge the card flips to the left of the pin. */
+export const C_ThreadFlipsNearEdge = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.select('3') })
+
+/** C · A comment-only reader: reply box, no Resolve, no Move pin. */
+export const C_ThreadCommentOnlyReader = {
+  ...macroStory({ setup: baseSetup({ permissions: { comment: true, edit: false } }), width: 900, height: 420, prepare: s => s.select('1') }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await canvas.findAllByTestId('diagram-comment')
+    await expect(canvas.queryByTestId('diagram-comment-resolve')).toBeNull()
+    await expect(canvas.getByTestId('diagram-comment-input')).toBeVisible()
+  },
+}
+
+/** D · All comments beside the diagram; hovering a row highlights its pin. */
+export const D_List = {
+  ...macroStory({ setup: baseSetup(), width: 1000, height: 440, prepare: s => { s.state.listOpen = true; s.state.highlightId = '2' } }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findAllByTestId('diagram-comments-row')).toHaveLength(3)
+    await expect(canvas.getByTestId('diagram-comments-tab-resolved')).toHaveTextContent('Resolved 2')
+  },
+}
+
+/** D · The Resolved tab; a resolved thread opens in the list and can be reopened. */
+export const D_ListResolved = macroStory({
+  setup: baseSetup(),
+  width: 1000,
+  height: 440,
+  prepare: s => { s.state.listOpen = true; s.state.listTab = 'resolved'; s.select('4') },
+})
+
+/** E · The diagram changed after the comment: amber dashed pin, a notice, and Move pin. */
+export const E_Stale = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 900,
+    height: 420,
+    stubOpts: { state: { threads: {} }, comments: [root('5', 'maria', 500, 'Should charge be idempotent on retry?', '&px=60&py=47&dv=3')] },
+    prepare: s => s.select('5'),
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await canvas.findByTestId('diagram-comment-stale')
+    // The card is taller than CARD_SIZE here; it must still end inside the macro.
+    const card = await canvas.findByTestId('diagram-comment-card')
+    await waitFor(() => expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight))
+  },
+}
+
+/** F · A small macro: pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
+export const F_SmallMacro = macroStory({ setup: baseSetup(), width: 440, height: 280 })
+
+const SNAPSHOT: DiagramSnapshot = {
+  dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="700" height="340" viewBox="0 0 700 340"><rect width="700" height="340" fill="#fff"/>${DIAGRAM_SVG.replace(/<svg[^>]*>|<\/svg>/g, '')}</svg>`)}`,
+  width: 700,
+  height: 340,
+  drawing: { left: 40 / 700, top: 20 / 340, width: 620 / 700, height: 300 / 340 },
+}
+
+/** F · The Forge modal for a small macro: the diagram with pins on the left, the thread on the right. */
+export const F_Modal: StoryObj = {
+  loaders: [async () => { stub(); return {} }],
   render: () => ({
-    components: { FeedbackHost },
-    setup: () => ({ context: storyFeedbackContext('viewer') }),
-    template: `<div style="height:100vh;width:100vw;background:#fff;">
-      <FeedbackHost :context="context" :comments-enabled="true" :suppress-during-export="false" />
-    </div>`,
+    components: { CommentsModal },
+    setup: () => ({
+      context: { setup: baseSetup(), view: { kind: 'thread', threadId: '1' }, token: 't' } satisfies CommentsModalContext,
+      requestPicture: async () => SNAPSHOT,
+    }),
+    template: '<div style="width:960px;height:560px;border:1px solid #dcdfe4"><CommentsModal :context="context" :request-picture="requestPicture" style="height:100%" /></div>',
   }),
   parameters: { layout: 'fullscreen' },
 }
 
-/** The same edge with the flag off (today): one "Feedback" button. */
+/** F · The list in the modal (macro narrower than 640 px). */
+export const F_ModalList: StoryObj = {
+  loaders: [async () => { stub(); return {} }],
+  render: () => ({
+    components: { CommentsModal },
+    setup: () => ({
+      context: { setup: baseSetup(), view: { kind: 'list' }, token: 't' } satisfies CommentsModalContext,
+      requestPicture: async () => SNAPSHOT,
+    }),
+    template: '<div style="width:960px;height:560px;border:1px solid #dcdfe4"><CommentsModal :context="context" :request-picture="requestPicture" style="height:100%" /></div>',
+  }),
+  parameters: { layout: 'fullscreen' },
+}
+
+/** OpenAPI / AsyncAPI: no pins; the Comment button opens the list with a composer. */
+export const H_ListOnlyType = {
+  ...macroStory({
+    setup: baseSetup({ pins: false, macroType: 'openapi' }),
+    width: 1000,
+    height: 440,
+    prepare: s => { s.state.listOpen = true },
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await canvas.findByTestId('diagram-comment-composer')
+    // Rows, composer and footer all fit in the column: none is pushed out or squeezed to nothing.
+    const rows = (await canvas.findAllByTestId('diagram-comments-row')).map(el => el.closest('.dc-rows')!.getBoundingClientRect())
+    await expect(rows[0].height).toBeGreaterThan(40)
+    await expect(canvas.getByTestId('diagram-comments-page-comments').getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight)
+  },
+}
+
+/** The edge with the flag off (today): one "Feedback" button. */
 export const EdgeButtonsFlagOff: StoryObj<typeof FeedbackHost> = {
   render: () => ({
     components: { FeedbackHost },

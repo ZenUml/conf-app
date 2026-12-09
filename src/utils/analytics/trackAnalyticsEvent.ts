@@ -20,6 +20,7 @@ import {
   isOctoberReplayBudgetActive,
 } from "./octoberReplayBudget";
 import { resolveEffectiveCustomContentId } from "@/utils/effectiveCustomContentId";
+import { withDeadline } from "@/lib/withTimeout";
 
 // Singleton init promise: the first tracked event per iframe resolves the
 // session-replay flag (one Forge bridge round-trip) and inits Mixpanel;
@@ -67,17 +68,12 @@ async function _resolveSessionReplayConfig(): Promise<{
   config: Awaited<ReturnType<typeof getSessionReplayConfig>>;
   timedOut: boolean;
 }> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const config = await Promise.race([
+    const config = await withDeadline(
       getSessionReplayConfig(),
-      new Promise<typeof SESSION_REPLAY_CONFIG_TIMED_OUT>((resolve) => {
-        timeout = setTimeout(
-          () => resolve(SESSION_REPLAY_CONFIG_TIMED_OUT),
-          SESSION_REPLAY_CONFIG_TIMEOUT_MS,
-        );
-      }),
-    ]);
+      SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+      SESSION_REPLAY_CONFIG_TIMED_OUT,
+    );
     if (config === SESSION_REPLAY_CONFIG_TIMED_OUT) {
       return { config: REPLAY_TIMEOUT, timedOut: true };
     }
@@ -85,8 +81,6 @@ async function _resolveSessionReplayConfig(): Promise<{
   } catch (error) {
     console.debug("[session-replay] off: config lookup threw", error);
     return { config: REPLAY_OFF, timedOut: false };
-  } finally {
-    if (timeout) clearTimeout(timeout);
   }
 }
 
@@ -405,8 +399,8 @@ function _initMixpanel(): Promise<void> {
         session_replay_percent: percent,
         session_replay_source: source,
       });
-      // Clarity replay (editor + fullscreen, flag- and geo-gated). Not awaited:
-      // its flag and geo checks must not delay Mixpanel. Events sent before it
+      // Clarity replay (editor + fullscreen, variant- and geo-gated). Not awaited:
+      // its geo check must not delay Mixpanel. Events sent before it
       // settles carry no clarity_* property.
       // Re-read after it settles: a host may have asked for a surface
       // meanwhile (startClarityReplayFor), and its run is the one to report.
@@ -581,17 +575,12 @@ async function _getDemoPageTelemetry(
     return {};
   }
 
-  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const markers = await Promise.race([
+    const markers = await withDeadline(
       getCurrentPageMarkers(),
-      new Promise<typeof DEMO_PAGE_TELEMETRY_TIMED_OUT>((resolve) => {
-        timeout = setTimeout(
-          () => resolve(DEMO_PAGE_TELEMETRY_TIMED_OUT),
-          DEMO_PAGE_TELEMETRY_TIMEOUT_MS,
-        );
-      }),
-    ]);
+      DEMO_PAGE_TELEMETRY_TIMEOUT_MS,
+      DEMO_PAGE_TELEMETRY_TIMED_OUT,
+    );
     if (markers === DEMO_PAGE_TELEMETRY_TIMED_OUT) {
       return {};
     }
@@ -601,8 +590,6 @@ async function _getDemoPageTelemetry(
     };
   } catch {
     return {};
-  } finally {
-    if (timeout) clearTimeout(timeout);
   }
 }
 
@@ -749,18 +736,10 @@ export async function trackBeforeCommit(
   properties: AnalyticsProperties,
   timeoutMs = TRACK_BEFORE_COMMIT_TIMEOUT_MS
 ): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      trackAnalyticsEventBeforeUnload(eventName, properties),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs);
-      }),
-    ]);
+    await withDeadline(trackAnalyticsEventBeforeUnload(eventName, properties), timeoutMs, undefined);
   } catch {
     // telemetry only
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 }
 

@@ -12,6 +12,9 @@
  *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
  *   the raw account id and hashes it to match. No friendly name and no site URL
  *   is sent. Anonymous viewers (no account id) stay unidentified.
+ * - A site or account that asked support to opt out is never recorded: the
+ *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
+ *   anything but a clear "not opted out" means no recording.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
  *   and anything but a clear yes means no recording (a "no", a timeout and an
@@ -21,14 +24,12 @@
  * forwards to s.clarity.ms. The manifest already allows https://*.zenuml.com,
  * so no egress host is added (an added host makes a major Forge version).
  *
- * Rollout: the `clarity-replay-enabled` Forge flag (Lite only). Other variants
- * have no such flag, so `checkFlag` returns the default false.
+ * Variants: Lite and Diagramly only; their Marketplace listings disclose Clarity.
  */
 import { getContext } from "@/model/globals/forgeGlobal";
-import { mapEnvironment } from "@/utils/forgeFlagEnvironment";
 import type { ClarityReplayOutcome } from "./catalog";
 
-export const CLARITY_FLAG = "clarity-replay-enabled";
+const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);
 // Public project id (it appears in every page that runs Clarity).
 export const CLARITY_PROJECT_ID = "zg2ym7yzjh";
 export const CLARITY_PROXY = "https://stats.zenuml.com";
@@ -58,18 +59,6 @@ interface ForgeContextLike {
   };
 }
 
-interface FlagClient {
-  initialize(
-    user: {
-      attributes?: Record<string, string | number>;
-      identifiers?: { installContext?: string; accountId?: string };
-    },
-    config?: { environment: "development" | "staging" | "production" },
-  ): Promise<void>;
-  checkFlag(flagName: string, defaultValue?: boolean): boolean;
-  shutdown(): void;
-}
-
 interface ClarityLike {
   start(config: Record<string, unknown>): void;
   set(key: string, value: string): void;
@@ -85,7 +74,10 @@ export interface ClarityReplayDeps {
   /** Set by a host that knows it should be recorded (the insert-hint banner). */
   surface?: ClarityReplaySurface;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
-  createFlagClient?: () => Promise<FlagClient>;
+  /** Build variant; defaults to the PRODUCT_TYPE the bundle was built for. */
+  productType?: string;
+  /** The backend feature-flag answer; CLARITY_OPT_OUT must be false to record. */
+  fetchOptOut?: (accountId: string | undefined) => Promise<Record<string, unknown>>;
   /** A boolean is accepted as allow/deny; a rejection counts as unreachable. */
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
@@ -124,11 +116,6 @@ function replaySiteType({ siteUrl, environmentType }: ForgeContextLike): "intern
   return undefined;
 }
 
-async function defaultCreateFlagClient(): Promise<FlagClient> {
-  const { FeatureFlags } = await import("@forge/bridge");
-  return new FeatureFlags() as unknown as FlagClient;
-}
-
 async function defaultFetchGeo(): Promise<GeoAnswer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
@@ -144,6 +131,11 @@ async function defaultFetchGeo(): Promise<GeoAnswer> {
   }
 }
 
+async function defaultFetchOptOut(accountId: string | undefined): Promise<Record<string, unknown>> {
+  const { default: getFeatureFlags } = await import("@/apis/featureFlags");
+  return (await getFeatureFlags(["CLARITY_OPT_OUT"], accountId)) as Record<string, unknown>;
+}
+
 async function defaultLoadClarity(): Promise<ClarityLike> {
   const { clarity } = await import("clarity-js");
   return clarity as unknown as ClarityLike;
@@ -154,30 +146,6 @@ function defaultStorage(): StorageLike | null {
     return window.sessionStorage;
   } catch {
     return null;
-  }
-}
-
-async function isFlagOn(context: ForgeContextLike, createClient: () => Promise<FlagClient>): Promise<boolean> {
-  if (!context.cloudId) return false;
-  let client: FlagClient | undefined;
-  try {
-    client = await createClient();
-    await client.initialize(
-      {
-        attributes: { installContext: `ari:cloud:confluence::site/${context.cloudId}` },
-        identifiers: { accountId: context.accountId },
-      },
-      { environment: mapEnvironment(context.environmentType) },
-    );
-    return client.checkFlag(CLARITY_FLAG, false);
-  } catch {
-    return false;
-  } finally {
-    try {
-      client?.shutdown();
-    } catch {
-      // best-effort cleanup
-    }
   }
 }
 
@@ -276,11 +244,14 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     context = undefined;
   }
   const surface = deps.surface ?? clarityReplaySurface(context);
-  if (!context || !surface) return { outcome: "skipped_surface" };
-
-  if (!(await isFlagOn(context, deps.createFlagClient ?? defaultCreateFlagClient))) {
-    return { outcome: "skipped_flag" };
+  // No cloudId: a standalone or local build, not a Confluence iframe.
+  if (!context?.cloudId || !surface) return { outcome: "skipped_surface" };
+  if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
+    return { outcome: "skipped_variant" };
   }
+  const accountId = identifiableAccountId(context);
+  const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
+  if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
 
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
   const geo = await getGeoAnswer(deps.fetchGeo ?? defaultFetchGeo, storage);
@@ -300,7 +271,6 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     const siteType = replaySiteType(context);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
-    const accountId = identifiableAccountId(context);
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
     // failure there must not stop the recording or surface as unhandled.
     if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});

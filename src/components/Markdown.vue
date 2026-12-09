@@ -49,7 +49,7 @@ watch(source, (code: string) => {
       if (initial && isLoadedEmptyBody(store.state.diagram, DiagramType.Markdown)) {
         trackRenderTime('markdown', store.getters.isDisplayMode, 'live_render', 'none', 'empty');
       }
-      EventBus.$emit('diagramLoaded', '', 'markdown');
+      EventBus.$emit('diagramLoaded', '', DiagramType.Markdown);
     });
     return;
   }
@@ -78,7 +78,7 @@ watch(source, (code: string) => {
         'markdown', store.getters.isDisplayMode, 'live_render', 'none',
         viewContentState(store.state.diagram, DiagramType.Markdown),
       );
-      EventBus.$emit('diagramLoaded', code, 'markdown');
+      EventBus.$emit('diagramLoaded', code, DiagramType.Markdown);
       if (code.trim() && result.failedBlocks === 0) {
         reportDiagramReady(documentRoot.value, 'markdown');
       }

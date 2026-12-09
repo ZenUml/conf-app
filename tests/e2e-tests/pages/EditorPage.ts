@@ -8,6 +8,20 @@ import { registerAnnouncementModalHandler } from '../helpers/announcementModal.j
 import { suppressMermaidInlineIntro } from '../helpers/mermaidInlineIntro.js';
 import { focusEditorBody } from '../helpers/editorFocus.js';
 
+// Fixed waits kept where the editor exposes no state to wait on. Each names
+// what it stands for; replace one when such a state appears.
+//
+// Between keys sent to the Confluence editor that close a menu or move the
+// caret: ProseMirror applies them asynchronously and shows no marker.
+const EDITOR_KEY_PACING_MS = 200;
+// Between ArrowDown presses that walk the caret past embedded macro iframes.
+const EDITOR_ARROW_PACING_MS = 100;
+// After clicking a DrawIO sidebar shape: the canvas adds the cell with no
+// signal the test can read across the nested editor iframes.
+const DRAWIO_SHAPE_SETTLE_MS = 1000;
+// Upper bound for the slash menu to open after typing "/"; ends early.
+const SLASH_MENU_OPEN_MS = 3000;
+
 export class ConfluenceEditorPage {
   constructor(private page: Page) {}
 
@@ -154,7 +168,7 @@ export class ConfluenceEditorPage {
           }
         }
       });
-      await this.page.waitForTimeout(500);
+      await expect(panel).toBeHidden({ timeout: 5000 }).catch(() => {});
     }
   }
 
@@ -205,7 +219,6 @@ export class ConfluenceEditorPage {
     const editorEl = this.editorBody();
     await editorEl.waitFor({ state: 'visible', timeout: 10000 });
     await focusEditorBody(this.page, editorEl);
-    await this.page.waitForTimeout(300);
 
     // ── Strategy 1: Toolbar "+" insert button (most reliable, opens full browser) ──
     // The toolbar "+" button is labeled "Insert elements" or similar. It opens the
@@ -213,7 +226,6 @@ export class ConfluenceEditorPage {
     const toolbarInsert = this.page.locator('button[aria-label="Insert elements"]').last();
     if (await toolbarInsert.isVisible({ timeout: 2000 }).catch(() => false)) {
       await toolbarInsert.click();
-      await this.page.waitForTimeout(500);
       console.log(`  [debug] clickInsertElements: clicked toolbar "+" button`);
 
       const combobox = await this.waitForBrowseCombobox(3000);
@@ -230,11 +242,18 @@ export class ConfluenceEditorPage {
 
       // Ensure editor body has focus
       await focusEditorBody(this.page, editorEl);
-      await this.page.waitForTimeout(200);
 
       console.log(`  [debug] clickInsertElements[${attempt}]: typing "/" to open slash menu`);
       await editorEl.pressSequentially('/');
-      await this.page.waitForTimeout(1000);
+
+      // The slash menu is open when either its "View more" button or the
+      // macro browser's combobox shows.
+      const viewMore = this.page.getByRole('button', { name: /View more|View all/i }).last();
+      await viewMore
+        .or(this.insertBrowserCombobox().first())
+        .first()
+        .waitFor({ state: 'visible', timeout: SLASH_MENU_OPEN_MS })
+        .catch(() => {});
 
       // Check if the macro browser opened directly
       const directCombobox = await this.waitForBrowseCombobox(500);
@@ -244,16 +263,14 @@ export class ConfluenceEditorPage {
       }
 
       // Look for "View more" in the slash menu
-      const viewMore = this.page.getByRole('button', { name: /View more|View all/i }).last();
       const viewMoreVisible = await viewMore.isVisible({ timeout: 2000 }).catch(() => false);
       if (viewMoreVisible) {
         await this.logPageState(`before-viewmore[${attempt}]`);
         await viewMore.click();
         console.log(`  [debug] clickInsertElements[${attempt}]: clicked View more`);
-        await this.page.waitForTimeout(500);
-        await this.logPageState(`after-viewmore[${attempt}]`);
 
         const combobox = await this.waitForBrowseCombobox(3000);
+        await this.logPageState(`after-viewmore[${attempt}]`);
         if (combobox) {
           console.log(`  [debug] clickInsertElements[${attempt}]: combobox ready [${Date.now() - at0}ms]`);
           return;
@@ -266,11 +283,11 @@ export class ConfluenceEditorPage {
 
       // Clean up before retry: dismiss menu, delete the typed "/" character
       await this.page.keyboard.press('Escape');
-      await this.page.waitForTimeout(200);
+      await this.page.waitForTimeout(EDITOR_KEY_PACING_MS);
       await this.page.keyboard.press('Escape');
-      await this.page.waitForTimeout(200);
+      await this.page.waitForTimeout(EDITOR_KEY_PACING_MS);
       await this.page.keyboard.press('Backspace');
-      await this.page.waitForTimeout(200);
+      await this.page.waitForTimeout(EDITOR_KEY_PACING_MS);
       console.log(`  [debug] clickInsertElements[${attempt}]: cleaned up, ${attempt < 2 ? 'retrying...' : 'moving to fallback'}`);
     }
 
@@ -278,7 +295,6 @@ export class ConfluenceEditorPage {
     const moreElements = this.page.getByRole('button', { name: 'More elements' }).last();
     if (await moreElements.isVisible({ timeout: 2000 }).catch(() => false)) {
       await moreElements.click();
-      await this.page.waitForTimeout(500);
       console.log(`  [debug] clickInsertElements: clicked "More elements" button`);
 
       const combobox = await this.waitForBrowseCombobox(5000);
@@ -374,9 +390,20 @@ export class ConfluenceEditorPage {
     // Wait on the TARGET option, not the first result: the list above can be an
     // intermediate render of the search (main run 36981022124 read 5 options at
     // click time; the dialog showed 3 a minute later).
-    const found = await option.first()
+    let found = await option.first()
       .waitFor({ state: 'visible', timeout: 8000 })
       .then(() => true, () => false);
+    if (!found && isVisible) {
+      // The Browse dialog can still be initialising when its combobox first
+      // shows; a query typed then is dropped and the list stays unfiltered.
+      // Type it again now that the list has rendered.
+      console.log(`  [debug] "${macroName}" not listed; re-typing "${searchTerm}"`);
+      await insertCombobox.first().fill('');
+      await insertCombobox.first().fill(searchTerm);
+      found = await option.first()
+        .waitFor({ state: 'visible', timeout: 8000 })
+        .then(() => true, () => false);
+    }
     if (!found) {
       throw new Error(
         `Macro "${macroName}"${testConfig.appLabel ? ` (${testConfig.appLabel})` : ''} not found when searching "${searchTerm}" on ${testConfig.domain}. ` +
@@ -421,17 +448,17 @@ export class ConfluenceEditorPage {
   async positionCursorBelowMacros(): Promise<void> {
     // Click the page title to escape any macro iframe
     await this.titleInput.click();
-    await this.page.waitForTimeout(300);
+    await expect(this.titleInput).toBeFocused();
 
     // Use Ctrl+End (or Cmd+End on Mac) to jump to end of document
     await this.page.keyboard.press('End');
     for (let i = 0; i < 15; i++) {
       await this.page.keyboard.press('ArrowDown');
-      await this.page.waitForTimeout(100);
+      await this.page.waitForTimeout(EDITOR_ARROW_PACING_MS);
     }
     // Create a new paragraph
     await this.page.keyboard.press('Enter');
-    await this.page.waitForTimeout(300);
+    await this.page.waitForTimeout(EDITOR_KEY_PACING_MS);
   }
 
   // ── Diagram Macro (Sequence / PlantUML / Mermaid) ──
@@ -534,7 +561,7 @@ export class ConfluenceEditorPage {
     // Step 1: Fill inline title input
     const titleInput = frame.locator('input[type="text"]').first();
     await titleInput.fill(title);
-    await this.page.waitForTimeout(500);
+    await expect(titleInput).toHaveValue(title);
 
     // On Lite over-limit spaces the paywall gate mounts over the editor; clear
     // it before touching the canvas, otherwise its backdrop blocks the sidebar
@@ -554,7 +581,7 @@ export class ConfluenceEditorPage {
     // Step 1: Fill inline title input
     const titleInput = frame.locator('input[type="text"]').first();
     await titleInput.fill(title);
-    await this.page.waitForTimeout(500);
+    await expect(titleInput).toHaveValue(title);
 
     // Step 2: Add a shape to the DrawIO canvas
     await this.addDrawioShape();
@@ -591,7 +618,7 @@ export class ConfluenceEditorPage {
     const sidebarShape = innerFrame.locator('.geSidebarContainer a').nth(2);
     try {
       await sidebarShape.click({ timeout: 30000 });
-      await this.page.waitForTimeout(1000);
+      await this.page.waitForTimeout(DRAWIO_SHAPE_SETTLE_MS);
     } catch {
       console.warn('DrawIO sidebar shape not clickable after 30s - proceeding with empty canvas');
     }
@@ -608,7 +635,7 @@ export class ConfluenceEditorPage {
     const sidebarShape = innerFrame.locator('.geSidebarContainer a').nth(2);
     try {
       await sidebarShape.click({ timeout: 30000 });
-      await this.page.waitForTimeout(1000);
+      await this.page.waitForTimeout(DRAWIO_SHAPE_SETTLE_MS);
     } catch {
       console.warn('DrawIO sidebar shape not clickable after 30s - proceeding with empty canvas');
     }
@@ -665,7 +692,7 @@ export class ConfluenceEditorPage {
       const titleInput = frame.locator('input[type="text"]').first();
       await titleInput.clear();
       await titleInput.fill(title);
-      await this.page.waitForTimeout(500);
+      await expect(titleInput).toHaveValue(title);
       await frame.locator('button:has-text("Publish")').click();
       // Wait for the editor modal to actually close — the real signal that
       // Publish was accepted and the macro finished inserting.
@@ -676,7 +703,7 @@ export class ConfluenceEditorPage {
       const titleInput = frame.locator('input[type="text"]').first();
       await titleInput.clear();
       await titleInput.fill(title);
-      await this.page.waitForTimeout(500);
+      await expect(titleInput).toHaveValue(title);
       await frame.locator('button:has-text("Publish")').click();
       await expect(dialog).toBeHidden({ timeout: TIMEOUTS.FRAME_LOAD });
     }
@@ -738,7 +765,7 @@ export class ConfluenceEditorPage {
     const frame = this.getMacroEditorFrame();
     const tab = frame.getByRole('tab', { name: tabName });
     await tab.click();
-    await this.page.waitForTimeout(1000);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
     console.log(`✓ Switched to ${tabName} tab`);
   }
 }

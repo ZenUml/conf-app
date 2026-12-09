@@ -106,8 +106,9 @@ Then attribute, using distinct `$mp_replay_id` broken down by
 
 - `macro_create_started` + `macro_edit_started` where source is `authoring` —
   the authoring policy's own consumption.
-- `macro_viewed` where source is `sampled` or `targeted` — the Forge-flag
-  baseline that survives any authoring rate change.
+- `macro_viewed` where source is `targeted` — the `session-replay-full`
+  Forge-flag inspection. Rows with `sampled` predate the retirement of the
+  `session-replay` flag (December 2026).
 - `editor_template_gallery_opened` where source is `first_authoring` — always
   recorded, once per browser per site per diagram type, on the first empty new
   macro (`template_gallery_trigger = auto_first_open`). Estimated ~663 events

@@ -169,10 +169,10 @@ class DiagramlyTest(unittest.TestCase):
 
     def test_fetch_calls_the_plugged_query_with_the_window(self):
         calls = []
-        def query(first, last):
+        def query(first, last, internal):
             calls.append((first, last))
             return {last: 5}
-        out = diagramly.fetch(query=query, now=NOW)
+        out = diagramly.fetch(query=query, now=NOW, internal=None)
         self.assertEqual(calls, [(dt.date(2026, 11, 20), dt.date(2026, 12, 4))])
         self.assertEqual(out["daily"][-1]["users"], 5)
 
@@ -198,6 +198,37 @@ class DiagramlyTest(unittest.TestCase):
                   ev("u4", at, product_type="lite"), ev("u5", at, environment="staging")]
         self.assertEqual(diagramly.rows_from_events(events),
                          [{"key": [hour(at), "u1"], "value": 2}, {"key": [hour(at), "u2"], "value": 1}])
+
+    def test_internal_user_ids_are_excluded(self):
+        at = dt.datetime(2026, 12, 8, 9, 0, tzinfo=MEL)
+        events = [{"event": "diagram_generated", "properties": {
+            "time": int(at.timestamp()), "user_id": user, "diagram_id": "d1",
+            "product_type": "diagramly-web", "environment": "production"}} for user in ("test-account", "real-user")]
+        rows = diagramly.rows_from_events(events, internal={"test-account"})
+        self.assertEqual(diagramly.distinct_per_day(rows), {dt.date(2026, 12, 8): 1})
+
+    def test_internal_ids_come_from_the_local_list_and_the_signup_check_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config, log = Path(tmp, "diagramly-internal.json"), Path(tmp, "signup-e2e.log")
+            config.write_text(json.dumps({"user_ids": ["cfixtureowner00000000000a"]}))
+            log.write_text("2026-12-01T00:00:00Z PASS user cfixturee2e0000000000000b created, job COMPLETED\n"
+                           "2026-12-01T08:00:00Z FAIL step 2, no user\n")
+            self.assertEqual(diagramly.internal_ids(config, log),
+                             {"cfixtureowner00000000000a", "cfixturee2e0000000000000b"})
+            self.assertEqual(diagramly.internal_ids(config, Path(tmp, "missing.log")), {"cfixtureowner00000000000a"})
+            self.assertIsNone(diagramly.internal_ids(Path(tmp, "missing.json"), Path(tmp, "missing.log")))
+
+    def test_fetch_excludes_internal_and_says_so_only_when_a_list_loaded(self):
+        seen = []
+        def query(first, last, internal):
+            seen.append(internal)
+            return {last: 1}
+        out = diagramly.fetch(query=query, now=NOW, internal={"cfixtureowner00000000000a"})
+        self.assertEqual(seen, [{"cfixtureowner00000000000a"}])
+        self.assertFalse(out["includes_internal"])
+        out = diagramly.fetch(query=query, now=NOW, internal=None)
+        self.assertEqual(seen[-1], set())
+        self.assertTrue(out["includes_internal"])
 
     def test_mixpanel_rows_become_distinct_users_per_melbourne_day(self):
         def hour(*args):

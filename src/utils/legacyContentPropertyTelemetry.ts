@@ -1,4 +1,5 @@
 import { trackEvent } from '@/utils/window';
+import { markLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 
 export type LegacyMacroKind = 'sequence' | 'graph';
 export type LegacySurface = 'viewer' | 'editor';
@@ -13,6 +14,9 @@ export function reportLegacyContentPropertyRestored(
   uuid: string,
   options: { pageId?: string; valueType?: 'object' | 'string_legacy' } = {},
 ): void {
+  // The content property belongs to this page, so its diagram may be backed up
+  // here as zenuml-<uuid>.png (legacyBackupEligibility.ts).
+  markLegacyRestoredOnThisPage(uuid);
   trackEvent(uuid, 'legacy_content_property_restored', 'info', {
     surface,
     macro_type: macroKind,
@@ -94,6 +98,9 @@ export function reportLegacyCustomContentByUuidRestored(
   isCopy: unknown,
   pageId?: string,
 ): void {
+  // Only a same-page record may be backed up here; a cross-page copy may come
+  // from a more restricted page (legacyBackupEligibility.ts).
+  if (!isCopy) markLegacyRestoredOnThisPage(storageUuid);
   trackEvent(storageUuid, 'legacy_custom_content_by_uuid_restored', 'info', {
     surface,
     macro_type: macroType,

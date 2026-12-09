@@ -69,16 +69,39 @@ describe('permissionDenialFlight', () => {
     expect(results.filter((f) => f.deniedAt !== undefined)).toHaveLength(1);
   });
 
-  it('does not wait longer than waitMs in total for a leader that never settles', async () => {
+  it('keeps waiting while the leader runs, then takes the lead after the hold limit', async () => {
     vi.useFakeTimers();
     const locks = new FakeLockManager();
     const [a, b] = [await loadIframe(), await loadIframe()];
-    await a.joinDenialFlight(key, { locks });
+    const first = await a.joinDenialFlight(key, { locks, holdMs: 60_000 });
 
-    const waiting = b.joinDenialFlight(key, { locks, waitMs: 1_000 });
+    let result: Awaited<ReturnType<typeof joinDenialFlight>> | undefined;
+    void b.joinDenialFlight(key, { locks }).then((f) => { result = f; });
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(result).toBeUndefined();
+
     await vi.advanceTimersByTimeAsync(1_000);
+    expect(result).toMatchObject({ lead: true, waited: true });
 
-    expect(await waiting).toMatchObject({ lead: false, waited: true, deniedAt: undefined });
+    // The first leader's late verdict still reaches macros that come later.
+    first.settle('denied');
+    result!.settle('none');
+    const late = await (await loadIframe()).joinDenialFlight(key, { locks });
+    expect(late).toMatchObject({ lead: false, deniedAt: expect.any(Number), reason: 'permission_denied' });
+  });
+
+  it('a stopped verdict makes the others skip on this page load, with its own reason', async () => {
+    const locks = new FakeLockManager();
+    const [a, b] = [await loadIframe(), await loadIframe()];
+    const leader = await a.joinDenialFlight(key, { locks });
+    const waiting = b.joinDenialFlight(key, { locks });
+
+    leader.settle('stopped');
+
+    expect(await waiting).toMatchObject({ lead: false, waited: true, deniedAt: expect.any(Number), reason: 'fallback_failed' });
+    expect(a.deniedInThisLoad(key)).toBeUndefined();
+    const late = await (await loadIframe()).joinDenialFlight(key, { locks });
+    expect(late).toMatchObject({ lead: false, waited: false, reason: 'fallback_failed' });
   });
 
   it('keeps keys apart: another page or account does not wait', async () => {

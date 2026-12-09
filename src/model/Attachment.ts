@@ -1111,6 +1111,10 @@ async function createAttachmentIfContentChanged(
   // (utils/attachment/permissionDenialFlight.ts); settled in the finally.
   let denialFlight: DenialFlight | undefined;
   let permissionDenied = false;
+  // The user-side write got a 401/403 and the app fallback then failed for
+  // another reason: every other macro would repeat the user-side 401/403, so
+  // they skip for the rest of this page load (no 24 h memo).
+  let fallbackFailed = false;
   let uploadAllowed = false;
 
   window.createAttachmentInProgress = true;
@@ -1151,9 +1155,9 @@ async function createAttachmentIfContentChanged(
           feature_area: 'macro', surface: 'viewer',
           page_id: ctx.page_id, custom_content_id: macroCustomContentId,
           attachment_name: ctx.attachment_name,
-          suppress_reason: 'permission_denied',
+          suppress_reason: denial.reason,
           suppress_source: denial.source,
-          http_status: 403,
+          ...(denial.reason === 'permission_denied' ? { http_status: 403 } : {}),
           suppressed_count: noteSuppressedRetry(denialKey),
           denied_age_ms: Date.now() - denial.deniedAt,
         });
@@ -1318,6 +1322,7 @@ async function createAttachmentIfContentChanged(
   } catch (e: any) {
     const httpStatus = extractHttpStatus(e);
     const viaAppFallback = fallbackFromStatus !== undefined;
+    fallbackFailed = viaAppFallback;
     // 429: Confluence is rate-limiting this user. The write did not fail, it
     // was refused for now, and the next view after the cooldown retries it.
     // Start the site-wide cooldown so the other macros' backfills stand down
@@ -1456,9 +1461,13 @@ async function createAttachmentIfContentChanged(
     throw e;
   } finally {
     window.createAttachmentInProgress = false;
-    // Release the macros waiting on this attempt: they skip on a denial, run
-    // their own upload after a success, and pass the lead on otherwise.
-    denialFlight?.settle(permissionDenied ? 'denied' : uploadAllowed ? 'allowed' : 'none');
+    // Release the macros waiting on this attempt: they skip on a denial or a
+    // failed app fallback, run their own upload after a success, and pass the
+    // lead on otherwise.
+    denialFlight?.settle(permissionDenied ? 'denied'
+      : uploadAllowed ? 'allowed'
+      : fallbackFailed ? 'stopped'
+      : 'none');
   }
 }
 

@@ -243,3 +243,23 @@ test('commit, test:run and ignored label events cannot cancel each other', () =>
     assert.equal(wf.concurrency['cancel-in-progress'], true);
   }
 });
+
+// GitHub API budget (docs/ops/ci-api-budget.md, phase 1b): a sync costs 13-14
+// GITHUB_TOKEN calls, and every label an agent adds or removes started one, about
+// 2.4 extra syncs per push. Only events that can change the decision or the check run.
+test('the decision sync runs only for events that can change the decision', () => {
+  const job = metadata.jobs.decision;
+  const prt = (action, extra = {}) => allows(job, { 'github.event_name': 'pull_request_target', 'github.event.action': action, ...extra });
+  for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) assert.equal(prt(action), true, action);
+  assert.equal(prt('labeled', { 'github.event.label.name': 'test:run' }), true, 'test:run request');
+  for (const name of ['test:selected', 'feature:editing', 'interface:editor', 'dependencies']) {
+    assert.equal(prt('labeled', { 'github.event.label.name': name }), false, `labeled ${name}`);
+    assert.equal(prt('unlabeled', { 'github.event.label.name': name }), false, `unlabeled ${name}`);
+  }
+  assert.equal(prt('unlabeled', { 'github.event.label.name': 'test:run' }), false, 'test:run removal');
+  assert.equal(prt('edited'), false, 'title or body edit');
+  assert.equal(prt('edited', { 'github.event.changes.base': { ref: { from: 'main' } } }), true, 'base change');
+  const comment = (pull) => allows(job, { 'github.event_name': 'issue_comment', 'github.event.action': 'created', 'github.event.issue.pull_request': pull });
+  assert.equal(comment({ url: 'x' }), true, 'PR comment');
+  assert.equal(comment(undefined), false, 'issue comment');
+});

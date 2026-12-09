@@ -48,7 +48,7 @@ import {
   usableDiagramTitle,
 } from '@/utils/teamShare';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
-import { writeClipboardWithMethod } from '@/composables/agentLink/clipboard';
+import { writeClipboardWithMethod } from '@/utils/clipboard';
 
 /** The strip closes itself this long after a copy. */
 const AUTO_CLOSE_MS = 5000;

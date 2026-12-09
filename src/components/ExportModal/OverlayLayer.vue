@@ -188,7 +188,7 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue';
-import { exportStateKey, type Point } from './useExportState';
+import { exportStateKey, type ExportState, type Point } from './useExportState';
 import {
   VIEWBOX_REF_W,
   SANS_FONT_FAMILY,
@@ -205,7 +205,8 @@ export default defineComponent({
   name: 'OverlayLayer',
 
   inject: {
-    state: {
+    // Options API types an injection as unknown; `state` below gives it its type.
+    injectedState: {
       from: exportStateKey,
       default: () => {
         throw new Error('[OverlayLayer] Missing export state injection');
@@ -239,6 +240,10 @@ export default defineComponent({
   },
 
   computed: {
+    state(): ExportState {
+      return this.injectedState as ExportState;
+    },
+
     viewBoxW(): number {
       return VIEWBOX_REF_W;
     },

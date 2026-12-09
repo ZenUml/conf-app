@@ -8,7 +8,7 @@ import { markCsatPending } from "@/utils/csat";
 import { mountRoot } from "@/mount-root";
 import { installRestoreDraftBanner } from "@/utils/restoreDraftBanner";
 import ForgeEmbedEditor from "@/components/DrawIoExtension/ForgeEmbedEditor.vue";
-import EventBus from './EventBus';
+import EventBus from '@/EventBus';
 
 installRestoreDraftBanner();
 import { Diagram, DiagramType, NULL_DIAGRAM } from "@/model/Diagram/Diagram";

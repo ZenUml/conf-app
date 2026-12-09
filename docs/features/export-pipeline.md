@@ -64,9 +64,11 @@ Confluence calls this handler synchronously when a user exports a page. It must 
 Confluence export triggered
   → extractExportContext(payload)          // detect format, extract pageId + customContentId
   → trackExportEvent('macro_export_requested')
-  → if !customContentId → fail 'missing_custom_content_id'
+  → if !customContentId and config.uuid is a UUID (Connect-era macro)
+      → identifier = uuid
+  → if no identifier → fail 'missing_custom_content_id' (+ macro_config_keys)
   → api.asApp().requestConfluence(
-      /wiki/api/v2/pages/{pageId}/attachments?filename=zenuml-{customContentId}.png
+      /wiki/api/v2/pages/{pageId}/attachments?filename=zenuml-{identifier}.png
     )
   → if 404: retry with api.asUser() (fallback for restricted pages)
   → if still not ok → fail 'no_user_credential' (asUser threw NEEDS_AUTHENTICATION_ERR) or 'attachments_api_{status}'
@@ -83,6 +85,8 @@ const format = payload.exportType           // email, other, etc. — when Confl
       ? 'word'                              // Word: contentId at top level
       : 'pdf');                             // PDF: contentId nested under extension
 ```
+
+**Connect-era uuid-only macros:** a macro saved by the Connect app keeps only `{uuid, updatedAt}` in its config; the viewer renders it from the legacy content property or the uuid-titled custom content (ZEN-1170). When a user who can edit the page views it, the viewer uploads its backup PNG as `zenuml-<uuid>.png` (user permission only, no app fallback, no upload when nothing was recovered), and the export looks that name up. Events on this path carry `legacy_uuid`. Both sides use `src/lib/legacyMacroUuid.js`.
 
 **asApp() → asUser() fallback** (added in issue #74):
 `asApp()` returns 404 for pages the app principal cannot read (space restrictions, page restrictions). The handler retries with `asUser()`, which carries the exporting user's permissions. Both attempts are tracked in analytics via `used_asuser_fallback` / `fallback_http_status`.
@@ -104,7 +108,7 @@ const format = payload.exportType           // email, other, etc. — when Confl
 | `no_user_credential` | asApp() got 404 and the asUser() retry threw `NEEDS_AUTHENTICATION_ERR`: no user token (guest, anonymous, server-side export). Not content loss. `http_status` stays 404; `fallback_error_name` is `NEEDS_AUTHENTICATION_ERR` (#654) |
 | `attachments_api_429` | Rate-limited by Confluence attachments API |
 | `needs_authentication` | 401/403 — auth/permission issue |
-| `missing_custom_content_id` | Macro config missing `customContentId` (corrupt install) |
+| `missing_custom_content_id` | Macro config has no `customContentId`, no resolvable `draftKey` and no Connect-era `uuid`. `macro_config_keys` lists the config's key names (never values) to size the cause |
 | `unexpected_error:{name}` | Unhandled exception — includes `email`/`other` format types |
 
 ---

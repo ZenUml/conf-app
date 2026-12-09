@@ -35,6 +35,7 @@ import { refreshUserCohortsIfStale } from '@/utils/cohorts/userCohorts';
 import { markWhatsNewAudience } from '@/utils/whatsNew/state';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
 import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
+import { errorMessage } from '@/lib/errors.js';
 import { isFirstSave } from '@/model/ContentProvider/saveMode';
 import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPublishFlag } from '@/utils/analytics/publishTiming'
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
@@ -1600,7 +1601,7 @@ EventBus.$on('save', async () => {
       }
       console.error('save failed', error);
       trackEvent('save_failed', 'save_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
+        error_message: errorMessage(error),
         ...httpStatusProp(error),
         error_code: (error as any)?.code,
         error_shape: (error as any)?.errorShape,
@@ -1640,7 +1641,7 @@ EventBus.$on('save', async () => {
     }
     console.error('save failed', error);
     trackEvent('save_failed', 'save_failed', 'error', {
-      error_message: String((error as any)?.message || error).substring(0, 500),
+      error_message: errorMessage(error),
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,

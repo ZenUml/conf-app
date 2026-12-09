@@ -53,6 +53,7 @@ import {
 } from '@/model/OpenApi/OpenApiEditorState';
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
 import { savedClosePayload } from '@/utils/editorClosePayload';
+import { errorMessage } from '@/lib/errors.js';
 
 // Captured at editor open from extension.config.uuid; forwarded back through
 // view.submit's replace-semantics so Connect-era guestParams.uuid survives.
@@ -210,7 +211,7 @@ async function saveOpenApiAndExit() {
     // Release the Publish button — editor stays open for retry (react/Header.tsx).
     EventBus.$emit('save-error', error);
     trackEvent('save_failed', 'save_failed', 'error', {
-      error_message: String((error as any)?.message || error).substring(0, 500),
+      error_message: errorMessage(error),
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,

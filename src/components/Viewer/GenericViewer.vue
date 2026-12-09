@@ -607,6 +607,7 @@ import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
 import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { errorMessage } from '@/lib/errors.js'
 
 const DEFAULT_TITLE = 'Untitled diagram'
 // Developer-only menu items (Versions) follow the same switch as the Debug
@@ -1369,7 +1370,7 @@ export default {
           feature_area: 'macro',
           surface: 'viewer',
           macro_type: this.diagramType,
-          failure_reason: typeof error === 'string' ? error : (error?.message ?? String(error)),
+          failure_reason: errorMessage(error),
         });
       },
       immediate: true,

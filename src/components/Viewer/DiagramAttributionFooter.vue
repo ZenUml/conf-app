@@ -62,12 +62,19 @@ async function loadSummary() {
 /**
  * Why a registration request failed, without any response text: the HTTP status, and the
  * backend's own error code when the body is `{"error":"<snake_case code>"}` (for example
- * `no_user_credential`, `content_unavailable`). `http_error` for any other body, `network`
- * when the request never produced a status.
+ * `no_user_credential`, `content_unavailable`). `http_error` for any other body; without a
+ * status, `network` for a fetch TypeError and `bridge_error` (with `error_name`) otherwise.
  */
-function registrationFailureDetail(error: unknown): { http_status?: number; error_code: string } {
+function registrationFailureDetail(error: unknown): { http_status?: number; error_code: string; error_name?: string } {
   const status = (error as { status?: unknown } | null)?.status;
-  if (typeof status !== 'number') return { error_code: 'network' };
+  if (typeof status !== 'number') {
+    // A fetch that never got a response is a TypeError. Anything else without a status was
+    // rejected by the Forge bridge (a reserved 401, a non-JSON gateway body): not a dropped
+    // connection, so it keeps its name instead.
+    if (error instanceof TypeError) return { error_code: 'network' };
+    const name = error instanceof Error ? error.name : undefined;
+    return { error_code: 'bridge_error', ...(name ? { error_name: name.slice(0, 64) } : {}) };
+  }
   const message = error instanceof Error ? error.message : '';
   const code = message.match(/^HTTP \d+: \{"error":"([a-z_]{1,64})"\}$/)?.[1];
   return { http_status: status, error_code: code ?? 'http_error' };

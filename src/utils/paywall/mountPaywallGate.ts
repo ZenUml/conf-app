@@ -9,9 +9,9 @@ import PaywallGate from '@/components/UpgradePrompt/PaywallGate.vue';
 import type { MacroKind } from '@/components/UpgradePrompt/buildAdvocacyMessage';
 import {
   useCustomerSuccessService,
-  MACROS_LIMIT,
   getUpgradeContext,
 } from '@/composables/useCustomerSuccessService';
+import { MACROS_LIMIT } from '@/utils/paywall/macrosLimit';
 import {
   default as forgeGlobal,
   getView,

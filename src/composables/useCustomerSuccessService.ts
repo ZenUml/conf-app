@@ -12,8 +12,6 @@ import { parseLiteLicenceInactive, type LiteLicenceInactiveRecord } from '@/feat
 import { writeTargetingMarker, toMarkerSeverity } from '@/utils/paywall/warningBanner'
 
 import { MACROS_LIMIT } from '@/utils/paywall/macrosLimit'
-
-export { MACROS_LIMIT }
 const WARNING_THRESHOLD = 85
 const BASE_UPGRADE_URL = MARKETPLACE_UPGRADE_URL
 const BASE_LEARN_MORE_URL = 'https://zenuml.com/upgrade'

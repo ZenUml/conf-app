@@ -86,7 +86,7 @@ const format = payload.exportType           // email, other, etc. — when Confl
       : 'pdf');                             // PDF: contentId nested under extension
 ```
 
-**Connect-era uuid-only macros:** a macro saved by the Connect app keeps only `{uuid, updatedAt}` in its config; the viewer renders it from the legacy content property or the uuid-titled custom content (ZEN-1170). When a user who can edit the page views it, the viewer uploads its backup PNG as `zenuml-<uuid>.png` (user permission only, no app fallback, no upload when nothing was recovered), and the export looks that name up. Events on this path carry `legacy_macro_uuid`. Both sides use `src/lib/legacyMacroUuid.js`.
+**Connect-era uuid-only macros:** a macro saved by the Connect app keeps only `{uuid, updatedAt}` in its config; the viewer renders it from the legacy content property or the uuid-titled custom content (ZEN-1170). When a user who can edit the page views it, the viewer uploads its backup PNG as `zenuml-<uuid>.png` (user permission only, no app fallback, no upload when nothing was recovered), and the export looks that name up. Events on this path carry `legacy_uuid`. Both sides use `src/lib/legacyMacroUuid.js`.
 
 **asApp() → asUser() fallback** (added in issue #74):
 `asApp()` returns 404 for pages the app principal cannot read (space restrictions, page restrictions). The handler retries with `asUser()`, which carries the exporting user's permissions. Both attempts are tracked in analytics via `used_asuser_fallback` / `fallback_http_status`.

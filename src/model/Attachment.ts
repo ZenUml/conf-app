@@ -13,6 +13,7 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { legacyMacroUuid } from '@/lib/legacyMacroUuid.js';
+import { isLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
 import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
@@ -128,7 +129,7 @@ interface ExportResultMessageData {
 interface UploadContext {
   page_id: string | undefined;
   /** Set only for a Connect-era uuid-only macro, whose PNG is zenuml-<uuid>.png. */
-  legacy_macro_uuid?: string;
+  legacy_uuid?: string;
   custom_content_id: string | undefined;
   cloud_id: string | undefined;
   attachment_name: string | undefined;
@@ -1048,9 +1049,10 @@ async function createAttachmentIfContentChanged(
   if (!macroCustomContentId) {
     return;
   }
-  // A legacy macro whose storage could not be recovered renders the "data no
-  // longer available" panel; there is no diagram to back up.
-  if (legacyUuid && !content?.trim()) {
+  // A legacy macro is backed up only when this iframe restored its diagram from
+  // storage on THIS page (legacyBackupEligibility.ts): never a cross-page copy,
+  // never a starter example shown because the data was not found, never empty.
+  if (legacyUuid && (!isLegacyRestoredOnThisPage(legacyUuid) || !content?.trim())) {
     return;
   }
   // The identifier the lookup and the upload name use. For a legacy macro it
@@ -1058,7 +1060,7 @@ async function createAttachmentIfContentChanged(
   const identifierOverride = overrideId ?? legacyUuid;
   if (legacyUuid) {
     ctx.attachment_name = attachmentNameByIdentifier(legacyUuid);
-    ctx.legacy_macro_uuid = legacyUuid;
+    ctx.legacy_uuid = legacyUuid;
   }
 
   // The guard above used to do double duty. It read only
@@ -1112,7 +1114,7 @@ async function createAttachmentIfContentChanged(
   if (cooldownRemainingMs > 0) {
     trackAnalyticsEvent('attachment_upload_deferred', {
       feature_area: 'macro', surface: 'viewer',
-      page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+      page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
       attachment_name: ctx.attachment_name,
       cooldown_remaining_ms: cooldownRemainingMs,
     });
@@ -1174,7 +1176,7 @@ async function createAttachmentIfContentChanged(
       if (denialKey && denial) {
         trackAnalyticsEvent('attachment_upload_suppressed', {
           feature_area: 'macro', surface: 'viewer',
-          page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+          page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
           attachment_name: ctx.attachment_name,
           suppress_reason: denial.reason,
           suppress_source: denial.source,
@@ -1364,7 +1366,7 @@ async function createAttachmentIfContentChanged(
         'upload_failed', pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
       trackAnalyticsEvent('attachment_upload_rate_limited', {
         feature_area: 'macro', surface: opts?.fromSave ? 'editor' : 'viewer',
-        page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+        page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
         attachment_name: ctx.attachment_name,
         http_status: 429,
         failed_request: e instanceof ForgeRequestError ? e.endpoint

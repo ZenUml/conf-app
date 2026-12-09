@@ -1062,7 +1062,7 @@ describe('Forge export resolver (src/export.js)', () => {
       expect(asAppRequest.mock.calls.some(([u]) => String(u).includes(`/pages/4242/attachments?filename=zenuml-${LEGACY_UUID}.png`))).toBe(true);
       const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
       const ok = rows.find((r) => r.event === 'macro_export_succeeded');
-      expect(ok?.properties?.legacy_macro_uuid).toBe(LEGACY_UUID);
+      expect(ok?.properties?.legacy_uuid).toBe(LEGACY_UUID);
       expect(ok?.properties?.attachment_name).toBe(`zenuml-${LEGACY_UUID}.png`);
       expect(rows.some((r) => r.properties?.failure_reason === 'missing_custom_content_id')).toBe(false);
     });
@@ -1085,9 +1085,29 @@ describe('Forge export resolver (src/export.js)', () => {
       const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
       const failed = rows.find((r) => r.event === 'macro_export_failed');
       expect(failed?.properties?.failure_reason).toBe('attachment_not_found');
-      expect(failed?.properties?.legacy_macro_uuid).toBe(LEGACY_UUID);
+      expect(failed?.properties?.legacy_uuid).toBe(LEGACY_UUID);
       // The custom-content read is keyed by a real id; a uuid is never sent there.
       expect(asAppRequest.mock.calls.some(([u]) => String(u).includes(`/custom-content/${LEGACY_UUID}`))).toBe(false);
+    });
+
+    it('finds the legacy uuid when context.config is empty and the PDF payload carries it on extensionPayload.config', async () => {
+      asAppRequest.mockImplementation(async (url: unknown) => {
+        if (String(url).includes('/attachments?filename=')) {
+          return {
+            ok: true, status: 200, text: async () => '',
+            json: async () => ({ results: [{ fileId: 'file-legacy-pdf', downloadLink: '/x.png' }], _links: { base: 'https://acme.atlassian.net/wiki' } }),
+          };
+        }
+        return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+      });
+      const payload = {
+        exportType: 'pdf',
+        context: { cloudId: 'c', siteUrl: 'https://acme.atlassian.net', config: {}, extension: { content: { id: '4242' } } },
+        extensionPayload: { config: { uuid: LEGACY_UUID, updatedAt: '2021-06-17T20:16:17Z' } },
+      };
+      const doc: any = await handler(payload);
+      expect(JSON.stringify(doc)).toContain('file-legacy-pdf');
+      expect(asAppRequest.mock.calls.some(([u]) => String(u).includes(`zenuml-${LEGACY_UUID}.png`))).toBe(true);
     });
 
     it('records the config keys when neither an id nor a legacy uuid is present', async () => {

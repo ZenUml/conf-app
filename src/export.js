@@ -141,13 +141,17 @@ export function extractExportContext(payload) {
 
   // Connect-era uuid-only macro: its backup PNG is named after the uuid
   // (src/lib/legacyMacroUuid.js). Only used when there is no customContentId.
-  const macroConfig = payload.context?.config ?? payload.extensionPayload?.config ?? payload.config ?? null;
-  const legacyUuid = customContentId || draftKey ? null : (legacyMacroUuid(macroConfig) ?? null);
+  // Word, PDF and body.view put the config in different places; read them all,
+  // as for customContentId above.
+  const macroConfigs = [payload.context?.config, payload.extensionPayload?.config, payload.config]
+    .filter((c) => c && typeof c === 'object');
+  const legacyUuid = customContentId || draftKey
+    ? null
+    : (macroConfigs.map((c) => legacyMacroUuid(c)).find(Boolean) ?? null);
   // Keys only, never values: sizes the remaining missing_custom_content_id
   // causes (empty config, unresolved draftKey, ...) without copying content.
-  const macroConfigKeys = macroConfig && typeof macroConfig === 'object'
-    ? Object.keys(macroConfig).filter((k) => !k.startsWith('_')).sort().join(',')
-    : '';
+  const macroConfigKeys = [...new Set(macroConfigs.flatMap((c) => Object.keys(c)))]
+    .filter((k) => !k.startsWith('_')).sort().join(',');
 
   const attachmentName = customContentId
     ? `zenuml-${customContentId}.png`
@@ -227,7 +231,7 @@ export function joinKeyProps(ctx) {
     attachment_name: ctx.attachmentName,
     format: ctx.format,
     macro_type: ctx.macroType ?? 'none',
-    ...(ctx.legacyUuid ? { legacy_macro_uuid: ctx.legacyUuid } : {}),
+    ...(ctx.legacyUuid ? { legacy_uuid: ctx.legacyUuid } : {}),
   };
 }
 

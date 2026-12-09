@@ -92,6 +92,8 @@ vi.mock('@/utils/plantuml/engine', () => ({
 const { mockResolveFlagged } = vi.hoisted(() => ({ mockResolveFlagged: vi.fn(async () => ({ draftKey: null, flagged: false, lookup: 'skipped' })) }));
 vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => (await mockResolveFlagged())?.foundId }));
 
+import { resetLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
+import { reportLegacyContentPropertyRestored, reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -2097,6 +2099,9 @@ describe('Attachment', () => {
         vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
         mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
         mockForgeRequest.mockResolvedValue({});
+        resetLegacyRestoredOnThisPage();
+        // The viewer restored the diagram from this page's content property.
+        reportLegacyContentPropertyRestored('viewer', 'graph', LEGACY_UUID, { pageId: 'page-123' });
       });
 
       it('uploads the backup PNG as zenuml-<uuid>.png', async () => {
@@ -2113,7 +2118,7 @@ describe('Attachment', () => {
         const succeeded = mockTrackEvent.mock.calls.find((c: unknown[]) => c[1] === 'attachment_upload_succeeded');
         expect(succeeded?.[3]).toEqual(expect.objectContaining({
           attachment_name: `zenuml-${LEGACY_UUID}.png`,
-          legacy_macro_uuid: LEGACY_UUID,
+          legacy_uuid: LEGACY_UUID,
         }));
         expect(JSON.stringify(mockRequestConfluence.mock.calls)).not.toContain('zenuml-undefined.png');
       });
@@ -2134,6 +2139,50 @@ describe('Attachment', () => {
 
         expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
         expect(captureBlob).not.toHaveBeenCalled();
+      });
+
+      it('skips when the diagram was not restored from this page (data missing: a starter example may be showing)', async () => {
+        resetLegacyRestoredOnThisPage();
+
+        await createAttachmentIfContentChanged('title Example\nA->B: starter', 'sequence');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+        expect(captureBlob).not.toHaveBeenCalled();
+      });
+
+      it('skips a cross-page copy restored from another page (source may be more restricted)', async () => {
+        resetLegacyRestoredOnThisPage();
+        reportLegacyCustomContentByUuidRestored(LEGACY_UUID, 'viewer', 'graph', '999', true, 'page-123');
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+      });
+
+      it('backs up a uuid-titled custom content that lives on this page', async () => {
+        resetLegacyRestoredOnThisPage();
+        reportLegacyCustomContentByUuidRestored(LEGACY_UUID, 'viewer', 'graph', '999', false, 'page-123');
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-2' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledWith('page-123', { filename: `zenuml-${LEGACY_UUID}.png` });
+      });
+
+      it('keeps the uuid out of custom_content_id in upload telemetry', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-3' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        for (const call of mockTrackEvent.mock.calls) {
+          expect((call[3] as Record<string, unknown> | undefined)?.custom_content_id).not.toBe(LEGACY_UUID);
+        }
       });
 
       it('still skips a uuid that is not a UUID', async () => {

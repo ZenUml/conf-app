@@ -209,6 +209,27 @@ jobs:
             exit 1
           fi
 
+  # Type-check ratchet for the root tsconfig.json (#964): vue-tsc checks src/,
+  # tests/ and .storybook/, including .vue files, and fails only when a file has
+  # more errors than scripts/ci/typecheck-baseline.json allows.
+  # Advisory for now: a regression is a warning, the job stays green, and it is
+  # not part of "Build and Unit Test". It becomes blocking once it has run clean
+  # on PRs for a while; then drop the `|| echo` below and add it to build.needs.
+  typecheck:
+    needs: basic-scope
+    if: ${{ always() && github.event.action != 'labeled' && needs.basic-scope.outputs.run != 'false' }}
+    name: Typecheck ratchet (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+      - name: Compare vue-tsc errors per file with the baseline
+        run: |
+          pnpm typecheck:ratchet || echo "::warning::Typecheck ratchet failed (advisory, not blocking). See the files listed above; run pnpm typecheck locally."
+
   # One result for people and tools that look for this name.
   build:
     name: ${{ github.event.action == 'labeled' && 'Ignored label build' || 'Build and Unit Test' }}

@@ -678,14 +678,32 @@ test('actual target tip invalidates an old approval and rejects an old merge eve
   assert.equal(authorized.candidate, MERGE);
 });
 
-test('a target ref change during authorization fails closed', async () => {
-  const f = await fixture(); f.state.comments = [comment(f.decision)];
-  const api = async (path, ...rest) => {
+// The final check binds the PR head. A target that moved during the job only
+// fails it when the new commits touch a PR file (docs/ops/pr-decision-staleness.md, option E).
+function targetMovesDuringAuthorization(f) {
+  return async (path, ...rest) => {
     const response = await f.api(path, ...rest);
     if (path.startsWith('/git/commits/')) f.state.targetSha = 'e'.repeat(40);
     return response;
   };
-  await assert.rejects(authorize(api, 42), /PR advanced during authorization/);
+}
+
+test('a target commit during authorization that touches no PR file keeps the authorization', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.compare = { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'src/unrelated.ts' }] } };
+  const authorized = await authorize(targetMovesDuringAuthorization(f), 42);
+  assert.equal(authorized.candidate, MERGE);
+  assert.equal(authorized.selection.base_sha, BASE, 'records the base that was tested');
+});
+
+test('a target commit during authorization that touches a PR file still fails closed', async () => {
+  for (const compare of [
+    { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'docs/guide.md' }] } },
+    {}, // compare unavailable: unclear means stale
+  ]) {
+    const f = await fixture(); f.state.comments = [comment(f.decision)]; f.state.compare = compare;
+    await assert.rejects(authorize(targetMovesDuringAuthorization(f), 42), /PR advanced during authorization/);
+  }
 });
 
 test('target branch lookup failures and non-commit refs fail closed', async () => {
@@ -834,6 +852,17 @@ test('identity from git ls-remote still blocks a moved head, a moved target and 
   await assert.rejects(authorize(moving, 42, { candidate: MERGE }), /PR advanced during authorization/);
   const missing = withLsRemote(f); missing.lsRemote = async () => new Map();
   await assert.rejects(readContext(missing, 42), /target branch tip is invalid/);
+});
+
+test('identity from git ls-remote: a target moved by commits that touch no PR file keeps the authorization', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.compare = { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'src/unrelated.ts' }] } };
+  let reads = 0;
+  const moving = withLsRemote(f);
+  const lsRemote = moving.lsRemote;
+  moving.lsRemote = async refs => { const m = await lsRemote(refs); if (++reads === 3) m.set('refs/heads/main', 'e'.repeat(40)); return m; };
+  const authorized = await authorize(moving, 42, { candidate: MERGE });
+  assert.equal(authorized.selection.base_sha, BASE);
 });
 
 test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv', async () => {

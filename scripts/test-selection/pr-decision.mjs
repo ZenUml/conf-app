@@ -394,7 +394,12 @@ export async function authorize(api, number, { candidate, expectedDecision, expe
   const resolved = resolveSelection({ selection, files: context.paths, head: source, tree: commit.tree.sha });
   if (!['selected', 'all'].includes(resolved.mode)) throw new Error('E2E blocked: invalid resolution');
   if (expectedMode && expectedMode !== resolved.mode || expectedGrep !== undefined && expectedGrep !== resolved.grep) throw new Error('E2E blocked: dispatch differs from decision');
-  if (!sameIdentity(await readIdentity(api, context.pr), identity(context.pr))) throw new Error('E2E blocked: PR advanced during authorization');
+  const fresh = await readIdentity(api, context.pr);
+  // Bind the head. A target that moved during this job stays acceptable when the new
+  // commits touch no PR file, the same rule as the decision's own base
+  // (docs/ops/pr-decision-staleness.md, option E). A fresh context: the carry cache is per tip.
+  if (fresh.pr_number !== context.pr.number || fresh.head_sha !== context.pr.head.sha
+    || fresh.base_sha !== context.pr.base.sha && !await baseCarriesOver(api, context.pr.base.sha, { pr: { base: { sha: fresh.base_sha } }, paths: context.paths })) throw new Error('E2E blocked: PR advanced during authorization');
   return { context, result, selection, resolved, candidate: source };
 }
 

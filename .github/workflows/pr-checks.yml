@@ -25,15 +25,15 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       run: ${{ steps.scope.outputs.run }}
     steps:
+      # The merge commit and its first parent: the file list is read from git,
+      # not from the REST API (docs/ops/ci-api-budget.md, phase 1d).
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - id: scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/pr-basic-scope.mjs
 
   # Four shards take half the wall time of one job, for 68% more runner time.

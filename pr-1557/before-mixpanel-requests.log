@@ -1,0 +1,14 @@
+[06:51:03] MP +10.1s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796799063831 ["$identify","app_first_seen"]
+[06:51:14] MP +20.7s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796799074484 ["$identify","agent_link_mcp_button_shown","editor_starter_shown","editor_template_gallery_opened","macro_create_started","license_notice_evaluated","macro_viewed","editor_template_applied"]
+[06:51:19] forcing on, mode create404
+[06:51:19] click Publish
+[06:51:19] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/<cloudId>/wiki/api/v2/custom-content
+[06:51:19] console error save failed Error: createCustomContentV2: save returned no usable customContentId: [{"status":404,"code":"NOT_FOUND","title":"Not Found"}]
+[06:51:19] MP +26.1s ping https://api-js.mixpanel.com/track/?ip=1&_=1796799079869 ["diagram_sync_deferred"]
+[06:51:19] MP +26.1s ping https://api-js.mixpanel.com/track/?ip=1&_=1796799079869 ["macro_authoring_ended{\"had_input\":true,\"app_version\":\"ci-5f1d1b064d5afe6081488e55d67877cd1943d0fc-full\"}"]
+[06:51:19] MP +26.1s ping https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796799079885 ["create_custom_content_no_id","save_failed"]
+[06:51:20] editor closed
+[06:51:20] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/<cloudId>/wiki/api/v2/custom-content
+[06:51:25] MP +31.6s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796799085404 ["diagram_sync_started","create_custom_content_no_id","diagram_sync_failed","license_notice_evaluated","macro_viewed"]
+[06:51:30] MP +36.8s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796799090542 ["create_custom_content_no_id","save_failed"]
+[06:51:36] cleanup draft page 334594811 DELETE -> 204

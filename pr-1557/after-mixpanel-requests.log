@@ -1,0 +1,15 @@
+[07:06:40] MP +15.7s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796800000827 ["report_macro_metrics","report_macro_metrics","report_macro_metrics","paywall_gate_evaluated","ai_chat_button_shown","agent_link_mcp_button_shown","editor_starter_shown","macro_create_started","editor_template_gallery_opened","editor_template_applied"]
+[07:06:45] forcing on, mode create404
+[07:06:45] click Publish
+[07:06:45] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/<cloudId>/wiki/api/v2/custom-content
+[07:06:45] MP +20.9s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796800005985 ["macro_viewed","create_custom_content_no_id"]
+[07:06:46] console error save failed Error: createCustomContentV2: save returned no usable customContentId: [{"status":404,"code":"NOT_FOUND","title":"Not Found"}]
+[07:06:46] MP +21.1s ping https://api-js.mixpanel.com/track/?ip=1&_=1796800006255 ["macro_save_failed{\"failure_reason\":\"http_404\",\"operation_mode\":\"create\",\"app_version\":\"pr-1557-5820189bab99727a6a1d2520bf7d95f5d48945dd\"}"]
+[07:06:46] MP +21.1s ping https://api-js.mixpanel.com/track/?ip=1&_=1796800006255 ["diagram_sync_deferred"]
+[07:06:46] MP +21.1s ping https://api-js.mixpanel.com/track/?ip=1&_=1796800006256 ["macro_authoring_ended{\"had_input\":true,\"app_version\":\"pr-1557-5820189bab99727a6a1d2520bf7d95f5d48945dd\"}"]
+[07:06:46] MP +21.2s ping https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796800006308 ["save_failed"]
+[07:06:46] editor closed
+[07:06:47] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/<cloudId>/wiki/api/v2/custom-content
+[07:06:51] MP +26.9s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796800011994 ["diagram_sync_started","report_macro_metrics","report_macro_metrics","create_custom_content_no_id","diagram_sync_failed","macro_viewed"]
+[07:06:57] MP +32.0s xhr https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1796800017134 ["save_failed"]
+[07:06:57] cleanup draft page 259489823 DELETE -> 204

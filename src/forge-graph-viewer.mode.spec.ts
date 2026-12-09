@@ -42,7 +42,7 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
   getContext: h.getContext,
   openModal: vi.fn(),
 }))
-vi.mock('./EventBus', () => ({
+vi.mock('@/EventBus', () => ({
   default: { $on: h.eventBusOn },
 }))
 vi.mock('@/utils/guardEditClick', () => ({

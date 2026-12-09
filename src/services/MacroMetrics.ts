@@ -287,9 +287,8 @@ export class MacroMetrics {
       ) {
         return response as MacroMetricsQueryResult;
       }
-      // Defensive compatibility with a backend that has not deployed
-      // contract=2 yet: treat the old bare object as a legacy cache hit.
-      return response ? { mode: 'legacy', metrics: response as IMacroMetrics } : null;
+      // Anything that is not the contract=2 envelope is a miss.
+      return null;
     } catch (e) {
       console.warn('[metrics:kv:read] failed', { error: (e as Error).message });
       return null;

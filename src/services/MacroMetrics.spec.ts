@@ -73,7 +73,7 @@ describe('MacroMetrics', () => {
           lastUpdated: new Date().toISOString()
         };
 
-        (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+        (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
         const result = await macroMetrics.getMacroMetrics();
 
@@ -85,6 +85,21 @@ describe('MacroMetrics', () => {
           'GET'
         );
         expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      });
+
+      // #1248: the backend has answered contract=2 with the envelope since
+      // 2026-07-18; a bare object is no longer read as a cache hit.
+      it('treats a non-envelope 200 body as a miss and collects', async () => {
+        (callRemote as any).mockResolvedValueOnce({ space: mockSpace, total: 5 });
+        mockApWrapper.requestAllPaginatedData.mockImplementation((url, consumer) => {
+          consumer({ results: [] });
+          return Promise.resolve({});
+        });
+
+        const result = await macroMetrics.getMacroMetrics();
+
+        expect(result?.source).not.toBe('kv');
+        expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalled();
       });
 
       it('should collect new metrics if KV returns null', async () => {
@@ -487,7 +502,7 @@ describe('MacroMetrics', () => {
         openapi: 1, mermaid: 1, plantuml: 0, asyncapi: 0, markdown: 0, unknown: 0,
         isLite: false, lastUpdated: new Date().toISOString()
       };
-      (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+      (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
       await macroMetrics.getMacroMetrics();
 

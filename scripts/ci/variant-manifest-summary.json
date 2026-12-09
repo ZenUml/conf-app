@@ -66,8 +66,12 @@
           "inScopeEUD": true
         },
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       },
       {
@@ -76,10 +80,13 @@
         "operations": [
           "compute"
         ],
-        "storage": null,
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       }
     ],
@@ -273,8 +280,12 @@
           "inScopeEUD": true
         },
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       },
       {
@@ -283,10 +294,13 @@
         "operations": [
           "compute"
         ],
-        "storage": null,
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       }
     ],
@@ -478,8 +492,12 @@
           "inScopeEUD": true
         },
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       },
       {
@@ -488,10 +506,13 @@
         "operations": [
           "compute"
         ],
-        "storage": null,
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       }
     ],
@@ -666,8 +687,12 @@
           "inScopeEUD": true
         },
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       },
       {
@@ -676,10 +701,13 @@
         "operations": [
           "compute"
         ],
-        "storage": null,
         "auth": {
-          "appSystemToken": true,
-          "appUserToken": true
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
         }
       }
     ],

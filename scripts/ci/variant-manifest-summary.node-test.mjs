@@ -20,7 +20,7 @@ test('summarize keeps module keys, remotes, scopes and egress, sorted', () => {
   assert.deepEqual(summary, {
     licensing: true,
     modules: { 'confluence:pageBanner': ['x'], macro: ['a', 'b'] },
-    remotes: [{ key: 'connect', baseUrl: null, operations: ['compute', 'storage'], storage: null, auth: {} }],
+    remotes: [{ key: 'connect', operations: ['storage', 'compute'] }],
     scopes: ['read:a', 'write:a'],
     external: { fetch: { backend: ['https://b', '{"remote":"connect"}'] }, images: ['https://i'] },
     content: null,
@@ -30,7 +30,7 @@ test('summarize keeps module keys, remotes, scopes and egress, sorted', () => {
 // Codex review on #1524: a variant edit that drops the connect remote's storage
 // declaration (the #383/#460 drift), changes its baseUrl or turns off a token
 // must change the summary, or the snapshot cannot catch it.
-test('summarize records each remote baseUrl, storage declaration and auth flags', () => {
+test('summarize records each remote as declared (baseUrl, storage, auth)', () => {
   const remote = {
     key: 'connect',
     baseUrl: '${BACKEND_API_BASE_URL}',

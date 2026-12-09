@@ -48,19 +48,9 @@ export function summarize(manifest) {
   return {
     licensing: manifest.app?.licensing?.enabled === true,
     modules,
-    // baseUrl, storage and auth too: dropping the storage declaration (#383/#460)
-    // or a token is a per-variant change the snapshot must show.
-    remotes: [...(manifest.remotes ?? [])]
-      .sort((a, b) => a.key.localeCompare(b.key))
-      .map((remote) => ({
-        key: remote.key,
-        baseUrl: remote.baseUrl ?? null,
-        operations: sorted(remote.operations ?? []),
-        storage: remote.storage ?? null,
-        auth: Object.fromEntries(
-          Object.entries(remote.auth ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => [name, value?.enabled === true]),
-        ),
-      })),
+    // Each remote as declared: a dropped storage declaration (#383/#460), baseUrl or auth
+    // token is a per-variant change the snapshot must show.
+    remotes: [...(manifest.remotes ?? [])].sort((a, b) => a.key.localeCompare(b.key)),
     scopes: sorted(manifest.permissions?.scopes ?? []),
     external,
     content: manifest.permissions?.content ?? null,

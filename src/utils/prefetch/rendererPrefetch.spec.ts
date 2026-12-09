@@ -209,6 +209,18 @@ describe('runRendererPrefetchIfDue — orchestration', () => {
     }
   })
 
+  it('leaves no deadline timer running once the prefetch settles (#952)', async () => {
+    vi.useFakeTimers()
+    try {
+      await runRendererPrefetchIfDue(makeOpts())
+      // Both the mermaid-warm race and the outer deadline race used to leave a
+      // setTimeout pending for the full budget after the work had finished.
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('uses the banner deadline to bound waiting', async () => {
     const opts = makeOpts({ host: 'banner', deadlineMs: 5000 })
     await runRendererPrefetchIfDue(opts)

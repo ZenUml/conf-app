@@ -10,9 +10,8 @@ describe('RelatedResponse type contract', () => {
   it('requires lookup_outcome on success and stale_reason / index_source on stale_index', () => {
     const fileName = path.resolve(process.cwd(), 'src/services/__related_response_contract__.ts');
     const source = `
-      import type { RelatedResponse } from './ArchitectureTokens';
       import type {
-        RelatedResponse as BackendRelatedResponse, IndexSource, LookupOutcome, StaleReason,
+        RelatedResponse, IndexSource, LookupOutcome, StaleReason,
       } from '../../functions/architecture-tokens/relatedResponse';
       import type {
         ArchitectureTokenIndexSource, ArchitectureTokenLookupOutcome, ArchitectureTokenStaleReason,
@@ -37,9 +36,6 @@ describe('RelatedResponse type contract', () => {
       const noSource: RelatedResponse = {
         indexedAt: null, contentVersion: 3, participants: [], error_kind: 'stale_index', stale_reason: 'not_in_live_read',
       };
-      // frontend and backend use the same type
-      const same: BackendRelatedResponse = success as RelatedResponse;
-      const sameBack: RelatedResponse = stale as BackendRelatedResponse;
       // the analytics catalog's copies name the same values, both ways
       const reasons: [StaleReason, ArchitectureTokenStaleReason] = [
         '' as ArchitectureTokenStaleReason, '' as StaleReason];
@@ -47,7 +43,7 @@ describe('RelatedResponse type contract', () => {
         '' as ArchitectureTokenIndexSource, '' as IndexSource];
       const outcomes: [LookupOutcome, ArchitectureTokenLookupOutcome] = [
         '' as ArchitectureTokenLookupOutcome, '' as LookupOutcome];
-      void [success, stale, unavailable, noOutcome, noReason, noSource, same, sameBack, reasons, sources, outcomes];
+      void [success, stale, unavailable, noOutcome, noReason, noSource, reasons, sources, outcomes];
     `;
     const options: ts.CompilerOptions = {
       target: ts.ScriptTarget.ESNext,

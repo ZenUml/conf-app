@@ -12,13 +12,6 @@ import type {
   StaleReason,
 } from './relatedResponse';
 
-export type {
-  IndexSource,
-  RelatedPage,
-  RelatedParticipant,
-  RelatedResponse,
-  StaleReason,
-} from './relatedResponse';
 
 /**
  * Reads the writer from a row's run id: `save:N` (indexOnSave), `heal:N` (a repair by this

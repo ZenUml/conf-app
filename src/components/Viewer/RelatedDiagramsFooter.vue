@@ -97,13 +97,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import forgeGlobal, { openUrl } from '@/model/globals/forgeGlobal'
-import {
-  getRelatedDiagrams,
-  RelatedLookupError,
-  type RelatedPage,
-  type RelatedParticipant,
-  type RelatedResponse,
-} from '@/services/ArchitectureTokens'
+import { getRelatedDiagrams, RelatedLookupError } from '@/services/ArchitectureTokens'
+import type { RelatedPage, RelatedParticipant, RelatedResponse } from '../../../functions/architecture-tokens/relatedResponse'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import { getGateTelemetry } from '@/utils/renderGate/maybeGateViewerRender'
 

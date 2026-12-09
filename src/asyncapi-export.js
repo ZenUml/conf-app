@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { errorMessage } from './lib/errors.js';
 
 import {
   extractExportContext,
@@ -71,7 +72,7 @@ export const handler = async (payload) => {
       ...joinKeyProps(ctx),
       failure_reason: `unexpected_error:${errorName}`,
       error_name: errorName,
-      error_message: String(error?.message ?? error ?? '').slice(0, 200),
+      error_message: errorMessage(error),
     });
     return createErrorDocument('Error generating export content');
   }

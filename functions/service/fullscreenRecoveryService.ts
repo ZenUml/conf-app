@@ -13,12 +13,12 @@ import { mixpanelImportServiceEvents } from './mixpanelService';
 import type { AnalyticsEventName } from './analyticsTypes';
 import { RECOVERY_SPACE_KEY, recoveryEligibility } from './fullscreenRecoveryEligibility';
 import { resolveEnforcement } from './paywallEnforcement';
+import { isUuid } from '../utils/ids';
 
 export const LITE_FORGE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
 const DAY_MS = 86_400_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface RecoveryEnv {
   DB?: D1Database;
@@ -212,7 +212,7 @@ export function parseRecoveryRequest(value: unknown): RecoveryRequestInput {
   if (!feature) throw new RecoveryError('invalid_request');
   const definition = RECOVERY_FEATURE_DEFINITIONS[feature];
   const scenarios = new Set<string>(definition.scenarios);
-  if (v.action !== 'request' || typeof v.attemptId !== 'string' || !UUID.test(v.attemptId)
+  if (v.action !== 'request' || !isUuid(v.attemptId, { strictVersion: true })
     || !Array.isArray(v.scenarios) || v.scenarios.length < 1 || v.scenarios.length > 4
     || v.scenarios.some(s => !scenarios.has(s)) || new Set(v.scenarios).size !== v.scenarios.length
     || typeof v.note !== 'string' || v.note.length > 2000
@@ -226,8 +226,8 @@ export function parseRecoveryActivation(value: unknown): RecoveryActivateInput {
   if (!value || typeof value !== 'object') throw new RecoveryError('invalid_activation');
   const v = value as Partial<RecoveryActivateInput>;
   if (!resolveRecoveryFeature(v.feature)) throw new RecoveryError('invalid_activation');
-  if (v.action !== 'activate' || typeof v.attemptId !== 'string' || !UUID.test(v.attemptId)
-    || typeof v.requestId !== 'string' || !UUID.test(v.requestId)
+  if (v.action !== 'activate' || !isUuid(v.attemptId, { strictVersion: true })
+    || !isUuid(v.requestId, { strictVersion: true })
     || typeof v.spaceKey !== 'string' || !RECOVERY_SPACE_KEY.test(v.spaceKey)) throw new RecoveryError('invalid_activation');
   return v as RecoveryActivateInput;
 }

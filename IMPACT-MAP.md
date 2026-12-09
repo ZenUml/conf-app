@@ -732,9 +732,9 @@
 
 **交互面**：`page-editor-preview` G。
 
-**契约与边界**：限定 ZenUML/Mermaid/PlantUML/Graph、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。
+**契约与边界**：限定 ZenUML/Mermaid/PlantUML（sequence 家族；Graph 走自己的入口 forge-graph-viewer/-editor，不接这条提示，2026-12-09 从类型集合中去掉）、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。页面编辑态预览不算 `isEditorMode()`，会走内容 SWR 缓存命中的渲染；提示判断在网络加载和缓存命中后的重新校验（`revalidateSequenceViewer`）两处都运行，同一个 `runStalenessHint`。此前只接在网络加载上，浏览器里有该图缓存时（编辑者先看过页面）提示从不出现。
 
-**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:648](src/forgeIndex.ts#L648)。
+**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:580](src/forgeIndex.ts#L580)；[src/forgeIndex.ts:634](src/forgeIndex.ts#L634)；[src/forgeIndex.ts:759](src/forgeIndex.ts#L759)。
 
 <a id="f44"></a>
 ### F44 · 作者与可选浏览信息 — `attribution`

@@ -557,6 +557,44 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     setSequenceViewerLoadState(viewerDoc);
   };
 
+  // Editor staleness hint (docs/superpowers/specs/
+  // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline page-editor
+  // renders only, offer a drift-based "update this diagram" strip.
+  // Fire-and-forget — never on the render critical path; the module gates
+  // itself (surface, type, flag, drift, dismissal) and never throws.
+  //
+  // Called from BOTH places that hold a freshly fetched custom content: the
+  // network load below and revalidateSequenceViewer (the content-SWR cache
+  // hit). The inline page editor (extension.isEditing, no modal) is not
+  // `isEditorMode()`, so it takes the cache-hit render whenever this browser
+  // has seen the diagram before — usually, because editors view the page
+  // before clicking Edit. Wiring only the network path hid the hint on every
+  // such render (reproduced on zenuml production, 2026-12-09).
+  //
+  //  - macro type: `diagramType` is the lowercase string HINT_MACRO_TYPES
+  //    expects ('sequence'|'mermaid'|'plantuml').
+  //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
+  //    toolbar's real Edit button uses (GenericViewer.vue's edit() method),
+  //    handled by the EventBus.$on('edit', ...) listener below, which opens
+  //    the fullscreen editor modal.
+  const runStalenessHint = (
+    ccId: string,
+    diagramType: string | undefined,
+    version: { createdAt: string; authorId?: string },
+  ) => {
+    if (!diagramType) return;
+    import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
+      maybeShowStalenessHint({
+        context,
+        macroType: diagramType,
+        ccId,
+        ccLastModified: version.createdAt,
+        ccAuthorId: version.authorId,
+        onCta: () => EventBus.$emit('edit'),
+      })
+    ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+  };
+
   const revalidateSequenceViewer = async (
     ccId: string,
     pageId: string | undefined,
@@ -591,6 +629,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
             isDisplayMode: globals.apWrapper.isDisplayMode(),
           })
         ).catch(e => console.debug('[snapshot] backfill skipped', e));
+      }
+      if (loaded.customContent?.version) {
+        runStalenessHint(String(ccId), withLegacyDiagramType(fresh)?.diagramType, loaded.customContent.version);
       }
       const serialized = JSON.stringify(fresh);
       putCachedContent(ccId, serialized, freshAttribution);
@@ -714,33 +755,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       ).catch(e => console.debug('[snapshot] backfill skipped', e));
     }
 
-    // Editor staleness hint (docs/superpowers/specs/
-    // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline
-    // page-editor renders only, offer a drift-based "update this diagram"
-    // strip. Fire-and-forget like the snapshot backfill above — never on
-    // the render critical path, and the module gates itself (surface,
-    // type, flag, drift, dismissal) and never throws.
-    //
-    // Integration facts (task-4-report.md):
-    //  - macro type: `doc.diagramType` (src/model/Diagram/Diagram.ts) is
-    //    already the same lowercase string the orchestrator's
-    //    HINT_MACRO_TYPES set expects ('sequence'|'mermaid'|'plantuml'|
-    //    'graph') — no derivation from isSequence/isAsyncApi needed.
-    //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
-    //    toolbar's real Edit button uses (GenericViewer.vue's edit()
-    //    method) — handled by the EventBus.$on('edit', ...) listener
-    //    below, which opens the fullscreen editor modal.
     if (doc && loaded.customContent?.version) {
-      import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
-        maybeShowStalenessHint({
-          context,
-          macroType: doc!.diagramType,
-          ccId: String(customContentId),
-          ccLastModified: loaded.customContent!.version!.createdAt,
-          ccAuthorId: loaded.customContent!.version!.authorId,
-          onCta: () => EventBus.$emit('edit'),
-        })
-      ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+      runStalenessHint(String(customContentId), doc.diagramType, loaded.customContent.version);
     }
   }
 

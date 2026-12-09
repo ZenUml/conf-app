@@ -221,7 +221,7 @@ test('manual dispatch records the PR head, and both staleness checks use that re
     const gate = steps(pr.jobs.gate).find(step => step.id === 'gate');
     for (const [event, expected] of [['workflow_dispatch', head], ['pull_request', eventHead]]) {
       const output = join(dir, `out-${event}`);
-      execFileSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EVENT: event, PR: '42', EVENT_HEAD: eventHead, EVENT_CANDIDATE: candidate, GITHUB_OUTPUT: output } });
+      execFileSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EVENT: event, PR: '42', PR_STATE: event === 'pull_request' ? 'open' : '', EVENT_HEAD: eventHead, EVENT_CANDIDATE: candidate, GITHUB_OUTPUT: output } });
       assert.match(readFileSync(output, 'utf8'), new RegExp(`^head-sha=${expected}$`, 'm'));
     }
     const first = steps(pr.jobs.gate).find(step => step.id === 'current');

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagramType } from '@/model/Diagram/Diagram';
-import { syncCustomContent } from './CustomContent';
+import md5 from 'md5';
+import { MICRO_SYNC_BLOCKED_DOMAIN_HASHES, syncCustomContent } from './CustomContent';
 import { callRemote } from '@/utils/requestUtil';
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters';
 import { trackEvent, addonKey } from '@/utils/window';
-import { isMicroSyncBlocked } from './microSyncBlocklist';
 
 vi.mock('@/utils/ContextParameters/ContextParameters', () => ({
   getClientDomain: vi.fn(),
@@ -20,10 +20,6 @@ vi.mock('@/utils/window', () => ({
   serializeError: vi.fn((e: unknown) => e instanceof Error ? e.message : String(e)),
 }));
 
-vi.mock('./microSyncBlocklist', () => ({
-  isMicroSyncBlocked: vi.fn(() => false),
-}));
-
 vi.mock('@/model/globals/forgeGlobal', () => ({
   default: {
     isForge: false,
@@ -36,13 +32,15 @@ describe('syncCustomContent', () => {
     vi.mocked(addonKey).mockReturnValue('test-addon');
   });
 
-  it('skips remote sync for a blocked client domain', async () => {
+  it('skips remote sync for the blocked client domain hash', async () => {
     vi.mocked(getClientDomain).mockReturnValue('blocked-domain-example');
-    vi.mocked(isMicroSyncBlocked).mockReturnValueOnce(true);
+    // The shipped list holds real tenants only (#1251); the test adds its own.
+    expect(MICRO_SYNC_BLOCKED_DOMAIN_HASHES.has(md5('blocked-domain-example'))).toBe(false);
+    MICRO_SYNC_BLOCKED_DOMAIN_HASHES.add(md5('blocked-domain-example'));
 
     await syncCustomContent({ id: 'content-1' }, DiagramType.Sequence, 'macro-1');
+    MICRO_SYNC_BLOCKED_DOMAIN_HASHES.delete(md5('blocked-domain-example'));
 
-    expect(isMicroSyncBlocked).toHaveBeenCalledWith('blocked-domain-example');
     expect(callRemote).not.toHaveBeenCalled();
     expect(trackEvent).not.toHaveBeenCalled();
   });

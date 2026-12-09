@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 
-// #927: callRemote throws a RemoteCallError with `status` and `errorCode`.
-// Classify on those, not on a regex over the message text: a change to the
+// #927: callRemote throws a RemoteCallError with a `status`.
+// Classify on it, not on a regex over the message text: a change to the
 // message format would break such a classifier silently.
 describe('no HTTP-status regex over error messages in src', () => {
   it('finds no /HTTP \\d/, /HTTP 404/ or /HTTP (\\d{3})/ pattern outside specs', () => {

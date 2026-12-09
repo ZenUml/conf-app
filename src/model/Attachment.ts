@@ -10,6 +10,7 @@ import type { Attachment } from '@/model/ConfluenceTypes';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -17,6 +18,7 @@ import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/a
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
 import { toast } from '@/utils/toast';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
+import { withTimeout } from '@/lib/withTimeout';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -292,17 +294,6 @@ class ToPngTimeoutError extends Error {
 // 10s bound on just the capture step leaves ample margin and shouldn't cut
 // off a legitimate slow capture; it only needs to be shorter than "forever".
 const TOPNG_CAPTURE_TIMEOUT_MS = 10_000;
-
-/** Race `promise` against a timeout; on timeout, reject with `makeTimeoutError()`. */
-function withTimeout<T>(promise: Promise<T>, ms: number, makeTimeoutError: () => Error): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(makeTimeoutError()), ms);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
-    );
-  });
-}
 
 /**
  * Convert diagram to PNG.
@@ -1432,7 +1423,7 @@ async function createAttachmentIfContentChanged(
     // `Error` (anonymous `new Error(...)`), losing the HTTP status hidden in
     // the message. Use `http_<status>` when we can recover it.
     const errorName = (e instanceof Error && e.name) ? e.name : (e == null ? 'null' : typeof e);
-    const errorMessage = String((e as { message?: unknown })?.message ?? e ?? '').slice(0, 200);
+    const errorMessageText = errorMessage(e);
     const label = buildFailureLabel(e, httpStatus, viaAppFallback);
     // Explicit 'none' rather than omission — see NO_CONFLUENCE_ERROR_CLASS in
     // SnapshotAttachment.ts. An absent property cannot be told apart from an
@@ -1447,7 +1438,7 @@ async function createAttachmentIfContentChanged(
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
-      error_message: errorMessage,
+      error_message: errorMessageText,
       http_status: httpStatus,
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),

@@ -974,12 +974,14 @@ describe('RelatedDiagramsFooter', () => {
     },
   )
 
-  it('puts no stale properties on any other failure', async () => {
+  // Every non-stale member of the RelatedResponse union: 'confluence_unavailable'
+  // from the service, 'lookup_failed' from the handler when the lookup throws.
+  it.each(['confluence_unavailable', 'lookup_failed'] as const)('puts no stale properties on a %s failure', async (errorKind) => {
     related.value = {
       indexedAt: '2026-08-27T05:00:00Z',
       contentVersion: 3,
       participants: [],
-      error_kind: 'confluence_unavailable',
+      error_kind: errorKind,
       // fields the backend does not send with this kind; they must not leak onto the event
       live_version: 4,
       index_source: 'save',
@@ -988,7 +990,7 @@ describe('RelatedDiagramsFooter', () => {
     await flushPromises()
 
     const properties = propertiesOf('related_diagrams_lookup_failed')
-    expect(properties).toMatchObject({ error_kind: 'confluence_unavailable' })
+    expect(properties).toMatchObject({ error_kind: errorKind })
     expect(properties).not.toHaveProperty('stale_reason')
     expect(properties).not.toHaveProperty('indexed_version')
     expect(properties).not.toHaveProperty('live_version')

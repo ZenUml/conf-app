@@ -90,3 +90,23 @@ export async function siteFactsFor(db: SiteDb | undefined, cloudId: string | und
 export function clearSiteFactsCache(): void {
   cache.clear();
 }
+
+/**
+ * The site this Atlassian account last viewed one of our diagrams on, from
+ * DiagramAudience. It names the site of an MCP initialize when the user has
+ * made no call yet and the grant cannot be read without a refresh: on
+ * 2026-12-08, 18 of the 26 users whose initializes said 'unknown' had viewed a
+ * diagram, each on one site, and for the four users whose calls did name a
+ * site it was the same one.
+ */
+export async function lastViewedSiteOf(db: SiteDb | undefined, accountId: string): Promise<string | undefined> {
+  if (!db) return undefined;
+  try {
+    const row = await db.prepare(
+      'SELECT cloudId FROM DiagramAudience WHERE accountId = ?1 ORDER BY lastViewedAt DESC LIMIT 1',
+    ).bind(accountId).first<{ cloudId?: string | null }>();
+    return row?.cloudId || undefined;
+  } catch {
+    return undefined;
+  }
+}

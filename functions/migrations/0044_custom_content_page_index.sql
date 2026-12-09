@@ -1,0 +1,11 @@
+-- Migration number: 0044 	 2026-12-09T00:00:00.000Z
+-- Lookups of a page's diagrams (`WHERE pageId IN (...)`) scanned the whole
+-- table, including every diagram body (about 840 MB on production). Each such
+-- scan held production D1 for 7-16 s, and every other D1 route on Lite and
+-- Full failed with 7429 meanwhile (2026-11-25, 2026-12-09; see PR #1566).
+--
+-- Building this index is itself one full read of CustomContent. Apply it to
+-- production by hand in the quietest hour, before the next release, so the
+-- release's `migrations apply` step finds nothing to do.
+-- Write cost: one more small index entry per diagram create.
+CREATE INDEX IF NOT EXISTS idx_custom_content_page ON CustomContent (pageId);

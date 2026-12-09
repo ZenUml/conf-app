@@ -20,7 +20,7 @@ describe('PR checks that do not touch staging', () => {
   });
 
   it('runs lint, unit tests, the AsyncAPI and MCP app builds and the Viewer preview', () => {
-    expect(Object.keys(checks.jobs).sort()).toEqual(['asyncapi-build', 'authorize-preview', 'basic-scope', 'build', 'lint', 'mcp-app-build', 'preview-e2e', 'unit']);
+    expect(Object.keys(checks.jobs).sort()).toEqual(['asyncapi-build', 'authorize-preview', 'basic-scope', 'build', 'lint', 'mcp-app-build', 'preview-e2e', 'typecheck', 'unit']);
     const guard = checks.jobs['authorize-preview'];
     expect(guard.steps.find((step: any) => step.uses?.startsWith('actions/checkout@')).with.ref).toBe('${{ github.event.repository.default_branch }}');
     expect(guard.steps.find((step: any) => step.run?.includes('pr-decision.mjs check'))).toBeDefined();
@@ -44,6 +44,19 @@ describe('PR checks that do not touch staging', () => {
     expect(mcpRuns).toContain('pnpm build:mcp-app');
     expect(mcpRuns).toContain('node --test scripts/ci/*.node-test.mjs scripts/test-selection/tests/*.node-test.mjs');
     expect(JSON.stringify(mcp.steps)).not.toContain('asyncapi-studio');
+  });
+
+  it('runs the typecheck ratchet as an advisory job outside the build result', () => {
+    const { typecheck, build } = checks.jobs;
+    expect(typecheck.needs).toBe('basic-scope');
+    expect(typecheck.if).toContain("github.event.action != 'labeled'");
+    expect(typecheck.if).toContain("needs.basic-scope.outputs.run != 'false'");
+    const run = typecheck.steps.map((step: any) => step.run).filter(Boolean).join('\n');
+    expect(run).toContain('pnpm typecheck:ratchet ||');
+    expect(build.needs).not.toContain('typecheck');
+    const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
+    expect(scripts.typecheck).toBe('vue-tsc --noEmit -p tsconfig.json');
+    expect(scripts['typecheck:ratchet']).toBe('node scripts/ci/typecheck-ratchet.mjs check');
   });
 
   it('lints with one pinned oxlint, no project install, and a 5 second budget', () => {

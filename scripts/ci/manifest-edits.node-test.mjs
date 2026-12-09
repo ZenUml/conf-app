@@ -16,7 +16,7 @@ const hasYq = spawnSync('yq', ['--version']).status === 0
 
 const workflow = (name) => yaml.load(fs.readFileSync(path.join(root, '.github/workflows', name), 'utf8'))
 const steps = (wf) => Object.values(wf.jobs).flatMap((job) => job.steps ?? [])
-const editsManifest = (step) => step.uses === 'mikefarah/yq@master' && /manifest\.yml/.test(step.with?.cmd ?? '')
+const editsManifest = (step) => step.uses === 'mikefarah/yq@v4.54.3' && /manifest\.yml/.test(step.with?.cmd ?? '')
 
 test('the edits script has one yq line per forge-wizard edit, in order', () => {
   for (const variant of VARIANTS) {
@@ -82,7 +82,7 @@ for (const [file, variantExpr, allowed] of [
     assert.ok(write >= 0, 'writes manifest-edits.sh')
     assert.match(all[write].run, new RegExp(`manifest-edits\\.mjs "${variantExpr.replace(/[$.{}]/g, '\\$&')}" manifest-edits\\.sh`))
     const apply = all[write + 1]
-    assert.equal(apply.uses, 'mikefarah/yq@master')
+    assert.equal(apply.uses, 'mikefarah/yq@v4.54.3')
     assert.equal(apply.with.cmd.trim(), 'sh manifest-edits.sh')
     const handCopies = all.filter(editsManifest).map((s) => s.name).filter((name) => !allowed.includes(name))
     assert.deepEqual(handCopies, [])

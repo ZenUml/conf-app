@@ -2,7 +2,7 @@ import { trackEvent, serializeError } from "@/utils/window";
 import { getClientDomain, isCustomDomainSite } from "@/utils/ContextParameters/ContextParameters";
 import forgeGlobal from "@/model/globals/forgeGlobal";
 
-export default async function (features: string[]) {
+export default async function (features: string[], account?: string) {
   const client = getClientDomain();
   const featuresParam = features.join(",");
 
@@ -20,7 +20,8 @@ export default async function (features: string[]) {
   try {
     const baseUrl = forgeGlobal.zenumlRemoteBaseUrl;
     const response = await fetch(
-      `${baseUrl}/feature-flags?client=${client}&features=${featuresParam}`
+      `${baseUrl}/feature-flags?client=${client}&features=${featuresParam}` +
+        (account ? `&account=${encodeURIComponent(account)}` : "")
     );
 
     if (!response.ok) {

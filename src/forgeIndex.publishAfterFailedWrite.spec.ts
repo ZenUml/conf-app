@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   createAttachment: vi.fn(),
   trackAnalyticsEvent: vi.fn(),
-  trackBeforeCommit: vi.fn(async () => undefined),
+  trackBeforeCommit: vi.fn(async (_event?: string, _props?: unknown): Promise<void> => undefined),
   isInserting: vi.fn(),
   isConfiguring: vi.fn(),
   view: { close: vi.fn(), submit: vi.fn() },
@@ -290,6 +290,66 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(h.view.submit).not.toHaveBeenCalled();
     const copy = JSON.parse(localStorage.getItem('zenuml.sync.cloud-1.cc:42')!);
     expect(copy).toMatchObject({ operation: 'update', contentId: '42', baseVersion: 7 });
+  });
+
+  // The editor iframe is gone once view.submit / view.close runs. On full-stg
+  // 2026-12-09 (build ci-5f1d1b0, flag forced on) a forced create failure
+  // closed the editor about 1 s after Publish: save_failed left in the pagehide
+  // flush, macro_authoring_ended (had_input: true) by beacon, and no request
+  // carried macro_save_failed. It was still being enriched when the iframe died.
+  async function startCodeEditorSession(operationMode: 'create' | 'edit') {
+    const { startEditorMutationSession } = await import('@/utils/analytics/editorMutationTelemetry');
+    startEditorMutationSession({
+      initialCode: 'A->B: order',
+      macroType: 'sequence',
+      operationMode,
+      customContentId: operationMode === 'edit' ? '42' : undefined,
+      journeyId: null,
+      sessionId: 'session-1',
+      openedAt: 0,
+    });
+  }
+
+  function holdMacroSaveFailed() {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const order: string[] = [];
+    h.trackBeforeCommit.mockImplementation(async (event?: string): Promise<void> => {
+      if (event !== 'macro_save_failed') return;
+      await held;
+      order.push('macro_save_failed');
+    });
+    const commit = async () => { order.push('commit'); };
+    h.view.submit.mockImplementation(commit);
+    h.view.close.mockImplementation(commit);
+    return { release, order };
+  }
+
+  it('hands macro_save_failed off before view.submit on a failed create', async () => {
+    const held = holdMacroSaveFailed();
+    const save = await loadSaveHandler();
+    await startCodeEditorSession('create');
+    const saving = save();
+    await vi.waitFor(() => expect(h.trackBeforeCommit).toHaveBeenCalledWith('macro_save_failed', expect.objectContaining({ operation_mode: 'create', failure_reason: 'http_404' })));
+    held.release();
+    await saving;
+    expect(held.order).toEqual(['macro_save_failed', 'commit']);
+    expect(h.trackAnalyticsEvent).not.toHaveBeenCalledWith('macro_save_failed', expect.anything());
+  });
+
+  it('hands macro_save_failed off before view.close on a failed edit', async () => {
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.id = '42';
+    (store.state.diagram as any).source = 'custom-content';
+    h.isInserting.mockResolvedValue(false);
+    const held = holdMacroSaveFailed();
+    const save = await loadSaveHandler();
+    await startCodeEditorSession('edit');
+    const saving = save();
+    await vi.waitFor(() => expect(h.trackBeforeCommit).toHaveBeenCalledWith('macro_save_failed', expect.objectContaining({ operation_mode: 'edit' })));
+    held.release();
+    await saving;
+    expect(held.order).toEqual(['macro_save_failed', 'commit']);
   });
 
   it('does not replace the config of a copied macro with a flagged one: stays open, neutral line', async () => {

@@ -1452,7 +1452,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: 'no_create_permission'): Promise<void> {
+async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
   const diagram: any = store.state.diagram;
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
@@ -1467,6 +1467,7 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: '
     configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
     error,
     failure,
+    sentBeforeCommit: saveFailedSent,
   });
   if (result === 'not-committable') {
     // A copied or legacy macro: stay open with the neutral line (Header.vue
@@ -1568,7 +1569,8 @@ EventBus.$on('save', async () => {
           : error instanceof Error
             ? error.name
             : 'unknown_error';
-    trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // Sent now; awaited (bounded) before a release-3 commit closes the editor.
+    const saveFailedSent = trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
     // local-first-sync-enabled OFF = release 2, verbatim (division decision
     // 2026-12-05): no probe before the transient check, the byline editor
     // gets the same toast as every other editor.
@@ -1662,7 +1664,7 @@ EventBus.$on('save', async () => {
     // macro is committed and the editor closes; the author's browser syncs it
     // later. E1 commits too, with state Failed (review item 9). Nothing runs
     // after the commit.
-    await commitSequencePublishAfterFailedWrite(error, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
+    await commitSequencePublishAfterFailedWrite(error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 

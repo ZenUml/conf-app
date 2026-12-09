@@ -1,53 +1,31 @@
 /**
- * Mixpanel session-replay BASELINE sampling — controlled live from the Forge
- * Developer Console rather than hardcoded in this module.
+ * Mixpanel session-replay targeted inspection, controlled live from the Forge
+ * Developer Console.
  *
- * The typed analytics path has a separate authoring policy: create/edit start
- * events share one per-iframe draw (50% normally, 1% in October 2026 UTC).
- * These flags control the non-authoring baseline outside that budget window;
- * they are not evaluated during the window.
+ * The typed analytics path has separate forced and authoring replay sources
+ * (see trackAnalyticsEvent.ts). This module only answers one question: is this
+ * install in the `session-replay-full` targeting rule? Add a customer's install
+ * to that rule to capture 100% of their sessions; remove it when done. There
+ * is no general sampling flag: outside targeting, the baseline is 0%.
  *
- * Uses the @forge/bridge client-side FeatureFlags SDK (bridge ≥ 5.15):
+ * Uses the @forge/bridge client-side FeatureFlags SDK (bridge >= 5.15):
  * `initialize()` downloads the flag configuration once through the Forge
- * bridge, then `checkFlag()` evaluates locally and synchronously. No Forge
- * Function is invoked (zero GB-seconds) and our Cloudflare backend is not in
- * the path. Targeting (per-site via installContext) and percentage rollouts
- * live in the Developer Console per app (lite / full / diagramly are separate
- * Forge apps — each needs both flags created once).
- *
- * Two boolean flags, resolved by precedence into `record_sessions_percent`:
- *
- * - `session-replay-full` — TARGETED. Add a customer's install to this flag's
- *   targeting rule to capture 100% of their sessions for a full inspection;
- *   remove it when done. This is what per-user bucketing is good at: complete,
- *   end-to-end journeys of one tenant.
- * - `session-replay`      — GENERAL. Its ROLLOUT PERCENTAGE is the live global
- *   sampling rate: the bucketed cohort records at 100%, so dragging the rollout
- *   slider from 2% → 0.5% → 0 in the console IS the rate dial. No deploy, no
- *   constant in code.
- *
- * `session-replay-full` is checked first, so a targeted inspection keeps
- * recording even while the general rate is dialed down. (The two flags are
- * independent: a boolean flag cannot tell "0% rollout" apart from "not in the
- * cohort", so dragging `session-replay` to 0 does NOT auto-stop a targeted
- * inspection — disable `session-replay-full` in the same console visit to also
- * halt it. The only fully-automatic version needs a third master flag.)
+ * bridge, then `checkFlag()` evaluates locally. No Forge Function is invoked
+ * and our Cloudflare backend is not in the path.
  *
  * Fail-closed: any init/context error, the standalone (non-Forge) dev
- * environment, and flags that don't exist yet all evaluate to 0% (`checkFlag`
- * default false). No memoization here — the caller (`_initMixpanel`) is invoked
- * once per iframe load, so this is already a rare call, and a fresh config read
- * means Console changes apply on the next iframe mount.
+ * environment, and a flag that does not exist all evaluate to 0% (`checkFlag`
+ * default false). No memoization: the caller (`_initMixpanel`) runs once per
+ * iframe load, so Console changes apply on the next iframe mount.
  */
 
 import { getContext } from '@/model/globals/forgeGlobal';
 
 export const FULL_FLAG = 'session-replay-full';
-export const SAMPLED_FLAG = 'session-replay';
 
 // 'timeout' is never returned by getSessionReplayConfig: trackAnalyticsEvent
 // substitutes it when the bounded flag wait is cut short (#707).
-export type SessionReplaySource = 'targeted' | 'sampled' | 'off' | 'timeout';
+export type SessionReplaySource = 'targeted' | 'off' | 'timeout';
 
 export interface SessionReplayConfig {
   /** `record_sessions_percent` to pass to `mixpanel.init`. */
@@ -111,17 +89,7 @@ export async function getSessionReplayConfig(deps?: {
       { environment: mapEnvironment(context?.environmentType) },
     );
 
-    // Targeted inspection wins over the general rate, so a full capture keeps
-    // running even while `session-replay` is dialed down.
-    if (client.checkFlag(FULL_FLAG, false)) {
-      return { percent: 100, source: 'targeted' };
-    }
-    if (client.checkFlag(SAMPLED_FLAG, false)) {
-      // In the rollout cohort: record this user's sessions at 100%. The cohort
-      // SIZE (the rollout %) is the live rate, set in the console.
-      return { percent: 100, source: 'sampled' };
-    }
-    return OFF;
+    return client.checkFlag(FULL_FLAG, false) ? { percent: 100, source: 'targeted' } : OFF;
   } catch (e) {
     console.debug('[session-replay] off: evaluation failed', e);
     return OFF;

@@ -4,8 +4,9 @@
 // 460efc70) into a checked-in spec. Six behaviours, across four surfaces:
 //
 //   1. Viewer: a fixed edge trigger (data-testid="feedback-edge" ->
-//      "feedback-trigger", aria-label "Send feedback", visible text
-//      "Feedback" once revealed) renders on a published macro.
+//      "feedback-trigger", aria-label "Report a bug", visible text
+//      "Report a bug" once revealed) renders on a published macro, beside
+//      the Comment button (diagram-comments-enabled is on outside production).
 //   2. Viewer: clicking the trigger opens a SEPARATE Forge modal (a new
 //      Custom UI iframe, context.extension.modal.macroMode === 'feedback'),
 //      never an inline `.feedback-overlay` in the macro's own frame.
@@ -216,7 +217,11 @@ test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:l
     const pageHostEdge = macroFrame.locator('#zenuml-feedback-host [data-testid="feedback-edge"]');
     await expect(pageHostEdge).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
     const pageHostTrigger = pageHostEdge.locator('[data-testid="feedback-trigger"]');
-    await expect(pageHostTrigger).toHaveAttribute('aria-label', 'Send feedback');
+    // diagram-comments-enabled is on for every development and staging
+    // install, and the test user can comment on the page, so the viewer shows
+    // the Comment button and renames this trigger "Report a bug" (F82).
+    await expect(pageHostTrigger).toHaveAttribute('aria-label', 'Report a bug');
+    await expect(macroFrame.locator('#zenuml-feedback-host [data-testid="comment-trigger"]')).toBeVisible();
 
     // Label text is only revealed on hover/focus (edge collapses to an icon
     // otherwise) — assert the collapsed -> revealed transition, not just
@@ -224,7 +229,7 @@ test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:l
     await expect(pageHostEdge).not.toHaveClass(/revealed/);
     await pageHostTrigger.hover();
     await expect(pageHostEdge).toHaveClass(/revealed/);
-    await expect(pageHostTrigger.getByText('Feedback', { exact: true })).toBeVisible();
+    await expect(pageHostTrigger.getByText('Report a bug', { exact: true })).toBeVisible();
 
     await pageHostTrigger.click();
 

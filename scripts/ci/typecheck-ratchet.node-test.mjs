@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,6 +11,7 @@ import {
   countErrorsByFile,
   DEFAULTS,
   parseArgs,
+  unusableOutputReason,
   serializeBaseline,
   total,
 } from './typecheck-ratchet.mjs';
@@ -100,3 +104,30 @@ test('committed functions baseline is sorted, positive and in the serialized for
     assert.ok(Number.isInteger(count) && count > 0, `${name} has count ${count}`);
   }
 });
+
+// Codex review on #1507: a broken tsconfig makes tsc report one config error
+// (against the tsconfig file) instead of the source errors, and `update` used
+// to write that as the whole baseline.
+const CONFIG_ERROR = "tsconfig.json(1,54): error TS5069: Option 'emitDeclarationOnly' cannot be specified without specifying option 'declaration' or option 'composite'.";
+const GLOBAL_ERROR = "error TS18003: No inputs were found in config file 'tsconfig.json'.";
+
+test('config and global diagnostics make the output unusable; source errors do not', () => {
+  assert.match(unusableOutputReason(CONFIG_ERROR), /tsconfig\.json/);
+  assert.match(unusableOutputReason(`${SAMPLE}\n${GLOBAL_ERROR}`), /TS18003/);
+  assert.equal(unusableOutputReason(SAMPLE), null);
+});
+
+for (const command of ['update', 'check']) {
+  test(`${command} refuses compiler output with a config error and leaves the baseline alone`, () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ratchet-'));
+    const input = path.join(dir, 'out.txt');
+    const baseline = path.join(dir, 'baseline.json');
+    writeFileSync(input, `${CONFIG_ERROR}\n`);
+    writeFileSync(baseline, '{\n  "src/a.ts": 3\n}\n');
+    const script = new URL('./typecheck-ratchet.mjs', import.meta.url).pathname;
+    const result = spawnSync(process.execPath, [script, command, '--baseline', baseline, '--input', input], { encoding: 'utf8' });
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stderr, /configuration/);
+    assert.equal(readFileSync(baseline, 'utf8'), '{\n  "src/a.ts": 3\n}\n');
+  });
+}

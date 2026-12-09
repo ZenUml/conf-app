@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Cancels the PR validation runs of one PR that wait for the PR slot in vain.
+//
+// PR validation holds the single `conf-app-pr-slot` group. GitHub keeps at most
+// 100 pending runs in a group, and past that each new run fails at once
+// (2026-12-08 23:34Z, 106 runs). Most of the queue was runs nobody needed:
+//   - a run of a head the PR has since moved past (pr-head-current.mjs would skip it);
+//   - a second or third run of the same head (push, `test:run`, Ready for Review);
+//   - any run of a PR that is now closed (the gate would fail it).
+// Only runs that have not started are cancelled. A started run is never touched:
+// a half-finished deploy to the shared slot is worse than a stale one, and
+// pr-head-current.mjs / pr-run-covered.mjs already decide for started runs.
+// Of the waiting runs of the current head the earliest stays: it reads the test
+// decision when it starts, so it validates what a later duplicate would.
+// Manual dispatches and re-run attempts are explicit requests and stay.
+//
+// It also counts the runs waiting in the slot and warns above WARN_AT, so a
+// queue near the limit shows up before runs start to fail. It never cancels
+// other PRs' runs for that.
+import { appendFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export const WARN_AT = 70;
+const WAITING = new Set(['pending', 'queued', 'waiting', 'requested']);
+const sha = value => /^[a-f0-9]{40}$/.test(String(value));
+
+export function planCancellations({ pr, headSha, open, runs }) {
+  const number = Number(pr);
+  if (!Number.isInteger(number) || number < 1 || !sha(headSha)) return [];
+  const waiting = runs
+    .filter(run => run.event === 'pull_request' && Number(run.run_attempt) === 1 && WAITING.has(run.status)
+      && run.pull_requests?.some(pull => pull.number === number))
+    .sort((a, b) => a.id - b.id);
+  if (!open) return waiting.map(run => ({ id: run.id, reason: 'pr-closed' }));
+  const current = waiting.filter(run => run.head_sha === headSha);
+  return waiting
+    .filter(run => run.head_sha !== headSha || run !== current[0])
+    .map(run => ({ id: run.id, reason: run.head_sha === headSha ? 'duplicate' : 'stale-head' }));
+}
+
+export async function dedupe({ pr, fetchPull, listWaitingRuns, getRun, cancelRun, countWaiting, log = console.log, summary = () => {} }) {
+  const pull = await fetchPull(pr);
+  const runs = await listWaitingRuns(pull.head.ref);
+  const plan = planCancellations({ pr, headSha: pull.head.sha, open: pull.state === 'open', runs });
+  const cancelled = [];
+  for (const item of plan) {
+    try {
+      // It may have taken the slot since the listing; a started run keeps running.
+      const now = await getRun(item.id);
+      if (!WAITING.has(now.status)) { log(`Run ${item.id} is ${now.status} now; left alone.`); continue; }
+      await cancelRun(item.id);
+      cancelled.push(item);
+      log(`Cancelled run ${item.id} (${item.reason}).`);
+    } catch (error) {
+      log(`Could not cancel run ${item.id}: ${error.message}`);
+    }
+  }
+  const waiting = await countWaiting();
+  const lines = [`## PR validation queue\n\nPR #${pr} at ${pull.head.sha.slice(0, 7)} (${pull.state}).\n`];
+  lines.push(cancelled.length
+    ? `Cancelled ${cancelled.length} waiting run(s):\n\n${cancelled.map(c => `- [${c.id}](${process.env.GITHUB_SERVER_URL ?? 'https://github.com'}/${process.env.GITHUB_REPOSITORY ?? ''}/actions/runs/${c.id}) ${c.reason}`).join('\n')}\n`
+    : 'Nothing to cancel.\n');
+  lines.push(`\n${waiting} PR validation runs are waiting in the queue.\n`);
+  if (waiting > WARN_AT) {
+    lines.push(`\n**Warning:** ${waiting} PR validation runs are waiting; GitHub fails every new run past 100. Cancel duplicates by hand or hold \`test:run\` labels.\n`);
+    log(`::warning::${waiting} PR validation runs are waiting for conf-app-pr-slot (GitHub limit 100).`);
+  }
+  summary(lines.join(''));
+  return { cancelled, waiting };
+}
+
+async function github(path, method = 'GET') {
+  const api = process.env.GITHUB_API_URL || 'https://api.github.com';
+  const response = await fetch(`${api}/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`GitHub API returned ${response.status}`);
+  return response.status === 202 || response.status === 204 ? null : response.json();
+}
+
+async function workflowRuns(query) {
+  const rows = [];
+  for (let page = 1; page <= 10; page++) {
+    const body = await github(`/actions/workflows/pr-validation.yml/runs?${query}&per_page=100&page=${page}`);
+    rows.push(...body.workflow_runs);
+    if (body.workflow_runs.length < 100) return rows;
+  }
+  throw new Error('Too many pages');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const pr = process.env.PR_NUMBER;
+  if (!/^[1-9][0-9]*$/.test(String(pr))) throw new Error(`PR_NUMBER must be a PR number, got "${pr}"`);
+  await dedupe({
+    pr,
+    fetchPull: number => github(`/pulls/${number}`),
+    listWaitingRuns: async ref => (await Promise.all(['pending', 'queued'].map(status =>
+      workflowRuns(`branch=${encodeURIComponent(ref)}&event=pull_request&status=${status}`)))).flat(),
+    getRun: id => github(`/actions/runs/${id}`),
+    cancelRun: id => github(`/actions/runs/${id}/cancel`, 'POST'),
+    countWaiting: async () => (await Promise.all(['pending', 'queued'].map(status =>
+      github(`/actions/workflows/pr-validation.yml/runs?status=${status}&per_page=1`)))).reduce((sum, body) => sum + body.total_count, 0),
+    summary: text => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); },
+  });
+}

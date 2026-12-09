@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dedupe, planCancellations } from './pr-run-dedupe.mjs';
+
+const HEAD = 'a'.repeat(40);
+const OLD = 'b'.repeat(40);
+const run = (id, over = {}) => ({ id, event: 'pull_request', status: 'pending', run_attempt: 1, head_sha: HEAD, pull_requests: [{ number: 7 }], ...over });
+const plan = (runs, over = {}) => planCancellations({ pr: 7, headSha: HEAD, open: true, runs, ...over });
+
+test('a queued run of a head the PR has moved past is cancelled', () => {
+  assert.deepEqual(plan([run(1, { head_sha: OLD }), run(2)]), [{ id: 1, reason: 'stale-head' }]);
+});
+
+test('the current head keeps its earliest queued run; later queued duplicates are cancelled', () => {
+  assert.deepEqual(plan([run(5), run(3, { status: 'queued' }), run(9)]), [{ id: 5, reason: 'duplicate' }, { id: 9, reason: 'duplicate' }]);
+});
+
+test('a run that already started is never touched, so it neither counts as the kept run nor is cancelled', () => {
+  // A started deploy is never cancelled; whether it covers the later run is pr-run-covered's call.
+  assert.deepEqual(plan([run(1, { status: 'in_progress' }), run(2, { status: 'completed' }), run(3, { status: 'in_progress', head_sha: OLD }), run(4)]), []);
+});
+
+test('manual dispatches, re-run attempts and other PRs are left alone', () => {
+  assert.deepEqual(plan([
+    run(1, { event: 'workflow_dispatch', head_sha: OLD }),
+    run(2, { run_attempt: 2, head_sha: OLD }),
+    run(3, { pull_requests: [{ number: 8 }], head_sha: OLD }),
+    run(4, { pull_requests: [], head_sha: OLD }),
+    run(5),
+  ]), []);
+});
+
+test('a closed PR has every queued run cancelled, because the gate would fail them', () => {
+  assert.deepEqual(plan([run(1), run(2, { head_sha: OLD }), run(3, { status: 'in_progress' })], { open: false }),
+    [{ id: 1, reason: 'pr-closed' }, { id: 2, reason: 'pr-closed' }]);
+});
+
+test('without a valid PR number or head nothing is cancelled', () => {
+  assert.deepEqual(plan([run(1, { head_sha: OLD })], { headSha: 'nope' }), []);
+  assert.deepEqual(plan([run(1, { head_sha: OLD })], { pr: 0 }), []);
+});
+
+const world = (over = {}) => {
+  const calls = { cancelled: [], summary: [], log: [] };
+  const statuses = new Map();
+  return {
+    calls,
+    args: {
+      pr: '7',
+      fetchPull: async () => ({ state: 'open', head: { sha: HEAD, ref: 'feature' } }),
+      listWaitingRuns: async () => [run(1, { head_sha: OLD }), run(2), run(3)],
+      getRun: async id => ({ id, status: statuses.get(id) ?? 'pending' }),
+      cancelRun: async id => { calls.cancelled.push(id); },
+      countWaiting: async () => 12,
+      log: message => calls.log.push(message),
+      summary: text => calls.summary.push(text),
+      ...over,
+    },
+    statuses,
+  };
+};
+
+test('dedupe cancels the planned runs and reports them', async () => {
+  const { calls, args } = world();
+  const result = await dedupe(args);
+  assert.deepEqual(calls.cancelled, [1, 3]);
+  assert.deepEqual(result.cancelled.map(c => c.id), [1, 3]);
+  assert.match(calls.summary.join(''), /stale-head/);
+  assert.doesNotMatch(calls.summary.join(''), /70/);
+});
+
+test('a run that started between the listing and the cancel is left running', async () => {
+  const w = world();
+  w.statuses.set(1, 'in_progress');
+  await dedupe(w.args);
+  assert.deepEqual(w.calls.cancelled, [3]);
+});
+
+test('a cancel that GitHub refuses (the run already finished) does not stop the others', async () => {
+  const { calls, args } = world({
+    cancelRun: async id => { if (id === 1) throw new Error('GitHub API returned 409'); calls.cancelled.push(id); },
+  });
+  const result = await dedupe(args);
+  assert.deepEqual(calls.cancelled, [3]);
+  assert.deepEqual(result.cancelled.map(c => c.id), [3]);
+  assert.match(calls.log.join(), /409/);
+});
+
+test('more than 70 pending runs in the slot is reported, and nothing else is cancelled for it', async () => {
+  const { calls, args } = world({ countWaiting: async () => 71 });
+  const result = await dedupe(args);
+  assert.equal(result.waiting, 71);
+  assert.deepEqual(calls.cancelled, [1, 3]);
+  assert.match(calls.summary.join(''), /71 PR validation runs are waiting/);
+  assert.match(calls.log.join(), /::warning::/);
+});
+
+test('exactly 70 pending runs is not reported', async () => {
+  const { calls, args } = world({ countWaiting: async () => 70 });
+  await dedupe(args);
+  assert.doesNotMatch(calls.log.join(), /::warning::/);
+});

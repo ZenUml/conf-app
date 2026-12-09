@@ -46,9 +46,9 @@ setup((app: { use(plugin: typeof store): unknown }) => {
  * GenericViewer is mounted for real (not a structural facsimile) — same
  * approach as Header.stories.ts — because the header's interactive bits
  * (the More menu, the View Source sheet, the Connect MCP dialog) are
- * exactly what these stories exist to showcase. The two runtime dependencies
- * that would otherwise hit the network (globals.apWrapper.getCurrentPage /
- * canUserEdit) are shadowed directly on the singleton instance, mirroring
+ * exactly what these stories exist to showcase. The runtime dependency
+ * that would otherwise hit the network (globals.apWrapper.getCurrentPage)
+ * are shadowed directly on the singleton instance, mirroring
  * GenericViewer.spec.ts's vi.mock('@/model/globals', …) — Storybook has no
  * vi.mock, so the instance methods are reassigned instead (same technique
  * UpgradePrompt.stories.ts / GetStarted.stories.ts use for forgeGlobal
@@ -186,7 +186,6 @@ function stubFeatureFlags(architectureTokensEnabled: boolean) {
  */
 function stubApWrapper({ displayMode = true }: { displayMode?: boolean } = {}) {
   globals.apWrapper.isDisplayMode = () => displayMode
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.initializeContext = async () => undefined
   globals.apWrapper.getCurrentPage = async () => SAMPLE_PAGE
 }

@@ -692,7 +692,6 @@ export default {
   data: () => ({
     developerMode: readDeveloperMode(),
     zoomHeaderTarget: null,
-    canUserEdit: true,
     isHovering: false,
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
     // header, and what besides hover keeps its actions revealed.
@@ -984,7 +983,7 @@ export default {
       // user to the page editor never appears.
       // Snapshot fallback: same surface — Edit is shown disabled with a
       // "cached copy" tooltip (see editDisabledReason).
-      return this.canUserEdit && (isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback);
+      return isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback;
     },
     recoveredFromOrphanMessage() {
       // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
@@ -1038,7 +1037,7 @@ export default {
       if (this.hideEdit || this.isFullscreenMode || this.isEmbedded || this.isLoadFailed) return false;
       if (this.diagramType !== DiagramType.Sequence && this.diagramType !== DiagramType.Mermaid) return false;
       if (!this.magicIdentityReady || !this.currentAccountId) return false;
-      if (!this.canUserEdit || !this.isCustomContent || !this.diagram?.id) return false;
+      if (!this.isCustomContent || !this.diagram?.id) return false;
       return !this.editDisabledReason;
     },
     // Live Agent Link MVP scope (design §11/§12): agent-native DSL types only.
@@ -1055,8 +1054,8 @@ export default {
     connectMcpSupported() {
       return !!this.diagramType && this.diagramType !== DiagramType.Unknown;
     },
-    // View Source (#333): text types only. NOT gated on canUserEdit — the
-    // audience includes readers without edit permission. OpenAPI added
+    // View Source (#333): text types only. Not gated on edit permission — the
+    // audience includes readers without it. OpenAPI added
     // 2026-11-18 (P4): readers opened the editor only to read the spec. The
     // panel shows the stored text unchanged (YAML or JSON). Graph (DrawIO XML)
     // and AsyncAPI (own viewer) stay out.
@@ -1114,7 +1113,7 @@ export default {
       };
     },
     // Treatment arm, inline, for viewers who can edit the page (Confluence's
-    // answer, not the canUserEdit() stub): visible at rest, like a pinned Edit.
+    // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
       return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
@@ -1145,7 +1144,6 @@ export default {
     showFullscreenMcpCard() {
       return this.showAgentLinkConnect
         && this.isFullscreenMode
-        && !!this.canUserEdit
         && this.isDisplayMode
         && !this.hideHeader
         && !this.isLoadFailed
@@ -1182,7 +1180,6 @@ export default {
         && (this.createGuideFeatureEnabled || import.meta.env.DEV)
         && !!forgeGlobal.isLite
         && this.createGuideVariant !== null
-        && !!this.canUserEdit
         && !this.hideEdit
         && !this.isFullscreenMode;
     },
@@ -1470,11 +1467,6 @@ export default {
       // crashed DrawIO boot, a SwaggerUI that throws) would otherwise leave the
       // user in Fullscreen with no dialog and no way to reach one.
       this.exportAutoOpenTimer = setTimeout(this.openExportOnce, EXPORT_AUTO_OPEN_FALLBACK_MS);
-    }
-    try {
-      this.canUserEdit = await globals.apWrapper.canUserEdit();
-    } catch (e) {
-      console.error('canUserEdit failed', e);
     }
     try {
       // SecondDiagramPrompt's author-match display condition — fails closed
@@ -2439,14 +2431,13 @@ export default {
       this.openViewSource();
     },
     // View Source panel (#333). Uses in-memory diagram DSL — no refetch.
-    // Available to all viewers; do not gate on canUserEdit.
+    // Available to all viewers; do not gate on edit permission.
     openViewSource(actionLocation) {
       this.showSourcePanel = true;
       trackAnalyticsEvent('viewer_source_opened', {
         feature_area: 'macro',
         surface: 'viewer',
         macro_type: this.diagramType ?? 'none',
-        has_edit_permission: !!this.canUserEdit,
         is_fullscreen: !!this.isFullscreenMode,
         ...(actionLocation ? { action_location: actionLocation } : {}),
       });
@@ -2460,7 +2451,6 @@ export default {
         feature_area: 'macro',
         surface: 'viewer',
         macro_type: this.diagramType ?? 'none',
-        has_edit_permission: !!this.canUserEdit,
         outcome: 'copied',
         copy_source: 'view_source',
         ...(attribution ? { copy_id: attribution.copy_id } : {}),
@@ -2647,7 +2637,6 @@ export default {
       openCreateGuide({
         variant: this.createGuideVariant,
         macroType: this.diagramType ?? 'none',
-        hasEditPermission: !!this.canUserEdit,
       });
     },
     fullscreen(options = {}) {

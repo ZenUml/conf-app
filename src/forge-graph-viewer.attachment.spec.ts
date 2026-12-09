@@ -16,7 +16,7 @@ vi.mock('@/utils/drawio/loadDrawioViewer', () => ({
 vi.mock('@/model/Attachment', () => ({ default: h.createAttachment }))
 vi.mock('@/utils/window', () => ({ trackEvent: h.trackEvent, serializeError: String }))
 vi.mock('@/model/globals', () => ({
-  default: { apWrapper: { isDisplayMode: () => true, canUserEdit: async () => true } },
+  default: { apWrapper: { isDisplayMode: () => true } },
 }))
 vi.mock('@/model/globals/forgeGlobal', () => ({
   default: { isForge: true, isLite: false, isDiagramly: false, isAsyncApi: false },

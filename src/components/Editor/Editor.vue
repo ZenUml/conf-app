@@ -9,7 +9,6 @@
 
 <script setup>
 import {EditorView} from '@codemirror/view'
-import globals from "@/model/globals";
 import {DiagramType} from "@/model/Diagram/Diagram";
 import { getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import {EditorState, Compartment} from '@codemirror/state';
@@ -17,7 +16,7 @@ import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExte
 import {diagramPasteExtension} from "./diagramPaste";
 import {mermaidSourceSelection} from "./mermaidSourceSelection";
 import {createDiagramPasteHandler} from "./handleDiagramPaste";
-import {computed, onMounted, ref, watch, onBeforeUnmount, onBeforeMount} from "vue";
+import {computed, onMounted, ref, watch, onBeforeUnmount} from "vue";
 import {useStore} from "vuex";
 import { validateMermaidSyntax } from "@/utils/mermaid/validate";
 import { validateSequenceSyntax } from "@/utils/sequence/validate";
@@ -37,7 +36,6 @@ import {
 const store = useStore();
 const rootElement = ref();
 const cmView = ref();
-const canUserEdit = ref();
 
 // Create a compartment for diagram-specific extensions
 let diagramCompartment = new Compartment()
@@ -120,10 +118,6 @@ watch(diagramType, () => {
   cmView.value.dispatch({
     effects: diagramCompartment.reconfigure(diagramSpecificExtensions.value)
   });
-})
-
-onBeforeMount(async () => {
-  canUserEdit.value = await globals.apWrapper.canUserEdit();
 })
 
 onMounted(() => {

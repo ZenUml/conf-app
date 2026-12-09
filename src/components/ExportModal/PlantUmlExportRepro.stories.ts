@@ -106,7 +106,6 @@ function configureStory() {
     extension: { content: { id: 'storybook-page' }, space: { key: 'DOCS' }, config: {} },
   }
 
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.initializeContext = async () => undefined
   globals.apWrapper.getCurrentPage = async () => SAMPLE_PAGE
 

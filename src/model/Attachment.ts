@@ -12,6 +12,7 @@ import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
+import { legacyMacroUuid } from '@/lib/legacyMacroUuid.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
 import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
@@ -126,6 +127,8 @@ interface ExportResultMessageData {
  */
 interface UploadContext {
   page_id: string | undefined;
+  /** Set only for a Connect-era uuid-only macro, whose PNG is zenuml-<uuid>.png. */
+  legacy_macro_uuid?: string;
   custom_content_id: string | undefined;
   cloud_id: string | undefined;
   attachment_name: string | undefined;
@@ -1035,9 +1038,27 @@ async function createAttachmentIfContentChanged(
   // viewer call sites are covered without per-caller guards.
   // ADR-0013 (review item 11): a flagged macro has no id in its config;
   // getIdentifier (behind ctx.custom_content_id) resolved it by draftKey.
-  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
+  const resolvedCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
+  // A Connect-era macro ({uuid, updatedAt}, no id) that the viewer recovered
+  // from its legacy storage: back it up as zenuml-<uuid>.png so PDF/Word/email
+  // export can show it (src/lib/legacyMacroUuid.js). A valid UUID is required,
+  // so the zenuml-undefined.png collision the guard exists for cannot return.
+  const legacyUuid = resolvedCustomContentId ? undefined : legacyMacroUuid(forgeGlobal.forgeContext?.extension?.config);
+  const macroCustomContentId = resolvedCustomContentId ?? legacyUuid;
   if (!macroCustomContentId) {
     return;
+  }
+  // A legacy macro whose storage could not be recovered renders the "data no
+  // longer available" panel; there is no diagram to back up.
+  if (legacyUuid && !content?.trim()) {
+    return;
+  }
+  // The identifier the lookup and the upload name use. For a legacy macro it
+  // is the uuid; getIdentifier() would return undefined there.
+  const identifierOverride = overrideId ?? legacyUuid;
+  if (legacyUuid) {
+    ctx.attachment_name = attachmentNameByIdentifier(legacyUuid);
+    ctx.legacy_macro_uuid = legacyUuid;
   }
 
   // The guard above used to do double duty. It read only
@@ -1133,7 +1154,7 @@ async function createAttachmentIfContentChanged(
   let pngCaptureCompleted = false;
 
   try {
-    const attachment = await tryGetAttachment(overrideId);
+    const attachment = await tryGetAttachment(identifierOverride);
     // metaKey encodes content, diagramType, and a version token so that:
     // (a) existing pre-iTXt attachments get one forced re-upload to backfill
     //     the embedded source chunk, and (b) type changes with same content
@@ -1168,7 +1189,7 @@ async function createAttachmentIfContentChanged(
       pngAttemptStarted = true;
       const isUpdate = Boolean(attachment);
       const pageId = await global.apWrapper._getCurrentPageId();
-      const identifier = overrideId ?? await getIdentifier();
+      const identifier = identifierOverride ?? await getIdentifier();
       const attachmentName = attachmentNameByIdentifier(identifier!);
       const base = buildAttachmentBasePath(pageId);
       let target: UploadTarget = isUpdate
@@ -1283,7 +1304,10 @@ async function createAttachmentIfContentChanged(
         // properties PUT — a real HTTP status (ForgeRequestError) or a
         // 200-wrapped statusCode (AttachmentUploadHttpError) — therefore
         // re-throws and is recorded as a labelled failure instead (#801).
-        if (stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
+        // A legacy uuid-only backup is written only with the viewer's own
+        // permission: the app never adds a new file name to a page on behalf
+        // of a user who cannot write attachments there.
+        if (!legacyUuid && stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
           fallbackFromStatus = e.status;
           // Emit BEFORE the fallback call so attempts are counted even when the
           // backend itself throws. `fallback_from_status` is the headline join.

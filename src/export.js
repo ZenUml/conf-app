@@ -3,6 +3,7 @@ import api, { route, routeFromAbsolute } from '@forge/api';
 import { readPngDimensions } from './lib/pngDimensions.js';
 import { decideExportSample } from './lib/exportSampling.js';
 import { describePngStateFailure, readPngState, writePngState } from './lib/pngExportState.js';
+import { legacyMacroUuid } from './lib/legacyMacroUuid.js';
 
 // ---------------------------------------------------------------------------
 // Analytics — Phase 1 instrumentation (spec: docs/superpowers/specs/2026-05-12-pdf-export-paywall-strategy-design.md)
@@ -138,14 +139,26 @@ export function extractExportContext(payload) {
   const rawDraftKey = payload.context?.config?.draftKey ?? payload.extensionPayload?.config?.draftKey ?? null;
   const draftKey = typeof rawDraftKey === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(rawDraftKey) ? rawDraftKey : null;
 
-  const attachmentName = customContentId ? `zenuml-${customContentId}.png` : null;
+  // Connect-era uuid-only macro: its backup PNG is named after the uuid
+  // (src/lib/legacyMacroUuid.js). Only used when there is no customContentId.
+  const macroConfig = payload.context?.config ?? payload.extensionPayload?.config ?? payload.config ?? null;
+  const legacyUuid = customContentId || draftKey ? null : (legacyMacroUuid(macroConfig) ?? null);
+  // Keys only, never values: sizes the remaining missing_custom_content_id
+  // causes (empty config, unresolved draftKey, ...) without copying content.
+  const macroConfigKeys = macroConfig && typeof macroConfig === 'object'
+    ? Object.keys(macroConfig).filter((k) => !k.startsWith('_')).sort().join(',')
+    : '';
+
+  const attachmentName = customContentId
+    ? `zenuml-${customContentId}.png`
+    : legacyUuid ? `zenuml-${legacyUuid}.png` : null;
 
   // macroType is resolved separately (async, requires a custom-content GET —
   // see resolveMacroType) and attached to the context by the caller before
   // the first trackExportEvent call; default to 'none' ("not yet resolved")
   // so a caller that forgets the step still emits an explicit sentinel
   // instead of a silently absent property.
-  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, attachmentName, macroType: 'none' };
+  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, legacyUuid, macroConfigKeys, attachmentName, macroType: 'none' };
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +227,7 @@ export function joinKeyProps(ctx) {
     attachment_name: ctx.attachmentName,
     format: ctx.format,
     macro_type: ctx.macroType ?? 'none',
+    ...(ctx.legacyUuid ? { legacy_macro_uuid: ctx.legacyUuid } : {}),
   };
 }
 
@@ -430,6 +444,9 @@ export const handler = async (payload) => {
     }
   }
   const { pageId, customContentId, attachmentName } = ctx;
+  // The PNG lifecycle state is keyed by the same identifier as the attachment
+  // name: the customContentId, or the legacy uuid for a Connect-era macro.
+  const pngStateId = customContentId ?? ctx.legacyUuid;
 
   // #554 diagnostic — see redactPayloadShape above. Sampled, shape only.
   if (ctx.format === 'other' && Math.random() < OTHER_EXPORT_SHAPE_SAMPLE_RATE) {
@@ -456,11 +473,12 @@ export const handler = async (payload) => {
   await trackExportEvent('macro_export_requested', joinKeyProps(ctx));
 
   try {
-    if (!customContentId) {
+    if (!customContentId && !ctx.legacyUuid) {
       console.warn(`Export: no customContentId, page ${pageId}`);
       await trackExportEvent('macro_export_failed', {
         ...joinKeyProps(ctx),
         failure_reason: 'missing_custom_content_id',
+        macro_config_keys: ctx.macroConfigKeys,
       });
       return createErrorDocument("Diagram content not available for export");
     }
@@ -543,7 +561,7 @@ export const handler = async (payload) => {
           });
         }
       };
-      const stored = await readPngState(propertyRequest, pageId, customContentId, propertyFailure);
+      const stored = await readPngState(propertyRequest, pageId, pngStateId, propertyFailure);
       await reportPropertyFailures();
       const known = stored.kind === 'ok' && stored.value.state !== 'ready';
       if (known) {
@@ -567,7 +585,7 @@ export const handler = async (payload) => {
       if (stored.kind !== 'error') {
         const now = Date.now();
         const wrote = await writePngState(propertyRequest, {
-          pageId, customContentId, state: 'missing', attemptId: `export-${crypto.randomUUID()}`,
+          pageId, customContentId: pngStateId, state: 'missing', attemptId: `export-${crypto.randomUUID()}`,
           startedAt: now, startAttempt: true,
           expectedVersion: stored.kind === 'absent' ? null : stored.version,
         }, propertyFailure, now);

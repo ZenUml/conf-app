@@ -1022,6 +1022,87 @@ describe('Forge export resolver (src/export.js)', () => {
     expect(failed?.properties?.http_status).toBe(403);
     expect(failed?.properties?.used_asuser_fallback).toBeUndefined();
   });
+  // Connect-era macros keep only {uuid, updatedAt} in their config (payload
+  // shape logged in production by the #554 diagnostic, 2026-12-08). The viewer
+  // renders them, and now uploads their backup PNG as zenuml-<uuid>.png.
+  describe('Connect-era uuid-only macro', () => {
+    const LEGACY_UUID = '0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f';
+    const legacyPayload = (exportType: string) => {
+      const config = { macroId: '11111111-2222-4333-8444-555555555555', _parentId: '4242', uuid: LEGACY_UUID, updatedAt: '2021-06-17T20:16:17Z' };
+      return {
+        exportType,
+        context: {
+          accountId: 'acc-legacy', cloudId: 'cloud-legacy', contentId: '4242',
+          moduleKey: 'zenuml-graph-macro-lite', spaceKey: 'SP', type: 'macro',
+          siteUrl: 'https://acme.atlassian.net', config,
+        },
+        config,
+      };
+    };
+
+    it('exports the zenuml-<uuid>.png backup instead of the "not available" text', async () => {
+      asAppRequest.mockImplementation(async (url: unknown) => {
+        const u = String(url);
+        if (u.includes('/attachments?filename=')) {
+          return {
+            ok: true, status: 200, text: async () => '',
+            json: async () => ({
+              results: [{ fileId: 'file-legacy', downloadLink: `/wiki/download/attachments/4242/zenuml-${LEGACY_UUID}.png` }],
+              _links: { base: 'https://acme.atlassian.net/wiki' },
+            }),
+          };
+        }
+        return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+      });
+
+      const doc: any = await handler(legacyPayload('pdf'));
+
+      expect(JSON.stringify(doc)).not.toContain('Diagram content not available for export');
+      expect(JSON.stringify(doc)).toContain('file-legacy');
+      expect(asAppRequest.mock.calls.some(([u]) => String(u).includes(`/pages/4242/attachments?filename=zenuml-${LEGACY_UUID}.png`))).toBe(true);
+      const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
+      const ok = rows.find((r) => r.event === 'macro_export_succeeded');
+      expect(ok?.properties?.legacy_macro_uuid).toBe(LEGACY_UUID);
+      expect(ok?.properties?.attachment_name).toBe(`zenuml-${LEGACY_UUID}.png`);
+      expect(rows.some((r) => r.properties?.failure_reason === 'missing_custom_content_id')).toBe(false);
+    });
+
+    it('shows the placeholder, not the "not available" text, before the backup exists', async () => {
+      asAppRequest.mockImplementation(async (url: unknown) => {
+        const u = String(url);
+        if (u.includes('/attachments?filename=')) {
+          return { ok: true, status: 200, text: async () => '', json: async () => ({ results: [], _links: { base: 'https://acme.atlassian.net/wiki' } }) };
+        }
+        if (u.includes('/properties')) {
+          return { ok: true, status: 200, text: async () => '', json: async () => ({ results: [] }) };
+        }
+        return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+      });
+
+      const doc: any = await handler(legacyPayload('other'));
+
+      expect(JSON.stringify(doc)).toContain("Diagram image isn't available in this export yet.");
+      const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
+      const failed = rows.find((r) => r.event === 'macro_export_failed');
+      expect(failed?.properties?.failure_reason).toBe('attachment_not_found');
+      expect(failed?.properties?.legacy_macro_uuid).toBe(LEGACY_UUID);
+      // The custom-content read is keyed by a real id; a uuid is never sent there.
+      expect(asAppRequest.mock.calls.some(([u]) => String(u).includes(`/custom-content/${LEGACY_UUID}`))).toBe(false);
+    });
+
+    it('records the config keys when neither an id nor a legacy uuid is present', async () => {
+      const payload = {
+        exportType: 'other',
+        context: { cloudId: 'c', siteUrl: 'https://acme.atlassian.net', contentId: '777', config: { uuid: 'undefined', updatedAt: 'x' } },
+      };
+      const doc: any = await handler(payload);
+      expect(JSON.stringify(doc)).toContain('Diagram content not available for export');
+      const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
+      const failed = rows.find((r) => r.event === 'macro_export_failed');
+      expect(failed?.properties?.failure_reason).toBe('missing_custom_content_id');
+      expect(failed?.properties?.macro_config_keys).toBe('updatedAt,uuid');
+    });
+  });
 });
 
 describe('macro_export_* $insert_id (Mixpanel dedup key)', () => {

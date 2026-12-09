@@ -2084,6 +2084,69 @@ describe('Attachment', () => {
       });
     });
 
+    // A Connect-era macro keeps only {uuid, updatedAt} in its config. The viewer
+    // renders it from the legacy content property or the uuid-titled custom
+    // content, but PDF/Word/email export had no PNG to show. Its backup PNG is
+    // named after the uuid, so export can find it without a customContentId.
+    describe('Connect-era uuid-only macro', () => {
+      const LEGACY_UUID = '0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f';
+      beforeEach(() => {
+        const config = { uuid: LEGACY_UUID, updatedAt: '2021-06-17T20:16:17Z' };
+        mockGetContext.mockResolvedValue({ extension: { config } });
+        (forgeGlobal as any).forgeContext = { extension: { config } };
+        vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockForgeRequest.mockResolvedValue({});
+      });
+
+      it('uploads the backup PNG as zenuml-<uuid>.png', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-1' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledWith('page-123', {
+          filename: `zenuml-${LEGACY_UUID}.png`,
+        });
+        const succeeded = mockTrackEvent.mock.calls.find((c: unknown[]) => c[1] === 'attachment_upload_succeeded');
+        expect(succeeded?.[3]).toEqual(expect.objectContaining({
+          attachment_name: `zenuml-${LEGACY_UUID}.png`,
+          legacy_macro_uuid: LEGACY_UUID,
+        }));
+        expect(JSON.stringify(mockRequestConfluence.mock.calls)).not.toContain('zenuml-undefined.png');
+      });
+
+      it('does not hand a denied upload to the app fallback', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: false, status: 403, text: vi.fn().mockResolvedValue('Forbidden'),
+        });
+        mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'rescued-legacy', versionNumber: 1 });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph').catch(() => undefined);
+
+        expect(mockCallRemote).not.toHaveBeenCalledWith('/forge-upload-attachment', expect.anything(), expect.anything());
+      });
+
+      it('skips a legacy macro whose diagram could not be recovered (empty content)', async () => {
+        await createAttachmentIfContentChanged('', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+        expect(captureBlob).not.toHaveBeenCalled();
+      });
+
+      it('still skips a uuid that is not a UUID', async () => {
+        const config = { uuid: 'undefined' };
+        mockGetContext.mockResolvedValue({ extension: { config } });
+        (forgeGlobal as any).forgeContext = { extension: { config } };
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+      });
+    });
+
     // A dashboard modal ("My API Documents" → View/Edit) carries the id on
     // extension.modal, not extension.config, and has no page. Before the id
     // read was widened to resolveEffectiveCustomContentId it returned early

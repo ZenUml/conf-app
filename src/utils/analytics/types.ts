@@ -592,6 +592,10 @@ export type AnalyticsProperties = {
   page_id?: string;
   custom_content_id?: string;
   attachment_name?: string;
+  /** Connect-era macro uuid (config {uuid, updatedAt}, no customContentId) whose backup PNG is zenuml-<uuid>.png; on attachment_upload_* and macro_export_*. */
+  legacy_macro_uuid?: string;
+  /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
+  macro_config_keys?: string;
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload

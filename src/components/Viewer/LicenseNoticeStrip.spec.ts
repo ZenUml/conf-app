@@ -63,6 +63,28 @@ describe('LicenseNoticeStrip', () => {
     expect(email.attributes('data-copied')).toBeUndefined()
   })
 
+  it('still copies the address through the execCommand fallback when the Forge iframe denies the Clipboard API', async () => {
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true })
+    const wrapper = mountStrip()
+    const email = wrapper.get('[data-testid="license-notice-email"]')
+    await email.trigger('click')
+    await flushPromises()
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(email.attributes('data-copied')).toBeDefined()
+  })
+
+  it('takes back "Copied" when no copy path works', async () => {
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+    Object.defineProperty(document, 'execCommand', { value: vi.fn(() => false), configurable: true })
+    const wrapper = mountStrip()
+    const email = wrapper.get('[data-testid="license-notice-email"]')
+    await email.trigger('click')
+    await flushPromises()
+    expect(email.attributes('data-copied')).toBeUndefined()
+  })
+
   it('opens the support portal and tracks the ticket click', async () => {
     await mountStrip().get('[data-testid="license-notice-ticket"]').trigger('click')
     expect(openUrl).toHaveBeenCalledWith('https://zenuml.atlassian.net/servicedesk/customer/portal/1/group/1/create/1')

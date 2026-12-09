@@ -56,8 +56,41 @@
       ]
     },
     "remotes": [
-      "connect: compute, fetch, storage",
-      "diagramly: compute"
+      {
+        "key": "connect",
+        "baseUrl": "${BACKEND_API_BASE_URL}",
+        "operations": [
+          "compute",
+          "fetch",
+          "storage"
+        ],
+        "storage": {
+          "inScopeEUD": true
+        },
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "key": "diagramly",
+        "baseUrl": "${DIAGRAMLY_BASE_URL}",
+        "operations": [
+          "compute"
+        ],
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      }
     ],
     "scopes": [
       "manage:confluence-configuration",
@@ -237,8 +270,41 @@
       ]
     },
     "remotes": [
-      "connect: compute, fetch, storage",
-      "diagramly: compute"
+      {
+        "key": "connect",
+        "baseUrl": "${BACKEND_API_BASE_URL}",
+        "operations": [
+          "compute",
+          "fetch",
+          "storage"
+        ],
+        "storage": {
+          "inScopeEUD": true
+        },
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "key": "diagramly",
+        "baseUrl": "${DIAGRAMLY_BASE_URL}",
+        "operations": [
+          "compute"
+        ],
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      }
     ],
     "scopes": [
       "manage:confluence-configuration",
@@ -418,8 +484,41 @@
       ]
     },
     "remotes": [
-      "connect: compute, fetch, storage",
-      "diagramly: compute"
+      {
+        "key": "connect",
+        "baseUrl": "${BACKEND_API_BASE_URL}",
+        "operations": [
+          "compute",
+          "fetch",
+          "storage"
+        ],
+        "storage": {
+          "inScopeEUD": true
+        },
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "key": "diagramly",
+        "baseUrl": "${DIAGRAMLY_BASE_URL}",
+        "operations": [
+          "compute"
+        ],
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      }
     ],
     "scopes": [
       "manage:confluence-configuration",
@@ -580,8 +679,41 @@
       ]
     },
     "remotes": [
-      "connect: compute, fetch, storage",
-      "diagramly: compute"
+      {
+        "key": "connect",
+        "baseUrl": "${BACKEND_API_BASE_URL}",
+        "operations": [
+          "compute",
+          "fetch",
+          "storage"
+        ],
+        "storage": {
+          "inScopeEUD": true
+        },
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      },
+      {
+        "key": "diagramly",
+        "baseUrl": "${DIAGRAMLY_BASE_URL}",
+        "operations": [
+          "compute"
+        ],
+        "auth": {
+          "appSystemToken": {
+            "enabled": true
+          },
+          "appUserToken": {
+            "enabled": true
+          }
+        }
+      }
     ],
     "scopes": [
       "manage:confluence-configuration",

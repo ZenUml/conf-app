@@ -6,6 +6,7 @@ import {
 } from '../../architecture-tokens/service';
 import type { ForgeRequestData } from '../../utils/authenticate';
 import { requireForgeUserToken } from '../../utils/forgeUserToken';
+import { isConfluenceId } from '../../utils/ids';
 
 interface Env {
   DB: D1Database;
@@ -39,10 +40,10 @@ export const onRequest = async ({
 
   const params = new URL(request.url).searchParams;
   const id = params.get('customContentId') ?? '';
-  if (!/^\d{1,20}$/.test(id)) return response(400, 'invalid_custom_content_id');
+  if (!isConfluenceId(id)) return response(400, 'invalid_custom_content_id');
   // The page the reader is on, so the nearest position survives the slice.
   const pageId = params.get('pageId') ?? '';
-  const ownPageId = /^\d{1,20}$/.test(pageId) ? pageId : undefined;
+  const ownPageId = isConfluenceId(pageId) ? pageId : undefined;
 
   try {
     return OkResponse(await relatedDiagrams(

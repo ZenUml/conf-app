@@ -46,14 +46,16 @@ describe('POST /api/title-draft', () => {
   });
   it('answers 400 for bad bodies', async () => {
     const bad: any[] = [
-      'not json', '{"pageId":"123"', { title }, { pageId: 'abc', title }, { pageId: '1'.repeat(31), title }, { pageId: 123, title },
+      'not json', '{"pageId":"123"', { title }, { pageId: 'abc', title }, { pageId: '1'.repeat(31), title }, { pageId: '1'.repeat(21), title }, { pageId: 123, title },
       { pageId: '123' }, { pageId: '123', title: '' }, { pageId: '123', title: 'x'.repeat(256) }, { pageId: '123', title: 5 },
       { pageId: '123', title, spaceName: 'x'.repeat(256) }, { pageId: '123', title, spaceName: 7 },
       { pageId: '123', title, spaceName: 'x'.repeat(2100) },
     ];
     for (const b of bad) expect((await invoke(request(b))).status, JSON.stringify(b).slice(0, 40)).toBe(400);
     expect((await invoke(request({ pageId: '123', title: 'x'.repeat(255) }))).status).toBe(200);
-    expect(rows()).toHaveLength(1);
+    // The shared Confluence id rule (#990): up to 20 digits.
+    expect((await invoke(request({ pageId: '1'.repeat(20), title }))).status).toBe(200);
+    expect(rows()).toHaveLength(2);
   });
   it('queues the first miss as pending', async () => {
     const res = await invoke();

@@ -1,4 +1,5 @@
 import { json } from '../../OkResponse';
+import { isUuid } from '../../utils/ids';
 import {
   authenticateRecoverySupport, decryptRecoveryField, emitFullscreenRecoveryEvent,
   getRecoveryCase, type FullscreenRecoveryRequestRow, type RecoveryEnv,
@@ -6,7 +7,6 @@ import {
 import type { RecoverySupportOutcome } from '../../../shared/fullscreenRecovery';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const OUTCOMES = new Set(['customer_replied', 'next_step_agreed', 'closed']);
 
 async function present(row: FullscreenRecoveryRequestRow, key: string) {
@@ -36,7 +36,7 @@ export const onRequestGet: PagesFunction<RecoveryEnv> = async ({ request, env })
   const id = new URL(request.url).searchParams.get('id');
   try {
     if (id) {
-      if (!UUID.test(id)) return json({ error: 'invalid_id' }, { status: 400, headers: NO_STORE });
+      if (!isUuid(id, { strictVersion: true })) return json({ error: 'invalid_id' }, { status: 400, headers: NO_STORE });
       const row = await getRecoveryCase(db, id);
       if (!row) return json({ error: 'not_found' }, { status: 404, headers: NO_STORE });
       return json({ case: await present(row, key) }, { headers: NO_STORE });
@@ -57,8 +57,8 @@ export const onRequestPost: PagesFunction<RecoveryEnv> = async ({ request, env, 
   try { body = await request.json() as Record<string, unknown>; }
   catch { return json({ error: 'invalid_json' }, { status: 400, headers: NO_STORE }); }
   if (!body || (body.action !== 'extend' && body.action !== 'outcome')
-    || typeof body.commandId !== 'string' || !UUID.test(body.commandId)
-    || typeof body.requestId !== 'string' || !UUID.test(body.requestId)
+    || !isUuid(body.commandId, { strictVersion: true })
+    || !isUuid(body.requestId, { strictVersion: true })
     || typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 2000
     || (body.action === 'outcome' && !OUTCOMES.has(String(body.supportOutcome))))
     return json({ error: 'invalid_command' }, { status: 400, headers: NO_STORE });

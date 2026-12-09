@@ -41,10 +41,10 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
 function afterLoad(doc: Diagram | undefined) {
   setTimeout(async function () {
     try {
-      if(globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+      if(globals.apWrapper.isDisplayMode()) {
         await createAttachmentIfContentChanged(doc?.code ?? '', 'openapi');
       } else {
-        console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+        console.debug("Attachment will not be created as it's not in view mode.");
       }
     } catch (e) {
       // Do not re-throw the error

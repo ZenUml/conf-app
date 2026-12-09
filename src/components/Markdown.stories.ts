@@ -46,7 +46,6 @@ const ready = true;
 function configure(source: string | undefined, type = DiagramType.Markdown) {
   forgeGlobal.isForge = false
   forgeGlobal.zenumlRemoteBaseUrl = 'https://storybook.invalid'
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.isDisplayMode = () => false
   store.state.diagram.markdownCode = source
   store.commit('updateDiagramType', type)

@@ -82,7 +82,6 @@ vi.mock('@/features/createGuide/openCreateGuide', () => ({ openCreateGuide: vi.f
 vi.mock('@/model/globals', () => ({
   default: {
     apWrapper: {
-      canUserEdit: vi.fn(() => Promise.resolve(true)),
       isDisplayMode: vi.fn(() => true),
       _getCurrentUser: vi.fn(() => Promise.resolve({ atlassianAccountId: 'test-user-id' })),
       getCurrentSpace: vi.fn(() => Promise.resolve({ key: 'TEST' })),
@@ -1189,7 +1188,6 @@ describe('GenericViewer (chrome-less)', () => {
     })
 
     it.each([
-      ['a read-only user', () => { vi.mocked(globals.apWrapper.canUserEdit).mockResolvedValueOnce(false) }],
       ['a cross-page copy', () => { store.state.diagram.isCopy = true; store.state.diagram.copyReason = 'cross-page' }],
       ['a snapshot fallback', () => { store.state.diagram.snapshotFallback = true }],
       ['a non custom-content source', () => { store.state.diagram.source = DataSource.ContentProperty }],
@@ -1535,13 +1533,6 @@ describe('GenericViewer (chrome-less)', () => {
       expect(createButton(wrapper).exists()).toBe(false)
     })
 
-    it('hides Create from users who cannot edit', async () => {
-      vi.mocked(globals.apWrapper.canUserEdit).mockResolvedValueOnce(false)
-      const wrapper = mountGuideViewer()
-      await flushPromises()
-      expect(createButton(wrapper).exists()).toBe(false)
-    })
-
     it('hides Create for a diagram type without a guide', async () => {
       store.commit('updateDiagramType', DiagramType.AsyncApi)
       const wrapper = mountGuideViewer()
@@ -1562,7 +1553,7 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountGuideViewer()
       await flushPromises()
       await createButton(wrapper).trigger('click')
-      expect(vi.mocked(openCreateGuide)).toHaveBeenCalledWith({ variant: 'graph', macroType: 'graph', hasEditPermission: true })
+      expect(vi.mocked(openCreateGuide)).toHaveBeenCalledWith({ variant: 'graph', macroType: 'graph' })
     })
 
     it('shows Create on the OpenAPI viewer, whose runtime type is lowercase openapi', async () => {
@@ -1570,7 +1561,7 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountGuideViewer()
       await flushPromises()
       await createButton(wrapper).trigger('click')
-      expect(vi.mocked(openCreateGuide)).toHaveBeenCalledWith({ variant: 'api', macroType: 'openapi', hasEditPermission: true })
+      expect(vi.mocked(openCreateGuide)).toHaveBeenCalledWith({ variant: 'api', macroType: 'openapi' })
     })
 
     // isDisplayMode is a non-reactive store getter cached for the whole file, so these cases use
@@ -1825,22 +1816,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.find('[data-testid="view-source-btn"]').exists()).toBe(false)
     })
 
-    it('shows Source when the user cannot edit (not gated on canUserEdit)', async () => {
-      vi.mocked(globals.apWrapper.canUserEdit).mockResolvedValueOnce(false)
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mountViewer()
-      await flushPromises()
-
-      // Source must remain available even when canUserEdit resolves false.
-      // (Edit visibility is separate and may still show under import.meta.env.DEV.)
-      expect(wrapper.find('[data-testid="view-source-btn"]').exists()).toBe(true)
-      expect((wrapper.vm as any).canUserEdit).toBe(false)
-
-      await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
-      expect(wrapper.find('[data-testid="view-source-panel"]').exists()).toBe(true)
-    })
-
-    it('fires viewer_source_opened with macro_type, surface viewer, and has_edit_permission', async () => {
+    it('fires viewer_source_opened with macro_type and surface viewer, without has_edit_permission (#879)', async () => {
       store.commit('updateDiagramType', DiagramType.Mermaid)
       const wrapper = mountViewer()
       await flushPromises()
@@ -1850,26 +1826,8 @@ describe('GenericViewer (chrome-less)', () => {
         feature_area: 'macro',
         surface: 'viewer',
         macro_type: DiagramType.Mermaid,
-        has_edit_permission: true,
         is_fullscreen: false,
       })
-    })
-
-    it('fires viewer_source_opened with has_edit_permission false for read-only viewers', async () => {
-      vi.mocked(globals.apWrapper.canUserEdit).mockResolvedValueOnce(false)
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mountViewer()
-      await flushPromises()
-
-      await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
-      expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
-        'viewer_source_opened',
-        expect.objectContaining({
-          has_edit_permission: false,
-          surface: 'viewer',
-          macro_type: DiagramType.Sequence,
-        }),
-      )
     })
 
     it('fires viewer_source_copied when Copy is clicked in the panel', async () => {
@@ -1901,7 +1859,6 @@ describe('GenericViewer (chrome-less)', () => {
           feature_area: 'macro',
           surface: 'viewer',
           macro_type: DiagramType.Sequence,
-          has_edit_permission: true,
           outcome: 'copied',
           copy_source: 'view_source',
           copy_id: expect.any(String),
@@ -1909,6 +1866,7 @@ describe('GenericViewer (chrome-less)', () => {
       )
       const call = vi.mocked(trackAnalyticsEvent).mock.calls
         .find(([event]) => event === 'viewer_source_copied')
+      expect(call?.[1]).not.toHaveProperty('has_edit_permission')
       expect(readCopyAttribution('content-123')).toMatchObject({
         copy_id: (call?.[1] as any).copy_id,
         copy_source: 'view_source',

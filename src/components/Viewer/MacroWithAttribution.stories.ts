@@ -52,7 +52,6 @@ function configureStory(options: {
     accountId: 'storybook-user',
     extension: { content: { id: 'storybook-page' }, space: { key: 'DOCS' } },
   }
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.getCurrentPage = async () => ({
     title: 'Login flow — architecture notes',
     body: { export_view: { value: '<p>Context.</p>' } },

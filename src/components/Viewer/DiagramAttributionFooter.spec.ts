@@ -353,6 +353,19 @@ describe('DiagramAttributionFooter viewport dwell gate', () => {
     )
   })
 
+  // The Forge bridge rejects some responses (a reserved 401, a non-JSON gateway
+  // body) before callRemote can attach a status. Those are not dropped
+  // connections, so they must not be counted as `network` (#1505 review).
+  it('records a status-less bridge rejection as bridge_error with its error name', async () => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(Object.assign(new Error('Invocation failed'), { name: 'ForgeAppError' }))
+    await dwellOnDiagram()
+
+    const call = vi.mocked(trackAnalyticsEvent).mock.calls
+      .find(([name]) => name === 'diagram_audience_registration_failed')
+    expect(call![1]).toMatchObject({ error_code: 'bridge_error', error_name: 'ForgeAppError' })
+    expect(call![1]).not.toHaveProperty('http_status')
+  })
+
   it('records a request that failed without an HTTP status as network, with no status', async () => {
     vi.mocked(registerDiagramImpactView).mockRejectedValue(new TypeError('Failed to fetch'))
     await dwellOnDiagram()

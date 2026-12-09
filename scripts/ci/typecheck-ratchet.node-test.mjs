@@ -93,8 +93,10 @@ test('committed functions baseline is sorted, positive and in the serialized for
   const raw = readFileSync(file, 'utf8');
   const baseline = JSON.parse(raw);
   assert.equal(raw, serializeBaseline(baseline));
+  // Keys may lie outside functions/: tsc also checks files that functions/ imports
+  // (for example tools/architecture-tokens/extract.ts), and counts their errors.
   for (const [name, count] of Object.entries(baseline)) {
-    assert.ok(name.startsWith('functions/'), `${name} is outside functions/`);
+    assert.ok(!path.isAbsolute(name) && !name.startsWith('..'), `${name} is not a repo-relative path`);
     assert.ok(Number.isInteger(count) && count > 0, `${name} has count ${count}`);
   }
 });

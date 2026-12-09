@@ -7,7 +7,8 @@
  */
 export function toClientDomain(value: string): string {
   const trimmed = value.trim().toLowerCase();
-  if (!trimmed) return '';
+  // A bare label is already a client domain; URL parsing would read '1024' as an IPv4 address.
+  if (!/[.:/]/.test(trimmed)) return trimmed;
   let hostname = trimmed;
   try {
     hostname = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname;

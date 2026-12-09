@@ -9,6 +9,9 @@ describe('toClientDomain', () => {
     ['  EXAMPLE-TENANT.ATLASSIAN.NET  ', 'example-tenant'],
     ['wiki.example.com', 'wiki.example.com'],
     ['https://wiki.example.com/wiki', 'wiki.example.com'],
+    // An all-digit label is a client domain, not an IPv4 address (Codex review).
+    ['1024', '1024'],
+    ['1024.atlassian.net', '1024'],
     ['', ''],
     ['   ', ''],
     ['not a host', 'not a host'],

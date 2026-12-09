@@ -26,6 +26,14 @@ describe('callRemote', () => {
     expect(error).toBeInstanceOf(RemoteCallError);
     expect(error.status).toBe(502);
     expect(error.message).toBe('HTTP 502: <html>Bad gateway</html>');
+    expect(error.errorCode).toBeUndefined();
+  });
+
+  it('reads the backend error code from a JSON body, and ignores one that is not a short token', async () => {
+    mockInvokeRemote.mockResolvedValue({ status: 403, body: { error: 'no_user_credential' } });
+    expect((await callRemote('/a').catch((e) => e)).errorCode).toBe('no_user_credential');
+    mockInvokeRemote.mockResolvedValue({ status: 500, body: { error: 'Something broke: see logs' } });
+    expect((await callRemote('/a').catch((e) => e)).errorCode).toBeUndefined();
   });
 
   it('keeps the old message for an empty body', async () => {

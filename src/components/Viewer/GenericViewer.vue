@@ -1767,8 +1767,8 @@ export default {
         // status code is kept; never the error text.
         // The backend answers 403 { error: 'no_user_credential' } when Forge sent
         // no user token. Check it before the generic status mapping.
-        if (error instanceof Error && error.message.includes('no_user_credential')) reason = 'no_user_credential';
-        else reason = error instanceof RemoteCallError ? `remote_${error.status}` : 'client_exception';
+        if (!(error instanceof RemoteCallError)) reason = 'client_exception';
+        else reason = error.errorCode === 'no_user_credential' ? 'no_user_credential' : `remote_${error.status}`;
       }
       finally {
         // Inline, a miss is the common no-op answer; only real deliveries and

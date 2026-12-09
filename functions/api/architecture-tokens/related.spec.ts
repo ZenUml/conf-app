@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../architecture-tokens/service', () => ({
-  relatedDiagrams: vi.fn(async () => ({ indexedAt: 't', contentVersion: 1, participants: [] })),
+  relatedDiagrams: vi.fn(async () => ({ lookup_outcome: 'indexed', indexedAt: 't', contentVersion: 1, participants: [] })),
   confluencePageResolver: vi.fn(() => async () => []),
   confluenceContentResolver: vi.fn(() => async () => new Map()),
 }));
@@ -31,7 +31,7 @@ describe('GET /api/architecture-tokens/related', () => {
     );
     expect(confluencePageResolver).toHaveBeenCalledWith('https://api.atlassian.com/ex/confluence/cid', 'tok');
     expect(confluenceContentResolver).toHaveBeenCalledWith('https://api.atlassian.com/ex/confluence/cid', 'tok');
-    expect(await res.json()).toEqual({ indexedAt: 't', contentVersion: 1, participants: [] });
+    expect(await res.json()).toEqual({ lookup_outcome: 'indexed', indexedAt: 't', contentVersion: 1, participants: [] });
   });
 
   it('passes the reader\'s page through so the nearest position survives the slice', async () => {

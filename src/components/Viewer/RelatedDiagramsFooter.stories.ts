@@ -21,6 +21,7 @@ import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 
 // relatedTotal is part of the API contract (RelatedParticipant): the pill shows it and the popover's closing line is derived from it.
 const RELATED_RESPONSE = {
+  lookup_outcome: 'indexed',
   indexedAt: '2026-08-27T00:00:00.000Z',
   contentVersion: 4,
   participants: [

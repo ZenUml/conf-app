@@ -126,8 +126,9 @@ const SAMPLE_PAGE = {
   _links: { base: 'https://example-tenant.atlassian.net/wiki', webui: '/spaces/DOCS/pages/123456' },
 }
 // relatedTotal is part of the API contract (RelatedParticipant in
-// services/ArchitectureTokens.ts): the count pill over an actor renders it.
+// functions/architecture-tokens/relatedResponse.ts): the count pill over an actor renders it.
 const ARCHITECTURE_TOKENS_RESPONSE = {
+  lookup_outcome: 'indexed',
   indexedAt: '2026-08-27T00:00:00.000Z',
   contentVersion: 3,
   participants: [

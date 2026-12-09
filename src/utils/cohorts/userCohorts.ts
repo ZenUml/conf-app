@@ -1,6 +1,7 @@
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters'
 import { callRemote } from '@/utils/requestUtil'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { markerKey } from '@/utils/storage/markerKey'
 
 /**
  * User-cohort marker (targeting pipeline —
@@ -33,12 +34,8 @@ export interface UserCohortsMarker {
   fetchedAt: string
 }
 
-function normalizeKeyPart(value: string): string {
-  return encodeURIComponent(value || 'unknown')
-}
-
 export function userCohortsMarkerKey(clientDomain: string = getClientDomain() || 'unknown'): string {
-  return ['userCohorts', normalizeKeyPart(clientDomain)].join(':')
+  return markerKey('userCohorts', clientDomain)
 }
 
 export function parseUserCohortsMarker(raw: string | null): UserCohortsMarker | null {
@@ -80,7 +77,7 @@ function writeUserCohortsMarker(marker: UserCohortsMarker, clientDomain?: string
 }
 
 function userCohortsAttemptKey(clientDomain: string = getClientDomain() || 'unknown'): string {
-  return ['userCohortsAttempt', normalizeKeyPart(clientDomain)].join(':')
+  return markerKey('userCohortsAttempt', clientDomain)
 }
 
 /** Best-effort, same discipline as writeUserCohortsMarker — a failed write here

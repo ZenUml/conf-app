@@ -578,8 +578,6 @@ describe("trackAnalyticsEvent", () => {
     });
 
     it.each([
-      "related_diagrams_lookup_succeeded",
-      "related_token_indicators_shown",
       "diagram_audience_registration_succeeded",
       "png_export_state_changed",
     ] as const)("December 2026: browser %s keeps 10%% of its current 10%% (final 0.01), failures untouched", async (name) => {
@@ -587,7 +585,7 @@ describe("trackAnalyticsEvent", () => {
       const rnd = vi.spyOn(Math, "random");
       try {
         const props = { feature_area: "diagram_impact", surface: "viewer" } as any;
-        // All four are at 10% today, so December keeps 1%.
+        // Both are at 10% today, so December keeps 1%.
         const expected = 0.01;
         rnd.mockReturnValue(expected - 0.0001);
         await _awaitableTrackAnalyticsEvent(name, props);
@@ -599,10 +597,9 @@ describe("trackAnalyticsEvent", () => {
         expect(vi.mocked(mixpanel.track).mock.calls.filter(([n]) => n === name)).toHaveLength(1);
         // The failure events are never sampled: 0.999 still sends.
         rnd.mockReturnValue(0.999);
-        await _awaitableTrackAnalyticsEvent("related_diagrams_lookup_failed", props);
         await _awaitableTrackAnalyticsEvent("diagram_audience_registration_failed", props);
         const failed = vi.mocked(mixpanel.track).mock.calls.filter(([n]) => String(n).endsWith("_failed"));
-        expect(failed).toHaveLength(2);
+        expect(failed).toHaveLength(1);
         for (const [, p] of failed) expect(p).not.toHaveProperty("sample_rate");
       } finally {
         rnd.mockRestore();

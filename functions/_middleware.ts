@@ -39,7 +39,6 @@ export const AUTHENTICATED_PATHS = [
   // must never ask for one.
   '/graph-icon-proxy',
   '/api/diagram-impact',
-  '/api/architecture-tokens',
   '/api/feedback-report',
   '/api/fullscreen-recovery',
   '/api/targeted-survey',

@@ -4,7 +4,6 @@ import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
 const AI_REPAIR_FLAG_ID = 'ai-repair-enabled'
-const ARCHITECTURE_TOKENS_FLAG_ID = 'architecture-tokens-enabled'
 const CREATE_GUIDE_FLAG_ID = 'create-guide-enabled'
 const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
@@ -104,14 +103,6 @@ export async function isAiChatEnabled(): Promise<boolean> {
     console.error('Failed to load AI Chat feature flag:', error)
     return false
   }
-}
-
-/** Viewer "also appears in other diagrams" context. Pilot-tenant rule in prod; default false. */
-export async function isArchitectureTokensEnabled(): Promise<boolean> {
-  if (!forgeGlobal.isForge) return false
-
-  const client = await getFeatureFlagsClient()
-  return client.checkFlag(ARCHITECTURE_TOKENS_FLAG_ID, false)
 }
 
 /**

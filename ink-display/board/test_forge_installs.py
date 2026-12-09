@@ -248,6 +248,79 @@ class Seed(Base):
         self.assertEqual((out["installs"], out["tracked_since"]), ([], self.LIVE))
 
 
+class Rename(Base):
+    """A Forge installation keeps its id when the site is renamed: the pair is known under its new name, not new."""
+    def sites(self):
+        return json.loads(self.path.read_text())["apps"]["lite"]["sites"]
+
+    def test_a_renamed_site_is_not_new_and_is_stored_under_its_new_name(self):
+        self.observe(cli(lite=[row("example-old.atlassian.net", n="inst-1")]), T0)
+        out = self.observe(cli(lite=[row("example-renamed.atlassian.net", n="inst-1")]), T1)
+        self.assertEqual(out["installs"], [])
+        self.assertEqual(self.sites(), {"example-renamed": None})
+
+    def test_a_new_pair_renamed_later_keeps_its_first_seen_under_the_new_name(self):
+        self.observe(cli(lite=[]), T0)
+        self.observe(cli(lite=[row("example-a.atlassian.net", n="inst-1")]), T1)
+        out = self.observe(cli(lite=[row("example-b.atlassian.net", n="inst-1")]), T2)
+        self.assertEqual([(i["site"], i["first_seen"], i["after"]) for i in out["installs"]], [("example-b", T1, T0)])
+
+    def test_a_reinstall_with_a_new_id_on_a_known_site_is_not_new(self):
+        self.observe(cli(lite=[row("example-a.atlassian.net", n="inst-1")]), T0)
+        out = self.observe(cli(lite=[row("example-a.atlassian.net", n="inst-2")]), T1)
+        self.assertEqual(out["installs"], [])
+
+    def test_a_different_installation_on_a_new_site_is_still_new(self):
+        self.observe(cli(lite=[row("example-a.atlassian.net", n="inst-1")]), T0)
+        out = self.observe(cli(lite=[row("example-a.atlassian.net", n="inst-1"), row("example-b.atlassian.net", n="inst-2")]), T1)
+        self.assertEqual([i["site"] for i in out["installs"]], ["example-b"])
+
+
+class IdBackfill(Base):
+    """A ledger written before installation ids were kept: the first successful read of an app backfills ids from
+    the skill's saved reads, and a pair whose id was seen before under another name is a rename, not new."""
+    S0, S1 = dt.datetime(2026, 11, 1, tzinfo=UTC), dt.datetime(2026, 12, 7, 22, tzinfo=UTC)
+    LIVE = dt.datetime(2026, 12, 9, tzinfo=UTC)
+
+    def setUp(self):
+        super().setUp()
+        self.cache = self.path.parent / "cache"
+        snapshot(self.cache, "lite", self.S0, [], rows=[row("example-old.atlassian.net", n="inst-1"), row("example-kept.atlassian.net", n="inst-2")])
+        snapshot(self.cache, "lite", self.S1, [], rows=[row("example-renamed.atlassian.net", n="inst-1"), row("example-kept.atlassian.net", n="inst-2"),
+                                                       row("example-new.atlassian.net", n="inst-3")])
+        new = lambda first_seen, after: {"first_seen": first_seen.isoformat(), "after": after.isoformat()}  # noqa: E731
+        app = {"baseline_at": self.S0.isoformat(), "last_ok_at": self.S1.isoformat(),
+               "sites": {"example-old": None, "example-kept": None, "example-renamed": new(self.S1, self.S0),
+                         "example-new": new(self.S1, self.S0)}}
+        self.v1 = {"schema_version": 1, "apps": {"lite": app}}
+        self.path.write_text(json.dumps(self.v1))
+
+    def observe(self, run, now):
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+
+    def live(self):
+        return cli(lite=[row("example-renamed.atlassian.net", n="inst-1"), row("example-kept.atlassian.net", n="inst-2"),
+                         row("example-new.atlassian.net", n="inst-3")])
+
+    def test_a_false_new_rename_in_an_old_ledger_becomes_known(self):
+        out = self.observe(self.live(), self.LIVE)
+        self.assertEqual([(i["site"], i["first_seen"]) for i in out["installs"]], [("example-new", self.S1)])
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved["schema_version"], 1)  # an older board can still read it
+        self.assertEqual(saved["apps"]["lite"]["sites"]["example-renamed"], None)
+        self.assertNotIn("example-old", saved["apps"]["lite"]["sites"])
+
+    def test_the_old_ledger_is_kept_before_its_first_migration(self):
+        self.observe(self.live(), self.LIVE)
+        backup = self.path.with_name(self.path.name + ".pre-ids")
+        self.assertEqual(json.loads(backup.read_text()), self.v1)
+        self.assertEqual(backup.stat().st_mode & 0o077, 0)
+
+    def test_a_failed_read_leaves_that_app_unmigrated(self):
+        self.observe(cli(lite=RuntimeError("forge exited 1")), self.LIVE)
+        self.assertEqual(json.loads(self.path.read_text())["apps"]["lite"], self.v1["apps"]["lite"])
+
+
 class SeededFirstPass(Base):
     def test_the_first_board_pass_shows_both_weeks_and_the_latest_sites(self):
         from sources import sites

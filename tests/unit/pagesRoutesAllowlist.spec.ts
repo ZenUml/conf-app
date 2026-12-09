@@ -55,9 +55,12 @@ function samplePath(file: string): string {
   return '/' + parts.map((p) => (/^\[\[.+\]\]$/.test(p) ? 'x/y' : /^\[.+\]$/.test(p) ? 'x' : p)).join('/');
 }
 
+/** Glob match: * spans any characters (as in _routes.json); % (handler [name] only) spans one segment. */
 function matches(pattern: string, path: string): boolean {
-  const re = new RegExp('^' + pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-  return re.test(path);
+  const body = [...pattern]
+    .map((c) => (c === '*' ? '.*' : c === '%' ? '[^/]+' : c.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp('^' + body + '$').test(path);
 }
 
 const routeFiles = walk(functionsDir).filter((f) => {
@@ -83,19 +86,72 @@ describe('public/_routes.json covers every Pages Function', () => {
   });
 });
 
-/** Every concrete path a handler file can serve, as a pattern: [id] and [[path]] become *. */
+/** Every concrete path a handler file can serve, as a pattern: [id] becomes % (one segment), [[path]] becomes *. */
 function handlerPattern(file: string): string {
   const parts = relative(functionsDir, file).replace(/\.(ts|js)$/, '').split('/');
   if (parts.at(-1) === 'index') parts.pop();
-  return '/' + parts.map((p) => (/^\[.+\]$/.test(p) ? '*' : p)).join('/');
+  return '/' + parts.map((p) => (/^\[\[.+\]\]$/.test(p) ? '*' : /^\[.+\]$/.test(p) ? '%' : p)).join('/');
 }
 
-/** True when some request path could match both glob patterns (only * wildcards). */
+/** True when some request path could match both glob patterns. */
 function overlaps(a: string, b: string): boolean {
-  return matches(a, b.replaceAll('*', 'x')) || matches(b, a.replaceAll('*', 'x'));
+  const sample = (p: string) => p.replaceAll('*', 'x').replaceAll('%', 'x');
+  return matches(a, sample(b)) || matches(b, sample(a));
 }
 
 const handlerPatterns = routeFiles.map(handlerPattern);
+
+/** The vite.config.mjs `server.proxy` keys. */
+function proxyKeysOf(viteConfig: string): string[] {
+  const start = viteConfig.indexOf('{', viteConfig.indexOf('proxy:'));
+  const keys: string[] = [];
+  let depth = 0;
+  for (let i = start; i < viteConfig.length; i++) {
+    const c = viteConfig[i];
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) break;
+    else if (depth === 1 && (c === "'" || c === '"')) {
+      const end = viteConfig.indexOf(c, i + 1);
+      const key = viteConfig.slice(i + 1, end);
+      i = end;
+      // A key is a quoted string at the proxy object's top level followed by ':'.
+      if (/^\s*:/.test(viteConfig.slice(end + 1)) && key.startsWith('/')) keys.push(key);
+    }
+  }
+  return keys;
+}
+
+// Codex review on #1517: the checks themselves must not over-match or skip entries.
+describe('route and proxy matching helpers', () => {
+  it('a one-segment [name] handler does not serve a nested include', () => {
+    const handler = handlerPattern(join(functionsDir, 'macro-icon', '[name].ts'));
+    expect(overlaps('/macro-icon/*', handler)).toBe(true);
+    expect(overlaps('/macro-icon/alpha', handler)).toBe(true);
+    expect(overlaps('/macro-icon/alpha/beta', handler)).toBe(false);
+  });
+
+  it('a [[path]] catch-all handler serves nested includes', () => {
+    const handler = handlerPattern(join(functionsDir, 'd', '[[path]].ts'));
+    expect(overlaps('/d/alpha/beta', handler)).toBe(true);
+  });
+
+  it('finds proxy keys in double quotes and with target after other fields', () => {
+    const config = `server: {
+    proxy: {
+      '/one': { target: 'http://x', changeOrigin: true },
+      "/two": {
+        changeOrigin: true,
+        target: 'http://x'
+      },
+      '/three': {
+        target: process.env.X || 'http://x',
+      },
+    },
+    allowedHosts: ['/not-a-key'],
+  }`;
+    expect(proxyKeysOf(config)).toEqual(['/one', '/two', '/three']);
+  });
+});
 
 describe('public/_routes.json lists only paths something serves', () => {
   it('MIDDLEWARE_SERVED lists only _routes.json entries', () => {
@@ -111,8 +167,7 @@ describe('public/_routes.json lists only paths something serves', () => {
 
 describe('vite.config.mjs dev proxy forwards only paths a handler serves', () => {
   const viteConfig = readFileSync(join(root, 'vite.config.mjs'), 'utf8');
-  const proxyBlock = viteConfig.slice(viteConfig.indexOf('proxy: {'));
-  const proxyKeys = [...proxyBlock.matchAll(/^\s*'(\/[^']*)':\s*\{\s*target:/gm)].map((m) => m[1]);
+  const proxyKeys = proxyKeysOf(viteConfig);
 
   it('finds the proxy keys', () => {
     expect(proxyKeys).toContain('/track');

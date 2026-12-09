@@ -92,6 +92,8 @@ vi.mock('@/utils/plantuml/engine', () => ({
 const { mockResolveFlagged } = vi.hoisted(() => ({ mockResolveFlagged: vi.fn(async () => ({ draftKey: null, flagged: false, lookup: 'skipped' })) }));
 vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => (await mockResolveFlagged())?.foundId }));
 
+import { resetLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
+import { reportLegacyContentPropertyRestored, reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -1081,6 +1083,8 @@ describe('Attachment', () => {
           await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
           expect(failedEvents()[0][3]).not.toHaveProperty('denial_memoized');
 
+          // Next page load (this one already stopped after the failed fallback).
+          resetDenialFlight();
           vi.clearAllMocks();
           await expect(createAttachmentIfContentChanged('test content')).rejects.toThrow(/403/);
           expect(mockCallRemote).toHaveBeenCalledTimes(1);
@@ -1162,6 +1166,88 @@ describe('Attachment', () => {
             expect(suppressedEvents()).toHaveLength(MACROS - 1);
           });
 
+          // Production 2026-12-08 (one Chrome viewer, twelve macros on one
+          // page): the first macro's upload took over two minutes. Every other
+          // macro stopped waiting after FLIGHT_WAIT_MS (20 s), all at the same
+          // moment, and uploaded at once.
+          it('keeps the other macros waiting while the first upload runs longer than the wait budget', async () => {
+            setUpFallbackFailure(403, permissionBody);
+            let releaseFallback!: () => void;
+            const fallbackHeld = new Promise<void>((resolve) => { releaseFallback = resolve; });
+            mockCallRemote.mockImplementation(async () => {
+              await fallbackHeld;
+              return { ok: false, status: 403, body: permissionBody };
+            });
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+            try {
+              const runs = Promise.allSettled(iframes.map((create) => create('test content')));
+              // Past the 20 s wait budget that let the others go in production.
+              await vi.advanceTimersByTimeAsync(30_000);
+              releaseFallback();
+              await vi.advanceTimersByTimeAsync(1_000);
+              await runs;
+            } finally {
+              vi.useRealTimers();
+            }
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(attachmentWrites()).toHaveLength(1);
+            expect(failedEvents()).toHaveLength(1);
+            expect(suppressedEvents()).toHaveLength(MACROS - 1);
+          });
+
+          // Same load: the user-side write got a 403 and the app fallback then
+          // failed for a reason other than permission (the request never
+          // completed). Each later macro would repeat the same user-side 403.
+          it.each([
+            ['the request fails', () => mockCallRemote.mockRejectedValue(new TypeError('Failed to fetch'))],
+            ['the backend returns 500', () => mockCallRemote.mockResolvedValue({ ok: false, status: 500, body: 'boom' })],
+          ])('after a user-side 403 whose app fallback fails because %s, sends no more uploads on this page load', async (_case, failFallback) => {
+            setUpFallbackFailure(403, permissionBody);
+            failFallback();
+            const iframes = [];
+            for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+            expect(failedEvents()).toHaveLength(1);
+            expect(failedEvents()[0][3]).not.toHaveProperty('denial_memoized');
+            expect(suppressedEvents()).toHaveLength(MACROS - 1);
+            for (const [, props] of suppressedEvents()) {
+              expect(props).toMatchObject({ suppress_reason: 'fallback_failed', suppress_source: 'in_flight' });
+            }
+
+            // Not a confirmed permission denial: no 24 h memo, so the next
+            // page load tries again. A new load starts with no held locks.
+            vi.clearAllMocks();
+            uninstallFakeLocks();
+            locks = installFakeLocks();
+            const nextLoad = await loadMacroIframe();
+            await nextLoad('test content').catch(() => undefined);
+            expect(mockCallRemote).toHaveBeenCalledTimes(1);
+          });
+
+          // A 413 (this PNG is too large) says nothing about the other
+          // macros' attachments: the next macro still uploads.
+          it('after a user-side 403 whose app fallback returns 413, lets the next macro upload', async () => {
+            setUpFallbackFailure(403, permissionBody);
+            mockCallRemote
+              .mockResolvedValueOnce({ ok: false, status: 413, body: 'payload too large' })
+              .mockResolvedValue({ ok: true, attachmentId: 'att-2', versionNumber: 1 });
+            const iframes = [];
+            for (let i = 0; i < 2; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(2);
+            expect(suppressedEvents()).toHaveLength(0);
+            expect(mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_succeeded')).toHaveLength(1);
+          });
+
           it('hands the flight to the next macro when the first attempt ends without a verdict', async () => {
             // First user-side write: 503 (no fallback, says nothing about
             // permission). Every later one: 403, and the app fallback 403s too.
@@ -1184,13 +1270,16 @@ describe('Attachment', () => {
           });
 
           it('lets every macro upload when the first attempt is not a permission denial', async () => {
+            // User-side write: 500, so no app fallback and no 403 anywhere.
             setUpFallbackFailure(500, 'boom');
+            mockRequestConfluence.mockResolvedValue({ ok: false, status: 500, text: vi.fn().mockResolvedValue('boom') });
             const iframes = [];
             for (let i = 0; i < MACROS; i++) iframes.push(await loadMacroIframe());
 
             await Promise.allSettled(iframes.map((create) => create('test content')));
 
-            expect(mockCallRemote).toHaveBeenCalledTimes(MACROS);
+            expect(attachmentWrites()).toHaveLength(MACROS);
+            expect(mockCallRemote).not.toHaveBeenCalled();
             expect(suppressedEvents()).toHaveLength(0);
             expect(locks!.heldCount('zenuml:attachment:denial-flight:cloud-1:page-123:acc-1')).toBe(0);
           });
@@ -1994,6 +2083,116 @@ describe('Attachment', () => {
           (c: unknown[]) => c[1] === 'attachment_upload_succeeded',
         );
         expect(succeeded).toHaveLength(0);
+      });
+    });
+
+    // A Connect-era macro keeps only {uuid, updatedAt} in its config. The viewer
+    // renders it from the legacy content property or the uuid-titled custom
+    // content, but PDF/Word/email export had no PNG to show. Its backup PNG is
+    // named after the uuid, so export can find it without a customContentId.
+    describe('Connect-era uuid-only macro', () => {
+      const LEGACY_UUID = '0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f';
+      beforeEach(() => {
+        const config = { uuid: LEGACY_UUID, updatedAt: '2021-06-17T20:16:17Z' };
+        mockGetContext.mockResolvedValue({ extension: { config } });
+        (forgeGlobal as any).forgeContext = { extension: { config } };
+        vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockForgeRequest.mockResolvedValue({});
+        resetLegacyRestoredOnThisPage();
+        // The viewer restored the diagram from this page's content property.
+        reportLegacyContentPropertyRestored('viewer', 'graph', LEGACY_UUID, { pageId: 'page-123' });
+      });
+
+      it('uploads the backup PNG as zenuml-<uuid>.png', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-1' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledWith('page-123', {
+          filename: `zenuml-${LEGACY_UUID}.png`,
+        });
+        const succeeded = mockTrackEvent.mock.calls.find((c: unknown[]) => c[1] === 'attachment_upload_succeeded');
+        expect(succeeded?.[3]).toEqual(expect.objectContaining({
+          attachment_name: `zenuml-${LEGACY_UUID}.png`,
+          legacy_uuid: LEGACY_UUID,
+        }));
+        expect(JSON.stringify(mockRequestConfluence.mock.calls)).not.toContain('zenuml-undefined.png');
+      });
+
+      it('does not hand a denied upload to the app fallback', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: false, status: 403, text: vi.fn().mockResolvedValue('Forbidden'),
+        });
+        mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'rescued-legacy', versionNumber: 1 });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph').catch(() => undefined);
+
+        expect(mockCallRemote).not.toHaveBeenCalledWith('/forge-upload-attachment', expect.anything(), expect.anything());
+      });
+
+      it('skips a legacy macro whose diagram could not be recovered (empty content)', async () => {
+        await createAttachmentIfContentChanged('', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+        expect(captureBlob).not.toHaveBeenCalled();
+      });
+
+      it('skips when the diagram was not restored from this page (data missing: a starter example may be showing)', async () => {
+        resetLegacyRestoredOnThisPage();
+
+        await createAttachmentIfContentChanged('title Example\nA->B: starter', 'sequence');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+        expect(captureBlob).not.toHaveBeenCalled();
+      });
+
+      it('skips a cross-page copy restored from another page (source may be more restricted)', async () => {
+        resetLegacyRestoredOnThisPage();
+        reportLegacyCustomContentByUuidRestored(LEGACY_UUID, 'viewer', 'graph', '999', true, 'page-123');
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+      });
+
+      it('backs up a uuid-titled custom content that lives on this page', async () => {
+        resetLegacyRestoredOnThisPage();
+        reportLegacyCustomContentByUuidRestored(LEGACY_UUID, 'viewer', 'graph', '999', false, 'page-123');
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-2' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).toHaveBeenCalledWith('page-123', { filename: `zenuml-${LEGACY_UUID}.png` });
+      });
+
+      it('keeps the uuid out of custom_content_id in upload telemetry', async () => {
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200,
+          text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-legacy-3' }] })),
+        });
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        for (const call of mockTrackEvent.mock.calls) {
+          expect((call[3] as Record<string, unknown> | undefined)?.custom_content_id).not.toBe(LEGACY_UUID);
+        }
+      });
+
+      it('still skips a uuid that is not a UUID', async () => {
+        const config = { uuid: 'undefined' };
+        mockGetContext.mockResolvedValue({ extension: { config } });
+        (forgeGlobal as any).forgeContext = { extension: { config } };
+
+        await createAttachmentIfContentChanged('legacy graph xml', 'graph');
+
+        expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
       });
     });
 

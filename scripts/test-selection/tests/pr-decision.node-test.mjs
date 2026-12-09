@@ -835,3 +835,25 @@ test('identity from git ls-remote still blocks a moved head, a moved target and 
   const missing = withLsRemote(f); missing.lsRemote = async () => new Map();
   await assert.rejects(readContext(missing, 42), /target branch tip is invalid/);
 });
+
+test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv', async () => {
+  // The probe measured authenticated ls-remote (run 48235459644); pr-test-decision.yml
+  // checks out with persist-credentials: false, so the token must come from the env.
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'fake-git-'));
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/argv"\nprintf '%s' "$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0" > "${dir}/config"\nprintf '${'a'.repeat(40)}\\trefs/heads/main\\n'\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL };
+  try {
+    process.env.PATH = `${dir}:${saved.PATH}`; process.env.GH_TOKEN = 'secret-token'; delete process.env.GITHUB_SERVER_URL;
+    const refs = await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(refs.get('refs/heads/main'), 'a'.repeat(40));
+    assert.equal(readFileSync(join(dir, 'argv'), 'utf8').trim(), 'ls-remote https://github.com/example/repo.git refs/heads/main');
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`);
+    delete process.env.GH_TOKEN;
+    await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), '=', 'no token, no credential');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

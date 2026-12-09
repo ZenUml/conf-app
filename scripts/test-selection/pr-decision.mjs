@@ -39,10 +39,14 @@ export function githubApi(repo) {
     return output.trim() ? JSON.parse(output) : null;
   };
   // Git transport does not count against the REST rate limit (docs/ops/ci-api-budget.md,
-  // phase 2c, probe run 48235459644). The repository is public, so no credential is sent.
+  // phase 2c, probe run 48235459644, which measured authenticated calls). The token goes
+  // in an extra header through GIT_CONFIG_* env, as actions/checkout does, never in argv.
   call.lsRemote = async refs => {
     const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
-    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    const token = process.env.GH_TOKEN;
+    const auth = token ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {};
+    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...auth } });
     return new Map(output.split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
   };
   return call;

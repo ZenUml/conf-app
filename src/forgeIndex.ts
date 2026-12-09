@@ -6,7 +6,7 @@ import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
 import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, openModal, isInserting, isConfiguring, isFullscreenMode, isExportEntry } from '@/model/globals/forgeGlobal';
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import {trackEvent, serializeError} from "@/utils/window";
 import { toast } from '@/utils/toast';
 import {Diagram, DiagramType} from "@/model/Diagram/Diagram";
@@ -1382,7 +1382,7 @@ EventBus.$on('diagramLoaded', async (code: string, diagramType: DiagramType) => 
   }, 1500);
 });
 
-EventBus.$on('edit', async(params: any) => {
+EventBus.$on('edit', async () => {
   const context = await initForgeContext();
   const macroUuid =
     forgeGlobal.forgeContext?.localId
@@ -1428,7 +1428,6 @@ EventBus.$on('edit', async(params: any) => {
       journey_start_time: journeyStartTime,
       macro_uuid: macroUuid,
       session_id: getOrCreateSession(),
-      ...params
     },
   });
 });

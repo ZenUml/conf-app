@@ -550,7 +550,7 @@ import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/an
 import { computed, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
-import EventBus from '../../EventBus'
+import EventBus from '@/EventBus'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";

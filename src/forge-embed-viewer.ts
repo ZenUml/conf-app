@@ -2,7 +2,7 @@ import createAttachmentIfContentChanged from "@/model/Attachment";
 import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import ForgeEmbedViewer from "@/components/Viewer/ForgeEmbedViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import { Diagram } from "@/model/Diagram/Diagram";
 import { getDiagramData } from "@/model/Diagram/DiagramTypeConfig";

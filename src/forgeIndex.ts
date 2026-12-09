@@ -6,7 +6,7 @@ import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
 import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, openModal, isInserting, isConfiguring, isFullscreenMode, isExportEntry } from '@/model/globals/forgeGlobal';
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import {trackEvent, serializeError} from "@/utils/window";
 import { toast } from '@/utils/toast';
 import {Diagram, DiagramType} from "@/model/Diagram/Diagram";
@@ -35,11 +35,13 @@ import { refreshUserCohortsIfStale } from '@/utils/cohorts/userCohorts';
 import { markWhatsNewAudience } from '@/utils/whatsNew/state';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
 import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
+import { errorMessage } from '@/lib/errors.js';
 import { isFirstSave } from '@/model/ContentProvider/saveMode';
 import { markPublishClicked, trackPublishCompleted, recordPublishStep, recordPublishFlag } from '@/utils/analytics/publishTiming'
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
 import { handleCreateDemoPageRoute } from './routes/createDemoPage';
 import { handleHomepageFeedRoute } from './routes/homepageFeed';
+import { withTimeout } from '@/lib/withTimeout';
 import { type MacroTypeValue } from '@/utils/analytics/catalog';
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { NULL_DIAGRAM, DataSource } from '@/model/Diagram/Diagram';
@@ -1380,7 +1382,7 @@ EventBus.$on('diagramLoaded', async (code: string, diagramType: DiagramType) => 
   }, 1500);
 });
 
-EventBus.$on('edit', async(params: any) => {
+EventBus.$on('edit', async () => {
   const context = await initForgeContext();
   const macroUuid =
     forgeGlobal.forgeContext?.localId
@@ -1426,7 +1428,6 @@ EventBus.$on('edit', async(params: any) => {
       journey_start_time: journeyStartTime,
       macro_uuid: macroUuid,
       session_id: getOrCreateSession(),
-      ...params
     },
   });
 });
@@ -1599,7 +1600,7 @@ EventBus.$on('save', async () => {
       }
       console.error('save failed', error);
       trackEvent('save_failed', 'save_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
+        error_message: errorMessage(error),
         ...httpStatusProp(error),
         error_code: (error as any)?.code,
         error_shape: (error as any)?.errorShape,
@@ -1639,7 +1640,7 @@ EventBus.$on('save', async () => {
     }
     console.error('save failed', error);
     trackEvent('save_failed', 'save_failed', 'error', {
-      error_message: String((error as any)?.message || error).substring(0, 500),
+      error_message: errorMessage(error),
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
@@ -1711,27 +1712,28 @@ EventBus.$on('save', async () => {
     let attachmentTimedOut = false;
     try {
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
-      await Promise.race([
+      // With fromSave the slow Confluence write now runs server-side (the
+      // backend acks after validation and finishes in waitUntil — see
+      // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
+      // attachment.ts). So this await only bounds the client-side PNG capture
+      // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
+      // hang-guard for a wedged capture; 6s is generous headroom.
+      await withTimeout(
         createAttachmentIfContentChanged(getDiagramData(store.state.diagram), savedDiagramType, {
           customContentId: String(id),
           fromSave: true,
         }),
-        // With fromSave the slow Confluence write now runs server-side (the
-        // backend acks after validation and finishes in waitUntil — see
-        // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
-        // attachment.ts). So this await only bounds the client-side PNG capture
-        // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
-        // hang-guard for a wedged capture; 6s is generous headroom.
-        new Promise<never>((_, reject) => setTimeout(() => {
+        6000,
+        () => {
           attachmentTimedOut = true;
-          reject(new Error('save-attachment timeout'));
-        }, 6000)),
-      ]);
+          return new Error('save-attachment timeout');
+        },
+      );
     } catch (e) {
       console.warn('save-time attachment creation skipped (non-fatal):', (e as Error)?.message ?? e);
     } finally {
-      // Read here, when the race settles. The cap timer is never cleared, so
-      // it can fire later and flip the flag after a backup that finished first.
+      // withTimeout clears the cap timer when the backup settles first, so the
+      // flag can only be true when the cap actually fired.
       recordPublishStep('attachment_ack_ms', attachmentStartedAt);
       recordPublishFlag('attachment_timed_out', attachmentTimedOut);
     }

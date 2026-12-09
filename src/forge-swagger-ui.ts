@@ -5,7 +5,7 @@ import createAttachmentIfContentChanged from "@/model/Attachment";
 import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import OpenApiViewer from "@/components/Viewer/OpenApiViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import type { Diagram } from "@/model/Diagram/Diagram";
 import { bootstrapForgeViewer, type ViewerLoadDiagramResult } from '@/utils/viewerBootstrap';

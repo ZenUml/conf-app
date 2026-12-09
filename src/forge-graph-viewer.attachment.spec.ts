@@ -23,7 +23,7 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
   getContext: vi.fn(async () => ({ extension: { config: {} } })),
   openModal: vi.fn(),
 }))
-vi.mock('./EventBus', () => ({ default: { $on: vi.fn() } }))
+vi.mock('@/EventBus', () => ({ default: { $on: vi.fn() } }))
 vi.mock('@/utils/guardEditClick', () => ({ guardEditClick: vi.fn(async () => true) }))
 
 const GRAPH_DOC = { graphXml: '<mxGraphModel math="1"><root/></mxGraphModel>' }

@@ -26,7 +26,7 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }));
 vi.mock('@/utils/orphanTelemetry', () => ({ reportOrphanObserved: vi.fn() }));
 vi.mock('@/utils/viewerBootstrap', () => ({ bootstrapForgeViewer: vi.fn() }));
-vi.mock('./EventBus', () => ({ default: { $on: vi.fn() } }));
+vi.mock('@/EventBus', () => ({ default: { $on: vi.fn() } }));
 
 import { loadDiagram } from './forge-embed-viewer';
 

@@ -4,11 +4,7 @@ import { upsertForgeInstallation } from "./utils/dbUtils";
 import { ForgeAppRequestBody } from "./RequestBody";
 import { getAuthorizationHeader } from "./utils/requestUtils";
 import { validateContextToken } from "./utils/authenticate";
-import {
-  archiveAnalyticsEvent,
-  insertAnalyticsEventFact,
-  normalizeForgeInstallAnalyticsEvent,
-} from "./utils/analytics";
+import { normalizeForgeInstallAnalyticsEvent, recordAnalyticsEvent } from "./utils/analytics";
 import { buildAppInstalledEvent } from "./service/appInstalledAnalytics";
 import { mixpanelImportServiceEvents } from "./service/mixpanelService";
 
@@ -59,10 +55,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
     console.log('forge-installed body:', data);
     const site = await upsertForgeInstallation((env as any).DB, data);
     emitAppInstalled(env as Record<string, unknown>, data, site, waitUntil);
-    const analyticsEvent = normalizeForgeInstallAnalyticsEvent(data);
-    const r2Key = await archiveAnalyticsEvent((env as any).EVENT_BUCKET, analyticsEvent, data as unknown as Record<string, unknown>);
-    await insertAnalyticsEventFact((env as any).DB, analyticsEvent, r2Key);
-
+    recordAnalyticsEvent({ waitUntil }, env as any, normalizeForgeInstallAnalyticsEvent(data), data as unknown as Record<string, unknown>);
   } catch (e) {
     console.log(`Error: ${e}`);
     captureError(e);

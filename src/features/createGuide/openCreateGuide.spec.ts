@@ -13,7 +13,7 @@ function setup(overrides: { reject?: Error } = {}) {
   const openModal = vi.fn(async (_options: Record<string, unknown>) => {
     if (overrides.reject) throw overrides.reject
   })
-  const open = () => openCreateGuide({ variant: 'graph', macroType: 'graph', hasEditPermission: true, openModal, now: () => now })
+  const open = () => openCreateGuide({ variant: 'graph', macroType: 'graph', openModal, now: () => now })
   const onClose = (payload?: unknown) => (openModal.mock.calls.at(-1)![0] as unknown as { onClose: (payload?: unknown) => void }).onClose(payload)
   return { openModal, open, onClose, advance: (ms: number) => { now += ms } }
 }
@@ -45,7 +45,6 @@ describe('openCreateGuide', () => {
       feature_area: 'macro',
       surface: 'viewer',
       macro_type: 'graph',
-      has_edit_permission: true,
       create_guide_variant: 'graph',
     })
   })

@@ -52,8 +52,8 @@ export function mcpButtonVariant(accountId: string | null | undefined): McpButto
 }
 
 // Whether this person can edit the page, for the treatment arm's pin. The
-// viewer's canUserEdit() is a stub that always answers true on Forge, so the
-// pin asks Confluence (content permission check, as the user). The answer is
+// viewer has no other edit-permission signal, so the pin asks Confluence
+// (content permission check, as the user). The answer is
 // kept per page and account for a day, so a page with several macros, or a
 // reload, does not ask again; any failure counts as "cannot edit" (no pin).
 const CAN_EDIT_TTL_MS = 24 * 60 * 60 * 1000

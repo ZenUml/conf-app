@@ -29,7 +29,6 @@ export function configureHighlightStory() {
   forgeGlobal.forgeContext={accountId:'storybook-user',cloudId:'storybook-cloud',extension:{content:{id:'storybook-page'},space:{key:'DOCS'},config:{},modal:{macroMode:'fullscreen'}}}
   globals.apWrapper.isDisplayMode=()=>true
   globals.apWrapper.initializeContext=async()=>undefined
-  globals.apWrapper.canUserEdit=async()=>false
   globals.apWrapper.getMacroData=async()=>({customContentId:'storybook-diagram',uuid:'storybook-macro'})
   globals.apWrapper.getCurrentPage=async()=>({title:'Synthetic order flow',body:{export_view:{value:'<p>Synthetic order workflow.</p>'}},_links:{base:'https://example.atlassian.net/wiki',webui:'/spaces/DOCS/pages/123'}})
   store.commit('updateDiagramType',DiagramType.Mermaid);store.commit('updateMermaidCode',HIGHLIGHT_SOURCE);store.commit('updateTitle','订单处理流程');store.commit('setDiagramAttribution',null)

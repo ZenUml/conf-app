@@ -19,7 +19,6 @@ vi.mock('@/model/globals', () => ({
   default: {
     apWrapper: {
       isLite: vi.fn(() => true),
-      canUserEdit: vi.fn(() => Promise.resolve(true)),
       isDisplayMode: vi.fn(() => true),
       _getCurrentUser: vi.fn(() => Promise.resolve({ atlassianAccountId: 'u1' })),
       getCurrentSpace: vi.fn(() => Promise.resolve({ key: 'ZEN' })),

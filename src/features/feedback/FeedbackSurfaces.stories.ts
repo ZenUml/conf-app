@@ -19,7 +19,6 @@ function configureFullscreen() {
     moduleKey: 'zenuml-mermaid-macro-lite',
     extension: { modal: { macroMode: 'fullscreen' }, content: { id: 'content-example' }, space: { key: 'DOCS' } },
   }
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.getCurrentPage = async () => ({ title: 'Example page' }) as any
 }
 

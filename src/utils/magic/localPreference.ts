@@ -1,5 +1,5 @@
 import type { MagicArtifact } from '@/model/Diagram/Diagram';
-import { magicSourceHash } from './artifact';
+import { sha256Hex } from '@/lib/sha256Hex';
 
 export interface MagicIdentity {
   accountId?: string | null;
@@ -38,7 +38,7 @@ export function writeMagicPreference(identity: MagicIdentity, value: 'magic' | '
 
 /** The same source may be regenerated; exact SVG bytes distinguish generations. */
 export async function magicGenerationKey(artifact: MagicArtifact): Promise<string> {
-  return magicSourceHash(`${artifact.rulesVersion}\0${artifact.generatedAt ?? ''}\0${artifact.svg}`);
+  return sha256Hex(`${artifact.rulesVersion}\0${artifact.generatedAt ?? ''}\0${artifact.svg}`);
 }
 
 export function magicFeedbackKey(identity: MagicIdentity, generation: string): string | null {

@@ -1,0 +1,16 @@
+[07:49:15 +3.8s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219652619/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:49:15 +4.1s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219652619/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:49:15 +4.4s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219652619/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:49:16 +4.7s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219652619/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:49:16 +5.0s] delay create 4000
+[07:49:20 +9.0s] seen POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:49:20 +9.0s] pass POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:49:33 +22.1s] frames ["https://zenuml.atlassian.net/wiki/spaces/ZS/pages/3219652619/ADR-0013+r3+create-fail+2026-","https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.ne","https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.ne","https://ez0lr7-1bf03ecqaf-13qd8b35vo--1ogg5kb-71666pnwr-p0aeauvhj.cdn.prod.atlassian-dev.n","https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.ne"]
+[07:49:34 +23.1s] shot 01-author-view-syncing.png
+[07:50:20 +68.5s] icon present: false 
+[07:50:20 +68.5s] shot 02-author-syncing-no-icon.png
+[07:50:32 +80.6s] shot 03-author-view-after-sync.png
+[07:50:32 +80.6s] icon after sync count: 0
+[07:50:32 +80.6s] local copies ["zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:c7f0b524-53d9-4ac0-b6a9-77e8c63918b1"]
+[07:50:32 +80.6s] override hits 0
+[07:50:39 +87.8s] video page@73464b823d0410fd5215b8f8817cccab.webm,page@c33c20ac433f089bc55639298358e06e.webm

@@ -1,0 +1,13 @@
+time_utc	event	product_type	operation_mode	sync_outcome	sync_attempt_count	page_id	app_version
+2026-12-09T07:18:26Z	diagram_sync_deferred	lite	create			3219652619	v2026.12.091207-lite
+2026-12-09T07:18:27Z	diagram_sync_failed	lite	create		1	3219652619	v2026.12.091207-lite
+2026-12-09T07:18:27Z	diagram_sync_started	lite	create		1	3219652619	v2026.12.091207-lite
+2026-12-09T07:31:22Z	diagram_sync_started	lite	create		2	3219652619	v2026.12.091207-lite
+2026-12-09T07:31:22Z	diagram_sync_failed	lite	create		2	3219652619	v2026.12.091207-lite
+2026-12-09T07:42:14Z	diagram_sync_deferred	lite	create			3219587090	v2026.12.091207-lite
+2026-12-09T07:42:15Z	diagram_sync_started	lite	create		1	3219587090	v2026.12.091207-lite
+2026-12-09T07:42:17Z	diagram_sync_failed	lite	create		1	3219587090	v2026.12.091207-lite
+2026-12-09T07:48:13Z	diagram_sync_started	lite	create		2	3219587090	v2026.12.091207-lite
+2026-12-09T07:48:18Z	diagram_sync_succeeded	lite	create	created	2	3219587090	v2026.12.091207-lite
+2026-12-09T07:49:16Z	diagram_sync_started	lite	create		3	3219652619	v2026.12.091207-lite
+2026-12-09T07:49:20Z	diagram_sync_succeeded	lite	create	created	3	3219652619	v2026.12.091207-lite

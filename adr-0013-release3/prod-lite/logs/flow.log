@@ -1,0 +1,69 @@
+[07:41:39 +9.3s] draft page 3219587090 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/edit-v2/3219587090?draftShareId=
+[07:41:45 +15.3s] option Diagram (Mermaid, PlantUML & ZenUML) LiteCreate diagrams with Mermaid, PlantUML 
+[07:41:56 +26.2s] shot 01-A1-editor-before-publish.png
+[07:41:56 +26.2s] CAPTION forcing ON: create POST + page probe answer 404 (production signature)
+[07:41:56 +26.3s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:41:56 +26.6s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:41:56 +26.8s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:41:56 +26.8s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true
+[07:41:56 +26.9s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true&get-draft=
+[07:41:59 +29.3s] shot 02-A2-publishing-silent-retries.png
+[07:41:59 +29.6s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:00 +30.0s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:00 +30.4s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:42:00 +30.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true
+[07:42:00 +30.4s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true&get-draft=
+[07:42:04 +34.7s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:05 +35.0s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:05 +35.2s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:42:05 +35.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true
+[07:42:05 +35.2s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true&get-draft=
+[07:42:13 +43.5s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:13 +43.8s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:14 +44.1s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:42:14 +44.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true
+[07:42:14 +44.1s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true&get-draft=
+[07:42:14 +44.7s] CAPTION editor closed after retries: true
+[07:42:15 +45.1s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:15 +45.4s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:15 +45.6s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:16 +46.4s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:16 +46.6s] OVERRIDE 404 POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:42:16 +46.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true
+[07:42:16 +46.6s] OVERRIDE 404 probe https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090?include-operations=true&get-draft=
+[07:42:20 +50.7s] shot 03-A3-editor-closed-macro-on-page.png
+[07:42:22 +52.3s] shot 04-page-publish-dialog.png
+[07:42:25 +55.7s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:26 +56.4s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:28 +58.2s] published page 3219587090 https://zenuml.atlassian.net/wiki/spaces/ZS/pages/3219587090/ADR-0013+r3+code+flow+2026-12-09T07+41
+[07:42:28 +58.5s] CAPTION macro config (guestParams): ["\"guestParams\":{\"draftKey\":\"c7132992-fa99-402b-8238-8a9b6a4cfb4b\",\"updatedAt\":\"2026-12-09T07:42:14.564Z\"}"] draftKey present: true
+[07:42:31 +61.7s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:32 +61.9s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:42:38 +68.7s] frames ["https://zenuml.atlassian.net/wiki/spaces/ZS/pages/3219587090/ADR-0013+r3+code+flow+2026-12","https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.ne","https://ez0lr7-1bf03ecqaf-13qd8b35vo--1ogg5kb-71666pnwr-p0aeauvhj.cdn.prod.atlassian-dev.n","https://1q69prr-1wh7r58z33-fe91zjqpb--j9rxt-ulvciomi7-1hrbbs7usv.cdn.prod.atlassian-dev.ne","https://bhlz7x-2r7ua7mqjj-b7owfcip1--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassian-dev.ne"]
+[07:42:38 +68.8s] CAPTION localStorage zenuml.localFirstSync in macro iframes: ["on","on","on","on"]
+[07:42:38 +68.8s] shot 05-A4-author-view.png
+[07:42:39 +68.9s] icon present: true not_synced
+[07:42:39 +69.7s] tooltip: "Not synced yet\nThis diagram is saved in this browser. Will retry later."
+[07:42:39 +69.8s] shot 06-A5-author-not-synced-tooltip.png
+[07:42:39 +69.8s] local copies ["zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:b0bff576-63f6-4bbe-8e9a-8874a6be559c","zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:c7132992-fa99-402b-8238-8a9b6a4cfb4b","zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:c7f0b524-53d9-4ac0-b6a9-77e8c63918b1"]
+[07:42:40 +69.9s] CAPTION other account: support@ (org admin profile), separate browser
+[07:42:53 +83.8s] shot B1-other-browser-before-sync.png
+[07:42:53 +83.8s] CAPTION waiting 315 s real time (sync runs at most once per 5 minutes per diagram per browser)
+[07:48:08 +398.8s] CAPTION forcing OFF (Confluence accepts writes; create answer delayed 4 s so Syncing… is visible)
+[07:48:12 +402.6s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:48:13 +402.9s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:48:13 +403.3s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:48:13 +403.5s] seen GET https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/pages/3219587090/custom-content?type=ac%3Acom.zenuml.confluence-addon-l
+[07:48:13 +403.7s] delay create 4000
+[07:48:15 +405.7s] shot 07-C1-author-later-view.png
+[07:48:15 +405.7s] icon present: true syncing
+[07:48:16 +406.6s] tooltip: "Syncing…"
+[07:48:16 +406.6s] shot 08-C2-author-syncing-tooltip.png
+[07:48:17 +407.7s] seen POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:48:17 +407.7s] pass POST https://api.atlassian.com/ex/confluence/476abcb3-f5b7-4724-b3ea-d223ecbf0b59/wiki/api/v2/custom-content
+[07:48:28 +418.7s] shot 09-C3-author-synced.png
+[07:48:28 +418.7s] icon count after sync (expect 0): 0
+[07:48:28 +418.7s] local copies after sync ["zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:b0bff576-63f6-4bbe-8e9a-8874a6be559c","zenuml.sync.476abcb3-f5b7-4724-b3ea-d223ecbf0b59.dk:c7f0b524-53d9-4ac0-b6a9-77e8c63918b1"]
+[07:48:44 +434.5s] shot B2-other-browser-after-sync.png
+[07:48:55 +445.1s] override hits 5
+[07:48:57 +447.4s] video page@563ca7445e912e33b18922e14c7b0249.webm,page@b23b9fa4bde264b721096a294551d5b8.webm

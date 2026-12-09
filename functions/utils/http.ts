@@ -7,8 +7,10 @@
  * `UpstreamTimeoutError` named after the upstream, so `captureError` groups
  * stalls by upstream instead of by stack.
  *
- * The limit covers the wait for the response headers. Once `fetchOut`
- * resolves, reading the body is the caller's business.
+ * The limit covers the whole call: the wait for the headers and the body
+ * read. A body that stalls past the budget errors with the same
+ * `UpstreamTimeoutError`; the caller's own signal also keeps working until
+ * the body ends.
  */
 
 /** Per-upstream budgets. A Mixpanel import can wait; an OAuth exchange inside a browser redirect cannot. */
@@ -55,26 +57,59 @@ export async function fetchOut(url: string | URL | Request, init: FetchOutInit):
   const { name, timeoutMs = DEFAULT_TIMEOUT_MS, signal: callerSignal, ...rest } = init;
   const controller = new AbortController();
   let timedOut = false;
+  // Set once the headers are in: lets the timer and the caller error the body.
+  let failBody: ((reason: unknown) => void) | undefined;
+  const cleanup = () => {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  };
   const timer = setTimeout(() => {
     timedOut = true;
-    controller.abort();
+    const error = new UpstreamTimeoutError(name, hostOf(url), timeoutMs);
+    failBody?.(error);
+    controller.abort(error);
   }, timeoutMs);
   // Keep the caller's own abort working next to the timeout. Manual wiring
   // instead of AbortSignal.any: not checked on our compatibility date.
-  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  const onCallerAbort = () => {
+    failBody?.(callerSignal?.reason);
+    controller.abort(callerSignal?.reason);
+  };
   if (callerSignal) {
     if (callerSignal.aborted) onCallerAbort();
     else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
   }
+
+  let response: Response;
   try {
-    return await fetch(url as RequestInfo, { ...rest, signal: controller.signal });
+    response = await fetch(url as RequestInfo, { ...rest, signal: controller.signal });
   } catch (error) {
+    cleanup();
     if (timedOut) throw new UpstreamTimeoutError(name, hostOf(url), timeoutMs);
     throw error;
-  } finally {
-    clearTimeout(timer);
-    callerSignal?.removeEventListener('abort', onCallerAbort);
   }
+  if (!response.body) {
+    cleanup();
+    return response;
+  }
+
+  // The budget runs on until the body ends or is cancelled.
+  const budgeted = new TransformStream<Uint8Array, Uint8Array>({
+    start(streamController) {
+      failBody = (reason) => {
+        try { streamController.error(reason); } catch { /* already closed */ }
+      };
+    },
+    flush() {
+      cleanup();
+    },
+  });
+  const body = response.body.pipeThrough(budgeted);
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 /** A `fetch`-shaped function with a fixed upstream name and budget, for code that injects `fetchImpl`. */

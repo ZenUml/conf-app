@@ -92,3 +92,54 @@ describe('fetchTenantInfo', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://example.atlassian.net/_edge/tenant_info');
   });
 });
+
+// Codex review of #1503: the budget used to stop at the headers, so a body
+// that started and then stalled could hold the request forever.
+describe('fetchOut body budget', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function stalledBodyFetch() {
+    return vi.fn(async (_url: unknown, init: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"partial":'));
+          init.signal?.addEventListener('abort', () => c.error(init.signal?.reason ?? new Error('aborted')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+  }
+
+  it('rejects the body read with UpstreamTimeoutError when the body stalls past timeoutMs', async () => {
+    vi.stubGlobal('fetch', stalledBodyFetch());
+    const res = await fetchOut('https://api.example.com/x', { name: 'example', timeoutMs: 1000 });
+    expect(res.status).toBe(200);
+    const read = res.text();
+    const assertion = expect(read).rejects.toBeInstanceOf(UpstreamTimeoutError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+  });
+
+  it('keeps the caller abort working while the body is read', async () => {
+    vi.stubGlobal('fetch', stalledBodyFetch());
+    const caller = new AbortController();
+    const res = await fetchOut('https://api.example.com/x', { name: 'example', timeoutMs: 60_000, signal: caller.signal });
+    const read = res.text();
+    const callerError = new Error('caller gave up');
+    caller.abort(callerError);
+    await expect(read).rejects.toBe(callerError);
+  });
+
+  it('keeps status and headers, and a fully read body does not time out later', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('done', { status: 201, headers: { 'x-a': '1' } })));
+    const res = await fetchOut('https://api.example.com/x', { name: 'example', timeoutMs: 1000 });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('x-a')).toBe('1');
+    expect(await res.text()).toBe('done');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

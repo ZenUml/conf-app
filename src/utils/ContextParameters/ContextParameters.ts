@@ -110,8 +110,7 @@ export function isCustomDomainSite(): boolean {
 }
 
 export function getSubdomain(baseUrl: string) {
-  const regexp = new RegExp('https://([a-z0-9-_]+).atlassian.net');
-  const subdomainMatches = regexp.exec(baseUrl.toLowerCase());
+  const subdomainMatches = /^https:\/\/([a-z0-9_-]+)\.atlassian\.net(?:[/:?#]|$)/.exec(baseUrl.toLowerCase());
   return subdomainMatches && subdomainMatches[1] || '';
 }
 

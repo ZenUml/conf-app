@@ -88,13 +88,11 @@ describe('fixed-ID golden vectors (shared with .claude/skills/mixpanel/scripts/u
 })
 
 describe('extra 10% for the listed events', () => {
-  it('covers exactly the five named events, in December only', () => {
+  it('covers exactly the three named events, in December only', () => {
     expect([...DECEMBER_EMERGENCY_EVENTS].sort()).toEqual([
       'diagram_audience_registration_succeeded',
       'macro_icon_requested',
       'png_export_state_changed',
-      'related_diagrams_lookup_succeeded',
-      'related_token_indicators_shown',
     ])
     for (const name of DECEMBER_EMERGENCY_EVENTS) {
       expect(decemberEmergencyFactor(name, DEC)).toBe(DECEMBER_EMERGENCY_RATE)
@@ -104,7 +102,7 @@ describe('extra 10% for the listed events', () => {
   })
 
   it('never samples error events', () => {
-    for (const name of ['png_export_state_persistence_failed', 'related_diagrams_lookup_failed', 'diagram_audience_registration_failed', 'macro_viewed']) {
+    for (const name of ['png_export_state_persistence_failed', 'diagram_audience_registration_failed', 'macro_viewed']) {
       expect(decemberEmergencyFactor(name, DEC)).toBe(1)
     }
   })

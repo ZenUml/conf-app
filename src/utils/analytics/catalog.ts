@@ -20,9 +20,6 @@ export type FeatureArea =
   // the Home page rather than on a page carrying a diagram.
   | "homepage_feed"
   | "diagram_impact"
-  // Architecture Tokens: "also appears in other diagrams" context for Mermaid
-  // sequence participants. Read-only in Phase 1; index built offline.
-  | "architecture_tokens"
   // The "What's new" release-notes strip in the shared page-banner host. Its
   // own area because, like "byline", it renders on any page — including pages
   // with no diagram — and measures announcement reach, not a macro lifecycle.
@@ -75,26 +72,6 @@ export type TitleDraftAddFailure =
   | "conflict"
   | "save_failed"
   | "failed";
-
-/** Whether an Architecture Tokens lookup found index rows for the current diagram. */
-export type ArchitectureTokenLookupOutcome = "indexed" | "index_miss";
-
-/**
- * Which case sits behind a `related_diagrams_lookup_failed` with `error_kind: 'stale_index'`.
- * Mirrors `StaleReason` in functions/architecture-tokens/service.ts.
- */
-export type ArchitectureTokenStaleReason =
-  | "version_mismatch"
-  | "not_in_live_read"
-  | "no_page_container";
-
-/**
- * Which writer produced the index rows behind a `stale_index` failure, read from the rows'
- * run id: `save` (the save-time sync, run id `save:N`), `heal` (a repair by the related lookup,
- * `heal:N`), `backfill` (the upload tool, a `YYYY-MM-DD` run id), `unknown` (any other run id).
- * Mirrors `IndexSource` in functions/architecture-tokens/service.ts.
- */
-export type ArchitectureTokenIndexSource = "save" | "heal" | "backfill" | "unknown";
 
 /** Magic's finite failure vocabulary; never send source, SVG, or hashes. */
 export type MagicFailureReason =
@@ -1691,13 +1668,6 @@ export type AnalyticsEventName =
   // 'write_failed' is reported on _failed, never here.
   | "diagram_audience_registration_succeeded"
   | "diagram_audience_registration_failed"
-  // Architecture Tokens Phase 1 (viewer footer + lifeline popover). No label
-  // text, page id, or tenant vocabulary on any of these.
-  | "related_diagrams_lookup_succeeded"
-  | "related_diagrams_lookup_failed"
-  | "related_token_indicators_shown"
-  | "related_diagram_popover_opened"
-  | "related_diagram_link_clicked"
   // Save-time PNG backup upload, async mode (#392). The frontend hands the PNG
   // to /forge-upload-attachment with `async: true`, gets an ack after
   // validation, emits `attachment_upload_queued` and returns — the real

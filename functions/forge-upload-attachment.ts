@@ -1,3 +1,5 @@
+import { toClientDomain } from "../src/lib/clientDomain";
+import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
 import type { ForgeRequestData } from "./utils/authenticate";
 import { requireForgeUserToken } from "./utils/forgeUserToken";
@@ -125,17 +127,6 @@ interface Env {
 }
 
 /**
- * Mixpanel's `client_domain` is the bare subdomain (`example-tenant`), while
- * D1 stores the full hostname (`example-tenant.atlassian.net`). Convert, so a
- * backend-emitted event lands in the same bucket as the frontend ones instead
- * of forking every tenant into two spellings.
- */
-function toBareClientDomain(hostname: string | null): string | undefined {
-  if (!hostname) return undefined;
-  return hostname.split('.')[0] || undefined;
-}
-
-/**
  * Pull the diagnostic part out of a Confluence v1 error body.
  *
  * Mirrors `extractConfluenceMessage` in src/model/Attachment.ts — duplicated
@@ -228,9 +219,8 @@ async function reportAsyncOutcome(
     let clientDomain: string | undefined;
     if (env?.DB) {
       try {
-        clientDomain = toBareClientDomain(
-          await getAtlassianInstanceClientDomain(env.DB, forgeContext?.cloudId),
-        );
+        // D1 stores the site host; Mixpanel client_domain is the client domain.
+        clientDomain = toClientDomain(await getAtlassianInstanceClientDomain(env.DB, forgeContext?.cloudId) ?? '') || undefined;
       } catch {
         // Attribution is a nice-to-have; never lose the event over it.
       }
@@ -498,7 +488,7 @@ export const onRequest = async ({
     } = body ?? {};
 
     // ---- input validation (confused-deputy mitigation) --------------------
-    if (!pageId || !/^[0-9]+$/.test(String(pageId))) {
+    if (!pageId || !isConfluenceId(String(pageId))) {
       return OkResponse({ ok: false, status: 400, body: 'invalid pageId' });
     }
     if (!attachmentName || !ATTACHMENT_NAME_RE.test(String(attachmentName))) {

@@ -380,6 +380,21 @@ describe('forge-upload-attachment', () => {
         });
       });
 
+      // #955: D1 stores the full host; Mixpanel client_domain is the bare
+      // subdomain for *.atlassian.net and the full host for a custom domain.
+      it.each([
+        ['example-tenant.atlassian.net', 'example-tenant'],
+        ['wiki.example.com', 'wiki.example.com'],
+      ])('reports client_domain for D1 host %s as %s', async (host, expected) => {
+        const DB = { prepare: () => ({ bind: () => ({ first: async () => ({ clientDomain: host }) }) }) };
+        const calls = await runAsync({
+          read: fetchResponse(200, '{}'),
+          upload: fetchResponse(200, JSON.stringify({ results: [{ id: 'att-1' }] })),
+          put: fetchResponse(200, '{}'),
+        }, { ...ENV, DB });
+        expect(trackedEvent(calls).properties.client_domain).toBe(expected);
+      });
+
       it('reports the failing stage when the app-side upload is rejected', async () => {
         const calls = await runAsync({
           read: fetchResponse(200, '{}'),

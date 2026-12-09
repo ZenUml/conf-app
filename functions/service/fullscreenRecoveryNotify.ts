@@ -1,4 +1,4 @@
-import { normalizeClientDomain } from '../metrics-cache/snapshot/common';
+import { toClientDomain } from '../../src/lib/clientDomain';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../utils/dbUtils';
 import type { RecoveryFeature } from '../../shared/fullscreenRecovery';
 import { validEmail, validSender } from './fullscreenRecoveryMail';
@@ -77,7 +77,7 @@ async function lookupSiteName(env: NotifyEnv, input: RequestNotification): Promi
         ? await getForgeInstallationClientDomain(env.DB, `ari:cloud:ecosystem::app/${input.forgeAppId}`, input.cloudId)
           || await getForgeInstallationClientDomain(env.DB, input.forgeAppId, input.cloudId)
         : null);
-    const name = raw ? normalizeClientDomain(raw) : '';
+    const name = raw ? toClientDomain(raw) : '';
     return SITE_NAME.test(name) ? name : null;
   } catch {
     console.warn('[fullscreen-recovery] request notification site lookup failed', { reason: 'site_lookup_failed' });

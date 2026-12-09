@@ -36,7 +36,6 @@ function configure(type: DiagramType, moduleKey: string) {
     moduleKey,
     extension: { modal: { macroMode: 'editor' }, macro: { isConfiguring: true } },
   }
-  globals.apWrapper.canUserEdit = async () => true
   store.commit('updateDiagramType', type)
   store.commit('updateTitle', 'Example diagram')
 }

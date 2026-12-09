@@ -2,6 +2,7 @@ import { OkResponse, response } from '../OkResponse';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { requireForgeUserToken } from '../utils/forgeUserToken';
 import { sha256Hex } from '../../src/lib/sha256Hex';
+import { isConfluenceId } from '../utils/ids';
 
 const MAX_BODY_BYTES = 2048;
 
@@ -26,7 +27,7 @@ export async function onRequest({ request, data, env }: {
   let body: any;
   try { body = JSON.parse(text); } catch { return response(400, 'Invalid request'); }
   const { pageId, title, spaceName } = body ?? {};
-  if (typeof pageId !== 'string' || !/^\d{1,30}$/.test(pageId)) return response(400, 'Invalid page id');
+  if (!isConfluenceId(pageId)) return response(400, 'Invalid page id');
   if (typeof title !== 'string' || title.trim().length < 1 || title.length > 255) return response(400, 'Invalid title');
   if (spaceName != null && (typeof spaceName !== 'string' || spaceName.length > 255)) return response(400, 'Invalid space name');
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DiagramAttributionFooter from './DiagramAttributionFooter.vue'
 import { registerDiagramImpactView } from '@/services/DiagramImpact'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { RemoteCallError } from '@/utils/remoteCallError'
 
 const impact = { audienceCount: 0 }
 
@@ -339,12 +340,12 @@ describe('DiagramAttributionFooter viewport dwell gate', () => {
   })
 
   it.each([
-    [403, 'HTTP 403: {"error":"no_user_credential"}', 'no_user_credential'],
-    [404, 'HTTP 404: {"error":"content_unavailable"}', 'content_unavailable'],
-    [500, 'HTTP 500: {"error":"impact_unavailable"}', 'impact_unavailable'],
-    [502, 'HTTP 502: <html>Bad gateway</html>', 'http_error'],
-  ])('records the HTTP status %s and the backend code of a rejected request', async (status, message, code) => {
-    vi.mocked(registerDiagramImpactView).mockRejectedValue(Object.assign(new Error(message), { status }))
+    [403, { error: 'no_user_credential' }, 'no_user_credential'],
+    [404, { error: 'content_unavailable' }, 'content_unavailable'],
+    [500, { error: 'impact_unavailable' }, 'impact_unavailable'],
+    [502, '<html>Bad gateway</html>', 'http_error'],
+  ])('records the HTTP status %s and the backend code of a rejected request', async (status, body, code) => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(new RemoteCallError(status, body))
     await dwellOnDiagram()
 
     expect(trackAnalyticsEvent).toHaveBeenCalledWith(

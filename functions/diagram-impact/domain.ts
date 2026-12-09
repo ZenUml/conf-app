@@ -2,8 +2,8 @@ export type ViewerRelation = 'creator' | 'updater' | 'contributor' | 'viewer';
 /**
  * `write_failed`: the audience row could not be written. The request still
  * answers 200 with the count that could be read, because DiagramAudience is a
- * derived table behind one footer line and Confluence is the system of record —
- * the same reasoning as indexDiagramOnSave. The failure is not swallowed: it
+ * derived table behind one footer line and Confluence is the system of record.
+ * The failure is not swallowed: it
  * goes to Sentry, and the client turns this outcome into
  * `diagram_audience_registration_failed` rather than reporting a success.
  */

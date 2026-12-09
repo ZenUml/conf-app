@@ -116,7 +116,6 @@
     "@mermaid-js/mermaid-zenuml": "1.0.0",
     "@plantuml/core": "1.2026.9",
     "@sentry/cloudflare": "^9.5.0",
-    "@sindresorhus/slugify": "3.0.0",
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/compiler-sfc": "^3.5.46",
     "@zenuml/codemirror-extensions": "^0.3.2",

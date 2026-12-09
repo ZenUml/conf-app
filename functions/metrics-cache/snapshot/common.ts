@@ -1,3 +1,4 @@
+import { toClientDomain } from '../../../src/lib/clientDomain';
 import { sha256Hex } from '../../../src/lib/sha256Hex';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../../utils/dbUtils';
 import {
@@ -136,20 +137,6 @@ export function errorResponse(error: unknown): Response {
   return json({ error: 'Internal Server Error' }, { status: 500, headers: NO_STORE_HEADERS });
 }
 
-export function normalizeClientDomain(value: string): string {
-  const trimmed = value.trim().toLowerCase();
-  if (!trimmed) return '';
-  let hostname = trimmed;
-  try {
-    hostname = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname;
-  } catch {
-    // Keep the original compatibility key when it is not URL-shaped.
-  }
-  return hostname.endsWith('.atlassian.net')
-    ? hostname.slice(0, -'.atlassian.net'.length)
-    : hostname;
-}
-
 export function productTypeForAppId(appId: string): ProductType | undefined {
   return APP_PRODUCTS[appId.split('/').pop() || appId];
 }
@@ -172,12 +159,12 @@ async function resolveClientDomain(
   // into AtlassianInstance on every macro request, so reading it back from D1
   // added nothing but a dependency: whenever another reader stalled the
   // production D1, every /metrics-cache call failed with 500 (item 244).
-  const fromFit = siteUrl ? normalizeClientDomain(siteUrl) : '';
+  const fromFit = siteUrl ? toClientDomain(siteUrl) : '';
   if (fromFit) return fromFit;
   const raw = await getAtlassianInstanceClientDomain(env.DB, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppAri, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppId, fit.cloudId);
-  const domain = raw ? normalizeClientDomain(raw) : '';
+  const domain = raw ? toClientDomain(raw) : '';
   if (!domain) {
     throw new HttpError(403, 'Authenticated installation domain is unresolved');
   }
@@ -192,7 +179,7 @@ function rejectSpoofedIdentity(
   const url = new URL(request.url);
   const domainHint = url.searchParams.get('domain')
     ?? (typeof body?.domain === 'string' ? body.domain : undefined);
-  if (domainHint && normalizeClientDomain(domainHint) !== context.clientDomain) {
+  if (domainHint && toClientDomain(domainHint) !== context.clientDomain) {
     throw new HttpError(403, 'Request domain does not match authenticated installation');
   }
 

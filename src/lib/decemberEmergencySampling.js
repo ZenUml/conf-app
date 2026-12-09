@@ -29,8 +29,6 @@ export const DECEMBER_SAMPLED_MCP_PLACEMENTS = new Set(['toolbar', 'more_menu'])
 export const DECEMBER_EMERGENCY_EVENTS = new Set([
   'macro_icon_requested',
   'png_export_state_changed',
-  'related_diagrams_lookup_succeeded',
-  'related_token_indicators_shown',
   'diagram_audience_registration_succeeded',
 ]);
 

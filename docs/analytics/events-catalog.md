@@ -41,7 +41,7 @@ Each rate multiplies the rate the event already had. Every kept event carries it
 | `agent_link_mcp_button_shown` | `toolbar` / `more_menu` 10% after the daily dedupe; promo placements unchanged | `0.1`; promo none | browser (`GenericViewer.vue`) |
 | `macro_icon_requested` | 10% | `0.1` | Pages function (`functions/macro-icon/[name].ts`) |
 | `png_export_state_changed` | 10% of current | browser `0.01`, Forge export `0.01`, Pages function `0.1` | browser (`model/Attachment.ts`), Forge function (`src/export.js`), Pages function (`functions/forge-upload-attachment.ts`) |
-| `related_diagrams_lookup_succeeded`, `related_token_indicators_shown`, `diagram_audience_registration_succeeded` | 10% of current | `0.01` | browser |
+| `diagram_audience_registration_succeeded` (also `related_diagrams_lookup_succeeded` and `related_token_indicators_shown` until their removal on 2026-12-09) | 10% of current | `0.01` | browser |
 | `license_notice_shown` | not sampled; once per user x site x UTC day (see its entry) | none; `coverage_unit: "user_site_utc_day"` | browser |
 
 **Stable user cohort.** A user is in the cohort when `userSampleBucket(accountId) < 0.1` (FNV-1a plus murmur3 finalizer over the Atlassian account id). Only the account id enters the decision: the same user is in or out for every macro, event, site, day and experiment arm. A viewer with no account id is sampled per occurrence at 10%. Python port for analysis: `.claude/skills/mixpanel/scripts/user_cohort.py`, checked against the same golden vectors (`tests/unit/fixtures/user-cohort-vectors.json`).
@@ -271,69 +271,12 @@ The frontend's `attachment_upload_queued` is the denominator: every queued uploa
 
 **Sampling:** unsampled. Volume tracks saves, not views.
 
-## Architecture Tokens (Phase 1)
+## Architecture Tokens (removed 2026-12-09)
 
-These viewer events use `feature_area: "architecture_tokens"`, `surface: "viewer" | "fullscreen"`,
-and `macro_type: "mermaid"`.
-
-### `related_diagrams_lookup_succeeded`
-
-**Trigger:** Route returned after render.
-
-| Property | Notes |
-|---|---|
-| `lookup_outcome` | `indexed` when the current diagram has index rows; `index_miss` when the endpoint returns its intentional empty fail-open response. Historical events before deployment have this property unset. |
-| `participant_count` | Participants declared in the rendered diagram |
-| `participants_with_related` | Participants with at least one accessible related page |
-| `related_pages_total` | Total accessible related pages across participants |
-| `index_age_days` | Whole days since the index was built |
-| `duration_ms` | Lookup duration in milliseconds |
-
-### `related_diagrams_lookup_failed`
-
-**Trigger:** Route error, timeout, or `error_kind` in the response body.
-
-| Property | Notes |
-|---|---|
-| `error_kind` | Stable failure kind |
-| `duration_ms` | Lookup duration in milliseconds |
-| `stale_reason` | Only with `error_kind: stale_index`. `version_mismatch`: the live diagram is at another version than its index rows. `not_in_live_read`: the viewer's live read did not return the diagram. `no_page_container`: it was returned without a `pageId`. Absent on events from a backend older than this property. |
-| `indexed_version` | Only with `error_kind: stale_index`. The version the index rows were written for. |
-| `live_version` | Only with `stale_reason: version_mismatch`. The live version the read returned. |
-| `index_source` | Only with `error_kind: stale_index`. Which writer produced the stale index rows, from their run id: `save` (save-time sync), `heal` (repair by the related lookup), `backfill` (the upload tool), `unknown` (any other run id). Absent on events from a backend that does not send it. |
-
-### `related_token_indicators_shown`
-
-**Trigger:** Once per rendered view when at least one cross-diagram token indicator is displayed.
-
-| Property | Notes |
-|---|---|
-| `participant_count` | Participants declared in the rendered diagram |
-| `participants_with_related` | Participants with at least one accessible related page |
-| `related_pages_total` | Total accessible related pages across participants |
-| `index_age_days` | Whole days since the index was built |
-
-### `related_diagram_popover_opened`
-
-**Trigger:** Click on a lifeline's count pill.
-
-| Property | Notes |
-|---|---|
-| `related_count` | Accessible related pages for the selected participant |
-| `label_variant_count` | Distinct raw labels among those related pages |
-
-### `related_diagram_link_clicked`
-
-**Trigger:** A related page link opened.
-
-| Property | Notes |
-|---|---|
-| `related_count` | Accessible related pages for the selected participant |
-| `same_space` | Whether the related page is in the same space as the viewer's page |
-| `same_page` | Whether the related diagram is on the viewer's current page |
-
-No label text, page id, or tenant vocabulary is included in these events. Lookup events are not
-emitted when the feature flag is off, and `related_token_indicators_shown` is not emitted for zero results.
+The viewer's related-diagrams footer and its events (`related_diagrams_lookup_succeeded`,
+`related_diagrams_lookup_failed`, `related_token_indicators_shown`, `related_diagram_popover_opened`,
+`related_diagram_link_clicked`, `feature_area: "architecture_tokens"`) were removed. Data before the
+removal release keeps these names; nothing emits them after it.
 
 ---
 

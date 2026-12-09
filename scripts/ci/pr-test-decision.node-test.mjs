@@ -125,7 +125,8 @@ test('standalone preview and export require trusted PR authorization and replay 
     assert.equal(step.env.HEAD, '${{ github.event.pull_request.head.sha }}');
     assert.equal(step.env.CANDIDATE, '${{ github.sha }}');
     assert.match(step.run, /--head "\$HEAD"/);
-    assert.ok(gate['timeout-minutes'] >= 5);
+    assert.ok(gate['timeout-minutes'] >= 10, 'the gate may wait 300 s for the decision sync');
+    assert.equal(gate.permissions.checks, 'read', 'GITHUB_TOKEN needs checks: read to list check runs');
     assert.equal(steps(gate).find(step => step.uses?.startsWith('actions/checkout@')).with.ref, defaultRef);
     assert.ok(needs(wf.jobs[suite]).includes(id));
     assert.match(String(gate.if), /test:run/);

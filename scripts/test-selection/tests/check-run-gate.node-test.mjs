@@ -45,9 +45,19 @@ test('a current approved check run passes on one counted call', async () => {
 
 test('the newest check run decides; an older approval never wins', async () => {
   const { request } = fakeRequest([[run(5), run(9, { conclusion: 'failure', executable: false })]]);
-  const result = await gateFromCheckRun(request, { head: HEAD, ...clock() });
+  const result = await gateFromCheckRun(request, { head: HEAD, waitMs: 0, ...clock() });
   assert.equal(result.passed, false);
   assert.equal(result.reason, 'check-run-not-approved');
+});
+
+test('a failing check run is awaited too: the sync of a new decision often lands later', async () => {
+  // Push-time sync publishes a failure; the decision comment's sync follows (replay of
+  // 60 authorize jobs on 2026-12-08/09: 40% approved at start, 88% within 300 s).
+  const { request, counted } = fakeRequest([[run(9, { conclusion: 'failure', executable: false })], 304, 304, [run(9, { conclusion: 'failure', executable: false }), run(12)]]);
+  const result = await gateFromCheckRun(request, { head: HEAD, ...clock() });
+  assert.equal(result.passed, true);
+  assert.equal(result.check_run_id, 12);
+  assert.equal(counted(), 2);
 });
 
 test('runs from other apps, other heads or a non-executable summary do not pass', async () => {
@@ -75,13 +85,13 @@ test('a missing check run is awaited with free conditional polls, then passes', 
 
 test('no check run within the wait falls back; counted calls stay locked at <= 4', async () => {
   const quiet = fakeRequest([[], 304]);
-  const a = await gateFromCheckRun(quiet.request, { head: HEAD, waitMs: 90000, pollMs: 15000, ...clock() });
+  const a = await gateFromCheckRun(quiet.request, { head: HEAD, ...clock() });
   assert.deepEqual([a.passed, a.reason], [false, 'check-run-missing']);
   assert.equal(quiet.counted(), 1);
-  assert.ok(quiet.calls.length <= 7);
+  assert.ok(quiet.calls.length <= 21, `polled ${quiet.calls.length} times`);
   // Worst case: every poll changes the ETag (other check runs on the commit).
   const noisy = fakeRequest([[]]);
-  const b = await gateFromCheckRun(noisy.request, { head: HEAD, waitMs: 90000, pollMs: 15000, ...clock() });
+  const b = await gateFromCheckRun(noisy.request, { head: HEAD, ...clock() });
   assert.equal(b.passed, false);
   assert.ok(noisy.counted() <= 4, `counted ${noisy.counted()}`);
 });

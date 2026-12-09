@@ -374,10 +374,13 @@ function args(argv) {
 // Check-run gate for the preview and export suites (docs/ops/ci-api-budget.md, phase 2b).
 // The controller's sync publishes a "PR test decision" check run on the PR head.
 // When the newest one from github-actions approves this head, that is the gate:
-// one counted call. Repeat polls send If-None-Match; a 304 does not count against
-// the rate limit. Anything else returns passed=false and the caller runs the full check.
+// one counted call. The sync often lags the push, and a push-time failure is often
+// followed by the decision comment's success (replay of 60 authorize jobs,
+// 2026-12-08/09: 40% approved at start, 60% within 90 s, 88% within 300 s), so a
+// missing or failing check run is re-polled. Re-polls send If-None-Match; a 304
+// does not count against the rate limit. On timeout the caller runs the full check.
 const DECISION_CHECK = 'PR test decision';
-export async function gateFromCheckRun(request, { head, waitMs = 90000, pollMs = 15000, maxCounted = 4, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+export async function gateFromCheckRun(request, { head, waitMs = 300000, pollMs = 15000, maxCounted = 4, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
   if (!sha(head)) throw new Error('Invalid PR head');
   const path = `/commits/${head}/check-runs?check_name=${encodeURIComponent(DECISION_CHECK)}&filter=all&per_page=100`;
   const deadline = now() + waitMs;
@@ -393,9 +396,10 @@ export async function gateFromCheckRun(request, { head, waitMs = 90000, pollMs =
       try { summary = JSON.parse(newest.output?.summary ?? ''); } catch {}
       const approved = newest.status === 'completed' && newest.conclusion === 'success' && newest.head_sha === head
         && summary?.executable === true && summary.head_sha === head;
-      return approved ? { passed: true, check_run_id: newest.id, counted } : { passed: false, reason: 'check-run-not-approved', counted };
+      if (approved) return { passed: true, check_run_id: newest.id, counted };
     }
-    if (counted >= maxCounted || now() + pollMs > deadline) return { passed: false, reason: 'check-run-missing', counted };
+    const reason = newest ? 'check-run-not-approved' : 'check-run-missing';
+    if (counted >= maxCounted || now() + pollMs > deadline) return { passed: false, reason, counted };
     await sleep(pollMs);
   }
 }

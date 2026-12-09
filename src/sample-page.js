@@ -312,11 +312,17 @@ export async function handleBackfill(request, context = {}) {
   if (marker) {
     // 'failed' is terminal for the backfill: the install path or an earlier
     // tick already used up its attempts.
-    if (TERMINAL.has(marker.state) || marker.state === 'failed') return { outcome: 'already_done', state: marker.state };
+    if (TERMINAL.has(marker.state) || marker.state === 'failed') {
+      log('backfill_noop', { reason: 'marker', state: marker.state });
+      return { outcome: 'already_done', state: marker.state };
+    }
     const age = Date.now() - Date.parse(marker.at || 0);
     if (Number.isFinite(age) && age < CLAIM_STALE_MS) return { outcome: 'in_progress' };
   }
-  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_BACKFILL))) return { outcome: 'flag_off' };
+  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_BACKFILL))) {
+    log('backfill_noop', { reason: 'flag_off' });
+    return { outcome: 'flag_off' };
+  }
   const cloudId = (request && request.context && request.context.cloudId) || context.cloudId;
   const installationId = appCtx.installationAri && appCtx.installationAri.installationId;
   log('backfill_invoked', { installContext, cloudId, installationId, markerState: marker && marker.state });

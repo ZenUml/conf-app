@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MacroMetrics, IMacroMetrics } from './MacroMetrics';
+import { MacroMetrics, IMacroMetrics, __resetPageLeavingForTests } from './MacroMetrics';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { callRemote } from '@/utils/requestUtil';
 import { assertCounts } from '../../functions/metrics-cache/snapshot/common';
@@ -36,6 +36,9 @@ describe('MacroMetrics', () => {
     buildTypesClauseFilter: vi.fn(),
     requestAllPaginatedData: vi.fn(),
     requestPaginatedDataUntil: vi.fn(),
+    // GET /api/v2/spaces?keys=<key> resolves the numeric space id (#1249).
+    request: vi.fn(),
+    getMacroContentTypes: vi.fn(),
     isLite: vi.fn()
   };
 
@@ -44,6 +47,7 @@ describe('MacroMetrics', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetPageLeavingForTests();
     // Create new instance with mocked dependencies
     // @ts-ignore - partial mock implementation
     macroMetrics = new MacroMetrics(mockApWrapper, mockEventTracker);
@@ -51,6 +55,13 @@ describe('MacroMetrics', () => {
     // Default mock implementations
     mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace });
     mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=page');
+    mockApWrapper.request.mockResolvedValue({ results: [{ id: 'space-1', key: mockSpace }] });
+    (mockApWrapper as any).getMacroContentTypes = vi.fn().mockReturnValue(['T-seq']);
+    // The gate path pages with a stop condition; by default it behaves like
+    // requestAllPaginatedData so one mock drives both paths. Re-set each test:
+    // clearAllMocks keeps an implementation a previous test installed.
+    mockApWrapper.requestPaginatedDataUntil.mockImplementation((url: string, consumer: (d: any) => void) =>
+      mockApWrapper.requestAllPaginatedData(url, consumer));
     mockApWrapper.isLite.mockReturnValue(false);
   });
 
@@ -72,7 +83,7 @@ describe('MacroMetrics', () => {
           lastUpdated: new Date().toISOString()
         };
 
-        (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+        (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
         const result = await macroMetrics.getMacroMetrics();
 
@@ -84,6 +95,21 @@ describe('MacroMetrics', () => {
           'GET'
         );
         expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      });
+
+      // #1248: the backend has answered contract=2 with the envelope since
+      // 2026-07-18; a bare object is no longer read as a cache hit.
+      it('treats a non-envelope 200 body as a miss and collects', async () => {
+        (callRemote as any).mockResolvedValueOnce({ space: mockSpace, total: 5 });
+        mockApWrapper.requestAllPaginatedData.mockImplementation((url, consumer) => {
+          consumer({ results: [] });
+          return Promise.resolve({});
+        });
+
+        const result = await macroMetrics.getMacroMetrics();
+
+        expect(result?.source).not.toBe('kv');
+        expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalled();
       });
 
       it('should collect new metrics if KV returns null', async () => {
@@ -376,12 +402,95 @@ describe('MacroMetrics', () => {
     });
 
     it('keeps the fields of a non-Error rejection', async () => {
-      mockApWrapper.getCurrentSpace.mockRejectedValue({ code: 'CONNECTION_CLOSED', name: 'ConnectionClosedError' });
+      mockApWrapper.getCurrentSpace.mockRejectedValue({ code: 'SOME_CODE', name: 'SomeError' });
 
       await macroMetrics.reportMacroMetrics();
 
       expect(mockEventTracker).toHaveBeenCalledWith(
-        '{"code":"CONNECTION_CLOSED","name":"ConnectionClosedError"}',
+        '{"code":"SOME_CODE","name":"SomeError"}',
+        'report_macro_metrics',
+        'error'
+      );
+    });
+
+    // #1135: the Forge bridge rejects with ConnectionClosedError when the macro
+    // iframe is torn down (the reader moved to another page) while this
+    // background refresh is in flight. Mixpanel 2026-12-02..08: 0 of 77 such
+    // errors were followed by activity on the same page; 49 by another page
+    // within 30 s. Not a product failure, so not an error event.
+    it.each([
+      ['an Error named ConnectionClosedError', Object.assign(new Error('Cannot send on a destroyed connection'), { name: 'ConnectionClosedError' }), 'ConnectionClosedError: Cannot send on a destroyed connection'],
+      ['a plain CONNECTION_CLOSED object', { code: 'CONNECTION_CLOSED', name: 'ConnectionClosedError' }, '{"code":"CONNECTION_CLOSED","name":"ConnectionClosedError"}'],
+    ])('reports %s from a torn-down iframe as a warning, not an error', async (_case, rejection, label) => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(rejection);
+
+      await macroMetrics.reportMacroMetrics();
+      await macroMetrics.getMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledTimes(2);
+      expect(mockEventTracker).toHaveBeenNthCalledWith(1, label, 'report_macro_metrics', 'warning');
+      expect(mockEventTracker).toHaveBeenNthCalledWith(2, label, 'report_macro_metrics', 'warning');
+    });
+
+    // #1136: a fetch that the browser aborts because the page is being left
+    // rejects with TypeError ("Failed to fetch", "Load failed", "NetworkError
+    // when attempting to fetch resource.") right after `pagehide` (checked in
+    // headless Chromium: top-level and iframe navigation both fire pagehide
+    // first). Only that case is a warning; the same TypeError on a page that
+    // is still open is a real network failure and stays an error.
+    it.each([
+      'Failed to fetch',
+      'Load failed',
+      'NetworkError when attempting to fetch resource.',
+    ])('reports TypeError "%s" after pagehide as a warning', async (message) => {
+      window.dispatchEvent(new Event('pagehide'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError(message));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(`TypeError: ${message}`, 'report_macro_metrics', 'warning');
+    });
+
+    it('keeps a TypeError on a page that is still open as an error', async () => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith('TypeError: Failed to fetch', 'report_macro_metrics', 'error');
+    });
+
+    // Back/forward cache: a page restored after pagehide is open again, so a
+    // failed fetch there is a real network failure (#1512 review).
+    it('keeps a TypeError as an error after pagehide then pageshow (restored from bfcache)', async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pageshow'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith('TypeError: Failed to fetch', 'report_macro_metrics', 'error');
+    });
+
+    it('keeps a non-network TypeError as an error even after pagehide', async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'key')"));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(
+        "TypeError: Cannot read properties of undefined (reading 'key')",
+        'report_macro_metrics',
+        'error',
+      );
+    });
+
+    it('still reports an HTTP failure as an error', async () => {
+      mockApWrapper.getCurrentSpace.mockRejectedValue(Object.assign(new Error('HTTP 500: {"error":"Internal Server Error"}'), { status: 500 }));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith(
+        'Error: HTTP 500: {"error":"Internal Server Error"}',
         'report_macro_metrics',
         'error'
       );
@@ -403,7 +512,7 @@ describe('MacroMetrics', () => {
         openapi: 1, mermaid: 1, plantuml: 0, asyncapi: 0, markdown: 0, unknown: 0,
         isLite: false, lastUpdated: new Date().toISOString()
       };
-      (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+      (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
       await macroMetrics.getMacroMetrics();
 
@@ -461,20 +570,69 @@ describe('MacroMetrics', () => {
     });
   });
 
-  describe('URL building', () => {
-    it('should build correct search URL', async () => {
-      // Mock KV miss to force new collection
+  // #1249: a space known only by key (page banner after SPA navigation, a
+  // context without space) used to fall back to the under-counting v1 CQL
+  // search with no gate-path ceiling. Resolve the numeric id and count via V2.
+  describe('space without a numeric id', () => {
+    it('resolves the id from the key and counts through V2 with the gate ceiling', async () => {
       (callRemote as any).mockResolvedValueOnce(null);
-
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
       mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
 
       await macroMetrics.getMacroMetrics();
 
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
+      expect(mockApWrapper.request).toHaveBeenCalledWith(`/api/v2/spaces?keys=${mockSpace}&limit=1`);
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledWith(
+        '/api/v2/spaces/space-1/custom-content?type=T-seq&body-format=raw&limit=250',
+        expect.any(Function),
+        expect.any(Function),
       );
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalledWith(
+        expect.stringContaining('/rest/api/content/search'), expect.anything());
+    });
+
+    // Codex review of #1528: the gate path stops at the ceiling, so its count
+    // is partial. Caching it would store a low total as the space's count.
+    it('does not cache a count that stopped at the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (_url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          for (const page of [new Array(120).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }),
+            new Array(80).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } })]) {
+            consumer({ results: page });
+            if (shouldStop()) return;
+          }
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result?.total).toBe(120);
+      expect(result?.source).toBe('collect');
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
+    });
+
+    it('caches a count that finished under the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null).mockResolvedValueOnce({ success: true });
+      mockApWrapper.requestAllPaginatedData.mockImplementation((_url: string, consumer: (d: unknown) => void) => {
+        consumer({ results: new Array(40).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+        return Promise.resolve({});
+      });
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(callRemote).toHaveBeenCalledWith(
+        expect.stringContaining('/metrics-cache/update'), 'POST',
+        expect.objectContaining({ metrics: expect.objectContaining({ total: 40 }) }));
+    });
+
+    it('does not count when the key does not resolve to a space id', async () => {
+      (callRemote as any).mockResolvedValueOnce(null);
+      mockApWrapper.request.mockResolvedValue({ results: [] });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result).toBeUndefined();
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      expect(mockApWrapper.requestPaginatedDataUntil).not.toHaveBeenCalled();
     });
   });
 
@@ -520,7 +678,25 @@ describe('MacroMetrics', () => {
       expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
       expect(result?.total).toBe(250);
       expect(result?.sequence).toBe(250);
-      expect(result?.graph).toBe(0);
+      expect(result?.graph).toBe(0);      // Partial count: returned to the gate, never cached (Codex review of #1528).
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
+    });
+
+    // Codex review of #1528: the banner shows above 100, so a type that ends at
+    // exactly 100 must not stop the count before the other types.
+    it('keeps counting past exactly 100 on the gate path', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          const count = url.includes('type=T-seq') ? 100 : 5;
+          consumer({ results: new Array(count).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+          shouldStop();
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledTimes(2);
+      expect(result?.total).toBe(105);
     });
 
     // Save path (reportMacroMetrics is fire-and-forget, not latency-critical):
@@ -551,19 +727,6 @@ describe('MacroMetrics', () => {
       );
     });
 
-    it('falls back to the v1 CQL search when no numeric space id is available', async () => {
-      mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace }); // no id
-      (callRemote as any).mockResolvedValueOnce(null);
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
-      mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
-
-      await macroMetrics.getMacroMetrics();
-
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
-      );
-    });
   });
 
   // A silent (swallowed) KV write failure left stale-low counts cached with no

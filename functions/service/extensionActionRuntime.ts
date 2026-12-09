@@ -1,4 +1,4 @@
-import type { SpaceLicenseRecord } from '../api/space-license';
+import { licenseKey, type SpaceLicenseRecord } from '../api/space-license';
 import {
   ExtensionActionError,
   type ExtensionAction,
@@ -164,7 +164,7 @@ async function hasActiveSpaceLicense(
   now: Date,
 ): Promise<boolean> {
   try {
-    const raw = await kv.get(`license:${cloudId}:${spaceKey}`);
+    const raw = await kv.get(licenseKey(cloudId, spaceKey));
     if (!raw) return false;
     const record = JSON.parse(raw) as Partial<SpaceLicenseRecord>;
     const expiry = typeof record.expiresAt === 'string' ? new Date(record.expiresAt).getTime() : Number.NaN;
@@ -205,7 +205,7 @@ async function updateLicenseIndex(kv: KVNamespace, grant: LicenseGrant): Promise
 }
 
 async function applyLicense(kv: KVNamespace, grant: LicenseGrant, now: Date): Promise<void> {
-  const key = `license:${grant.cloudId}:${grant.spaceKey}:${grant.userAccountId}`;
+  const key = licenseKey(grant.cloudId, grant.spaceKey, grant.userAccountId);
   let existing: SpaceLicenseRecord | null = null;
   try {
     const raw = await kv.get(key);

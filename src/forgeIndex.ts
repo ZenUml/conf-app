@@ -2,6 +2,7 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
+import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
@@ -557,6 +558,44 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     setSequenceViewerLoadState(viewerDoc);
   };
 
+  // Editor staleness hint (docs/superpowers/specs/
+  // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline page-editor
+  // renders only, offer a drift-based "update this diagram" strip.
+  // Fire-and-forget — never on the render critical path; the module gates
+  // itself (surface, type, flag, drift, dismissal) and never throws.
+  //
+  // Called from BOTH places that hold a freshly fetched custom content: the
+  // network load below and revalidateSequenceViewer (the content-SWR cache
+  // hit). The inline page editor (extension.isEditing, no modal) is not
+  // `isEditorMode()`, so it takes the cache-hit render whenever this browser
+  // has seen the diagram before — usually, because editors view the page
+  // before clicking Edit. Wiring only the network path hid the hint on every
+  // such render (reproduced on zenuml production, 2026-12-09).
+  //
+  //  - macro type: `diagramType` is the lowercase string HINT_MACRO_TYPES
+  //    expects ('sequence'|'mermaid'|'plantuml').
+  //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
+  //    toolbar's real Edit button uses (GenericViewer.vue's edit() method),
+  //    handled by the EventBus.$on('edit', ...) listener below, which opens
+  //    the fullscreen editor modal.
+  const runStalenessHint = (
+    ccId: string,
+    diagramType: string | undefined,
+    version: { createdAt: string; authorId?: string },
+  ) => {
+    if (!diagramType) return;
+    import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
+      maybeShowStalenessHint({
+        context,
+        macroType: diagramType,
+        ccId,
+        ccLastModified: version.createdAt,
+        ccAuthorId: version.authorId,
+        onCta: () => EventBus.$emit('edit'),
+      })
+    ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+  };
+
   const revalidateSequenceViewer = async (
     ccId: string,
     pageId: string | undefined,
@@ -591,6 +630,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
             isDisplayMode: globals.apWrapper.isDisplayMode(),
           })
         ).catch(e => console.debug('[snapshot] backfill skipped', e));
+      }
+      if (loaded.customContent?.version) {
+        runStalenessHint(String(ccId), withLegacyDiagramType(fresh)?.diagramType, loaded.customContent.version);
       }
       const serialized = JSON.stringify(fresh);
       putCachedContent(ccId, serialized, freshAttribution);
@@ -714,33 +756,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       ).catch(e => console.debug('[snapshot] backfill skipped', e));
     }
 
-    // Editor staleness hint (docs/superpowers/specs/
-    // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline
-    // page-editor renders only, offer a drift-based "update this diagram"
-    // strip. Fire-and-forget like the snapshot backfill above — never on
-    // the render critical path, and the module gates itself (surface,
-    // type, flag, drift, dismissal) and never throws.
-    //
-    // Integration facts (task-4-report.md):
-    //  - macro type: `doc.diagramType` (src/model/Diagram/Diagram.ts) is
-    //    already the same lowercase string the orchestrator's
-    //    HINT_MACRO_TYPES set expects ('sequence'|'mermaid'|'plantuml'|
-    //    'graph') — no derivation from isSequence/isAsyncApi needed.
-    //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
-    //    toolbar's real Edit button uses (GenericViewer.vue's edit()
-    //    method) — handled by the EventBus.$on('edit', ...) listener
-    //    below, which opens the fullscreen editor modal.
     if (doc && loaded.customContent?.version) {
-      import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
-        maybeShowStalenessHint({
-          context,
-          macroType: doc!.diagramType,
-          ccId: String(customContentId),
-          ccLastModified: loaded.customContent!.version!.createdAt,
-          ccAuthorId: loaded.customContent!.version!.authorId,
-          onCta: () => EventBus.$emit('edit'),
-        })
-      ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+      runStalenessHint(String(customContentId), doc.diagramType, loaded.customContent.version);
     }
   }
 
@@ -1259,7 +1276,7 @@ async function maybeRevealPlacedMacro(
   diagramType: string | undefined,
 ) {
   try {
-    const { claimReveal, revealThisMacro, followThisMacro } = await import('@/utils/byline/revealDiagram');
+    const { claimReveal, revealThisMacro, followThisMacro, settled } = await import('@/utils/byline/revealDiagram');
     const ageMs = claimReveal(pageId, customContentId);
     if (ageMs === null) return;
 
@@ -1284,21 +1301,6 @@ async function maybeRevealPlacedMacro(
   }
 }
 
-/** Resolve once the document has held the same height twice in a row, or at the deadline. */
-function settled(deadlineMs = 4000, quietMs = 250): Promise<void> {
-  return new Promise(resolve => {
-    const started = Date.now();
-    let last = -1;
-    const tick = () => {
-      const h = document.documentElement.scrollHeight;
-      if (h === last || Date.now() - started > deadlineMs) return resolve();
-      last = h;
-      window.setTimeout(tick, quietMs);
-    };
-    window.setTimeout(tick, quietMs);
-  });
-}
-
 // Main function to orchestrate the two-phase loading
 async function main() {
   // Phase 1: Critical path rendering
@@ -1309,6 +1311,9 @@ async function main() {
     await loadHeavyComponents(criticalData);
     if (!criticalData.feedbackHandled) {
       const context = await initForgeContext();
+      // A page opened from a link to one diagram scrolls to it. Run here, not at the
+      // end of loadHeavyComponents, which returns early for a cached sequence diagram.
+      void revealFromDiagramLink(context);
       const { installFeedbackHost } = await import('@/features/feedback/mountFeedback');
       installFeedbackHost(context);
     }
@@ -1463,7 +1468,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: 'no_create_permission'): Promise<void> {
+async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
   const diagram: any = store.state.diagram;
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
@@ -1478,6 +1483,7 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: '
     configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
     error,
     failure,
+    sentBeforeCommit: saveFailedSent,
   });
   if (result === 'not-committable') {
     // A copied or legacy macro: stay open with the neutral line (Header.vue
@@ -1579,7 +1585,8 @@ EventBus.$on('save', async () => {
           : error instanceof Error
             ? error.name
             : 'unknown_error';
-    trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // Sent now; awaited (bounded) before a release-3 commit closes the editor.
+    const saveFailedSent = trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
     // local-first-sync-enabled OFF = release 2, verbatim (division decision
     // 2026-12-05): no probe before the transient check, the byline editor
     // gets the same toast as every other editor.
@@ -1673,7 +1680,7 @@ EventBus.$on('save', async () => {
     // macro is committed and the editor closes; the author's browser syncs it
     // later. E1 commits too, with state Failed (review item 9). Nothing runs
     // after the commit.
-    await commitSequencePublishAfterFailedWrite(error, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
+    await commitSequencePublishAfterFailedWrite(error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 

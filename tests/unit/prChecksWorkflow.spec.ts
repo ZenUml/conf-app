@@ -53,6 +53,7 @@ describe('PR checks that do not touch staging', () => {
     expect(typecheck.if).toContain("needs.basic-scope.outputs.run != 'false'");
     const run = typecheck.steps.map((step: any) => step.run).filter(Boolean).join('\n');
     expect(run).toContain('pnpm typecheck:ratchet ||');
+    expect(run).toContain('pnpm typecheck:functions:ratchet ||');
     expect(build.needs).not.toContain('typecheck');
     const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
     expect(scripts.typecheck).toBe('vue-tsc --noEmit -p tsconfig.json');

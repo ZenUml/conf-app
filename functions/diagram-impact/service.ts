@@ -77,9 +77,10 @@ async function fetchReadableContent(
     },
   );
   if (!response.ok) {
-    const status = response.status === 401 || response.status === 403 || response.status === 404
-      ? response.status
-      : 502;
+    // Forge reserves a remote 401 for its own invocation-token failure and the bridge
+    // rejects it before the client can read it, so Confluence's 401 leaves as a 403.
+    if (response.status === 401) throw new DiagramImpactRequestError(403, 'confluence_unauthorized');
+    const status = response.status === 403 || response.status === 404 ? response.status : 502;
     throw new DiagramImpactRequestError(status, 'content_unavailable');
   }
   let content: ConfluenceCustomContent;

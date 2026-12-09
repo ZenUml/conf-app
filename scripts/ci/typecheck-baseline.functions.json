@@ -1,0 +1,18 @@
+{
+  "functions/admin/metrics-inspect/index.ts": 1,
+  "functions/agent-link/AgentLinkSession.ts": 5,
+  "functions/agent-link/mcp.ts": 3,
+  "functions/agent-link/oauth/headlessTools.ts": 1,
+  "functions/agent-link/parseDsl.ts": 2,
+  "functions/agent-link/renderMcp.ts": 1,
+  "functions/api/analytics/operations.ts": 6,
+  "functions/api/analytics/saved-queries.ts": 3,
+  "functions/bundle-checkout/deps.ts": 1,
+  "functions/forge-custom-content.ts": 16,
+  "functions/forge-installed.ts": 1,
+  "functions/forge-upload-attachment.ts": 1,
+  "functions/forge-user-behavior.ts": 5,
+  "functions/magic-writeback.ts": 2,
+  "functions/uninstalled.ts": 1,
+  "functions/utils/confluenceUtils.ts": 6
+}

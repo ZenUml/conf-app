@@ -24,7 +24,7 @@ import { readCopyAttribution } from '@/utils/analytics/copyAttribution'
 import { callRemote } from '@/utils/requestUtil'
 import { RemoteCallError } from '@/utils/remoteCallError'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
-import { magicSourceHash } from '@/utils/magic/artifact'
+import { sha256Hex } from '@/lib/sha256Hex'
 import { writeMagicPreference } from '@/utils/magic/localPreference'
 import { PI_MAGIC_SYNTHETIC_ARTIFACT, PI_MAGIC_SYNTHETIC_SOURCE } from './fixtures/piMagicSynthetic'
 import { webcrypto } from 'node:crypto'
@@ -346,7 +346,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('records one current availability and default outcome without repeating a validated assessment', async () => {
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').attributes('aria-pressed')).toBe('true'));
       expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_availability_checked', expect.objectContaining({ magic_availability: 'available' }));
@@ -358,7 +358,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('counts an available artifact with a saved Original view as Original preferred', async () => {
-      const sourceHash = await magicSourceHash(source);
+      const sourceHash = await sha256Hex(source);
       const previousContext = forgeRuntime.forgeContext;
       forgeRuntime.forgeContext = { ...window.forgeGlobal!.forgeContext, accountId: 'choice-user', cloudId: 'choice-site' };
       // Restore in finally: a leaked 'choice-site' cloudId breaks later tests
@@ -379,7 +379,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('records an automatic verification failure as unavailable without a display error', async () => {
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       Object.defineProperty(globalThis, 'crypto', { value: { subtle: { digest: () => Promise.reject(new Error('digest unavailable')) } }, configurable: true });
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_availability_checked', expect.objectContaining({ magic_availability: 'check_failed' })));
@@ -390,7 +390,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('hides the version switch when an artifact contains unsafe SVG', async () => {
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source),
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source),
         svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
         rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
@@ -461,7 +461,7 @@ describe('GenericViewer (chrome-less)', () => {
       });
 
       it('shows the delivered refined layout inline and reports only completion', async () => {
-        vi.mocked(callRemote).mockResolvedValue({ outcome: 'written', artifact: { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' } });
+        vi.mocked(callRemote).mockResolvedValue({ outcome: 'written', artifact: { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' } });
         const wrapper = await mountMagic();
         await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').attributes('aria-pressed')).toBe('true'));
         expect((wrapper.vm as any).magicActive).toBe(true);
@@ -479,13 +479,13 @@ describe('GenericViewer (chrome-less)', () => {
       });
 
       it('requests inline for a stale artifact', async () => {
-        store.state.diagram.magic = { sourceHash: await magicSourceHash(source + ' old'), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+        store.state.diagram.magic = { sourceHash: await sha256Hex(source + ' old'), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
         await mountMagic();
         await vi.waitFor(() => expect(writebackCalls()).toHaveLength(1));
       });
 
       it('shows a single pressed toggle inline for a valid artifact and toggles to Original', async () => {
-        store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+        store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
         const wrapper = await mountMagic();
         await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').attributes('aria-pressed')).toBe('true'));
         const toggle = wrapper.find('[data-testid="magic-toggle"]');
@@ -510,7 +510,7 @@ describe('GenericViewer (chrome-less)', () => {
       it('shows the layout survey strip inline, thanks the voter, then retires it', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
-          store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+          store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
           const wrapper = await mountMagic();
           await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(true));
           const strip = wrapper.find('[data-testid="magic-layout-feedback"]');
@@ -538,7 +538,7 @@ describe('GenericViewer (chrome-less)', () => {
       it('keeps a vote it could not store when the feedback reloads after the click', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
-          store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+          store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
           const wrapper = await mountMagic();
           await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-layout-feedback"]').exists()).toBe(true));
 
@@ -660,7 +660,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('switches prepared SVG into the capture viewport and restores Original without changing source', async () => {
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').exists()).toBe(true));
       await wrapper.find('[data-testid="magic-toggle"]').trigger('click');
@@ -683,7 +683,7 @@ describe('GenericViewer (chrome-less)', () => {
     it('keeps comparative feedback unselected until a vote in either view', async () => {
       (window.forgeGlobal!.forgeContext as any).accountId = 'feedback-user';
       (window.forgeGlobal!.forgeContext as any).cloudId = 'feedback-site';
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').attributes('aria-pressed')).toBe('true'));
       const choices = () => wrapper.findAll('[data-testid="magic-layout-feedback"] button');
@@ -720,7 +720,7 @@ describe('GenericViewer (chrome-less)', () => {
         magic: PI_MAGIC_SYNTHETIC_ARTIFACT,
       });
       const loaded = JSON.parse(rawBody);
-      expect(await magicSourceHash(loaded.mermaidCode)).toBe(PI_MAGIC_SYNTHETIC_ARTIFACT.sourceHash);
+      expect(await sha256Hex(loaded.mermaidCode)).toBe(PI_MAGIC_SYNTHETIC_ARTIFACT.sourceHash);
       store.commit('updateMermaidCode', loaded.mermaidCode);
       store.state.diagram.magic = loaded.magic;
       const wrapper = await mountMagic();
@@ -743,7 +743,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('rejects stale artifacts, and resets active Magic on source or type change', async () => {
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source + ' '), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source + ' '), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_availability_checked', expect.objectContaining({ magic_availability: 'stale_source' })));
       expect(wrapper.find('[data-testid="magic-toggle"]').exists()).toBe(false);
@@ -751,7 +751,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_availability_checked', expect.objectContaining({ magic_availability: 'stale_source' }));
       expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith('magic_default_resolved', expect.objectContaining({ magic_default_result: 'original_unavailable' }));
       expect(vi.mocked(trackAnalyticsEvent)).not.toHaveBeenCalledWith('magic_view_failed', expect.objectContaining({ magic_failure_reason: 'stale_source' }));
-      store.state.diagram.magic = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
+      store.state.diagram.magic = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').exists()).toBe(true));
       await wrapper.find('[data-testid="magic-toggle"]').trigger('click');
       await vi.waitFor(() => {
@@ -768,7 +768,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('ignores a validation result that arrives after the source changes', async () => {
-      const hash = await magicSourceHash(source);
+      const hash = await sha256Hex(source);
       store.state.diagram.magic = { sourceHash: hash, svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       const wrapper = await mountMagic();
       await vi.waitFor(() => expect(wrapper.find('[data-testid="magic-toggle"]').attributes('aria-pressed')).toBe('true'));
@@ -789,7 +789,7 @@ describe('GenericViewer (chrome-less)', () => {
     });
 
     it('drops an automatic validation result after source changes before it resolves', async () => {
-      const hash = await magicSourceHash(source);
+      const hash = await sha256Hex(source);
       store.state.diagram.magic = { sourceHash: hash, svg, rulesVersion: 'magic-v1', outcome: 'validated' };
       let releaseDigest!: (value: ArrayBuffer) => void;
       const digest = new Promise<ArrayBuffer>(resolve => { releaseDigest = resolve; });

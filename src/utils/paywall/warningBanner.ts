@@ -1,4 +1,5 @@
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
+import { markerKey } from '@/utils/storage/markerKey'
 
 /**
  * Shared marker module for the paywall page-banner (Phase 3 redesign).
@@ -71,12 +72,6 @@ export interface ImpressionMarker {
   showCount: number
 }
 
-/** encodeURIComponent + 'unknown' fallback, mirroring continueAttempts.ts so the
- * macro-side write and banner-side read derive byte-identical keys. */
-function normalizeKeyPart(value: string): string {
-  return encodeURIComponent(value || 'unknown')
-}
-
 /**
  * Derive the shared identity from the Forge context. Both the macro iframe
  * (write) and the page-banner iframe (read) call this so any divergence in any
@@ -93,15 +88,15 @@ export function deriveWarningBannerIdentity(): WarningBannerIdentity {
 }
 
 export function targetingMarkerKey(identity: WarningBannerIdentity): string {
-  return ['paywallWarning', normalizeKeyPart(identity.clientDomain), normalizeKeyPart(identity.spaceKey)].join(':')
+  return markerKey('paywallWarning', identity.clientDomain, identity.spaceKey)
 }
 
 export function impressionMarkerKey(identity: WarningBannerIdentity): string {
-  return ['paywallBanner', normalizeKeyPart(identity.clientDomain), normalizeKeyPart(identity.spaceKey)].join(':')
+  return markerKey('paywallBanner', identity.clientDomain, identity.spaceKey)
 }
 
 export function macroActivityMarkerKey(identity: WarningBannerIdentity): string {
-  return ['paywallActivity', normalizeKeyPart(identity.clientDomain), normalizeKeyPart(identity.spaceKey)].join(':')
+  return markerKey('paywallActivity', identity.clientDomain, identity.spaceKey)
 }
 
 export function parseTargetingMarker(raw: string | null): TargetingMarker | null {

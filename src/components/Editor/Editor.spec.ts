@@ -8,6 +8,7 @@ import {nextTick} from "vue";
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(async () => undefined),
 }));
 
 const validationMocks = vi.hoisted(() => ({

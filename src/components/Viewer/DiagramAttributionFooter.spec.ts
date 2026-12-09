@@ -64,6 +64,17 @@ function mountFooter(props: Partial<{ ready: boolean; diagramHost: () => HTMLEle
   })
 }
 
+/** Mount ready, put the diagram in view and wait out the 3 s dwell, so qualify() runs. */
+async function dwellOnDiagram() {
+  const diagram = document.createElement('div')
+  mountFooter({ ready: true, diagramHost: () => diagram })
+  await flushPromises()
+  const observer = FakeIntersectionObserver.instances[0]
+  vi.useFakeTimers()
+  observer.callback([dwellEntry({ isIntersecting: true, intersectionHeight: 300, boundingHeight: 300 })])
+  await vi.advanceTimersByTimeAsync(3000)
+}
+
 async function renderFooter() {
   const wrapper = mount(DiagramAttributionFooter, {
     props: {
@@ -314,6 +325,57 @@ describe('DiagramAttributionFooter viewport dwell gate', () => {
       expect.anything(),
     )
   })
+  // #1129: the failed event carried no cause, so ~17 events a day could not be
+  // told apart (a 403 for a missing user credential, a Confluence 404, a D1
+  // write failure, a dropped connection). Each case now says which one.
+  it('says the outcome was write_failed when the backend answered 200 without writing', async () => {
+    vi.mocked(registerDiagramImpactView).mockResolvedValue({ audienceCount: 3, result: 'write_failed' })
+    await dwellOnDiagram()
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith(
+      'diagram_audience_registration_failed',
+      expect.objectContaining({ error_code: 'write_failed' }),
+    )
+  })
+
+  it.each([
+    [403, 'HTTP 403: {"error":"no_user_credential"}', 'no_user_credential'],
+    [404, 'HTTP 404: {"error":"content_unavailable"}', 'content_unavailable'],
+    [500, 'HTTP 500: {"error":"impact_unavailable"}', 'impact_unavailable'],
+    [502, 'HTTP 502: <html>Bad gateway</html>', 'http_error'],
+  ])('records the HTTP status %s and the backend code of a rejected request', async (status, message, code) => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(Object.assign(new Error(message), { status }))
+    await dwellOnDiagram()
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith(
+      'diagram_audience_registration_failed',
+      expect.objectContaining({ http_status: status, error_code: code }),
+    )
+  })
+
+  // The Forge bridge rejects some responses (a reserved 401, a non-JSON gateway
+  // body) before callRemote can attach a status. Those are not dropped
+  // connections, so they must not be counted as `network` (#1505 review).
+  it('records a status-less bridge rejection as bridge_error with its error name', async () => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(Object.assign(new Error('Invocation failed'), { name: 'ForgeAppError' }))
+    await dwellOnDiagram()
+
+    const call = vi.mocked(trackAnalyticsEvent).mock.calls
+      .find(([name]) => name === 'diagram_audience_registration_failed')
+    expect(call![1]).toMatchObject({ error_code: 'bridge_error', error_name: 'ForgeAppError' })
+    expect(call![1]).not.toHaveProperty('http_status')
+  })
+
+  it('records a request that failed without an HTTP status as network, with no status', async () => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(new TypeError('Failed to fetch'))
+    await dwellOnDiagram()
+
+    const call = vi.mocked(trackAnalyticsEvent).mock.calls
+      .find(([name]) => name === 'diagram_audience_registration_failed')
+    expect(call![1]).toMatchObject({ error_code: 'network' })
+    expect(call![1]).not.toHaveProperty('http_status')
+  })
+
   // A creator's own view answers 200 with excluded_contributor and writes no
   // audience row; without the backend result the succeeded event looked the
   // same as a counted registration.

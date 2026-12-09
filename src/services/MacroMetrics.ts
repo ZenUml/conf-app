@@ -6,6 +6,7 @@ import ApWrapper2 from "@/model/ApWrapper2";
 import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import { callRemote } from "@/utils/requestUtil";
 import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
+import { MACROS_LIMIT } from "@/utils/paywall/macrosLimit";
 
 export interface IMacroMetrics {
   space: string;
@@ -42,11 +43,6 @@ interface MacroMetricsQueryResult {
   metrics: IMacroMetrics | null;
 }
 
-// The paywall blocks at this many macros (mirrors MACROS_LIMIT in
-// useCustomerSuccessService). On the latency-critical read/gate path we stop
-// counting once the total crosses it.
-const PAYWALL_COUNT_CEILING = 100;
-
 // Diagram types that own a metric bucket but deliberately have no
 // DiagramTypeConfig entry. AsyncAPI renders through the Studio iframe /
 // @asyncapi/react-component, not the storeUpdateAction plumbing
@@ -60,6 +56,42 @@ const PAYWALL_COUNT_CEILING = 100;
 const EXTRA_METRIC_FIELDS: Partial<Record<DiagramType, keyof IMacroMetrics>> = {
   [DiagramType.AsyncApi]: 'asyncapi',
 };
+
+/**
+ * Set once this document fires `pagehide`: the reader is leaving (top-level or iframe
+ * navigation). Checked in headless Chromium: `pagehide` fires first, then every fetch
+ * still in flight rejects with `TypeError: Failed to fetch`.
+ */
+let pageLeaving = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { pageLeaving = true; });
+  // A page restored from the back/forward cache is open again.
+  window.addEventListener('pageshow', () => { pageLeaving = false; });
+}
+
+/** Test seam: forget an earlier `pagehide`. */
+export function __resetPageLeavingForTests(): void {
+  pageLeaving = false;
+}
+
+/**
+ * A failure that says the macro iframe went away under a background request, not that
+ * the product failed. The Forge bridge rejects with ConnectionClosedError (sometimes a
+ * plain `{ code: 'CONNECTION_CLOSED' }` object) once the host has destroyed the iframe,
+ * which happens when the reader moves to another page while the metrics refresh is in
+ * flight (#1135); a fetch aborted after `pagehide` is the same case (#1136). Kept as a
+ * `warning`, so it stays countable but is not an error event.
+ */
+export function isTeardownFailure(e: unknown): boolean {
+  const failure = e as { name?: unknown; code?: unknown } | null;
+  if (failure?.name === 'ConnectionClosedError' || failure?.code === 'CONNECTION_CLOSED') return true;
+  // #1136: the browser aborts a fetch in flight when the page is left. Only after
+  // `pagehide`: the same TypeError on a page that is still open is a real network failure.
+  return pageLeaving && e instanceof TypeError && FETCH_ABORT_MESSAGE.test(e.message);
+}
+
+/** Chromium, Safari and Firefox wording of a fetch that never got a response. */
+const FETCH_ABORT_MESSAGE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/;
 
 export class MacroMetrics {
   constructor(
@@ -121,12 +153,12 @@ export class MacroMetrics {
       }
 
       // KV miss, collect fresh metrics. This feeds the awaited paywall gate, so
-      // bound the count at the limit — see collectMetrics / PAYWALL_COUNT_CEILING.
+      // bound the count at the paywall limit — see collectMetrics.
       console.debug('[metrics:kv:read] miss', { domain, space });
-      const metrics = await this.collectMetrics(space, currentSpace.id, PAYWALL_COUNT_CEILING);
+      const metrics = await this.collectMetrics(space, currentSpace.id, MACROS_LIMIT);
       if (metrics) {
-        // Write to cache for future reads
-        await this.writeToKV(domain, space, metrics);
+        // A count that reached the ceiling is partial: do not cache it.
+        if (metrics.total <= MACROS_LIMIT) await this.writeToKV(domain, space, metrics);
         return { ...metrics, source: 'collect' };
       }
       return metrics;
@@ -144,8 +176,7 @@ export class MacroMetrics {
       if (!data?.results?.length) return;
 
       // Diagrams created by the install sample page do not count (same rule as
-      // the daily snapshot). The v1 CQL fallback returns no pageId, so nothing
-      // is excluded there.
+      // the daily snapshot).
       const counted = data.results.filter((content) => !isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId));
       stats.total += counted.length;
       counted.forEach((content) => this.processContentResult(stats, content));
@@ -154,31 +185,24 @@ export class MacroMetrics {
     // Errors here propagate to the caller (reportMacroMetrics / getMacroMetrics),
     // which already catches and fires the same trackError('report_macro_metrics')
     // event — a local catch here would only duplicate that single error event.
-    if (spaceId) {
-      // Count from the V2 space custom-content endpoint (system of record),
-      // paginated per content type. The v1 CQL content search is
-      // search-index-backed and under-returns for large / bulk-grown spaces,
-      // which silently under-counted the macro total used by the paywall.
-      //
-      // When `ceiling` is set (latency-critical read/gate path) stop as soon
-      // as the total crosses it — the paywall decision can't change above the
-      // limit, so a huge space must not stall the awaited editor/fullscreen
-      // mount enumerating thousands of items. The save path passes no ceiling
-      // and enumerates fully so the cached/analytics count stays accurate.
-      for (const type of this.apWrapper.getMacroContentTypes()) {
-        const url = `/api/v2/spaces/${spaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
-        if (ceiling != null) {
-          await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total >= ceiling);
-          if (stats.total >= ceiling) break;
-        } else {
-          await this.apWrapper.requestAllPaginatedData(url, consumer);
-        }
+    // A context with only a space key resolves the numeric id (#1249).
+    const resolvedSpaceId = spaceId || await this.resolveSpaceId(space);
+    if (!resolvedSpaceId) {
+      console.warn('[metrics:collect] space id not resolved', { space });
+      return undefined;
+    }
+
+    // Count from the V2 space custom-content endpoint, per content type.
+    // With `ceiling` (gate path) stop once the total passes it (the banner shows above it); the save
+    // path passes none and counts fully.
+    for (const type of this.apWrapper.getMacroContentTypes()) {
+      const url = `/api/v2/spaces/${resolvedSpaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
+      if (ceiling != null) {
+        await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total > ceiling);
+        if (stats.total > ceiling) break;
+      } else {
+        await this.apWrapper.requestAllPaginatedData(url, consumer);
       }
-    } else {
-      // Fallback when no numeric space id is available (e.g. non-Forge
-      // contexts where getCurrentSpace() yields only a key).
-      const searchUrl = this.buildSearchUrl(space);
-      await this.apWrapper.requestAllPaginatedData(searchUrl, consumer);
     }
 
     console.debug('[metrics:collect] success', { space, total: stats.total });
@@ -236,10 +260,10 @@ export class MacroMetrics {
     }
   }
 
-  private buildSearchUrl(space: string): string {
-    const typesFilter = this.apWrapper.buildTypesClauseFilter();
-    const spacesFilter = `space in ("${space}")`;
-    return `/rest/api/content/search?expand=body.raw&cql=${spacesFilter} and (${typesFilter})`;
+  private async resolveSpaceId(space: string): Promise<string | undefined> {
+    const data = await this.apWrapper.request(`/api/v2/spaces?keys=${encodeURIComponent(space)}&limit=1`);
+    const id = data?.results?.[0]?.id;
+    return id == null ? undefined : String(id);
   }
 
   private async readFromKV(domain: string, space: string): Promise<MacroMetricsQueryResult | null> {
@@ -255,9 +279,8 @@ export class MacroMetrics {
       ) {
         return response as MacroMetricsQueryResult;
       }
-      // Defensive compatibility with a backend that has not deployed
-      // contract=2 yet: treat the old bare object as a legacy cache hit.
-      return response ? { mode: 'legacy', metrics: response as IMacroMetrics } : null;
+      // Anything that is not the contract=2 envelope is a miss.
+      return null;
     } catch (e) {
       console.warn('[metrics:kv:read] failed', { error: (e as Error).message });
       return null;
@@ -282,7 +305,7 @@ export class MacroMetrics {
   private trackError(e: unknown): void {
     // JSON.stringify(new Error('x')) is '{}': message and stack are not enumerable, so the cause was lost.
     const label = e instanceof Error ? `${e.name}: ${e.message}` : serializeError(e);
-    this.eventTracker(label, 'report_macro_metrics', 'error');
+    this.eventTracker(label, 'report_macro_metrics', isTeardownFailure(e) ? 'warning' : 'error');
   }
 }
 

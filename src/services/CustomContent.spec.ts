@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagramType } from '@/model/Diagram/Diagram';
-import { syncCustomContent } from './CustomContent';
+import md5 from 'md5';
+import { MICRO_SYNC_BLOCKED_DOMAIN_HASHES, syncCustomContent } from './CustomContent';
 import { callRemote } from '@/utils/requestUtil';
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters';
 import { trackEvent, addonKey } from '@/utils/window';
@@ -33,8 +34,12 @@ describe('syncCustomContent', () => {
 
   it('skips remote sync for the blocked client domain hash', async () => {
     vi.mocked(getClientDomain).mockReturnValue('blocked-domain-example');
+    // The shipped list holds real tenants only (#1251); the test adds its own.
+    expect(MICRO_SYNC_BLOCKED_DOMAIN_HASHES.has(md5('blocked-domain-example'))).toBe(false);
+    MICRO_SYNC_BLOCKED_DOMAIN_HASHES.add(md5('blocked-domain-example'));
 
     await syncCustomContent({ id: 'content-1' }, DiagramType.Sequence, 'macro-1');
+    MICRO_SYNC_BLOCKED_DOMAIN_HASHES.delete(md5('blocked-domain-example'));
 
     expect(callRemote).not.toHaveBeenCalled();
     expect(trackEvent).not.toHaveBeenCalled();

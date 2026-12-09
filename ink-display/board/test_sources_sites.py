@@ -366,6 +366,64 @@ class Fetch(unittest.TestCase):
         self.assertEqual(sorted(sites.rows_from_events(raw, ["new"]), key=str), sorted(expected, key=str))
 
 
+class MigrationOrReinstall(unittest.TestCase):
+    """A pair whose Marketplace licence for the same site and app started more than 7 days before the previous read
+    (the earliest moment the install could have appeared) is a migration or reinstall (迁移/重装): not a new
+    customer, not in the funnel, no row."""
+    def rec(self, host, start, key=LITE, kind="FREE"):
+        return lic(host, key, kind=kind) | {"maintenanceStartDate": start, "latestMaintenanceStartDate": start}
+
+    def fetch(self, pairs, records):
+        return sites.fetch(forge=forge(*pairs), mixpanel=lambda s: [], licenses=lambda: records, now=NOW)
+
+    def test_old_licence_pairs_leave_the_funnel_and_rows(self):
+        pairs = [seen("example-moved.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z"),   # 5 Nov Sydney
+                 seen("example-moved-earlier.atlassian.net", "2026-10-26T00:00:00Z", "2026-10-25T00:00:00Z"),
+                 seen("example-new.atlassian.net", "2026-11-03T00:00:00Z", "2026-11-02T00:00:00Z"),
+                 seen("example-recent.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z")]
+        records = [self.rec("example-moved.atlassian.net", "2026-04-10"),
+                   self.rec("example-moved-earlier.atlassian.net", "2026-04-10"),
+                   self.rec("example-recent.atlassian.net", "2026-11-01")]  # 4 days before first seen: new
+        out = self.fetch(pairs, records)
+        self.assertEqual(out["funnel"], {"now": [2, 0, 0, 0, 0], "before": [0, 0, 0, 0, 0]})
+        self.assertEqual(sorted(r["name"] for r in out["rows"]), ["example-new", "example-recent"])
+
+    def test_boundary_is_more_than_7_sydney_days_before_the_previous_read(self):
+        pair = seen("example-edge.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-04T20:00:00Z")  # both 5 Nov Sydney
+        seven = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-29")])
+        eight = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-28")])
+        self.assertEqual(seven["funnel"]["now"][0], 1)
+        self.assertEqual(eight["funnel"]["now"][0], 0)
+        self.assertEqual(eight["rows"], [])
+
+    def test_a_licence_started_inside_a_long_read_gap_is_not_a_migration(self):
+        # previous read 1 Oct, first seen 5 Nov: the install can have happened any day in between
+        pair = seen("example-gap.atlassian.net", "2026-11-04T21:00:00Z", "2026-09-30T21:00:00Z")
+        inside = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-10-20")])
+        before = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-09-20")])
+        self.assertEqual([r["name"] for r in inside["rows"]], ["example-gap"])  # dated 20 Oct, its licence start
+        self.assertEqual(before["rows"], [])
+
+    def test_earliest_start_of_any_record_and_field_counts(self):
+        # a fresh trial (inside 7 days) on a site whose expired licence for the same app started months ago
+        pair = seen("example-back.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "FULL")
+        records = [eval_rec("example-back.atlassian.net", "2026-11-04") | {"maintenanceStartDate": "2026-11-04"},
+                   self.rec("example-back.atlassian.net", "2026-03-01", key=FULL, kind="COMMERCIAL") | {"status": "inactive"}]
+        got = sites.install_dates([pair], records)
+        self.assertTrue(got[0]["migrated"])
+
+    def test_a_licence_of_another_app_does_not_make_a_migration(self):
+        pairs = [seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "FULL"),
+                 seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "LITE")]
+        out = self.fetch(pairs, [self.rec("example-grow.atlassian.net", "2026-04-10", key=LITE)])
+        self.assertEqual(out["funnel"]["now"][0], 1)  # the Lite pair moved; the new Full app counts the site
+        self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("example-grow", "LITE")])
+
+    def test_no_licence_behaves_as_before(self):
+        got = sites.install_dates([seen("a.atlassian.net", "2026-11-03T21:00:00Z", "2026-11-02T21:00:00Z")], [])
+        self.assertFalse(got[0]["migrated"])
+
+
 class MixpanelDown(unittest.TestCase):
     """The site list comes from the Forge CLI and the licence export; Mixpanel only gives Opened, Created and Active 3d+.
     When the Mixpanel call fails, those three steps are unknown (None, not zero) and the rest still shows."""

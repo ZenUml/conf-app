@@ -491,6 +491,40 @@ describe('MacroMetrics', () => {
         expect.stringContaining('/rest/api/content/search'), expect.anything());
     });
 
+    // Codex review of #1528: the gate path stops at the ceiling, so its count
+    // is partial. Caching it would store a low total as the space's count.
+    it('does not cache a count that stopped at the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (_url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          for (const page of [new Array(120).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }),
+            new Array(80).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } })]) {
+            consumer({ results: page });
+            if (shouldStop()) return;
+          }
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result?.total).toBe(120);
+      expect(result?.source).toBe('collect');
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
+    });
+
+    it('caches a count that finished under the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null).mockResolvedValueOnce({ success: true });
+      mockApWrapper.requestAllPaginatedData.mockImplementation((_url: string, consumer: (d: unknown) => void) => {
+        consumer({ results: new Array(40).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+        return Promise.resolve({});
+      });
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(callRemote).toHaveBeenCalledWith(
+        expect.stringContaining('/metrics-cache/update'), 'POST',
+        expect.objectContaining({ metrics: expect.objectContaining({ total: 40 }) }));
+    });
+
     it('does not count when the key does not resolve to a space id', async () => {
       (callRemote as any).mockResolvedValueOnce(null);
       mockApWrapper.request.mockResolvedValue({ results: [] });
@@ -545,7 +579,8 @@ describe('MacroMetrics', () => {
       expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
       expect(result?.total).toBe(250);
       expect(result?.sequence).toBe(250);
-      expect(result?.graph).toBe(0);
+      expect(result?.graph).toBe(0);      // Partial count: returned to the gate, never cached (Codex review of #1528).
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
     });
 
     // Save path (reportMacroMetrics is fire-and-forget, not latency-critical):

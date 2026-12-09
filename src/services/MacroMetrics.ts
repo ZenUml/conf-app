@@ -125,8 +125,11 @@ export class MacroMetrics {
       console.debug('[metrics:kv:read] miss', { domain, space });
       const metrics = await this.collectMetrics(space, currentSpace.id, PAYWALL_COUNT_CEILING);
       if (metrics) {
-        // Write to cache for future reads
-        await this.writeToKV(domain, space, metrics);
+        // A count that reached the ceiling stopped early and is partial: it
+        // answers the gate, but caching it would store a low total as the
+        // space's count. Only a complete count is cached; the save path
+        // (reportMacroMetrics) writes the full one.
+        if (metrics.total < PAYWALL_COUNT_CEILING) await this.writeToKV(domain, space, metrics);
         return { ...metrics, source: 'collect' };
       }
       return metrics;

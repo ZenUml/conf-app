@@ -6,6 +6,7 @@ import ApWrapper2 from "@/model/ApWrapper2";
 import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import { callRemote } from "@/utils/requestUtil";
 import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
+import { MACROS_LIMIT } from "@/utils/paywall/macrosLimit";
 
 export interface IMacroMetrics {
   space: string;
@@ -41,11 +42,6 @@ interface MacroMetricsQueryResult {
   mode: 'legacy' | 'snapshot';
   metrics: IMacroMetrics | null;
 }
-
-// The paywall blocks at this many macros (mirrors MACROS_LIMIT in
-// useCustomerSuccessService). On the latency-critical read/gate path we stop
-// counting once the total crosses it.
-const PAYWALL_COUNT_CEILING = 100;
 
 // Diagram types that own a metric bucket but deliberately have no
 // DiagramTypeConfig entry. AsyncAPI renders through the Studio iframe /
@@ -157,9 +153,9 @@ export class MacroMetrics {
       }
 
       // KV miss, collect fresh metrics. This feeds the awaited paywall gate, so
-      // bound the count at the limit — see collectMetrics / PAYWALL_COUNT_CEILING.
+      // bound the count at the paywall limit — see collectMetrics.
       console.debug('[metrics:kv:read] miss', { domain, space });
-      const metrics = await this.collectMetrics(space, currentSpace.id, PAYWALL_COUNT_CEILING);
+      const metrics = await this.collectMetrics(space, currentSpace.id, MACROS_LIMIT);
       if (metrics) {
         // Write to cache for future reads
         await this.writeToKV(domain, space, metrics);

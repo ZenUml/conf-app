@@ -41,4 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
-        run: node scripts/ci/pr-run-dedupe.mjs
+        # Until the PR that adds the script is merged, the default branch has none.
+        run: |
+          if [ ! -f scripts/ci/pr-run-dedupe.mjs ]; then echo "::notice::scripts/ci/pr-run-dedupe.mjs is not on the default branch yet."; exit 0; fi
+          node scripts/ci/pr-run-dedupe.mjs

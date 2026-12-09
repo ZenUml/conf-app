@@ -422,6 +422,11 @@ export type PaywallPolicySource = "default_on" | "exemption" | "fail_open";
 // surfaces stay comparable on the same axis.
 export type GalleryOpenTrigger = "auto_first_open" | "manual";
 
+// What ran the sample-page pipeline (src/sample-page.js): the install
+// lifecycle trigger, or the daily scheduled backfill for an existing
+// installation. On sample_page_created and sample_page_skipped.
+export type SamplePageTrigger = "installed" | "backfill";
+
 // Which control the user reached for to hide/show the editor's left code
 // panel. 'panel_button' is the toggle pinned to the panel's bottom-left
 // corner — one button that both hides and shows, so it is not two values;
@@ -1748,7 +1753,9 @@ export type AnalyticsEventName =
   // forge_trigger).
   // distinct_id is the installer's accountId when Forge supplies it, so the
   // site's funnel joins app_installed. Properties: feature_area 'sample_page',
-  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // product_type, cloud_id, installation_id, trigger (installed | backfill:
+  // install lifecycle trigger or the daily backfill of an existing install,
+  // whose distinct_id is installation:<id>); _created adds space_key, page_id,
   // editors_30d; _skipped adds reason (flag_off | existing_usage |
   // existing_sample_page | holdout | no_space | failed), and for
   // existing_usage existing_product (lite | full | diagramly |

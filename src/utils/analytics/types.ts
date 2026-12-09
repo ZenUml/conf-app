@@ -81,6 +81,7 @@ import type {
   AgentLinkRenderNextAction,
   ActivationPath,
   GalleryOpenTrigger,
+  SamplePageTrigger,
   CodePanelToggleTrigger,
   InlineEditDiagram,
   InlineEditKind,
@@ -1524,7 +1525,9 @@ export type AnalyticsProperties = {
   // GalleryOpenTrigger — kept as two separate property names rather than one
   // shared key because the two events can, in principle, both be present on
   // the same underlying gallery-open session and need independent values.
-  trigger?: GalleryOpenTrigger;
+  // The server-side sample_page_created / sample_page_skipped events reuse
+  // the key for what ran the pipeline (SamplePageTrigger).
+  trigger?: GalleryOpenTrigger | SamplePageTrigger;
   template_gallery_trigger?: GalleryOpenTrigger;
   // Foreign-dialect hint (#373). `macro_type` on these events is always the
   // CURRENT macro's type (sequence — the only surface this ships on today);

@@ -395,10 +395,11 @@ modules:
       function: pageCaptureFn
       events:
         - avi:confluence:updated:page
-    # Sample page for newly installed sites (Lite, Full, Diagramly; AsyncAPI
-    # strips both triggers in scripts/forge-wizard.mjs). Gated by the Forge
-    # feature flag `sample-page-enabled`, default off. No scheduled trigger:
-    # idle cost is zero, and retries are Forge's own (InvocationError, <= 4).
+    # Sample page for newly installed sites (Lite, Diagramly; Full and AsyncAPI
+    # strip it in scripts/forge-wizard.mjs). Gated by the Forge feature flag
+    # `sample-page-enabled`, default off. Retries are Forge's own
+    # (InvocationError, <= 4). Existing installations are reached by the
+    # scheduled trigger `sample-page-backfill-daily` below.
     # docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md
     - key: sample-page-installed-trigger
       function: samplePageInstalledFn
@@ -453,6 +454,17 @@ modules:
     # every production Full install. See src/full-presence.ts.
     - key: full-presence-daily
       function: fullPresenceFn
+      interval: day
+    # Lite and Diagramly; Full and AsyncAPI strip it. Sample page for an
+    # existing installation that never started (same pipeline as
+    # sample-page-installed-trigger). A site with any sample-page marker costs
+    # one KVS read; a site outside a backfill rule of `sample-page-enabled`
+    # costs one flag evaluation and sends no event. Forge allows five
+    # scheduled triggers per app; the base manifest holds five, each variant
+    # ships at most three.
+    # docs/superpowers/specs/2026-12-09-sample-page-existing-installs.md
+    - key: sample-page-backfill-daily
+      function: samplePageBackfillFn
       interval: day
   endpoint:
     - key: remote-connect
@@ -769,6 +781,8 @@ modules:
       handler: sample-page.installedHandler
     - key: samplePageRemovedFn
       handler: sample-page.removedHandler
+    - key: samplePageBackfillFn
+      handler: sample-page.backfillHandler
     - key: fullPresenceFn
       handler: full-presence.scheduledHandler
       timeoutSeconds: 900

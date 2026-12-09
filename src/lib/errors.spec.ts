@@ -25,7 +25,23 @@ describe('serializeError', () => {
 
 describe('errorMessage', () => {
   it('never records a message-less object as "[object Object]"', () => {
-    expect(errorMessage({ status: 409 })).toBe('{"status":409}');
+    expect(errorMessage({ status: 409 })).toBe('Non-Error object: status=409');
+  });
+
+  it('keeps only allowlisted diagnostic fields of a message-less object, never its body', () => {
+    const text = errorMessage({
+      status: 500,
+      code: 'save_failed',
+      body: 'SYNTHETIC-DIAGRAM-SOURCE A->B',
+      headers: { authorization: 'Bearer SYNTHETIC-TOKEN' },
+      error: 'Free text with SYNTHETIC-DETAIL',
+    });
+    expect(text).toBe('Non-Error object: code=save_failed, status=500');
+    expect(text).not.toContain('SYNTHETIC');
+  });
+
+  it('names the object type when no allowlisted field is present', () => {
+    expect(errorMessage({ weird: 'SYNTHETIC-VALUE' })).toBe('Non-Error object: [object Object]');
   });
 
   it(`caps at ${ERROR_MESSAGE_MAX} characters by default`, () => {

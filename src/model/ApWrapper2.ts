@@ -579,8 +579,8 @@ export default class ApWrapper2 {
 
   private buildStructuredErrorProps(error: any): { error_message: string; http_status?: number; error_code?: string } {
     return {
-      // A message, else the raw response text, else errorMessage() (JSON for a
-      // message-less object, never "[object Object]").
+      // A message, else the raw response text, else errorMessage() (allowlisted
+      // diagnostic fields of a message-less object, never "[object Object]").
       error_message: error?.message || error?.responseText
         ? String(error.message || error.responseText).slice(0, ERROR_MESSAGE_MAX)
         : errorMessage(error),

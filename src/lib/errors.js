@@ -47,16 +47,48 @@ export function serializeError(e) {
   return String(e);
 }
 
+/** Fields of a message-less object that are safe and useful in analytics. */
+const DIAGNOSTIC_FIELDS = ['name', 'code', 'errorCode', 'status', 'statusCode', 'type'];
+const SAFE_TOKEN = /^[\w.:-]{1,60}$/;
+
+function isPlainDiagnosticObject(e) {
+  if (!e || typeof e !== 'object' || e instanceof Error) return false;
+  if ('message' in e && typeof e.message === 'string') return false;
+  if (typeof Event !== 'undefined' && e instanceof Event) return false;
+  return true;
+}
+
 /**
- * The `error_message` text for a caught value: serializeError(), capped at
- * `max`. An `Error` with an empty message records its `name` ("TypeError"),
- * so an empty-message error is never recorded as "".
+ * Describe a message-less object for analytics by an allowlist of diagnostic
+ * fields (numbers and short tokens only). Its other fields — a response
+ * body, request headers, diagram text — are never included.
+ */
+function describeObject(e) {
+  const parts = [];
+  for (const key of DIAGNOSTIC_FIELDS) {
+    const value = e[key];
+    if (typeof value === 'number' && Number.isFinite(value)) parts.push(`${key}=${value}`);
+    else if (typeof value === 'string' && SAFE_TOKEN.test(value)) parts.push(`${key}=${value}`);
+  }
+  return `Non-Error object: ${parts.length ? parts.join(', ') : Object.prototype.toString.call(e)}`;
+}
+
+/**
+ * The `error_message` text for a caught value, capped at `max`.
+ *
+ * - `Error`, object with a string `message`, DOM `Event`, primitives: as
+ *   serializeError().
+ * - Other objects: only allowlisted diagnostic fields (status, code, …),
+ *   never raw JSON, so a response body cannot reach Mixpanel.
+ * - An `Error` with an empty message records its `name` ("TypeError").
  *
  * @param {unknown} e
  * @param {number} [max]
  * @returns {string}
  */
 export function errorMessage(e, max = ERROR_MESSAGE_MAX) {
-  const text = serializeError(e) || (e instanceof Error ? e.name : '');
+  const text = isPlainDiagnosticObject(e)
+    ? describeObject(e)
+    : serializeError(e) || (e instanceof Error ? e.name : '');
   return text.slice(0, max);
 }

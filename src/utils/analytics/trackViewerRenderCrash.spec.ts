@@ -37,11 +37,12 @@ describe('trackViewerRenderCrash', () => {
     expect(props.failure_reason).toBe('plain string failure');
   });
 
-  it('serializes a non-Error object without a message as JSON, not "[object Object]" (#1001)', () => {
-    trackViewerRenderCrash('openapi', true, { weird: 'object' });
+  it('records a non-Error object by its diagnostic fields only, never its body (#1001)', () => {
+    trackViewerRenderCrash('openapi', true, { status: 502, body: 'SYNTHETIC-DIAGRAM-SOURCE' });
 
     const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
-    expect(props.failure_reason).toBe('{"weird":"object"}');
+    expect(props.failure_reason).toBe('Non-Error object: status=502');
+    expect(JSON.stringify(props)).not.toContain('SYNTHETIC');
   });
 
   it('names a thrown DOM Event instead of "[object Event]" (#1001)', () => {

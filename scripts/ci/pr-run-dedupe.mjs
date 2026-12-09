@@ -48,9 +48,22 @@ export async function dedupe({ pr, fetchPull, listWaitingRuns, getRun, cancelRun
   const pull = await fetchPull(pr);
   const runs = await listWaitingRuns(pull.head.ref);
   const plan = planCancellations({ pr, headSha: pull.head.sha, headRef: pull.head.ref, open: pull.state === 'open', runs });
+  const planned = new Set(plan.map(item => item.id));
+  const keeper = runs
+    .filter(run => run.head_sha === pull.head.sha && run.event === 'pull_request' && Number(run.run_attempt) === 1
+      && WAITING.has(run.status) && !planned.has(run.id))
+    .sort((a, b) => a.id - b.id)[0];
+  let keeperWaits = null;
   const cancelled = [];
   for (const item of plan) {
     try {
+      // A duplicate goes only while the run kept for its head still waits. An
+      // ignored label's run is pending for a second in its own group and then
+      // ends; it must not cost the real run its place.
+      if (item.reason === 'duplicate') {
+        keeperWaits ??= WAITING.has((await getRun(keeper.id)).status);
+        if (!keeperWaits) { log(`Run ${keeper.id} no longer waits; duplicate ${item.id} left alone.`); continue; }
+      }
       // It may have taken the slot since the listing; a started run keeps running.
       const now = await getRun(item.id);
       if (!WAITING.has(now.status)) { log(`Run ${item.id} is ${now.status} now; left alone.`); continue; }

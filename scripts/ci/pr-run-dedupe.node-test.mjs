@@ -109,3 +109,13 @@ test('exactly 70 pending runs is not reported', async () => {
   await dedupe(args);
   assert.doesNotMatch(calls.log.join(), /::warning::/);
 });
+
+test('a duplicate is cancelled only while the run kept for its head is still waiting', async () => {
+  // An ignored label's run sits a second as pending in its own group, then ends;
+  // it must not be the reason the real `test:run` run gets cancelled.
+  const w = world({ listWaitingRuns: async () => [run(2), run(3)] });
+  w.statuses.set(2, 'completed');
+  const result = await dedupe(w.args);
+  assert.deepEqual(w.calls.cancelled, []);
+  assert.deepEqual(result.cancelled, []);
+});

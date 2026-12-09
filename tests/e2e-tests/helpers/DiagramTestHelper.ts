@@ -15,6 +15,10 @@ import { dismissStarterGalleryIfPresent } from './starterGallery.js';
 // The starter gallery mounts after the editor input appears; wait this long for
 // it before deciding it is not coming. Ends early when it appears.
 const STARTER_GALLERY_APPEAR_MS = 10_000;
+// Editor.vue validates 1 s after the last change, asynchronously (PlantUML via
+// its renderer); an error for the final source shows within this window.
+const VALIDATION_SETTLE_WINDOW_MS = 6_000;
+const VALIDATION_POLL_MS = 250;
 
 export class DiagramTestHelper {
   constructor(
@@ -96,7 +100,8 @@ export class DiagramTestHelper {
     
     await editor.pressSequentially(code);
     // No fixed wait after typing: callers assert the validation result with
-    // verifyErrorVisible / verifyErrorCleared, which retry until it settles.
+    // verifyErrorVisible (retries until shown) or verifyErrorCleared (watches
+    // through the validation window).
     console.log('✓ Code entered in CodeMirror editor');
   }
 
@@ -198,6 +203,15 @@ export class DiagramTestHelper {
     const frame = this.editorPage.getMacroEditorFrame();
     const errorContainer = frame.locator('.error-container');
     await expect(errorContainer).not.toBeVisible({ timeout: 5000 });
+    // Editor.vue clears the error on every code change, then validates after
+    // a 1 s debounce (PlantUML through its renderer). Hidden right after
+    // typing proves nothing, so require it to stay hidden until validation of
+    // the final source has had time to finish and restore an error.
+    const deadline = Date.now() + VALIDATION_SETTLE_WINDOW_MS;
+    while (Date.now() < deadline) {
+      expect(await errorContainer.isVisible(), 'syntax error came back after validation').toBe(false);
+      await this.page.waitForTimeout(VALIDATION_POLL_MS);
+    }
     console.log('✓ Error cleared');
   }
 

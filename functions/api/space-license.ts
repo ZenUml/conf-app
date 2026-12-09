@@ -30,7 +30,6 @@ function validateAdminAuth(request: Request, env: Env): boolean {
   return parts[1] === env.ADMIN_API_SECRET;
 }
 
-/** The SPACE_LICENSE_KV key of a space licence; with an accountId, of a user-scoped extension. */
 export function licenseKey(cloudId: string, spaceKey: string, userAccountId?: string): string {
   return userAccountId
     ? `license:${cloudId}:${spaceKey}:${userAccountId}`

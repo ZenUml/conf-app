@@ -25,7 +25,10 @@ export default async function (features: string[]) {
 
     if (!response.ok) {
       console.error("HTTP Error:", response.status, response.statusText);
-      trackEvent(response.statusText, 'get_feature_flags', 'error');
+      trackEvent(response.statusText, 'get_feature_flags', 'error', {
+        error_kind: 'http',
+        http_status: response.status,
+      });
       return {};
     }
 
@@ -34,7 +37,20 @@ export default async function (features: string[]) {
     return data;
   } catch (error) {
     console.error("Fetching feature flags failed:", error);
-    trackEvent(serializeError(error), 'get_feature_flags', 'error');
+    if (error instanceof TypeError) {
+      // The request never reached our backend: the browser was offline, or a
+      // local network or proxy dropped it. Cloudflare records no 5xx for real
+      // browser requests to /feature-flags (#1128), and the lookup fails open,
+      // so this is a warning, not a product error. It is still recorded
+      // (10% sampled, stamped with sample_rate) so a rise stays visible.
+      trackEvent(serializeError(error), 'get_feature_flags', 'warning', {
+        error_kind: 'network',
+      });
+    } else {
+      trackEvent(serializeError(error), 'get_feature_flags', 'error', {
+        error_kind: 'other',
+      });
+    }
     return {};
   }
 }

@@ -8,8 +8,11 @@ import { variantForAppId, isHoldout, USAGE_PRODUCTS, SHARED_USAGE, samplePageTit
 import { chooseMostActiveSpace } from './sample-page-space';
 import { trackSamplePageEvent } from './sample-page-analytics';
 
-// One sample page per site, created asApp when the app is newly installed.
+// One sample page per site, created asApp when the app is newly installed
+// (lifecycle trigger), or later on an existing installation that never started
+// (scheduled backfill, paced by a backfill rule of the same flag).
 // Design: docs/superpowers/specs/2026-12-07-sample-page-new-install-design.md
+// Backfill: docs/superpowers/specs/2026-12-09-sample-page-existing-installs.md
 //
 // Marker (Forge KVS, per installation), key MARKER_KEY:
 //   { state: 'claimed', at }                         an invocation is working
@@ -25,6 +28,13 @@ import { trackSamplePageEvent } from './sample-page-analytics';
 
 export const MARKER_KEY = 'sample-page:site';
 export const FLAG_ID = 'sample-page-enabled';
+// Backfill runs only for a site whose flag evaluation matched a rule with this
+// word in its name. The 'Everyone' rule that turns the page on for new
+// installs therefore never starts a backfill; each batch of existing sites is
+// a separate rule (installContext is one of ...) placed above it.
+export const BACKFILL_RULE_PATTERN = /backfill/i;
+export const TRIGGER_INSTALLED = 'installed';
+export const TRIGGER_BACKFILL = 'backfill';
 // Neutral name: the label shows on every variant's page, Diagramly included.
 export const SAMPLE_LABEL = 'sample-diagrams';
 export const PAGE_PROPERTY_KEY = 'sample-diagrams';
@@ -52,15 +62,16 @@ function log(event, fields) {
   console.log(JSON.stringify({ event: `sample_page_${event}`, ...fields }));
 }
 
-async function isFlagOn(installContext, environmentType) {
+// installed: plain flag value. backfill: on only when a backfill rule
+// matched (see BACKFILL_RULE_PATTERN).
+async function isFlagOn(installContext, environmentType, trigger = TRIGGER_INSTALLED) {
   const flags = new FeatureFlags();
   try {
     await flags.initialize({ environment: String(environmentType || 'development').toLowerCase() });
-    return flags.checkFlag(
-      { identifiers: { installContext }, attributes: { installContext } },
-      FLAG_ID,
-      false,
-    );
+    const user = { identifiers: { installContext }, attributes: { installContext, trigger } };
+    if (trigger !== TRIGGER_BACKFILL) return flags.checkFlag(user, FLAG_ID, false);
+    const result = flags.getFlag(user, FLAG_ID);
+    return !!(result && result.value && BACKFILL_RULE_PATTERN.test(String(result.matchedRule || '')));
   } catch (e) {
     log('flag_error', { error: String(e && e.message) });
     return false;
@@ -140,7 +151,7 @@ async function siteHasSamplePage(variant) {
   return false;
 }
 
-function buildAdf(variant, macros, idToContentId, appCtx) {
+function buildAdf(variant, macros, idToContentId, appCtx, trigger) {
   const forge = {
     appId: appCtx.appAri && appCtx.appAri.appId,
     environmentId: appCtx.environmentAri && appCtx.environmentAri.environmentId,
@@ -160,9 +171,13 @@ function buildAdf(variant, macros, idToContentId, appCtx) {
     );
   }
   content.push(heading(2, 'About this page'));
+  const origin =
+    trigger === TRIGGER_BACKFILL
+      ? `created by the ${variant.appLabel} app for this site`
+      : `created by the ${variant.appLabel} app when it was installed on this site`;
   content.push(
     paragraph(
-      `This sample page was created by the ${variant.appLabel} app when it was installed on this site, so your team can see working diagrams and copy them. It is created once per site. If you delete it, we will not recreate it.`,
+      `This sample page was ${origin}, so your team can see working diagrams and copy them. It is created once per site. If you delete it, we will not recreate it.`,
     ),
   );
   return { type: 'doc', version: 1, content };
@@ -172,7 +187,7 @@ export function samplePageTitle(variant) {
   return `Sample diagrams from ${variant.appLabel}`;
 }
 
-async function createSamplePage(variant, space) {
+async function createSamplePage(variant, space, trigger) {
   const title = samplePageTitle(variant);
   const draft = await createDraftPage(space.id, title);
   if (!draft.ok) throw new StepError('draft', draft.status, draft.detail);
@@ -185,7 +200,7 @@ async function createSamplePage(variant, space) {
     idToContentId[macro.id] = cc.contentId;
   }
 
-  const adf = buildAdf(variant, variant.macros, idToContentId, getAppContext());
+  const adf = buildAdf(variant, variant.macros, idToContentId, getAppContext(), trigger);
   const published = await publishDraft(draft.pageId, space.id, adf, title, 'Sample page published');
   if (!published.ok) throw new StepError('publish', published.status, published.detail);
   return String(published.pageId);
@@ -224,25 +239,26 @@ function siteId(context) {
   return context.cloudId || String(context.installContext || '').split('/').pop() || null;
 }
 
-function baseProps(variant, context, event) {
+function baseProps(variant, context, event, trigger) {
   return {
     product_type: variant.productType,
     cloud_id: siteId(context),
     installation_id: (event && event.id) || null,
+    trigger,
   };
 }
 
-async function finishSkipped(reason, variant, context, event, terminal, extra = {}) {
+async function finishSkipped(reason, variant, context, event, terminal, extra = {}, trigger = TRIGGER_INSTALLED) {
   if (terminal) {
     await kvs.set(MARKER_KEY, { state: 'skipped', reason, at: new Date(Date.now()).toISOString() });
   }
   await trackSamplePageEvent(
     'sample_page_skipped',
     distinctIdFor(event, context),
-    { ...baseProps(variant, context, event), reason, ...extra },
+    { ...baseProps(variant, context, event, trigger), reason, ...extra },
     [String(context.installContext), reason],
   );
-  log('skipped', { reason, installContext: context.installContext });
+  log('skipped', { reason, trigger, installContext: context.installContext });
   return { outcome: 'skipped', reason };
 }
 
@@ -272,15 +288,67 @@ export async function handleInstalled(event, context = {}) {
     return { outcome: 'no_install_context' };
   }
 
-  if (!(await isFlagOn(installContext, appCtx.environmentType))) {
+  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_INSTALLED))) {
     return finishSkipped('flag_off', variant, context, event, false);
   }
+  return runSamplePage({ trigger: TRIGGER_INSTALLED, event, context, retryCount, variant, appCtx });
+}
 
+// Scheduled trigger, once per installation per interval. Forge calls it with
+// (request, context): request.context.cloudId, context.installContext; there
+// is no event and no retry (an error is dropped). Cheap no-op first: a site
+// with any marker costs one KVS read and nothing else, and a site outside a
+// backfill rule costs one flag evaluation and sends no event.
+export async function handleBackfill(request, context = {}) {
+  const appCtx = getAppContext();
+  const variant = variantForAppId(appCtx && appCtx.appAri && appCtx.appAri.appId);
+  if (!variant) return { outcome: 'unsupported_variant' };
+  const installContext = context && context.installContext;
+  if (!installContext) {
+    log('no_install_context', { trigger: TRIGGER_BACKFILL, contextKeys: Object.keys(context || {}) });
+    return { outcome: 'no_install_context' };
+  }
+  const marker = await kvs.get(MARKER_KEY);
+  if (marker) {
+    // 'failed' is terminal for the backfill: the install path or an earlier
+    // tick already used up its attempts.
+    if (TERMINAL.has(marker.state) || marker.state === 'failed') {
+      log('backfill_noop', { reason: 'marker', state: marker.state });
+      return { outcome: 'already_done', state: marker.state };
+    }
+    const age = Date.now() - Date.parse(marker.at || 0);
+    if (Number.isFinite(age) && age < CLAIM_STALE_MS) return { outcome: 'in_progress' };
+  }
+  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_BACKFILL))) {
+    log('backfill_noop', { reason: 'flag_off' });
+    return { outcome: 'flag_off' };
+  }
+  const cloudId = (request && request.context && request.context.cloudId) || context.cloudId;
+  const installationId = appCtx.installationAri && appCtx.installationAri.installationId;
+  log('backfill_invoked', { installContext, cloudId, installationId, markerState: marker && marker.state });
+  return runSamplePage({
+    trigger: TRIGGER_BACKFILL,
+    event: installationId ? { id: installationId } : null,
+    context: { ...context, cloudId },
+    retryCount: (marker && marker.attempts) || 0,
+    variant,
+    appCtx,
+  });
+}
+
+// The pipeline shared by both triggers: claim, guards, holdout, create.
+// retryCount: Forge's retry count (installed) or attempts already made by
+// earlier ticks (backfill).
+async function runSamplePage({ trigger, event, context, retryCount, variant, appCtx }) {
+  const installContext = context.installContext;
+  const backfill = trigger === TRIGGER_BACKFILL;
+  const skip = (reason, terminal, extra = {}) => finishSkipped(reason, variant, context, event, terminal, extra, trigger);
+  const fail = (e, guards) => retryOrFail(e, retryCount, variant, context, event, guards, trigger);
   let blocking;
   try {
     blocking = await claim();
   } catch (e) {
-    return retryOrFail(e, retryCount, variant, context, event, null);
+    return fail(e, null);
   }
   let guards = null;
   if (blocking) {
@@ -295,7 +363,11 @@ export async function handleInstalled(event, context = {}) {
     // keep the guard result, so content orphaned by the failed attempt cannot
     // turn into an existing_usage skip.
     guards = blocking.guards || null;
-    await kvs.set(MARKER_KEY, { state: 'claimed', at: new Date(Date.now()).toISOString(), guards });
+    // attempts: the backfill's own count, kept so a tick that dies after the
+    // takeover cannot reset it.
+    const takeover = { state: 'claimed', at: new Date(Date.now()).toISOString(), guards };
+    if (blocking.attempts) takeover.attempts = blocking.attempts;
+    await kvs.set(MARKER_KEY, takeover);
   }
 
   if (!guards) {
@@ -305,26 +377,28 @@ export async function handleInstalled(event, context = {}) {
       // search below would come back empty and look like a new site.
       const choice = await chooseMostActiveSpace(Date.now());
       if (choice.pagesSeen === 0) {
-        if (retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
-        return finishSkipped('no_space', variant, context, event, true);
+        // Only a fresh install can be waiting for the app user to see
+        // content; an existing installation that sees no pages has none.
+        if (!backfill && retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
+        return skip('no_space', true);
       }
       // Sample page first: its diagrams would otherwise read as usage.
-      if (await siteHasSamplePage(variant)) return finishSkipped('existing_sample_page', variant, context, event, true);
+      if (await siteHasSamplePage(variant)) return skip('existing_sample_page', true);
       const usage = await findExistingUsage();
       if (usage) {
-        return finishSkipped('existing_usage', variant, context, event, true, {
+        return skip('existing_usage', true, {
           existing_product: usage.product,
           existing_via: usage.via,
         });
       }
-      if (!choice.space) return finishSkipped('no_space', variant, context, event, true);
+      if (!choice.space) return skip('no_space', true);
       guards = { space: choice.space, editors: choice.editors };
     } catch (e) {
-      return retryOrFail(e, retryCount, variant, context, event, null);
+      return fail(e, null);
     }
     // Holdout last, so both arms are sites that would get a page.
     if (isHoldout(installContext) && !holdoutDisabledForTesting(appCtx.environmentType)) {
-      return finishSkipped('holdout', variant, context, event, true, {
+      return skip('holdout', true, {
         group: 'holdout',
         space_key: guards.space.key,
         editors_30d: guards.editors,
@@ -334,9 +408,9 @@ export async function handleInstalled(event, context = {}) {
 
   let pageId;
   try {
-    pageId = await createSamplePage(variant, guards.space);
+    pageId = await createSamplePage(variant, guards.space, trigger);
   } catch (e) {
-    return retryOrFail(e, retryCount, variant, context, event, guards);
+    return fail(e, guards);
   }
 
   // The page exists from here on. Nothing below may trigger a retry, or a
@@ -352,7 +426,7 @@ export async function handleInstalled(event, context = {}) {
     'sample_page_created',
     distinctIdFor(event, context),
     {
-      ...baseProps(variant, context, event),
+      ...baseProps(variant, context, event, trigger),
       group: 'treatment',
       space_key: guards.space.key,
       page_id: pageId,
@@ -360,15 +434,21 @@ export async function handleInstalled(event, context = {}) {
     },
     [String(context.installContext), pageId],
   );
-  log('created', { installContext, pageId, spaceKey: guards.space.key, editors: guards.editors });
+  log('created', { trigger, installContext, pageId, spaceKey: guards.space.key, editors: guards.editors });
   return { outcome: 'created', pageId, spaceKey: guards.space.key };
 }
 
 // guards: null when the guards have not passed yet (the retry re-checks them
 // and re-claims atomically), else { space, editors } carried to the retry.
-async function retryOrFail(error, retryCount, variant, context, event, guards) {
-  log('attempt_failed', { retryCount, step: error && error.step, error: String(error && error.message) });
+// Backfill has no Forge retry: the marker keeps the attempt count and the
+// next tick takes it over.
+async function retryOrFail(error, retryCount, variant, context, event, guards, trigger = TRIGGER_INSTALLED) {
+  log('attempt_failed', { trigger, retryCount, step: error && error.step, error: String(error && error.message) });
   const at = new Date(Date.now()).toISOString();
+  if (trigger === TRIGGER_BACKFILL && retryCount < MAX_RETRIES) {
+    await kvs.set(MARKER_KEY, { state: 'retry_pending', at, guards, attempts: retryCount + 1 }).catch(() => {});
+    return { outcome: 'retry_pending', step: error && error.step };
+  }
   if (retryCount < MAX_RETRIES) {
     if (guards) {
       await kvs.set(MARKER_KEY, { state: 'retry_pending', at, guards }).catch(() => {});
@@ -386,7 +466,7 @@ async function retryOrFail(error, retryCount, variant, context, event, guards) {
     'sample_page_skipped',
     distinctIdFor(event, context),
     {
-      ...baseProps(variant, context, event),
+      ...baseProps(variant, context, event, trigger),
       reason: 'failed',
       failed_step: (error && error.step) || 'unknown',
       http_status: (error && error.status) || null,
@@ -435,4 +515,5 @@ export async function handleRemoved(event, context = {}) {
 }
 
 export const installedHandler = handleInstalled;
+export const backfillHandler = handleBackfill;
 export const removedHandler = handleRemoved;

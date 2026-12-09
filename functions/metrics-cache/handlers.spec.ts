@@ -119,4 +119,89 @@ describe('metrics cache authenticated compatibility handlers', () => {
     await expect(response.json()).resolves.toMatchObject({ ignored: 'snapshot-managed' });
     expect(testEnv._metrics.put).not.toHaveBeenCalled();
   });
+
+  describe('while production D1 is stalled by another reader', () => {
+    // Reproduced 2026-12-09 on the dev D1: one 17 s read made 13 of 14
+    // concurrent `SELECT 1` fail with this error. Every /metrics-cache burst
+    // since 11-25 lined up with such a read on conf-zenuml-prod.
+    const overloaded = () => {
+      throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+    };
+    const withSite: ForgeRequestData = {
+      forgeContext: { ...data.forgeContext, siteUrl: 'https://tenant.atlassian.net' },
+    };
+
+    it('answers a query from the FIT siteUrl without reading D1', async () => {
+      const testEnv = env();
+      testEnv.DB.prepare = vi.fn(overloaded);
+      testEnv._values.set('metrics:tenant:lite', JSON.stringify({
+        domain: 'tenant',
+        spaces: { ENG: { space: 'ENG', total: 0 } },
+      }));
+      const request = new Request(
+        'https://example.test/metrics-cache/query?contract=2&domain=tenant&addonKey=com.zenuml.confluence-addon-lite&space=ENG',
+        { headers: { Authorization: 'Bearer verified' } },
+      );
+
+      const response = await query({ request, env: testEnv, data: withSite });
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ mode: 'legacy', metrics: { space: 'ENG' } });
+      expect(testEnv.DB.prepare).not.toHaveBeenCalled();
+    });
+
+    it('accepts an update from the FIT siteUrl without reading D1', async () => {
+      const testEnv = env();
+      testEnv.DB.prepare = vi.fn(overloaded);
+      const request = new Request(
+        'https://example.test/metrics-cache/update?addonKey=com.zenuml.confluence-addon-lite',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer verified', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            domain: 'tenant',
+            space: 'ENG',
+            metrics: {
+              total: 1, sequence: 1, graph: 0, openapi: 0,
+              mermaid: 0, plantuml: 0, unknown: 0,
+            },
+          }),
+        },
+      );
+
+      const response = await update({ request, env: testEnv, data: withSite });
+
+      expect(response.status).toBe(200);
+      expect(testEnv._metrics.put).toHaveBeenCalledWith('metrics:tenant:lite', expect.any(String), expect.anything());
+      expect(testEnv.DB.prepare).not.toHaveBeenCalled();
+    });
+
+    it('still rejects a domain hint that differs from the FIT siteUrl', async () => {
+      const testEnv = env();
+      testEnv.DB.prepare = vi.fn(overloaded);
+      const request = new Request(
+        'https://example.test/metrics-cache/query?contract=2&domain=other&space=ENG',
+        { headers: { Authorization: 'Bearer verified' } },
+      );
+
+      const response = await query({ request, env: testEnv, data: withSite });
+
+      expect(response.status).toBe(403);
+      expect(testEnv._metrics.get).not.toHaveBeenCalled();
+    });
+
+    it('without a siteUrl it still resolves the domain from D1, so the stall surfaces as 500', async () => {
+      const testEnv = env();
+      testEnv.DB.prepare = vi.fn(overloaded);
+      const request = new Request(
+        'https://example.test/metrics-cache/query?contract=2&domain=tenant&space=ENG',
+        { headers: { Authorization: 'Bearer verified' } },
+      );
+
+      const response = await query(context(request, testEnv));
+
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({ error: 'Internal Server Error' });
+    });
+  });
 });

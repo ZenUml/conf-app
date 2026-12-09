@@ -217,7 +217,7 @@ export const APPS = {
         // the build carries no trigger rather than relying on the flag.
         description: 'Remove the sample-page triggers and functions (Full gets no sample page yet)',
         yqEvalExpr:
-          'del(.modules.function[] | select(.key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
+          'del(.modules.function[] | select(.key == "samplePageInstalledFn" or .key == "samplePageRemovedFn" or .key == "samplePageBackfillFn")) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger")) | del(.modules.scheduledTrigger[] | select(.key == "sample-page-backfill-daily"))',
       },
       {
         description: 'Point embed deeplink autoConvert matcher at conf-full.zenuml.com',
@@ -451,7 +451,7 @@ export const APPS = {
       {
         description: 'Remove Lite snapshot, Diagramly demo schedules and the sample-page triggers from AsyncAPI',
         yqEvalExpr:
-          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn" or .key == "samplePageInstalledFn" or .key == "samplePageRemovedFn")) | del(.modules.scheduledTrigger) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
+          'del(.modules.function[] | select(.key == "createDemoPage" or .key == "createDemoPageScheduled" or .key == "macroCountSnapshotFn" or .key == "liteFullConversionFn" or .key == "fullPresenceFn" or .key == "samplePageInstalledFn" or .key == "samplePageRemovedFn" or .key == "samplePageBackfillFn")) | del(.modules.scheduledTrigger) | del(.modules.trigger[] | select(.key == "sample-page-installed-trigger" or .key == "sample-page-removed-trigger"))',
       },
     ],
     sites: {

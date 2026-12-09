@@ -24,10 +24,13 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
     const body = await request.json() as Record<string, any>;
     captureUninstalledMessage(body.key, body.clientKey, body.baseUrl);
 
+    // Validate before any write: an unparseable baseUrl throws here and leaves
+    // no record, as it did before the canonical write moved first (#1501).
+    const domain = body.baseUrl ? new URL(body.baseUrl).hostname : 'unknown';
+
     // The canonical record first: it must not depend on Zaraz or the legacy write.
     recordAnalyticsEvent({ waitUntil }, env as any, normalizeUninstallAnalyticsEvent(body), body);
 
-    const domain = body.baseUrl ? new URL(body.baseUrl).hostname : 'unknown';
     waitUntil(
       postData(body.eventType || 'uninstalled', body.key, body.clientKey, domain).catch((e: unknown) => {
         console.log(`Zaraz uninstall event failed: ${e}`);

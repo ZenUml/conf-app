@@ -1,7 +1,7 @@
 import { Transaction } from '@codemirror/state';
 import type { Text } from '@codemirror/state';
 import { diffChars, diffLines } from 'diff';
-import { trackAnalyticsEvent } from './trackAnalyticsEvent';
+import { trackAnalyticsEvent, trackBeforeCommit } from './trackAnalyticsEvent';
 import { readCopyAttribution } from './copyAttribution';
 import type { CopyAttributionMarker } from './copyAttribution';
 import type { AnalyticsProperties } from './types';
@@ -163,6 +163,7 @@ type EditorMutationSessionConfig = {
 type EditorMutationSessionDependencies = {
   now: () => number;
   track: (event: AnalyticsEventName, properties: AnalyticsProperties) => void;
+  trackBeforeCommit: (event: AnalyticsEventName, properties: AnalyticsProperties) => Promise<void>;
   readAttribution: typeof readCopyAttribution;
 };
 
@@ -221,6 +222,7 @@ export function startEditorMutationSession(
     dependencies: {
       now: dependencies.now ?? Date.now,
       track: dependencies.track ?? trackAnalyticsEvent,
+      trackBeforeCommit: dependencies.trackBeforeCommit ?? trackBeforeCommit,
       readAttribution: dependencies.readAttribution ?? readCopyAttribution,
     },
   };
@@ -300,12 +302,20 @@ export function getEditorMutationSummary(): Partial<AnalyticsProperties> {
   };
 }
 
+/**
+ * Both lifecycle events end the editor session, and the editor can be closed
+ * right after (a failed Publish with local-first-sync-enabled commits by
+ * view.submit / view.close). Sent by sendBeacon (trackBeforeCommit); a caller
+ * that commits awaits the returned promise first. A batched send was still
+ * being enriched when the iframe went away: full-stg 2026-12-09, no request
+ * carried macro_save_failed.
+ */
 export function trackEditorMutationLifecycleEvent(
   event: 'macro_edit_cancelled' | 'macro_save_failed',
   failureReason?: string,
-): boolean {
-  if (!activeSession) return false;
-  activeSession.dependencies.track(event, {
+): Promise<void> {
+  if (!activeSession) return Promise.resolve();
+  return activeSession.dependencies.trackBeforeCommit(event, {
     feature_area: 'macro',
     surface: 'editor',
     macro_type: activeSession.macroType,
@@ -313,7 +323,6 @@ export function trackEditorMutationLifecycleEvent(
     ...getEditorMutationSummary(),
     ...(failureReason ? { failure_reason: failureReason.substring(0, 200) } : {}),
   });
-  return true;
 }
 
 /**

@@ -2,6 +2,7 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
+import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
@@ -1259,7 +1260,7 @@ async function maybeRevealPlacedMacro(
   diagramType: string | undefined,
 ) {
   try {
-    const { claimReveal, revealThisMacro, followThisMacro } = await import('@/utils/byline/revealDiagram');
+    const { claimReveal, revealThisMacro, followThisMacro, settled } = await import('@/utils/byline/revealDiagram');
     const ageMs = claimReveal(pageId, customContentId);
     if (ageMs === null) return;
 
@@ -1284,21 +1285,6 @@ async function maybeRevealPlacedMacro(
   }
 }
 
-/** Resolve once the document has held the same height twice in a row, or at the deadline. */
-function settled(deadlineMs = 4000, quietMs = 250): Promise<void> {
-  return new Promise(resolve => {
-    const started = Date.now();
-    let last = -1;
-    const tick = () => {
-      const h = document.documentElement.scrollHeight;
-      if (h === last || Date.now() - started > deadlineMs) return resolve();
-      last = h;
-      window.setTimeout(tick, quietMs);
-    };
-    window.setTimeout(tick, quietMs);
-  });
-}
-
 // Main function to orchestrate the two-phase loading
 async function main() {
   // Phase 1: Critical path rendering
@@ -1309,6 +1295,9 @@ async function main() {
     await loadHeavyComponents(criticalData);
     if (!criticalData.feedbackHandled) {
       const context = await initForgeContext();
+      // A page opened from a link to one diagram scrolls to it. Run here, not at the
+      // end of loadHeavyComponents, which returns early for a cached sequence diagram.
+      void revealFromDiagramLink(context);
       const { installFeedbackHost } = await import('@/features/feedback/mountFeedback');
       installFeedbackHost(context);
     }
@@ -1463,7 +1452,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: 'no_create_permission'): Promise<void> {
+async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
   const diagram: any = store.state.diagram;
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
@@ -1478,6 +1467,7 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, failure?: '
     configReferencesContent: !!(originalCustomContentId || originalConfigUuid),
     error,
     failure,
+    sentBeforeCommit: saveFailedSent,
   });
   if (result === 'not-committable') {
     // A copied or legacy macro: stay open with the neutral line (Header.vue
@@ -1579,7 +1569,8 @@ EventBus.$on('save', async () => {
           : error instanceof Error
             ? error.name
             : 'unknown_error';
-    trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // Sent now; awaited (bounded) before a release-3 commit closes the editor.
+    const saveFailedSent = trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
     // local-first-sync-enabled OFF = release 2, verbatim (division decision
     // 2026-12-05): no probe before the transient check, the byline editor
     // gets the same toast as every other editor.
@@ -1673,7 +1664,7 @@ EventBus.$on('save', async () => {
     // macro is committed and the editor closes; the author's browser syncs it
     // later. E1 commits too, with state Failed (review item 9). Nothing runs
     // after the commit.
-    await commitSequencePublishAfterFailedWrite(error, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
+    await commitSequencePublishAfterFailedWrite(error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 

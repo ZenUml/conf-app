@@ -390,6 +390,7 @@ import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { buildDiagramDeeplink, newlyCreatedId } from '@/utils/embedDeeplink'
 import { BYLINE_MODAL_ORIGIN } from '@/utils/paywall/modalOrigin'
 import { writeClipboard } from '@/utils/clipboard'
+import { withDeadline } from '@/lib/withTimeout'
 
 /** Drives nothing in the template any more — the picker renders immediately
  *  rather than behind a skeleton (see the empty-state comment) — but the list
@@ -695,11 +696,6 @@ let openedTracked = false
  */
 const PLACEMENT_WAIT_MS = 2500
 
-/** Resolve `undefined` rather than hang past `ms`, while letting the original
- *  promise keep running — a late answer is still worth applying. */
-function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
-  return Promise.race([p, new Promise<undefined>(r => setTimeout(() => r(undefined), ms))])
-}
 
 async function loadDiagrams() {
   let health: ListingHealth = LISTING_TOTAL_FAILURE
@@ -709,7 +705,9 @@ async function loadDiagrams() {
     // so the wall-clock cost is the slower of them rather than their sum.
     const placement = scanPlacement()
     const responses = await globals.apWrapper.listPageDiagramContents(pageId)
-    await withDeadline(placement, PLACEMENT_WAIT_MS)
+    // Resolve `undefined` rather than hang past the bound, while letting the
+    // original promise keep running — a late answer is still worth applying.
+    await withDeadline(placement, PLACEMENT_WAIT_MS, undefined)
     health = summarizeListing(responses)
     diagrams.value = parsePageDiagrams(responses)
     // An unreadable page is NOT an empty page. The create path still works, so

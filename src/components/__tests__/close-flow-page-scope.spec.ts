@@ -54,7 +54,6 @@ function makeStore() {
         styles: {}, mermaidCode: '', plantUmlCode: '', graphXml: '', isNew: false, updatedAt: 0,
       } as any,
       error: null,
-      onElementClick: () => {},
     } as any,
   });
 }

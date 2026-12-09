@@ -3,7 +3,6 @@ import {
   getSessionReplayConfig,
   mapEnvironment,
   FULL_FLAG,
-  SAMPLED_FLAG,
 } from './sessionReplayFlags'
 
 function fakeClient(flags: Record<string, boolean>) {
@@ -34,7 +33,7 @@ describe('mapEnvironment', () => {
 
 describe('getSessionReplayConfig (Forge feature flags)', () => {
   it('initializes with installContext + lowercased environment', async () => {
-    const client = fakeClient({ [SAMPLED_FLAG]: true })
+    const client = fakeClient({ [FULL_FLAG]: true })
     await getSessionReplayConfig({
       createClient: async () => client,
       getForgeContext: async () => FORGE_CONTEXT,
@@ -51,36 +50,24 @@ describe('getSessionReplayConfig (Forge feature flags)', () => {
     expect(client.shutdown).toHaveBeenCalledOnce()
   })
 
-  it('targeted full capture wins → 100% even when the general flag is off', async () => {
-    const client = fakeClient({ [FULL_FLAG]: true, [SAMPLED_FLAG]: false })
+  it('targeted install → 100%', async () => {
     const result = await getSessionReplayConfig({
-      createClient: async () => client,
+      createClient: async () => fakeClient({ [FULL_FLAG]: true }),
       getForgeContext: async () => FORGE_CONTEXT,
     })
     expect(result).toEqual({ percent: 100, source: 'targeted' })
-    // Short-circuits before consulting the general rollout flag.
-    expect(client.checkFlag).toHaveBeenCalledWith(FULL_FLAG, false)
-    expect(client.checkFlag).not.toHaveBeenCalledWith(SAMPLED_FLAG, false)
   })
 
-  it('general rollout cohort → 100% (the rollout % is the live rate)', async () => {
+  it('not targeted → off (0%)', async () => {
     const result = await getSessionReplayConfig({
-      createClient: async () => fakeClient({ [FULL_FLAG]: false, [SAMPLED_FLAG]: true }),
-      getForgeContext: async () => FORGE_CONTEXT,
-    })
-    expect(result).toEqual({ percent: 100, source: 'sampled' })
-  })
-
-  it('neither flag set → off (0%)', async () => {
-    const result = await getSessionReplayConfig({
-      createClient: async () => fakeClient({ [FULL_FLAG]: false, [SAMPLED_FLAG]: false }),
+      createClient: async () => fakeClient({ [FULL_FLAG]: false }),
       getForgeContext: async () => FORGE_CONTEXT,
     })
     expect(result).toEqual({ percent: 0, source: 'off' })
   })
 
   it('fails closed (0%) when there is no cloudId — standalone / non-Forge', async () => {
-    const client = fakeClient({ [SAMPLED_FLAG]: true })
+    const client = fakeClient({ [FULL_FLAG]: true })
     const result = await getSessionReplayConfig({
       createClient: async () => client,
       getForgeContext: async () => ({ accountId: 'a', environmentType: 'PRODUCTION' }),

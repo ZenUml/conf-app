@@ -490,7 +490,7 @@ export type InlineEditRejection =
 
 // Effective Session Replay policy stamped on analytics events. `authoring`
 // means a sampled macro create/edit start requested recording independently of
-// the Forge flag cohort. See macro_create_started / macro_edit_started below.
+// the Forge targeting flag. See macro_create_started / macro_edit_started below.
 // `plan_usage_page` is the same kind of hardcoded override, in the opposite
 // direction from the page-banner's hardcoded 0% — see _initMixpanel in
 // trackAnalyticsEvent.ts. `fullscreen` is a third of that kind: the modal is
@@ -506,7 +506,6 @@ export type InlineEditRejection =
 // reserved for "the flag/policy said off".
 export type SessionReplayEventSource =
   | "targeted"
-  | "sampled"
   | "authoring"
   // First empty new macro of a browser on a site (editor_template_gallery_opened
   // with template_gallery_trigger "auto_first_open"): always recorded.

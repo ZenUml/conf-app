@@ -334,12 +334,6 @@ describe("trackAnalyticsEvent", () => {
         flag: { percent: 100, source: "targeted" as const },
       },
       {
-        name: "sampled Forge flag",
-        context: { moduleKey: "zenuml-sequence-macro" },
-        event: "macro_viewed" as const,
-        flag: { percent: 100, source: "sampled" as const },
-      },
-      {
         name: "plan and usage override",
         context: { moduleKey: "zenuml-plan-usage-page" },
         event: "plan_usage_viewed" as const,
@@ -940,7 +934,7 @@ describe("trackAnalyticsEvent", () => {
     // Even if the flag would say record, the banner short-circuits to 0.
     vi.mocked(getSessionReplayConfig).mockResolvedValue({
       percent: 100,
-      source: "sampled",
+      source: "targeted",
     });
 
     await _awaitableTrackAnalyticsEvent("paywall_banner_shown", {

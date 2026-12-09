@@ -172,6 +172,27 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
     expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
   });
 
+  // Codex review on #1508: a 401/403 status alone is not an attachment denial.
+  // The backend also answers 401 when the Forge system token is missing and 403
+  // when the user read check failed (even on an upstream 5xx). Neither carries a
+  // Confluence PermissionException, and both must stay real failures.
+  it.each([
+    ['missing system token (401)', 'snapshot upload HTTP 401: missing x-forge-oauth-system header — not a valid app-token Forge request'],
+    ['missing Forge context (401)', 'snapshot upload HTTP 401: missing forge context (apiBaseUrl)'],
+    ['read check failed on an upstream 5xx (403)', 'snapshot upload HTTP 403: caller cannot access page 123 (read check 503)'],
+  ])('a 401/403 without a Confluence PermissionException (%s) stays snapshot_create_failed', async (_case, message) => {
+    const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
+    mockBuildSnapshot.mockReturnValue(snapshot);
+    mockUploadSnapshot.mockRejectedValue(new Error(message));
+
+    await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_create_failed', expect.objectContaining({
+      surface: 'editor', snapshot_trigger: 'save',
+    }));
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_backfill_skipped', expect.anything());
+  });
+
   it('a 5xx on save stays snapshot_create_failed', async () => {
     const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
     mockBuildSnapshot.mockReturnValue(snapshot);

@@ -6,17 +6,17 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
 ## Summary
 
 - **Measured limit is 5,000/hour, not 1,000.** A `GITHUB_TOKEN` probe read `limit=5000`, fixed hourly window (resets ~hh:01). A quiet hour (04:01–05:01, 3 pushes, 6 PR E2E) used **2,463**. See [Probe](#probe-what-the-limit-really-is).
-- **Budget runs out at peak.** On 2026-12-09 00:00–02:00 UTC (37 active PR branches, 46 pushes in hour 00), 10 of 10 sampled `PR test decision` failures and the sampled `PR validation`, `Run recovery`, `Render MCP Worker` and `Export modal` failures ended with `gh: API rate limit exceeded for installation`. Runs failed from 00:05 to 00:5x and again from 01:3x to 02:01.
+- **Budget runs out at peak.** On 2026-12-09 00:00–02:00 UTC (37 active PR branches, 46 pushes in hour 00), 10 of 10 sampled `PR test decision` failures and the sampled `PR validation`, `Run recovery`, `Render MCP Worker` and `Export modal` failures ended with `gh: API rate limit exceeded for installation`. By completion time, runs failed 00:52–00:59 and 01:36–02:01, each time until the hourly reset at hh:01.
 - **Demand, not one bad script.** At the hour-00 activity level, estimated demand is about **7,150 calls/hour** (01:01–01:36 the window emptied at a rate of ~8,500/hour) (table in [Budget estimate](#budget-estimate-30-prs-at-once)). The four largest consumers:
 
   | # | Consumer | Calls/hour at peak | Why |
   |---|---|---|---|
   | 1 | `PR test decision` sync | ~2,600 | 13–14 calls per run, ~4.8 runs per push (every label event re-runs it) |
-  | 2 | `main` pipeline wait loops + staging child | ~1,200 (probe: 24–35/min while a `main` run is active) |
-| 3 | PR E2E (parent wait + child) | ~840 (probe: 105–160 per E2E × 6/hour) | 5-second poll in `wait-for-e2e.mjs`; every E2E shard re-runs the 10-call decision check |
-  | 4 | PR-side decision re-checks (`PR checks`, `Export modal`, `PR validation`) | ~2,200 | the same 10-call `pr-decision.mjs check` runs 3–4 times per push |
-  
-- **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but 7,000 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
+  | 2 | PR-side decision re-checks (`PR checks`, `Export modal`, `PR validation`) | ~2,200 | the same 10-call `pr-decision.mjs check` runs 3–4 times per push |
+  | 3 | `main` pipeline (wait loops + staging child) | ~1,200 | probe: 24–35 calls/min while a `main` run is active; 5-second poll in `wait-for-e2e.mjs` |
+  | 4 | PR E2E (parent wait + child) | ~840 | probe: 105–160 per E2E × 6/hour; same 5-second poll; every shard re-runs the 10-call check |
+
+- **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but ~7,150 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
 - **Projected result:** phases 1–2 alone: ~2,000/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,800 reads/hour (36% of 5,000).
 - **Queueing:** only the Forge-slot jobs (`Deploy: Lite` + `E2E validation` and its child) keep the `conf-app-pr-slot` group. Gate, selection and authorization move out of the locked run (phase 4).
 

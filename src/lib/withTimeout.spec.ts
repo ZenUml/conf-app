@@ -42,6 +42,16 @@ describe('withTimeout', () => {
   });
 });
 
+describe('withTimeout when the timeout error factory throws', () => {
+  it('rejects with the thrown value instead of hanging on never-settling work', async () => {
+    const boom = new Error('factory failed');
+    const pending = withTimeout(new Promise(() => {}), 100, () => { throw boom; });
+    const result = expect(pending).rejects.toBe(boom);
+    await vi.advanceTimersByTimeAsync(100);
+    await result;
+  });
+});
+
 describe('withDeadline', () => {
   it('resolves with the work value and clears its timer', async () => {
     await expect(withDeadline(Promise.resolve('done'), 1_000, 'fallback')).resolves.toBe('done');

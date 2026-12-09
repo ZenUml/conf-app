@@ -17,7 +17,15 @@
 /** Reject with `onTimeout()` when `ms` elapses before `work` settles. Always clears its timer. */
 export function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(onTimeout()), ms);
+    const timer = setTimeout(() => {
+      // A throwing factory must still settle the promise: rethrown here it
+      // would escape the timer and leave a caller of hung work waiting forever.
+      try {
+        reject(onTimeout());
+      } catch (err) {
+        reject(err);
+      }
+    }, ms);
     work.then(
       (value) => { clearTimeout(timer); resolve(value); },
       (err: unknown) => { clearTimeout(timer); reject(err); },

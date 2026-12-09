@@ -542,8 +542,8 @@ export type SessionReplayStartCallOutcome =
  * `clarity_replay_outcome` super-property (no event of its own).
  * `started`         — clarity.start() was called (text and images masked,
  *                     no cookies, no account id).
- * `skipped_surface` — not an editor or fullscreen iframe.
- * `skipped_flag`    — `clarity-replay-enabled` is off for this user/site.
+ * `skipped_surface` — not an editor or fullscreen iframe, or no Confluence site.
+ * `skipped_variant` — Full or AsyncAPI (only Lite and Diagramly record).
  * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
  *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
  * `skipped_timeout` — no answer from the Worker within 2 s.
@@ -555,7 +555,7 @@ export type SessionReplayStartCallOutcome =
 export type ClarityReplayOutcome =
   | "started"
   | "skipped_surface"
-  | "skipped_flag"
+  | "skipped_variant"
   | "skipped_geo"
   | "skipped_timeout"
   | "skipped_unreachable"

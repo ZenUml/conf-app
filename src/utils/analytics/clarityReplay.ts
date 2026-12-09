@@ -21,14 +21,12 @@
  * forwards to s.clarity.ms. The manifest already allows https://*.zenuml.com,
  * so no egress host is added (an added host makes a major Forge version).
  *
- * Rollout: the `clarity-replay-enabled` Forge flag (Lite only). Other variants
- * have no such flag, so `checkFlag` returns the default false.
+ * Variants: Lite and Diagramly only; their Marketplace listings disclose Clarity.
  */
 import { getContext } from "@/model/globals/forgeGlobal";
-import { mapEnvironment } from "@/utils/forgeFlagEnvironment";
 import type { ClarityReplayOutcome } from "./catalog";
 
-export const CLARITY_FLAG = "clarity-replay-enabled";
+const RECORDED_VARIANTS = ["lite", "diagramly"];
 // Public project id (it appears in every page that runs Clarity).
 export const CLARITY_PROJECT_ID = "zg2ym7yzjh";
 export const CLARITY_PROXY = "https://stats.zenuml.com";
@@ -58,18 +56,6 @@ interface ForgeContextLike {
   };
 }
 
-interface FlagClient {
-  initialize(
-    user: {
-      attributes?: Record<string, string | number>;
-      identifiers?: { installContext?: string; accountId?: string };
-    },
-    config?: { environment: "development" | "staging" | "production" },
-  ): Promise<void>;
-  checkFlag(flagName: string, defaultValue?: boolean): boolean;
-  shutdown(): void;
-}
-
 interface ClarityLike {
   start(config: Record<string, unknown>): void;
   set(key: string, value: string): void;
@@ -85,7 +71,8 @@ export interface ClarityReplayDeps {
   /** Set by a host that knows it should be recorded (the insert-hint banner). */
   surface?: ClarityReplaySurface;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
-  createFlagClient?: () => Promise<FlagClient>;
+  /** Build variant; defaults to the PRODUCT_TYPE the bundle was built for. */
+  productType?: string;
   /** A boolean is accepted as allow/deny; a rejection counts as unreachable. */
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
@@ -124,11 +111,6 @@ function replaySiteType({ siteUrl, environmentType }: ForgeContextLike): "intern
   return undefined;
 }
 
-async function defaultCreateFlagClient(): Promise<FlagClient> {
-  const { FeatureFlags } = await import("@forge/bridge");
-  return new FeatureFlags() as unknown as FlagClient;
-}
-
 async function defaultFetchGeo(): Promise<GeoAnswer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
@@ -154,30 +136,6 @@ function defaultStorage(): StorageLike | null {
     return window.sessionStorage;
   } catch {
     return null;
-  }
-}
-
-async function isFlagOn(context: ForgeContextLike, createClient: () => Promise<FlagClient>): Promise<boolean> {
-  if (!context.cloudId) return false;
-  let client: FlagClient | undefined;
-  try {
-    client = await createClient();
-    await client.initialize(
-      {
-        attributes: { installContext: `ari:cloud:confluence::site/${context.cloudId}` },
-        identifiers: { accountId: context.accountId },
-      },
-      { environment: mapEnvironment(context.environmentType) },
-    );
-    return client.checkFlag(CLARITY_FLAG, false);
-  } catch {
-    return false;
-  } finally {
-    try {
-      client?.shutdown();
-    } catch {
-      // best-effort cleanup
-    }
   }
 }
 
@@ -276,10 +234,10 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     context = undefined;
   }
   const surface = deps.surface ?? clarityReplaySurface(context);
-  if (!context || !surface) return { outcome: "skipped_surface" };
-
-  if (!(await isFlagOn(context, deps.createFlagClient ?? defaultCreateFlagClient))) {
-    return { outcome: "skipped_flag" };
+  // No cloudId: a standalone or local build, not a Confluence iframe.
+  if (!context?.cloudId || !surface) return { outcome: "skipped_surface" };
+  if (!RECORDED_VARIANTS.includes(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
+    return { outcome: "skipped_variant" };
   }
 
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;

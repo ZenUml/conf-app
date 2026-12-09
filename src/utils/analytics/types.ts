@@ -289,8 +289,8 @@ export type AnalyticsProperties = {
   session_replay_source?: SessionReplayEventSource;
   session_replay_percent?: number;
   session_replay_start_call_outcome?: SessionReplayStartCallOutcome;
-  // Microsoft Clarity replay (editor + fullscreen iframes, behind the
-  // `clarity-replay-enabled` Forge flag). Registered as super-properties once
+  // Microsoft Clarity replay (editor + fullscreen iframes, Lite and
+  // Diagramly). Registered as super-properties once
   // per iframe, so no new event is sent. `clarity_session_id` joins a Mixpanel
   // event to its Clarity recording; set only when the outcome is 'started'.
   clarity_replay_outcome?: ClarityReplayOutcome;

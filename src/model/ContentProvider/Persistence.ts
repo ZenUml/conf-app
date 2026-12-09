@@ -198,8 +198,16 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
       //   attachments for content" (#1130). The user's own edit permission does
       //   not cover the app, so this is a site setting, the same no_write_permission
       //   the viewer backfill already skips.
+      //   Only a Confluence PermissionException proves that denial: the backend
+      //   also answers 401 when the Forge system token or context is missing,
+      //   and 403 when the user read check failed (even on an upstream 5xx).
+      //   Those carry no PermissionException and stay failures.
       // Anything else (5xx, transport, unexpected) stays snapshot_create_failed.
-      const skipReason = snapshotSkipReason(e);
+      const statusReason = snapshotSkipReason(e);
+      const skipReason =
+        statusReason === 'no_write_permission' && confluence_error_class !== 'PermissionException'
+          ? undefined
+          : statusReason;
       if (skipReason) {
         trackAnalyticsEvent('snapshot_backfill_skipped', {
           feature_area: 'macro',

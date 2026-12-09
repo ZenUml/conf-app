@@ -20,11 +20,31 @@ test('summarize keeps module keys, remotes, scopes and egress, sorted', () => {
   assert.deepEqual(summary, {
     licensing: true,
     modules: { 'confluence:pageBanner': ['x'], macro: ['a', 'b'] },
-    remotes: ['connect: compute, storage'],
+    remotes: [{ key: 'connect', baseUrl: null, operations: ['compute', 'storage'], storage: null, auth: {} }],
     scopes: ['read:a', 'write:a'],
     external: { fetch: { backend: ['https://b', '{"remote":"connect"}'] }, images: ['https://i'] },
     content: null,
   })
+})
+
+// Codex review on #1524: a variant edit that drops the connect remote's storage
+// declaration (the #383/#460 drift), changes its baseUrl or turns off a token
+// must change the summary, or the snapshot cannot catch it.
+test('summarize records each remote baseUrl, storage declaration and auth flags', () => {
+  const remote = {
+    key: 'connect',
+    baseUrl: '${BACKEND_API_BASE_URL}',
+    operations: ['compute', 'storage'],
+    storage: { inScopeEUD: true },
+    auth: { appSystemToken: { enabled: true }, appUserToken: { enabled: true } },
+  }
+  const base = summarize({ remotes: [remote] })
+  const withoutStorage = summarize({ remotes: [{ ...remote, storage: undefined }] })
+  const otherUrl = summarize({ remotes: [{ ...remote, baseUrl: 'https://elsewhere' }] })
+  const noUserToken = summarize({ remotes: [{ ...remote, auth: { ...remote.auth, appUserToken: { enabled: false } } }] })
+  assert.notDeepEqual(withoutStorage, base, 'storage declaration')
+  assert.notDeepEqual(otherUrl, base, 'baseUrl')
+  assert.notDeepEqual(noUserToken, base, 'auth flags')
 })
 
 // A change to manifest.yml or to a variant's edits in scripts/forge-wizard.mjs

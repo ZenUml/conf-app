@@ -32,12 +32,20 @@ export const catalog = {
 
 export function githubApi(repo) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Invalid repository');
-  return async (path, method = 'GET', body) => {
+  const call = async (path, method = 'GET', body) => {
     const args = ['api', path.startsWith('/') ? `repos/${repo}${path}` : path, '--method', method];
     if (body !== undefined) args.push('--input', '-');
     const output = execFileSync('gh', args, { encoding: 'utf8', input: body === undefined ? undefined : JSON.stringify(body), timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
     return output.trim() ? JSON.parse(output) : null;
   };
+  // Git transport does not count against the REST rate limit (docs/ops/ci-api-budget.md,
+  // phase 2c, probe run 48235459644). The repository is public, so no credential is sent.
+  call.lsRemote = async refs => {
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    return new Map(output.split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
+  };
+  return call;
 }
 
 const PERMISSION_ROUTE = /^\/collaborators\/([^/?]+)\/permission$/;
@@ -82,13 +90,34 @@ async function paginate(api, path) {
 
 // The PR API's base.sha can lag the target branch. Decisions bind to the
 // current target ref, and inability to resolve it must never authorize E2E.
+const validRef = ref => typeof ref === 'string' && ref && ref.length <= 1024 && !/[\r\n\0]/.test(ref);
+
+async function targetTip(api, ref) {
+  if (api.lsRemote) {
+    const tip = (await api.lsRemote([`refs/heads/${ref}`])).get(`refs/heads/${ref}`);
+    if (!sha(tip)) throw new Error('PR target branch tip is invalid');
+    return tip;
+  }
+  const target = await api(`/git/ref/heads/${encodeURIComponent(ref)}`);
+  if (target?.object?.type !== 'commit' || !sha(target.object.sha)) throw new Error('PR target branch tip is invalid');
+  return target.object.sha;
+}
+
 export async function readPull(api, number) {
   const pr = await api(`/pulls/${number}`);
   const ref = pr.base?.ref;
-  if (typeof ref !== 'string' || !ref || ref.length > 1024 || /[\r\n\0]/.test(ref)) throw new Error('PR target branch is invalid');
-  const target = await api(`/git/ref/heads/${encodeURIComponent(ref)}`);
-  if (target?.object?.type !== 'commit' || !sha(target.object.sha)) throw new Error('PR target branch tip is invalid');
-  return { ...pr, base: { ...pr.base, sha: target.object.sha } };
+  if (!validRef(ref)) throw new Error('PR target branch is invalid');
+  return { ...pr, base: { ...pr.base, sha: await targetTip(api, ref) } };
+}
+
+// Re-reads that only confirm the PR identity did not move. With git ls-remote this
+// costs no REST call: refs/pull/N/head is the PR head, refs/heads/<base> the target tip.
+async function readIdentity(api, pr) {
+  if (!api.lsRemote) return identity(await readPull(api, pr.number));
+  const head = `refs/pull/${pr.number}/head`, base = `refs/heads/${pr.base.ref}`;
+  const refs = await api.lsRemote([head, base]);
+  if (!sha(refs.get(head)) || !sha(refs.get(base))) throw new Error('PR identity is unreadable');
+  return { pr_number: pr.number, head_sha: refs.get(head), base_sha: refs.get(base) };
 }
 
 export async function readContext(api, number) {
@@ -97,8 +126,7 @@ export async function readContext(api, number) {
   if (pr.state !== 'open' || !sha(pr.head?.sha) || !sha(pr.base?.sha) || !Number.isSafeInteger(pr.changed_files)) throw new Error('PR is closed or its identity is invalid');
   const files = await paginate(api, `/pulls/${number}/files`);
   if (files.length !== pr.changed_files || files.length >= 3000) throw new Error('Incomplete changed-file discovery; triage required');
-  const fresh = await readPull(api, number);
-  if (!sameIdentity(identity(pr), identity(fresh))) throw new Error('PR changed during discovery; retry');
+  if (!sameIdentity(identity(pr), await readIdentity(api, pr))) throw new Error('PR changed during discovery; retry');
   const paths = [...new Set(files.flatMap(f => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]))].sort();
   const removed_paths = [...new Set(files.flatMap(f => f.status === 'removed' ? [f.filename]
     : f.status === 'renamed' && f.previous_filename ? [f.previous_filename] : []))].sort();
@@ -295,8 +323,7 @@ export async function publish(api, context, input) {
   const decision = { ...input, ...catalog, diff_fingerprint: context.diff_fingerprint };
   const checked = validateDecision(decision, context);
   if (!checked.valid && checked.reason !== 'triage-requested') throw new Error(`Decision rejected: ${checked.reason}`);
-  const current = await readPull(api, context.pr.number);
-  if (!sameIdentity(identity(current), identity(context.pr))) throw new Error('PR changed before publication; inspect again');
+  if (!sameIdentity(await readIdentity(api, context.pr), identity(context.pr))) throw new Error('PR changed before publication; inspect again');
   await api(`/issues/${context.pr.number}/comments`, 'POST', { body: `${MARKER}\n\`\`\`json\n${JSON.stringify(decision, null, 2)}\n\`\`\`` });
   const latest = await readContext(api, context.pr.number);
   return synchronize(api, latest, await findDecision(api, latest));
@@ -357,8 +384,7 @@ export async function authorize(api, number, { candidate, expectedDecision, expe
   const resolved = resolveSelection({ selection, files: context.paths, head: source, tree: commit.tree.sha });
   if (!['selected', 'all'].includes(resolved.mode)) throw new Error('E2E blocked: invalid resolution');
   if (expectedMode && expectedMode !== resolved.mode || expectedGrep !== undefined && expectedGrep !== resolved.grep) throw new Error('E2E blocked: dispatch differs from decision');
-  const fresh = await readPull(api, number);
-  if (!sameIdentity(identity(fresh), identity(context.pr))) throw new Error('E2E blocked: PR advanced during authorization');
+  if (!sameIdentity(await readIdentity(api, context.pr), identity(context.pr))) throw new Error('E2E blocked: PR advanced during authorization');
   return { context, result, selection, resolved, candidate: source };
 }
 

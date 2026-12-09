@@ -1,3 +1,4 @@
+import { isUuid } from '../../utils/ids';
 import { json } from '../../OkResponse';
 import { authenticateRecoverySupport, emitFullscreenRecoveryEvent, getRecoveryCase } from '../../service/fullscreenRecoveryService';
 import {
@@ -11,8 +12,7 @@ interface Env extends MailEnv {
 }
 const headers = { 'Cache-Control': 'no-store' };
 const reply = (body: unknown, status = 200) => json(body, { status, headers });
-const validId = (value: unknown): value is string => typeof value === 'string'
-  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const validId = (value: unknown): value is string => isUuid(value, { strictVersion: true });
 
 export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
   const actor = authenticateRecoverySupport(request, env);

@@ -163,6 +163,7 @@ import {
 } from './buildExtensionRequest'
 import { ENTERPRISE_BUNDLE_ANNUAL_COST } from './upgradePrompt'
 import { openUrl } from '@/model/globals/forgeGlobal'
+import { writeClipboard } from '@/utils/clipboard'
 
 const ENTERPRISE_BUNDLE_PRICE = `$${ENTERPRISE_BUNDLE_ANNUAL_COST}/yr/space`
 
@@ -266,16 +267,9 @@ function onDraftPreviewToggle() {
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (!navigator.clipboard?.writeText) {
-      return false
-    }
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch (e) {
-    console.warn('[paywall] failed to copy extension request details', e)
-    return false
-  }
+  const ok = await writeClipboard(text)
+  if (!ok) console.warn('[paywall] failed to copy extension request details')
+  return ok
 }
 
 /** Shared context for both purchase rails, so a rail comparison is apples to

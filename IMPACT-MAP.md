@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、49 个 Interface**（编号到 F80，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、49 个 Interface**（编号到 F81，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -177,6 +177,7 @@
 | [F76 渲染事件与阶段遥测](#f76) | A | · | · | · | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
+| [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -688,7 +689,7 @@
 
 **交互面**：`document-export` ●；`inline-viewer` A；`editor` A；`fullscreen-editor` A；`embedded-viewer` A；`page-editor-preview` A；`forge-remote-api` A。
 
-**契约与边界**：普通 Diagram/Graph/OpenAPI/Embed 的 adfExport 使用 Confluence PNG 附件作为 native media；缺图、未发布、生成/权限失败用占位状态。AsyncAPI 分支导出规范内容。图像附件由渲染/保存路径维护；不等于用户下载的标注 PNG。PEP 在仅 extension.isEditing、无 configuring/inserting 的条件下仍是 display 模式，可触发 PNG 维护；EV 也有独立 afterLoad PNG 路径。两者均受模式、正文、权限及附件上传结果限制，存在调用不等于附件生成成功。MCP 创建／更新不直接维护这些附件，见 F67。 FRA 表示 PNG 附件上传契约：先按用户身份验证页面可读，再使用 app/system credential 写附件。上传 API 的很多失败以 HTTP 200 内嵌 ok:false／status 返回；缺少用户凭证则可直接返回 HTTP 403。传输成功不代表附件上传或 PDF／Word 导出成功。新建附件遇到 v1 "same file name" 400 时按"已存在、改为更新"处理：前端先用 v1、再用 v2（立即一次、1.5 秒后一次）按文件名重读，再 POST 新版本（Forge bridge 对 PUT /child/attachment 返回 404，所以前端不用 PUT）；后端重读不到时改用 v1 集合 PUT（create-or-update）。博客文章里的宏按 /api/v2/blogposts/{id}/attachments 查已有 PNG（/pages/ 对博客返回 404，会让每次浏览都撞同名 400）。浏览时的 PNG 备份上传若用户和 app 兜底都被拒（403 PermissionException），同一站点、页面、账号 24 小时内不再重试，只发抽样 10% 的 attachment_upload_suppressed；首次失败照常上报；保存时的写入不受影响。同一页面加载里多个宏同时需要上传时（每个宏是独立 iframe，共享 origin），第一个宏持有 Web Lock 上传，其他宏等它的结果：被拒（403 PermissionException）就不发请求，只发 attachment_upload_suppressed（suppress_source: in_flight）；上传成功则其他宏各自上传（每个宏有自己的附件）；没有结论（截图失败、429、5xx、404）则由下一个宏接着上传；总共最多等 20 秒；localStorage 抛错或被清空时同样生效（permissionDenialFlight.ts）。验证：单元测试按每个宏一个模块实例建模；lite-stg 实测 Web Lock 跨宏 iframe 生效（Chrome）；whimet6 PR 环境强制 403 实测 3 个宏只发 1 次上传、1 个失败事件（Chrome），Safari 未验证。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。E2E 覆盖缺口：document-export × inline-viewer 没有登记的 E2E；PNG 备份的 403 负缓存路径只有在用户和 app 都被拒时才走到，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试（Conf App 事业部负责人阿朱批准，2026-12-04）。同名 400 的恢复：单元测试 + lite-stg 直连 REST（含 api.atlassian.com 网关 PUT）已验证，生产效果待发布后看 recovered_read_via。E2E 覆盖缺口：document-export × inline-viewer / forge-remote-api 没有登记的 E2E；同名 400 只在 Confluence 拒绝新建时出现，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试与 lite-stg REST 探测（Conf App 事业部负责人阿朱批准，2026-12-04）。后端集合 PUT 只用 API token 经网关验证过，未用 app 自身 token 验证；浏览器路径是主修复。 **占位文案（ADR-0013 P1/E1）**：没有可用 PNG 附件时，导出文档只写一句中性的 "Diagram image isn't available in this export yet."，不写原因、不叫读者去做事；具体状态只进 `png_export_placeholder_reason`。有附件（含旧版本）时照常使用附件。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要缺 PNG 附件的页面导出）。
+**契约与边界**：普通 Diagram/Graph/OpenAPI/Embed 的 adfExport 使用 Confluence PNG 附件作为 native media；缺图、未发布、生成/权限失败用占位状态。AsyncAPI 分支导出规范内容。图像附件由渲染/保存路径维护；不等于用户下载的标注 PNG。PEP 在仅 extension.isEditing、无 configuring/inserting 的条件下仍是 display 模式，可触发 PNG 维护；EV 也有独立 afterLoad PNG 路径。两者均受模式、正文、权限及附件上传结果限制，存在调用不等于附件生成成功。MCP 创建／更新不直接维护这些附件，见 F67。 FRA 表示 PNG 附件上传契约：先按用户身份验证页面可读，再使用 app/system credential 写附件。上传 API 的很多失败以 HTTP 200 内嵌 ok:false／status 返回；缺少用户凭证则可直接返回 HTTP 403。传输成功不代表附件上传或 PDF／Word 导出成功。新建附件遇到 v1 "same file name" 400 时按"已存在、改为更新"处理：前端先用 v1、再用 v2（立即一次、1.5 秒后一次）按文件名重读，再 POST 新版本（Forge bridge 对 PUT /child/attachment 返回 404，所以前端不用 PUT）；后端重读不到时改用 v1 集合 PUT（create-or-update）。博客文章里的宏按 /api/v2/blogposts/{id}/attachments 查已有 PNG（/pages/ 对博客返回 404，会让每次浏览都撞同名 400）。浏览时的 PNG 备份上传若用户和 app 兜底都被拒（403 PermissionException），同一站点、页面、账号 24 小时内不再重试，只发抽样 10% 的 attachment_upload_suppressed；首次失败照常上报；保存时的写入不受影响。同一页面加载里多个宏同时需要上传时（每个宏是独立 iframe，共享 origin），第一个宏持有 Web Lock 上传，其他宏等它的结果：被拒（403 PermissionException）就不发请求，只发 attachment_upload_suppressed（suppress_source: in_flight）；上传成功则其他宏各自上传（每个宏有自己的附件）；用户写入 401/403 且 app 兜底因其他原因失败（请求未完成、5xx、429，或 app 也被拒 401/403/404；413 等只与本附件有关的失败不算）时，本次页面加载的其他宏也不再上传（后加入的宏只在 2 分钟内沿用这个结论，STOPPED_MARKER_TTL_MS，因为另一个标签页或刷新也能看到同源的标记），只发 attachment_upload_suppressed（suppress_reason: fallback_failed，不带 http_status），不写 24 小时记录，下次加载再试；没有结论（截图失败、429、用户写入 5xx、404）则由下一个宏接着上传；等待的宏一直等到第一个宏结束、它的 iframe 卸载或持有满 5 分钟（LEADER_HOLD_MS），不再按 20 秒放行（生产 2026-12-08：第一个宏上传超过 2 分钟，其余 11 个宏在 20 秒时同时放行并上传）；localStorage 抛错或被清空时同样生效（permissionDenialFlight.ts）。验证：单元测试按每个宏一个模块实例建模；lite-stg 实测 Web Lock 跨宏 iframe 生效（Chrome）；whimet6 PR 环境强制 403 实测 3 个宏只发 1 次上传、1 个失败事件（Chrome），Safari 未验证。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。E2E 覆盖缺口：document-export × inline-viewer 没有登记的 E2E；PNG 备份的 403 负缓存路径只有在用户和 app 都被拒时才走到，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试（Conf App 事业部负责人阿朱批准，2026-12-04）。同名 400 的恢复：单元测试 + lite-stg 直连 REST（含 api.atlassian.com 网关 PUT）已验证，生产效果待发布后看 recovered_read_via。E2E 覆盖缺口：document-export × inline-viewer / forge-remote-api 没有登记的 E2E；同名 400 只在 Confluence 拒绝新建时出现，E2E 无法触发，PR 选择 smoke 底线 + 直接改动的 spec，证据为单元测试与 lite-stg REST 探测（Conf App 事业部负责人阿朱批准，2026-12-04）。后端集合 PUT 只用 API token 经网关验证过，未用 app 自身 token 验证；浏览器路径是主修复。 **占位文案（ADR-0013 P1/E1）**：没有可用 PNG 附件时，导出文档只写一句中性的 "Diagram image isn't available in this export yet."，不写原因、不叫读者去做事；具体状态只进 `png_export_placeholder_reason`。有附件（含旧版本）时照常使用附件。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要缺 PNG 附件的页面导出）。
 
 **代码证据**：[manifest.yml:211](manifest.yml#L211)；[manifest.yml:332](manifest.yml#L332)；[src/export.js:373](src/export.js#L373)；[src/export.js:585](src/export.js#L585)；[src/asyncapi-export.js:30](src/asyncapi-export.js#L30)；[src/model/Attachment.ts:432](src/model/Attachment.ts#L432)；[src/forge-embed-viewer.ts:140](src/forge-embed-viewer.ts#L140)。[src/model/ApWrapper2.ts:1510](src/model/ApWrapper2.ts#L1510)；[src/forgeIndex.ts:1224](src/forgeIndex.ts#L1224)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)；[functions/utils/forgeUserToken.ts:16](functions/utils/forgeUserToken.ts#L16)；[src/export.js:589](src/export.js#L589)。
 
@@ -732,9 +733,9 @@
 
 **交互面**：`page-editor-preview` G。
 
-**契约与边界**：限定 ZenUML/Mermaid/PlantUML/Graph、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。
+**契约与边界**：限定 ZenUML/Mermaid/PlantUML（sequence 家族；Graph 走自己的入口 forge-graph-viewer/-editor，不接这条提示，2026-12-09 从类型集合中去掉）、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。页面编辑态预览不算 `isEditorMode()`，会走内容 SWR 缓存命中的渲染；提示判断在网络加载和缓存命中后的重新校验（`revalidateSequenceViewer`）两处都运行，同一个 `runStalenessHint`。此前只接在网络加载上，浏览器里有该图缓存时（编辑者先看过页面）提示从不出现。
 
-**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:648](src/forgeIndex.ts#L648)。
+**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:581](src/forgeIndex.ts#L581)；[src/forgeIndex.ts:635](src/forgeIndex.ts#L635)；[src/forgeIndex.ts:760](src/forgeIndex.ts#L760)。
 
 <a id="f44"></a>
 ### F44 · 作者与可选浏览信息 — `attribution`
@@ -1180,6 +1181,24 @@
 - **验证状态（本 PR）**：单元测试覆盖后端键、Lite 门控与失败降级、组合式状态、查看器优先级与全屏、关闭、复制与日期边界；UI 证据见 PR：Storybook（宽、窄、日期已过），PR 槽位查看页与编辑页预览均显示、无水印，复制显示“✓ Message copied”，关闭后刷新仍隐藏。Forge tunnel 未跑（无头浏览器无 CLI 账号登录），由 PR 槽位代替。
 
 **代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/api/space-status.ts](functions/api/space-status.ts)；[src/composables/useCustomerSuccessService.ts](src/composables/useCustomerSuccessService.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/components/Viewer/LicenseNoticeStrip.vue](src/components/Viewer/LicenseNoticeStrip.vue)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)。
+
+<a id="f81"></a>
+### F81 · 从链接定位到图 — `diagram-link-reveal`
+
+**能力**：页面 URL 带有指向某个宏的参数时，打开页面后该宏把页面滚动到自己并闪一次高亮框（与 byline“Add to page”放置后的定位用同一套 `revealThisMacro`／`followThisMacro`）。这是图上评论（issue #1047）的第一步：评论里的链接会带这些参数；本 PR 只做接收端，没有生成链接的入口。
+
+**交互面**：`inline-viewer` G（URL 带 `zenumlDiagram` 且 `zenumlLocal` 等于本宏 localId）。`fullscreen-viewer`、`editor`／`fullscreen-editor` 不定位（没有可滚动的页面，编辑器不能被移动）。
+
+**契约与边界**：
+- 链接格式：`<页面 URL>?zenumlDiagram=<customContentId>&zenumlLocal=<宏 localId>[&dv=<图版本>][&zn=<随机串>]`。每个宏从 `forgeContext.extension.location` 读页面 URL；Confluence 从 `viewpage.action?pageId=` 跳到带标题的 URL 时保留这些参数（lite-stg 2026-12-09 实测）。
+- 没有 `zenumlDiagram`（或为空）的 URL 不是我们的链接，不做任何事，即使 `zenumlLocal` 碰巧相同。`zenumlLocal` 不等于本宏 localId 的宏也不做任何事。
+- 普通页面加载只做一次字符串查找：不调用模式判断，不读写 sessionStorage，不加载定位代码（`revealDiagram` 动态加载只在匹配时发生）。
+- 每个标签页每个链接只定位一次：sessionStorage 键 `zenumlLinkReveal:<localId>|<zn 或 dv 或空>`；刷新同一链接不再闪，`zn` 不同的另一个链接会再次定位。
+- 不发埋点事件（`diagram_revealed` 只配对 byline 放置，不复用）。
+- 运行位置：`main()` 中查看器加载之后，与 feedback host 同一处；不放在 `loadHeavyComponents` 末尾，因为缓存命中的 sequence 图会在那之前返回。
+- **验证状态（本 PR）**：单元测试覆盖参数解析、非本宏与非我方链接、普通加载零开销、每标签页一次、编辑器与全屏不定位；UI 证据见 PR。
+
+**代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/utils/byline/revealDiagram.ts](src/utils/byline/revealDiagram.ts)。
 
 ## 跨 Feature 的共同边界
 

@@ -16,6 +16,11 @@
 //   node scripts/ci/typecheck-ratchet.mjs check            run vue-tsc, compare
 //   node scripts/ci/typecheck-ratchet.mjs update           run vue-tsc, rewrite the baseline
 //   node scripts/ci/typecheck-ratchet.mjs check --input F  compare saved vue-tsc output in F
+//
+// Options for another project (defaults are the root frontend project):
+//   --project tsconfig.functions.json
+//   --baseline scripts/ci/typecheck-baseline.functions.json
+//   --compiler tsc                  (vue-tsc or tsc)
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,6 +29,27 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const BASELINE_PATH = path.join(ROOT, 'scripts/ci/typecheck-baseline.json');
+export const DEFAULTS = {
+  project: 'tsconfig.json',
+  baseline: 'scripts/ci/typecheck-baseline.json',
+  compiler: 'vue-tsc',
+};
+const COMPILERS = new Set(['vue-tsc', 'tsc']);
+
+/** Parse `<command> [--project P] [--baseline B] [--compiler C] [--input F]`. */
+export function parseArgs(argv) {
+  const [command = 'check', ...rest] = argv;
+  const options = { ...DEFAULTS, command, input: null };
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    const key = { '--project': 'project', '--baseline': 'baseline', '--compiler': 'compiler', '--input': 'input' }[flag];
+    if (!key || value === undefined) throw new Error(`Unknown or incomplete option "${flag}"`);
+    options[key] = value;
+  }
+  if (!COMPILERS.has(options.compiler)) throw new Error(`Unsupported compiler "${options.compiler}"`);
+  return options;
+}
 
 const ERROR_LINE = /^(.+?)\(\d+,\d+\): error TS\d+:/;
 
@@ -71,10 +97,10 @@ export function serializeBaseline(counts) {
   return `${JSON.stringify(sorted, null, 2)}\n`;
 }
 
-function runTypecheck() {
+function runTypecheck({ compiler, project }) {
   const result = spawnSync(
     'pnpm',
-    ['exec', 'vue-tsc', '--noEmit', '-p', 'tsconfig.json', '--pretty', 'false'],
+    ['exec', compiler, '--noEmit', '-p', project, '--pretty', 'false'],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   if (result.error) throw result.error;
@@ -83,21 +109,22 @@ function runTypecheck() {
   // or a non-zero status with no parsable errors, means it did not run.
   if (result.status !== 0 && Object.keys(countErrorsByFile(output)).length === 0) {
     process.stderr.write(output);
-    throw new Error(`vue-tsc failed with exit code ${result.status} and reported no type errors`);
+    throw new Error(`${compiler} failed with exit code ${result.status} and reported no type errors`);
   }
   return output;
 }
 
 function main(argv) {
-  const [command = 'check', ...rest] = argv;
-  const inputIndex = rest.indexOf('--input');
-  const output = inputIndex >= 0 ? readFileSync(rest[inputIndex + 1], 'utf8') : runTypecheck();
+  const options = parseArgs(argv);
+  const { command } = options;
+  const baselinePath = path.resolve(ROOT, options.baseline);
+  const output = options.input ? readFileSync(options.input, 'utf8') : runTypecheck(options);
   const current = countErrorsByFile(output);
 
   if (command === 'update') {
-    writeFileSync(BASELINE_PATH, serializeBaseline(current));
+    writeFileSync(baselinePath, serializeBaseline(current));
     console.log(
-      `Wrote ${path.relative(ROOT, BASELINE_PATH)}: ${total(current)} errors in ${Object.keys(current).length} files.`,
+      `Wrote ${path.relative(ROOT, baselinePath)}: ${total(current)} errors in ${Object.keys(current).length} files.`,
     );
     return 0;
   }
@@ -107,14 +134,16 @@ function main(argv) {
     return 2;
   }
 
-  const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  const updateCommand = options.project === DEFAULTS.project ? 'pnpm typecheck:baseline' : 'pnpm typecheck:functions:baseline';
+  const listCommand = options.project === DEFAULTS.project ? 'pnpm typecheck' : 'pnpm typecheck:functions';
   const { regressions, improvements } = compareWithBaseline(current, baseline);
   console.log(`Type errors: ${total(current)} now, ${total(baseline)} in the baseline.`);
 
   if (improvements.length > 0) {
     console.log(`\n${improvements.length} file(s) have fewer errors than the baseline:`);
     for (const { file, baseline: b, current: c } of improvements) console.log(`  ${file}: ${b} -> ${c}`);
-    console.log('Run `pnpm typecheck:baseline` and commit scripts/ci/typecheck-baseline.json to lock the gain in.');
+    console.log(`Run \`${updateCommand}\` and commit ${options.baseline} to lock the gain in.`);
   }
 
   if (regressions.length > 0) {
@@ -122,10 +151,10 @@ function main(argv) {
     for (const { file, baseline: b, current: c } of regressions) {
       console.log(`  ${file}: ${b} -> ${c}`);
       if (process.env.GITHUB_ACTIONS) {
-        console.log(`::error file=${file}::Type errors rose from ${b} to ${c}; run pnpm typecheck to see them.`);
+        console.log(`::error file=${file}::Type errors rose from ${b} to ${c}; run ${listCommand} to see them.`);
       }
     }
-    console.log('\nFix the new errors. Run `pnpm typecheck` to list them.');
+    console.log(`\nFix the new errors. Run \`${listCommand}\` to list them.`);
     return 1;
   }
 

@@ -30,7 +30,7 @@ function validateAdminAuth(request: Request, env: Env): boolean {
   return parts[1] === env.ADMIN_API_SECRET;
 }
 
-function kvKey(cloudId: string, spaceKey: string, userAccountId?: string): string {
+export function licenseKey(cloudId: string, spaceKey: string, userAccountId?: string): string {
   return userAccountId
     ? `license:${cloudId}:${spaceKey}:${userAccountId}`
     : `license:${cloudId}:${spaceKey}`;
@@ -99,7 +99,7 @@ async function handlePost(
     }, { status: 400 });
   }
 
-  const key = kvKey(cloudId, spaceKey, userAccountId);
+  const key = licenseKey(cloudId, spaceKey, userAccountId);
   const now = new Date().toISOString();
 
   // Check for existing record (upsert)
@@ -152,7 +152,7 @@ async function handleGet(
   for (const entry of index) {
     if (filterCloudId && entry.cloudId !== filterCloudId) continue;
 
-    const raw = await kv.get(kvKey(entry.cloudId, entry.spaceKey, entry.userAccountId));
+    const raw = await kv.get(licenseKey(entry.cloudId, entry.spaceKey, entry.userAccountId));
     if (!raw) continue;
 
     const record = JSON.parse(raw) as SpaceLicenseRecord;
@@ -180,7 +180,7 @@ async function handleDelete(
     }, { status: 400 });
   }
 
-  const key = kvKey(cloudId, spaceKey, userAccountId);
+  const key = licenseKey(cloudId, spaceKey, userAccountId);
   const raw = await kv.get(key);
 
   if (!raw) {

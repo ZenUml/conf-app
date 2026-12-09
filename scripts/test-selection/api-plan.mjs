@@ -26,6 +26,26 @@ export function githubCandidateFiles(repo, sha, api) {
   };
   return Object.fromEntries([...OAUTH_FILES, 'package.json'].map(path => [path, get(path)]));
 }
+// The same files from git objects of the immutable candidate commit: fetched by SHA
+// and read with cat-file, never checked out or executed. Git transport does not use
+// the REST budget (docs/ops/ci-api-budget.md, phase 1f). Errors fail closed.
+export function gitCandidateFiles(sha, git) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('API integration blocked: invalid candidate identity');
+  const paths = [...OAUTH_FILES, 'package.json'];
+  try {
+    git(['fetch', '--no-tags', '--depth=1', 'origin', sha]);
+    if (git(['rev-parse', '--verify', `${sha}^{commit}`]).trim() !== sha) throw new Error('commit mismatch');
+    const listed = new Map(git(['ls-tree', '-z', '--full-tree', sha, '--', ...paths]).split('\0').filter(Boolean)
+      .map(line => { const [meta, path] = line.split('\t'); return [path, meta.split(' ')[1]]; }));
+    return Object.fromEntries(paths.map(path => {
+      if (!listed.has(path)) return [path, null];
+      if (listed.get(path) !== 'blob') throw new Error(`${path} is not a file`);
+      return [path, git(['cat-file', 'blob', `${sha}:${path}`])];
+    }));
+  } catch (error) {
+    throw new Error(`API integration blocked: candidate unreadable (${error.message})`);
+  }
+}
 // Caller must supply files from the already authorized, immutable candidate.
 export function planApiLanes(selection, files) {
   if (selection?.decision_source !== 'agent' || !['all', 'selected'].includes(selection.mode)
@@ -59,8 +79,8 @@ if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathTo
   try {
     if (process.argv[2] === 'plan') {
       const sha = process.argv[4];
-      const api = path => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024 }));
-      const lanes = planApiLanes(JSON.parse(readFileSync(process.argv[3], 'utf8')), githubCandidateFiles(process.env.GITHUB_REPOSITORY, sha, api));
+      const git = args => execFileSync('git', args, { encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
+      const lanes = planApiLanes(JSON.parse(readFileSync(process.argv[3], 'utf8')), gitCandidateFiles(sha, git));
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `oauth-token=${lanes.includes('oauth-token')}\n`);
       console.log(JSON.stringify(lanes));
     } else if (process.argv[2] === 'verify') verifyApiManifest(process.argv[3], process.argv[4]);

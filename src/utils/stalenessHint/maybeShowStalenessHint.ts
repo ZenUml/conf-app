@@ -3,8 +3,13 @@ import { getDrift } from './drift'
 import { isStalenessHintEnabled } from './flags'
 import { mountStalenessHint } from './hint'
 
-/** v1 scope: diagram types with a meaningful in-place "update" job. */
-const HINT_MACRO_TYPES = new Set(['sequence', 'mermaid', 'plantuml', 'graph'])
+/**
+ * v1 scope: diagram types with a meaningful in-place "update" job. Only the
+ * sequence family is wired (forgeIndex.ts renders it); graph macros render
+ * through their own entry (forge-graph-viewer/-editor), which never calls
+ * this, so 'graph' is not listed.
+ */
+const HINT_MACRO_TYPES = new Set(['sequence', 'mermaid', 'plantuml'])
 
 export interface StalenessHintInput {
   context: any

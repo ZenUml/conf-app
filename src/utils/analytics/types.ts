@@ -72,6 +72,7 @@ import type {
   McpProductType,
   AgentLinkAppVariant,
   AgentLinkMcpSessionSource,
+  AgentLinkMcpSiteSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -80,6 +81,7 @@ import type {
   AgentLinkRenderNextAction,
   ActivationPath,
   GalleryOpenTrigger,
+  SamplePageTrigger,
   CodePanelToggleTrigger,
   InlineEditDiagram,
   InlineEditKind,
@@ -288,8 +290,8 @@ export type AnalyticsProperties = {
   session_replay_source?: SessionReplayEventSource;
   session_replay_percent?: number;
   session_replay_start_call_outcome?: SessionReplayStartCallOutcome;
-  // Microsoft Clarity replay (editor + fullscreen iframes, behind the
-  // `clarity-replay-enabled` Forge flag). Registered as super-properties once
+  // Microsoft Clarity replay (editor + fullscreen iframes, Lite and
+  // Diagramly). Registered as super-properties once
   // per iframe, so no new event is sent. `clarity_session_id` joins a Mixpanel
   // event to its Clarity recording; set only when the outcome is 'started'.
   clarity_replay_outcome?: ClarityReplayOutcome;
@@ -592,6 +594,8 @@ export type AnalyticsProperties = {
   page_id?: string;
   custom_content_id?: string;
   attachment_name?: string;
+  /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
+  macro_config_keys?: string;
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload
@@ -952,9 +956,12 @@ export type AnalyticsProperties = {
   // authorId (picks the copy variant).
   drift_count?: number;
   is_diagram_author?: boolean;
-  // Whether the current user can edit the page/macro. Set on
-  // `viewer_source_opened` / `viewer_source_copied` so read-only vs editor
-  // audience for the View Source panel (#333) can be split.
+  /**
+   * @deprecated No longer sent from 2026-12-09 (#879). It was set on
+   * `viewer_source_opened`, `viewer_source_copied` and `create_guide_opened`
+   * from the `canUserEdit()` stub, which always answered true, so every
+   * recorded value is `true` and carries no information.
+   */
   has_edit_permission?: boolean;
   // `viewer_source_opened`: true when the panel was opened in the Fullscreen
   // viewer, false in the inline page viewer. `surface` stays 'viewer' in both
@@ -1509,6 +1516,8 @@ export type AnalyticsProperties = {
   // Headless `_tool_called`: how the call's session was found
   // (AgentLinkMcpSessionSource).
   mcp_session_source?: AgentLinkMcpSessionSource;
+  // Headless `_initialized`: where its site came from (AgentLinkMcpSiteSource).
+  mcp_site_source?: AgentLinkMcpSiteSource;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.
   mcp_channel?: AgentLinkMcpChannel;
@@ -1544,7 +1553,9 @@ export type AnalyticsProperties = {
   // GalleryOpenTrigger — kept as two separate property names rather than one
   // shared key because the two events can, in principle, both be present on
   // the same underlying gallery-open session and need independent values.
-  trigger?: GalleryOpenTrigger;
+  // The server-side sample_page_created / sample_page_skipped events reuse
+  // the key for what ran the pipeline (SamplePageTrigger).
+  trigger?: GalleryOpenTrigger | SamplePageTrigger;
   template_gallery_trigger?: GalleryOpenTrigger;
   // Foreign-dialect hint (#373). `macro_type` on these events is always the
   // CURRENT macro's type (sequence — the only surface this ships on today);
@@ -1694,11 +1705,15 @@ export type AnalyticsProperties = {
   cooldown_remaining_ms?: number;
   // attachment_upload_suppressed: why the view-time backup upload was skipped
   // ('permission_denied': 403 PermissionException for the user and the app
-  // fallback on this page in the last 24 h), how many uploads this account has
-  // skipped on the page since that denial, and the denial's age.
+  // fallback on this page in the last 24 h; 'fallback_failed': on this page
+  // load another macro's user-side write got a 401/403 and its app fallback
+  // then failed with no response, a 5xx, a 429 or a 401/403/404 for the app,
+  // so this load sends no more uploads), how
+  // many uploads this account has skipped on the page since a denial, and the
+  // denial's age. `http_status` (403) is set only for 'permission_denied'.
   // attachment_upload_failed: `denial_memoized` is true on the failure that
   // started such a window.
-  suppress_reason?: 'permission_denied';
+  suppress_reason?: 'permission_denied' | 'fallback_failed';
   // Where the denial was known from: 'memo' = the 24 h localStorage memo of an
   // earlier load; 'in_flight' = this page load, from the first macro's upload
   // that the other macro iframes waited for (permissionDenialFlight.ts).
@@ -1821,7 +1836,7 @@ export type AnalyticsProperties = {
   writeback_required?: boolean;
 
   // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
-  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. Also on attachment_upload_* and macro_export_* for a Connect-era macro whose backup PNG is zenuml-<uuid>.png. */
   legacy_uuid?: string;
   value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
 

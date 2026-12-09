@@ -1,4 +1,4 @@
-import { MACROS_LIMIT } from '@/composables/useCustomerSuccessService';
+import { MACROS_LIMIT } from '@/utils/paywall/macrosLimit';
 
 /** Recovery is only for confirmed over-limit spaces; ordinary Fullscreen never needs a grant. */
 export function isFullscreenRecoveryEligible(input: {

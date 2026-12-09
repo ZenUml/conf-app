@@ -7,7 +7,12 @@ const { kv, asAppRequest, getAppContext, flagState, fetchMock } = vi.hoisted(() 
   kv: new Map<string, unknown>(),
   asAppRequest: vi.fn(),
   getAppContext: vi.fn(),
-  flagState: { value: true, initError: null as Error | null },
+  flagState: {
+    value: true,
+    rule: 'Everyone' as string | null,
+    initError: null as Error | null,
+    users: [] as Array<{ identifiers?: Record<string, unknown>; attributes?: Record<string, unknown> }>,
+  },
   fetchMock: vi.fn(),
 }));
 
@@ -47,8 +52,13 @@ vi.mock('@forge/feature-flags', () => ({
     async initialize() {
       if (flagState.initError) throw flagState.initError;
     }
-    checkFlag() {
+    checkFlag(user: any) {
+      flagState.users.push(user);
       return flagState.value;
+    }
+    getFlag(user: any, flagId: string) {
+      flagState.users.push(user);
+      return { flagId, name: flagId, value: flagState.value, matchedRule: flagState.value ? flagState.rule : null, reason: 'rule_match' };
     }
     shutdown() {}
   },
@@ -64,7 +74,7 @@ vi.mock('@forge/events', () => ({
   },
 }));
 
-import { handleInstalled, handleRemoved, MARKER_KEY, MAX_RETRIES } from '../../src/sample-page';
+import { handleInstalled, handleBackfill, handleRemoved, MARKER_KEY, MAX_RETRIES } from '../../src/sample-page';
 import { isHoldout } from '../../src/sample-page-variants';
 
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
@@ -237,10 +247,13 @@ beforeEach(() => {
   fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => '' });
   vi.stubGlobal('fetch', fetchMock);
   flagState.value = true;
+  flagState.rule = 'Everyone';
   flagState.initError = null;
+  flagState.users = [];
   getAppContext.mockReturnValue({
     appAri: { appId: DIAGRAMLY_APP_ID },
     environmentAri: { environmentId: 'env-1' },
+    installationAri: { installationId: 'installation-9' },
     environmentType: 'PRODUCTION',
   });
   process.env.MIXPANEL_TOKEN = 'token';
@@ -666,5 +679,166 @@ describe('page content', () => {
     await handleInstalled(installedEvent(), ctx());
     const paragraphs = published().content.filter((n: any) => n.type === 'paragraph').map(textOf);
     expect(paragraphs[1]).toBe(`To add a diagram to any page, type /diagram in the editor and choose "${macroTitle}".`);
+  });
+});
+
+// Scheduled trigger: Forge calls it per installation with ({ context: { cloudId, moduleKey } }, { installContext }).
+describe('sample page for an existing installation (scheduled backfill)', () => {
+  const tick = (cloudId = TREATMENT_SITE) =>
+    handleBackfill({ context: { cloudId, moduleKey: 'sample-page-backfill-daily' } }, { installContext: `ari:cloud:confluence::site/${cloudId}` });
+  const BACKFILL_RULE = 'Backfill batch 1';
+
+  it('does no work when the site already has a marker: one KVS read, no flag, no Confluence call, no event', async () => {
+    for (const marker of [
+      { state: 'done', pageId: 'p', spaceKey: 'S', createdAt: daysAgo(1) },
+      { state: 'skipped', reason: 'existing_usage', at: daysAgo(1) },
+      { state: 'failed', attempts: 4, at: daysAgo(1) },
+    ]) {
+      kv.set(MARKER_KEY, marker);
+      installSite();
+      const out = await tick();
+      expect(out).toMatchObject({ outcome: 'already_done' });
+    }
+    expect(flagState.users).toHaveLength(0);
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(sentEvents()).toEqual([]);
+  });
+
+  it('does nothing and sends no event while the site is not in a backfill rule, even with the flag on for everyone', async () => {
+    flagState.rule = 'Everyone';
+    installSite();
+    const out = await tick();
+    expect(out).toMatchObject({ outcome: 'flag_off' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+    expect(kv.size).toBe(0);
+    expect(sentEvents()).toEqual([]);
+  });
+
+  it('sends no event when the flag is off', async () => {
+    flagState.value = false;
+    installSite();
+    expect(await tick()).toMatchObject({ outcome: 'flag_off' });
+    expect(sentEvents()).toEqual([]);
+  });
+
+  it('evaluates the flag for the site with trigger=backfill', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite();
+    await tick();
+    expect(flagState.users[0]).toMatchObject({
+      identifiers: { installContext: `ari:cloud:confluence::site/${TREATMENT_SITE}` },
+      attributes: { installContext: `ari:cloud:confluence::site/${TREATMENT_SITE}`, trigger: 'backfill' },
+    });
+  });
+
+  it('creates the page for a site in a backfill batch with zero usage and records trigger=backfill', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite();
+    const out = await tick();
+    expect(out).toMatchObject({ outcome: 'created', pageId: 'page-1', spaceKey: 'ENG' });
+    expect(drafts()).toHaveLength(1);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'done', pageId: 'page-1' });
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({
+        event: 'sample_page_created',
+        trigger: 'backfill',
+        group: 'treatment',
+        cloud_id: TREATMENT_SITE,
+        installation_id: 'installation-9',
+        distinct_id: 'installation:installation-9',
+      }),
+    ]);
+    // A second tick is a no-op.
+    asAppRequest.mockClear();
+    expect(await tick()).toMatchObject({ outcome: 'already_done' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+  });
+
+  it('skips for good a site with diagrams of any of our apps (existing_usage, trigger=backfill)', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite({ macrosOnPages: { 'zenuml-sequence-macro-lite': 2 } });
+    const out = await tick();
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'existing_usage' });
+    expect(drafts()).toHaveLength(0);
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'existing_usage' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'existing_usage', trigger: 'backfill' })]);
+  });
+
+  it('applies the same holdout', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite();
+    const out = await tick(HOLDOUT_SITE);
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'holdout' });
+    expect(drafts()).toHaveLength(0);
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', group: 'holdout', trigger: 'backfill' })]);
+  });
+
+  it('skips for good, without retrying, a site where the app sees no pages', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite({ pages: [] });
+    const out = await tick();
+    expect(out).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'skipped', reason: 'no_space' });
+  });
+
+  it('retries a failed create on later ticks and stops after the last allowed attempt', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite({ publishStatus: 500 });
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      vi.spyOn(Date, 'now').mockReturnValue(NOW + attempt * 86400000);
+      const out = await tick();
+      expect(out).toMatchObject({ outcome: 'retry_pending' });
+      expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'retry_pending', attempts: attempt });
+    }
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + (MAX_RETRIES + 1) * 86400000);
+    expect(await tick()).toMatchObject({ outcome: 'failed' });
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'failed' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'failed', trigger: 'backfill' })]);
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + (MAX_RETRIES + 2) * 86400000);
+    expect(await tick()).toMatchObject({ outcome: 'already_done' });
+  });
+
+  it('keeps the attempt count when a tick crashes after taking over a pending retry', async () => {
+    flagState.rule = BACKFILL_RULE;
+    kv.set(MARKER_KEY, { state: 'retry_pending', at: daysAgo(1), guards: null, attempts: 2 });
+    installSite();
+    // The tick dies (timeout) right after the takeover: no catch runs.
+    asAppRequest.mockImplementation(() => new Promise(() => {}));
+    void tick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'claimed', attempts: 2 });
+  });
+
+  it('leaves a pending Forge retry of the install trigger alone', async () => {
+    flagState.rule = BACKFILL_RULE;
+    kv.set(MARKER_KEY, { state: 'retry_pending', at: new Date(NOW).toISOString(), guards: null });
+    installSite();
+    expect(await tick()).toMatchObject({ outcome: 'in_progress' });
+    expect(asAppRequest).not.toHaveBeenCalled();
+  });
+
+  it('says on the page that the app created it for this site, not that it was just installed', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite();
+    await tick();
+    const publish = asAppRequest.mock.calls.find(([u, i]) => u === '/wiki/api/v2/pages/page-1' && i?.method === 'PUT');
+    const text = JSON.stringify(JSON.parse(JSON.parse(publish![1].body).body.value));
+    expect(text).not.toMatch(/when it was installed/);
+    expect(text).toMatch(/created by the Diagramly app for this site/);
+  });
+
+  it('does nothing on the AsyncAPI app', async () => {
+    getAppContext.mockReturnValue({ appAri: { appId: ASYNCAPI_APP_ID }, environmentAri: { environmentId: 'e' }, environmentType: 'PRODUCTION' });
+    expect(await tick()).toMatchObject({ outcome: 'unsupported_variant' });
+    expect(flagState.users).toHaveLength(0);
+  });
+});
+
+describe('install trigger events carry the trigger', () => {
+  it('sets trigger=installed on created and skipped events and in the flag attributes', async () => {
+    installSite();
+    await handleInstalled(installedEvent(), ctx());
+    expect(flagState.users[0].attributes).toMatchObject({ trigger: 'installed' });
+    expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_created', trigger: 'installed' })]);
   });
 });

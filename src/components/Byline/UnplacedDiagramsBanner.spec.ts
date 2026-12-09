@@ -568,6 +568,30 @@ describe('UnplacedDiagramsBanner', () => {
       expect(wrapper.find('[data-testid="unplaced-banner-hint"]').text()).toContain('paste the link');
     });
 
+    it('still copies through the execCommand fallback when the Forge iframe denies the Clipboard API (#863)', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn(async () => { throw new DOMException('denied', 'NotAllowedError'); }) },
+        configurable: true,
+      });
+      const execCommand = vi.fn(() => true);
+      Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        writeUnplacedMarker(IDENTITY, [STRAY], FALLBACK);
+        const wrapper = await mountBanner();
+
+        await wrapper.find('[data-testid="unplaced-banner-copy"]').trigger('click');
+        await flushPromises();
+
+        expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(events('advocacy_message_copied').at(-1)?.[1]).toMatchObject({ result: 'copied' });
+        expect(wrapper.find('[data-testid="unplaced-banner-hint"]').exists()).toBe(true);
+        expect(document.querySelector('textarea')).toBeNull();
+      } finally {
+        delete (document as { execCommand?: unknown }).execCommand;
+      }
+    });
+
     it('puts nothing on the clipboard when no link can be built', async () => {
       forgeGlobalMock.forgeContext = { extension: { content: { id: 'page-1' } } };
       writeUnplacedMarker(IDENTITY, [STRAY], FALLBACK);

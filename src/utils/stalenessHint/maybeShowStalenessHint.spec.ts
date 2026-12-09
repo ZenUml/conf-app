@@ -59,8 +59,8 @@ describe('maybeShowStalenessHint gates', () => {
     expect(mountStalenessHint).not.toHaveBeenCalled()
   })
 
-  it('skips: out-of-scope macro type', async () => {
-    await maybeShowStalenessHint(input({ macroType: 'embed' }))
+  it.each(['embed', 'graph'])('skips: out-of-scope macro type %s', async (macroType) => {
+    await maybeShowStalenessHint(input({ macroType }))
     expect(mountStalenessHint).not.toHaveBeenCalled()
   })
 

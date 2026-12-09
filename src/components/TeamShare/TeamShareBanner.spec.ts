@@ -15,7 +15,7 @@ vi.mock('@forge/bridge', () => ({ view: { close: viewClose } }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
 
 const writeClipboardWithMethod = vi.hoisted(() => vi.fn())
-vi.mock('@/composables/agentLink/clipboard', () => ({ writeClipboardWithMethod }))
+vi.mock('@/utils/clipboard', () => ({ writeClipboardWithMethod }))
 
 const api = vi.hoisted(() => ({
   getPageTitleAndUrl: vi.fn(),

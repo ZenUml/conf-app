@@ -14,7 +14,6 @@ vi.mock('@/model/globals', () => ({
       loadCustomContentWithOrphanRecovery: h.loadCustomContentWithOrphanRecovery,
       findLegacyCustomContentByUuid: vi.fn(),
       isDisplayMode: vi.fn(() => false),
-      canUserEdit: vi.fn(() => false),
     },
   },
 }));
@@ -27,7 +26,7 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }));
 vi.mock('@/utils/orphanTelemetry', () => ({ reportOrphanObserved: vi.fn() }));
 vi.mock('@/utils/viewerBootstrap', () => ({ bootstrapForgeViewer: vi.fn() }));
-vi.mock('./EventBus', () => ({ default: { $on: vi.fn() } }));
+vi.mock('@/EventBus', () => ({ default: { $on: vi.fn() } }));
 
 import { loadDiagram } from './forge-embed-viewer';
 

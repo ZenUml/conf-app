@@ -8,6 +8,7 @@
 // treated as headless, because that is the mode whose 401 carries the
 // discovery challenge: an unknown credential should teach the client how to
 // get a real one, not just refuse it.
+import { isUuid } from '../../utils/ids';
 
 import {
   authenticateHeadless,
@@ -48,8 +49,8 @@ import {
   type InternalProbeEnv,
   type McpToolOutcome,
 } from '../mcpAnalytics';
-import { siteFactsFor } from './siteFacts';
-import { clientFromRegistration, lastSiteOf, noteSite, openSession, sessionForCall } from './headlessSession';
+import { lastViewedSiteOf, siteFactsFor } from './siteFacts';
+import { claimSiteReport, lastSiteOf, noteSite, openSession, sessionForCall } from './headlessSession';
 import { isAccessTokenUsable, listAccessibleSites, type FetchLike } from './atlassianClient';
 // Retain the existing module API for authenticated clients and tests.
 export { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpProtocol';
@@ -117,6 +118,13 @@ function authMessage(reason: HeadlessAuthFailure): string {
 
 export interface HeadlessEnv extends OAuthEnv, GateEnv, InternalProbeEnv {
   MIXPANEL_TOKEN?: string;
+  /**
+   * PRODUCTION, STAGING or DEVELOPMENT (wrangler-*.toml). Staging sends to the
+   * production Mixpanel project, and a headless event with no site has no
+   * domain to filter it by: 30 of the 2026-12-07/08 initializes counted as
+   * customers' were two people on conf-stg-lite. Rides `environment_type`.
+   */
+  EXPECTED_FORGE_ENVIRONMENT_TYPE?: string;
   /** The shadow write quota's config (writeQuota.ts). */
   KV_FEATURE_FLAGS?: { get(key: string): Promise<string | null> };
 }
@@ -200,11 +208,13 @@ const HEADLESS_PRODUCT_TYPE = 'agent-link-mcp';
 
 /**
  * Which site a new session is for, so `_initialized` carries `app_variant` and
- * `client_domain` like the tool calls (spec §4.2). An initialize names no site:
- * use the site this user's latest call targeted; for a user with no call on
- * record yet, the grant's sites when there is exactly one, read with the
- * stored access token only if it is still valid. Never a token refresh: that
- * rotates the user's grant, and analytics must not.
+ * `client_domain` like the tool calls (spec §4.2). An initialize names no site,
+ * so in order: the site this user's latest call targeted; the grant's sites
+ * when there is exactly one, read with the stored access token only if it is
+ * still valid (Atlassian's lasts an hour, so after a night it never is); the
+ * site the user last viewed one of our diagrams on. Never a token refresh: that
+ * rotates the user's grant, and analytics must not. `source` rides
+ * `mcp_site_source`.
  */
 async function initializeSite(
   env: HeadlessEnv,
@@ -213,17 +223,33 @@ async function initializeSite(
   userId: string,
   fetchImpl: FetchLike,
   nowMs: number,
-): Promise<{ cloudId?: string; url?: string }> {
+): Promise<InitializeSite> {
   const last = await lastSiteOf(env.DB as never, userId);
-  if (last) return { cloudId: last };
+  if (last) return { cloudId: last, source: 'last_call' };
   try {
     const grant = await loadGrant(store, secret, userId);
-    if (!grant || !isAccessTokenUsable(grant, nowMs)) return {};
-    const sites = await listAccessibleSites(fetchImpl, grant.accessToken);
-    return sites.ok && sites.sites.length === 1 ? { cloudId: sites.sites[0].cloudId, url: sites.sites[0].url } : {};
+    if (grant && isAccessTokenUsable(grant, nowMs)) {
+      const sites = await listAccessibleSites(fetchImpl, grant.accessToken);
+      if (sites.ok && sites.sites.length === 1) return { cloudId: sites.sites[0].cloudId, url: sites.sites[0].url, source: 'grant' };
+    }
   } catch {
-    return {};
+    // fall through to the viewer record
   }
+  const viewed = await lastViewedSiteOf(env.DB as never, userId);
+  return viewed ? { cloudId: viewed, source: 'diagram_viewer' } : { source: 'none' };
+}
+
+type McpSiteSource = 'last_call' | 'grant' | 'diagram_viewer' | 'none';
+
+interface InitializeSite {
+  cloudId?: string;
+  url?: string;
+  source: McpSiteSource;
+}
+
+/** `environment_type` of every headless MCP event. */
+function environmentOf(env: HeadlessEnv): string {
+  return env.EXPECTED_FORGE_ENVIRONMENT_TYPE || 'unknown';
 }
 
 /**
@@ -239,13 +265,15 @@ async function trackInitialize(
   params: unknown,
   negotiated: string,
   sessionId: string,
-  site: () => Promise<{ cloudId?: string; url?: string }>,
+  site: () => Promise<InitializeSite>,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const info = clientInfoOf(params);
   try {
-    const { cloudId, url } = await site();
+    const { cloudId, url, source } = await site();
     const facts = await siteFactsFor(env.DB as never, cloudId, url);
+    // A session whose site is named here gets no _session_site_resolved later.
+    if (cloudId) await claimSiteReport(env.DB as never, userId, sessionId);
     await withTimeout(mixpanelTrack(
       {
         event: 'agent_link_mcp_initialized',
@@ -257,6 +285,8 @@ async function trackInitialize(
         app_variant: facts.appVariant,
         cloud_id: cloudId,
         client_domain: facts.clientDomain ?? 'unknown',
+        mcp_site_source: source,
+        environment_type: environmentOf(env),
         client_declares_ui: clientDeclaresUi(params),
         protocol_version: negotiated,
         mcp_client_name: info.name,
@@ -585,11 +615,9 @@ export function outcomeOfToolError(failure: HeadlessToolError): McpToolOutcome {
 }
 
 /** Atlassian cloudIds are UUIDs; anything else is client free text and is dropped. */
-const CLOUD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function cloudIdOf(args: unknown): string | undefined {
   const value = ((args ?? {}) as { cloudId?: unknown }).cloudId;
-  return typeof value === 'string' && CLOUD_ID_RE.test(value) ? value : undefined;
+  return isUuid(value) ? value : undefined;
 }
 
 /**
@@ -635,10 +663,12 @@ async function trackToolCall(
     siteFactsFor(env.DB as never, call.cloudId, call.clientDomain),
   ]);
   const { sessionId, source } = await sessionForCall(
-    env.DB as never, token.userId, token.clientId, sessionIdOf(request), clientFromRegistration(clientName), nowMs,
+    env.DB as never, token.userId, token.clientId, sessionIdOf(request), clientName, nowMs,
   );
   if (sessionId && call.cloudId) await noteSite(env.DB as never, token.userId, sessionId, call.cloudId, nowMs);
   const client = clientInfoFromSessionId(sessionId);
+  const hashedSession = sessionId ? await hashSessionId(sessionId) : undefined;
+  const siteResolved = sessionId && call.cloudId ? claimSiteReport(env.DB as never, token.userId, sessionId) : Promise.resolve(false);
   await withTimeout(mixpanelTrack(
     {
       event: 'agent_link_mcp_tool_called',
@@ -658,8 +688,9 @@ async function trackToolCall(
       oauth_client_name: clientName,
       mcp_client_name: client?.name ?? 'unknown',
       mcp_client_version: client?.version ?? 'unknown',
-      mcp_session_id: sessionId ? await hashSessionId(sessionId) : undefined,
+      mcp_session_id: hashedSession,
       mcp_session_source: source,
+      environment_type: environmentOf(env),
       server_version: MCP_SERVER_VERSION,
       internal_probe: isInternalProbe(request, env),
       country: countryOf(request),
@@ -684,6 +715,34 @@ async function trackToolCall(
     },
     env.MIXPANEL_TOKEN,
   ));
+  // The session's site, once, when its initialize could not name one: the
+  // tenant of a session is its _initialized's, else this event's.
+  if (await siteResolved) {
+    await withTimeout(mixpanelTrack(
+      {
+        event: 'agent_link_mcp_session_site_resolved',
+        user_account_id: token.userId,
+        feature_area: 'agent_link',
+        surface: 'mcp',
+        mcp_mode: 'headless',
+        product_type: HEADLESS_PRODUCT_TYPE,
+        app_variant: site.appVariant,
+        cloud_id: call.cloudId,
+        client_domain: call.clientDomain ?? site.clientDomain ?? 'unknown',
+        mcp_client_name: client?.name ?? 'unknown',
+        mcp_client_version: client?.version ?? 'unknown',
+        mcp_session_id: hashedSession,
+        mcp_session_source: source,
+        mcp_tool: call.tool,
+        oauth_client_id: token.clientId,
+        server_version: MCP_SERVER_VERSION,
+        internal_probe: isInternalProbe(request, env),
+        environment_type: environmentOf(env),
+        country: countryOf(request),
+      },
+      env.MIXPANEL_TOKEN,
+    ));
+  }
 }
 
 const DIAGRAM_RESULT_TOOLS = new Set(['read_diagram', 'create_diagram', 'update_diagram']);

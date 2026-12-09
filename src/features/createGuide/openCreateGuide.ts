@@ -12,7 +12,6 @@ export type CreateGuideClosePayload = { method: Exclude<CreateGuideCloseMethod, 
 interface OpenCreateGuideOptions {
   variant: CreateGuideVariant
   macroType: MacroTypeValue
-  hasEditPermission: boolean
   openModal?: (options: Record<string, unknown>) => Promise<unknown>
   now?: () => number
 }
@@ -32,7 +31,6 @@ function closeMethod(payload: unknown): CreateGuideCloseMethod {
 export async function openCreateGuide({
   variant,
   macroType,
-  hasEditPermission,
   openModal = forgeOpenModal,
   now = Date.now,
 }: OpenCreateGuideOptions): Promise<void> {
@@ -40,7 +38,7 @@ export async function openCreateGuide({
   guideOpen = true
 
   const base = { feature_area: 'macro' as const, macro_type: macroType, create_guide_variant: variant }
-  trackAnalyticsEvent('create_guide_opened', { ...base, surface: 'viewer', has_edit_permission: hasEditPermission })
+  trackAnalyticsEvent('create_guide_opened', { ...base, surface: 'viewer' })
 
   let openedAt: number | undefined
   try {

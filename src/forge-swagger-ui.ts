@@ -5,7 +5,7 @@ import createAttachmentIfContentChanged from "@/model/Attachment";
 import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import OpenApiViewer from "@/components/Viewer/OpenApiViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import type { Diagram } from "@/model/Diagram/Diagram";
 import { bootstrapForgeViewer, type ViewerLoadDiagramResult } from '@/utils/viewerBootstrap';
@@ -41,10 +41,10 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
 function afterLoad(doc: Diagram | undefined) {
   setTimeout(async function () {
     try {
-      if(globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+      if(globals.apWrapper.isDisplayMode()) {
         await createAttachmentIfContentChanged(doc?.code ?? '', 'openapi');
       } else {
-        console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+        console.debug("Attachment will not be created as it's not in view mode.");
       }
     } catch (e) {
       // Do not re-throw the error

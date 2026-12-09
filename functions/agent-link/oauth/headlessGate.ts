@@ -15,6 +15,7 @@
 //
 // `update_diagram` is NOT gated: §9.1 — updating an existing diagram is not a
 // create and consumes no limit.
+import { licenseKey } from '../../api/space-license';
 
 /** Mirrors MACROS_LIMIT in src/composables/useCustomerSuccessService.ts. Classifies only; never refuses. */
 export const MACROS_LIMIT = 100;
@@ -72,8 +73,8 @@ export async function spaceIsPaid(
   accountId?: string,
 ): Promise<boolean> {
   if (!env.SPACE_LICENSE_KV) return false;
-  if (accountId && isLive(await readLicense(env, `license:${cloudId}:${spaceKey}:${accountId}`))) return true;
-  return isLive(await readLicense(env, `license:${cloudId}:${spaceKey}`));
+  if (accountId && isLive(await readLicense(env, licenseKey(cloudId, spaceKey, accountId)))) return true;
+  return isLive(await readLicense(env, licenseKey(cloudId, spaceKey)));
 }
 
 /**

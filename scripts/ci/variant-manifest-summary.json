@@ -1,0 +1,710 @@
+{
+  "lite": {
+    "licensing": false,
+    "modules": {
+      "confluence:contentBylineItem": [
+        "zenuml-byline-diagrams",
+        "zenuml-byline-newuser"
+      ],
+      "confluence:customContent": [
+        "${CUSTOM_CONTENT_KEY}",
+        "zenuml-content-graph"
+      ],
+      "confluence:globalPage": [
+        "zenuml-dashboard-page",
+        "zenuml-plan-usage-page"
+      ],
+      "confluence:globalSettings": [
+        "zenuml-get-started-settings"
+      ],
+      "confluence:homepageFeed": [
+        "zenuml-homepage-feed"
+      ],
+      "confluence:pageBanner": [
+        "zenuml-page-banner",
+        "zenuml-unplaced-banner"
+      ],
+      "endpoint": [
+        "remote-connect",
+        "remote-installed-endpoint",
+        "remote-page-behavior-endpoint"
+      ],
+      "function": [
+        "asyncApiExportMacro",
+        "exportMacro",
+        "macroCountSnapshotFn",
+        "pageCaptureFn",
+        "samplePageBackfillFn",
+        "samplePageInstalledFn"
+      ],
+      "macro": [
+        "${SEQUENCE_MACRO_KEY}",
+        "zenuml-asyncapi-macro${LITE_KEY_SUFFIX}",
+        "zenuml-embed-macro${LITE_KEY_SUFFIX}",
+        "zenuml-graph-macro${LITE_KEY_SUFFIX}",
+        "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
+      ],
+      "scheduledTrigger": [
+        "lite-macro-count-daily",
+        "sample-page-backfill-daily"
+      ],
+      "trigger": [
+        "page-content-capture-trigger",
+        "remote-installed-trigger",
+        "remote-page-behavior-trigger",
+        "sample-page-installed-trigger"
+      ]
+    },
+    "remotes": [
+      "connect: compute, fetch, storage",
+      "diagramly: compute"
+    ],
+    "scopes": [
+      "manage:confluence-configuration",
+      "read:analytics.content:confluence",
+      "read:app-data:confluence",
+      "read:app-system-token",
+      "read:app-user-token",
+      "read:attachment:confluence",
+      "read:comment:confluence",
+      "read:configuration:confluence",
+      "read:confluence-content.all",
+      "read:confluence-content.permission",
+      "read:confluence-content.summary",
+      "read:confluence-groups",
+      "read:confluence-props",
+      "read:confluence-space.summary",
+      "read:confluence-user",
+      "read:connect-confluence",
+      "read:content-details:confluence",
+      "read:content.metadata:confluence",
+      "read:content.permission:confluence",
+      "read:content.property:confluence",
+      "read:content.restriction:confluence",
+      "read:content:confluence",
+      "read:content:confluence",
+      "read:custom-content:confluence",
+      "read:custom-content:confluence",
+      "read:database:confluence",
+      "read:embed:confluence",
+      "read:folder:confluence",
+      "read:group:confluence",
+      "read:hierarchical-content:confluence",
+      "read:inlinetask:confluence",
+      "read:label:confluence",
+      "read:page:confluence",
+      "read:page:confluence",
+      "read:relation:confluence",
+      "read:space-details:confluence",
+      "read:space.permission:confluence",
+      "read:space.property:confluence",
+      "read:space.setting:confluence",
+      "read:space:confluence",
+      "read:space:confluence",
+      "read:task:confluence",
+      "read:template:confluence",
+      "read:user.property:confluence",
+      "read:user:confluence",
+      "read:watcher:confluence",
+      "read:whiteboard:confluence",
+      "readonly:content.attachment:confluence",
+      "search:confluence",
+      "storage:app",
+      "write:app-data:confluence",
+      "write:attachment:confluence",
+      "write:comment:confluence",
+      "write:configuration:confluence",
+      "write:confluence-content",
+      "write:confluence-file",
+      "write:confluence-props",
+      "write:connect-confluence",
+      "write:content.property:confluence",
+      "write:content.restriction:confluence",
+      "write:content:confluence",
+      "write:custom-content:confluence",
+      "write:database:confluence",
+      "write:embed:confluence",
+      "write:folder:confluence",
+      "write:inlinetask:confluence",
+      "write:label:confluence",
+      "write:page:confluence",
+      "write:relation:confluence",
+      "write:space.permission:confluence",
+      "write:space.property:confluence",
+      "write:space.setting:confluence",
+      "write:space:confluence",
+      "write:task:confluence",
+      "write:user.property:confluence",
+      "write:watcher:confluence",
+      "write:whiteboard:confluence"
+    ],
+    "external": {
+      "fetch": {
+        "backend": [
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://diagramly.ai",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"connect\"}",
+          "{\"remote\":\"diagramly\"}"
+        ],
+        "client": [
+          "https://*.cdn.mxpnl.com",
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://cdn.mxpnl.com",
+          "https://diagramly.ai",
+          "https://www.plantuml.com",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"diagramly\"}"
+        ]
+      },
+      "images": [
+        "https://*.googletagmanager.com"
+      ],
+      "scripts": [
+        "https://*.googletagmanager.com",
+        "https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js",
+        "https://cdn.mxpnl.com/libs/mixpanel-recorder.min.js"
+      ]
+    },
+    "content": {
+      "styles": [
+        "unsafe-inline"
+      ],
+      "scripts": [
+        "unsafe-eval"
+      ]
+    }
+  },
+  "full": {
+    "licensing": true,
+    "modules": {
+      "confluence:contentBylineItem": [
+        "zenuml-byline-diagrams",
+        "zenuml-byline-newuser"
+      ],
+      "confluence:customContent": [
+        "${CUSTOM_CONTENT_KEY}",
+        "zenuml-content-graph"
+      ],
+      "confluence:globalPage": [
+        "zenuml-dashboard-page"
+      ],
+      "confluence:globalSettings": [
+        "zenuml-get-started-settings"
+      ],
+      "confluence:homepageFeed": [
+        "zenuml-homepage-feed"
+      ],
+      "confluence:pageBanner": [
+        "zenuml-page-banner",
+        "zenuml-unplaced-banner"
+      ],
+      "endpoint": [
+        "remote-connect",
+        "remote-installed-endpoint",
+        "remote-page-behavior-endpoint"
+      ],
+      "function": [
+        "asyncApiExportMacro",
+        "exportMacro",
+        "fullPresenceFn",
+        "liteFullConversionFn",
+        "pageCaptureFn"
+      ],
+      "macro": [
+        "${SEQUENCE_MACRO_KEY}",
+        "zenuml-asyncapi-macro${LITE_KEY_SUFFIX}",
+        "zenuml-embed-macro${LITE_KEY_SUFFIX}",
+        "zenuml-graph-macro${LITE_KEY_SUFFIX}",
+        "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
+      ],
+      "scheduledTrigger": [
+        "full-lite2full-hourly",
+        "full-presence-daily"
+      ],
+      "trigger": [
+        "page-content-capture-trigger",
+        "remote-installed-trigger",
+        "remote-page-behavior-trigger"
+      ]
+    },
+    "remotes": [
+      "connect: compute, fetch, storage",
+      "diagramly: compute"
+    ],
+    "scopes": [
+      "manage:confluence-configuration",
+      "read:analytics.content:confluence",
+      "read:app-data:confluence",
+      "read:app-system-token",
+      "read:app-user-token",
+      "read:attachment:confluence",
+      "read:comment:confluence",
+      "read:configuration:confluence",
+      "read:confluence-content.all",
+      "read:confluence-content.permission",
+      "read:confluence-content.summary",
+      "read:confluence-groups",
+      "read:confluence-props",
+      "read:confluence-space.summary",
+      "read:confluence-user",
+      "read:connect-confluence",
+      "read:content-details:confluence",
+      "read:content.metadata:confluence",
+      "read:content.permission:confluence",
+      "read:content.property:confluence",
+      "read:content.restriction:confluence",
+      "read:content:confluence",
+      "read:content:confluence",
+      "read:custom-content:confluence",
+      "read:custom-content:confluence",
+      "read:database:confluence",
+      "read:embed:confluence",
+      "read:folder:confluence",
+      "read:group:confluence",
+      "read:hierarchical-content:confluence",
+      "read:inlinetask:confluence",
+      "read:label:confluence",
+      "read:page:confluence",
+      "read:page:confluence",
+      "read:relation:confluence",
+      "read:space-details:confluence",
+      "read:space.permission:confluence",
+      "read:space.property:confluence",
+      "read:space.setting:confluence",
+      "read:space:confluence",
+      "read:space:confluence",
+      "read:task:confluence",
+      "read:template:confluence",
+      "read:user.property:confluence",
+      "read:user:confluence",
+      "read:watcher:confluence",
+      "read:whiteboard:confluence",
+      "readonly:content.attachment:confluence",
+      "search:confluence",
+      "storage:app",
+      "write:app-data:confluence",
+      "write:attachment:confluence",
+      "write:comment:confluence",
+      "write:configuration:confluence",
+      "write:confluence-content",
+      "write:confluence-file",
+      "write:confluence-props",
+      "write:connect-confluence",
+      "write:content.property:confluence",
+      "write:content.restriction:confluence",
+      "write:content:confluence",
+      "write:custom-content:confluence",
+      "write:database:confluence",
+      "write:embed:confluence",
+      "write:folder:confluence",
+      "write:inlinetask:confluence",
+      "write:label:confluence",
+      "write:page:confluence",
+      "write:relation:confluence",
+      "write:space.permission:confluence",
+      "write:space.property:confluence",
+      "write:space.setting:confluence",
+      "write:space:confluence",
+      "write:task:confluence",
+      "write:user.property:confluence",
+      "write:watcher:confluence",
+      "write:whiteboard:confluence"
+    ],
+    "external": {
+      "fetch": {
+        "backend": [
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://diagramly.ai",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"connect\"}",
+          "{\"remote\":\"diagramly\"}"
+        ],
+        "client": [
+          "https://*.cdn.mxpnl.com",
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://cdn.mxpnl.com",
+          "https://diagramly.ai",
+          "https://www.plantuml.com",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"diagramly\"}"
+        ]
+      },
+      "images": [
+        "https://*.googletagmanager.com"
+      ],
+      "scripts": [
+        "https://*.googletagmanager.com",
+        "https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js",
+        "https://cdn.mxpnl.com/libs/mixpanel-recorder.min.js"
+      ]
+    },
+    "content": {
+      "styles": [
+        "unsafe-inline"
+      ],
+      "scripts": [
+        "unsafe-eval"
+      ]
+    }
+  },
+  "diagramly": {
+    "licensing": true,
+    "modules": {
+      "confluence:contentBylineItem": [
+        "zenuml-byline-aiaide",
+        "zenuml-byline-newuser"
+      ],
+      "confluence:customContent": [
+        "${CUSTOM_CONTENT_KEY}",
+        "zenuml-content-graph"
+      ],
+      "confluence:globalSettings": [
+        "diagramly-admin-create-demo-page"
+      ],
+      "confluence:homepageFeed": [
+        "zenuml-homepage-feed"
+      ],
+      "confluence:pageBanner": [
+        "zenuml-page-banner"
+      ],
+      "endpoint": [
+        "remote-connect",
+        "remote-installed-endpoint",
+        "remote-page-behavior-endpoint"
+      ],
+      "function": [
+        "asyncApiExportMacro",
+        "createDemoPage",
+        "createDemoPageScheduled",
+        "exportMacro",
+        "pageCaptureFn",
+        "samplePageBackfillFn",
+        "samplePageInstalledFn",
+        "samplePageRemovedFn"
+      ],
+      "macro": [
+        "${SEQUENCE_MACRO_KEY}",
+        "zenuml-embed-macro${LITE_KEY_SUFFIX}",
+        "zenuml-graph-macro${LITE_KEY_SUFFIX}",
+        "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
+      ],
+      "scheduledTrigger": [
+        "diagramly-demo-page-pipeline",
+        "sample-page-backfill-daily"
+      ],
+      "trigger": [
+        "page-content-capture-trigger",
+        "remote-installed-trigger",
+        "remote-page-behavior-trigger",
+        "sample-page-installed-trigger",
+        "sample-page-removed-trigger"
+      ]
+    },
+    "remotes": [
+      "connect: compute, fetch, storage",
+      "diagramly: compute"
+    ],
+    "scopes": [
+      "manage:confluence-configuration",
+      "read:analytics.content:confluence",
+      "read:app-data:confluence",
+      "read:app-system-token",
+      "read:app-user-token",
+      "read:attachment:confluence",
+      "read:comment:confluence",
+      "read:configuration:confluence",
+      "read:confluence-content.all",
+      "read:confluence-content.permission",
+      "read:confluence-content.summary",
+      "read:confluence-groups",
+      "read:confluence-props",
+      "read:confluence-space.summary",
+      "read:confluence-user",
+      "read:connect-confluence",
+      "read:content-details:confluence",
+      "read:content.metadata:confluence",
+      "read:content.permission:confluence",
+      "read:content.property:confluence",
+      "read:content.restriction:confluence",
+      "read:content:confluence",
+      "read:content:confluence",
+      "read:custom-content:confluence",
+      "read:custom-content:confluence",
+      "read:database:confluence",
+      "read:embed:confluence",
+      "read:folder:confluence",
+      "read:group:confluence",
+      "read:hierarchical-content:confluence",
+      "read:inlinetask:confluence",
+      "read:label:confluence",
+      "read:page:confluence",
+      "read:page:confluence",
+      "read:relation:confluence",
+      "read:space-details:confluence",
+      "read:space.permission:confluence",
+      "read:space.property:confluence",
+      "read:space.setting:confluence",
+      "read:space:confluence",
+      "read:space:confluence",
+      "read:task:confluence",
+      "read:template:confluence",
+      "read:user.property:confluence",
+      "read:user:confluence",
+      "read:watcher:confluence",
+      "read:whiteboard:confluence",
+      "readonly:content.attachment:confluence",
+      "search:confluence",
+      "storage:app",
+      "write:app-data:confluence",
+      "write:attachment:confluence",
+      "write:comment:confluence",
+      "write:configuration:confluence",
+      "write:confluence-content",
+      "write:confluence-file",
+      "write:confluence-props",
+      "write:connect-confluence",
+      "write:content.property:confluence",
+      "write:content.restriction:confluence",
+      "write:content:confluence",
+      "write:custom-content:confluence",
+      "write:database:confluence",
+      "write:embed:confluence",
+      "write:folder:confluence",
+      "write:inlinetask:confluence",
+      "write:label:confluence",
+      "write:page:confluence",
+      "write:relation:confluence",
+      "write:space.permission:confluence",
+      "write:space.property:confluence",
+      "write:space.setting:confluence",
+      "write:space:confluence",
+      "write:task:confluence",
+      "write:user.property:confluence",
+      "write:watcher:confluence",
+      "write:whiteboard:confluence"
+    ],
+    "external": {
+      "fetch": {
+        "backend": [
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://diagramly.ai",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"connect\"}",
+          "{\"remote\":\"diagramly\"}"
+        ],
+        "client": [
+          "https://*.cdn.mxpnl.com",
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://cdn.mxpnl.com",
+          "https://diagramly.ai",
+          "https://www.plantuml.com",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"diagramly\"}"
+        ]
+      },
+      "images": [
+        "https://*.googletagmanager.com"
+      ],
+      "scripts": [
+        "https://*.googletagmanager.com",
+        "https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js",
+        "https://cdn.mxpnl.com/libs/mixpanel-recorder.min.js"
+      ]
+    },
+    "content": {
+      "styles": [
+        "unsafe-inline"
+      ]
+    }
+  },
+  "asyncapi": {
+    "licensing": true,
+    "modules": {
+      "confluence:contentBylineItem": [
+        "zenuml-byline-diagrams"
+      ],
+      "confluence:customContent": [
+        "async-api-doc"
+      ],
+      "confluence:pageBanner": [
+        "zenuml-page-banner",
+        "zenuml-unplaced-banner"
+      ],
+      "confluence:spacePage": [
+        "zenuml-asyncapi-dashboard-page"
+      ],
+      "endpoint": [
+        "remote-connect",
+        "remote-installed-endpoint",
+        "remote-page-behavior-endpoint"
+      ],
+      "function": [
+        "asyncApiExportMacro",
+        "exportMacro",
+        "pageCaptureFn"
+      ],
+      "macro": [
+        "zenuml-asyncapi-embed-macro",
+        "zenuml-asyncapi-macro${LITE_KEY_SUFFIX}",
+        "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
+      ],
+      "trigger": [
+        "page-content-capture-trigger",
+        "remote-installed-trigger",
+        "remote-page-behavior-trigger"
+      ]
+    },
+    "remotes": [
+      "connect: compute, fetch, storage",
+      "diagramly: compute"
+    ],
+    "scopes": [
+      "manage:confluence-configuration",
+      "read:analytics.content:confluence",
+      "read:app-data:confluence",
+      "read:app-system-token",
+      "read:app-user-token",
+      "read:attachment:confluence",
+      "read:comment:confluence",
+      "read:configuration:confluence",
+      "read:confluence-content.all",
+      "read:confluence-content.permission",
+      "read:confluence-content.summary",
+      "read:confluence-groups",
+      "read:confluence-props",
+      "read:confluence-space.summary",
+      "read:confluence-user",
+      "read:connect-confluence",
+      "read:content-details:confluence",
+      "read:content.metadata:confluence",
+      "read:content.permission:confluence",
+      "read:content.property:confluence",
+      "read:content.restriction:confluence",
+      "read:content:confluence",
+      "read:content:confluence",
+      "read:custom-content:confluence",
+      "read:custom-content:confluence",
+      "read:database:confluence",
+      "read:embed:confluence",
+      "read:folder:confluence",
+      "read:group:confluence",
+      "read:hierarchical-content:confluence",
+      "read:inlinetask:confluence",
+      "read:label:confluence",
+      "read:page:confluence",
+      "read:page:confluence",
+      "read:relation:confluence",
+      "read:space-details:confluence",
+      "read:space.permission:confluence",
+      "read:space.property:confluence",
+      "read:space.setting:confluence",
+      "read:space:confluence",
+      "read:space:confluence",
+      "read:task:confluence",
+      "read:template:confluence",
+      "read:user.property:confluence",
+      "read:user:confluence",
+      "read:watcher:confluence",
+      "read:whiteboard:confluence",
+      "readonly:content.attachment:confluence",
+      "search:confluence",
+      "storage:app",
+      "write:app-data:confluence",
+      "write:attachment:confluence",
+      "write:comment:confluence",
+      "write:configuration:confluence",
+      "write:confluence-content",
+      "write:confluence-file",
+      "write:confluence-props",
+      "write:connect-confluence",
+      "write:content.property:confluence",
+      "write:content.restriction:confluence",
+      "write:content:confluence",
+      "write:custom-content:confluence",
+      "write:database:confluence",
+      "write:embed:confluence",
+      "write:folder:confluence",
+      "write:inlinetask:confluence",
+      "write:label:confluence",
+      "write:page:confluence",
+      "write:relation:confluence",
+      "write:space.permission:confluence",
+      "write:space.property:confluence",
+      "write:space.setting:confluence",
+      "write:space:confluence",
+      "write:task:confluence",
+      "write:user.property:confluence",
+      "write:watcher:confluence",
+      "write:whiteboard:confluence"
+    ],
+    "external": {
+      "fetch": {
+        "backend": [
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://diagramly.ai",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"connect\"}",
+          "{\"remote\":\"diagramly\"}"
+        ],
+        "client": [
+          "https://*.cdn.mxpnl.com",
+          "https://*.diagramly.ai",
+          "https://*.mixpanel.com",
+          "https://*.zenuml.com",
+          "https://cdn.mxpnl.com",
+          "https://diagramly.ai",
+          "https://www.plantuml.com",
+          "https://zenuml.com",
+          "wss://*.diagramly.ai",
+          "wss://*.zenuml.com",
+          "{\"remote\":\"diagramly\"}"
+        ]
+      },
+      "images": [
+        "https://*.googletagmanager.com"
+      ],
+      "scripts": [
+        "https://*.googletagmanager.com",
+        "https://cdn.mxpnl.com/libs/mixpanel-2-latest.min.js",
+        "https://cdn.mxpnl.com/libs/mixpanel-recorder.min.js"
+      ]
+    },
+    "content": {
+      "styles": [
+        "unsafe-inline"
+      ],
+      "scripts": [
+        "unsafe-eval"
+      ]
+    }
+  }
+}

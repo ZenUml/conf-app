@@ -2,7 +2,7 @@ import createAttachmentIfContentChanged from "@/model/Attachment";
 import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import ForgeEmbedViewer from "@/components/Viewer/ForgeEmbedViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import { Diagram } from "@/model/Diagram/Diagram";
 import { getDiagramData } from "@/model/Diagram/DiagramTypeConfig";
@@ -137,7 +137,7 @@ export async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
 function afterLoad(doc: Diagram | undefined) {
   setTimeout(async function () {
     try {
-      if(globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+      if(globals.apWrapper.isDisplayMode()) {
         // Select the body by the doc's OWN diagramType. The old
         // `code || graphXml || mermaidCode` chain never looked at
         // plantUmlCode, so a plantuml doc converted from the default
@@ -149,7 +149,7 @@ function afterLoad(doc: Diagram | undefined) {
           : (doc?.code || doc?.graphXml || doc?.mermaidCode || '');
         await createAttachmentIfContentChanged(content, doc?.diagramType ?? 'embed');
       } else {
-        console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+        console.debug("Attachment will not be created as it's not in view mode.");
       }
     } catch (e) {
       // Do not re-throw the error

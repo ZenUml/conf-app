@@ -3,7 +3,7 @@ import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import {decompress} from '@/utils/compress';
 import ForgeGraphViewer from "@/components/Viewer/ForgeGraphViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import { DataSource, Diagram, DiagramType } from "@/model/Diagram/Diagram";
 import { reportOrphanObserved } from '@/utils/orphanTelemetry';
@@ -186,7 +186,7 @@ function afterLoad(doc: Diagram | undefined) {
       // — it emits the `missing_custom_content_id` skip telemetry and
       // returns early. Per-callsite fast paths previously here suppressed
       // that central event, hiding the highest-volume class of skips.
-      if(globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+      if(globals.apWrapper.isDisplayMode()) {
         // A PNG with blank labels would stay: the content hash stops a later
         // upload. Skipping leaves the hash unset, so a later view tries again.
         if (!(await whenDrawioMathSettled())) {
@@ -195,7 +195,7 @@ function afterLoad(doc: Diagram | undefined) {
         }
         await createAttachmentIfContentChanged(graphXml ?? '', 'graph');
       } else {
-        console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+        console.debug("Attachment will not be created as it's not in view mode.");
       }
     } catch (e) {
       // Do not re-throw the error

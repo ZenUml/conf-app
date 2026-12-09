@@ -12,6 +12,14 @@ import { dismissStarterGalleryIfPresent } from './starterGallery.js';
  * - AI Repair feature
  * - Feature flag management
  */
+// The starter gallery mounts after the editor input appears; wait this long for
+// it before deciding it is not coming. Ends early when it appears.
+const STARTER_GALLERY_APPEAR_MS = 10_000;
+// Editor.vue validates 1 s after the last change, asynchronously (PlantUML via
+// its renderer); an error for the final source shows within this window.
+const VALIDATION_SETTLE_WINDOW_MS = 6_000;
+const VALIDATION_POLL_MS = 250;
+
 export class DiagramTestHelper {
   constructor(
     protected page: Page,
@@ -34,12 +42,17 @@ export class DiagramTestHelper {
     await this.editorPage.clickInsertElements();
     await this.editorPage.searchAndSelectMacro('diagram', macroName);
     console.log(`✓ Macro （${macroName}） inserted, waiting for dialog to load...`);
-    await this.page.waitForTimeout(8000);
+    // The editor is ready when its CodeMirror input is visible in the macro frame.
+    await expect(this.codeMirror()).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
     // A brand-new sequence/mermaid/plantuml macro auto-opens the starter
     // gallery on mount (Header.vue, "auto_first_open") — callers immediately
     // click into CodeMirror (enterCodeInEditor), which the gallery's backdrop
     // would otherwise intercept.
-    await dismissStarterGalleryIfPresent(this.page, this.editorPage.getMacroEditorFrame());
+    // The gallery mounts a beat after the editor, so allow it time to appear;
+    // the wait ends as soon as it does.
+    await dismissStarterGalleryIfPresent(this.page, this.editorPage.getMacroEditorFrame(), {
+      appearTimeout: STARTER_GALLERY_APPEAR_MS,
+    });
   }
 
   /**
@@ -56,7 +69,15 @@ export class DiagramTestHelper {
     await this.editorPage.clickInsertElements();
     await this.editorPage.searchAndSelectMacro('openapi', macroName);
     console.log(`✓ Macro （${macroName}） inserted, waiting for dialog to load...`);
-    await this.page.waitForTimeout(8000);
+    // The OpenAPI editor is ready when its ACE editor is visible.
+    await expect(this.editorPage.getMacroEditorFrame().locator('.ace_content')).toBeVisible({
+      timeout: TIMEOUTS.FRAME_LOAD,
+    });
+  }
+
+  /** The CodeMirror input of the Diagram macro editor. */
+  private codeMirror() {
+    return this.editorPage.getMacroEditorFrame().locator('.cm-content[contenteditable="true"]').first();
   }
 
   // ── Feature Flag Management ──
@@ -67,18 +88,20 @@ export class DiagramTestHelper {
    * Enter code into the CodeMirror editor (used for ZenUML and Mermaid)
    */
   async enterCodeInEditor(code: string, clearFirst: boolean = true): Promise<void> {
-    const frame = this.editorPage.getMacroEditorFrame();
-    const editor = frame.locator('.cm-content[contenteditable="true"]').first();
+    const editor = this.codeMirror();
     await editor.click();
     
     if (clearFirst) {
       await this.page.keyboard.press('Control+A');
       await this.page.keyboard.press('Backspace');
-      await this.page.waitForTimeout(500);
+      // An empty document shows CodeMirror's placeholder; that is the cleared state.
+      await expect(editor.locator('.cm-placeholder')).toBeVisible();
     }
     
     await editor.pressSequentially(code);
-    await this.page.waitForTimeout(2000);
+    // No fixed wait after typing: callers assert the validation result with
+    // verifyErrorVisible (retries until shown) or verifyErrorCleared (watches
+    // through the validation window).
     console.log('✓ Code entered in CodeMirror editor');
   }
 
@@ -88,8 +111,7 @@ export class DiagramTestHelper {
    * This method only replaces the content between them
    */
   async enterPlantUmlCode(code: string): Promise<void> {
-    const frame = this.editorPage.getMacroEditorFrame();
-    const editor = frame.locator('.cm-content[contenteditable="true"]').first();
+    const editor = this.codeMirror();
     
     // Extract the content between @startuml and @enduml
     const lines = code.split('\n');
@@ -106,13 +128,15 @@ export class DiagramTestHelper {
     
     // Click on the editor to focus
     await editor.click();
-    await this.page.waitForTimeout(200);
     
     // Select all and delete
     // The readonly filter will preserve @startuml and @enduml automatically
     await this.page.keyboard.press('Control+A');
     await this.page.keyboard.press('Backspace');
-    await this.page.waitForTimeout(300);
+    // Cleared state: only the protected markers are left (blank lines aside).
+    await expect
+      .poll(async () => (await editor.locator('.cm-line').allTextContents()).map((l) => l.trim()).filter(Boolean))
+      .toEqual(['@startuml', '@enduml']);
     
     // After deletion, editor should have:
     // @startuml
@@ -121,11 +145,9 @@ export class DiagramTestHelper {
     
     // Move to the beginning and then to the second line
     await this.page.keyboard.press('Control+Home');
-    await this.page.waitForTimeout(100);
     
     // Move down to the second line (after @startuml)
     await this.page.keyboard.press('ArrowDown');
-    await this.page.waitForTimeout(100);
     
     // Now cursor is at the beginning of the second line (between @startuml and @enduml)
     // Type the content
@@ -133,7 +155,6 @@ export class DiagramTestHelper {
       await editor.pressSequentially(content);
     }
     
-    await this.page.waitForTimeout(2000);
     console.log('✓ PlantUML code entered in CodeMirror editor');
   }
 
@@ -147,14 +168,13 @@ export class DiagramTestHelper {
     const aceContent = frame.locator('.ace_content');
     await aceContent.waitFor({ state: 'visible', timeout: TIMEOUTS.FRAME_LOAD });
     await aceContent.click();
-    await this.page.waitForTimeout(500);
     
     const textarea = frame.locator('textarea');
+    await expect(textarea).toBeFocused();
     if (clearFirst) {
       await textarea.press('ControlOrMeta+a');
     }
     await textarea.fill(code);
-    await this.page.waitForTimeout(2000);
     console.log('✓ Code entered in ACE editor');
   }
 
@@ -183,6 +203,15 @@ export class DiagramTestHelper {
     const frame = this.editorPage.getMacroEditorFrame();
     const errorContainer = frame.locator('.error-container');
     await expect(errorContainer).not.toBeVisible({ timeout: 5000 });
+    // Editor.vue clears the error on every code change, then validates after
+    // a 1 s debounce (PlantUML through its renderer). Hidden right after
+    // typing proves nothing, so require it to stay hidden until validation of
+    // the final source has had time to finish and restore an error.
+    const deadline = Date.now() + VALIDATION_SETTLE_WINDOW_MS;
+    while (Date.now() < deadline) {
+      expect(await errorContainer.isVisible(), 'syntax error came back after validation').toBe(false);
+      await this.page.waitForTimeout(VALIDATION_POLL_MS);
+    }
     console.log('✓ Error cleared');
   }
 

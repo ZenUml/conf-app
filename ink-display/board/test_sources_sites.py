@@ -367,8 +367,9 @@ class Fetch(unittest.TestCase):
 
 
 class MigrationOrReinstall(unittest.TestCase):
-    """A pair whose Marketplace licence for the same site and app started more than 7 days before the pair was first
-    seen in the Forge list is a migration or reinstall (迁移/重装): not a new customer, not in the funnel, no row."""
+    """A pair whose Marketplace licence for the same site and app started more than 7 days before the previous read
+    (the earliest moment the install could have appeared) is a migration or reinstall (迁移/重装): not a new
+    customer, not in the funnel, no row."""
     def rec(self, host, start, key=LITE, kind="FREE"):
         return lic(host, key, kind=kind) | {"maintenanceStartDate": start, "latestMaintenanceStartDate": start}
 
@@ -387,13 +388,22 @@ class MigrationOrReinstall(unittest.TestCase):
         self.assertEqual(out["funnel"], {"now": [2, 0, 0, 0, 0], "before": [0, 0, 0, 0, 0]})
         self.assertEqual(sorted(r["name"] for r in out["rows"]), ["example-new", "example-recent"])
 
-    def test_boundary_is_more_than_7_sydney_days(self):
-        pair = seen("example-edge.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z")  # 5 Nov Sydney
+    def test_boundary_is_more_than_7_sydney_days_before_the_previous_read(self):
+        pair = seen("example-edge.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-04T20:00:00Z")  # both 5 Nov Sydney
         seven = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-29")])
         eight = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-28")])
         self.assertEqual(seven["funnel"]["now"][0], 1)
         self.assertEqual(eight["funnel"]["now"][0], 0)
         self.assertEqual(eight["rows"], [])
+
+    def test_a_licence_started_inside_a_long_read_gap_is_not_a_migration(self):
+        # previous read 1 Oct, first seen 5 Nov: the install can have happened any day in between
+        pair = seen("example-gap.atlassian.net", "2026-11-04T21:00:00Z", "2026-09-30T21:00:00Z")
+        inside = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-10-20")])
+        before = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-09-20")])
+        self.assertEqual(inside["funnel"]["now"][0], 1)
+        self.assertEqual([r["name"] for r in inside["rows"]], ["example-gap"])
+        self.assertEqual(before["funnel"]["now"][0], 0)
 
     def test_earliest_start_of_any_record_and_field_counts(self):
         # a fresh trial (inside 7 days) on a site whose expired licence for the same app started months ago

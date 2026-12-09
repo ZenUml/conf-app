@@ -3,6 +3,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { getAtlassianInstanceClientDomain } from '../utils/dbUtils';
 import { json } from '../OkResponse';
+import { isUuid } from '../utils/ids';
 
 type FeedbackSurface = 'viewer' | 'editor' | 'fullscreen' | 'png_export' | 'get_started' | 'dashboard';
 
@@ -34,7 +35,6 @@ interface Env {
 }
 
 const FEEDBACK_SURFACES = new Set<FeedbackSurface>(['viewer', 'editor', 'fullscreen', 'png_export', 'get_started', 'dashboard']);
-const SUBMISSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SCREENSHOT_PATTERN = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 const MAX_SCREENSHOT_BYTES = 1024 * 1024;
 const SCREENSHOT_RETENTION_DAYS = 30;
@@ -65,7 +65,7 @@ function parseInput(value: unknown): FeedbackReportInput | null {
   const body = value as Partial<FeedbackReportInput>;
   const context = body.context;
   if (!context || typeof context !== 'object') return null;
-  if (!SUBMISSION_ID_PATTERN.test(body.submissionId ?? '')) return null;
+  if (!isUuid(body.submissionId, { strictVersion: true })) return null;
   if (!FEEDBACK_SURFACES.has(context.surface as FeedbackSurface)) return null;
 
   const description = typeof body.description === 'string'

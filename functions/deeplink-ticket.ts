@@ -1,4 +1,5 @@
 import { toClientDomain } from "../src/lib/clientDomain";
+import { isConfluenceId } from "./utils/ids";
 import { OkResponse, response } from "./OkResponse";
 import { captureError } from "./utils/sentry";
 import type { ForgeRequestData } from "./utils/authenticate";
@@ -36,7 +37,6 @@ export interface Env extends DeeplinkEnv {
 
 const MAX_PNG_BYTES = 2 * 1024 * 1024;
 const MAX_TITLE_CHARS = 300;
-const DIGITS_RE = /^\d+$/;
 const ATLASSIAN_HOST_RE = /^[a-z0-9][a-z0-9.-]*\.atlassian\.net$/i;
 
 function decodeBase64(b64: string): Uint8Array | undefined {
@@ -96,7 +96,7 @@ export const onRequest = async ({
 
   const contentId = typeof body.contentId === "string" ? body.contentId : "";
   const pageId = typeof body.pageId === "string" ? body.pageId : "";
-  if (!DIGITS_RE.test(contentId) || !DIGITS_RE.test(pageId)) {
+  if (!isConfluenceId(contentId) || !isConfluenceId(pageId)) {
     return response(400, "contentId and pageId must be numeric strings");
   }
   const title =

@@ -7,7 +7,7 @@
  * app-authenticated write is itself denied (403/401) — verified in production,
  * see issue #387's second comment: this is a content-level permission denial
  * on the APP's write, not the viewing user's read permission, so there is no
- * client-side signal (`canUserEdit()` is a stub, always `true`) to predict it
+ * client-side signal to predict it
  * up front. Without a memo, every view of a permanently-denied page re-attempts
  * the write and re-403s forever — that repeat-attempt flood, not a one-time
  * cost, is what made `viewer_backfill` 76%+ of `snapshot_create_failed`

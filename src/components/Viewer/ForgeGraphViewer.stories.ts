@@ -100,7 +100,6 @@ function useRealGraphFixture({
   }
   const previousWrapper = {
     isDisplayMode: globals.apWrapper.isDisplayMode,
-    canUserEdit: globals.apWrapper.canUserEdit,
     initializeContext: globals.apWrapper.initializeContext,
   }
   const previousDiagram = { ...(store.state as any).diagram }
@@ -110,7 +109,6 @@ function useRealGraphFixture({
     forgeGlobal.isLite = true
     forgeGlobal.forgeContext = { accountId, extension: { content: { id: contentId }, config: {}, modal: { macroMode: 'fullscreen' } } } as any
     globals.apWrapper.isDisplayMode = () => true
-    globals.apWrapper.canUserEdit = async () => true
     globals.apWrapper.initializeContext = async () => undefined
     store.commit('updateDiagramType', DiagramType.Graph)
     store.commit('updateTitle', title)
@@ -124,7 +122,6 @@ function useRealGraphFixture({
     forgeGlobal.isLite = previousForge.isLite
     forgeGlobal.forgeContext = previousForge.forgeContext
     globals.apWrapper.isDisplayMode = previousWrapper.isDisplayMode
-    globals.apWrapper.canUserEdit = previousWrapper.canUserEdit
     globals.apWrapper.initializeContext = previousWrapper.initializeContext
     Object.assign((store.state as any).diagram, previousDiagram)
   })

@@ -1340,11 +1340,11 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     // — it emits the `missing_custom_content_id` skip telemetry and
     // returns early. Per-callsite fast paths previously here suppressed
     // that central event, hiding the highest-volume class of skips.
-    if (globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+    if (globals.apWrapper.isDisplayMode()) {
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
       await createAttachmentIfContentChanged(code, diagramType);
     } else {
-      console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+      console.debug("Attachment will not be created as it's not in view mode.");
     }
   } catch (e) {
     // Do not re-throw the error
@@ -1948,28 +1948,24 @@ EventBus.$on('closeFullscreen', async () => {
   await (await getView()).close({ exportSession });
 });
 
-EventBus.$on('updateContent', async (diagram: Diagram) => {
-  if (await globals.apWrapper.canUserEdit()) {
-    // ZEN-1170 Defect 1: catch the legacy-load-blocked refusal locally so it
-    // doesn't surface as an unhandled rejection. Autosave paths must stay
-    // silent when refused — the user sees the toast surfaced by the explicit
-    // 'save' handler if they try to save manually.
-    saveToPlatform(diagram).catch((error) => {
-      if (error instanceof LegacyLoadBlockedSaveError) {
-        console.debug('updateContent save refused: legacy load blocked');
-        return;
-      }
-      // conf-app#320: the persistence layer now throws when a save returns no
-      // usable id. Autosave must stay silent — the explicit 'save' handler
-      // surfaces the retry toast — so swallow it rather than raising an
-      // unhandled rejection. The macro config is never written from autosave.
-      if (error instanceof InvalidSavedContentIdError) {
-        console.debug('updateContent save produced no usable customContentId; skipping');
-        return;
-      }
-      throw error;
-    });
-  } else {
-    console.info('Your changes cannot be persistent as you are not authorized to edit.');
-  }
+EventBus.$on('updateContent', (diagram: Diagram) => {
+  // ZEN-1170 Defect 1: catch the legacy-load-blocked refusal locally so it
+  // doesn't surface as an unhandled rejection. Autosave paths must stay
+  // silent when refused — the user sees the toast surfaced by the explicit
+  // 'save' handler if they try to save manually.
+  saveToPlatform(diagram).catch((error) => {
+    if (error instanceof LegacyLoadBlockedSaveError) {
+      console.debug('updateContent save refused: legacy load blocked');
+      return;
+    }
+    // conf-app#320: the persistence layer now throws when a save returns no
+    // usable id. Autosave must stay silent — the explicit 'save' handler
+    // surfaces the retry toast — so swallow it rather than raising an
+    // unhandled rejection. The macro config is never written from autosave.
+    if (error instanceof InvalidSavedContentIdError) {
+      console.debug('updateContent save produced no usable customContentId; skipping');
+      return;
+    }
+    throw error;
+  });
 });

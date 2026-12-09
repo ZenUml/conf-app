@@ -1,4 +1,5 @@
 import { toClientDomain } from "../src/lib/clientDomain";
+import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
 import type { ForgeRequestData } from "./utils/authenticate";
 import { requireForgeUserToken } from "./utils/forgeUserToken";
@@ -487,7 +488,7 @@ export const onRequest = async ({
     } = body ?? {};
 
     // ---- input validation (confused-deputy mitigation) --------------------
-    if (!pageId || !/^[0-9]+$/.test(String(pageId))) {
+    if (!pageId || !isConfluenceId(String(pageId))) {
       return OkResponse({ ok: false, status: 400, body: 'invalid pageId' });
     }
     if (!attachmentName || !ATTACHMENT_NAME_RE.test(String(attachmentName))) {

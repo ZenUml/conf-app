@@ -53,7 +53,7 @@ export default {
     // Byline activation preview: when true, the render omits the ZenUML
     // onContentChange hook. Without this, clicking a participant name fires
     // updateCode → EventBus 'updateContent' → forgeIndex saveToPlatform
-    // (canUserEdit() is a hardcoded `true`), so a "nothing has been saved"
+    // (no permission check on that path), so a "nothing has been saved"
     // preview would silently create custom content. Mermaid/PlantUml have no
     // such write-back seam and need no equivalent flag.
     readOnly: {

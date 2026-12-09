@@ -32,10 +32,13 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
 /**
  * Diagram comments (#1047) are offered to a signed-in viewer who may comment on
  * the host page. The flag is read first: with it off, no comments code loads and
- * no permission request is made.
+ * no permission request is made. Not in the Confluence page editor
+ * (`extension.isEditing`): the page there is an unsaved edit, and a back-link
+ * would point at the editor.
  */
 async function offerDiagramComments(forgeContext: Record<string, any>): Promise<boolean> {
-  if (!forgeContext.accountId || !(await isDiagramCommentsEnabled())) return false
+  if (!forgeContext.accountId || forgeContext.extension?.isEditing === true) return false
+  if (!(await isDiagramCommentsEnabled())) return false
   const { canCommentOn, commentHostOf } = await import('@/features/diagramComments/confluenceComments')
   return canCommentOn(commentHostOf(forgeContext))
 }

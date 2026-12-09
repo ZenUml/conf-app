@@ -101,6 +101,15 @@ describe('installFeedbackHost: the Comment button gate', () => {
     expect(document.querySelector('[data-testid="comment-trigger"]')).not.toBeNull()
   })
 
+  it('the macro inside the Confluence page editor (isEditing): no flag read, no Comment', async () => {
+    flag.on = true
+    installFeedbackHost(viewer({ extension: { type: 'confluence:macro', isEditing: true, content: { id: '123', type: 'page' }, location: 'https://example.atlassian.net/wiki/spaces/SD/pages/edit-v2/123' } }))
+    await settle()
+    expect(flag.read).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
+    expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
+  })
+
   it('an editor: no flag read', async () => {
     flag.on = true
     installFeedbackHost(viewer({ extension: { type: 'confluence:macro', macro: { isConfiguring: true }, content: { id: '123' } } }))

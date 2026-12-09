@@ -1186,17 +1186,17 @@
 
 **能力**：读者在查看器里对一张图发评论。评论是宿主页面（或博客文章）的 footer comment，正文最后一行是回到本宏的链接（F81 的链接格式）；面板只列出链接到本图的评论和数量，并提供一个输入框。回复、编辑、删除在 Confluence 原生评论区完成（每条评论的 “Open in Confluence”）。issue #1047 第 2 步。
 
-**交互面**：`inline-viewer` G、`embedded-viewer` G（入口：右侧 Comment 按钮）；`diagram-comments-panel` ●（Forge medium modal，`macroMode: 'diagram-comments'`）。`fullscreen-viewer`、编辑器、匿名读者没有入口。
+**交互面**：`inline-viewer` G、`embedded-viewer` G（入口：右侧 Comment 按钮）；`diagram-comments-panel` ●（Forge medium modal，`macroMode: 'diagram-comments'`）。`fullscreen-viewer`、编辑器、页面编辑器里的宏预览（`extension.isEditing`）、匿名读者没有入口。
 
 **契约与边界**：
-- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面（`feedbackSurfaceForContext` = `viewer`）和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。代价：开关读取本身（FeatureFlags 客户端初始化）在 Lite／Diagramly 查看器上是新增的一次。
+- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面（`feedbackSurfaceForContext` = `viewer`）和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。代价（2026-12-10 实测，单宏页面）：开关读取本身在 Lite／Diagramly 查看器上是每个宏 iframe 新增一次 `client/feature-flags` 请求（`main` 的查看器不读任何开关；Full 查看器已为 license notice 初始化同一客户端）；开关打开时再加一次 `operations`。
 - 权限：渲染按钮前读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`，有 `create comment` 才显示；访客或只读读者看不到入口，没有“发了才 403”的流程。按钮还要等查看器发布 `diagramAttribution`（图的 id 和创建者）。
 - 存储：`POST /wiki/api/v2/footer-comments`，页面用 `pageId`，博客文章用 `blogPostId`；Embed 的评论挂在宿主页，链接里的 `zenumlDiagram` 是被嵌入图的 id。
 - 提及：每条新评论 @ 图的创建者（custom content `authorId`，经 `users-bulk` 取名字和 `accountType`）。创建者是 app 账号（示例页、Lite→Full 转换用 asApp 写的图）时不 @；Confluence 没有返回创建者时也不 @。面板底部一行说明会 @ 谁或为什么不 @。
 - 结果不确定（5xx 或桥接调用没有回答）：先读回评论，按链接里的随机串 `zn` 查找；找到算已发表，找不到才提示重试；读回本身失败时提示“无法确认”，不提示重试。4xx 是拒绝，不读回。
 - 列表：按创建时间倒序，跟随 `_links.next` 读完所有页；不读回复，不缓存。
 - 事件：`diagram_comment_panel_opened`、`diagram_comment_load_failed`、`diagram_comment_posted`（`has_creator_mention`、`is_read_back`）、`diagram_comment_post_failed`（`failure_reason` = rejected／not_saved／unconfirmed，`http_status`）；不发评论文字、作者或账号 id。
-- **验证状态（本 PR）**：单元测试覆盖链接、正文、读写、读回、权限门和开关关闭零加载；Storybook `Viewer/DiagramComments`；真实产品证据见 PR。
+- **验证状态（本 PR）**：单元测试覆盖链接、正文、读写、读回、权限门、页面编辑器无入口和开关关闭不加载评论代码；Storybook `Viewer/DiagramComments`；真实产品证据（Lite，PR 环境 whimet6 与 lite-dev PR slot）见 PR #1575。Full、Diagramly 未在真实产品上验证。
 
 **代码证据**：[src/features/diagramComments/confluenceComments.ts](src/features/diagramComments/confluenceComments.ts)；[src/features/diagramComments/commentBody.ts](src/features/diagramComments/commentBody.ts)；[src/features/diagramComments/DiagramCommentsPanel.vue](src/features/diagramComments/DiagramCommentsPanel.vue)；[src/features/diagramComments/DiagramCommentEntry.vue](src/features/diagramComments/DiagramCommentEntry.vue)；[src/features/feedback/mountFeedback.ts](src/features/feedback/mountFeedback.ts)；[src/features/feedback/FeedbackHost.vue](src/features/feedback/FeedbackHost.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/apis/aiTitleFeatureFlag.ts](src/apis/aiTitleFeatureFlag.ts)。
 

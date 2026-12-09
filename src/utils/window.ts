@@ -209,27 +209,8 @@ export function connectKeyOverride(): string {
   return import.meta.env.CONNECT_KEY_OVERRIDE || '';
 }
 
-/**
- * Serialize any caught value into a string suitable for Mixpanel event labels.
- * Handles Error objects, DOM Events ({isTrusted:true}), and other non-serializable values.
- */
-export function serializeError(e: unknown): string {
-  if (e instanceof Error) {
-    return e.message;
-  }
-  if (e && typeof e === 'object') {
-    if ('message' in e && typeof (e as any).message === 'string') {
-      return (e as any).message;
-    }
-    // DOM Event objects serialize to {isTrusted:true} — extract type instead
-    if ('isTrusted' in e && e instanceof Event) {
-      return `DOM ${e.type} event (no error message)`;
-    }
-    const json = JSON.stringify(e);
-    return json === '{}' ? `Non-serializable error: ${Object.prototype.toString.call(e)}` : json;
-  }
-  return String(e);
-}
+// Moved to @/lib/errors.js; re-exported for the legacy trackEvent callers.
+export { serializeError } from '@/lib/errors.js';
 
 export function getLocalStorageKey(key: string) {
   return `${key}-${getClientDomain()}`;

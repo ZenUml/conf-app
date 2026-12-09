@@ -1,16 +1,12 @@
 import { OkResponse, response } from '../OkResponse';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { requireForgeUserToken } from '../utils/forgeUserToken';
+import { sha256Hex } from '../../src/lib/sha256Hex';
 import { isConfluenceId } from '../utils/ids';
 
 const MAX_BODY_BYTES = 2048;
 
 type Row = { title_hash: string; status: 'pending' | 'ready' | 'no_diagram'; mermaid: string | null; kind: string | null; confidence: number | null };
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-}
 
 /**
  * Draft lookup for a page title. A miss (or a changed title) queues the title for

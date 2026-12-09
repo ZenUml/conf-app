@@ -83,10 +83,11 @@ jobs:
           MODE: ${{ inputs.mode }}
           GREP: ${{ inputs.grep }}
         run: node scripts/test-selection/pr-decision.mjs check --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID" --mode "$MODE" --grep "$GREP"
+      # Reads the candidate's lane files from git objects of its commit, not the
+      # REST API (docs/ops/ci-api-budget.md, phase 1f).
       - name: Plan API integration lanes
         id: api-plan
         env:
-          GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ inputs.source-sha }}
         run: node scripts/test-selection/api-plan.mjs plan test-selection.json "$CANDIDATE"
   lite:

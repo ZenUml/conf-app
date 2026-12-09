@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../../src/lib/sha256Hex';
 import { json } from '../../OkResponse';
 import {
   CLAIM_STALE_MS,
@@ -18,7 +19,6 @@ import {
   metricsKvKey,
   readJsonObject,
   runPrefix,
-  sha256Hex,
   type AuthenticatedMetricsContext,
   type DailyClaim,
   type DomainMetrics,

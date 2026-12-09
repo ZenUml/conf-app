@@ -63,6 +63,10 @@ describe('POST /api/title-draft', () => {
     expect(await res.json()).toEqual({ status: 'pending' });
     expect(rows()).toMatchObject([{ cloud_id: 'tenant-a', forge_app_id: 'app-a', page_id: '123', title, title_hash: hashOf(title), space_name: 'Payments', status: 'pending', mermaid: null }]);
   });
+  it('stores title_hash as the full SHA-256 hex (known vector, shared sha256Hex #891)', async () => {
+    expect((await invoke(request({ pageId: '123', title: 'abc' }))).status).toBe(200);
+    expect(rows()[0].title_hash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
   it('answers pending again for a repeat without rewriting the row', async () => {
     await invoke();
     const before = rows()[0];

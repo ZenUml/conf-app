@@ -71,4 +71,21 @@ describe('uninstalled endpoint', () => {
     expect(keys.some((k: string) => k.startsWith('example.atlassian.net/lifecycle/'))).toBe(true);
     expect(keys.some((k: string) => k.startsWith('analytics/raw/forge/'))).toBe(true);
   });
+
+  // Codex review of #1501: before #1501 an unparseable baseUrl threw at URL
+  // parsing, before any write. #1501 scheduled the canonical fact first.
+  it('writes nothing when baseUrl is not a URL', async () => {
+    const { response, bind, env } = await call({ ...BODY, baseUrl: 'not a url' });
+    expect(response.status).toBe(200);
+    expect(bind).not.toHaveBeenCalled();
+    expect(env.EVENT_BUCKET.put).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a Zaraz HTTP error and still records the D1 fact', async () => {
+    fetchMock.mockResolvedValue(new Response('unavailable', { status: 503 }));
+    const { bind } = await call(BODY);
+    expect(bind).toHaveBeenCalledTimes(1);
+    expect(captureError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('503') }));
+  });
 });

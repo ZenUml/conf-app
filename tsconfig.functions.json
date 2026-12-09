@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types"],
+    "lib": ["esnext"]
+  },
+  "include": ["functions/**/*.ts", "global.d.ts"],
+  "exclude": ["node_modules", "functions/**/*.spec.ts", "functions/**/*.test.ts"]
+}

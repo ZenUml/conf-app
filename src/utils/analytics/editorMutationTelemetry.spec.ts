@@ -264,6 +264,9 @@ describe('editor mutation session', () => {
     }, {
       now: () => 1_500,
       track: (event, properties) => tracked.push([event, properties]),
+      // Lifecycle events end the session and may precede a commit that closes
+      // the editor: they go by beacon (trackBeforeCommit), never the batch queue.
+      trackBeforeCommit: async (event, properties) => { tracked.push([event, properties]); },
       readAttribution: () => null,
     });
     recordEditorTransaction(userTransaction(oldDoc, 0, oldDoc.length, 'replacement', 'input.paste'));

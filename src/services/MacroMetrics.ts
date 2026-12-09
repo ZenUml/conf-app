@@ -158,7 +158,7 @@ export class MacroMetrics {
       const metrics = await this.collectMetrics(space, currentSpace.id, MACROS_LIMIT);
       if (metrics) {
         // A count that reached the ceiling is partial: do not cache it.
-        if (metrics.total <= PAYWALL_COUNT_CEILING) await this.writeToKV(domain, space, metrics);
+        if (metrics.total <= MACROS_LIMIT) await this.writeToKV(domain, space, metrics);
         return { ...metrics, source: 'collect' };
       }
       return metrics;

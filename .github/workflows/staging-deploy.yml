@@ -452,7 +452,9 @@ jobs:
         run: |
           set -uo pipefail
           trap 'if [ -n "${PAGES_PID:-}" ]; then wait "$PAGES_PID" || true; fi; rm -f wrangler.toml' EXIT
-          ( set +e; pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ needs.resolve.outputs.project }} \
+          # One retry on a temporary Cloudflare error, like the Forge retry below
+          # (run 48298589759: "Unknown internal error occurred"). Rules: the script.
+          ( set +e; bash scripts/ci/pages-publish-retry.sh pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ needs.resolve.outputs.project }} \
               > pages-publish.log 2>&1; echo $? > pages-publish.exit ) &
           PAGES_PID=$!
           set -e

@@ -126,7 +126,7 @@ export class MacroMetrics {
       const metrics = await this.collectMetrics(space, currentSpace.id, PAYWALL_COUNT_CEILING);
       if (metrics) {
         // A count that reached the ceiling is partial: do not cache it.
-        if (metrics.total < PAYWALL_COUNT_CEILING) await this.writeToKV(domain, space, metrics);
+        if (metrics.total <= PAYWALL_COUNT_CEILING) await this.writeToKV(domain, space, metrics);
         return { ...metrics, source: 'collect' };
       }
       return metrics;
@@ -161,13 +161,13 @@ export class MacroMetrics {
     }
 
     // Count from the V2 space custom-content endpoint, per content type.
-    // With `ceiling` (gate path) stop once the total crosses it; the save
+    // With `ceiling` (gate path) stop once the total passes it (the banner shows above it); the save
     // path passes none and counts fully.
     for (const type of this.apWrapper.getMacroContentTypes()) {
       const url = `/api/v2/spaces/${resolvedSpaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
       if (ceiling != null) {
-        await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total >= ceiling);
-        if (stats.total >= ceiling) break;
+        await this.apWrapper.requestPaginatedDataUntil(url, consumer, () => stats.total > ceiling);
+        if (stats.total > ceiling) break;
       } else {
         await this.apWrapper.requestAllPaginatedData(url, consumer);
       }

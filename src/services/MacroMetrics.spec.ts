@@ -583,6 +583,23 @@ describe('MacroMetrics', () => {
       expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
     });
 
+    // Codex review of #1528: the banner shows above 100, so a type that ends at
+    // exactly 100 must not stop the count before the other types.
+    it('keeps counting past exactly 100 on the gate path', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          const count = url.includes('type=T-seq') ? 100 : 5;
+          consumer({ results: new Array(count).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+          shouldStop();
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledTimes(2);
+      expect(result?.total).toBe(105);
+    });
+
     // Save path (reportMacroMetrics is fire-and-forget, not latency-critical):
     // enumerate the whole space so the cached/analytics count stays accurate.
     it('counts the full space on the save path (no early-exit) so KV/analytics stay accurate', async () => {

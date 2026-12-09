@@ -70,6 +70,7 @@ import { capturePng, blobToBase64 } from '@/model/Attachment';
 import { callRemote } from '@/utils/requestUtil';
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink';
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from '@/model/saveFailureDiagnosis';
+import { writeClipboard } from '@/utils/clipboard';
 
 const LOADING_MIN_MS = 1800; // theatre floor even on a fast cache hit
 // Diagram types DiagramPortal can render read-only in the preview. Graph
@@ -302,21 +303,8 @@ export default {
 
     // text/plain only — a text/html clipboard flavour is eaten by Confluence's
     // paste handling before autoConvert can match (verified during #360).
-    async copyText(text) {
-      if (navigator.clipboard && window.isSecureContext) {
-        try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
-      }
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.top = '-9999px';
-      ta.setAttribute('readonly', '');
-      document.body.appendChild(ta);
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
+    copyText(text) {
+      return writeClipboard(text);
     },
 
     cancel() {

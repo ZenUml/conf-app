@@ -550,7 +550,7 @@ import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/an
 import { computed, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
-import EventBus from '../../EventBus'
+import EventBus from '@/EventBus'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";
@@ -607,6 +607,8 @@ import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
 import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { writeClipboard } from '@/utils/clipboard'
+import { errorMessage } from '@/lib/errors.js'
 
 const DEFAULT_TITLE = 'Untitled diagram'
 // Developer-only menu items (Versions) follow the same switch as the Debug
@@ -1369,7 +1371,7 @@ export default {
           feature_area: 'macro',
           surface: 'viewer',
           macro_type: this.diagramType,
-          failure_reason: typeof error === 'string' ? error : (error?.message ?? String(error)),
+          failure_reason: errorMessage(error),
         });
       },
       immediate: true,
@@ -2680,28 +2682,8 @@ export default {
         .catch(error => console.error('Error retrieving content versions:', error));
       toast({ message: 'Version history printed to developer console (F12)', duration: 2200 });
     },
-    async copyToClipboard(text) {
-      if (navigator.clipboard && window.isSecureContext) {
-        try { await navigator.clipboard.writeText(text); return true; }
-        catch { /* fall through to legacy */ }
-      }
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.top = '-9999px';
-      textarea.setAttribute('readonly', '');
-      document.body.appendChild(textarea);
-      // finally: execCommand can throw (e.g. no user activation); without it the
-      // off-screen textarea leaks into the DOM on every failed copy.
-      try {
-        textarea.select();
-        textarea.setSelectionRange(0, text.length);
-        return document.execCommand('copy');
-      } catch {
-        return false;
-      } finally {
-        document.body.removeChild(textarea);
-      }
+    copyToClipboard(text) {
+      return writeClipboard(text);
     },
     // Mints and copies the bare embed deeplink (task 6). Fires
     // deeplink_copied ONCE per click, in a finally block, after the terminal

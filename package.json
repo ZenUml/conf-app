@@ -5,6 +5,9 @@
   "private": true,
   "scripts": {
     "test:unit": "vitest --run",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "typecheck:ratchet": "node scripts/ci/typecheck-ratchet.mjs check",
+    "typecheck:baseline": "node scripts/ci/typecheck-ratchet.mjs update",
     "test:worktree-tooling": "node --test scripts/ci/worktree.node-test.mjs",
     "test:ui-details": "playwright test -c tests/ui-details/playwright.config.ts",
     "test:mermaid-highlights": "node scripts/ci/mermaid-highlights.mjs",
@@ -178,7 +181,7 @@
     "vite": "^8.3.8",
     "vite-plugin-node-polyfills": "^0.27.0",
     "vitest": "^2.1.9",
-    "vue-tsc": "^1.8.27",
+    "vue-tsc": "~3.3.14",
     "wrangler": "^4.59.1"
   },
   "resolutions": {

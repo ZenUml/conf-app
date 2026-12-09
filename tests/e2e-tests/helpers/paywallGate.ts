@@ -2,7 +2,8 @@ import { Page, FrameLocator } from '@playwright/test';
 
 /**
  * Dismiss the Lite over-limit paywall gate (UpgradePrompt) when it covers the
- * editor, returning true if a gate was handled.
+ * editor. Returns false when no gate appeared, true when one appeared and
+ * closed, and throws when one appeared and is still up after every attempt.
  *
  * Why this is more than a one-shot `count() > 0` + click:
  *
@@ -43,5 +44,10 @@ export async function dismissPaywallGate(
     await page.waitForTimeout(300);
   }
 
-  return !(await continueBtn.isVisible().catch(() => false));
+  if (await continueBtn.isVisible().catch(() => false)) {
+    // Callers do not read the result, so a gate that stays up must stop the
+    // test here instead of letting it carry on behind the overlay.
+    throw new Error(`Paywall gate still covers the editor after ${attempts} Continue-editing clicks`);
+  }
+  return true;
 }

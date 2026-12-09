@@ -10,6 +10,15 @@ the board keeps a private ledger of every (site, app) pair it has seen in produc
   and installed some time after the previous successful read ("after").
 - Pairs are never removed, so an uninstall and reinstall of the same app is not new again. A failed read changes
   nothing for that app (a failed read never becomes a removal or an addition).
+- Each app also keeps the installation id of every pair ("ids": {id: site key}). A site rename keeps the id, so a
+  pair whose id is known under another name is a RENAME, not new: its entry moves to the new name (keeping the older
+  of the two entries when both exist; a baseline entry is older than any first_seen), the old name is dropped once no
+  id uses it, and the rename is logged under "renames". A pair is known when its id OR its site is known, so a
+  reinstall (new id, same site) is not new either.
+- A ledger written before ids were kept has no "ids" for an app. On that app's first successful read its ids are
+  backfilled from the skill's saved reads (oldest first) and every rename they show is applied, which turns a
+  rename that was recorded as a new site back into a known one; the file is copied to "<ledger>.pre-ids" first.
+  The schema version stays 1 so an older board can still read the file.
 
 App ids come from the customer-data registry (.claude/skills/customer-data/products.json) and records are
 validated by the forge-installs skill's parser. The four reads run at the same time (the board reads them hourly on its
@@ -63,10 +72,15 @@ def _parser():
     return mod.parse_installations
 
 
-def production_sites(raw: str) -> set[str]:
-    """Site keys (host without .atlassian.net) of the production installs; a malformed read raises ValueError."""
+def production_installs(raw: str) -> dict[str, str]:
+    """{installation id: site key (host without .atlassian.net)} of the production installs; a malformed read
+    raises ValueError."""
     rows = _parser()(raw)
-    return {marketplace.site_key(r["site"]) for r in rows if r["environment"] == "production"}
+    return {r["id"]: marketplace.site_key(r["site"]) for r in rows if r["environment"] == "production"}
+
+
+def production_sites(raw: str) -> set[str]:
+    return set(production_installs(raw).values())
 
 
 def _load(path: Path) -> dict:
@@ -87,20 +101,61 @@ def _save(path: Path, ledger: dict) -> None:
     temp.replace(path)
 
 
-def _record(ledger: dict, key: str, seen: set[str], at: dt.datetime) -> None:
-    """One successful read of an app: the first is its baseline, later ones add the pairs never seen before."""
+_MISSING = object()
+
+
+def _older(a, b):
+    """The older of two ledger entries: a baseline (None) beats any first_seen; _MISSING loses to both."""
+    if a is _MISSING or b is _MISSING:
+        return b if a is _MISSING else a
+    if a is None or b is None:
+        return None
+    return a if a["first_seen"] <= b["first_seen"] else b
+
+
+def _rename(app: dict, install_id: str, old: str, new: str, at: dt.datetime) -> None:
+    """The installation's site was renamed: its entry moves to the new name; the old name goes once no id uses it."""
+    app["ids"][install_id] = new
+    keep = _older(app["sites"].get(old, _MISSING), app["sites"].get(new, _MISSING))
+    if keep is not _MISSING:
+        app["sites"][new] = keep
+    if old not in app["ids"].values():
+        app["sites"].pop(old, None)
+    app.setdefault("renames", []).append({"id": install_id, "from": old, "to": new, "at": at.isoformat()})
+
+
+def _record(ledger: dict, key: str, seen: dict[str, str], at: dt.datetime) -> None:
+    """One successful read of an app ({installation id: site key}): the first is its baseline, later ones add the
+    pairs never seen before, by id or by site; a known id under a new name is a rename."""
     app = ledger["apps"].get(key)
     if app is None:
         ledger["apps"][key] = {"baseline_at": at.isoformat(), "last_ok_at": at.isoformat(),
-                               "sites": {site: None for site in sorted(seen)}}
+                               "sites": {site: None for site in sorted(set(seen.values()))}, "ids": dict(seen)}
         return
-    for site in sorted(seen - set(app["sites"])):
-        app["sites"][site] = {"first_seen": at.isoformat(), "after": app["last_ok_at"]}
+    ids = app.setdefault("ids", {})
+    for install_id, site in sorted(seen.items(), key=lambda item: (item[1], item[0])):
+        old = ids.get(install_id)
+        if old is not None and old != site:
+            _rename(app, install_id, old, site, at)
+        elif site not in app["sites"]:
+            app["sites"][site] = {"first_seen": at.isoformat(), "after": app["last_ok_at"]}
+        ids[install_id] = site
     app["last_ok_at"] = at.isoformat()
 
 
-def snapshot_reads(product: dict, directory: Path) -> list[tuple[dt.datetime, set[str]]]:
-    """(queried_at, production site keys) of the skill's valid snapshots of this app, oldest first. A snapshot of
+def backfill_ids(app: dict, reads: list[tuple[dt.datetime, dict[str, str]]]) -> None:
+    """Give an app from a ledger without ids its ids from earlier reads (oldest first), applying their renames."""
+    app["ids"] = {}
+    for at, seen in reads:
+        for install_id, site in sorted(seen.items(), key=lambda item: (item[1], item[0])):
+            old = app["ids"].get(install_id)
+            if old is not None and old != site:
+                _rename(app, install_id, old, site, at)
+            app["ids"][install_id] = site
+
+
+def snapshot_reads(product: dict, directory: Path) -> list[tuple[dt.datetime, dict[str, str]]]:
+    """(queried_at, {installation id: production site key}) of the skill's valid snapshots of this app, oldest first. A snapshot of
     another schema, app or scope, a failed read, or rows the parser rejects is skipped."""
     reads = []
     for path in sorted(directory.glob(product["key"] + "-*.json")) if directory.is_dir() else []:
@@ -109,7 +164,7 @@ def snapshot_reads(product: dict, directory: Path) -> list[tuple[dt.datetime, se
             if (snap.get("schema_version"), snap.get("app_id"), snap.get("scope"), snap.get("read_status")) != (
                     1, product["forge_app_id"], "all environments", "ok"):
                 continue
-            reads.append((dt.datetime.fromisoformat(snap["queried_at"]), production_sites(json.dumps(snap["rows"]))))
+            reads.append((dt.datetime.fromisoformat(snap["queried_at"]), production_installs(json.dumps(snap["rows"]))))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return sorted(reads, key=lambda read: read[0])
@@ -139,21 +194,33 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
     live read fails."""
     run = run or run_forge
     now = now or dt.datetime.now(dt.timezone.utc)
+    snapshots = SNAPSHOT_DIR if snapshots is None else snapshots
     ledger = _load(path)
     errors, chosen = {}, products()
     if not ledger["apps"]:
-        seed(ledger, chosen, SNAPSHOT_DIR if snapshots is None else snapshots, now)
+        seed(ledger, chosen, snapshots, now)
+    original = path.read_text() if path.exists() else None
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen) or 1) as pool:  # only the CLI runs in parallel
         reads = [(product["key"], pool.submit(run, product)) for product in chosen]
+    migrated = False
+    by_key = {product["key"]: product for product in chosen}
     for key, read in reads:  # parse and record on this thread, in registry order
         try:
-            seen = production_sites(read.result())
+            seen = production_installs(read.result())
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as failure:
             errors[key] = f"{type(failure).__name__}: {failure}"[:200]
             continue
+        app = ledger["apps"].get(key)
+        if app is not None and "ids" not in app:  # a ledger from before ids were kept
+            backfill_ids(app, [r for r in snapshot_reads(by_key[key], snapshots) if r[0] < now])
+            migrated = True
         _record(ledger, key, seen, now)
     if len(errors) == len(chosen):
         raise RuntimeError("every forge install list read failed: " + "; ".join(errors.values()))
+    backup = path.with_name(path.name + ".pre-ids")
+    if migrated and original is not None and not backup.exists():
+        with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+            out.write(original)
     _save(path, ledger)
     installs = []
     for product in chosen:

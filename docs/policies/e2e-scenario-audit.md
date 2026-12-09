@@ -16,12 +16,11 @@
 
 F77 的地图另登记 `renderer-prefetch × page-banner`：这是已追踪的生产调用关系，不声称本地 macro-host 测试覆盖了 banner-host 路径。
 
-## 当前仍有效，但不伪装为产品场景：5 组
+## 当前仍有效，但不伪装为产品场景：4 组
 
 | 测试组 | 分类标签 | 保留原因与边界 |
 | --- | --- | --- |
 | `fullscreen/page-actions.spec.ts` · Page-level actions | `@check:host-contract` | 断言 Confluence 页面发布 URL／Forge container、Location／Access 发布对话框和顶层 beforeunload。宏插入是准备步骤，不能据此声称验证了 app 源文发布或可见图像。Full 的 Access 字段个案已有 quarantine，原因未明，仍保留其既有 skip。见 [现有断言](../../tests/e2e-tests/tests/fullscreen/page-actions.spec.ts)。 |
-| `fullscreen/regression.spec.ts` · Regression baseline | `@check:orchestration` | `RUN_REGRESSION=true` 时 shell 调用单元测试和 insert suite，再断言退出码；这是测试编排，不是一个额外产品能力。旧注释中的“301 tests”只是历史基线，当前断言并不固定数量。见 [测试编排](../../tests/e2e-tests/tests/fullscreen/regression.spec.ts)。 |
 | `insert/editor-page-insert-button.spec.ts` · selects the modal Insert action… | `@check:adapter` | `page.setContent` 构造最小 DOM，验证测试侧 locator 适配器不会点到另一个含 Insert 文案的选项。不是在真实 Confluence 页面插入宏。见 [EditorPage.ts:327](../../tests/e2e-tests/pages/EditorPage.ts#L327)。 |
 | `insert/m1-first-seen-ping.spec.ts` · identifies only the target app relay | `@check:adapter` | 对 synthetic payload 验证 `isTargetFirstSeenRelay`，只证明测试捕获器的识别条件。相邻真实 relay 测试才关联 F75。见 [forgeRelay.ts:7](../../tests/e2e-tests/helpers/forgeRelay.ts#L7)。 |
 | `viewer-preview-continue-editing.spec.ts` · Editor mounts without a blocking paywall | `@check:negative-regression`、`@execution:preview` | 超限／未超限 mock 下，真实 gate 后的 stub editor 可见，Continue／expired 控件不存在。旧阻断功能已退役；这个“保持不阻断”的负向检查仍有效。改掉 misleading 的 retired-block 组名，保留断言。见 [shouldBlockActions=false](../../src/composables/useCustomerSuccessService.ts#L60)、[editorPreview.ts:43](../../src/editorPreview.ts#L43)。 |
@@ -33,7 +32,7 @@ F77 的地图另登记 `renderer-prefetch × page-banner`：这是已追踪的�
 | `agent-link/agent-link-e2e.spec.ts` · Live Agent Link — end to end | `@status:retired` | 要求旧 relay 会话／live rail；[RELAY_SESSIONS_ENABLED=false](../../src/composables/agentLink/connectInstructions.ts#L81)，当前只提供 headless 接入。测试已有 `AGENT_LINK_RELAY` opt-in skip；仅设该环境变量并不能恢复关闭的产品入口。与同文件的当前 Connect MCP 组分别标记，不套用 headless 的场景。 |
 | `agent-link/agent-link-multi-page-crosstalk.spec.ts` · Live Agent Link — multi-page cross-talk isolation | `@status:retired` | 同样依赖关闭的 relay UI，保留跨页隔离断言与既有 opt-in skip；没有冒充当前 headless Agent read/write 的覆盖。证据同上。 |
 
-本轮不删除测试，也不改变既有运行／skip 规则。retired 标记不能授权场景覆盖；恢复该能力时必须重核入口、断言和场景登记。
+本轮不删除测试，也不改变既有运行／skip 规则。2026-12-09（#609）：`fullscreen/regression.spec.ts` 已删除——它只在 `RUN_REGRESSION=true` 时运行，CI 从不设置；单元测试和 insert suite 本身已由 CI 直接运行。retired 标记不能授权场景覆盖；恢复该能力时必须重核入口、断言和场景登记。
 
 ## 后续约束
 

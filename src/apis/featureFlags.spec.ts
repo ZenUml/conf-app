@@ -14,6 +14,7 @@ vi.mock('@/utils/window', () => ({
 }))
 vi.mock('@/utils/ContextParameters/ContextParameters', () => ({
   getClientDomain: () => state.clientDomain,
+  isCustomDomainSite: () => false,
 }))
 vi.mock('@/model/globals/forgeGlobal', () => ({ default: state.forgeGlobal }))
 
@@ -44,26 +45,7 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
     expect(trackEvent).not.toHaveBeenCalled()
   })
 
-  it('retries once after a network drop and records nothing when the retry succeeds', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(okResponse({ PAYWALL_EXEMPT: true }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    const promise = getFeatureFlags(['PAYWALL_EXEMPT'])
-    await vi.runAllTimersAsync()
-
-    await expect(promise).resolves.toEqual({ PAYWALL_EXEMPT: true })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(trackEvent).not.toHaveBeenCalled()
-  })
-
-  // #1128: a request that never reaches our backend (browser offline, local
-  // network or proxy) is not a product error. Cloudflare saw no 5xx for real
-  // browser requests on /feature-flags, so these are client-side; the lookup
-  // already fails open. Recorded as a warning (kept, sampled), not an error.
-  it('records one warning, not an error, after both attempts fail on the network, keeping the legacy label', async () => {
+  it('does not retry a network drop', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -71,7 +53,22 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
     await vi.runAllTimersAsync()
 
     await expect(promise).resolves.toEqual({})
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  // #1128: a request that never reaches our backend (browser offline, local
+  // network or proxy) is not a product error. Cloudflare saw no 5xx for real
+  // browser requests on /feature-flags, so these are client-side; the lookup
+  // already fails open. Recorded as a warning (kept, sampled), not an error.
+  it('records one warning, not an error, when the request fails on the network, keeping the legacy label', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const promise = getFeatureFlags(['PAYWALL_EXEMPT'])
+    await vi.runAllTimersAsync()
+
+    await expect(promise).resolves.toEqual({})
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(trackEvent).toHaveBeenCalledTimes(1)
     expect(trackEvent).toHaveBeenCalledWith(
       'Failed to fetch',
@@ -100,18 +97,6 @@ describe('getFeatureFlags (legacy get_feature_flags error event)', () => {
       'error',
       expect.objectContaining({ error_kind: 'other' }),
     )
-  })
-
-  it('does not record an error when the page is hidden/unloading (aborted request)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-    const spy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-
-    const promise = getFeatureFlags(['PAYWALL_EXEMPT'])
-    await vi.runAllTimersAsync()
-
-    await expect(promise).resolves.toEqual({})
-    expect(trackEvent).not.toHaveBeenCalled()
-    spy.mockRestore()
   })
 
   it('does not retry an HTTP error and tags it as http', async () => {

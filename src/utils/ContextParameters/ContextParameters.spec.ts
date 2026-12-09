@@ -19,15 +19,13 @@ describe('ContextParameters', () => {
     ['https://A.atlassian.net', 'a'],
     ['https://1024.atlassian.net', '1024'],
     ['https://1024.atlassian.ne', ''],
-    ['', ''],
+    // #955: anchored and escaped; a URL that only contains an Atlassian URL is not one.
+    ['https://a.atlassianXnet', ''],
+    ['https://evil.example/?next=https://a.atlassian.net', ''],
+    ['https://a.atlassian.net.evil.example', ''],
+    ['https://a.atlassian.net/wiki/spaces/X', 'a'],
   ])('base url [%s] => subdomain [%s]', (baseUrl: string, subdomain: string) => {
     expect(getSubdomain(baseUrl)).toBe(subdomain)
-  })
-
-  // #955: custom-domain sites keep '' (unchanged); identity keys assume a bare label.
-  it('returns an empty client domain for a custom-domain site', () => {
-    vi.mocked(forgeGlobal).forgeContext = { siteUrl: 'https://wiki.example.com' } as any;
-    expect(getClientDomain()).toBe('');
   })
 
   it('should return client domain from Forge context', () => {

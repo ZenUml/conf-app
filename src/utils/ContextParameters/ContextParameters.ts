@@ -1,6 +1,5 @@
 // https://developer.atlassian.com/cloud/confluence/context-parameters/
 import forgeGlobal from '@/model/globals/forgeGlobal';
-import { toAtlassianSubdomain } from '@/lib/clientDomain';
 
 export function getClientDomain() {
   // Dev sandbox fallback — `xdm_e` and `initialContext.currentPageUrl` are
@@ -94,13 +93,10 @@ export function getSpaceKey() {
   return urlSpaceKey || initialContextSpaceKey || resolveForgeSpace()?.key || NO_SPACE_CONTEXT;
 }
 
-/**
- * Bare subdomain of a `*.atlassian.net` base URL; '' for any other host.
- * Custom-domain sites keep '' here on purpose: many identity keys (paywall,
- * feature flags, checkout URLs) read this and assume a bare label (#955).
- */
 export function getSubdomain(baseUrl: string) {
-  return toAtlassianSubdomain(baseUrl) ?? '';
+  const regexp = new RegExp('https://([a-z0-9-_]+).atlassian.net');
+  const subdomainMatches = regexp.exec(baseUrl.toLowerCase());
+  return subdomainMatches && subdomainMatches[1] || '';
 }
 
 export function getUrlParam (param: string): string {

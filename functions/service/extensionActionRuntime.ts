@@ -7,7 +7,6 @@ import {
   type ExtensionActionStore,
   type LicenseGrant,
 } from './extensionActionService';
-import { toClientDomain } from '../../src/lib/clientDomain';
 
 export interface ExtensionActionEnv {
   DB: D1Database;
@@ -125,7 +124,7 @@ async function findSpace(
   clientDomain: string,
   spaceKey: string,
 ): Promise<{ macroCount: number; lastUpdated?: string } | null> {
-  const bareDomain = toClientDomain(clientDomain) ?? clientDomain;
+  const bareDomain = clientDomain.slice(0, -'.atlassian.net'.length);
   for (const product of ['lite', 'full'] as const) {
     let data: DomainMetrics | null;
     try {

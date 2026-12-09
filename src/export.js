@@ -1,7 +1,6 @@
 
 import api, { route, routeFromAbsolute } from '@forge/api';
 import { readPngDimensions } from './lib/pngDimensions.js';
-import { clientDomainFromUrl } from './lib/clientDomain';
 import { decideExportSample } from './lib/exportSampling.js';
 import { describePngStateFailure, readPngState, writePngState } from './lib/pngExportState.js';
 import { errorMessage } from './lib/errors.js';
@@ -112,9 +111,15 @@ export function extractExportContext(payload) {
 
   const cloudId = payload.context?.cloudId ?? 'unknown';
 
-  // Bare label for *.atlassian.net, full host for a custom domain, null when
-  // siteUrl is missing or unparseable. Never the cloudId: that is cloud_id.
-  const clientDomain = clientDomainFromUrl(payload.context?.siteUrl);
+  const siteUrl = payload.context?.siteUrl;
+  let clientDomain = cloudId;
+  if (siteUrl) {
+    try {
+      const hostname = new URL(siteUrl).hostname.toLowerCase();
+      const match = /^([a-z0-9-_]+)\.atlassian\.net$/.exec(hostname);
+      clientDomain = match ? match[1] : hostname;
+    } catch (_) { clientDomain = siteUrl; }
+  }
 
   const spaceKey = payload.context?.spaceKey ?? payload.context?.extension?.space?.key ?? 'unknown';
 
@@ -240,8 +245,7 @@ export async function trackExportEvent(eventName, properties) {
       properties: {
         token,
         time: Math.floor(Date.now() / 1000),
-        // cloud_id keeps tenants apart when client_domain is null (no usable siteUrl).
-        distinct_id: properties.account_id ?? properties.client_domain ?? properties.cloud_id ?? 'forge_export',
+        distinct_id: properties.account_id ?? properties.client_domain ?? 'forge_export',
         // Mixpanel requires $insert_id to be at most 36 bytes and contain only
         // alphanumeric characters or hyphens. A previous semantic key included
         // the event, cloud, page and macro identities plus a timestamp; Mixpanel

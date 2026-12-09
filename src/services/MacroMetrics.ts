@@ -69,6 +69,8 @@ const EXTRA_METRIC_FIELDS: Partial<Record<DiagramType, keyof IMacroMetrics>> = {
 let pageLeaving = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => { pageLeaving = true; });
+  // A page restored from the back/forward cache is open again.
+  window.addEventListener('pageshow', () => { pageLeaving = false; });
 }
 
 /** Test seam: forget an earlier `pagehide`. */

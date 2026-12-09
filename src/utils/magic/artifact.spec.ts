@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { webcrypto } from 'node:crypto';
-import { magicSourceHash, sanitizeMagicSvg, validateMagicArtifact } from './artifact';
+import { sha256Hex } from '@/lib/sha256Hex';
+import { sanitizeMagicSvg, validateMagicArtifact } from './artifact';
 import piSynthetic from '@/components/Viewer/fixtures/piMagicSynthetic.json';
 
 beforeAll(() => {
@@ -15,13 +16,13 @@ describe('Magic artifact contract', () => {
     expect(sanitizeMagicSvg(piSynthetic.svg)).not.toBeNull();
   });
   it('hashes exact UTF-8 bytes, including whitespace and Unicode', async () => {
-    expect(await magicSourceHash('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    expect(await magicSourceHash(source)).not.toBe(await magicSourceHash(source.trim()));
-    expect(await magicSourceHash('A')).not.toBe(await magicSourceHash('Ａ'));
+    expect(await sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(await sha256Hex(source)).not.toBe(await sha256Hex(source.trim()));
+    expect(await sha256Hex('A')).not.toBe(await sha256Hex('Ａ'));
   });
 
   it('accepts only a validated artifact for the exact source', async () => {
-    const artifact = { sourceHash: await magicSourceHash(source), svg, rulesVersion: 'magic-v1' as const, outcome: 'validated' as const };
+    const artifact = { sourceHash: await sha256Hex(source), svg, rulesVersion: 'magic-v1' as const, outcome: 'validated' as const };
     expect(await validateMagicArtifact(artifact, source)).toEqual({ svg: sanitizeMagicSvg(svg) });
     expect(await validateMagicArtifact(artifact, source + ' ')).toEqual({ reason: 'stale_source' });
     expect(await validateMagicArtifact(undefined, source)).toEqual({ reason: 'missing_artifact' });

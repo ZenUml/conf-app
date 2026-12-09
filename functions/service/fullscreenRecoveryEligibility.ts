@@ -1,3 +1,4 @@
+import { licenseKey } from '../api/space-license';
 import {
   getAtlassianInstanceClientDomain,
   getForgeInstallationClientDomain,
@@ -60,8 +61,8 @@ export async function recoveryEligibility(
     if (count < FULLSCREEN_RECOVERY_MACROS_LIMIT) return 'disabled';
 
     const [userRaw, spaceRaw, exemptionRaw] = await Promise.all([
-      env.SPACE_LICENSE_KV.get(`license:${identity.cloudId}:${spaceKey}:${identity.accountId}`),
-      env.SPACE_LICENSE_KV.get(`license:${identity.cloudId}:${spaceKey}`),
+      env.SPACE_LICENSE_KV.get(licenseKey(identity.cloudId, spaceKey, identity.accountId)),
+      env.SPACE_LICENSE_KV.get(licenseKey(identity.cloudId, spaceKey)),
       env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
     ]);
     const userPaid = paidLicense(userRaw, now);

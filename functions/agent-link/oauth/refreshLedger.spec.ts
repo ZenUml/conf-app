@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { handleToken } from './authServer';
-import { hashSecret, issueAccessToken, issueRefreshToken, loadAccessToken, revokeChain, type GrantStoreLike } from './asStore';
+import { sha256Hex } from '../../../src/lib/sha256Hex';
+import { issueAccessToken, issueRefreshToken, loadAccessToken, revokeChain, type GrantStoreLike } from './asStore';
 import { createRefreshLedger } from './refreshLedger';
 import { resourceFor } from './asMetadata';
 import { authenticateHeadless } from './headlessAuth';
@@ -242,7 +243,7 @@ describe('D1 refresh retry ledger', () => {
     const first = await handleToken(refresh(legacy), { store, refreshLedger: ledger, nowMs: () => 1_000_000 });
     expect(first.status).toBe(200);
     const original = await first.json() as any;
-    await store.delete(`agent-link:oauth-refresh:${await hashSecret(legacy)}`);
+    await store.delete(`agent-link:oauth-refresh:${await sha256Hex(legacy)}`);
     const retry = await handleToken(refresh(legacy), { store, refreshLedger: ledger, nowMs: () => 1_090_258 });
     expect(retry.status).toBe(200);
     const returned = await retry.json() as any;
@@ -256,7 +257,7 @@ describe('D1 refresh retry ledger', () => {
     const record = { userId: 'acct-1', clientId: 'client-A', scope: 'diagram.read', resource: resourceFor(ORIGIN), chainId: 'chain-a' };
     const legacy = await issueRefreshToken(store, record);
     await ledger.importLegacy(legacy, record, 1_000_000);
-    await store.delete(`agent-link:oauth-refresh:${await hashSecret(legacy)}`);
+    await store.delete(`agent-link:oauth-refresh:${await sha256Hex(legacy)}`);
     expect((await handleToken(refresh(legacy), { store, refreshLedger: ledger, nowMs: () => 1_000_000 })).status).toBe(400);
   });
 

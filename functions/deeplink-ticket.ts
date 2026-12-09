@@ -1,3 +1,4 @@
+import { toClientDomain } from "../src/lib/clientDomain";
 import { OkResponse, response } from "./OkResponse";
 import { captureError } from "./utils/sentry";
 import type { ForgeRequestData } from "./utils/authenticate";
@@ -142,7 +143,7 @@ export const onRequest = async ({
   //   m = mint-time in Unix SECONDS (not an ISO string)
   //   no imgId field — the image KV key is DERIVED from the payload hash
   //   no w/h — Slack renders the big image via twitter:card=summary_large_image
-  const subdomain = domain.toLowerCase().replace(/\.atlassian\.net$/, "");
+  const subdomain = toClientDomain(domain);
   const payload = {
     v: 1,
     d: subdomain,

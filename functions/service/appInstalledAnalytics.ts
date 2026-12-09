@@ -1,3 +1,4 @@
+import { toClientDomain } from '../../src/lib/clientDomain';
 // functions/service/appInstalledAnalytics.ts
 //
 // Builds the backend-emitted `app_installed` Mixpanel event (#1102) from the
@@ -12,7 +13,7 @@
 // app_installed -> macro_create_succeeded joins on the person who installed.
 import type { ForgeAppRequestBody } from '../RequestBody';
 import type { MixpanelServiceEvent } from './mixpanelService';
-import { normalizeClientDomain, productTypeForAppId } from '../metrics-cache/snapshot/common';
+import { productTypeForAppId } from '../metrics-cache/snapshot/common';
 
 export interface AppInstalledContext {
   cloudId: string | null;
@@ -31,7 +32,7 @@ export function buildAppInstalledEvent(
   if (!body.id) return null;
 
   const productType = productTypeForAppId(body.app?.id || '');
-  const clientDomain = context.clientDomain ? normalizeClientDomain(context.clientDomain) : '';
+  const clientDomain = context.clientDomain ? toClientDomain(context.clientDomain) : '';
 
   return {
     event: 'app_installed',

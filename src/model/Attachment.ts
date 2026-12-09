@@ -13,6 +13,8 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
+import { legacyMacroUuid } from '@/lib/legacyMacroUuid.js';
+import { isLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
 import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/attachment/permissionDenialMemo';
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
@@ -128,6 +130,8 @@ interface ExportResultMessageData {
  */
 interface UploadContext {
   page_id: string | undefined;
+  /** Set only for a Connect-era uuid-only macro, whose PNG is zenuml-<uuid>.png. */
+  legacy_uuid?: string;
   custom_content_id: string | undefined;
   cloud_id: string | undefined;
   attachment_name: string | undefined;
@@ -1026,9 +1030,28 @@ async function createAttachmentIfContentChanged(
   // viewer call sites are covered without per-caller guards.
   // ADR-0013 (review item 11): a flagged macro has no id in its config;
   // getIdentifier (behind ctx.custom_content_id) resolved it by draftKey.
-  const macroCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
+  const resolvedCustomContentId = overrideId ?? resolveEffectiveCustomContentId(forgeGlobal.forgeContext) ?? ctx.custom_content_id;
+  // A Connect-era macro ({uuid, updatedAt}, no id) that the viewer recovered
+  // from its legacy storage: back it up as zenuml-<uuid>.png so PDF/Word/email
+  // export can show it (src/lib/legacyMacroUuid.js). A valid UUID is required,
+  // so the zenuml-undefined.png collision the guard exists for cannot return.
+  const legacyUuid = resolvedCustomContentId ? undefined : legacyMacroUuid(forgeGlobal.forgeContext?.extension?.config);
+  const macroCustomContentId = resolvedCustomContentId ?? legacyUuid;
   if (!macroCustomContentId) {
     return;
+  }
+  // A legacy macro is backed up only when this iframe restored its diagram from
+  // storage on THIS page (legacyBackupEligibility.ts): never a cross-page copy,
+  // never a starter example shown because the data was not found, never empty.
+  if (legacyUuid && (!isLegacyRestoredOnThisPage(legacyUuid) || !content?.trim())) {
+    return;
+  }
+  // The identifier the lookup and the upload name use. For a legacy macro it
+  // is the uuid; getIdentifier() would return undefined there.
+  const identifierOverride = overrideId ?? legacyUuid;
+  if (legacyUuid) {
+    ctx.attachment_name = attachmentNameByIdentifier(legacyUuid);
+    ctx.legacy_uuid = legacyUuid;
   }
 
   // The guard above used to do double duty. It read only
@@ -1082,7 +1105,7 @@ async function createAttachmentIfContentChanged(
   if (cooldownRemainingMs > 0) {
     trackAnalyticsEvent('attachment_upload_deferred', {
       feature_area: 'macro', surface: 'viewer',
-      page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+      page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
       attachment_name: ctx.attachment_name,
       cooldown_remaining_ms: cooldownRemainingMs,
     });
@@ -1124,7 +1147,7 @@ async function createAttachmentIfContentChanged(
   let pngCaptureCompleted = false;
 
   try {
-    const attachment = await tryGetAttachment(overrideId);
+    const attachment = await tryGetAttachment(identifierOverride);
     // metaKey encodes content, diagramType, and a version token so that:
     // (a) existing pre-iTXt attachments get one forced re-upload to backfill
     //     the embedded source chunk, and (b) type changes with same content
@@ -1144,7 +1167,7 @@ async function createAttachmentIfContentChanged(
       if (denialKey && denial) {
         trackAnalyticsEvent('attachment_upload_suppressed', {
           feature_area: 'macro', surface: 'viewer',
-          page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+          page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
           attachment_name: ctx.attachment_name,
           suppress_reason: denial.reason,
           suppress_source: denial.source,
@@ -1159,7 +1182,7 @@ async function createAttachmentIfContentChanged(
       pngAttemptStarted = true;
       const isUpdate = Boolean(attachment);
       const pageId = await global.apWrapper._getCurrentPageId();
-      const identifier = overrideId ?? await getIdentifier();
+      const identifier = identifierOverride ?? await getIdentifier();
       const attachmentName = attachmentNameByIdentifier(identifier!);
       const base = buildAttachmentBasePath(pageId);
       let target: UploadTarget = isUpdate
@@ -1274,7 +1297,10 @@ async function createAttachmentIfContentChanged(
         // properties PUT — a real HTTP status (ForgeRequestError) or a
         // 200-wrapped statusCode (AttachmentUploadHttpError) — therefore
         // re-throws and is recorded as a labelled failure instead (#801).
-        if (stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
+        // A legacy uuid-only backup is written only with the viewer's own
+        // permission: the app never adds a new file name to a page on behalf
+        // of a user who cannot write attachments there.
+        if (!legacyUuid && stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
           fallbackFromStatus = e.status;
           // Emit BEFORE the fallback call so attempts are counted even when the
           // backend itself throws. `fallback_from_status` is the headline join.
@@ -1331,7 +1357,7 @@ async function createAttachmentIfContentChanged(
         'upload_failed', pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
       trackAnalyticsEvent('attachment_upload_rate_limited', {
         feature_area: 'macro', surface: opts?.fromSave ? 'editor' : 'viewer',
-        page_id: ctx.page_id, custom_content_id: macroCustomContentId,
+        page_id: ctx.page_id, custom_content_id: resolvedCustomContentId,
         attachment_name: ctx.attachment_name,
         http_status: 429,
         failed_request: e instanceof ForgeRequestError ? e.endpoint

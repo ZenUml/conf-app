@@ -29,16 +29,16 @@ describe('conflict offered through the restore banner', () => {
   it('Discard settles the conflict: the local copy (and its icon) clears', () => {
     writeLocalCopySync('c1', copy);
     offerLocalCopyThroughRestoreBanner('edit:42', 'c1', copy);
-    EventBus.$emit('draft-discard', { scope: 'edit:other' });
+    EventBus.$emit('draft-discard', { scope: 'edit:other', draft: { code: '', title: '', savedAt: 0 } });
     expect(readLocalCopy('c1', { contentId: '42' }, 'me')).not.toBeNull();
-    EventBus.$emit('draft-discard', { scope: 'edit:42' });
+    EventBus.$emit('draft-discard', { scope: 'edit:42', draft: { code: '', title: '', savedAt: 0 } });
     expect(readLocalCopy('c1', { contentId: '42' }, 'me')).toBeNull();
   });
 
   it('Restore keeps the local copy until a Publish succeeds (closing the editor loses nothing)', () => {
     writeLocalCopySync('c1', copy);
     offerLocalCopyThroughRestoreBanner('edit:42', 'c1', copy);
-    EventBus.$emit('draft-restore', { scope: 'edit:42' });
+    EventBus.$emit('draft-restore', { scope: 'edit:42', draft: { code: 'mine', title: 'Mine', savedAt: 1 } });
     expect(readLocalCopy('c1', { contentId: '42' }, 'me')).not.toBeNull();
   });
 });

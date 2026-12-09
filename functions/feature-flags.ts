@@ -75,6 +75,29 @@ async function handleInsertHintAuto(
   }
 }
 
+/**
+ * Clarity replay opt-out (privacy policy section 6: "email support with your
+ * Confluence site or account, and we will exclude it"). `CLARITY_OPT_OUT` is a
+ * boolean-only JSON object keyed by client domain or Atlassian account id.
+ * No list means nobody opted out. Unreadable or malformed leaves the answer
+ * absent; the frontend then does not record.
+ */
+async function handleClarityOptOut(
+  kvService: KVNamespace,
+  clientDomainInQuery: string,
+  account: string,
+  result: Record<string, unknown>,
+) {
+  try {
+    const raw = await kvService.get('CLARITY_OPT_OUT');
+    const list: unknown = raw ? JSON.parse(raw) : {};
+    if (!isBooleanOnlyObject(list)) return;
+    result.CLARITY_OPT_OUT = list[clientDomainInQuery] === true || (account !== '' && list[account] === true);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -90,6 +113,7 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
   const client = url.searchParams.get('client') || '';
   const featuresParam = url.searchParams.get('features') || '';
   const queryAll = url.searchParams.get('queryAll') === 'true';
+  const account = url.searchParams.get('account') || '';
 
   if (!client) return new Response('Invalid client field', { status: 400, headers: CORS_HEADERS });
   if (!featuresParam) return new Response('Invalid features field', { status: 400, headers: CORS_HEADERS });
@@ -107,6 +131,9 @@ export async function onRequestGet({ request, env }: { request: Request; env: En
     }
     if (queryAll || feat === 'INSERT_HINT_AUTO') {
       await handleInsertHintAuto(kvService, client, result);
+    }
+    if (queryAll || feat === 'CLARITY_OPT_OUT') {
+      await handleClarityOptOut(kvService, client, account, result);
     }
   }
 

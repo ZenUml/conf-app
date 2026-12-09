@@ -21,6 +21,28 @@ Two tools. `health_score.py` (Lite only) ranks Lite tenants. `editor_share.py`
 works for every product: editor share per site or ranked, and `activity` for
 one named site.
 
+## Before you say a site is inactive or that we lack the data
+
+- **Page edits are in D1.** `AnalyticsEventFact` rows with
+  `event='page_updated'` (since 2026-10-14) record Confluence page edits by
+  account, including edits that never touch a diagram. Mixpanel only has
+  app events. "Are they active in Confluence?" is answered from D1, not
+  from Mixpanel. Do not say "we cannot see their page edits" without
+  querying it.
+- **A renamed site splits its history.** Both D1 and Mixpanel key rows by
+  the site host (`clientDomain` / `client_domain`). After an admin renames
+  the site, new rows arrive under the new host and the old rows stay under
+  the old one. A site that "first appeared" recently but has an older
+  licence may be a rename, not a new install. Resolve the cloudId
+  (`https://<host>.atlassian.net/_edge/tenant_info`), find earlier hosts
+  with the same cloudId or Forge installation id in the install snapshots,
+  and query every host before reporting activity. 2026-12-09: a site
+  renamed two days earlier looked like "no page edits"; the old host had
+  46 edits by 5 people in six weeks.
+- A tool that finds nothing (for example `editor_share.py` refusing with
+  "no page_updated rows") means "not found under this host", not "no
+  activity". Say which hosts and tables you checked.
+
 ## Health score (Lite only)
 
 Two independent percentile scores per active Lite tenant:

@@ -60,6 +60,11 @@ export async function runPrefetchInPage(
     const throttlePath = '/src/utils/prefetch/throttle.ts';
     const mod = await import(orchestratorPath);
     const throttle = await import(throttlePath);
+    // The dev server loads every source module as its own request, which
+    // fills the 250-entry resource-timing buffer before the prefetch runs;
+    // once it is full, the Mermaid fetch below is never recorded. Start the
+    // run with an empty buffer so mermaidWarmed observes it.
+    performance.clearResourceTimings();
     await mod.runRendererPrefetchIfDue({
       host: hostArg,
       deadlineMs: 15_000,

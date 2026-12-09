@@ -76,7 +76,7 @@ describe('sample page manifest wiring', () => {
     expect(manifest.modules.function).toContainEqual({ key: 'samplePageBackfillFn', handler: 'sample-page.backfillHandler' })
   })
 
-  it('stays within the Forge limit of five scheduled triggers, in the base and in every variant', () => {
+  it('stays within the Forge limit of five scheduled triggers in the base manifest', () => {
     expect(manifest.modules.scheduledTrigger.length).toBeLessThanOrEqual(5)
   })
 

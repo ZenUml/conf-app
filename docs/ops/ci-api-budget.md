@@ -165,7 +165,7 @@ Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` ans
 | **2b** | Child E2E: one full `check` in `parent`, then a 1-call "still current" probe per plan/shard job (head unchanged via `git ls-remote`, no decision comment newer than the dispatch) | `e2e-test.yml`, `pr-agent-e2e-validation.yml`, `pr-decision.mjs` (new `recheck-light`) | −9 per shard/plan ≈ −100 per E2E | **Owner decision.** Same failure condition (superseded decision or moved head) is still detected; the files/permission re-read is not repeated per shard. |
 | **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Owner decision.** Precondition verified: the probe shows git transport is not counted ([Git transport](#git-transport-is-not-counted-phase-2c-precondition)). |
 | **3** | GitHub App token for reads (section 3) | the workflows above + one composite action | moves all remaining reads off `GITHUB_TOKEN` | see section 3 risks |
-| **4** | Slot scope: move `gate` and `select` out of the locked run | `pr-validation.yml` split | 0 calls; removes the hour-long queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
+| **4** | Slot scope: move `gate` and `select` out of the locked run. **Not done** (owner decision C, [2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | `pr-validation.yml` split | **+500/hour at peak** (runs now cancelled in the queue would run `gate` and `select`); removes the queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
 
 All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is independent of 1–3.
 
@@ -183,7 +183,7 @@ The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is t
 | 2a | [#1554](https://github.com/ZenUml/conf-app/pull/1554) | plan/shard recheck: 10–11 → ≤ 2 | after locked by test |
 | 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) (part 1: `gate` command); part 2 (workflow switch, `checks: read`, 10-min timeout) is pushed as branch `MrCoder/ci-budget-gate-switch` (885383fca, no PR) and opens after #1555 is on `main` | preview/export gate: 10–11 → 1 when the check run is there; ~3 expected | 1 measured on a runner; ~3 derived from the replay |
 | 2c | [#1556](https://github.com/ZenUml/conf-app/pull/1556) | `check` on PR #1549: 11 → 6; sync −4 | measured live |
-| 4 | not opened: needs the owner's choice in [2.5](#25-phase-4-before-implementation-two-findings); sequenced after phases 1–2 merge | +500/h as specified, +125/h with the full check kept at slot entry | derived from hour-00 runs |
+| 4 | not done: owner chose C ([2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | would add +500/h as specified, +125/h with the full check at slot entry | derived from hour-00 runs |
 
 Most of these workflows run default-branch code (`pull_request_target`, `workflow_dispatch` children, controller checkouts), so a PR's own CI does not run its change. Hourly figures after merge come from a new probe run at the 30-PR level.
 
@@ -197,7 +197,14 @@ Runner checks for 2a, 2b and 2c, probe run [48239695951](https://github.com/ZenU
 
 Hit rate of the 2b gate, replay of the last 60 `Authorize preview/export` jobs (2026-12-08 22:00Z – 12-09 05:40Z, 20 heads) against each head's check-run timeline: approving check run at job start 40%, within 90 s 60%, within 300 s 88% ([`replay-gate.mjs`](ci-api-budget-evidence/replay-gate.mjs), [`replay-gate.out.txt`](ci-api-budget-evidence/replay-gate.out.txt)). The gate therefore waits up to 300 s on a missing or failing check run. Open for part 2: the wait holds a runner (about 60% of jobs would wait), and runners were saturated on 2026-12-09; derive runner-minutes per hour from the replay before choosing 300 s over 90 s.
 
-### 2.5 Phase 4 before implementation: two findings
+### 2.5 Phase 4: not done (owner decision C, 2026-12-09)
+
+**Decision.** 阿朱 chose option C on 2026-12-09: phase 4 is not done. Option A (only `Deploy: Lite` and `E2E validation` in the slot) uses more of the rate limit, about +500 calls/hour at peak. Option B (gate and check-run read outside the slot, full check at slot entry, about +125/hour) is not worth its complexity: renamed checks, a reporting job, and a dedupe that reads jobs.
+
+**When to raise it again.** After phases 1–2 are merged, measure the `conf-app-pr-slot` queue time for one week (time from a `PR validation` run's creation to its `Deploy: Lite` start). If the queue still clearly slows delivery, propose phase 4 again with those measured numbers.
+
+The findings that led to the decision:
+
 
 1. **It adds calls at peak.** In hour 00 of 2026-12-09, 122 `PR validation` runs were created and 62 of them were cancelled while still queued for `conf-app-pr-slot` (by `pr-validation-dedupe.yml` or a newer push); they made no calls (measured; [`pv-queue.mjs`](ci-api-budget-evidence/pv-queue.mjs), [`pv-queue.out.txt`](ci-api-budget-evidence/pv-queue.out.txt)). With only `Deploy: Lite` and `E2E validation` in the slot, every run starts `gate` (`current` 1, `covered` ~2) and `select` (`check` 5–6 after 2c) at once, before dedupe can cancel it: 62 × ~8 ≈ **+500 calls/hour** (derived). Option that keeps the saving: outside the slot run `gate` and the 2b check-run read (~2 calls); keep the full `check` as the first step inside the slot (a few seconds), as today: 62 × ~2 ≈ +125/hour.
 2. **It renames checks.** One lock across deploy and E2E needs one caller job with `concurrency` that calls a reusable workflow holding both; two jobs with the same group release the lock between them. Nested checks are named `<caller> / <job>`. `E2E validation` and `Pipeline outcome` are read by `scripts/ci/auto-lane-merge.mjs` and `auto-lane-session-readiness.mjs` (`REQUIRED_CHECKS`), `scripts/ci/pr-run-covered.mjs`, and the child's `EXPECTED_PARENT_JOBS`; a top-level `E2E validation` job that reports the slot result keeps the name. `pr-run-dedupe.mjs` cancels only runs in `queued`/`waiting`; after the split a waiting run is `in_progress` with a pending slot job, so dedupe must read jobs and must never cancel a run whose deploy started. The `covered` and `current` checks must also run again at slot entry.

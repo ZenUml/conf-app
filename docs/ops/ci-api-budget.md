@@ -138,7 +138,7 @@ Same probe branch, run [48235459644](https://github.com/ZenUml/conf-app/actions/
 | 200 × `git ls-remote`, ~46 s | +41 | +32 | +9 | within background: **not counted** |
 | 50 × REST GET, 22 s | +69 | +54 | +68 | ~50 + background: counted |
 
-**Measured:** `git ls-remote` does not use the REST rate limit, with or without credentials. No GitHub document states this, so it can change; the code falls back to nothing, a git failure fails closed.
+**Measured:** authenticated `git ls-remote` does not use the REST rate limit. Phase 2c sends no credential at all (the repository is public), so it cannot touch the token's bucket either. No GitHub document states this, so it can change; a git failure fails closed.
 
 Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` answered 304 and moved `used` by +0; the one 200 moved it +1 (user token, 2026-12-09). Phase 1a and 2b rely on this.
 

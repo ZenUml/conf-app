@@ -49,6 +49,24 @@ function stripAtlassianSuffix(host: string): string | null {
 }
 
 /**
+ * `toClientDomain` for call sites that hold a URL (a Forge `siteUrl`, a page
+ * location): only an absolute http(s) URL counts. A relative path, a bare
+ * label or a scheme-less host gives null instead of a false tenant key.
+ */
+export function clientDomainFromUrl(input: string | null | undefined): string | null {
+  if (typeof input !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname) return null;
+  const host = url.hostname.toLowerCase();
+  return stripAtlassianSuffix(host) ?? host;
+}
+
+/**
  * Inverse of `toClientDomain`: `example-tenant` gives
  * `example-tenant.atlassian.net`. A client domain that already contains a dot
  * is a custom-domain host and comes back unchanged.

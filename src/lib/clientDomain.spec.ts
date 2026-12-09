@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATLASSIAN_SITE_HOST_RE, toAtlassianSubdomain, toClientDomain, toSiteHost } from './clientDomain';
+import { ATLASSIAN_SITE_HOST_RE, clientDomainFromUrl, toAtlassianSubdomain, toClientDomain, toSiteHost } from './clientDomain';
 
 describe('toClientDomain', () => {
   it.each([
@@ -68,5 +68,25 @@ describe('toAtlassianSubdomain', () => {
     ['', null],
   ])('%j -> %j', (input, expected) => {
     expect(toAtlassianSubdomain(input)).toBe(expected);
+  });
+});
+
+// Codex review of #1506: URL-only call sites (export siteUrl, feedback
+// location) must not read a relative path or a bare string as a tenant.
+describe('clientDomainFromUrl', () => {
+  it.each([
+    ['https://example-tenant.atlassian.net/wiki/x', 'example-tenant'],
+    ['HTTPS://Example-Tenant.atlassian.net', 'example-tenant'],
+    ['https://wiki.example.com/x', 'wiki.example.com'],
+    ['http://wiki.example.com', 'wiki.example.com'],
+    ['/wiki/pages/123', null],
+    ['wiki/pages/123', null],
+    ['example-tenant', null],
+    ['example-tenant.atlassian.net', null],
+    ['ftp://example-tenant.atlassian.net', null],
+    ['', null],
+    [undefined, null],
+  ])('%s gives %s', (input, expected) => {
+    expect(clientDomainFromUrl(input)).toBe(expected);
   });
 });

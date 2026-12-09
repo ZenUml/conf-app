@@ -118,3 +118,14 @@ describe('feedback context custom content version', () => {
     expect('customContentVersion' in global).toBe(false)
   })
 })
+
+describe('feedback client domain', () => {
+  // Codex review of #1506: a relative location must stay 'unavailable'.
+  it.each([
+    [{ siteUrl: 'https://example-tenant.atlassian.net' }, 'example-tenant'],
+    [{ extension: { location: '/wiki/spaces/X/pages/1' } }, 'unavailable'],
+    [{ siteUrl: 'example-tenant' }, 'unavailable'],
+  ])('%j gives %s', (context, expected) => {
+    expect(deriveFeedbackContext({ moduleKey: 'zenuml-sequence-macro-lite', extension: { type: 'confluence:macro' }, ...context } as any, null as any).clientDomain).toBe(expected)
+  })
+})

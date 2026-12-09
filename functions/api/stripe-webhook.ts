@@ -1,6 +1,5 @@
-import { licenseKey } from '../service/spaceLicense'
 import { json } from '../OkResponse';
-import type { SpaceLicenseRecord } from './space-license'
+import { licenseKey, type SpaceLicenseRecord } from './space-license'
 
 interface Env {
   SPACE_LICENSE_KV: KVNamespace

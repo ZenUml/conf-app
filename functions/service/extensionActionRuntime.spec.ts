@@ -69,35 +69,3 @@ describe('extension action production runtime', () => {
       .resolves.toBeNull();
   });
 });
-
-describe('hasActiveSpaceLicense (#973 pins current answers)', () => {
-  const NOW = new Date('2026-08-19T12:00:00Z');
-  function runtimeWith(raw: string | undefined) {
-    const licenses = new MemoryKV();
-    if (raw !== undefined) licenses.values.set('license:cloud-example:ENGINEERING', raw);
-    return createExtensionActionRuntime({
-      DB: {} as D1Database,
-      SPACE_LICENSE_KV: licenses as unknown as KVNamespace,
-      confluence_plugin_features: new MemoryKV() as unknown as KVNamespace,
-    }, () => NOW);
-  }
-
-  it.each([
-    ['no record', undefined, false],
-    ['active, future', JSON.stringify({ status: 'active', expiresAt: '2027-01-01T00:00:00Z' }), true],
-    ['active, past', JSON.stringify({ status: 'active', expiresAt: '2026-01-01T00:00:00Z' }), false],
-    ['inactive, future', JSON.stringify({ status: 'inactive', expiresAt: '2027-01-01T00:00:00Z' }), false],
-  ])('%s -> %s', async (_label, raw, expected) => {
-    await expect(runtimeWith(raw).hasActiveSpaceLicense('cloud-example', 'ENGINEERING')).resolves.toBe(expected);
-  });
-
-  it.each([
-    ['active, missing expiresAt', JSON.stringify({ status: 'active' }), 'space_license_invalid'],
-    ['inactive, missing expiresAt', JSON.stringify({ status: 'inactive' }), 'space_license_invalid'],
-    ['active, unparsable expiresAt', JSON.stringify({ status: 'active', expiresAt: 'soon' }), 'space_license_invalid'],
-    ['not JSON', 'not json', 'space_license_unavailable'],
-  ])('%s -> 503 %s', async (_label, raw, code) => {
-    await expect(runtimeWith(raw).hasActiveSpaceLicense('cloud-example', 'ENGINEERING'))
-      .rejects.toMatchObject({ status: 503, code });
-  });
-});

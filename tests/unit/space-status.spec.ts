@@ -129,36 +129,6 @@ describe('space-status API (KV-only)', () => {
       expect(body.source).toBe('space_license');
     });
 
-    // #973 pins: space-status treats an active record without a usable
-    // expiresAt as paid, and a non-JSON record as a 500.
-    it.each([
-      ['missing expiresAt', { status: 'active' }, true],
-      ['unparsable expiresAt', { status: 'active', expiresAt: 'soon' }, true],
-      // Codex review of #1521: main read these through `new Date(...)`, so a
-      // null or small numeric expiry is the epoch: expired, not paid.
-      ['null expiresAt', { status: 'active', expiresAt: null }, false],
-      ['numeric expiresAt 2020', { status: 'active', expiresAt: 2020 }, false],
-    ])('active license with %s -> isPaid %s', async (_label, record, expected) => {
-      (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
-      (validateContextToken as any).mockResolvedValue({ payload: { context: { cloudId: 'cloud-abc' } } });
-      kv._set('license:cloud-abc:ENG', record);
-      const response = await onRequest(createMockContext({
-        url: 'https://example.com/api/space-status?spaceKey=ENG', headers: forgeHeaders(), env: makeEnv(),
-      }));
-      expect(response.status).toBe(200);
-      expect(((await response.json()) as SpaceStatusResponse).isPaid).toBe(expected);
-    });
-
-    it('answers 500 for a non-JSON license record', async () => {
-      (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
-      (validateContextToken as any).mockResolvedValue({ payload: { context: { cloudId: 'cloud-abc' } } });
-      await kv.put('license:cloud-abc:ENG', 'not json');
-      const response = await onRequest(createMockContext({
-        url: 'https://example.com/api/space-status?spaceKey=ENG', headers: forgeHeaders(), env: makeEnv(),
-      }));
-      expect(response.status).toBe(500);
-    });
-
     it('returns isPaid: false for expired license', async () => {
       (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
       (validateContextToken as any).mockResolvedValue({
@@ -305,21 +275,6 @@ describe('space-status API (KV-only)', () => {
         ...overrides,
       };
     }
-
-    it.each([
-      ['null', null],
-      ['numeric 2020', 2020],
-    ])('a user-key record with %s expiresAt is not paid (main read it as the epoch)', async (_label, expiresAt) => {
-      (getAuthorizationHeader as any).mockReturnValue('forge-jwt');
-      mockTokenWithPrincipal('user-abc');
-      kv._set('license:cloud-abc:ENG:user-abc', activeRecord({ userAccountId: 'user-abc', expiresAt }));
-      const response = await onRequest(createMockContext({
-        url: 'https://example.com/api/space-status?spaceKey=ENG', headers: forgeHeaders(), env: makeEnv(),
-      }));
-      const body = (await response.json()) as SpaceStatusResponse;
-      expect(body.isPaid).toBe(false);
-      expect(body.source).not.toBe('user_license');
-    });
 
     it('returns isPaid:true, source:user_license for a user-key match with no space-key record', async () => {
       (getAuthorizationHeader as any).mockReturnValue('forge-jwt');

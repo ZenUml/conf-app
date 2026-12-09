@@ -1,5 +1,4 @@
-import { checkExpiry, licenseKey, parseLicense } from './spaceLicense';
-import type { SpaceLicenseRecord } from '../api/space-license';
+import { licenseKey, type SpaceLicenseRecord } from '../api/space-license';
 import {
   ExtensionActionError,
   type ExtensionAction,
@@ -165,18 +164,14 @@ async function hasActiveSpaceLicense(
   now: Date,
 ): Promise<boolean> {
   try {
-    const record = parseLicense(await kv.get(licenseKey(cloudId, spaceKey)));
-    if (!record) return false;
-    if (record === 'invalid') {
-      throw new ExtensionActionError(503, 'space_license_unavailable', 'paid_status', true);
-    }
-    // Support automation fails closed: an expiry it cannot read stops the
-    // action for a human, whatever the status.
-    const expiry = checkExpiry(record, now);
-    if (expiry === 'missing' || expiry === 'invalid') {
+    const raw = await kv.get(licenseKey(cloudId, spaceKey));
+    if (!raw) return false;
+    const record = JSON.parse(raw) as Partial<SpaceLicenseRecord>;
+    const expiry = typeof record.expiresAt === 'string' ? new Date(record.expiresAt).getTime() : Number.NaN;
+    if (!Number.isFinite(expiry)) {
       throw new ExtensionActionError(503, 'space_license_invalid', 'paid_status', true);
     }
-    return record.status === 'active' && expiry === 'future';
+    return record.status === 'active' && expiry > now.getTime();
   } catch (error) {
     if (error instanceof ExtensionActionError) throw error;
     throw new ExtensionActionError(503, 'space_license_unavailable', 'paid_status', true);

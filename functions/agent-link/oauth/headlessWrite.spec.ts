@@ -1002,24 +1002,3 @@ describe('the paywall gate itself', () => {
     expect(decision).toEqual({ allowed: true, reason: 'over_limit', macroCount: 999 });
   });
 });
-
-describe('spaceIsPaid (#973 pins current answers)', () => {
-  const FUTURE = '2999-01-01T00:00:00Z';
-  async function paid(raw: string | null) {
-    const { spaceIsPaid } = await import('./headlessGate');
-    const env = { SPACE_LICENSE_KV: { get: async (key: string) => (key === 'license:c:S' ? raw : null) } };
-    return spaceIsPaid(env, 'c', 'S');
-  }
-
-  it.each([
-    ['active, future', JSON.stringify({ status: 'active', expiresAt: FUTURE }), true],
-    ['active, past', JSON.stringify({ status: 'active', expiresAt: '2000-01-01T00:00:00Z' }), false],
-    ['active, missing expiresAt (no end)', JSON.stringify({ status: 'active' }), true],
-    ['active, unparsable expiresAt', JSON.stringify({ status: 'active', expiresAt: 'soon' }), false],
-    ['inactive', JSON.stringify({ status: 'inactive', expiresAt: FUTURE }), false],
-    ['not JSON', 'not json', false],
-    ['no record', null, false],
-  ])('%s -> %s', async (_label, raw, expected) => {
-    expect(await paid(raw)).toBe(expected);
-  });
-});

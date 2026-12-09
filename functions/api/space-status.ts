@@ -1,8 +1,7 @@
-import { isLicenseLive, licenseKey, parseLicense, PAYWALL_EXPIRY_POLICY } from '../service/spaceLicense';
 import { getAuthorizationHeader } from '../utils/requestUtils';
 import { validateContextToken } from '../utils/authenticate';
 import { captureError } from '../utils/sentry';
-import type { SpaceLicenseRecord } from './space-license';
+import { licenseKey, type SpaceLicenseRecord } from './space-license';
 import { json } from '../OkResponse';
 import { resolveEnforcement, type SpaceEnforcement } from '../service/paywallEnforcement';
 import { readLiteLicenceInactive, type LiteLicenceInactiveRecord } from '../service/liteLicenceInactive';
@@ -215,13 +214,6 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   }
 };
 
-/** A stored record, or null when there is none. A non-JSON record throws (answered as 500, as before). */
-function readRecord(raw: string | null): Partial<SpaceLicenseRecord> | null {
-  const record = parseLicense(raw);
-  if (record === 'invalid') throw new Error('space-status: license record is not JSON');
-  return record;
-}
-
 async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string | undefined, forgeAppId: string | undefined, spaceKey: string, paidRail?: { value: SpaceStatusResponse | null | undefined }): Promise<Response> {
   try {
     if (!env.SPACE_LICENSE_KV) {
@@ -232,32 +224,38 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
     // User-scoped extension (checked first): only when the token carries a
     // real accountId — never build/match a key on a missing one.
     if (accountId) {
-      const userRecord = readRecord(await env.SPACE_LICENSE_KV.get(licenseKey(cloudId, spaceKey, accountId)));
-      if (userRecord && isLicenseLive(userRecord, PAYWALL_EXPIRY_POLICY)) {
-        const decisionKnown = (paidRail ? paidRail.value : await checkPaidRail(env.DB, cloudId)) !== undefined;
-        return json({ isPaid: true, decisionKnown, source: 'user_license' }, {
-          status: 200, headers: decisionKnown ? PRIVATE_CACHE_5MIN : NO_STORE,
-        });
+      const userLicenseRaw = await env.SPACE_LICENSE_KV.get(licenseKey(cloudId, spaceKey, accountId));
+      if (userLicenseRaw) {
+        const userRecord = JSON.parse(userLicenseRaw) as SpaceLicenseRecord;
+        const userIsActive = userRecord.status === 'active';
+        const userIsExpired = new Date(userRecord.expiresAt) < new Date();
+        if (userIsActive && !userIsExpired) {
+          const decisionKnown = (paidRail ? paidRail.value : await checkPaidRail(env.DB, cloudId)) !== undefined;
+          return json({ isPaid: true, decisionKnown, source: 'user_license' }, {
+            status: 200, headers: decisionKnown ? PRIVATE_CACHE_5MIN : NO_STORE,
+          });
+        }
       }
     }
 
-    const spaceLicenseKey = licenseKey(cloudId, spaceKey);
-    const record = readRecord(await env.SPACE_LICENSE_KV.get(spaceLicenseKey));
+    const licenseRaw = await env.SPACE_LICENSE_KV.get(licenseKey(cloudId, spaceKey));
 
-    if (!record) {
-      console.log('space-status: no license found for', spaceLicenseKey);
+    if (!licenseRaw) {
+      console.log('space-status: no license found for', licenseKey(cloudId, spaceKey));
       if (paidRail) {
         return json(paidRail.value || { isPaid: false, decisionKnown: paidRail.value === null }, { headers: NO_STORE });
       }
       return await notPaidOrPaidRail(env, cloudId, forgeAppId, spaceKey);
     }
 
+    const record = JSON.parse(licenseRaw) as SpaceLicenseRecord;
+
     const isActive = record.status === 'active';
-    const isPaid = isLicenseLive(record, PAYWALL_EXPIRY_POLICY);
-    const isExpired = isActive && !isPaid;
+    const isExpired = new Date(record.expiresAt) < new Date();
+    const isPaid = isActive && !isExpired;
 
     console.log('space-status: license check', {
-      key: spaceLicenseKey,
+      key: licenseKey(cloudId, spaceKey),
       status: record.status,
       expiresAt: record.expiresAt,
       isActive,

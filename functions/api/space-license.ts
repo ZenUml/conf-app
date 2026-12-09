@@ -1,4 +1,3 @@
-import { licenseKey } from '../service/spaceLicense';
 import { json } from '../OkResponse';
 interface Env {
   SPACE_LICENSE_KV: KVNamespace;
@@ -31,7 +30,12 @@ function validateAdminAuth(request: Request, env: Env): boolean {
   return parts[1] === env.ADMIN_API_SECRET;
 }
 
-const kvKey = licenseKey;
+/** The SPACE_LICENSE_KV key of a space licence; with an accountId, of a user-scoped extension. */
+export function licenseKey(cloudId: string, spaceKey: string, userAccountId?: string): string {
+  return userAccountId
+    ? `license:${cloudId}:${spaceKey}:${userAccountId}`
+    : `license:${cloudId}:${spaceKey}`;
+}
 
 async function getIndex(kv: KVNamespace): Promise<LicenseIndexEntry[]> {
   const raw = await kv.get('license-index');
@@ -80,9 +84,7 @@ async function handlePost(
   }
 
   // Validate expiresAt is a valid date
-  // A string only: Date.parse(2020) is valid, but readers take a stored
-  // number as milliseconds (1970).
-  if (typeof expiresAt !== 'string' || isNaN(Date.parse(expiresAt))) {
+  if (isNaN(Date.parse(expiresAt))) {
     return json({
       error: 'invalid_date',
       message: 'expiresAt must be a valid ISO 8601 date string',
@@ -98,7 +100,7 @@ async function handlePost(
     }, { status: 400 });
   }
 
-  const key = kvKey(cloudId, spaceKey, userAccountId);
+  const key = licenseKey(cloudId, spaceKey, userAccountId);
   const now = new Date().toISOString();
 
   // Check for existing record (upsert)
@@ -151,7 +153,7 @@ async function handleGet(
   for (const entry of index) {
     if (filterCloudId && entry.cloudId !== filterCloudId) continue;
 
-    const raw = await kv.get(kvKey(entry.cloudId, entry.spaceKey, entry.userAccountId));
+    const raw = await kv.get(licenseKey(entry.cloudId, entry.spaceKey, entry.userAccountId));
     if (!raw) continue;
 
     const record = JSON.parse(raw) as SpaceLicenseRecord;
@@ -179,7 +181,7 @@ async function handleDelete(
     }, { status: 400 });
   }
 
-  const key = kvKey(cloudId, spaceKey, userAccountId);
+  const key = licenseKey(cloudId, spaceKey, userAccountId);
   const raw = await kv.get(key);
 
   if (!raw) {

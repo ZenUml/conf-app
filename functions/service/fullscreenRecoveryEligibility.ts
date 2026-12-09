@@ -1,4 +1,4 @@
-import { licenseKey } from './spaceLicense';
+import { licenseKey } from '../api/space-license';
 import {
   getAtlassianInstanceClientDomain,
   getForgeInstallationClientDomain,

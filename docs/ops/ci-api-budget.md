@@ -1,0 +1,252 @@
+# CI GitHub API budget: measurements and plan (2026-12-09)
+
+Status: proposal and measurements only. Nothing here is merged or enabled.
+Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHUB_TOKEN`.
+
+## Summary
+
+- **Measured limit is 5,000/hour, not 1,000.** A `GITHUB_TOKEN` probe read `limit=5000`, fixed hourly window (resets ~hh:01). A quiet hour (04:01–05:01, 3 pushes, 6 PR E2E) used **2,463**. See [Probe](#probe-what-the-limit-really-is).
+- **Budget runs out at peak.** On 2026-12-09 00:00–02:00 UTC (37 active PR branches, 46 pushes in hour 00), 10 of 10 sampled `PR test decision` failures and the sampled `PR validation`, `Run recovery`, `Render MCP Worker` and `Export modal` failures ended with `gh: API rate limit exceeded for installation`. Runs failed from 00:05 to 00:5x and again from 01:3x to 02:01.
+- **Demand, not one bad script.** At the hour-00 activity level, estimated demand is about **7,000 calls/hour** (table in [Budget estimate](#budget-estimate-30-prs-at-once)). The four largest consumers:
+
+  | # | Consumer | Calls/hour at peak | Why |
+  |---|---|---|---|
+  | 1 | `PR test decision` sync | ~2,600 | 13–14 calls per run, ~4.8 runs per push (every label event re-runs it) |
+  | 2 | PR E2E (parent wait + child) | ~1,500 | 5-second poll in `wait-for-e2e.mjs`; every E2E shard re-runs the 10-call decision check |
+  | 3 | PR-side decision re-checks (`PR checks`, `Export modal`, `PR validation`) | ~2,200 | the same 10-call `pr-decision.mjs check` runs 3–4 times per push |
+  | 4 | `main` pipeline wait loops | ~660 | the same 5-second poll, 22 minutes for `Staging validation` |
+
+- **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but 7,000 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
+- **Projected result:** phases 1–2 alone: ~2,100/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,900 reads/hour (38% of 5,000).
+- **Queueing:** only the Forge-slot jobs (`Deploy: Lite` + `E2E validation` and its child) keep the `conf-app-pr-slot` group. Gate, selection and authorization move out of the locked run (phase 4).
+
+```
+  today (per push)                                after phase 1-3 (per push)
+  ┌──────────────────────────────┐                ┌──────────────────────────────┐
+  │ decision sync  4.8 x 13.5    │  ~65           │ decision sync 2.2 x writes   │ ~5  GITHUB_TOKEN
+  │ checks/export/validation     │  ~55           │ reads on App token           │ ~37 App bucket
+  │ dedupe                       │   ~4           │                              │
+  └──────────────────────────────┘                └──────────────────────────────┘
+  + per PR E2E ~255, per main run ~330            + per PR E2E ~1 (+~68 App), main ~3 (+~60 App)
+```
+
+## How the numbers were obtained
+
+| Kind | Method | Label in tables |
+|---|---|---|
+| Calls per script run | Ran the read-only parts of each script locally against live PRs with a counting wrapper (a `gh` shim, a `fetch` preload; writes were intercepted and not sent). Personal token, not `GITHUB_TOKEN`; the call sequence is the same. | **measured (local)** |
+| Calls per poll loop | Step duration from the jobs API divided by the loop period (5 s + ~0.5 s `gh` start-up). | **derived** |
+| Runs per hour | `GET /actions/runs?created=<hour>` for 2026-12-09 00:00–04:00 UTC (hour 00 hit the 1,000-row search cap at 00:05, so it is a lower bound). | **measured** |
+| Calls in actions (`checkout`, `setup-node`, `cache`, `upload-artifact`) | Logs: `setup-node` reports `Found in cache @ /opt/hostedtoolcache/node/24.22.3`; cache and artifact uploads use the Actions service, not REST. Cross-run `download-artifact` with `run-id` + `github-token` uses REST (about 2 calls). | **from logs / action docs** |
+| Rate limit value and live consumption | Draft-branch probe workflow (no PR) samples `GET /rate_limit` with `GITHUB_TOKEN` every 20 s for 60 min. `/rate_limit` itself does not count. | **measured (CI)** |
+
+Raw data and scripts used: run listings per hour, failure samples, the `gh` shim and `dry-sync.mjs` are in the session scratchpad; the counting method is reproducible with the commands in [Appendix](#appendix-reproduce-the-call-counts).
+
+## 1. Calls per trigger
+
+### 1.1 Script call counts (measured, local)
+
+| Script / mode | Calls | Breakdown (live PRs #1527, #1541, #1506, #1433) |
+|---|---|---|
+| `pr-decision.mjs check` | **10–11** | `pulls/N` ×3, `git/ref/heads/main` ×3, `pulls/N/files` ×1, `issues/N/comments` ×1, `collaborators/<login>/permission` ×1, `git/commits/<sha>` ×1, `compare` ×0–1 |
+| `pr-decision.mjs sync` (dry run, check-run POST intercepted) | **13–14** | `readContext` 5, `findDecision` 2–3, `synchronize` re-read 2, issue labels 1, repo labels 2 pages (105 labels), check-run POST 1; +1 per label added or removed |
+| `pr-decision.mjs draft` | 5–16 | 5 when already Draft; ~16 when it converts (two full re-reads + GraphQL) |
+| `pr-basic-scope.mjs` | **3** | `pulls/N`, `pulls/N/files`, `pulls/N` |
+| `pr-head-current.mjs` | **1** | `pulls/N` |
+| `pr-run-covered.mjs` | **1–4** | runs listing 1; + comments 1 + jobs 1 per earlier green run of the same head |
+| `pr-run-dedupe.mjs` | **2** + 2 per cancel | `pulls/N`, pending-runs listing; `runs/<id>` + `cancel` per cancel |
+| `api-plan.mjs plan` | **6** (code) | `git/commits`, `git/trees?recursive=1`, 4 × `git/blobs` |
+| `wait-for-e2e.mjs` dispatch + wait | **2 + 1 per 5 s** (derived) | dispatch 1, discovery listing ≥1 (100 runs, ~1.3 MB a page), then `actions/runs/<id>` every 5 s until done; cleanup 1–2 |
+| `wait-for-e2e.mjs --verify-parent` | **3–4** (code) | parent run 1, parent jobs 1, `gh run download` (list + download) ≥2; ×6 on retry |
+| `e2e-rerun.yml` (Run recovery) | **2–4** (code) | jobs listing 1, `phase-recovery.mjs` root 1 (+2 per main phase), `gh run rerun` 1 when it re-runs |
+
+### 1.2 Per workflow and job, per trigger
+
+PR push = `pull_request synchronize`. "Run" = the job runs its API step for that event.
+
+| Workflow | Job | Push | Label (non-`test:run`) | `test:run` label | PR comment | Calls each | Replace with payload / local git? |
+|---|---|---|---|---|---|---|---|
+| `pr-test-decision.yml` (`pull_request_target` + `issue_comment`) | `decision` | run | **run** | run | run | 13–14 | Partly: PR head/base/draft/node_id are in `github.event.pull_request` (not for `issue_comment`). The 2-page repo label listing is not needed: adding a missing label to an issue creates it. |
+| | `draft` | when unresolved | same | same | same | 5–16 | — |
+| `pr-checks.yml` | `basic-scope` | run | — | — | — | 3 | **Yes**: `git diff --name-status HEAD^1 HEAD` on the checked-out merge commit gives the same file list. |
+| | `authorize-preview` | run | — | run | — | 10 | Yes, mostly: read the `PR test decision` check run on the head (1 call) instead of recomputing. |
+| `export-modal-nightly.yml` | `authorize` | run | — | run | — | 10 | Same as `authorize-preview`. |
+| `pr-validation.yml` | `gate` | run | — (own group, 0 calls) | run | — | 3–6 | **Yes** for the `pulls/$PR` call on `pull_request` events: state, head and merge SHA are in `github.event.pull_request`. |
+| | `select` | run if gate passes | — | run | — | 10–11 | Deliberate control (authoritative check before deploy). Identity re-reads can use `git ls-remote` (see 1.3). |
+| | `E2E validation` (parent wait) | when slot reached | — | when slot reached | — | 2 + 1 per 5 s (≈ **76** for a 7-minute child) + cleanup 2 | **Yes**: dispatch now returns `workflow_run_id` (no discovery listing); poll every 30 s with `If-None-Match` (a 304 does not count). |
+| `pr-agent-e2e-validation.yml` (child) | `parent` | — | — | — | — | verify 3–4 + check 10 + api-plan 6 | api-plan: **yes**, read the 5 files from a checkout of the immutable candidate SHA. |
+| | `plan` ×2 (lite, render) | | | | | check 10 + 2 cross-run downloads (~4) | Re-check is a deliberate control; see 2.2. |
+| | shard ×7–11 (measured: 7, 8, 10 + render 1) | | | | | check 10 + auth download ~2 | Re-check is a deliberate control; see 2.2. |
+| | aggregate evidence ×1–2 | | | | | 1 | — |
+| `pr-validation-dedupe.yml` | `dedupe` | run | — | run | — | 2 + 2/cancel | — |
+| `e2e-rerun.yml` | `rerun` | on any failed `PR checks` / `PR validation` / main run | | | | 2–4 | `github.event.workflow_run` carries run, not jobs. Skip it for `PR checks` failures whose failed job is an authorization job. |
+| `render-mcp-deploy.yml` | `select` (push to a branch) | 1 | | | | 1 | — |
+| `pr-body.yml`, `agent-text.yml`, `block-external-prs.yml` | | 0 (payload only) | | | | 0 | already payload-only |
+| `pr-dev-environment.yml` | deploy / cleanup | 0 / sweep on close | | | | 0 / small | — |
+
+### 1.3 Totals per trigger (today)
+
+| Trigger | Calls | Of which pure waste (removable, no control changes) |
+|---|---|---|
+| One push with a decision already in place | ~**125**: decision syncs 4.8 × 13.5 ≈ 65, `PR checks` 1.76 runs × (3 + 10) ≈ 21, `Export modal` 1.65 × 10 ≈ 17, `PR validation` ~1.5 × 12 ≈ 18, dedupe ~4 | label-driven syncs (~35), basic-scope (3), gate `pulls` (1–2), repo label pages (~10) |
+| One PR E2E (7 min child, 9 shards) | ~**255**: parent wait ~85, child ~170 (shard re-checks ~110) | parent poll ~70, discovery listing, api-plan 6 |
+| One `main` run (3 phases) | ~**330**: `Staging validation` wait 22 min ≈ 245, `Build preparation` 3 min ≈ 33, `Draft preparation` ≈ 7–60, verify-parent 3 × ~4, draft artifact downloads 6 × 2 | most of the polling |
+| One Run recovery | 2–4 | — |
+
+Ratios per push come from hour 00 (46 head SHAs): 224 `PR test decision` runs (4.8/push), 81 `PR checks` runs that ran jobs (1.76/push), 76 `Export modal` runs that ran `authorize` (1.65/push).
+
+### 1.4 Not caused by the rate limit
+
+Do not count these as rate-limit failures:
+
+- `Authorize preview tests` / `Authorize export tests` fail with `E2E blocked: missing-or-stale-decision` on every push that comes before its decision (seen 03:57 on PR #1506's runs). Each also starts a Run recovery run (2–4 calls).
+- `E2E: Viewer preview` test failures (assertion errors, 03:07).
+- The 100-pending-runs cap of a concurrency group (2026-12-08 23:34Z) is a third, separate failure mode; #1538 and dedupe address it.
+
+## Probe: what the limit really is
+
+Draft branch `draft/ci-api-budget-probe` (no PR), run [48226885508](https://github.com/ZenUml/conf-app/actions/runs/48226885508): `GET /rate_limit` with `GITHUB_TOKEN` every 20 s, 04:13:56–05:14:38 UTC, 180 samples.
+
+| Time (UTC) | limit | used | reset |
+|---|---|---|---|
+| 04:13:56 | **5000** | 452 | 05:01:24 |
+| 04:32:14 | 5000 | 1,378 | 05:01:24 |
+| 04:59:43 | 5000 | 2,463 | 05:01:24 |
+| 05:02:46 | 5000 | 37 | 06:01:28 |
+| 05:14:38 | 5000 | 560 | 06:01:28 |
+
+Findings:
+
+- **The real `GITHUB_TOKEN` core limit for this repository is 5,000/hour**, not the documented 1,000 (the docs page and `scripts/ci/pr-run-dedupe.mjs` say 1,000). The limit is a fixed window that resets at about hh:01. GitHub may enforce the documented 1,000 at any time; plan against 1,000 and treat 5,000 as today's observed value.
+- **Measured use, quiet hour:** 2,463 calls in 04:01–05:01 (3 pushes, 16 decision syncs, 6 PR E2E, 2 `main` runs). Rate during E2E-only periods: ~40 calls/minute.
+- **Reconciliation:** bottom-up for that hour = 6 PR E2E × 255 (1,530) + 16 syncs × 13.5 (216) + `main` polling (~500) + PR checks/export/validation (~80) + Run recovery and render (~15) ≈ **2,340**, 5% under the measured 2,463. The per-call model in section 1 holds.
+- **Peak:** at the hour-00 level (~7,300/hour demand) a 5,000 window empties in about 40 minutes, which matches the failure pattern (runs fail from ~01:33 until the 02:01 reset).
+- Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,100/hour) meet that without an App. The owner's stated target (≤ 500/hour, half of 1,000) still needs phase 3.
+
+
+## 2. Plan
+
+### 2.1 Principles
+
+- Remove waste first. A change that weakens a deliberate control (decision re-checks, identity re-reads) needs the owner's yes and keeps an equivalent check.
+- Writes stay on `GITHUB_TOKEN`. Reads move to the App token only in phase 3.
+- Each phase is a separate small PR with its own measurement (probe numbers before and after).
+
+### 2.2 Changes
+
+| Phase | Change | Files | Saves | Control impact |
+|---|---|---|---|---|
+| **1a** | `wait-for-e2e.mjs`: use `workflow_run_id` from the dispatch response (200 body) and drop the discovery listing; poll every 30 s with `If-None-Match`; keep cleanup discovery as fallback when the id is missing | `scripts/ci/wait-for-e2e.mjs` (+ test) | PR E2E −70, main run −270 | none (timing only; up to 30 s later result) |
+| **1b** | `pr-test-decision.yml`: stop running on `labeled`/`unlabeled` of labels other than `test:run`, and on `edited` without `changes.base` | `.github/workflows/pr-test-decision.yml`, `scripts/ci/pr-test-decision.node-test.mjs` | ~2.6 syncs/push ≈ −35/push | Label tampering is no longer repaired at once. The authoritative gate is the check run and `select`'s re-check, both unaffected. |
+| **1c** | `synchronize`: drop the 2-page repo label listing; add labels directly (GitHub creates a missing one) | `scripts/test-selection/pr-decision.mjs` | −2 per sync | none (label colour of a new label becomes default; one-time) |
+| **1d** | `pr-basic-scope.mjs` → local `git diff --name-status HEAD^1 HEAD` with `fetch-depth: 2` | `pr-checks.yml`, `scripts/ci/pr-basic-scope.mjs` | −3/push | none |
+| **1e** | gate: on `pull_request`, take state/head/merge SHA from the payload | `pr-validation.yml` | −1 per gate | none (payload is the event's own snapshot; `pr-head-current` still checks freshness) |
+| **1f** | `api-plan.mjs`: read the 5 files from `git show <sha>:<path>` of the immutable candidate | `scripts/test-selection/api-plan.mjs`, `pr-agent-e2e-validation.yml` | −6 per E2E | none: content is addressed by the same commit SHA |
+| **1g** | Run recovery: skip when the failed run is `PR checks` and its failed jobs are authorization jobs (`if:` on `workflow_run.name` + a cheap check), or limit to `PR validation` + main | `.github/workflows/e2e-rerun.yml` | ~−60/hour at peak | none |
+| **2a** | `Authorize preview/export`: read the `PR test decision` check run for the head SHA (1 call) instead of a full `check` | `pr-checks.yml`, `export-modal-nightly.yml`, small reader in `scripts/test-selection/` | −9 × ~3.4 runs/push ≈ −30/push | **Owner decision.** These jobs hold no secrets; they only save runner time. A same-repo branch could forge a check run, but only collaborators can push branches (fork PRs are closed by `block-external-prs.yml`). |
+| **2b** | Child E2E: one full `check` in `parent`, then a 1-call "still current" probe per plan/shard job (head unchanged via `git ls-remote`, no decision comment newer than the dispatch) | `e2e-test.yml`, `pr-agent-e2e-validation.yml`, `pr-decision.mjs` (new `recheck-light`) | −9 per shard/plan ≈ −100 per E2E | **Owner decision.** Same failure condition (superseded decision or moved head) is still detected; the files/permission re-read is not repeated per shard. |
+| **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Owner decision** and **verify first**: no GitHub doc says git transport is outside the REST budget; confirm with the probe before relying on it. |
+| **3** | GitHub App token for reads (section 3) | the workflows above + one composite action | moves all remaining reads off `GITHUB_TOKEN` | see section 3 risks |
+| **4** | Slot scope: move `gate` and `select` out of the locked run | `pr-validation.yml` split | 0 calls; removes the hour-long queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
+
+All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is independent of 1–3.
+
+### 2.3 What stays queued
+
+```
+  push ──> PR checks / Export / decision / gate+select      (parallel, no lock)
+                         │ decision current
+                         v
+              ┌─────────── conf-app-pr-slot ───────────┐
+              │ Deploy: Lite ──> E2E validation (child) │   one at a time: one Forge `pr` env
+              └─────────────────────────────────────────┘
+```
+
+Today the whole `PR validation` run (gate, selection, auth, deploy, E2E) waits in `conf-app-pr-slot`; runs waited about an hour (PR #1506: created 02:54, gate started 03:54). Phase 4 splits it: a `PR validation` workflow without a lock runs gate, `select` and `e2e-auth-lite`, uploads the selection artifact, and dispatches (or `workflow_call`s) a slot workflow that contains only `staging-lite` + `pr-e2e-validation`, with `concurrency: conf-app-pr-slot`. The slot workflow re-checks currency (`pr-head-current`, 1 call) when it starts, as today.
+
+## 3. Separate GitHub App token
+
+### 3.1 Limits (official docs)
+
+| Token | Limit | Source |
+|---|---|---|
+| `GITHUB_TOKEN` | **Measured: 5,000/hour** (probe). Docs: "1,000 requests per hour per repository" (15,000 on Enterprise Cloud). The org is on the **free** plan (`gh api orgs/ZenUml` → `plan.name: free`). | [REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+| App installation token | "minimum rate limit of 5,000 requests per hour"; +50/hour per repository above 20 repositories and +50/hour per user above 20 users in the org; "cannot increase beyond 12,500". Installed on one repository in a 13-seat org: **5,000/hour**. | same page |
+| GraphQL | separate bucket; `GITHUB_TOKEN` 1,000 points/hour/repository | [GraphQL limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api) |
+| Secondary | ≤ 100 concurrent requests; ≤ 900 REST points/minute (GET = 1, write = 5) | REST rate limits page |
+| Conditional requests | a 304 "does not count against your primary rate limit" when sent with an `Authorization` header | [REST best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api) |
+
+The rate-limits page describes the installation limit as the installation's, so all tokens minted for that installation share one 5,000/hour bucket (inference; the page does not say "shared" in words).
+
+### 3.2 Change size
+
+| Item | Detail |
+|---|---|
+| New composite action | `.github/actions/read-token/action.yml`: `actions/create-github-app-token@v2` with `client-id: ${{ vars.CI_READ_APP_CLIENT_ID }}`, `private-key: ${{ secrets.CI_READ_APP_KEY }}`, `repositories: conf-app`, `permission-contents: read`, `permission-pull-requests: read`, `permission-issues: read`, `permission-actions: read`, `permission-checks: read`; output falls back to `github.token` when the secret is empty (Dependabot, forks). |
+| Workflows | `pr-test-decision.yml`, `pr-checks.yml`, `export-modal-nightly.yml`, `pr-validation.yml`, `pr-validation-dedupe.yml`, `pr-agent-e2e-validation.yml`, `e2e-test.yml` (plan, shard, aggregate), `build-test-deploy.yml` (wait loops), `main-*.yml` (verify-parent), `e2e-rerun.yml`. About 12 files. |
+| Scripts | Split read and write clients: `pr-decision.mjs` (`githubApi` takes a read token and a write token), `wait-for-e2e.mjs` (dispatch/cancel on `GITHUB_TOKEN`, polls on App), `pr-run-dedupe.mjs` (cancel on `GITHUB_TOKEN`). Env names: `GH_READ_TOKEN`, `GH_TOKEN`. |
+| Must stay on `GITHUB_TOKEN` | Dispatch of child workflows (`verifyChildRun` requires actor `github-actions[bot]`); decision revocation comments and check runs (`isControllerComment` requires `github-actions[bot]` / `performed_via_github_app.slug == github-actions`); label writes, Draft conversion, run cancel/rerun. Writes made with an App token would also **trigger new workflow runs** (only `GITHUB_TOKEN` events do not), so label sync would loop. |
+| Token mint cost | `POST /app/installations/{id}/access_tokens` once per job (authenticated as the App JWT), plus one revoke in the post step unless `skip-token-revoke: true`. A token cannot be passed between jobs, so each job mints. At ~10 jobs per push and ~14 per E2E, revokes cost ~700/hour on the App bucket; use `skip-token-revoke: true` (tokens expire after 1 hour) or mint only in jobs that read. |
+
+### 3.3 Risks
+
+| Risk | Mitigation |
+|---|---|
+| Key scope: `pull_request` jobs run PR-head code next to the token | App permissions read-only; install on `conf-app` only (not `conf-app-private`, not other repos); mint with `repositories: conf-app` and explicit `permission-*`. A leaked token can read what a public repo already exposes plus Actions/check metadata, for at most 1 hour. |
+| Fork PRs get no secrets | Forks are closed by `block-external-prs.yml`; the fallback to `github.token` keeps any fork run working. |
+| Dependabot PRs (8 open) get Dependabot secrets, not Actions secrets | Add the same key as a Dependabot secret, or rely on the fallback (Dependabot PRs are few and mostly `test:triage`). |
+| `pull_request_target` (`pr-test-decision.yml`, `block-external-prs.yml`) | Runs default-branch code with secrets; already checks out the default branch only. The read token adds no new exposure there. |
+| Key leak via logs | `create-github-app-token` masks the token; never echo it; no `set -x` in steps that use it. |
+| One bucket shared by all jobs | 5,000/hour; plan keeps App reads at ~1,900/hour (38%). |
+
+### 3.4 Steps only the owner can do (not done)
+
+1. Org owner (or an org GitHub App manager): ZenUml org → Settings → Developer settings → GitHub Apps → New GitHub App. Name e.g. `zenuml-ci-read`; no webhook; permissions read-only: Actions, Checks, Contents, Issues, Metadata, Pull requests. "Only on this account".
+2. Install the App on the ZenUml org, **Only select repositories → conf-app**.
+3. Generate a private key; store it as Actions secret `CI_READ_APP_KEY` (and as a Dependabot secret if wanted); store the Client ID as Actions variable `CI_READ_APP_CLIENT_ID`.
+
+## Budget estimate: 30 PRs at once
+
+Inputs (from hour 00 and hours 02–03, scaled to 30 PRs):
+
+| Input | Value | Basis |
+|---|---|---|
+| Pushes per hour | 40 | hour 00: 46 head SHAs on 37 branches |
+| Decision syncs per push | 4.8 → 2.2 after 1b | 224 runs / 46 pushes; 1b keeps `synchronize`, decision comment, `test:run` |
+| PR E2E per hour | 6 | slot-bound; 6 in each of hours 02 and 03 |
+| `main` runs per hour | 2 | 6 in hours 00–03 |
+| Run recovery runs that execute | 30/hour | 13–18/hour in hours 02–03, 54–78 in rate-limited hours |
+
+| Item | Today | After phase 1 | After 1 + 2 | After 1–3: `GITHUB_TOKEN` | After 1–3: App |
+|---|---|---|---|---|---|
+| Pushes (×40) | 125 → **5,000** | ~78 → 3,120 | ~37 → 1,480 | ~5 → **200** | ~32 → 1,280 |
+| PR E2E (×6) | 255 → **1,530** | ~175 → 1,050 | ~68 → 410 | ~1 → **6** | ~67 → 400 |
+| `main` runs (×2) | 330 → **660** | ~75 → 150 | ~75 → 150 | ~3 → **6** | ~72 → 144 |
+| Run recovery (×30) | 3 → **90** | ~2 → 40 | ~2 → 40 | ~0.3 → **10** | ~2 → 60 |
+| Other (render select, sweeper) | ~20 | ~20 | ~20 | ~0 | ~20 |
+| **Total per hour** | **~7,300** | **~4,380** | **~2,100** | **~220** | **~1,900** |
+| vs 1,000 (documented) | 7.3 × | 4.4 × | 2.1 × | 22% ✔ | — |
+| vs 5,000 (measured) | 146% ✘ | 88% ✘ | 42% ✔ | 4% ✔ | 38% of App 5,000 ✔ |
+
+Per-push `GITHUB_TOKEN` writes after phase 3: check-run POST ×2.2, label add/remove ~1, dedupe cancels ~1, Draft conversion occasionally. Polls in phase 1a use `If-None-Match`; 304 responses are not counted, so the "after" poll figures are an upper bound.
+
+Without phase 3, `GITHUB_TOKEN` stays at ~2,100/hour at 30 PRs: under half of the measured 5,000, but not ≤ 500. Without phases 1–2, the App bucket would need ~7,300/hour and exceed 5,000: phase 3 alone does not either.
+
+## Appendix: reproduce the call counts
+
+```bash
+# gh shim that logs every call, then runs the real gh
+mkdir -p shim && cat > shim/gh <<EOF
+#!/bin/bash
+echo "\$*" >> gh-calls.log; exec $(command -v gh) "\$@"
+EOF
+chmod +x shim/gh
+# check (read-only): count calls for one PR
+PATH=$PWD/shim:$PATH GITHUB_REPOSITORY=ZenUml/conf-app \
+  node <repo>/scripts/test-selection/pr-decision.mjs check --pr 1527 --candidate <merge_commit_sha>
+wc -l gh-calls.log
+# fetch-based scripts: preload that counts fetch() and returns 202 for any non-GET
+node --import ./count-fetch.mjs <repo>/scripts/ci/pr-basic-scope.mjs
+```
+
+`sync` was measured with a driver that imports `readContext`, `findDecision` and `syncAndPublish` and passes an API wrapper that sends GET requests and records, without sending, every write.

@@ -99,9 +99,15 @@ test('each PR staging suite requires guarded artifacts and rechecks before plann
     assert.equal(call.with['decision-id'],'${{ inputs.decision-id }}');
     assert.ok(needs(call).includes('parent'));
   }
+  // The child's parent job runs the full check once; plan and shard jobs run the
+  // light recheck (docs/ops/ci-api-budget.md, phase 2a).
+  assert.ok(authorization(child.jobs.parent), 'the child parent keeps the full check');
   for (const id of ['plan','test']) {
-    const guard=authorization(runner.jobs[id]);
+    assert.equal(authorization(runner.jobs[id]), undefined, `${id} must not repeat the 10-call check`);
+    const guard=steps(runner.jobs[id]).find(step => /pr-decision\.mjs recheck\b/.test(step.run ?? ''));
     assert.ok(guard,`${id} needs a fresh authorization check`);
+    assert.match(guard.run, /--decision-id "\$DECISION_ID"/);
+    assert.match(guard.run, /--candidate "\$CANDIDATE"/);
     assert.equal(guard.if,'inputs.require-pr-decision');
     assert.equal(guard.env.DECISION_ID,'${{ inputs.decision-id }}');
     const controller=steps(runner.jobs[id]).find(step=>step.with?.path==='.pr-test-controller');

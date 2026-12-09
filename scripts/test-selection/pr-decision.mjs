@@ -392,6 +392,30 @@ export async function authorize(api, number, { candidate, expectedDecision, expe
   return { context, result, selection, resolved, candidate: source };
 }
 
+// Light re-check for E2E plan and shard jobs (docs/ops/ci-api-budget.md, phase 2a).
+// The child's parent job already ran the full `check`; this asks only whether that
+// result still stands: the decision comment is unchanged, no newer decision from a
+// trusted author exists, and the PR head is still the candidate's head. Two REST
+// calls; the head comes from git (ls-remote and the candidate commit object).
+const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export async function recheckLight(api, number, { candidate, decisionId, git }) {
+  if (!/^[1-9][0-9]*$/.test(String(number)) || !sha(candidate) || !/^[1-9][0-9]*$/.test(String(decisionId))) throw new Error('E2E blocked: invalid recheck input');
+  let comment;
+  try { comment = await api(`/issues/comments/${decisionId}`); } catch { comment = null; }
+  if (!comment?.body?.startsWith(MARKER_PREFIX)) throw new Error('E2E blocked: decision unavailable');
+  if (comment.created_at !== comment.updated_at) throw new Error('E2E blocked: decision edited');
+  const later = await api(`/issues/${number}/comments?since=${encodeURIComponent(comment.created_at)}&per_page=100`);
+  if (!Array.isArray(later) || later.length >= 100) throw new Error('E2E blocked: comment listing incomplete');
+  const newer = later.find(c => c.id > comment.id && c.body?.startsWith(MARKER_PREFIX)
+    && (isControllerComment(c) || TRUSTED_ASSOCIATIONS.has(c.author_association)));
+  if (newer) throw new Error(`E2E blocked: decision superseded by comment ${newer.id}`);
+  const parents = git(['cat-file', '-p', candidate]).split('\n').filter(line => line.startsWith('parent ')).map(line => line.slice(7).trim());
+  const candidateHead = parents.length === 2 ? parents[1] : candidate;
+  const remote = git(['ls-remote', 'origin', `refs/pull/${number}/head`]).trim().split(/\s+/)[0];
+  if (!sha(remote) || remote !== candidateHead) throw new Error('E2E blocked: PR head moved since the decision was checked');
+  return { current: true, head: candidateHead, decision_id: String(decisionId) };
+}
+
 function args(argv) {
   const result = { command: argv[0] };
   for (let i = 1; i < argv.length; i += 2) {
@@ -413,6 +437,11 @@ async function main() {
     const output = { mode: authorized.resolved.mode, grep: authorized.resolved.grep, candidate: authorized.candidate, 'pr-number': String(authorized.context.pr.number), 'decision-id': String(authorized.result.comment_id) };
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([k, v]) => `${k}=${v}\n`).join(''));
     console.log(JSON.stringify(output));
+    return;
+  }
+  if (a.command === 'recheck') {
+    const git = argv => execFileSync('git', argv, { encoding: 'utf8', timeout: 60000 });
+    console.log(JSON.stringify(await recheckLight(api, a.pr, { candidate: a.candidate, decisionId: a['decision-id'], git })));
     return;
   }
   if (a.command === 'draft') { console.log(JSON.stringify(await draftIfUnresolved(api, a.pr))); return; }
@@ -441,6 +470,6 @@ async function main() {
     });
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `needs-draft=${synced.needs_draft}\npr-number=${context.pr.number}\n`);
     console.log(JSON.stringify(synced));
-  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check --pr NUMBER [--file decision.json]');
+  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check|recheck --pr NUMBER [--file decision.json]');
 }
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1; });

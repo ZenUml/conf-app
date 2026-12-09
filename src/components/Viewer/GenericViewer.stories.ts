@@ -5,7 +5,6 @@ import { setup, type Args, type Meta, type StoryObj } from '@storybook/vue3-vite
 // @ts-expect-error -- resolved by Storybook's Vite pipeline
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import mixpanel from '@/utils/analytics/mixpanelClient'
-import { FeatureFlags } from '@forge/bridge'
 import GenericViewer from './GenericViewer.vue'
 import GraphPageNav from './GraphPageNav.vue'
 import DiagramPortal from '@/components/DiagramPortal.vue'
@@ -18,7 +17,6 @@ import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { DataSource, DiagramType } from '@/model/Diagram/Diagram'
 import { classifyViewerLoadOutcome, setViewerLoadState } from '@/utils/viewerLoadOutcome'
-import { resetFeatureFlagsForTests } from '@/apis/aiTitleFeatureFlag'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadMermaid'
 import { __resetEditGateCache } from '@/utils/guardEditClick'
@@ -125,37 +123,13 @@ const SAMPLE_PAGE = {
   body: { export_view: { value: '<p>Context for the AI: this page documents the login handshake.</p>' } },
   _links: { base: 'https://example-tenant.atlassian.net/wiki', webui: '/spaces/DOCS/pages/123456' },
 }
-// relatedTotal is part of the API contract (RelatedParticipant in
-// services/ArchitectureTokens.ts): the count pill over an actor renders it.
-const ARCHITECTURE_TOKENS_RESPONSE = {
-  indexedAt: '2026-08-27T00:00:00.000Z',
-  contentVersion: 3,
-  participants: [
-    {
-      actorId: 'Client',
-      rawLabel: 'Client',
-      relatedTotal: 1,
-      related: [
-        {
-          contentId: 'related-101',
-          pageId: 'storybook-page',
-          pageTitle: 'Authentication overview',
-          spaceKey: 'DOCS',
-          rawLabelThere: 'Web Client',
-        },
-      ],
-    },
-    { actorId: 'Server', rawLabel: 'Server', relatedTotal: 0, related: [] },
-  ],
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 /** No real Forge bridge — same shape Header.stories.ts / GetStarted.stories.ts use. */
-function stubForge(moduleKey?: string, architectureTokensEnabled = false, customContentId?: string, accountId = 'storybook-user') {
-  forgeGlobal.isForge = architectureTokensEnabled
+function stubForge(moduleKey?: string, customContentId?: string, accountId = 'storybook-user') {
+  forgeGlobal.isForge = false
   forgeGlobal.isLite = true
   forgeGlobal.zenumlRemoteBaseUrl = 'https://storybook.invalid'
   forgeGlobal.forgeContext = {
@@ -169,13 +143,6 @@ function stubForge(moduleKey?: string, architectureTokensEnabled = false, custom
       space: { key: 'DOCS' },
       config: { customContentId },
     },
-  }
-}
-
-function stubFeatureFlags(architectureTokensEnabled: boolean) {
-  resetFeatureFlagsForTests()
-  FeatureFlags.prototype.checkFlag = function (key: string, defaultValue = false) {
-    return key === 'architecture-tokens-enabled' ? architectureTokensEnabled : defaultValue
   }
 }
 
@@ -296,7 +263,6 @@ function configureStory(options: {
   clipboardWrites?: boolean
   fullscreenMode?: boolean
   exportEntryMode?: boolean
-  architectureTokensEnabled?: boolean
   customContentId?: string
   displayMode?: boolean
   accountId?: string
@@ -304,14 +270,7 @@ function configureStory(options: {
   resetStubResponses()
   // Each story picks its own Connect MCP button-test arm (or the hashed default).
   try { localStorage.removeItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY) } catch { /* storage blocked */ }
-  stubFeatureFlags(Boolean(options.architectureTokensEnabled))
-  stubForge(options.moduleKey, Boolean(options.architectureTokensEnabled), options.customContentId, options.accountId)
-  if (options.architectureTokensEnabled) {
-    stubResponses.remote = [
-      { match: '/api/architecture-tokens/related', body: ARCHITECTURE_TOKENS_RESPONSE },
-      { match: '/api/diagram-impact', body: { audienceCount: 3, viewerRelation: 'viewer' } },
-    ]
-  }
+  stubForge(options.moduleKey, options.customContentId, options.accountId)
   if (options.fullscreenMode) {
     // isFullscreenMode reads window.forgeGlobal.forgeContext.extension.modal
     // (same object as the imported forgeGlobal — forgeGlobal.ts:229).
@@ -559,8 +518,8 @@ const meta: Meta<typeof GenericViewer> = {
           '(.viewer-edge-top): title, EMBED chip and recovered icon, and the hover-revealed actions — ' +
           'Edit, View Source, Connect MCP (which opens the MCP setup dialog), More and ' +
           'Fullscreen. Then the surfaces below it: the View Source sheet inline and fullscreen, ' +
-          'Mermaid pan and zoom across all three surfaces, the load-failed recovery panel, the ' +
-          'Architecture Tokens footer through the real Mermaid renderer, the export entry point, ' +
+          'Mermaid pan and zoom across all three surfaces, the load-failed recovery panel, ' +
+          'the export entry point, ' +
           'and the fullscreen viewer mounted the way the Forge modal mounts it.',
       },
     },
@@ -710,73 +669,6 @@ export const TitleRenameFailed: Story = {
     await waitFor(async () => {
       await expect(canvas.getByTestId('viewer-title-rename')).toHaveTextContent('Login flow')
     })
-  },
-}
-
-/**
- * Architecture Tokens Phase 1 through its real production seam: the flag is
- * resolved by the Storybook @forge/bridge FeatureFlags stub, GenericViewer
- * mounts RelatedDiagramsFooter, and Mermaid.vue produces the actor rectangles
- * the overlay listens to. All fixture vocabulary is invented.
- */
-export const ArchitectureTokensMermaidIntegration: Story = {
-  name: 'Architecture Tokens — footer through the real Mermaid renderer',
-  loaders: [
-    async () => {
-      __resetMermaidLoaderForTests()
-      const bundledMermaid = await import('mermaid')
-      await loadMermaid({ importer: async () => bundledMermaid, retries: 0 })
-      return {}
-    },
-  ],
-  decorators: [
-    () => {
-      configureStory({
-        diagramType: DiagramType.Mermaid,
-        title: 'Login flow',
-        mermaidCode: SAMPLE_MERMAID,
-        architectureTokensEnabled: true,
-        customContentId: 'storybook-content-778899',
-      })
-      store.commit('setViewerLoadState', { viewerLoadState: null })
-      store.commit('setDiagramAttribution', {
-        customContentId: 'storybook-content-778899',
-      })
-      return { template: '<story />' }
-    },
-  ],
-  render: (args: Args) => renderMermaidViewer(args),
-  play: async () => {
-    const canvas = within(document.body)
-    let actor: SVGRectElement | null = null
-    await waitFor(() => {
-      actor = document.querySelector<SVGRectElement>('rect.actor-top[name="Client"]')
-      if (!actor) throw new Error('real Mermaid actor rectangle not rendered')
-    })
-    store.commit('setViewerLoadState', { viewerLoadState: 'ready' })
-    await expect(await canvas.findByTestId('related-diagrams-footer')).toHaveTextContent(
-      '1 of 2 participants also appear in other diagrams',
-    )
-    await expect(await canvas.findByTestId('diagram-attribution')).toHaveTextContent('3 views')
-    actor = document.querySelector<SVGRectElement>('rect.actor-top[name="Client"]')
-    if (!actor) throw new Error('real Mermaid actor rectangle disappeared after ready')
-    await userEvent.hover(actor)
-
-    const pill = await canvas.findByTestId('related-diagrams-pill')
-    await waitFor(() => expect(pill).not.toHaveClass('related-diagrams-pill--concealed'))
-    await expect(pill).toHaveTextContent('1')
-    await userEvent.click(pill)
-
-    const popover = await canvas.findByTestId('related-diagrams-popover')
-    await expect(popover).toBeVisible()
-    await expect(popover).toHaveTextContent('Also appears in')
-    // the related diagram is on the page being viewed, so the row states the relation
-    // and opens nothing; the page title would repeat what is already on screen
-    await expect(canvas.getByTestId('related-diagrams-here')).toHaveTextContent(
-      'Another diagram on this page',
-    )
-    await expect(popover).not.toHaveTextContent('Authentication overview')
-    await expect(canvas.queryByTestId('related-diagram-link')).toBeNull()
   },
 }
 

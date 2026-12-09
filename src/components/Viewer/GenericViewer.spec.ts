@@ -9,7 +9,7 @@ import store from '@/model/store2'
 import { DiagramType, DataSource } from '@/model/Diagram/Diagram'
 import EventBus from '@/EventBus'
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from '@/utils/analytics/trackAnalyticsEvent'
-import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
+import { isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { openCreateGuide } from '@/features/createGuide/openCreateGuide'
 import globals from '@/model/globals'
 import forgeRuntime, { openUrl } from '@/model/globals/forgeGlobal'
@@ -64,7 +64,6 @@ vi.mock('@/utils/loadFailedRetry', async (importOriginal) => {
 // as today") path without opting in. Individual agent-link tests override
 // this per-test with mockResolvedValueOnce(true).
 vi.mock('@/apis/aiTitleFeatureFlag', () => ({
-  isArchitectureTokensEnabled: vi.fn(() => Promise.resolve(false)),
   isCreateGuideEnabled: vi.fn(() => Promise.resolve(false)),
   isNoLicenseNoticeEnabled: vi.fn(() => Promise.resolve(false)),
 }))
@@ -952,60 +951,6 @@ describe('GenericViewer (chrome-less)', () => {
       } finally {
         editor.unmount()
       }
-    })
-
-    it('mounts RelatedDiagramsFooter only for a ready Mermaid or ZenUML sequence diagram when the flag is on and content id is present', async () => {
-      vi.mocked(isArchitectureTokensEnabled).mockResolvedValue(true)
-      store.commit('updateDiagramType', DiagramType.Mermaid)
-      store.commit(
-        'updateMermaidCode',
-        '\uFEFF  ---\ntitle: Invented checkout\n---\n%%{init: {"theme":"base"}}%%\n%% an invented comment\nsequenceDiagram\n  participant A',
-      )
-
-      const sequence = mountViewer()
-      await flushPromises()
-
-      const footer = sequence.findComponent({ name: 'RelatedDiagramsFooter' })
-      expect(footer.exists()).toBe(true)
-      expect(footer.props()).toMatchObject({
-        customContentId: 'content-123',
-        ready: true,
-        enabled: true,
-        surface: 'viewer',
-        macroType: 'mermaid',
-      })
-
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      store.commit('updateCode2', '@Actor Customer\nCustomer->Service: request')
-      await sequence.vm.$nextTick()
-      // #582: the footer's analytics must say which macro it is on, not assume mermaid
-      expect(sequence.findComponent({ name: 'RelatedDiagramsFooter' }).props('macroType')).toBe('sequence')
-
-      store.commit('updateMermaidCode', 'flowchart TD\n  A-->B')
-      store.commit('updateDiagramType', DiagramType.Mermaid)
-      await sequence.vm.$nextTick()
-      expect(sequence.findComponent({ name: 'RelatedDiagramsFooter' }).exists()).toBe(false)
-
-      store.commit('updateMermaidCode', 'sequenceDiagram\n  participant A')
-      store.state.viewerLoadState = 'failed_with_source'
-      await sequence.vm.$nextTick()
-      expect(sequence.findComponent({ name: 'RelatedDiagramsFooter' }).exists()).toBe(false)
-
-      store.state.viewerLoadState = 'ready'
-      vi.mocked(isArchitectureTokensEnabled).mockResolvedValue(false)
-      const flagOff = mountViewer()
-      await flushPromises()
-      expect(flagOff.findComponent({ name: 'RelatedDiagramsFooter' }).exists()).toBe(false)
-
-      vi.mocked(isArchitectureTokensEnabled).mockResolvedValue(true)
-      ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }
-      const fullscreen = mountViewer()
-      await flushPromises()
-      expect(fullscreen.findComponent({ name: 'RelatedDiagramsFooter' }).props('surface')).toBe('fullscreen')
-
-      sequence.unmount()
-      flagOff.unmount()
-      fullscreen.unmount()
     })
   })
 

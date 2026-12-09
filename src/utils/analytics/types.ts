@@ -98,9 +98,6 @@ import type {
   CreateNotFoundShape,
   SaveFailureProbeStatus,
   SpaceProbeStatus,
-  ArchitectureTokenLookupOutcome,
-  ArchitectureTokenStaleReason,
-  ArchitectureTokenIndexSource,
   AuthoringOutcome,
   MagicFailureReason,
   FeedbackCaptureMethod,
@@ -628,29 +625,7 @@ export type AnalyticsProperties = {
   // which is the pre-2026-09-02 behaviour rather than the intended one.
   gate_target?: 'diagram' | 'footer';
   space_admin_count?: number;
-  // Architecture Tokens Phase 1. Counts only.
-  lookup_outcome?: ArchitectureTokenLookupOutcome; // required on new lookup-success events
-  participant_count?: number;          // participants declared in this diagram
-  participants_with_related?: number;  // of which have >=1 accessible related page
-  participants_anchored?: number;      // of those, how many got a circle placed on a lifeline
-  related_pages_total?: number;        // sum of accessible related pages
-  index_age_days?: number;             // now - indexedAt, whole days
-  related_count?: number;              // for one participant (popover / click)
-  label_variant_count?: number;        // distinct rawLabel values among related
-  same_space?: boolean;                // clicked page in the same space as the viewer's page
-  same_page?: boolean;                 // the opened participant also appears in another diagram on this page
-  error_kind?: string;                 // 'timeout' | 'network' | 'http_<status>' | body error_kind
-  // related_diagrams_lookup_failed with error_kind 'stale_index' only. That one kind covers
-  // three cases, told apart here: 'version_mismatch' (the live diagram is at another version
-  // than its index rows), 'not_in_live_read' (the viewer's live read did not return the
-  // diagram at all), 'no_page_container' (it was returned, but without a pageId).
-  // Absent on events from a backend deployed before 2026-11-18.
-  stale_reason?: ArchitectureTokenStaleReason;
-  indexed_version?: number;            // the version the index rows were written for
-  live_version?: number;               // the live version; only with 'version_mismatch'
-  // Which writer produced the stale index rows: 'save' | 'heal' | 'backfill' | 'unknown'.
-  // Absent on events from a backend that does not send it.
-  index_source?: ArchitectureTokenIndexSource;
+  error_kind?: string;                 // failure class, e.g. 'http' | 'network' | 'other'
   // Join key on every `attachment_upload_*` event (model/Attachment.ts
   // UploadContext), mirroring the backend joinKeyProps() in src/export.js so
   // analysts can left-join uploads -> exports on (cloud_id, custom_content_id,

@@ -165,7 +165,6 @@
 | [F41 加载与内容恢复](#f41) | G | · | · | G | · | · | · | · |
 | [F42 加载失败与重试](#f42) | ● | ● | · | ● | · | · | · | · |
 | [F44 作者与可选浏览信息](#f44) | G | G | · | G | · | · | · | · |
-| [F45 相关图表与参与者关系](#f45) | G | G | · | · | · | · | · | · |
 | [F46 Create 插入引导](#f46) | G | · | · | G | · | · | · | · |
 | [F54 用量提示与付费引导](#f54) | G | · | · | · | · | · | · | · |
 | [F57 Fullscreen 访问恢复](#f57) | · | G | · | · | · | · | · | · |
@@ -748,17 +747,6 @@
 
 **代码证据**：[src/components/Viewer/GenericViewer.vue:485](src/components/Viewer/GenericViewer.vue#L485)；[src/components/Viewer/DiagramAttributionFooter.vue:1](src/components/Viewer/DiagramAttributionFooter.vue#L1)；[src/components/Viewer/DiagramAttributionFooter.vue:47](src/components/Viewer/DiagramAttributionFooter.vue#L47)。[src/utils/viewerBootstrap.ts:176](src/utils/viewerBootstrap.ts#L176)；[src/utils/viewerBootstrap.ts:222](src/utils/viewerBootstrap.ts#L222)。
 
-<a id="f45"></a>
-### F45 · 相关图表与参与者关系 — `related-diagrams`
-
-**能力**：显示参与者计数、相关位置与其他页面的导航。
-
-**交互面**：`inline-viewer` G；`fullscreen-viewer` G。
-
-**契约与边界**：有已存 ID 的 ZenUML 或 Mermaid sequence diagram，且相关功能开关开启。依赖 architecture token/related 后端，不能由该组件存在推断 guest 或任意图种都可用。
-
-**代码证据**：[src/components/Viewer/GenericViewer.vue:907](src/components/Viewer/GenericViewer.vue#L907)；[src/components/Viewer/GenericViewer.vue:1443](src/components/Viewer/GenericViewer.vue#L1443)；[src/components/Viewer/RelatedDiagramsFooter.vue:25](src/components/Viewer/RelatedDiagramsFooter.vue#L25)；[functions/api/architecture-tokens/related.ts:1](functions/api/architecture-tokens/related.ts#L1)。
-
 <a id="f46"></a>
 ### F46 · Create 插入引导 — `creation-guidance`
 
@@ -1212,7 +1200,7 @@
 | 后端路由 | 外部 Agent、OAuth、分享、writeback、附件等必须在 Pages allowlist 中；有函数文件不等于入口可路由。 | [public/_routes.json:1](public/_routes.json#L1) |
 | 查看器的实际模式门槛 | PEP 仅 isEditing 且无 configuring/inserting 可仍是 display 模式；Workspace hideHeader 预览另算。ADV 的 macroMode=viewer 即使承载 OpenAPI GenericViewer 也不显示通用工具栏。 | [src/model/ApWrapper2.ts:1510](src/model/ApWrapper2.ts#L1510)；[src/model/globals/forgeGlobal.ts:227](src/model/globals/forgeGlobal.ts#L227)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12) |
 | 数据与页面一致性 | 正文保存、PNG/JSON 附件、页面放置、索引、计数、后端镜像是不同完成条件；列表可能给出延迟/部分数据。 | [src/model/Attachment.ts:432](src/model/Attachment.ts#L432)；[src/components/PlanUsage/DiagramLocations.vue:202](src/components/PlanUsage/DiagramLocations.vue#L202)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:557](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L557) |
-| 后台运行面 | 安装/卸载、page capture、macro count、Full presence、Lite→Full conversion、architecture indexing、邮件/webhook 通常先作为前述能力的后端依赖记录；若其中某个对外入口有独立契约，且单列有助于界定 E2E 覆盖，则可登记为非 UI Interface，不因其属于后台就排除。 | [manifest.yml:726](manifest.yml#L726)；[src/full-presence.ts:1](src/full-presence.ts#L1)；[src/lite-full-conversion.ts:1](src/lite-full-conversion.ts#L1)；[functions/architecture-tokens/indexOnSave.ts:1](functions/architecture-tokens/indexOnSave.ts#L1) |
+| 后台运行面 | 安装/卸载、page capture、macro count、Full presence、Lite→Full conversion、邮件/webhook 通常先作为前述能力的后端依赖记录；若其中某个对外入口有独立契约，且单列有助于界定 E2E 覆盖，则可登记为非 UI Interface，不因其属于后台就排除。 | [manifest.yml:726](manifest.yml#L726)；[src/full-presence.ts:1](src/full-presence.ts#L1)；[src/lite-full-conversion.ts:1](src/lite-full-conversion.ts#L1) |
 
 ## 保留实现、源文漂移与尚未验证的边界
 

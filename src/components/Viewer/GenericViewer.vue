@@ -403,29 +403,17 @@
             <!-- Canvas overlay anchor: a zero-height block between the diagram
                  and the footer row. Slot content (the Mermaid highlight feedback
                  pill) positions itself against this box, so it floats over the
-                 diagram's bottom edge, stays above the byline / related-diagrams
-                 row, and is never inside captureNode's export clone. Only
+                 diagram's bottom edge, stays above the byline row, and is never inside captureNode's export clone. Only
                  mounted when a parent fills the slot, so other diagram types'
                  DOM is unchanged. -->
             <div v-if="!isLoadFailed && $slots['viewer-canvas-overlay']" class="viewer-canvas-overlay">
               <slot name="viewer-canvas-overlay"></slot>
             </div>
             <div
-              v-if="!isLoadFailed && (diagramAttribution || (architectureTokensEnabled && showRelatedDiagrams))"
+              v-if="!isLoadFailed && diagramAttribution"
               class="viewer-footer-row"
             >
-              <RelatedDiagramsFooter
-                v-if="architectureTokensEnabled && showRelatedDiagrams"
-                :custom-content-id="relatedCustomContentId"
-                :ready="viewerLoadState === 'ready'"
-                :enabled="architectureTokensEnabled"
-                :surface="isFullscreenMode ? 'fullscreen' : 'viewer'"
-                :macro-type="diagramType === 'sequence' ? 'sequence' : 'mermaid'"
-                :svg-host="getCaptureNode"
-                :page-id="currentPageId"
-              />
               <DiagramAttributionFooter
-                v-if="diagramAttribution"
                 :attribution="diagramAttribution"
                 :macro-type="diagramType"
                 :ready="viewerLoadState === 'ready'"
@@ -576,7 +564,7 @@ import { useAgentLinkSession } from '@/composables/agentLink/useAgentLinkSession
 import { createBridgeOps, createUnwiredBridgeOps } from '@/composables/agentLink/bridgeOps'
 import { createForgeAgentLinkBridge } from '@/composables/agentLink/forgeBridge'
 import { readSession, readAnySession } from '@/composables/agentLink/sessionHandoff'
-import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
+import { isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { resolveLicenseNotice as evaluateLicenseNotice, readMockLicenseInactive } from '@/features/licenseNotice/licenseNotice'
 import { siteEnforcementNotice } from '@/features/licenseNotice/siteEnforcementNotice'
 import { isLiteLicenceInactiveDismissed } from '@/features/liteLicenceInactive/state'
@@ -594,7 +582,6 @@ import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDee
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
-import RelatedDiagramsFooter from '@/components/Viewer/RelatedDiagramsFooter.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
 import { isSavedRefusalTitle, visibleDiagramTitle } from '@/lib/aiTitleGuard.js'
 import DiagramViewport from '@/components/Viewer/DiagramViewport.vue'
@@ -635,10 +622,6 @@ const RENAME_INPUT_MIN_WIDTH_PX = 160
 const RENAME_INPUT_MAX_WIDTH_PX = 420
 const RENAME_INPUT_CHROME_PX = 18
 const SUPPORT_PORTAL_URL = 'https://zenuml.atlassian.net/servicedesk'
-
-function isMermaidSequenceSource(source) {
-  return /^\s*\uFEFF?\s*(?:---(?:\r?\n)[\s\S]*?(?:\r?\n)---\s*)?(?:(?:%%[^\r\n]*)(?:\r?\n|$)\s*)*sequenceDiagram(?:\s|$)/.test(source ?? '')
-}
 
 /**
  * Last-resort floor for an export-entry Fullscreen open. Every renderer now
@@ -734,7 +717,6 @@ export default {
     connectMcpOpenedAt: 0,
     // The client tab showing in the dialog, for its analytics rows.
     connectMcpClient: 'claude_code',
-    architectureTokensEnabled: false,
     // Full variant 'no active license' notice; resolved off the render path.
     licenseNoticeActive: false,
     // Lite per-site enforcement: { count, limit, stage } while the notice shows.
@@ -822,7 +804,6 @@ export default {
     ThinkingOverlay,
     DiagramAttributionFooter,
     SecondDiagramPrompt,
-    RelatedDiagramsFooter,
     LicenseWatermark,
     LicenseNoticeStrip,
   },
@@ -914,14 +895,6 @@ export default {
     },
     failedCustomContentId() {
       return getForgeCustomContentId();
-    },
-    showRelatedDiagrams() {
-      const isSupportedDiagram = this.diagramType === DiagramType.Sequence
-        || (this.diagramType === DiagramType.Mermaid && isMermaidSequenceSource(this.diagram?.mermaidCode));
-      return isSupportedDiagram && Boolean(this.relatedCustomContentId);
-    },
-    relatedCustomContentId() {
-      return getForgeCustomContentId() ?? this.diagramAttribution?.customContentId ?? '';
     },
     currentPageId() {
       return window.forgeGlobal?.forgeContext?.extension?.content?.id ?? undefined;
@@ -1491,11 +1464,6 @@ export default {
       this.connectMcpShownRecord = createConnectMcpShownRecord(promoScope);
       this.mcpPromoState = createMcpPromoState(promoScope);
       this.mcpPromoAllowed = this.mcpPromoState.canShow();
-    }
-    try {
-      this.architectureTokensEnabled = await isArchitectureTokensEnabled();
-    } catch {
-      this.architectureTokensEnabled = false;
     }
     this.createGuideFeatureEnabled = await isCreateGuideEnabled();
     // Live Agent Link real bridge (design §4.2/§4.4): when relay sessions are

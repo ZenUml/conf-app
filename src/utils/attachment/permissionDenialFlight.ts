@@ -51,6 +51,13 @@ const ALLOWED_PREFIX = 'zenuml:attachment:allowed-this-load:';
  * the next macro leads; the first one's verdict still counts when it arrives.
  */
 export const LEADER_HOLD_MS = 5 * 60 * 1000;
+/**
+ * How long a 'stopped' marker lock counts. The marker is shared by every
+ * same-origin context, so a second tab or a reload of the same page also sees
+ * it; it should reach only the sibling macros of this load, which join within
+ * seconds. Sibling macros that already waited get the verdict at settle.
+ */
+export const STOPPED_MARKER_TTL_MS = 2 * 60 * 1000;
 
 export type FlightVerdict = 'denied' | 'stopped' | 'allowed' | 'none';
 /** Why the other macros skip: a 24 h permission denial, or this load only. */
@@ -117,9 +124,11 @@ function realmVerdict(key: DenialKey): PageVerdict {
   return allowedThisLoad.has(keyId(key)) ? { allowed: true } : undefined;
 }
 
-function markerAt(held: LockInfo[], prefix: string): number | undefined {
+function markerAt(held: LockInfo[], prefix: string, ttlMs = DENIAL_TTL_MS): number | undefined {
   const found = held.find((l) => l.name?.startsWith(prefix));
-  return found?.name ? live(Number(found.name.slice(prefix.length))) : undefined;
+  if (!found?.name) return undefined;
+  const at = Number(found.name.slice(prefix.length));
+  return Number.isFinite(at) && Date.now() - at < ttlMs ? at : undefined;
 }
 
 /** Verdict already reached on this page load, by this realm or another iframe. */
@@ -132,7 +141,7 @@ async function pageVerdict(key: DenialKey, locks: Locks | undefined): Promise<Pa
     const held = (await locks.query()).held ?? [];
     const denied = markerAt(held, `${DENIED_PREFIX}${id}@`);
     if (denied !== undefined) return { denied, reason: 'permission_denied' };
-    const stopped = markerAt(held, `${STOPPED_PREFIX}${id}@`);
+    const stopped = markerAt(held, `${STOPPED_PREFIX}${id}@`, STOPPED_MARKER_TTL_MS);
     if (stopped !== undefined) return { denied: stopped, reason: 'fallback_failed' };
     if (held.some((l) => l.name === `${ALLOWED_PREFIX}${id}`)) return { allowed: true };
   } catch {

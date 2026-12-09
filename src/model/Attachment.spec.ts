@@ -1229,6 +1229,23 @@ describe('Attachment', () => {
             expect(mockCallRemote).toHaveBeenCalledTimes(1);
           });
 
+          // A 413 (this PNG is too large) says nothing about the other
+          // macros' attachments: the next macro still uploads.
+          it('after a user-side 403 whose app fallback returns 413, lets the next macro upload', async () => {
+            setUpFallbackFailure(403, permissionBody);
+            mockCallRemote
+              .mockResolvedValueOnce({ ok: false, status: 413, body: 'payload too large' })
+              .mockResolvedValue({ ok: true, attachmentId: 'att-2', versionNumber: 1 });
+            const iframes = [];
+            for (let i = 0; i < 2; i++) iframes.push(await loadMacroIframe());
+
+            await Promise.allSettled(iframes.map((create) => create('test content')));
+
+            expect(mockCallRemote).toHaveBeenCalledTimes(2);
+            expect(suppressedEvents()).toHaveLength(0);
+            expect(mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_succeeded')).toHaveLength(1);
+          });
+
           it('hands the flight to the next macro when the first attempt ends without a verdict', async () => {
             // First user-side write: 503 (no fallback, says nothing about
             // permission). Every later one: 403, and the app fallback 403s too.

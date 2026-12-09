@@ -1322,7 +1322,11 @@ async function createAttachmentIfContentChanged(
   } catch (e: any) {
     const httpStatus = extractHttpStatus(e);
     const viaAppFallback = fallbackFromStatus !== undefined;
-    fallbackFailed = viaAppFallback;
+    // Only failures that say the write cannot work for anyone on this page:
+    // no response, a 5xx, or the app also lacking access (401/403/404). A 413
+    // (this PNG is too large) or another 4xx is about this attachment only.
+    fallbackFailed = viaAppFallback && (
+      !httpStatus || httpStatus >= 500 || [401, 403, 404, 429].includes(httpStatus));
     // 429: Confluence is rate-limiting this user. The write did not fail, it
     // was refused for now, and the next view after the cooldown retries it.
     // Start the site-wide cooldown so the other macros' backfills stand down

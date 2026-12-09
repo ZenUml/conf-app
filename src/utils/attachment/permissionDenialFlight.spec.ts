@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeLockManager } from '../../../tests/fakeLockManager';
-import { _resetForTesting, deniedInThisLoad, joinDenialFlight } from './permissionDenialFlight';
+import { _resetForTesting, deniedInThisLoad, joinDenialFlight, STOPPED_MARKER_TTL_MS } from './permissionDenialFlight';
 
 const key = { siteKey: 'cloud-1', pageId: 'page-1', accountId: 'acc-1' };
 const FLIGHT = 'zenuml:attachment:denial-flight:cloud-1:page-1:acc-1';
@@ -102,6 +102,23 @@ describe('permissionDenialFlight', () => {
     expect(a.deniedInThisLoad(key)).toBeUndefined();
     const late = await (await loadIframe()).joinDenialFlight(key, { locks });
     expect(late).toMatchObject({ lead: false, waited: false, reason: 'fallback_failed' });
+  });
+
+  // The marker lock is shared by every same-origin context, including a
+  // second tab or a reload of the same page. A transient failure must not
+  // stop backups there for long.
+  it('a stopped verdict reaches only macros that join within STOPPED_MARKER_TTL_MS', async () => {
+    vi.useFakeTimers();
+    const locks = new FakeLockManager();
+    const first = await (await loadIframe()).joinDenialFlight(key, { locks });
+    first.settle('stopped');
+
+    const soon = await (await loadIframe()).joinDenialFlight(key, { locks });
+    expect(soon).toMatchObject({ lead: false, reason: 'fallback_failed' });
+
+    await vi.advanceTimersByTimeAsync(STOPPED_MARKER_TTL_MS + 1);
+    const otherLoad = await (await loadIframe()).joinDenialFlight(key, { locks });
+    expect(otherLoad.lead).toBe(true);
   });
 
   it('keeps keys apart: another page or account does not wait', async () => {

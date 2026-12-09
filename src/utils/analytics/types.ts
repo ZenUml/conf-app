@@ -1696,7 +1696,8 @@ export type AnalyticsProperties = {
   // ('permission_denied': 403 PermissionException for the user and the app
   // fallback on this page in the last 24 h; 'fallback_failed': on this page
   // load another macro's user-side write got a 401/403 and its app fallback
-  // then failed for another reason, so this load sends no more uploads), how
+  // then failed with no response, a 5xx, a 429 or a 401/403/404 for the app,
+  // so this load sends no more uploads), how
   // many uploads this account has skipped on the page since a denial, and the
   // denial's age. `http_status` (403) is set only for 'permission_denied'.
   // attachment_upload_failed: `denial_memoized` is true on the failure that

@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、49 个 Interface**（编号到 F80，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、49 个 Interface**（编号到 F81，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -177,6 +177,7 @@
 | [F76 渲染事件与阶段遥测](#f76) | A | · | · | · | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
+| [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -1180,6 +1181,24 @@
 - **验证状态（本 PR）**：单元测试覆盖后端键、Lite 门控与失败降级、组合式状态、查看器优先级与全屏、关闭、复制与日期边界；UI 证据见 PR：Storybook（宽、窄、日期已过），PR 槽位查看页与编辑页预览均显示、无水印，复制显示“✓ Message copied”，关闭后刷新仍隐藏。Forge tunnel 未跑（无头浏览器无 CLI 账号登录），由 PR 槽位代替。
 
 **代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/api/space-status.ts](functions/api/space-status.ts)；[src/composables/useCustomerSuccessService.ts](src/composables/useCustomerSuccessService.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/components/Viewer/LicenseNoticeStrip.vue](src/components/Viewer/LicenseNoticeStrip.vue)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)。
+
+<a id="f81"></a>
+### F81 · 从链接定位到图 — `diagram-link-reveal`
+
+**能力**：页面 URL 带有指向某个宏的参数时，打开页面后该宏把页面滚动到自己并闪一次高亮框（与 byline“Add to page”放置后的定位用同一套 `revealThisMacro`／`followThisMacro`）。这是图上评论（issue #1047）的第一步：评论里的链接会带这些参数；本 PR 只做接收端，没有生成链接的入口。
+
+**交互面**：`inline-viewer` G（URL 带 `zenumlDiagram` 且 `zenumlLocal` 等于本宏 localId）。`fullscreen-viewer`、`editor`／`fullscreen-editor` 不定位（没有可滚动的页面，编辑器不能被移动）。
+
+**契约与边界**：
+- 链接格式：`<页面 URL>?zenumlDiagram=<customContentId>&zenumlLocal=<宏 localId>[&dv=<图版本>][&zn=<随机串>]`。每个宏从 `forgeContext.extension.location` 读页面 URL；Confluence 从 `viewpage.action?pageId=` 跳到带标题的 URL 时保留这些参数（lite-stg 2026-12-09 实测）。
+- 没有 `zenumlDiagram`（或为空）的 URL 不是我们的链接，不做任何事，即使 `zenumlLocal` 碰巧相同。`zenumlLocal` 不等于本宏 localId 的宏也不做任何事。
+- 普通页面加载只做一次字符串查找：不调用模式判断，不读写 sessionStorage，不加载定位代码（`revealDiagram` 动态加载只在匹配时发生）。
+- 每个标签页每个链接只定位一次：sessionStorage 键 `zenumlLinkReveal:<localId>|<zn 或 dv 或空>`；刷新同一链接不再闪，`zn` 不同的另一个链接会再次定位。
+- 不发埋点事件（`diagram_revealed` 只配对 byline 放置，不复用）。
+- 运行位置：`main()` 中查看器加载之后，与 feedback host 同一处；不放在 `loadHeavyComponents` 末尾，因为缓存命中的 sequence 图会在那之前返回。
+- **验证状态（本 PR）**：单元测试覆盖参数解析、非本宏与非我方链接、普通加载零开销、每标签页一次、编辑器与全屏不定位；UI 证据见 PR。
+
+**代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/utils/byline/revealDiagram.ts](src/utils/byline/revealDiagram.ts)。
 
 ## 跨 Feature 的共同边界
 

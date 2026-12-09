@@ -20,7 +20,7 @@ vi.mock('@/utils/byline/revealDiagram', () => {
   };
 });
 
-import { linkRevealKey, revealFromDiagramLink } from './linkReveal';
+import { diagramLink, linkRevealKey, readDiagramLink, revealFromDiagramLink } from './linkReveal';
 
 const PAGE = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title';
 const LOCAL = '084ea729-4599-4c7f-bc8e-3886998274b3';
@@ -112,5 +112,23 @@ describe('revealFromDiagramLink', () => {
     await revealFromDiagramLink(linked('&zn=n1'));
     expect(reveal.revealThisMacro).not.toHaveBeenCalled();
     expect(window.sessionStorage.length).toBe(0);
+  });
+});
+
+describe('diagramLink / readDiagramLink', () => {
+  it('builds the page url without its query or hash, then reads the diagram and nonce back', () => {
+    const href = diagramLink(`${PAGE}?focusedCommentId=5#comment-5`, { diagramId: '9', localId: LOCAL, nonce: 'abc' });
+    expect(href).toBe(`${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc`);
+    expect(readDiagramLink(href)).toEqual({ diagramId: '9', nonce: 'abc' });
+    // The link the comment carries is the one this macro reveals from.
+    expect(linkRevealKey(href, LOCAL)).toBe(`${LOCAL}|abc`);
+  });
+
+  it.each([
+    ['a plain link', 'https://example.com/page'],
+    ['an empty diagram id', `${PAGE}?zenumlDiagram=&zn=a`],
+    ['text that is not a url', 'not a url zenumlDiagram=9'],
+  ])('is null for %s', (_name, href) => {
+    expect(readDiagramLink(href)).toBeNull();
   });
 });

@@ -61,6 +61,28 @@ describe('FeedbackHost', () => {
     expect(edgeRule).not.toMatch(/(^|[;\s])width\s*:/)
   })
 
+  describe('with diagram comments (#1047)', () => {
+    it('without commentsEnabled: no Comment button, no comments chunk, and the trigger keeps its name', async () => {
+      const wrapper = show({ props: { context } })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="comment-edge"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="feedback-trigger"]').attributes('aria-label')).toBe('Send feedback')
+      expect(wrapper.get('[data-testid="feedback-trigger"]').text()).toBe('Feedback')
+      expect(wrapper.get('[data-testid="feedback-edge"]').classes()).not.toContain('report-bug')
+    })
+
+    it('with commentsEnabled: the Comment button sits above, and the trigger becomes "Report a bug"', async () => {
+      const wrapper = show({ props: { context, commentsEnabled: true } })
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment')
+      const trigger = wrapper.get('[data-testid="feedback-trigger"]')
+      expect(trigger.attributes('aria-label')).toBe('Report a bug')
+      expect(trigger.text()).toBe('Report a bug')
+      expect(wrapper.get('[data-testid="feedback-edge"]').classes()).toContain('report-bug')
+    })
+  })
+
   describe('inside an editor', () => {
     const editorContext: FeedbackContext = { ...context, surface: 'editor', diagramType: 'sequence', hostModule: 'zenuml-sequence-macro-lite' }
     const graphEditorContext: FeedbackContext = { ...context, surface: 'editor', diagramType: 'graph', hostModule: 'zenuml-graph-macro' }

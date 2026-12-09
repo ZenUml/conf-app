@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、48 个 Interface**（编号到 F81，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、49 个 Interface**（编号到 F82，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记；F82 与 Interface `diagram-comments-panel` 于 2026-12-10 在基线 `fd9729dcc` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -57,6 +57,7 @@
 | CMD | `connect-mcp-dialog` — Connect MCP 设置框 | 复制 MCP 接入命令、URL 和带上下文的 prompt。 | [src/components/AgentLink/ConnectMcpDialog.vue:1](src/components/AgentLink/ConnectMcpDialog.vue#L1) |
 | RC | `fullscreen-recovery` — Fullscreen 恢复申请界面 | 申请、开启临时访问、剩余期限与后续请求；嵌套于 FV 的 RecoveryHost 或 PU 的 fullscreen_request 视图，Lite 独立策略。 | [src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1) |
 | FD | `feedback-dialog` — 反馈报告框 | 文字、可选图片、上下文披露、提交结果与支持入口。 | [src/features/feedback/FeedbackDialog.vue:1](src/features/feedback/FeedbackDialog.vue#L1) |
+| DCP | `diagram-comments-panel` — 图上评论面板 | 查看器右侧 Comment 按钮打开的 Forge medium modal：列出页面上链接到本图的评论、计数、一个发表输入框；回复、编辑、删除在 Confluence 原生评论区。 | [src/features/diagramComments/DiagramCommentsPanel.vue:1](src/features/diagramComments/DiagramCommentsPanel.vue#L1) |
 | OS | `oauth-consent` — 外部授权页面 | Atlassian 登录、客户端同意、拒绝、账户切换。 | [functions/agent-link/oauth/consent.ts:43](functions/agent-link/oauth/consent.ts#L43) |
 | MAV | `mcp-app-view` — MCP Apps 图表视图 | ChatGPT 等 MCP 宿主 iframe 内的工具结果图表。 | [src/mcp-app-view.ts:201](src/mcp-app-view.ts#L201) |
 | ESP | `external-share-preview` — 分享链接预览页 | 签名票据的临时 PNG/HTML 预览和 Confluence 回链。 | [functions/d/[[path]].ts:23](functions/d/[[path]].ts#L23) |
@@ -174,6 +175,7 @@
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
 | [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
+| [F82 图上评论](#f82) | G | · | · | G | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -214,25 +216,26 @@
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
-| Feature | EX • export-workspace | CMD • connect-mcp-dialog | RC • fullscreen-recovery | FD • feedback-dialog | OS • oauth-consent | AM • external-agent |
-| --- | --- | --- | --- | --- | --- | --- |
-| [F01 创建宏内容](#f01) | · | · | · | · | · | G |
-| [F02 编辑宏内容](#f02) | · | · | · | · | · | G |
-| [F03 保存与发布](#f03) | · | · | · | · | · | G |
-| [F10 查看器内重命名](#f10) | · | · | · | · | · | G |
-| [F14 语法诊断](#f14) | · | · | · | · | · | G |
-| [F34 PNG 导出](#f34) | ● | · | · | · | · | · |
-| [F35 导出标注](#f35) | ● | · | · | · | · | · |
-| [F36 导出水印](#f36) | ● | · | · | · | · | · |
-| [F37 导出背景与预览](#f37) | ● | · | · | · | · | · |
-| [F38 复制 PNG 到剪贴板](#f38) | ● | · | · | · | · | · |
-| [F57 Fullscreen 访问恢复](#f57) | · | · | ● | · | · | · |
-| [F59 反馈报告](#f59) | ↗ | · | · | ● | · | · |
-| [F64 外部 MCP 接入设置](#f64) | · | ● | · | · | · | · |
-| [F65 Agent 用户授权](#f65) | · | · | · | · | ● | G |
-| [F66 Agent 发现与读取](#f66) | · | · | · | · | · | G |
-| [F67 Agent 创建、更新和页面写入](#f67) | · | · | · | · | · | G |
-| [F68 MCP Apps 工具结果预览](#f68) | · | · | · | · | · | ↗ |
+| Feature | EX • export-workspace | CMD • connect-mcp-dialog | RC • fullscreen-recovery | FD • feedback-dialog | OS • oauth-consent | AM • external-agent | DCP • diagram-comments-panel |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [F01 创建宏内容](#f01) | · | · | · | · | · | G | · |
+| [F02 编辑宏内容](#f02) | · | · | · | · | · | G | · |
+| [F03 保存与发布](#f03) | · | · | · | · | · | G | · |
+| [F10 查看器内重命名](#f10) | · | · | · | · | · | G | · |
+| [F14 语法诊断](#f14) | · | · | · | · | · | G | · |
+| [F34 PNG 导出](#f34) | ● | · | · | · | · | · | · |
+| [F35 导出标注](#f35) | ● | · | · | · | · | · | · |
+| [F36 导出水印](#f36) | ● | · | · | · | · | · | · |
+| [F37 导出背景与预览](#f37) | ● | · | · | · | · | · | · |
+| [F38 复制 PNG 到剪贴板](#f38) | ● | · | · | · | · | · | · |
+| [F57 Fullscreen 访问恢复](#f57) | · | · | ● | · | · | · | · |
+| [F59 反馈报告](#f59) | ↗ | · | · | ● | · | · | · |
+| [F64 外部 MCP 接入设置](#f64) | · | ● | · | · | · | · | · |
+| [F65 Agent 用户授权](#f65) | · | · | · | · | ● | G | · |
+| [F66 Agent 发现与读取](#f66) | · | · | · | · | · | G | · |
+| [F67 Agent 创建、更新和页面写入](#f67) | · | · | · | · | · | G | · |
+| [F68 MCP Apps 工具结果预览](#f68) | · | · | · | · | · | ↗ | · |
+| [F82 图上评论](#f82) | · | · | · | · | · | · | ● |
 
 ## 矩阵 E · 运维入口
 
@@ -891,6 +894,8 @@
 
 **契约与边界**：真实安装由 feedbackSurfaceForContext 判定；排除 contentBylineItem/pageBanner/Home feed，因此保留父 byline 类型的 modal 也可能被排除。图片只能一张，可预览/重拍/替换/删除；current-view capture 限当前 ZenUML 视图。支持 handoff 与失败重试。 API Dashboard 的 viewer modal 若仍带 spacePage 上下文，也会按 dashboard 分类。宏 moduleKey 判定涵盖 PEP／EV；Diagramly Admin 在保留 globalSettings 的生成包中也安装反馈宿主，并归为 get_started。DA 的 G 保留 CI／本地 wizard 差异。此处确认分类和安装接线，新增宿主中的按钮、截图与提交交互**待 UI 验证**。 FRA 表示反馈 API 的验证和存储契约，按 FIT 身份、报告／截图字段、存储可用性区分失败；截图许可与用户填写仍在 FD。组件提交成功不覆盖所有真实 FIT／网关错误。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
+**与图上评论并列（F82）**：`diagram-comments-enabled` 打开、读者有评论权限且查看器已发布图的 attribution 时，`inline-viewer`／`embedded-viewer` 右侧多一个 Comment 按钮（在本按钮上方），本按钮改名 “Report a bug”（图标换成虫子，展开宽度 124px）；打开的仍是同一个反馈对话框，`feedback_report_opened` 不加属性。开关关闭或条件不满足时按钮、文案、CSS 和事件与之前完全相同。验证状态：单元测试（`FeedbackHost.spec.ts`、`mountFeedback.comments.spec.ts`）与 Storybook `Viewer/DiagramComments` 的 EdgeButtons／EdgeButtonsFlagOff。
+
 **保存失败提示入口（ADR-0013 5.9 R1）**：`local-first-sync-enabled` 打开时，Publish 被拒绝的提示有 "Send feedback" 按钮，发 EventBus `open-feedback`，由已安装的 FeedbackHost 打开同一个对话框；没有反馈宿主时不显示该按钮。验证状态：单元测试覆盖（`FeedbackHost.spec.ts`、`saveFailureNotice.spec.ts`）。
 
 **触发入口位置**：`feedbackSurfaceForContext` 判为 `editor` 的宿主（`editor`、`fullscreen-editor`，以及其中的 `graph-editor`、`openapi-editor`、`asyncapi-editor` 和 Workspace 文字编辑器）显示右下角 32px 圆形按钮：悬停或聚焦不展开，不做首次自动展开，悬停只显示 “Send feedback” 提示。位置来自 `feedbackDock.ts` 写在文档根上的 CSS 变量：`right = var(--zenuml-feedback-right, 16px)`，`bottom = max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px))`。`graph-editor` 由 ForgeGraphEditor 按模式设置：Diagram 放在底部页脚栏（right 52／bottom 0），Board 放在缩放条上方（right 16／bottom 64），卸载时清除。MCP promo 卡片占同一角时（Workspace 的新图卡片、EditorMcpPromo 的卡片），按钮抬到卡片上方 12px；graph 的卡片不在该角，不抬升。其余宿主（`inline-viewer`、`fullscreen-viewer`、`page-editor-preview`、`embedded-viewer`、`dashboard`、`get-started`、`plan-usage`、`admin-demo`、`api-dashboard`、`api-document-viewer`）及 `export-workspace` 保留右缘可展开标签和首次提示。对话框、`feedback_report_opened` 事件和本行矩阵标记不变。
@@ -1175,6 +1180,25 @@
 - **验证状态（本 PR）**：单元测试覆盖参数解析、非本宏与非我方链接、普通加载零开销、每标签页一次、编辑器与全屏不定位；UI 证据见 PR。
 
 **代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/utils/byline/revealDiagram.ts](src/utils/byline/revealDiagram.ts)。
+
+<a id="f82"></a>
+### F82 · 图上评论 — `diagram-comments`
+
+**能力**：读者在查看器里对一张图发评论。评论是宿主页面（或博客文章）的 footer comment，正文最后一行是回到本宏的链接（F81 的链接格式）；面板只列出链接到本图的评论和数量，并提供一个输入框。回复、编辑、删除在 Confluence 原生评论区完成（每条评论的 “Open in Confluence”）。issue #1047 第 2 步。
+
+**交互面**：`inline-viewer` G、`embedded-viewer` G（入口：右侧 Comment 按钮）；`diagram-comments-panel` ●（Forge medium modal，`macroMode: 'diagram-comments'`）。`fullscreen-viewer`、编辑器、匿名读者没有入口。
+
+**契约与边界**：
+- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面（`feedbackSurfaceForContext` = `viewer`）和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。代价：开关读取本身（FeatureFlags 客户端初始化）在 Lite／Diagramly 查看器上是新增的一次。
+- 权限：渲染按钮前读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`，有 `create comment` 才显示；访客或只读读者看不到入口，没有“发了才 403”的流程。按钮还要等查看器发布 `diagramAttribution`（图的 id 和创建者）。
+- 存储：`POST /wiki/api/v2/footer-comments`，页面用 `pageId`，博客文章用 `blogPostId`；Embed 的评论挂在宿主页，链接里的 `zenumlDiagram` 是被嵌入图的 id。
+- 提及：每条新评论 @ 图的创建者（custom content `authorId`，经 `users-bulk` 取名字和 `accountType`）。创建者是 app 账号（示例页、Lite→Full 转换用 asApp 写的图）时不 @；Confluence 没有返回创建者时也不 @。面板底部一行说明会 @ 谁或为什么不 @。
+- 结果不确定（5xx 或桥接调用没有回答）：先读回评论，按链接里的随机串 `zn` 查找；找到算已发表，找不到才提示重试；读回本身失败时提示“无法确认”，不提示重试。4xx 是拒绝，不读回。
+- 列表：按创建时间倒序，跟随 `_links.next` 读完所有页；不读回复，不缓存。
+- 事件：`diagram_comment_panel_opened`、`diagram_comment_load_failed`、`diagram_comment_posted`（`has_creator_mention`、`is_read_back`）、`diagram_comment_post_failed`（`failure_reason` = rejected／not_saved／unconfirmed，`http_status`）；不发评论文字、作者或账号 id。
+- **验证状态（本 PR）**：单元测试覆盖链接、正文、读写、读回、权限门和开关关闭零加载；Storybook `Viewer/DiagramComments`；真实产品证据见 PR。
+
+**代码证据**：[src/features/diagramComments/confluenceComments.ts](src/features/diagramComments/confluenceComments.ts)；[src/features/diagramComments/commentBody.ts](src/features/diagramComments/commentBody.ts)；[src/features/diagramComments/DiagramCommentsPanel.vue](src/features/diagramComments/DiagramCommentsPanel.vue)；[src/features/diagramComments/DiagramCommentEntry.vue](src/features/diagramComments/DiagramCommentEntry.vue)；[src/features/feedback/mountFeedback.ts](src/features/feedback/mountFeedback.ts)；[src/features/feedback/FeedbackHost.vue](src/features/feedback/FeedbackHost.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/apis/aiTitleFeatureFlag.ts](src/apis/aiTitleFeatureFlag.ts)。
 
 ## 跨 Feature 的共同边界
 

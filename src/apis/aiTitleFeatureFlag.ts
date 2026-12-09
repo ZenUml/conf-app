@@ -8,6 +8,7 @@ const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
 const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
+const DIAGRAM_COMMENTS_FLAG_ID = 'diagram-comments-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -116,6 +117,23 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
     return await client.checkFlag(TITLE_DRAFT_FLAG_ID, false)
   } catch (error) {
     console.error('Failed to load title draft feature flag:', error)
+    return false
+  }
+}
+
+/**
+ * Diagram comments (#1047, src/features/diagramComments): the Comment button on
+ * the viewer's right edge. Fail-closed: a missing flag or a lookup error means
+ * no button, and the viewer stays exactly as it was.
+ */
+export async function isDiagramCommentsEnabled(): Promise<boolean> {
+  if (!forgeGlobal.isForge) return false
+
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(DIAGRAM_COMMENTS_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load diagram comments feature flag:', error)
     return false
   }
 }

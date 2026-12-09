@@ -1,5 +1,6 @@
-import { createApp } from 'vue'
+import { createApp, h, ref } from 'vue'
 import store from '@/model/store2'
+import { isDiagramCommentsEnabled } from '@/apis/aiTitleFeatureFlag'
 import { getView } from '@/model/globals/forgeGlobal'
 import FeedbackDialog from './FeedbackDialog.vue'
 import FeedbackHost from './FeedbackHost.vue'
@@ -17,7 +18,26 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
   container.id = HOST_ID
   document.body.appendChild(container)
   const context = deriveFeedbackContext(forgeContext, store.state.diagram)
-  createApp(FeedbackHost, { context }).mount(container)
+  const commentsAllowed = ref(false)
+  // The Comment button also waits for the diagram's attribution (its id and creator).
+  createApp({
+    render: () => h(FeedbackHost, { context, commentsEnabled: commentsAllowed.value && !!store.state.diagramAttribution }),
+  }).mount(container)
+  if (context.surface === 'viewer') {
+    // A rejection (flag or permission lookup failed) leaves the button off and reaches the global error handler.
+    void offerDiagramComments(forgeContext).then(allowed => { commentsAllowed.value = allowed })
+  }
+}
+
+/**
+ * Diagram comments (#1047) are offered to a signed-in viewer who may comment on
+ * the host page. The flag is read first: with it off, no comments code loads and
+ * no permission request is made.
+ */
+async function offerDiagramComments(forgeContext: Record<string, any>): Promise<boolean> {
+  if (!forgeContext.accountId || !(await isDiagramCommentsEnabled())) return false
+  const { canCommentOn, commentHostOf } = await import('@/features/diagramComments/confluenceComments')
+  return canCommentOn(commentHostOf(forgeContext))
 }
 
 function isFeedbackContext(value: unknown): value is FeedbackContext {

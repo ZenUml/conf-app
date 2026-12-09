@@ -18,6 +18,24 @@ const P_LOCAL = 'zenumlLocal';
 const P_VERSION = 'dv';
 const P_NONCE = 'zn';
 
+/** A link to one macro on a page: the page url without its query or hash, plus the link params. */
+export function diagramLink(pageUrl: string, link: { diagramId: string; localId: string; nonce: string }): string {
+  const page = new URL(pageUrl);
+  const out = new URL(page.origin + page.pathname);
+  out.searchParams.set(P_DIAGRAM, link.diagramId);
+  out.searchParams.set(P_LOCAL, link.localId);
+  out.searchParams.set(P_NONCE, link.nonce);
+  return out.toString();
+}
+
+/** The diagram and nonce a link names, or null when it is not a diagram link. */
+export function readDiagramLink(href: string): { diagramId: string; nonce: string | null } | null {
+  if (!href.includes(`${P_DIAGRAM}=`) || !URL.canParse(href)) return null;
+  const params = new URL(href).searchParams;
+  const diagramId = params.get(P_DIAGRAM);
+  return diagramId ? { diagramId, nonce: params.get(P_NONCE) } : null;
+}
+
 /** sessionStorage prefix: one reveal per tab, kept across a reload of the same link. */
 const GUARD_PREFIX = 'zenumlLinkReveal:';
 

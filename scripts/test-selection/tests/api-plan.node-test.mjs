@@ -45,3 +45,41 @@ test('candidate discovery uses the exact commit tree and rejects incomplete inve
   assert.match(calls[0], new RegExp(sha)); assert.match(calls[1], new RegExp(tree));
   assert.throws(() => githubCandidateFiles('owner/repo', sha, path => path.includes('/commits/') ? {tree:{sha:tree}} : {truncated:true,tree:[]}), /incomplete/);
 });
+
+// GitHub API budget (docs/ops/ci-api-budget.md, phase 1f): the candidate files come
+// from git objects of the same immutable commit, not 6 REST calls per PR E2E.
+test('the plan CLI reads the candidate commit through git with zero GitHub API calls', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { chmodSync, readFileSync } = await import('node:fs');
+  const { dirname, delimiter } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'api-plan-git-'));
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+  try {
+    const source = join(root, 'source'), work = join(root, 'work'), bin = join(root, 'bin');
+    mkdirSync(source); mkdirSync(bin);
+    git(source, 'init', '-q', '-b', 'main'); git(source, 'config', 'user.email', 't@example.test'); git(source, 'config', 'user.name', 't');
+    for (const [path, content] of Object.entries(complete)) {
+      if (content === null) continue;
+      mkdirSync(dirname(join(source, path)), { recursive: true }); writeFileSync(join(source, path), content);
+    }
+    git(source, 'add', '.'); git(source, 'commit', '-qm', 'candidate');
+    const sha = git(source, 'rev-parse', 'HEAD');
+    git(source, 'checkout', '-q', '--orphan', 'other'); git(source, 'rm', '-rqf', '.'); writeFileSync(join(source, 'x'), 'x'); git(source, 'add', '.'); git(source, 'commit', '-qm', 'tip');
+    git(root, 'clone', '-q', '--depth', '1', '--branch', 'other', `file://${source}`, work);
+    git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh called: $*" >&2\nexit 1\n'); chmodSync(join(bin, 'gh'), 0o755);
+    writeFileSync(join(work, 'selection.json'), JSON.stringify(selection(API_LANES[0].scenarios)));
+    const output = join(root, 'output'); writeFileSync(output, '');
+    const result = spawnSync(process.execPath, [new URL('../api-plan.mjs', import.meta.url).pathname, 'plan', 'selection.json', sha], { cwd: work, encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_OUTPUT: output } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /gh called/);
+    assert.match(readFileSync(output, 'utf8'), /oauth-token=true/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('git candidate discovery fails closed on a missing commit', async () => {
+  const { gitCandidateFiles } = await import('../api-plan.mjs');
+  assert.throws(() => gitCandidateFiles('a'.repeat(40), () => { throw new Error('fatal: remote error'); }), /blocked/);
+  assert.throws(() => gitCandidateFiles('not-a-sha', () => ''), /invalid candidate/);
+});

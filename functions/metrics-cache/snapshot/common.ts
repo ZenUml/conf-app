@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../../src/lib/sha256Hex';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../../utils/dbUtils';
 import {
   fitInvocationSource,
@@ -165,7 +166,14 @@ function productTypeFromAddonKey(addonKey: string): ProductType | undefined {
 async function resolveClientDomain(
   env: SnapshotEnv,
   fit: Pick<VerifiedForgeFit, 'cloudId' | 'forgeAppAri' | 'forgeAppId'>,
+  siteUrl: string | undefined,
 ): Promise<string> {
+  // The verified FIT's siteUrl is the same value the auth middleware upserts
+  // into AtlassianInstance on every macro request, so reading it back from D1
+  // added nothing but a dependency: whenever another reader stalled the
+  // production D1, every /metrics-cache call failed with 500 (item 244).
+  const fromFit = siteUrl ? normalizeClientDomain(siteUrl) : '';
+  if (fromFit) return fromFit;
   const raw = await getAtlassianInstanceClientDomain(env.DB, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppAri, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppId, fit.cloudId);
@@ -288,7 +296,11 @@ export async function authenticateMetricsRequest(
     forgeAppAri: verifiedContext.forgeAppAri || `ari:cloud:ecosystem::app/${appId}`,
     forgeAppId: appId,
   };
-  const clientDomain = await resolveClientDomain(env, normalizedFit);
+  const fitSiteUrl = fit?.payload?.context?.siteUrl;
+  const siteUrl = options.forgeContext
+    ? verifiedContext.siteUrl
+    : (typeof fitSiteUrl === 'string' ? fitSiteUrl : undefined);
+  const clientDomain = await resolveClientDomain(env, normalizedFit, siteUrl);
   const environment = verifiedContext.environmentType || env.ENVIRONMENT || 'unknown';
   if (
     env.EXPECTED_FORGE_ENVIRONMENT_TYPE
@@ -437,12 +449,6 @@ export function assertCounts(metrics: MacroCounts): void {
   }
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 export function boundedString(value: unknown, allowed: readonly string[], fallback: string): string {
   return typeof value === 'string' && allowed.includes(value) ? value : fallback;

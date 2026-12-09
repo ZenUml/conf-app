@@ -99,9 +99,15 @@ test('each PR staging suite requires guarded artifacts and rechecks before plann
     assert.equal(call.with['decision-id'],'${{ inputs.decision-id }}');
     assert.ok(needs(call).includes('parent'));
   }
+  // The child's parent job runs the full check once; plan and shard jobs run the
+  // light recheck (docs/ops/ci-api-budget.md, phase 2a).
+  assert.ok(authorization(child.jobs.parent), 'the child parent keeps the full check');
   for (const id of ['plan','test']) {
-    const guard=authorization(runner.jobs[id]);
+    assert.equal(authorization(runner.jobs[id]), undefined, `${id} must not repeat the 10-call check`);
+    const guard=steps(runner.jobs[id]).find(step => /pr-decision\.mjs recheck\b/.test(step.run ?? ''));
     assert.ok(guard,`${id} needs a fresh authorization check`);
+    assert.match(guard.run, /--decision-id "\$DECISION_ID"/);
+    assert.match(guard.run, /--candidate "\$CANDIDATE"/);
     assert.equal(guard.if,'inputs.require-pr-decision');
     assert.equal(guard.env.DECISION_ID,'${{ inputs.decision-id }}');
     const controller=steps(runner.jobs[id]).find(step=>step.with?.path==='.pr-test-controller');
@@ -221,7 +227,7 @@ test('manual dispatch records the PR head, and both staleness checks use that re
     const gate = steps(pr.jobs.gate).find(step => step.id === 'gate');
     for (const [event, expected] of [['workflow_dispatch', head], ['pull_request', eventHead]]) {
       const output = join(dir, `out-${event}`);
-      execFileSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EVENT: event, PR: '42', EVENT_HEAD: eventHead, EVENT_CANDIDATE: candidate, GITHUB_OUTPUT: output } });
+      execFileSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EVENT: event, PR: '42', PR_STATE: event === 'pull_request' ? 'open' : '', EVENT_HEAD: eventHead, EVENT_CANDIDATE: candidate, GITHUB_OUTPUT: output } });
       assert.match(readFileSync(output, 'utf8'), new RegExp(`^head-sha=${expected}$`, 'm'));
     }
     const first = steps(pr.jobs.gate).find(step => step.id === 'current');
@@ -242,4 +248,24 @@ test('commit, test:run and ignored label events cannot cancel each other', () =>
     assert.equal(group('labeled', 'bug'), 'ignored');
     assert.equal(wf.concurrency['cancel-in-progress'], true);
   }
+});
+
+// GitHub API budget (docs/ops/ci-api-budget.md, phase 1b): a sync costs 13-14
+// GITHUB_TOKEN calls, and every label an agent adds or removes started one, about
+// 2.4 extra syncs per push. Only events that can change the decision or the check run.
+test('the decision sync runs only for events that can change the decision', () => {
+  const job = metadata.jobs.decision;
+  const prt = (action, extra = {}) => allows(job, { 'github.event_name': 'pull_request_target', 'github.event.action': action, ...extra });
+  for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) assert.equal(prt(action), true, action);
+  assert.equal(prt('labeled', { 'github.event.label.name': 'test:run' }), true, 'test:run request');
+  for (const name of ['test:selected', 'feature:editing', 'interface:editor', 'dependencies']) {
+    assert.equal(prt('labeled', { 'github.event.label.name': name }), false, `labeled ${name}`);
+    assert.equal(prt('unlabeled', { 'github.event.label.name': name }), false, `unlabeled ${name}`);
+  }
+  assert.equal(prt('unlabeled', { 'github.event.label.name': 'test:run' }), false, 'test:run removal');
+  assert.equal(prt('edited'), false, 'title or body edit');
+  assert.equal(prt('edited', { 'github.event.changes.base': { ref: { from: 'main' } } }), true, 'base change');
+  const comment = (pull) => allows(job, { 'github.event_name': 'issue_comment', 'github.event.action': 'created', 'github.event.issue.pull_request': pull });
+  assert.equal(comment({ url: 'x' }), true, 'PR comment');
+  assert.equal(comment(undefined), false, 'issue comment');
 });

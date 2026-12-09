@@ -10,7 +10,9 @@ Export (JQL is refused since 2026-12-02) and groups it with soak_aggregate.js,
 which reuses the radar's signature.js. Needs `node` on the path.
 
 BLOCK when either is true:
-  - all errors together > TOTAL_RATIO x the baseline median and >= TOTAL_MIN_DELTA above it;
+  - all errors together > TOTAL_RATIO x the baseline median and >= TOTAL_MIN_DELTA above it,
+    where each tenant x signature pair counts at its usual level (median of the
+    growth weeks) plus anything above its highest growth week;
   - one signature on >= MIN_TENANTS tenants is new, or spikes by the radar's
     ratio and delta.
 
@@ -132,9 +134,21 @@ def decide(rows):
     now_total = sum(n for (w, _), n in total.items() if w == 0)
     base_totals = [sum(n for (w, _), n in total.items() if w == week) for week in weeks]
     base_median = statistics.median(base_totals)
+    # A tenant x signature pair counts in the total at its usual level (median of
+    # the growth weeks) plus whatever exceeds its highest growth week. One site
+    # re-sending a burst it already sent is not a release regression (2026-12-09:
+    # one tenant's repeated 404 burst lifted the total from ~120 to 443).
+    pair = defaultdict(float)
+    for row in rows:
+        pair[tuple(row["key"])] += row["value"]["sum"]
+    counted = 0.0
+    for (w, sig, tenant), n in pair.items():
+        if w == 0:
+            history = [pair.get((week, sig, tenant), 0.0) for week in weeks]
+            counted += min(n, statistics.median(history)) + max(0.0, n - max(history))
     findings = []
-    if now_total > TOTAL_RATIO * max(base_median, 1.0) and now_total - base_median >= TOTAL_MIN_DELTA:
-        findings.append(f"all errors {now_total:.0f} vs median {base_median:.0f}")
+    if counted > TOTAL_RATIO * max(base_median, 1.0) and counted - base_median >= TOTAL_MIN_DELTA:
+        findings.append(f"all errors {counted:.0f} counted vs median {base_median:.0f}")
 
     for sig in sorted({s for (w, s) in total if w == 0}, key=lambda s: -total[(0, s)]):
         count, received, n_tenants = total[(0, sig)], raw[(0, sig)], len(tenants[(0, sig)])
@@ -148,7 +162,7 @@ def decide(rows):
                 and count - median >= radar.SPIKE_MIN_DELTA):
             findings.append(f"spike `{sig}` {count:.0f} vs median {median:.0f}, {n_tenants} tenants")
 
-    summary = f"{now_total:.0f} errors in the soak window, baseline median {base_median:.0f} (weeks: {', '.join(f'{n:.0f}' for n in base_totals)})"
+    summary = f"{now_total:.0f} errors in the soak window ({counted:.0f} counted), baseline median {base_median:.0f} (weeks: {', '.join(f'{n:.0f}' for n in base_totals)})"
     return bool(findings), summary, findings
 
 

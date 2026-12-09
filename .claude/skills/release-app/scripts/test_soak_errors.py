@@ -57,6 +57,40 @@ class Decide(unittest.TestCase):
         self.assertIn("all errors", findings[0])
 
 
+def pairs(spec):
+    """spec: (tenant, sig, {window: weighted events})."""
+    return [{"key": [win, sig, tenant], "value": {"sum": float(n), "count": int(n)}}
+            for tenant, sig, by_win in spec for win, n in by_win.items()]
+
+
+OTHER = "convert_to_png | - | - | - | toPng_failed"
+# 2026-12-09 Full gate (Lite soak 15:20-23:22 UTC): one tenant re-sent a burst it
+# had also sent in the week-1 window; everyone else was flat. Total 443 vs median 282.
+BACKGROUND = ("tenant-b", OTHER, {0: 120, 1: 137, 2: 110})
+
+
+class TenantBurst(unittest.TestCase):
+    def test_one_tenant_repeating_a_known_burst_passes(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 323, 1: 298, 2: 18})]
+        blocked, summary, findings = soak_errors.decide(pairs(spec))
+        self.assertFalse(blocked, findings)
+        self.assertIn("443 errors in the soak window", summary)
+
+    def test_same_volume_from_a_new_tenant_blocks(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {1: 298, 2: 18}), ("tenant-c", SIG, {0: 323})]
+        blocked, _, findings = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_same_volume_from_a_new_signature_blocks(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {1: 298, 2: 18}), ("tenant-a", OTHER, {0: 323})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+    def test_tenant_far_above_its_own_peak_still_counts(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 600, 1: 298, 2: 18})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+
 def export_lines(events):
     return io.BytesIO("".join(json.dumps(e) + "\n" for e in events).encode())
 

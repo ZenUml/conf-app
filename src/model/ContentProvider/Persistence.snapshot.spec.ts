@@ -150,10 +150,53 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
     expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
   });
 
-  it('a 403 on save (app-auth write anomaly the editor permission cannot explain) stays snapshot_create_failed', async () => {
+  // #1130: the upload runs as the APP (functions/forge-upload-attachment.ts,
+  // system token). Production failure_reason on save: "PermissionException:
+  // User not permitted to create attachments for content". The app user has no
+  // attachment permission on that page (page restriction or space setting), the
+  // same condition the viewer backfill already records as no_write_permission.
+  // It is a site setting, not a defect, so it is a skip, not a failure.
+  it('a 403 on save (app has no attachment permission on the page) records snapshot_backfill_skipped, NOT a failure', async () => {
     const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
     mockBuildSnapshot.mockReturnValue(snapshot);
     mockUploadSnapshot.mockRejectedValue(new Error('snapshot upload HTTP 403: {"message":"PermissionException"}'));
+
+    const result = await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
+
+    expect(result).toBe('mocked_custom_content_id');
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
+      surface: 'editor',
+      snapshot_trigger: 'save',
+      snapshot_skip_reason: 'no_write_permission',
+    }));
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
+  });
+
+  // Codex review on #1508: a 401/403 status alone is not an attachment denial.
+  // The backend also answers 401 when the Forge system token is missing and 403
+  // when the user read check failed (even on an upstream 5xx). Neither carries a
+  // Confluence PermissionException, and both must stay real failures.
+  it.each([
+    ['missing system token (401)', 'snapshot upload HTTP 401: missing x-forge-oauth-system header — not a valid app-token Forge request'],
+    ['missing Forge context (401)', 'snapshot upload HTTP 401: missing forge context (apiBaseUrl)'],
+    ['read check failed on an upstream 5xx (403)', 'snapshot upload HTTP 403: caller cannot access page 123 (read check 503)'],
+  ])('a 401/403 without a Confluence PermissionException (%s) stays snapshot_create_failed', async (_case, message) => {
+    const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
+    mockBuildSnapshot.mockReturnValue(snapshot);
+    mockUploadSnapshot.mockRejectedValue(new Error(message));
+
+    await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_create_failed', expect.objectContaining({
+      surface: 'editor', snapshot_trigger: 'save',
+    }));
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_backfill_skipped', expect.anything());
+  });
+
+  it('a 5xx on save stays snapshot_create_failed', async () => {
+    const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
+    mockBuildSnapshot.mockReturnValue(snapshot);
+    mockUploadSnapshot.mockRejectedValue(new Error('snapshot upload HTTP 503: <!doctype html>'));
 
     await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
 
@@ -200,13 +243,14 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
 
     await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
 
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_create_failed', expect.objectContaining({
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
       surface: 'editor',
       snapshot_trigger: 'save',
+      snapshot_skip_reason: 'no_write_permission',
       confluence_error_class: 'PermissionException',
       failure_reason: expect.stringContaining('User not permitted to update attachment'),
     }));
-    const call = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'snapshot_create_failed');
+    const call = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'snapshot_backfill_skipped');
     expect(call?.[1].failure_reason).not.toContain('statusCode');
   });
 

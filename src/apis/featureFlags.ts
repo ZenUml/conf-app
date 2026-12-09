@@ -1,5 +1,5 @@
 import { trackEvent, serializeError } from "@/utils/window";
-import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
+import { getClientDomain, isCustomDomainSite } from "@/utils/ContextParameters/ContextParameters";
 import forgeGlobal from "@/model/globals/forgeGlobal";
 
 // Wait before the single retry of a request that never reached the server.
@@ -24,7 +24,13 @@ export default async function (features: string[]) {
   const featuresParam = features.join(",");
 
   if (!client) {
-    trackEvent('empty_client_domain', 'get_feature_flags', 'error');
+    // A site on its own custom domain has no client domain to send: a known
+    // identity gap (#1131), not a product error. Flags fail open there as before.
+    if (isCustomDomainSite()) {
+      trackEvent('custom_domain_site', 'get_feature_flags', 'warning');
+    } else {
+      trackEvent('empty_client_domain', 'get_feature_flags', 'error');
+    }
     return {};
   }
 

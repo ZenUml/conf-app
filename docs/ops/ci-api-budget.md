@@ -1,23 +1,23 @@
 # CI GitHub API budget: measurements and plan (2026-12-09)
 
-Status: proposal and measurements only. Nothing here is merged or enabled.
+Status: proposal and measurements only. Nothing here is merged or enabled. The probe workflow lives only on the remote branch `draft/ci-api-budget-probe` (no PR); delete that branch when no longer needed.
 Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHUB_TOKEN`.
 
 ## Summary
 
 - **Measured limit is 5,000/hour, not 1,000.** A `GITHUB_TOKEN` probe read `limit=5000`, fixed hourly window (resets ~hh:01). A quiet hour (04:01–05:01, 3 pushes, 6 PR E2E) used **2,463**. See [Probe](#probe-what-the-limit-really-is).
 - **Budget runs out at peak.** On 2026-12-09 00:00–02:00 UTC (37 active PR branches, 46 pushes in hour 00), 10 of 10 sampled `PR test decision` failures and the sampled `PR validation`, `Run recovery`, `Render MCP Worker` and `Export modal` failures ended with `gh: API rate limit exceeded for installation`. Runs failed from 00:05 to 00:5x and again from 01:3x to 02:01.
-- **Demand, not one bad script.** At the hour-00 activity level, estimated demand is about **7,000 calls/hour** (table in [Budget estimate](#budget-estimate-30-prs-at-once)). The four largest consumers:
+- **Demand, not one bad script.** At the hour-00 activity level, estimated demand is about **7,150 calls/hour** (01:01–01:36 the window emptied at a rate of ~8,500/hour) (table in [Budget estimate](#budget-estimate-30-prs-at-once)). The four largest consumers:
 
   | # | Consumer | Calls/hour at peak | Why |
   |---|---|---|---|
   | 1 | `PR test decision` sync | ~2,600 | 13–14 calls per run, ~4.8 runs per push (every label event re-runs it) |
-  | 2 | PR E2E (parent wait + child) | ~1,500 | 5-second poll in `wait-for-e2e.mjs`; every E2E shard re-runs the 10-call decision check |
-  | 3 | PR-side decision re-checks (`PR checks`, `Export modal`, `PR validation`) | ~2,200 | the same 10-call `pr-decision.mjs check` runs 3–4 times per push |
-  | 4 | `main` pipeline wait loops | ~660 | the same 5-second poll, 22 minutes for `Staging validation` |
-
+  | 2 | `main` pipeline wait loops + staging child | ~1,200 (probe: 24–35/min while a `main` run is active) |
+| 3 | PR E2E (parent wait + child) | ~840 (probe: 105–160 per E2E × 6/hour) | 5-second poll in `wait-for-e2e.mjs`; every E2E shard re-runs the 10-call decision check |
+  | 4 | PR-side decision re-checks (`PR checks`, `Export modal`, `PR validation`) | ~2,200 | the same 10-call `pr-decision.mjs check` runs 3–4 times per push |
+  
 - **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but 7,000 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
-- **Projected result:** phases 1–2 alone: ~2,100/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,900 reads/hour (38% of 5,000).
+- **Projected result:** phases 1–2 alone: ~2,000/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,800 reads/hour (36% of 5,000).
 - **Queueing:** only the Forge-slot jobs (`Deploy: Lite` + `E2E validation` and its child) keep the `conf-app-pr-slot` group. Gate, selection and authorization move out of the locked run (phase 4).
 
 ```
@@ -27,7 +27,7 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
   │ checks/export/validation     │  ~55           │ reads on App token           │ ~37 App bucket
   │ dedupe                       │   ~4           │                              │
   └──────────────────────────────┘                └──────────────────────────────┘
-  + per PR E2E ~255, per main run ~330            + per PR E2E ~1 (+~68 App), main ~3 (+~60 App)
+  + per PR E2E ~140, per main run ~600            + per PR E2E ~1 (+~29 App), main ~3 (+~145 App)
 ```
 
 ## How the numbers were obtained
@@ -40,7 +40,7 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
 | Calls in actions (`checkout`, `setup-node`, `cache`, `upload-artifact`) | Logs: `setup-node` reports `Found in cache @ /opt/hostedtoolcache/node/24.22.3`; cache and artifact uploads use the Actions service, not REST. Cross-run `download-artifact` with `run-id` + `github-token` uses REST (about 2 calls). | **from logs / action docs** |
 | Rate limit value and live consumption | Draft-branch probe workflow (no PR) samples `GET /rate_limit` with `GITHUB_TOKEN` every 20 s for 60 min. `/rate_limit` itself does not count. | **measured (CI)** |
 
-Raw data and scripts used: run listings per hour, failure samples, the `gh` shim and `dry-sync.mjs` are in the session scratchpad; the counting method is reproducible with the commands in [Appendix](#appendix-reproduce-the-call-counts).
+Evidence in [`ci-api-budget-evidence/`](ci-api-budget-evidence/): probe samples, `count-fetch.mjs`, `dry-sync.mjs`, decision runs by completion time; the counting method is reproducible with the commands in [Appendix](#appendix-reproduce-the-call-counts).
 
 ## 1. Calls per trigger
 
@@ -89,9 +89,11 @@ PR push = `pull_request synchronize`. "Run" = the job runs its API step for that
 | Trigger | Calls | Of which pure waste (removable, no control changes) |
 |---|---|---|
 | One push with a decision already in place | ~**125**: decision syncs 4.8 × 13.5 ≈ 65, `PR checks` 1.76 runs × (3 + 10) ≈ 21, `Export modal` 1.65 × 10 ≈ 17, `PR validation` ~1.5 × 12 ≈ 18, dedupe ~4 | label-driven syncs (~35), basic-scope (3), gate `pulls` (1–2), repo label pages (~10) |
-| One PR E2E (7 min child, 9 shards) | ~**255**: parent wait ~85, child ~170 (shard re-checks ~110) | parent poll ~70, discovery listing, api-plan 6 |
-| One `main` run (3 phases) | ~**330**: `Staging validation` wait 22 min ≈ 245, `Build preparation` 3 min ≈ 33, `Draft preparation` ≈ 7–60, verify-parent 3 × ~4, draft artifact downloads 6 × 2 | most of the polling |
+| One PR E2E (7 min child, 9 shards) | ~**255** by code (probe-measured 105–160): parent wait ~85, child ~170 (shard re-checks ~110) | parent poll ~70, discovery listing, api-plan 6 |
+| One `main` run (3 phases) | ~**330** by code (probe-measured ~600: 24–35/min for ~25 min): `Staging validation` wait 22 min ≈ 245, `Build preparation` 3 min ≈ 33, `Draft preparation` ≈ 7–60, verify-parent 3 × ~4, draft artifact downloads 6 × 2 | most of the polling |
 | One Run recovery | 2–4 | — |
+
+Ratios per push come from hour 00. The label part is checked against issue timelines of PRs #1506, #1523, #1527 and #1541 (since 2026-12-08 22:00): 57 user-token `labeled`/`unlabeled` events of labels other than `test:run` over 24 pushes = **2.4 per push**, plus 0.75 `test:run` events per push. Labels changed by `github-actions[bot]` start no runs.
 
 Ratios per push come from hour 00 (46 head SHAs): 224 `PR test decision` runs (4.8/push), 81 `PR checks` runs that ran jobs (1.76/push), 76 `Export modal` runs that ran `authorize` (1.65/push).
 
@@ -119,9 +121,11 @@ Findings:
 
 - **The real `GITHUB_TOKEN` core limit for this repository is 5,000/hour**, not the documented 1,000 (the docs page and `scripts/ci/pr-run-dedupe.mjs` say 1,000). The limit is a fixed window that resets at about hh:01. GitHub may enforce the documented 1,000 at any time; plan against 1,000 and treat 5,000 as today's observed value.
 - **Measured use, quiet hour:** 2,463 calls in 04:01–05:01 (3 pushes, 16 decision syncs, 6 PR E2E, 2 `main` runs). Rate during E2E-only periods: ~40 calls/minute.
-- **Reconciliation:** bottom-up for that hour = 6 PR E2E × 255 (1,530) + 16 syncs × 13.5 (216) + `main` polling (~500) + PR checks/export/validation (~80) + Run recovery and render (~15) ≈ **2,340**, 5% under the measured 2,463. The per-call model in section 1 holds.
-- **Peak:** at the hour-00 level (~7,300/hour demand) a 5,000 window empties in about 40 minutes, which matches the failure pattern (runs fail from ~01:33 until the 02:01 reset).
-- Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,100/hour) meet that without an App. The owner's stated target (≤ 500/hour, half of 1,000) still needs phase 3.
+- **E2E cost, measured from the probe:** the `used` delta during a PR E2E child minus the rate in the minutes just before and after it (a `main` staging validation ran through both): 04:28:30–04:35:40 +357 in 7.2 min vs 35/min before → ~105 extra; 04:45:20–04:55:10 +393 in 9.8 min vs 24/min after → ~157 extra. **Measured: ~105–160 calls per PR E2E**, below the code model's ~255 (section 1). Tables below use **140**.
+- **`main` cost, measured:** with no PR E2E and few pushes, a running `main` pipeline (root wait loops + `Staging validation` child) used **24–35 calls/minute**; a `main` run is active ~25 min, so **~600 per run**, above the code model's ~330. Tables below use **600**.
+- **Reconciliation, 04:01–05:01:** 6 PR E2E × 140 (840) + 16 syncs × 13.5 (216) + ~45 min of `main` activity × 24 (1,080) + PR checks/export/validation (~80) + Run recovery and render (~15) ≈ **2,230** vs measured **2,463** (−9%).
+- **Exhaustion timing:** by completion time (not creation time: decision runs wait in a per-PR queue), `PR test decision` failures cluster at 00:52–00:59 and 01:36–02:01, ending exactly at the 01:01 and 02:01 resets (`pr-test-decision-runs-by-completion.tsv`). In 01:01–01:36 the 5,000 window emptied in 35 minutes, a rate of ~8,500/hour.
+- Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,000/hour) meet that without an App. The owner's stated target (≤ 500/hour, half of 1,000) still needs phase 3.
 
 
 ## 2. Plan
@@ -136,8 +140,8 @@ Findings:
 
 | Phase | Change | Files | Saves | Control impact |
 |---|---|---|---|---|
-| **1a** | `wait-for-e2e.mjs`: use `workflow_run_id` from the dispatch response (200 body) and drop the discovery listing; poll every 30 s with `If-None-Match`; keep cleanup discovery as fallback when the id is missing | `scripts/ci/wait-for-e2e.mjs` (+ test) | PR E2E −70, main run −270 | none (timing only; up to 30 s later result) |
-| **1b** | `pr-test-decision.yml`: stop running on `labeled`/`unlabeled` of labels other than `test:run`, and on `edited` without `changes.base` | `.github/workflows/pr-test-decision.yml`, `scripts/ci/pr-test-decision.node-test.mjs` | ~2.6 syncs/push ≈ −35/push | Label tampering is no longer repaired at once. The authoritative gate is the check run and `select`'s re-check, both unaffected. |
+| **1a** | `wait-for-e2e.mjs`: use `workflow_run_id` from the dispatch response (200 body; **doc-only, unverified**: the docs page lists it, live behaviour not tested) and drop the discovery listing; poll every 30 s with `If-None-Match` (**unverified** whether an in-progress run's ETag stays stable between job updates); keep cleanup discovery as fallback when the id is missing | `scripts/ci/wait-for-e2e.mjs` (+ test) | PR E2E −70, main run −270 | none (timing only; up to 30 s later result) |
+| **1b** | `pr-test-decision.yml`: stop running on `labeled`/`unlabeled` of labels other than `test:run` (and on `unlabeled` `test:run`), and on `edited` without `changes.base` | `.github/workflows/pr-test-decision.yml`, `scripts/ci/pr-test-decision.node-test.mjs` | ~2.6 syncs/push ≈ −35/push | Label tampering is no longer repaired at once. The authoritative gate is the check run and `select`'s re-check, both unaffected. |
 | **1c** | `synchronize`: drop the 2-page repo label listing; add labels directly (GitHub creates a missing one) | `scripts/test-selection/pr-decision.mjs` | −2 per sync | none (label colour of a new label becomes default; one-time) |
 | **1d** | `pr-basic-scope.mjs` → local `git diff --name-status HEAD^1 HEAD` with `fetch-depth: 2` | `pr-checks.yml`, `scripts/ci/pr-basic-scope.mjs` | −3/push | none |
 | **1e** | gate: on `pull_request`, take state/head/merge SHA from the payload | `pr-validation.yml` | −1 per gate | none (payload is the event's own snapshot; `pr-head-current` still checks freshness) |
@@ -197,7 +201,7 @@ The rate-limits page describes the installation limit as the installation's, so 
 | Dependabot PRs (8 open) get Dependabot secrets, not Actions secrets | Add the same key as a Dependabot secret, or rely on the fallback (Dependabot PRs are few and mostly `test:triage`). |
 | `pull_request_target` (`pr-test-decision.yml`, `block-external-prs.yml`) | Runs default-branch code with secrets; already checks out the default branch only. The read token adds no new exposure there. |
 | Key leak via logs | `create-github-app-token` masks the token; never echo it; no `set -x` in steps that use it. |
-| One bucket shared by all jobs | 5,000/hour; plan keeps App reads at ~1,900/hour (38%). |
+| One bucket shared by all jobs | 5,000/hour; plan keeps App reads at ~1,800/hour (36%). |
 
 ### 3.4 Steps only the owner can do (not done)
 
@@ -213,24 +217,25 @@ Inputs (from hour 00 and hours 02–03, scaled to 30 PRs):
 |---|---|---|
 | Pushes per hour | 40 | hour 00: 46 head SHAs on 37 branches |
 | Decision syncs per push | 4.8 → 2.2 after 1b | 224 runs / 46 pushes; 1b keeps `synchronize`, decision comment, `test:run` |
-| PR E2E per hour | 6 | slot-bound; 6 in each of hours 02 and 03 |
+| PR E2E per hour | 6 | slot-bound; 6 in each of hours 02, 03 and 04 |
+| Calls per PR E2E / per `main` run today | 140 / 600 | probe-measured (section Probe) |
 | `main` runs per hour | 2 | 6 in hours 00–03 |
 | Run recovery runs that execute | 30/hour | 13–18/hour in hours 02–03, 54–78 in rate-limited hours |
 
 | Item | Today | After phase 1 | After 1 + 2 | After 1–3: `GITHUB_TOKEN` | After 1–3: App |
 |---|---|---|---|---|---|
 | Pushes (×40) | 125 → **5,000** | ~78 → 3,120 | ~37 → 1,480 | ~5 → **200** | ~32 → 1,280 |
-| PR E2E (×6) | 255 → **1,530** | ~175 → 1,050 | ~68 → 410 | ~1 → **6** | ~67 → 400 |
-| `main` runs (×2) | 330 → **660** | ~75 → 150 | ~75 → 150 | ~3 → **6** | ~72 → 144 |
+| PR E2E (×6) | 140 → **840** | ~75 → 450 | ~30 → 180 | ~1 → **6** | ~29 → 170 |
+| `main` runs (×2) | 600 → **1,200** | ~150 → 300 | ~150 → 300 | ~3 → **6** | ~145 → 290 |
 | Run recovery (×30) | 3 → **90** | ~2 → 40 | ~2 → 40 | ~0.3 → **10** | ~2 → 60 |
 | Other (render select, sweeper) | ~20 | ~20 | ~20 | ~0 | ~20 |
-| **Total per hour** | **~7,300** | **~4,380** | **~2,100** | **~220** | **~1,900** |
-| vs 1,000 (documented) | 7.3 × | 4.4 × | 2.1 × | 22% ✔ | — |
-| vs 5,000 (measured) | 146% ✘ | 88% ✘ | 42% ✔ | 4% ✔ | 38% of App 5,000 ✔ |
+| **Total per hour** | **~7,150** | **~3,930** | **~2,020** | **~220** | **~1,820** |
+| vs 1,000 (documented) | 7.2 × | 3.9 × | 2.0 × | 22% ✔ | — |
+| vs 5,000 (measured) | 143% ✘ | 79% ✘ | 40% ✔ | 4% ✔ | 36% of App 5,000 ✔ |
 
 Per-push `GITHUB_TOKEN` writes after phase 3: check-run POST ×2.2, label add/remove ~1, dedupe cancels ~1, Draft conversion occasionally. Polls in phase 1a use `If-None-Match`; 304 responses are not counted, so the "after" poll figures are an upper bound.
 
-Without phase 3, `GITHUB_TOKEN` stays at ~2,100/hour at 30 PRs: under half of the measured 5,000, but not ≤ 500. Without phases 1–2, the App bucket would need ~7,300/hour and exceed 5,000: phase 3 alone does not either.
+Without phase 3, `GITHUB_TOKEN` stays at ~2,000/hour at 30 PRs: under half of the measured 5,000, but not ≤ 500. Without phases 1–2, the App bucket would need ~7,150/hour and exceed 5,000: phase 3 alone does not either.
 
 ## Appendix: reproduce the call counts
 

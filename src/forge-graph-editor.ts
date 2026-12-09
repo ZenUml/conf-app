@@ -28,7 +28,7 @@ import ForgeGraphEditor from "@/components/DrawIoExtension/ForgeGraphEditor.vue"
 installRestoreDraftBanner();
 import { Diagram, DiagramType, DataSource, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
 import store from "@/model/store2";
-import EventBus from "./EventBus";
+import EventBus from "@/EventBus";
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, continueEditJourney, setEditJourneyMeta } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -49,6 +49,7 @@ import {
   setGraphEditorMode,
 } from "@/utils/graph/graphEditorMode";
 import { decideWriteback, deriveWritebackSignals } from "@/model/writebackGate";
+import { errorMessage } from '@/lib/errors.js';
 
 // Captured at editor open from extension.config.uuid. On Connect-era macros
 // this is a pre-existing identifier we forward back through view.submit so the
@@ -157,7 +158,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       // ForgeGraphEditor.vue writes the draft and shows the sticky notice.
       if (isTransientAccessGiveUp(error)) {
         trackEvent('save_failed', 'save_failed', 'error', {
-          error_message: String((error as any)?.message || error).substring(0, 500),
+          error_message: errorMessage(error),
           http_status: (error as any)?.status || (error as any)?.statusCode || 'unknown',
           error_code: (error as any)?.code,
           error_shape: (error as any)?.errorShape,
@@ -166,7 +167,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
         return false;
       }
       trackEvent('save_failed', 'save_failed', 'error', {
-        error_message: String((error as any)?.message || error).substring(0, 500),
+        error_message: errorMessage(error),
         ...httpStatusProp(error),
         error_code: (error as any)?.code,
         error_shape: (error as any)?.errorShape,
@@ -181,7 +182,7 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     }
     // Release 3 (flag ON).
     trackEvent('save_failed', 'save_failed', 'error', {
-      error_message: String((error as any)?.message || error).substring(0, 500),
+      error_message: errorMessage(error),
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,

@@ -1,5 +1,6 @@
 import { D1Database } from '@cloudflare/workers-types';
 import { ForgeAppRequestBody } from '../RequestBody';
+import { captureError } from './sentry';
 
 export interface AnalyticsEvent {
   eventId: string;
@@ -193,6 +194,29 @@ export async function insertAnalyticsEventFact(
     analyticsEvent.licenseState,
     r2Key || '',
   ).run();
+}
+
+/**
+ * The one way an ingest endpoint records its canonical analytics event:
+ * archive the raw body to R2, then insert the D1 fact, off the response path.
+ * Never throws and never waits on other side effects of the endpoint, so a
+ * failing Zaraz/Mixpanel/legacy write cannot drop the D1 fact (#939).
+ */
+export function recordAnalyticsEvent(
+  ctx: { waitUntil(promise: Promise<unknown>): void },
+  env: { EVENT_BUCKET?: R2Bucket; DB: D1Database },
+  analyticsEvent: AnalyticsEvent,
+  rawPayload: AnalyticsPayload,
+): void {
+  ctx.waitUntil((async () => {
+    try {
+      const r2Key = await archiveAnalyticsEvent(env.EVENT_BUCKET, analyticsEvent, rawPayload);
+      await insertAnalyticsEventFact(env.DB, analyticsEvent, r2Key);
+    } catch (error) {
+      console.error(`[analytics] recording ${analyticsEvent.event} failed:`, error);
+      captureError(error);
+    }
+  })());
 }
 
 export async function refreshAnalyticsAggregates(db: D1Database): Promise<void> {

@@ -9,6 +9,15 @@ are history, not new. A reinstall of the same app is not new; a different app on
 counted once, with the app of its earliest new pair. Sites whose key contains an internal marker (zenuml, whimet,
 *-stg, diagramly, ...) are dropped. Site key = the Forge site host without ".atlassian.net" (Mixpanel's
 client_domain).
+Migration or reinstall (迁移/重装): when the earliest Marketplace licence start of the same site and app is more than
+MIGRATION_DAYS (7) Sydney days before the day the pair was first seen, the pair is a Connect-to-Forge migration or a
+reinstall, not a new customer. It is dropped from the funnel (funnel.now and funnel.before) and from the rows. The
+start is the minimum of maintenanceStartDate, latestEvaluationStartDate and latestMaintenanceStartDate over every
+record of that site and app, active or not: FREE (Lite) records carry only the maintenance dates, and an expired
+licence before a reinstall must still count. The earliest start is used because the question is "did this customer
+exist before", so a fresh trial on top of an old licence does not hide it. Pairs without a licence, or with one
+starting within 7 days, are dated and counted as below. A moved pair does not hide a genuinely new pair on the same
+site: a different app on that site is still new.
 Install date: the Marketplace trial or first-purchase start of that site and app when it falls between the
 previous read and the read that first saw the pair, else the time of that read (the section is read hourly).
 Baseline gap: a window that starts before the ledger's baseline has an unknown cohort, so its funnel is all None
@@ -55,6 +64,7 @@ UTC = dt.timezone.utc
 CONF_APP = marketplace.CONF_APP
 CACHE_PATH = Path.home() / ".local/share/remarkable-board/cache/sites.json"  # store.Store's file for this section
 MAX_ROWS = 7
+MIGRATION_DAYS = 7  # a licence older than this at first sighting means a migration or reinstall
 ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
 INTERNAL = ("zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg",
             "diagramly", "danshuitaihejie", "async-prd", "unknown_atlassian_domain")
@@ -76,11 +86,11 @@ def _internal(key: str) -> bool:
 
 
 def first_installs(installs: list[dict]) -> dict:
-    """{key: install}: each site's earliest new (site, app) pair; internal sites dropped."""
+    """{key: install}: each site's earliest new (site, app) pair; internal sites and migrated pairs dropped."""
     first = {}
     for r in installs:
         key = r.get("site") or ""
-        if not key or _internal(key):
+        if not key or _internal(key) or r.get("migrated"):
             continue
         if key not in first or r["at"] < first[key]["at"]:
             first[key] = r
@@ -102,21 +112,29 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
     """Each new pair with "at": the Marketplace trial or first-purchase start of that site and app when it falls
     between the previous read and the read that first saw the pair (Sydney days), else the first-seen time.
     "since" is the earliest day it can have happened (that start, else the previous read's day): the row's steps
-    count from there, so a macro opened on the install day before the read that saw it still counts."""
-    starts = {}
+    count from there, so a macro opened on the install day before the read that saw it still counts.
+    "migrated" is True when the earliest licence start of that site and app is more than MIGRATION_DAYS before the
+    first-seen day (a migration or reinstall, not a new customer)."""
+    starts, earliest = {}, {}
     for rec in records:
         key, product = marketplace.site_key(rec.get("cloudSiteHostname")), marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))
         for field in ("latestEvaluationStartDate", "maintenanceStartDate"):
             day = _date(rec.get(field)) if rec.get(field) else None
             if key and product and day:
                 starts.setdefault((key, product), set()).add(day)
+        for field in ("maintenanceStartDate", "latestEvaluationStartDate", "latestMaintenanceStartDate"):
+            day = _date(rec.get(field)) if rec.get(field) else None
+            if key and product and day and day < earliest.get((key, product), dt.date.max):
+                earliest[(key, product)] = day
     out = []
     for r in installs:
         seen = r["first_seen"].astimezone(SYDNEY)
         lo = r["after"].astimezone(SYDNEY).date() if r.get("after") else seen.date()
         days = sorted(d for d in starts.get((r["site"], r["product"]), ()) if lo <= d <= seen.date())
         at = dt.datetime.combine(days[-1], dt.time(), tzinfo=SYDNEY) if days and days[-1] < seen.date() else seen
-        out.append({**r, "at": at, "since": days[-1] if days else lo})  # earliest day the install can have happened
+        first = earliest.get((r["site"], r["product"]))
+        migrated = first is not None and (seen.date() - first).days > MIGRATION_DAYS
+        out.append({**r, "at": at, "since": days[-1] if days else lo, "migrated": migrated})  # earliest day the install can have happened
     return out
 
 

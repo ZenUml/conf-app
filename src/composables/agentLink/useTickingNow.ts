@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
+import { onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 import { ACTIVITY_LINGER_MS } from './useAgentLinkSession'
 
 /**
@@ -33,7 +33,7 @@ export function useTickingNow<T>(
   }
 
   watch(source, (value) => (active(value) ? start() : stop()), { immediate: true })
-  if (getCurrentScope()) onScopeDispose(stop)
+  onScopeDispose(stop)
 
   return readonly(now)
 }

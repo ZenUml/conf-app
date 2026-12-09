@@ -71,7 +71,9 @@ test('authentication and configuration errors are not retried', async () => {
 });
 
 test('a first-attempt success runs once and keeps the exit code of the publisher', async () => {
-  assert.deepEqual((({ status, attempts }) => ({ status, attempts }))(await run(['Deployment complete!'], [0])), { status: 0, attempts: 1 });
+  const ok = await run(['Deployment complete!'], [0]);
+  assert.equal(ok.status, 0);
+  assert.equal(ok.attempts, 1);
   const odd = await run(['Something else went wrong'], [7]);
   assert.equal(odd.status, 7);
   assert.equal(odd.attempts, 1);

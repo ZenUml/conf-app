@@ -39,6 +39,25 @@ export function countErrorsByFile(output) {
   return counts;
 }
 
+const CONFIG_FILE_ERROR = /^(.+\.json)\(\d+,\d+\): error (TS\d+):/;
+const GLOBAL_ERROR = /^error (TS\d+):/;
+
+/**
+ * Why this compiler output cannot be compared or saved, or null when it can.
+ * A broken tsconfig makes tsc report a config diagnostic (against the .json file)
+ * or a global one (no file) instead of checking the sources, so its per-file
+ * counts would wrongly read as "almost no errors".
+ */
+export function unusableOutputReason(output) {
+  for (const line of output.split(/\r?\n/)) {
+    const config = CONFIG_FILE_ERROR.exec(line);
+    if (config) return `${config[2]} in ${config[1]}: ${line}`;
+    const global = GLOBAL_ERROR.exec(line);
+    if (global) return `${global[1]} (no file): ${line}`;
+  }
+  return null;
+}
+
 /**
  * Compare current per-file counts with the baseline.
  * Returns the files that got worse (regressions) and the files that improved.
@@ -92,6 +111,11 @@ function main(argv) {
   const [command = 'check', ...rest] = argv;
   const inputIndex = rest.indexOf('--input');
   const output = inputIndex >= 0 ? readFileSync(rest[inputIndex + 1], 'utf8') : runTypecheck();
+  const unusable = unusableOutputReason(output);
+  if (unusable) {
+    console.error(`The compiler reported a configuration error, so its output says nothing about the sources:\n  ${unusable}\nFix the tsconfig first; the baseline was not read or written.`);
+    return 2;
+  }
   const current = countErrorsByFile(output);
 
   if (command === 'update') {

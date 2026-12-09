@@ -273,6 +273,8 @@ export interface ForgeRequestContext {
   environmentType?: string;
   invocationSource?: 'backend' | 'frontend';
   fitShape?: ForgeFitShape;
+  /** `context.siteUrl` from the verified FIT; absent on backend invocations. */
+  siteUrl?: string;
 }
 
 export type ForgeRequestData = Record<string, unknown> & {
@@ -312,6 +314,7 @@ async function authenticateForgeRequest(jwt: string, env: any): Promise<ForgeReq
     environmentType: payload.environmentType,
     invocationSource: fitInvocationSource(payload.payload),
     fitShape: fitDiagnosticShape(payload.payload),
+    ...(typeof siteUrl === 'string' && siteUrl ? { siteUrl } : {}),
   };
 }
 

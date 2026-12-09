@@ -25,15 +25,15 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       run: ${{ steps.scope.outputs.run }}
     steps:
+      # The merge commit and its first parent: the file list is read from git,
+      # not from the REST API (docs/ops/ci-api-budget.md, phase 1d).
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - id: scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/pr-basic-scope.mjs
 
   # Four shards take half the wall time of one job, for 68% more runner time.
@@ -209,7 +209,7 @@ jobs:
             exit 1
           fi
 
-  # Type-check ratchet for the root tsconfig.json (#964): vue-tsc checks src/,
+  # Type-check ratchets. Root tsconfig.json (#964): vue-tsc checks src/,
   # tests/ and .storybook/, including .vue files, and fails only when a file has
   # more errors than scripts/ci/typecheck-baseline.json allows.
   # Advisory for now: a regression is a warning, the job stays green, and it is
@@ -229,6 +229,11 @@ jobs:
       - name: Compare vue-tsc errors per file with the baseline
         run: |
           pnpm typecheck:ratchet || echo "::warning::Typecheck ratchet failed (advisory, not blocking). See the files listed above; run pnpm typecheck locally."
+      # functions/ (Cloudflare Pages Functions) has its own project with
+      # @cloudflare/workers-types and no DOM; specs are excluded (#960).
+      - name: Compare functions/ tsc errors per file with the baseline
+        run: |
+          pnpm typecheck:functions:ratchet || echo "::warning::functions/ typecheck ratchet failed (advisory, not blocking). See the files listed above; run pnpm typecheck:functions locally."
 
   # One result for people and tools that look for this name.
   build:

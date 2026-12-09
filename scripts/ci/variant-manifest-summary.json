@@ -34,6 +34,7 @@
         "exportMacro",
         "macroCountSnapshotFn",
         "pageCaptureFn",
+        "samplePageBackfillFn",
         "samplePageInstalledFn"
       ],
       "macro": [
@@ -44,7 +45,8 @@
         "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
       ],
       "scheduledTrigger": [
-        "lite-macro-count-daily"
+        "lite-macro-count-daily",
+        "sample-page-backfill-daily"
       ],
       "trigger": [
         "page-content-capture-trigger",
@@ -459,6 +461,7 @@
         "createDemoPageScheduled",
         "exportMacro",
         "pageCaptureFn",
+        "samplePageBackfillFn",
         "samplePageInstalledFn",
         "samplePageRemovedFn"
       ],
@@ -469,7 +472,8 @@
         "zenuml-openapi-macro${LITE_KEY_SUFFIX}"
       ],
       "scheduledTrigger": [
-        "diagramly-demo-page-pipeline"
+        "diagramly-demo-page-pipeline",
+        "sample-page-backfill-daily"
       ],
       "trigger": [
         "page-content-capture-trigger",

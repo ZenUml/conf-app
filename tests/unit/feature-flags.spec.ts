@@ -235,4 +235,25 @@ describe('feature-flags onRequestGet', () => {
       expect('INSERT_HINT_AUTO' in body).toBe(false);
     });
   });
+
+  describe('CLARITY_OPT_OUT', () => {
+    const body = (params: Record<string, string>, kv: Record<string, string> = {}) =>
+      onRequestGet(makeContext({ features: 'CLARITY_OPT_OUT', ...params }, kv)).then(
+        (r) => r.json() as Promise<Record<string, unknown>>,
+      );
+    const list = { CLARITY_OPT_OUT: JSON.stringify({ optedsite: true, 'acc-9': true }) };
+
+    it.each([
+      ['a listed site', { client: 'optedsite' }, list, true],
+      ['a listed account on another site', { client: 'other', account: 'acc-9' }, list, true],
+      ['an unlisted site and account', { client: 'other', account: 'acc-1' }, list, false],
+      ['no list in KV', { client: 'other' }, {}, false],
+    ])('answers %s', async (_label, params, kv, expected) => {
+      expect((await body(params, kv)).CLARITY_OPT_OUT).toBe(expected);
+    });
+
+    it('leaves the answer absent when the list is malformed', async () => {
+      expect(await body({ client: 'other' }, { CLARITY_OPT_OUT: '["optedsite"]' })).not.toHaveProperty('CLARITY_OPT_OUT');
+    });
+  });
 });

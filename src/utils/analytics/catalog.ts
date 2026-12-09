@@ -445,6 +445,11 @@ export type PaywallPolicySource = "default_on" | "exemption" | "fail_open";
 // surfaces stay comparable on the same axis.
 export type GalleryOpenTrigger = "auto_first_open" | "manual";
 
+// What ran the sample-page pipeline (src/sample-page.js): the install
+// lifecycle trigger, or the daily scheduled backfill for an existing
+// installation. On sample_page_created and sample_page_skipped.
+export type SamplePageTrigger = "installed" | "backfill";
+
 // Which control the user reached for to hide/show the editor's left code
 // panel. 'panel_button' is the toggle pinned to the panel's bottom-left
 // corner — one button that both hides and shows, so it is not two values;
@@ -490,7 +495,7 @@ export type InlineEditRejection =
 
 // Effective Session Replay policy stamped on analytics events. `authoring`
 // means a sampled macro create/edit start requested recording independently of
-// the Forge flag cohort. See macro_create_started / macro_edit_started below.
+// the Forge targeting flag. See macro_create_started / macro_edit_started below.
 // `plan_usage_page` is the same kind of hardcoded override, in the opposite
 // direction from the page-banner's hardcoded 0% — see _initMixpanel in
 // trackAnalyticsEvent.ts. `fullscreen` is a third of that kind: the modal is
@@ -506,7 +511,6 @@ export type InlineEditRejection =
 // reserved for "the flag/policy said off".
 export type SessionReplayEventSource =
   | "targeted"
-  | "sampled"
   | "authoring"
   // First empty new macro of a browser on a site (editor_template_gallery_opened
   // with template_gallery_trigger "auto_first_open"): always recorded.
@@ -542,8 +546,10 @@ export type SessionReplayStartCallOutcome =
  * `clarity_replay_outcome` super-property (no event of its own).
  * `started`         — clarity.start() was called (text and images masked,
  *                     no cookies, no account id).
- * `skipped_surface` — not an editor or fullscreen iframe.
- * `skipped_flag`    — `clarity-replay-enabled` is off for this user/site.
+ * `skipped_surface` — not an editor or fullscreen iframe, or no Confluence site.
+ * `skipped_variant` — Full or AsyncAPI (only Lite and Diagramly record).
+ * `skipped_opt_out` — the site or account opted out via support, or the
+ *                     opt-out lookup gave no clear answer.
  * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
  *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
  * `skipped_timeout` — no answer from the Worker within 2 s.
@@ -555,7 +561,8 @@ export type SessionReplayStartCallOutcome =
 export type ClarityReplayOutcome =
   | "started"
   | "skipped_surface"
-  | "skipped_flag"
+  | "skipped_variant"
+  | "skipped_opt_out"
   | "skipped_geo"
   | "skipped_timeout"
   | "skipped_unreachable"
@@ -1776,7 +1783,9 @@ export type AnalyticsEventName =
   // forge_trigger).
   // distinct_id is the installer's accountId when Forge supplies it, so the
   // site's funnel joins app_installed. Properties: feature_area 'sample_page',
-  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // product_type, cloud_id, installation_id, trigger (installed | backfill:
+  // install lifecycle trigger or the daily backfill of an existing install,
+  // whose distinct_id is installation:<id>); _created adds space_key, page_id,
   // editors_30d; _skipped adds reason (flag_off | existing_usage |
   // existing_sample_page | holdout | no_space | failed), and for
   // existing_usage existing_product (lite | full | diagramly |

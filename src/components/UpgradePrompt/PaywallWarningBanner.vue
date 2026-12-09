@@ -33,7 +33,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { useCustomerSuccessService, MACROS_LIMIT } from '@/composables/useCustomerSuccessService'
+import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
+import { MACROS_LIMIT } from '@/utils/paywall/macrosLimit'
 import { trackUpgradeEvent, UpgradeEventName } from '@/utils/upgradeTracking'
 import { getView, openUrl, navigateToAppPage } from '@/model/globals/forgeGlobal'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'

@@ -1,3 +1,5 @@
+import { markerKey } from '@/utils/storage/markerKey'
+
 // Lowered from 15 to 3 on 2026-08-16. Existing users keep whatever balance is
 // already in localStorage — getOrCreateContinueAttempts only applies this default
 // when no valid record exists, so the change reaches new user/space pairs only.
@@ -17,17 +19,8 @@ export interface ContinueAttemptsState {
   exhaustedAt: string | null
 }
 
-function normalizeKeyPart(value: string): string {
-  return encodeURIComponent(value || 'unknown')
-}
-
 export function continueAttemptsKey(identity: ContinueAttemptsIdentity): string {
-  return [
-    'paywallContinueAttempts',
-    normalizeKeyPart(identity.clientDomain),
-    normalizeKeyPart(identity.spaceKey),
-    normalizeKeyPart(identity.userAccountId),
-  ].join(':')
+  return markerKey('paywallContinueAttempts', identity.clientDomain, identity.spaceKey, identity.userAccountId)
 }
 
 function initialState(now: Date): ContinueAttemptsState {

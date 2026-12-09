@@ -1,3 +1,4 @@
+import { sha256Hex } from '../src/lib/sha256Hex';
 import { OkResponse, response } from './OkResponse';
 import type { ForgeRequestData } from './utils/authenticate';
 import { requireForgeUserToken } from './utils/forgeUserToken';
@@ -35,10 +36,6 @@ function artifactValid(value: any, hash: string): value is Artifact {
     && typeof value.svg === 'string' && value.svg.trimStart().startsWith('<svg')
     && new TextEncoder().encode(value.svg).byteLength <= MAX_ARTIFACT_BYTES
     && (value.generatedAt === undefined || (typeof value.generatedAt === 'string' && value.generatedAt.length <= 40));
-}
-async function sourceHash(source: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 async function jsonLimited(res: Response): Promise<any> {
   const text = await res.text();
@@ -105,7 +102,7 @@ export async function onRequest({ request, data, env }: {
         || typeof doc.body?.raw?.value !== 'string') return result('invalid_target');
       const body = JSON.parse(doc.body.raw.value);
       if (body?.diagramType !== 'mermaid' || typeof body.mermaidCode !== 'string') return result('invalid_target');
-      const hash = await sourceHash(body.mermaidCode);
+      const hash = await sha256Hex(body.mermaidCode);
       if (hash !== pending.sourceHash) return result('source_changed');
       // Never overwrite a newer valid same-source artifact, including a writer race.
       // The browser independently sanitizes before displaying the stored SVG.

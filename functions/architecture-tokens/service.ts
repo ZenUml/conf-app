@@ -1,4 +1,3 @@
-import type { HealOutcome, StaleIndexHealer } from './heal';
 import {
   occurrencesForContent,
   occurrencesForKeys,
@@ -30,16 +29,13 @@ export interface RelatedResponse {
   error_kind?: string;
   /**
    * Set with `error_kind: 'stale_index'`, which covers three cases. `version_mismatch`: the live
-   * diagram is at another version than its index rows (repairable, see heal.ts).
-   * `not_in_live_read`: the viewer's live read did not return the diagram at all.
-   * `no_page_container`: it was returned, but without a pageId (for example on a blog post).
-   * `contentVersion` is the indexed version in all three.
+   * diagram is at another version than its index rows. `not_in_live_read`: the viewer's live
+   * read did not return the diagram at all. `no_page_container`: it was returned, but without
+   * a pageId (for example on a blog post). `contentVersion` is the indexed version in all three.
    */
   stale_reason?: StaleReason;
   /** The live version, when `stale_reason` is `version_mismatch`. */
   live_version?: number;
-  /** Present when this lookup tried to rebuild the diagram's stale rows. */
-  heal_outcome?: HealOutcome;
   /** Set with `error_kind: 'stale_index'`: which writer produced this diagram's index rows. */
   index_source?: IndexSource;
 }
@@ -60,7 +56,6 @@ function indexSourceOf(runId: unknown): IndexSource {
   if (/^\d{4}-\d{2}-\d{2}$/.test(runId)) return 'backfill';
   return 'unknown';
 }
-
 
 export interface ConfluencePageInfo {
   id: string;
@@ -361,17 +356,6 @@ export function confluenceContentResolver(
   };
 }
 
-/** One line per stale lookup, so `wrangler pages deployment tail` can separate the cases. */
-function logStale(fields: {
-  contentId: string;
-  stale_reason: StaleReason;
-  indexed_version: number;
-  live_version?: number;
-  heal_outcome?: HealOutcome;
-}) {
-  console.log(JSON.stringify({ event: 'architecture_tokens_stale_index', ...fields }));
-}
-
 export async function relatedDiagrams(
   db: D1Database,
   cloudId: string,
@@ -379,7 +363,8 @@ export async function relatedDiagrams(
   resolve: PageResolver,
   resolveContent: ContentResolver,
   ownPageId?: string,
-  options: { heal?: StaleIndexHealer } = {},
+  /** Rewrites this diagram's rows from its live body; true when they were written. */
+  rebuild?: (contentId: string) => Promise<boolean>,
 ): Promise<RelatedResponse> {
   const own = await occurrencesForContent(db, cloudId, contentId);
   if (own.length === 0) {
@@ -421,12 +406,11 @@ export async function relatedDiagrams(
 
   const self = live.get(contentId);
   if (!self) {
-    // Not a version problem, so a rebuild cannot fix it. Kept under `stale_index` so the
-    // footer's analytics series stays continuous; `stale_reason` tells the cases apart.
+    // Not a version problem. Kept under `stale_index` so the footer's analytics series stays
+    // continuous; `stale_reason` tells the cases apart.
     const stale_reason: StaleReason = live.withoutPage?.has(contentId)
       ? 'no_page_container'
       : 'not_in_live_read';
-    logStale({ contentId, stale_reason, indexed_version: contentVersion });
     return {
       indexedAt,
       contentVersion,
@@ -438,7 +422,11 @@ export async function relatedDiagrams(
   }
   if (self.version !== contentVersion) {
     // The index predates this diagram's current text; every row about it is unreliable.
-    const stale: RelatedResponse = {
+    if (rebuild && await rebuild(contentId)) {
+      // One rebuild per request: the second pass gets no callback.
+      return relatedDiagrams(db, cloudId, contentId, resolve, resolveContent, ownPageId);
+    }
+    return {
       indexedAt,
       contentVersion,
       participants: [],
@@ -447,24 +435,6 @@ export async function relatedDiagrams(
       live_version: self.version,
       index_source: indexSourceOf(own[0].runId),
     };
-    if (!options.heal) {
-      logStale({ contentId, stale_reason: 'version_mismatch', indexed_version: contentVersion, live_version: self.version });
-      return stale;
-    }
-    let heal_outcome: HealOutcome;
-    try {
-      heal_outcome = await options.heal(contentId, self.version);
-    } catch {
-      heal_outcome = 'heal_failed';
-    }
-    logStale({
-      contentId, stale_reason: 'version_mismatch', indexed_version: contentVersion, live_version: self.version, heal_outcome,
-    });
-    if (heal_outcome !== 'healed' && heal_outcome !== 'already_current') return { ...stale, heal_outcome };
-    // Answer from the rebuilt rows. No healer on the second pass: one rebuild per request,
-    // even if Confluence moved on again in between.
-    const fresh = await relatedDiagrams(db, cloudId, contentId, resolve, resolveContent, ownPageId);
-    return { ...fresh, heal_outcome };
   }
 
   const current = usableCandidates(

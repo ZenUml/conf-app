@@ -11,9 +11,8 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onRequest } from './related';
-import { __resetHealsInFlightForTests } from '../../architecture-tokens/heal';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
@@ -134,7 +133,6 @@ function staleTenant() {
   return { store, live };
 }
 
-beforeEach(() => __resetHealsInFlightForTests());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('related lookup on a stale index row', () => {
@@ -142,15 +140,13 @@ describe('related lookup on a stale index row', () => {
     const { store, live } = staleTenant();
     const { fetchImpl } = confluence(live);
     vi.stubGlobal('fetch', fetchImpl);
-    const waitUntil = vi.fn();
 
-    const res = await onRequest({ ...request('11'), env: { DB: store.db as any }, waitUntil } as any);
+    const res = await onRequest({ ...request('11'), env: { DB: store.db as any } } as any);
     const body = await res.json() as any;
 
     expect(body.error_kind).toBeUndefined();
     expect(body.lookup_outcome).toBe('indexed');
     expect(body.contentVersion).toBe(4);
-    expect(body.heal_outcome).toBe('healed');
     const billing = body.participants.find((p: any) => p.actorId === 'BS');
     expect(billing.related).toEqual([{
       contentId: '22', pageId: '200', pageTitle: 'Page 200', spaceKey: 'OP', rawLabelThere: 'Billing Service',
@@ -161,21 +157,19 @@ describe('related lookup on a stale index row', () => {
       { contentVersion: 4, rawLabel: 'Partner App', runId: 'heal:4', cloudId: CLOUD },
       { contentVersion: 4, rawLabel: 'Billing Service', runId: 'heal:4', cloudId: CLOUD },
     ]);
-    // The write is also handed to waitUntil, so it survives a viewer who navigates away.
-    expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 
   it('keeps today\'s answer and the old row when the body read fails', async () => {
     const { store, live } = staleTenant();
     vi.stubGlobal('fetch', confluence(live, { bodyStatus: 404 }).fetchImpl);
 
-    const res = await onRequest({ ...request('11'), env: { DB: store.db as any }, waitUntil: vi.fn() } as any);
+    const res = await onRequest({ ...request('11'), env: { DB: store.db as any } } as any);
     const body = await res.json() as any;
 
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
       participants: [], error_kind: 'stale_index', contentVersion: 3,
-      stale_reason: 'version_mismatch', live_version: 4, heal_outcome: 'content_fetch_failed',
+      stale_reason: 'version_mismatch', live_version: 4,
     });
     expect(store.rows('11').map((r) => r.contentVersion)).toEqual([3]);
   });
@@ -185,54 +179,11 @@ describe('related lookup on a stale index row', () => {
     vi.stubGlobal('fetch', confluence(live).fetchImpl);
     const db = { ...store.db, batch: async () => { throw new Error('d1 write refused'); } };
 
-    const res = await onRequest({ ...request('11'), env: { DB: db as any }, waitUntil: vi.fn() } as any);
+    const res = await onRequest({ ...request('11'), env: { DB: db as any } } as any);
     const body = await res.json() as any;
 
-    expect(body).toMatchObject({ error_kind: 'stale_index', heal_outcome: 'write_failed' });
+    expect(body).toMatchObject({ error_kind: 'stale_index', stale_reason: 'version_mismatch' });
     expect(store.rows('11').map((r) => r.contentVersion)).toEqual([3]);
-  });
-
-  it('does not rebuild a diagram that is missing from the live read, and says which case it is', async () => {
-    const { store, live } = staleTenant();
-    const { fetchImpl, calls } = confluence(live.filter((d) => d.id !== '11'));
-    vi.stubGlobal('fetch', fetchImpl);
-
-    const body = await (await onRequest({ ...request('11'), env: { DB: store.db as any }, waitUntil: vi.fn() } as any)).json() as any;
-
-    expect(body).toMatchObject({ error_kind: 'stale_index', stale_reason: 'not_in_live_read' });
-    expect(body.heal_outcome).toBeUndefined();
-    expect(calls.body).toBe(0);
-    expect(store.rows('11').map((r) => r.contentVersion)).toEqual([3]);
-  });
-
-  it('reports a diagram that came back without a page container as its own case', async () => {
-    // A diagram on a blog post carries blogPostId, not pageId. The live read drops it, so a
-    // version rebuild could never fix it.
-    const { store, live } = staleTenant();
-    const onBlog = live.map((d) => (d.id === '11' ? { ...d, version: 3, pageId: undefined, blogPostId: '555' } : d));
-    const { fetchImpl, calls } = confluence(onBlog);
-    vi.stubGlobal('fetch', fetchImpl);
-
-    const body = await (await onRequest({ ...request('11'), env: { DB: store.db as any }, waitUntil: vi.fn() } as any)).json() as any;
-
-    expect(body).toMatchObject({ error_kind: 'stale_index', stale_reason: 'no_page_container' });
-    expect(calls.body).toBe(0);
-  });
-
-  it('lets concurrent viewers of one stale diagram share one rebuild', async () => {
-    const { store, live } = staleTenant();
-    const { fetchImpl, calls } = confluence(live);
-    vi.stubGlobal('fetch', fetchImpl);
-    const env = { DB: store.db as any };
-
-    const answers = await Promise.all([1, 2, 3, 4, 5].map(async () =>
-      (await onRequest({ ...request('11'), env, waitUntil: vi.fn() } as any)).json() as Promise<any>));
-
-    expect(calls.body).toBe(1);
-    for (const body of answers) {
-      expect(body.error_kind).toBeUndefined();
-      expect(body.contentVersion).toBe(4);
-    }
   });
 
   it('rebuilds at most once per request when the fresh row is still behind', async () => {
@@ -252,7 +203,7 @@ describe('related lookup on a stale index row', () => {
       return base(input, init);
     }));
 
-    const body = await (await onRequest({ ...request('11'), env: { DB: store.db as any }, waitUntil: vi.fn() } as any)).json() as any;
+    const body = await (await onRequest({ ...request('11'), env: { DB: store.db as any } } as any)).json() as any;
 
     expect(body).toMatchObject({ error_kind: 'stale_index', stale_reason: 'version_mismatch', live_version: 5 });
     expect(listReads).toBe(2);

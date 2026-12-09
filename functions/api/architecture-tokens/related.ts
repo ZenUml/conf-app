@@ -4,8 +4,9 @@ import {
   confluencePageResolver,
   relatedDiagrams,
 } from '../../architecture-tokens/service';
-import { staleIndexHealer } from '../../architecture-tokens/heal';
+import { indexDiagramOnSave } from '../../architecture-tokens/indexOnSave';
 import type { ForgeRequestData } from '../../utils/authenticate';
+import { getCustomContentFromConfluenceForForge } from '../../utils/confluenceUtils';
 import { requireForgeUserToken } from '../../utils/forgeUserToken';
 
 interface Env {
@@ -25,12 +26,10 @@ export const onRequest = async ({
   request,
   env,
   data,
-  waitUntil,
 }: {
   request: Request;
   env: Env;
   data: ForgeRequestData;
-  waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<Response> => {
   if (request.method !== 'GET') return response(405, 'method_not_allowed');
 
@@ -55,10 +54,15 @@ export const onRequest = async ({
       confluencePageResolver(apiBaseUrl, user),
       confluenceContentResolver(apiBaseUrl, user),
       ownPageId,
-      {
-        // Rebuild this diagram's rows when its live version has moved past the index. Written
-        // under the cloudId this lookup reads with, so the next lookup finds them.
-        heal: staleIndexHealer({ db: env.DB, cloudId, apiBaseUrl, userToken: user, waitUntil }),
+      // A save that skipped the save-time sync leaves the rows at an old version. Rebuild them
+      // from the body this viewer can read, under the cloudId this lookup reads with.
+      async (contentId) => {
+        try {
+          const content = await getCustomContentFromConfluenceForForge(apiBaseUrl, contentId, user);
+          return (await indexDiagramOnSave(env.DB, cloudId, content, 'heal')).indexed;
+        } catch {
+          return false;
+        }
       },
     ));
   } catch (error) {

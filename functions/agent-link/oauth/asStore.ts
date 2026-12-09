@@ -128,8 +128,6 @@ export function randomToken(bytes = 32): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** SHA-256 hex. The lookup key for anything secret. */
-export const hashSecret = sha256Hex;
 
 async function putJson(store: GrantStore, key: string, value: unknown, ttl: number): Promise<void> {
   await store.put(key, JSON.stringify(value), { expirationTtl: ttl });
@@ -212,13 +210,13 @@ export async function deletePending(store: GrantStore, id: string): Promise<void
  */
 export async function issueCode(store: GrantStore, details: IssuedCode): Promise<string> {
   const code = randomToken();
-  await putJson(store, `${PREFIX}-code:${await hashSecret(code)}`, details, CODE_TTL_SECONDS);
+  await putJson(store, `${PREFIX}-code:${await sha256Hex(code)}`, details, CODE_TTL_SECONDS);
   return code;
 }
 
 /** Redeem a code, deleting it first so a replay finds nothing. */
 export async function consumeCode(store: GrantStore, code: string): Promise<IssuedCode | null> {
-  const key = `${PREFIX}-code:${await hashSecret(code)}`;
+  const key = `${PREFIX}-code:${await sha256Hex(code)}`;
   const record = await getJson<IssuedCode>(store, key);
   await store.delete(key);
   return record;
@@ -234,7 +232,7 @@ export async function issueAccessToken(
 ): Promise<{ token: string; expiresInSeconds: number }> {
   const token = randomToken();
   const full: McpTokenRecord = { ...record, expiresAtMs: nowMs + ttlSeconds * 1000 };
-  await putJson(store, `${PREFIX}-token:${await hashSecret(token)}`, full, ttlSeconds);
+  await putJson(store, `${PREFIX}-token:${await sha256Hex(token)}`, full, ttlSeconds);
   return { token, expiresInSeconds: ttlSeconds };
 }
 
@@ -248,7 +246,7 @@ export async function publishAccessToken(
 ): Promise<void> {
   const remaining = Math.ceil((record.expiresAtMs - nowMs) / 1000);
   if (remaining <= 0) throw new Error('access receipt expired');
-  await putJson(store, `${PREFIX}-token:${await hashSecret(token)}`, record, remaining);
+  await putJson(store, `${PREFIX}-token:${await sha256Hex(token)}`, record, remaining);
 }
 
 /**
@@ -262,7 +260,7 @@ export async function loadAccessToken(
   token: string,
   nowMs: number,
 ): Promise<McpTokenRecord | null> {
-  const record = await getJson<McpTokenRecord>(store, `${PREFIX}-token:${await hashSecret(token)}`);
+  const record = await getJson<McpTokenRecord>(store, `${PREFIX}-token:${await sha256Hex(token)}`);
   if (!record) return null;
   if (record.expiresAtMs <= nowMs) return null;
   if (record.chainId && (await isChainRevoked(store, record.chainId))) return null;
@@ -270,17 +268,17 @@ export async function loadAccessToken(
 }
 
 export async function revokeAccessToken(store: GrantStore, token: string): Promise<void> {
-  await store.delete(`${PREFIX}-token:${await hashSecret(token)}`);
+  await store.delete(`${PREFIX}-token:${await sha256Hex(token)}`);
 }
 
 export async function issueRefreshToken(store: GrantStore, record: RefreshTokenRecord): Promise<string> {
   const token = randomToken();
-  await putJson(store, `${PREFIX}-refresh:${await hashSecret(token)}`, record, REFRESH_TOKEN_TTL_SECONDS);
+  await putJson(store, `${PREFIX}-refresh:${await sha256Hex(token)}`, record, REFRESH_TOKEN_TTL_SECONDS);
   return token;
 }
 
 export function loadLegacyRefreshToken(store: GrantStore, token: string): Promise<RefreshTokenRecord | null> {
-  return hashSecret(token).then((hash) => getJson<RefreshTokenRecord>(store, `${PREFIX}-refresh:${hash}`));
+  return sha256Hex(token).then((hash) => getJson<RefreshTokenRecord>(store, `${PREFIX}-refresh:${hash}`));
 }
 
 // ---------------------------------------------------------- refresh chains
@@ -343,7 +341,7 @@ export async function redeemRefreshToken(
   token: string,
   nowMs: number,
 ): Promise<RefreshRedemption> {
-  const key = `${PREFIX}-refresh:${await hashSecret(token)}`;
+  const key = `${PREFIX}-refresh:${await sha256Hex(token)}`;
   const record = await getJson<RefreshTokenRecord>(store, key);
   if (!record) return { status: 'unknown' };
   if (record.chainId && (await isChainRevoked(store, record.chainId))) return { status: 'revoked' };

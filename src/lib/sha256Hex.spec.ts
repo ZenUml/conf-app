@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { bytesToHex, magicSourceHash, sha256Hex } from './sha256Hex';
-import { magicSourceHash as viewerMagicSourceHash } from '@/utils/magic/artifact';
+import { bytesToHex, sha256Hex } from './sha256Hex';
 
 describe('sha256Hex', () => {
   it.each([
@@ -26,13 +25,5 @@ describe('bytesToHex', () => {
   it('pads each byte to two lowercase hex digits', () => {
     expect(bytesToHex(new Uint8Array([0, 1, 15, 16, 255]))).toBe('00010f10ff');
     expect(bytesToHex(new Uint8Array([171, 205]).buffer)).toBe('abcd');
-  });
-});
-
-describe('Magic source hash contract (#891)', () => {
-  it('viewer and backend share one function', () => {
-    // functions/magic-writeback.ts imports magicSourceHash from this module too.
-    expect(viewerMagicSourceHash).toBe(magicSourceHash);
-    expect(magicSourceHash).toBe(sha256Hex);
   });
 });

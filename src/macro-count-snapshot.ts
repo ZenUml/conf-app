@@ -238,7 +238,6 @@ function jsonByteLength(value: unknown): number {
   return textEncoder.encode(JSON.stringify(value)).byteLength;
 }
 
-export { sha256Hex };
 
 function safeIdentifier(value: unknown, field: string): string {
   const normalized = typeof value === 'number' && Number.isSafeInteger(value)

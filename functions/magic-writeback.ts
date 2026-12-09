@@ -1,4 +1,4 @@
-import { magicSourceHash } from '../src/lib/sha256Hex';
+import { sha256Hex } from '../src/lib/sha256Hex';
 import { OkResponse, response } from './OkResponse';
 import type { ForgeRequestData } from './utils/authenticate';
 import { requireForgeUserToken } from './utils/forgeUserToken';
@@ -37,8 +37,6 @@ function artifactValid(value: any, hash: string): value is Artifact {
     && new TextEncoder().encode(value.svg).byteLength <= MAX_ARTIFACT_BYTES
     && (value.generatedAt === undefined || (typeof value.generatedAt === 'string' && value.generatedAt.length <= 40));
 }
-/** Same function as the viewer's `magicSourceHash`: the cross-runtime Magic contract. */
-const sourceHash = magicSourceHash;
 async function jsonLimited(res: Response): Promise<any> {
   const text = await res.text();
   if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw Error('oversize');
@@ -104,7 +102,7 @@ export async function onRequest({ request, data, env }: {
         || typeof doc.body?.raw?.value !== 'string') return result('invalid_target');
       const body = JSON.parse(doc.body.raw.value);
       if (body?.diagramType !== 'mermaid' || typeof body.mermaidCode !== 'string') return result('invalid_target');
-      const hash = await sourceHash(body.mermaidCode);
+      const hash = await sha256Hex(body.mermaidCode);
       if (hash !== pending.sourceHash) return result('source_changed');
       // Never overwrite a newer valid same-source artifact, including a writer race.
       // The browser independently sanitizes before displaying the stored SVG.

@@ -1,4 +1,5 @@
-import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, hashSecret, newChainId, randomToken, type RefreshTokenRecord } from './asStore';
+import { sha256Hex } from '../../../src/lib/sha256Hex';
+import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, newChainId, randomToken, type RefreshTokenRecord } from './asStore';
 
 // Keep the original response receipt long enough to cover ordinary network
 // retries, client wake-up, and a short-lived process restart. The window is
@@ -79,7 +80,7 @@ export function createRefreshLedger(db: RefreshDb, secret: string, issuer: strin
 
   async function issue(record: RefreshTokenRecord & { chainId: string }, nowMs: number): Promise<string> {
     const token = randomToken();
-    const hash = await hashSecret(token);
+    const hash = await sha256Hex(token);
     const expiry = nowMs + REFRESH_TOKEN_TTL_SECONDS * 1000;
     const results = await db.batch([
       db.prepare(`INSERT INTO AgentLinkOAuthRefreshChain (issuer,chainId,expiresAtMs)
@@ -96,7 +97,7 @@ export function createRefreshLedger(db: RefreshDb, secret: string, issuer: strin
   /** Import only on KV miss in D1. An old consumed token remains consumed. */
   async function importLegacy(token: string, record: RefreshTokenRecord, nowMs: number): Promise<void> {
     const chainId = record.chainId ?? newChainId();
-    const hash = await hashSecret(token);
+    const hash = await sha256Hex(token);
     const expiry = nowMs + REFRESH_TOKEN_TTL_SECONDS * 1000;
     const results = await db.batch([
       db.prepare(`INSERT INTO AgentLinkOAuthRefreshChain (issuer,chainId,expiresAtMs)
@@ -116,7 +117,7 @@ export function createRefreshLedger(db: RefreshDb, secret: string, issuer: strin
     if (!result.success) throw new Error('D1 refresh revoke failed');
   }
   async function inspect(token: string): Promise<{ legacy: boolean; legacyLineage: boolean; chainId: string; resource: string; usedAtMs: number | null } | null> {
-    const row = await read(await hashSecret(token));
+    const row = await read(await sha256Hex(token));
     return row ? { legacy: row.legacy === 1, legacyLineage: row.legacyLineage === 1,
       chainId: row.chainId, resource: row.resource, usedAtMs: row.usedAtMs } : null;
   }
@@ -133,7 +134,7 @@ export function createRefreshLedger(db: RefreshDb, secret: string, issuer: strin
   }
 
   async function rotate(token: string, clientId: string, resource: string, nowMs: number): Promise<RotateResult> {
-    const hash = await hashSecret(token);
+    const hash = await sha256Hex(token);
     const parent = await read(hash);
     if (!parent) return { status: 'unknown' };
     const record = { userId: parent.userId, clientId: parent.clientId, scope: parent.scope, resource: parent.resource, chainId: parent.chainId };
@@ -145,7 +146,7 @@ export function createRefreshLedger(db: RefreshDb, secret: string, issuer: strin
 
     const refreshToken = randomToken();
     const accessToken = randomToken();
-    const successorHash = await hashSecret(refreshToken);
+    const successorHash = await sha256Hex(refreshToken);
     const nonce = randomToken(16);
     const pair: RefreshPair = { accessToken, refreshToken, accessExpiresAtMs: nowMs + ACCESS_TOKEN_TTL_SECONDS * 1000, scope: parent.scope, record };
     const receipt = await seal(secret, aad(parent), pair);

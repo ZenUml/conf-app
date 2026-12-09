@@ -2,7 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleChunk, handleClaim, handleCommit } from './service';
-import { latestPointerKey, sha256Hex, type SnapshotEnv } from './common';
+import { sha256Hex } from '../../../src/lib/sha256Hex';
+import { latestPointerKey, type SnapshotEnv } from './common';
 import type { ForgeRequestData } from '../../utils/authenticate';
 
 class MemoryR2 {

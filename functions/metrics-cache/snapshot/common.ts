@@ -438,7 +438,6 @@ export function assertCounts(metrics: MacroCounts): void {
   }
 }
 
-export { sha256Hex };
 
 export function boundedString(value: unknown, allowed: readonly string[], fallback: string): string {
   return typeof value === 'string' && allowed.includes(value) ? value : fallback;

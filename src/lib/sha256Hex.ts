@@ -1,13 +1,8 @@
 /**
- * SHA-256 of a UTF-8 string as lowercase hex: the one copy (#891).
- *
- * Runs in the browser, Cloudflare Workers/Pages and the Forge Functions
- * runtime (Node 20+). Dependency-free, so `functions/` and Forge entries can
- * import it.
- *
- * Cross-runtime contract: the Magic viewer (`magicSourceHash`) and the backend
- * (`functions/magic-writeback.ts`) must produce the same string for the same
- * Mermaid source. Both call this function; do not trim or normalise input.
+ * SHA-256 of a UTF-8 string as lowercase hex (#891). Runs in the browser,
+ * Cloudflare Pages and Forge Functions. The Magic viewer and
+ * functions/magic-writeback.ts must hash the same Mermaid source to the same
+ * string, so do not trim or normalise the input.
  */
 
 // The Forge bundler's tsconfig declares neither the DOM lib nor Node globals,
@@ -27,6 +22,3 @@ export function bytesToHex(bytes: ArrayBuffer | Uint8Array): string {
 export async function sha256Hex(value: string): Promise<string> {
   return bytesToHex(await webCrypto().subtle.digest('SHA-256', new TextEncoder().encode(value)));
 }
-
-/** Domain name for the Magic source hash (viewer and functions/magic-writeback.ts). */
-export const magicSourceHash = sha256Hex;

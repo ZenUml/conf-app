@@ -18,7 +18,7 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
 
 - **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but ~7,150 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
 - **Projected result:** phases 1–2 alone: ~2,000/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,800 reads/hour (36% of 5,000).
-- **Queueing:** only the Forge-slot jobs (`Deploy: Lite` + `E2E validation` and its child) keep the `conf-app-pr-slot` group. Gate, selection and authorization move out of the locked run (phase 4).
+- **Queueing:** phase 4 (only `Deploy: Lite` + `E2E validation` in `conf-app-pr-slot`) is **not done**: the owner chose C on 2026-12-09, because it would add ~500 calls/hour at peak. Re-raise it only with one week of measured queue time after phases 1–2 merge ([2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)).
 
 ```
   today (per push)                                after phase 1-3 (per push)
@@ -167,7 +167,7 @@ Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` ans
 | **3** | GitHub App token for reads (section 3) | the workflows above + one composite action | moves all remaining reads off `GITHUB_TOKEN` | see section 3 risks |
 | **4** | Slot scope: move `gate` and `select` out of the locked run. **Not done** (owner decision C, [2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | `pr-validation.yml` split | **+500/hour at peak** (runs now cancelled in the queue would run `gate` and `select`); removes the queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
 
-All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is independent of 1–3.
+All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is not done (owner decision C).
 
 ### 2.4 Implementation status
 

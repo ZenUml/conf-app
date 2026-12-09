@@ -592,6 +592,8 @@ export type AnalyticsProperties = {
   page_id?: string;
   custom_content_id?: string;
   attachment_name?: string;
+  /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
+  macro_config_keys?: string;
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload
@@ -1694,11 +1696,15 @@ export type AnalyticsProperties = {
   cooldown_remaining_ms?: number;
   // attachment_upload_suppressed: why the view-time backup upload was skipped
   // ('permission_denied': 403 PermissionException for the user and the app
-  // fallback on this page in the last 24 h), how many uploads this account has
-  // skipped on the page since that denial, and the denial's age.
+  // fallback on this page in the last 24 h; 'fallback_failed': on this page
+  // load another macro's user-side write got a 401/403 and its app fallback
+  // then failed with no response, a 5xx, a 429 or a 401/403/404 for the app,
+  // so this load sends no more uploads), how
+  // many uploads this account has skipped on the page since a denial, and the
+  // denial's age. `http_status` (403) is set only for 'permission_denied'.
   // attachment_upload_failed: `denial_memoized` is true on the failure that
   // started such a window.
-  suppress_reason?: 'permission_denied';
+  suppress_reason?: 'permission_denied' | 'fallback_failed';
   // Where the denial was known from: 'memo' = the 24 h localStorage memo of an
   // earlier load; 'in_flight' = this page load, from the first macro's upload
   // that the other macro iframes waited for (permissionDenialFlight.ts).
@@ -1821,7 +1827,7 @@ export type AnalyticsProperties = {
   writeback_required?: boolean;
 
   // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
-  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. Also on attachment_upload_* and macro_export_* for a Connect-era macro whose backup PNG is zenuml-<uuid>.png. */
   legacy_uuid?: string;
   value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
 

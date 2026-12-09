@@ -173,7 +173,12 @@ describe('PR validation that owns the PR slot', () => {
 
   it('keeps one queued, uncancelled lock across the deploy and the E2E run', () => {
     // PR runs hold the PR slot's lock, not the staging lock of main and daily.
-    expect(validation.concurrency).toEqual({ group: 'conf-app-pr-slot', 'cancel-in-progress': false, queue: 'max' });
+    // Only a label update the gate ignores leaves the slot's queue (GitHub caps a group at 100 pending runs);
+    // the full truth table is in scripts/ci/pr-validation-concurrency.node-test.mjs.
+    expect(validation.concurrency).toEqual({
+      group: "${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'test:run' && format('conf-app-pr-noop-{0}', github.run_id) || 'conf-app-pr-slot' }}",
+      'cancel-in-progress': false, queue: 'max',
+    });
     expect(validation.jobs['staging-lite'].with).toMatchObject({
       project: 'conf-stg-lite', environment: 'staging-lite', 'pages-branch': 'pr',
       'forge-environment': 'pr', 'forge-site': 'lite-dev.atlassian.net', 'backend-url': 'https://conf-stg-lite-pr.zenuml.com',

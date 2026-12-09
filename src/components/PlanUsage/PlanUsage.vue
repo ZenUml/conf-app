@@ -165,6 +165,7 @@ import { fullLocalDate, scenarioLabels } from '@/components/FullscreenRecovery/r
 import { diagramReturnPath, parseFullscreenSource } from './fullscreenSource'
 import type { RecoverySnapshot } from '../../../shared/fullscreenRecovery'
 import type { SpaceSummary } from '@/utils/planUsage/diagramLocations'
+import { writeClipboard } from '@/utils/clipboard'
 
 const BASE_UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-sequence-diagram'
 
@@ -341,33 +342,8 @@ async function onPurchaseClicked() {
   await openUrl(upgradeUrl.value)
 }
 
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // fall through
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.style.position = 'fixed'
-    textarea.style.top = '-9999px'
-    textarea.setAttribute('readonly', '')
-    document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return ok
-  } catch {
-    return false
-  }
-}
-
 async function onCopyReason() {
-  const copied = await copyToClipboard(reasonText.value)
+  const copied = await writeClipboard(reasonText.value)
   if (copied) {
     trackAnalyticsPlanUsage('request_full_reason_copied')
     copyState.value = 'copied'

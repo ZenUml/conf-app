@@ -15,7 +15,7 @@ When neither file is readable nothing is dropped and includes_internal stays Tru
 
 The export's events are filtered and grouped per (UTC hour, user_id) as the retired JQL query did. One Export call
 per fetch.
-The query is a plain callable `query(first_day, last_day) -> {date: count}`, so another source can be plugged in.
+The query is a plain callable `query(first_day, last_day, internal_ids) -> {date: count}`, so another source can be plugged in.
 """
 from __future__ import annotations
 

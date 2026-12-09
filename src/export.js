@@ -1,6 +1,7 @@
 
 import api, { route, routeFromAbsolute } from '@forge/api';
 import { readPngDimensions } from './lib/pngDimensions.js';
+import { toClientDomain } from './lib/clientDomain';
 import { decideExportSample } from './lib/exportSampling.js';
 import { describePngStateFailure, readPngState, writePngState } from './lib/pngExportState.js';
 
@@ -110,15 +111,9 @@ export function extractExportContext(payload) {
 
   const cloudId = payload.context?.cloudId ?? 'unknown';
 
-  const siteUrl = payload.context?.siteUrl;
-  let clientDomain = cloudId;
-  if (siteUrl) {
-    try {
-      const hostname = new URL(siteUrl).hostname.toLowerCase();
-      const match = /^([a-z0-9-_]+)\.atlassian\.net$/.exec(hostname);
-      clientDomain = match ? match[1] : hostname;
-    } catch (_) { clientDomain = siteUrl; }
-  }
+  // Bare label for *.atlassian.net, full host for a custom domain, null when
+  // siteUrl is missing or unparseable. Never the cloudId: that is cloud_id.
+  const clientDomain = toClientDomain(payload.context?.siteUrl);
 
   const spaceKey = payload.context?.spaceKey ?? payload.context?.extension?.space?.key ?? 'unknown';
 

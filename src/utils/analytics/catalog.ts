@@ -1735,7 +1735,8 @@ export type AnalyticsEventName =
   // account's upload on this page, and the app fallback after it, was refused
   // with a 403 PermissionException in the last 24 h
   // (utils/attachment/permissionDenialMemo.ts), or because another macro on
-  // the same page load was just refused (permissionDenialFlight.ts).
+  // the same page load was just refused, or its app fallback failed after a
+  // user-side 401/403 (permissionDenialFlight.ts).
   // Properties: page_id, custom_content_id, attachment_name, suppress_reason,
   // suppress_source, http_status, suppressed_count, denied_age_ms.
   | "attachment_upload_suppressed"

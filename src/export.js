@@ -4,6 +4,7 @@ import { readPngDimensions } from './lib/pngDimensions.js';
 import { clientDomainFromUrl } from './lib/clientDomain';
 import { decideExportSample } from './lib/exportSampling.js';
 import { describePngStateFailure, readPngState, writePngState } from './lib/pngExportState.js';
+import { errorMessage } from './lib/errors.js';
 
 // ---------------------------------------------------------------------------
 // Analytics — Phase 1 instrumentation (spec: docs/superpowers/specs/2026-05-12-pdf-export-paywall-strategy-design.md)
@@ -615,7 +616,7 @@ export const handler = async (payload) => {
 
   } catch (error) {
     const errorName = error?.name ?? 'UnknownError';
-    const errorMessage = String(error?.message ?? error ?? '').slice(0, 200);
+    const errorMessageText = errorMessage(error);
     const errorStatus = error?.status;
     const isKnownError = errorName === 'NEEDS_AUTHENTICATION_ERR';
     const failureReason = isKnownError ? 'needs_authentication' : `unexpected_error:${errorName}`;
@@ -627,7 +628,7 @@ export const handler = async (payload) => {
       ...joinKeyProps(ctx),
       failure_reason: failureReason,
       error_name: errorName,
-      error_message: errorMessage,
+      error_message: errorMessageText,
       error_stack: errorStack,
       http_status: errorStatus,
     });

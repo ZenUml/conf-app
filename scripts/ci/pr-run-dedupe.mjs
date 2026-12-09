@@ -106,25 +106,21 @@ async function github(path, method = 'GET') {
 }
 
 // GITHUB_TOKEN allows 1,000 calls an hour for the whole repository, and CI
-// already reaches that limit at peak. So: one call each for the PR, its waiting
-// runs and the queue size, plus two per cancel; no retries. Runs waiting in a
-// concurrency group are `pending`; `queued` (not yet in a group, about one at a
-// time) is not read, and the next event picks such a run up.
+// already reaches that limit at peak. So: one call for the PR, one unfiltered
+// listing of pending runs (it carries this PR's runs and the queue size; GitHub
+// keeps at most 100 pending runs in the slot's group, so one page holds them),
+// and two calls per cancel. No retries. `queued` runs (not yet in a group,
+// about one at a time) are not read; the next PR event picks them up.
 export function liveDependencies(request) {
+  let listing;
+  let cancelled = 0;
+  const pending = () => (listing ??= request('/actions/workflows/pr-validation.yml/runs?status=pending&per_page=100'));
   return {
     fetchPull: number => request(`/pulls/${number}`),
-    listWaitingRuns: async ref => {
-      const rows = [];
-      for (let page = 1; page <= 10; page++) {
-        const body = await request(`/actions/workflows/pr-validation.yml/runs?branch=${encodeURIComponent(ref)}&event=pull_request&status=pending&per_page=100&page=${page}`);
-        rows.push(...body.workflow_runs);
-        if (body.workflow_runs.length < 100) return rows;
-      }
-      throw new Error('Too many pages');
-    },
+    listWaitingRuns: async ref => (await pending()).workflow_runs.filter(run => run.head_branch === ref),
     getRun: id => request(`/actions/runs/${id}`),
-    cancelRun: id => request(`/actions/runs/${id}/cancel`, 'POST'),
-    countWaiting: async () => (await request('/actions/workflows/pr-validation.yml/runs?status=pending&per_page=1')).total_count,
+    cancelRun: async id => { await request(`/actions/runs/${id}/cancel`, 'POST'); cancelled += 1; },
+    countWaiting: async () => Math.max(0, (await pending()).total_count - cancelled),
   };
 }
 

@@ -135,34 +135,39 @@ function fakeGitHub(responses) {
   return { calls, request };
 }
 
-test('a run with nothing to cancel makes three GitHub calls', async () => {
+// One unfiltered listing of pending runs gives both this PR's runs and the queue
+// size: GitHub keeps at most 100 pending runs in the slot's group.
+const pending = (runs, total = runs.length) => ({ total_count: total, workflow_runs: runs });
+
+test('a run with nothing to cancel makes two GitHub calls', async () => {
   const gh = fakeGitHub([
     ['GET /pulls/7', { state: 'open', head: { sha: HEAD, ref: 'feature' } }],
-    ['branch=feature', { workflow_runs: [run(2)] }],
-    ['status=pending&per_page=1', { total_count: 12 }],
+    ['status=pending&per_page=100', pending([run(2), run(9, { head_branch: 'other', pull_requests: [{ number: 8 }] })], 12)],
   ]);
-  await dedupe({ pr: '7', ...liveDependencies(gh.request), log: () => {} });
-  assert.equal(gh.calls.length, 3, gh.calls.join('\n'));
+  const result = await dedupe({ pr: '7', ...liveDependencies(gh.request), log: () => {} });
+  assert.equal(gh.calls.length, 2, gh.calls.join('\n'));
+  assert.equal(result.waiting, 12);
 });
 
 test('each cancel costs a status read and the cancel itself', async () => {
   const gh = fakeGitHub([
     ['GET /pulls/7', { state: 'open', head: { sha: HEAD, ref: 'feature' } }],
-    ['branch=feature', { workflow_runs: [run(1, { head_sha: OLD }), run(2)] }],
+    ['status=pending&per_page=100', pending([run(1, { head_sha: OLD }), run(2)], 12)],
     ['GET /actions/runs/1', { id: 1, status: 'pending' }],
     ['POST /actions/runs/1/cancel', null],
-    ['status=pending&per_page=1', { total_count: 12 }],
   ]);
   const result = await dedupe({ pr: '7', ...liveDependencies(gh.request), log: () => {} });
   assert.deepEqual(result.cancelled.map(c => c.id), [1]);
-  assert.equal(gh.calls.length, 5, gh.calls.join('\n'));
+  assert.equal(gh.calls.length, 4, gh.calls.join('\n'));
+  // The queue size is the listing's, less the runs this cleanup cancelled.
+  assert.equal(result.waiting, 11);
 });
 
 test('a rate-limit refusal stops dedupe at once: no further calls, no retry', async () => {
   const limited = Object.assign(new Error('GitHub API returned 403 for POST /actions/runs/1/cancel (rate limit remaining 0)'), { status: 403 });
   const gh = fakeGitHub([
     ['GET /pulls/7', { state: 'open', head: { sha: HEAD, ref: 'feature' } }],
-    ['branch=feature', { workflow_runs: [run(1, { head_sha: OLD }), run(3, { head_sha: OLD }), run(2)] }],
+    ['status=pending&per_page=100', pending([run(1, { head_sha: OLD }), run(3, { head_sha: OLD }), run(2)])],
     ['GET /actions/runs/', { status: 'pending' }],
     ['/cancel', limited],
   ]);

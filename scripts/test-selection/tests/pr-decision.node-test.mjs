@@ -782,3 +782,120 @@ test('carry-over never changes the head, diff or candidate-head binding', async 
   f.state.comments = [comment({ ...f.decision, diff_fingerprint: 'other' })];
   await assert.rejects(authorize(f.api, 42), /changed-diff/);
 });
+
+// Phase 2c of docs/ops/ci-api-budget.md: the target-branch tip and the identity
+// re-reads come from `git ls-remote` (measured 2026-12-09, probe run 48235459644:
+// 200 ls-remote calls left rate_limit.used within background noise). REST stays
+// for the first PR read (state, changed_files, draft, base.ref).
+const withLsRemote = (f, override = {}) => {
+  const api = (...a) => f.api(...a);
+  api.lsRemote = async refs => {
+    f.state.git = [...(f.state.git ?? []), refs];
+    const known = { 'refs/pull/42/head': f.state.pr.head.sha, 'refs/heads/main': f.state.targetSha ?? BASE, ...override };
+    return new Map(refs.filter(ref => known[ref]).map(ref => [ref, known[ref]]));
+  };
+  return api;
+};
+const routes = f => f.state.calls.map(call => `${call.method} ${call.path.split('?')[0]}`);
+
+test('check makes 5 REST calls with git ls-remote, 10 without', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.calls = [];
+  await authorize(f.api, 42, { candidate: MERGE });
+  assert.equal(f.state.calls.length, 10);
+  f.state.calls = [];
+  await authorize(withLsRemote(f), 42, { candidate: MERGE });
+  assert.deepEqual(routes(f), ['GET /pulls/42', 'GET /pulls/42/files', 'GET /issues/42/comments', 'GET /collaborators/maintainer/permission', `GET /git/commits/${MERGE}`]);
+  assert.deepEqual(f.state.git, [['refs/heads/main'], ['refs/pull/42/head', 'refs/heads/main'], ['refs/pull/42/head', 'refs/heads/main']]);
+});
+
+test('sync saves 4 REST calls with git ls-remote and reads no git refs over REST', async () => {
+  const run = async api => {
+    const f = await fixture(); f.state.comments = [comment(f.decision)]; f.state.calls = [];
+    const a = api(f);
+    const context = await readContext(a, 42);
+    await syncAndPublish(a, context, await findDecision(a, context), { deferDraft: true, publishCheck: true });
+    return f;
+  };
+  const before = await run(f => f.api), after = await run(f => withLsRemote(f));
+  assert.equal(before.state.calls.length - after.state.calls.length, 4);
+  // 10 here includes one label creation: the fixture repository has no labels yet.
+  assert.ok(after.state.calls.length <= 10, `sync used ${after.state.calls.length}`);
+  assert.equal(after.state.calls.some(call => call.path.startsWith('/git/ref/')), false);
+});
+
+test('identity from git ls-remote still blocks a moved head, a moved target and a missing ref', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  await assert.rejects(authorize(withLsRemote(f, { 'refs/pull/42/head': 'e'.repeat(40) }), 42, { candidate: MERGE }), /PR changed during discovery/);
+  let reads = 0;
+  const moving = withLsRemote(f);
+  const lsRemote = moving.lsRemote;
+  moving.lsRemote = async refs => { const m = await lsRemote(refs); if (++reads === 3) m.set('refs/heads/main', 'e'.repeat(40)); return m; };
+  await assert.rejects(authorize(moving, 42, { candidate: MERGE }), /PR advanced during authorization/);
+  const missing = withLsRemote(f); missing.lsRemote = async () => new Map();
+  await assert.rejects(readContext(missing, 42), /target branch tip is invalid/);
+});
+
+test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv', async () => {
+  // The probe measured authenticated ls-remote (run 48235459644); pr-test-decision.yml
+  // checks out with persist-credentials: false, so the token must come from the env.
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'fake-git-'));
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/argv"\nprintf '%s' "$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1" > "${dir}/config"\nprintf '${'a'.repeat(40)}\\trefs/heads/main\\n'\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL };
+  try {
+    process.env.PATH = `${dir}:${saved.PATH}`; process.env.GH_TOKEN = 'secret-token'; delete process.env.GITHUB_SERVER_URL;
+    const refs = await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(refs.get('refs/heads/main'), 'a'.repeat(40));
+    assert.equal(readFileSync(join(dir, 'argv'), 'utf8').trim(), 'ls-remote https://github.com/example/repo.git refs/heads/main');
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`);
+    delete process.env.GH_TOKEN;
+    await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), '=', 'no token, no credential');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression, 2026-12-09 (runs 48275966879, 48277051708): actions/checkout leaves its own
+// http.<server>/.extraheader in the repository config. Adding a second one made GitHub
+// answer 400 "Duplicate header: Authorization" and broke every PR E2E. Real git, real HTTP.
+test('githubApi().lsRemote sends one Authorization header inside a checkout, with one in global config too', async () => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'ls-remote-auth-'));
+  const log = join(dir, 'requests.jsonl');
+  const server = spawn(process.execPath, ['-e', `
+    const http = require('node:http'), fs = require('node:fs');
+    const s = http.createServer((req, res) => {
+      const auth = [];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) if (/^authorization$/i.test(req.rawHeaders[i])) auth.push(req.rawHeaders[i + 1]);
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(auth) + '\\n');
+      res.statusCode = auth.length > 1 ? 400 : 404; res.end();
+    });
+    s.listen(0, '127.0.0.1', () => console.log(s.address().port));`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const [chunk] = await once(server.stdout, 'data');
+  const server_url = `http://127.0.0.1:${String(chunk).trim()}`;
+  const repo = join(dir, 'checkout');
+  mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', '--local', `http.${server_url}/.extraheader`, 'AUTHORIZATION: basic from-checkout']);
+  const globalConfig = join(dir, 'gitconfig');
+  writeFileSync(globalConfig, `[http "${server_url}/"]\n\textraheader = AUTHORIZATION: basic from-global\n`);
+  const saved = { cwd: process.cwd(), GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  try {
+    process.chdir(repo); process.env.GH_TOKEN = 'secret-token'; process.env.GITHUB_SERVER_URL = server_url; process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    await assert.rejects(githubApi('example/repo').lsRemote(['refs/heads/main']));
+    const requests = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(requests.length >= 1);
+    const ours = `basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`;
+    for (const auth of requests) assert.deepEqual(auth, [ours]);
+  } finally {
+    process.chdir(saved.cwd);
+    for (const k of ['GH_TOKEN', 'GITHUB_SERVER_URL', 'GIT_CONFIG_GLOBAL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    server.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

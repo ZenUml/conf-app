@@ -1,14 +1,8 @@
+import { sha256Hex } from '@/lib/sha256Hex';
 import type { MagicArtifact } from '@/model/Diagram/Diagram';
 
 export type MagicArtifactFailure = 'missing_artifact' | 'invalid_artifact' | 'stale_source' | 'unsafe_svg';
 export type MagicArtifactResult = { svg: string } | { reason: MagicArtifactFailure };
-
-/** Hash the source as stored. Do not trim, normalize whitespace, or parse Mermaid. */
-export async function magicSourceHash(source: string): Promise<string> {
-  const bytes = new TextEncoder().encode(source);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ELEMENTS = new Set([
@@ -197,7 +191,7 @@ export async function validateMagicArtifact(artifact: MagicArtifact | undefined,
     || !/^[a-f0-9]{64}$/.test(artifact.sourceHash) || typeof artifact.svg !== 'string') {
     return { reason: 'invalid_artifact' };
   }
-  if (artifact.sourceHash !== await magicSourceHash(source)) return { reason: 'stale_source' };
+  if (artifact.sourceHash !== await sha256Hex(source)) return { reason: 'stale_source' };
   const svg = sanitizeMagicSvg(artifact.svg);
   return svg ? { svg } : { reason: 'unsafe_svg' };
 }

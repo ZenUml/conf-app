@@ -141,6 +141,7 @@ import { higherPriorityBannerPending } from '@/utils/banners/priority'
 import { bylineNounFor, capitalize } from '@/utils/byline/bylineNoun'
 import { placeDiagram } from '@/utils/byline/placeDiagram'
 import { choosePlacement, PICKER_OPEN_FAILED_MESSAGE, placementEventProps } from '@/utils/byline/placementPicker'
+import { writeClipboard } from '@/utils/clipboard'
 
 /**
  * "Saved here, but on no page" — said on the surface that is actually read.
@@ -573,13 +574,9 @@ async function onCopy(entry: UnplacedDiagramEntry) {
 }
 
 async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch (e) {
-    console.error('[unplaced-banner] clipboard write failed', e)
-    return false
-  }
+  const ok = await writeClipboard(text)
+  if (!ok) console.error('[unplaced-banner] clipboard write failed')
+  return ok
 }
 
 /**

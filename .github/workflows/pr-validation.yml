@@ -18,8 +18,14 @@ on:
 #   Forge environment `pr`  ->  lite-dev.atlassian.net  ->  conf-stg-lite-pr.zenuml.com
 #   (Pages project conf-stg-lite, preview branch `pr`; D1, KV and R2 are shared
 #   with staging). One slot means PR runs still queue behind one another.
+#
+# GitHub keeps at most 100 pending runs in one group; past that each new run
+# fails at once (2026-12-08 23:34Z). A label update that the gate ignores gets a
+# group of its own, so it ends in seconds without a place in the slot's queue.
+# The condition is the gate's `if` negated (scripts/ci/pr-validation-concurrency.node-test.mjs).
+# pr-validation-dedupe.yml cancels the queued runs a newer push or a duplicate made useless.
 concurrency:
-  group: conf-app-pr-slot
+  group: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'test:run' && format('conf-app-pr-noop-{0}', github.run_id) || 'conf-app-pr-slot' }}
   cancel-in-progress: false
   queue: max
 
@@ -50,6 +56,7 @@ jobs:
           PR: ${{ github.event.pull_request.number || inputs.pr-number }}
           EVENT_CANDIDATE: ${{ github.sha }}
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_STATE: ${{ github.event.pull_request.state }}
         run: |
           SHOULD_RUN=true
           if [ "$EVENT" = push ] && [ "$BRANCH" != "$DEFAULT_BRANCH" ]; then
@@ -57,12 +64,18 @@ jobs:
             [ "$COUNT" = 0 ] || SHOULD_RUN=false
           fi
           [[ "$PR" =~ ^[1-9][0-9]*$ ]]
-          PR_JSON=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
-          [ "$(jq -r .state <<<"$PR_JSON")" = open ]
-          CANDIDATE=$(jq -r .merge_commit_sha <<<"$PR_JSON")
-          if [ "$EVENT" = pull_request ]; then CANDIDATE="$EVENT_CANDIDATE"; fi
-          HEAD_SHA=$(jq -r .head.sha <<<"$PR_JSON")
-          if [ "$EVENT" = pull_request ]; then HEAD_SHA="$EVENT_HEAD"; fi
+          # A pull_request event carries state, head and merge commit; only a
+          # manual dispatch reads the PR (docs/ops/ci-api-budget.md, phase 1e).
+          if [ "$EVENT" = pull_request ]; then
+            [ "$PR_STATE" = open ]
+            CANDIDATE="$EVENT_CANDIDATE"
+            HEAD_SHA="$EVENT_HEAD"
+          else
+            PR_JSON=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+            [ "$(jq -r .state <<<"$PR_JSON")" = open ]
+            CANDIDATE=$(jq -r .merge_commit_sha <<<"$PR_JSON")
+            HEAD_SHA=$(jq -r .head.sha <<<"$PR_JSON")
+          fi
           [[ "$CANDIDATE" =~ ^[a-f0-9]{40}$ ]]
           [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
           echo "head-sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"

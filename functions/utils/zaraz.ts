@@ -28,6 +28,9 @@ async function postData(eventType: string, appKey: string, clientKey: string, cl
   });
 
   const data = await response.text();
+  if (!response.ok) {
+    throw new Error(`Zaraz HTTP ${response.status}: ${data.slice(0, 200)}`);
+  }
   console.log(data);
 }
 

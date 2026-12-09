@@ -399,8 +399,8 @@ function _initMixpanel(): Promise<void> {
         session_replay_percent: percent,
         session_replay_source: source,
       });
-      // Clarity replay (editor + fullscreen, flag- and geo-gated). Not awaited:
-      // its flag and geo checks must not delay Mixpanel. Events sent before it
+      // Clarity replay (editor + fullscreen, variant- and geo-gated). Not awaited:
+      // its geo check must not delay Mixpanel. Events sent before it
       // settles carry no clarity_* property.
       // Re-read after it settles: a host may have asked for a surface
       // meanwhile (startClarityReplayFor), and its run is the one to report.

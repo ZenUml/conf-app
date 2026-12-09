@@ -93,6 +93,22 @@ export function getSpaceKey() {
   return urlSpaceKey || initialContextSpaceKey || resolveForgeSpace()?.key || NO_SPACE_CONTEXT;
 }
 
+/**
+ * True when the Forge context names a site URL that is not <name>.atlassian.net:
+ * a Confluence site on its own custom domain. getClientDomain() returns '' there,
+ * because tenant identity (KV keys, analytics client_domain) is the atlassian.net
+ * subdomain and the custom host does not carry it (#1131).
+ */
+export function isCustomDomainSite(): boolean {
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) return false;
+  try {
+    return !new URL(baseUrl).hostname.endsWith('.atlassian.net');
+  } catch {
+    return false;
+  }
+}
+
 export function getSubdomain(baseUrl: string) {
   const subdomainMatches = /^https:\/\/([a-z0-9_-]+)\.atlassian\.net(?:[/:?#]|$)/.exec(baseUrl.toLowerCase());
   return subdomainMatches && subdomainMatches[1] || '';

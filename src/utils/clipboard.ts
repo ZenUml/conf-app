@@ -1,9 +1,13 @@
-// src/composables/agentLink/clipboard.ts
+// src/utils/clipboard.ts
 //
-// Clipboard write shared by the Connect MCP surfaces (the macro's dialog and
-// the Home page card). Forge iframes may deny the async Clipboard API, so a
-// failure falls back to execCommand('copy') on a hidden textarea. Resolves
-// false when both fail, so the caller can show "Select & copy" instead.
+// The one text clipboard write for the app. Forge iframes may deny the async
+// Clipboard API, so a failure falls back to execCommand('copy') on a hidden
+// textarea. Resolves false when both fail, so the caller can show its own
+// "copy failed" state. Writes text/plain only.
+//
+// Not covered here: GenericViewer's ClipboardItem write that keeps Safari's
+// user activation across an await (#442), and the PNG blob write in
+// ExportModal/useExportEngine.ts.
 export async function writeClipboard(text: string): Promise<boolean> {
   return (await writeClipboardWithMethod(text)) !== null
 }
@@ -26,10 +30,13 @@ export async function writeClipboardWithMethod(text: string): Promise<'clipboard
     textarea.style.top = '-9999px'
     textarea.setAttribute('readonly', '')
     document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return ok ? 'exec_command' : null
+    try {
+      textarea.select()
+      textarea.setSelectionRange(0, text.length)
+      return document.execCommand('copy') ? 'exec_command' : null
+    } finally {
+      document.body.removeChild(textarea)
+    }
   } catch {
     return null
   }

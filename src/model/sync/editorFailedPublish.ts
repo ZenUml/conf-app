@@ -35,6 +35,11 @@ export interface EditorFailedPublishInput {
   error: unknown;
   /** E1 (proven missing permission): the copy starts Failed. */
   failure?: 'no_create_permission';
+  /**
+   * An analytics send already started for this failure (macro_save_failed);
+   * awaited with the journey end, inside the same commit deadline.
+   */
+  sentBeforeCommit?: Promise<void>;
 }
 
 export type EditorFailedPublishResult = FailedPublishResult | 'not-committable';
@@ -78,7 +83,8 @@ export async function commitEditorPublishAfterFailedWrite(input: EditorFailedPub
       EventBus.$emit('publish-committing', contentId ?? '');
       // Sent by sendBeacon and awaited (bounded) before the commit: the
       // forced-failure Publish on zenuml 2026-12-07 lost macro_authoring_ended.
-      return getEditJourneyId() ? endEditJourneyBeforeCommit('saved') : undefined;
+      const journeyEnded = getEditJourneyId() ? endEditJourneyBeforeCommit('saved') : undefined;
+      return Promise.all([input.sentBeforeCommit, journeyEnded]).then(() => undefined);
     },
     commit: async () => {
       const view = await getView();

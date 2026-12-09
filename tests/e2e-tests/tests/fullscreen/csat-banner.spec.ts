@@ -23,10 +23,30 @@
 
 import { test, expect, Page, FrameLocator } from '../../fixtures/mixpanel-test.js';
 import { testConfig } from '../../config/test-config.js';
-import { insertMacro, openEditModal } from '../../helpers/MacroFlowHelper.js';
+import { insertMacro, insertAndPublishMacro, openEditModal } from '../../helpers/MacroFlowHelper.js';
 import { clickEditorPublish, expectModalClosed, fillEditorTitle, modalContentFrame } from '../../helpers/FullscreenModalHelper.js';
 import { pageBannerFrame as csatBannerFrame, expectBannerAbsent, expectCsatAbsent, setAppMocks, clearPaywallMarkers } from '../../helpers/pageBanner.js';
 import { MacroPage } from '../../pages/MacroPage.js';
+
+// How long a negative test watches for the survey after a page load. Matches
+// the 20 s the positive tests give the survey to appear, so a survey that
+// would mount late still lands inside the window.
+const CSAT_WATCH_WINDOW_MS = 20_000;
+const CSAT_WATCH_INTERVAL_MS = 500;
+
+/**
+ * Fail if this app's CSAT survey shows at any point during the window. A
+ * banner that declines closes itself and leaves no state to wait on, so a
+ * single absence check right after load would pass before it could appear.
+ */
+async function expectCsatStaysAbsent(page: Page, windowMs = CSAT_WATCH_WINDOW_MS): Promise<void> {
+  const deadline = Date.now() + windowMs;
+  while (Date.now() < deadline) {
+    const shown = await (await csatBannerFrame(page)).locator('.pb-bar').count().catch(() => 0);
+    expect(shown, 'CSAT survey appeared with no pending save').toBe(0);
+    await page.waitForTimeout(CSAT_WATCH_INTERVAL_MS);
+  }
+}
 
 // Matches CsatBanner.vue's productName; Diagramly has its own survey branding.
 const CSAT_QUESTION = new RegExp(`how.s ${testConfig.productType === 'diagramly' ? 'Diagramly' : 'ZenUML'} working`, 'i');
@@ -106,11 +126,10 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
   // -------------------------------------------------------------------------
 
   test('banner appears after macro edit', async ({ page }) => {
-    if (!testConfig.existingPageId) {
-      test.skip(true, 'PAGE_ID not set — set PAGE_ID env var pointing to a page with a sequence macro');
-      return;
-    }
-    await page.goto(testConfig.pageUrl(testConfig.existingPageId));
+    // Seed a published page of our own rather than reading PAGE_ID: CI never
+    // sets PAGE_ID, so the old form of this test skipped on every run (#609).
+    await insertAndPublishMacro(page, 'sequence');
+    // The create save armed CSAT too; clear it so only the edit save below can.
     await clearCsatState(new MacroPage(page).getSequenceMacroFrame());
     await openEditModal(page, 'sequence');
     await clickEditorPublish(page);
@@ -225,17 +244,17 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
   // -------------------------------------------------------------------------
 
   test('banner does not appear on a fresh page load with no pending save', async ({ page }) => {
-    // Navigate directly to an existing page — no macro save has happened.
-    if (!testConfig.existingPageId) {
-      test.skip(true, 'PAGE_ID not set — skipping no-show guard (set PAGE_ID env var)');
-      return;
-    }
-    await page.goto(testConfig.pageUrl(testConfig.existingPageId));
+    // Own page instead of PAGE_ID (never set in CI, so this always skipped — #609).
+    await insertAndPublishMacro(page, 'sequence');
+    // Drop the trigger the create save armed: from here on no save is pending.
     await clearCsatState(new MacroPage(page).getSequenceMacroFrame());
+    // Keep the paywall warning out of the shared banner slot, as the positive
+    // tests do, so this asserts on CSAT rather than on whichever banner won.
+    await setAppMocks(page, { mockSpacePaid: 'true' });
+    await clearPaywallMarkers(page);
     await page.reload();
-    // Give the banner time to mount and call view.close().
-    await page.waitForTimeout(3_000);
-    await expectBannerAbsent(page);
+    await expect(new MacroPage(page).getSequenceMacroFrame().locator('body')).toBeVisible({ timeout: 30_000 });
+    await expectCsatStaysAbsent(page);
   });
 
   // -------------------------------------------------------------------------

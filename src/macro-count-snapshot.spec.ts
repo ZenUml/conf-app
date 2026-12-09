@@ -1,3 +1,4 @@
+import { sha256Hex } from './lib/sha256Hex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const forgeMocks = vi.hoisted(() => ({
@@ -33,7 +34,6 @@ import {
   normalizeDiagramType,
   requestConfluenceJsonWithRetry,
   runMacroCountSnapshot,
-  sha256Hex,
   toPrivacySafeRow,
   type ResponseLike,
   type ScannerDependencies,

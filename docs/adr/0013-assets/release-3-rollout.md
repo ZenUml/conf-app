@@ -1,6 +1,6 @@
 # ADR-0013 release 3 — rollout plan for `local-first-sync-enabled`
 
-Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC; its 24 h check found no stop signal. Step 2 (Lite): P4 done, the Lite flag exists with production OFF. The production change is on hold**, because another Lite flag (`insert-hint-enabled`) changed in production on 2026-12-08 00:18 UTC (§2 rule: one flag change a day). Full stays OFF. Record: §8.
+Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC; its 24 h check found no stop signal. Step 2 done: Lite production ON since 2026-12-09 07:15:12 UTC** (owner decision, inside the 8-hour window after a Lite release; §8). Watch Lite for 48 h (§3); no Lite release before 2026-12-09 15:15 UTC. Full stays OFF. Record: §8.
 
 Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order"); #1447 (`b1a594516`) moved every release-3 UX change behind the flag. Failure copy: ADR-0013 §5.9, #1453.
 
@@ -181,9 +181,9 @@ Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "fa
 | 8 h rule | The last Lite release, `v2026.12.080734-lite`, was published 2026-12-07 22:02:22 UTC, so the earliest change is 2026-12-08 06:03 UTC. Three Lite drafts exist (`081020`, `081033`, `081056`); publishing one moves this time. |
 | One change a day | **Fails for 2026-12-08.** `insert-hint-enabled` on Lite changed at 2026-12-08 00:15:30 and 00:18:14 UTC. The 00:18 change created Rule 4, which applies to **production only** (development ○, staging ○, production ✓; condition `insertHintAuto` is any of `new-install`, pass 100 %); both changes also updated Rule 2, the production site list. Screens: [Rule 4](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-rule4.png), [Activity](https://github.com/ZenUml/conf-app/blob/05cd3ecf10f3e55b01cad0c824fc594985b10b58/adr-0013-release3/lite-step2/ih-activity.png). That flag also changes the editor's create path, which §3 watches through creates, so the effects of the two changes could not be told apart. |
 
-**Lite production chip: still OFF.** Earliest change: 2026-12-09 UTC, on a day with no other Lite flag change and at least 8 h after the last Lite release. Before the change, re-check both rules and re-read the Lite flag list.
+**Lite production chip: OFF on 2026-12-08; turned ON 2026-12-09 (next section).** Planned earliest change was 2026-12-09 UTC, on a day with no other Lite flag change and at least 8 h after the last Lite release. Before the change, re-check both rules and re-read the Lite flag list.
 
-**Baseline for §3 (Lite), recorded 2026-12-08.** Use it if the change happens by 2026-12-10; after that, take a new one. Mixpanel `3373228`, `product_type = lite`, `is_internal_client_domain = "false"`, census counts, project days 2026-12-01..12-07 (UTC+11).
+**Baseline for §3 (Lite), recorded 2026-12-08.** Superseded by the baseline taken at the switch (next section). Mixpanel `3373228`, `product_type = lite`, `is_internal_client_domain = "false"`, census counts, project days 2026-12-01..12-07 (UTC+11).
 
 | Event | External |
 |---|---|
@@ -193,3 +193,38 @@ Mixpanel `3373228`, `product_type = diagramly`, `is_internal_client_domain = "fa
 | `macro_save_succeeded` | 729 |
 
 Lite `save_failed` comes in bursts (33 on 12-04), so "> 2× the 7-day baseline" means more than 84 in 7 days. A single day above 33 is not a stop signal by itself; read the replays behind it.
+
+### Step 2: Lite, production ON (2026-12-09)
+
+**Change:** Developer Console, Lite app, `local-first-sync-enabled`, rule `Everyone`: production chip ON, then Update, by support@zenuml.com (account menu checked before the change). Forge API history: `2026-12-09T07:15:12.399Z` UPDATED, "'Everyone' applied environments changed from development, staging to development, staging, production". After a reload all three chips show ✓; the Activity tab shows the change. Screens: [console](https://github.com/ZenUml/conf-app/tree/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/console).
+
+**Rule overrides and decisions, recorded 2026-12-09**
+
+| Rule (§2) | State at the change | Decision |
+|---|---|---|
+| No flag change within 8 h of a release of the same variant | **Broken by owner decision.** The last Lite release, `v2026.12.091207-lite` (`08077fc91`), was published 2026-12-09 02:40 UTC and finished 02:46 UTC; the change came 4 h 29 min after that finish. | Owner, in chat, 2026-12-09 about 07:10 UTC: "现在就全打开吧，把 Lite" (turn Lite on for all sites now). Consequence: do not release Lite before **2026-12-09 15:15 UTC** (8 h after the change), so a regression in the next 8 h can be attributed to the flag or to `091207`, not to a new build. |
+| One flag change a day | **Holds.** Re-read at 07:13 UTC: the Forge API history for every Lite flag key and the Console list (10 flags) show no Lite flag change on 2026-12-09 UTC before this one. The last other change was `insert-hint-enabled` at 2026-12-08 02:02:41 UTC. | Division decision: adding new sites to the `insert-hint-enabled` site list (the insert-hint whitelist) does **not** count toward "one flag change a day". Any other rule, environment or percentage change still counts. |
+
+**Production verification**, 2026-12-09 07:17–07:51 UTC, zenuml.atlassian.net (our internal site, Lite production install), build `v2026.12.091207-lite`, which contains #1496 (`a2227ab`). Method: request override (`forced-failure-recording.md`), headless Playwright, author support@zenuml.com. The browser profile holds `zenuml.localFirstSync = "on"` from earlier staging work; the code ignores that override outside development and staging (`readLocalFirstSyncFlag` in `src/apis/aiTitleFeatureFlag.ts`), so the production flag decided. Details: [README](https://github.com/ZenUml/conf-app/blob/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/README.md).
+
+| Run | Result | Recording |
+|---|---|---|
+| Forced failure (create POST and page probe answer 404) | The editor **closed** after the silent retries. The cloud icon shows `not_synced`, tooltip "Not synced yet / This diagram is saved in this browser. Will retry later.", in the page editor and the published view. The macro config holds `draftKey` only. | [MP4](https://github.com/ZenUml/conf-app/blob/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/prod-lite-forced-fail-close-icon.mp4) |
+| Forced failure, then background save in the same browser | Editor closed (07:42:14), icon `not_synced`. After the 5-minute window, with writes allowed: icon `Syncing…`, the create POST passed (07:48:17), the icon is gone and the local copy is cleared. Confluence holds the content (`3218997287`). | [MP4](https://github.com/ZenUml/conf-app/blob/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/prod-lite-forced-fail-close-sync.mp4) (the wait plays at 40×) |
+| First page, later author view | The background create POST passed at 07:49:20; content `3218997289`. | [log](https://github.com/ZenUml/conf-app/blob/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/logs/view-sync-first-page.log) |
+
+`diagram_sync_deferred` reaches Mixpanel on the create path: Raw Export, `client_domain = zenuml`, 12 rows, 12 unique `$insert_id`. Both forced Publishes sent `diagram_sync_deferred` (07:18:26, 07:42:14), and both diagrams ended with `diagram_sync_succeeded`, `sync_outcome = created` (07:48:18, 07:49:20). This closes the step-1 watch gap for Lite builds from `091207`. Rows: [TSV](https://github.com/ZenUml/conf-app/blob/557a21de9df729fbe6e059b84f1d54026c513d6f/adr-0013-release3/prod-lite/mixpanel/sync-events-zenuml-2026-12-09.tsv). Both test pages were purged (GET 404 after).
+
+Harness note: three author views between 07:24 and 07:40 neither showed the icon nor synced, because another agent's browser was running on the same browser profile at the same time. The background-save run therefore used a private copy of the profile, where the first page's local copy was intact. This is not a product signal.
+
+**Baseline for §3 (Lite), at the switch.** Mixpanel `3373228`, `product_type = lite`, `is_internal_client_domain = "false"`, census counts, project days 2026-12-02..12-08 (UTC+11), that is 2026-12-01 13:00 to 2026-12-08 13:00 UTC: the last 7 full days before the change.
+
+| Event | External, 7 days | Daily (12-02 .. 12-08) |
+|---|---|---|
+| `save_failed` | **42** | 6, 0, 33, 3, 0, 0, 0 |
+| `macro_create_succeeded` | **1,007** | 245, 166, 199, 51, 27, 170, 149 |
+| `macro_save_succeeded` | **655** | 135, 174, 132, 31, 5, 89, 89 |
+
+Stop line for `save_failed`: more than 84 in 7 days (> 2× baseline). For creates + saves, compare each day with the same weekday above (> 20 % drop = stop and look). On project day 12-09 up to 07:41 UTC (query time), external Lite had 0 `save_failed`, 0 `diagram_sync_*`, 0 `local_copy_write_failed`, 0 `diagram_draft_key_lookup_failed`; creates were flowing (28 in the 07 UTC hour).
+
+**Next:** 48 h watch (§3) until 2026-12-11 07:15 UTC. Full (step 3) after that, with its own preconditions.

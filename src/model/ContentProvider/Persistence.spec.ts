@@ -37,6 +37,7 @@ const mockApWrapper: ApWrapper2 = {
 
 vi.mock("@/utils/analytics/trackAnalyticsEvent", () => ({
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/utils/csat", async (importOriginal) => ({

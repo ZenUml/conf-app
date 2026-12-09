@@ -72,6 +72,7 @@ import type {
   McpProductType,
   AgentLinkAppVariant,
   AgentLinkMcpSessionSource,
+  AgentLinkMcpSiteSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
   AgentLinkMcpChannel,
@@ -80,6 +81,7 @@ import type {
   AgentLinkRenderNextAction,
   ActivationPath,
   GalleryOpenTrigger,
+  SamplePageTrigger,
   CodePanelToggleTrigger,
   InlineEditDiagram,
   InlineEditKind,
@@ -288,8 +290,8 @@ export type AnalyticsProperties = {
   session_replay_source?: SessionReplayEventSource;
   session_replay_percent?: number;
   session_replay_start_call_outcome?: SessionReplayStartCallOutcome;
-  // Microsoft Clarity replay (editor + fullscreen iframes, behind the
-  // `clarity-replay-enabled` Forge flag). Registered as super-properties once
+  // Microsoft Clarity replay (editor + fullscreen iframes, Lite and
+  // Diagramly). Registered as super-properties once
   // per iframe, so no new event is sent. `clarity_session_id` joins a Mixpanel
   // event to its Clarity recording; set only when the outcome is 'started'.
   clarity_replay_outcome?: ClarityReplayOutcome;
@@ -592,6 +594,8 @@ export type AnalyticsProperties = {
   page_id?: string;
   custom_content_id?: string;
   attachment_name?: string;
+  /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
+  macro_config_keys?: string;
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload
@@ -1509,6 +1513,8 @@ export type AnalyticsProperties = {
   // Headless `_tool_called`: how the call's session was found
   // (AgentLinkMcpSessionSource).
   mcp_session_source?: AgentLinkMcpSessionSource;
+  // Headless `_initialized`: where its site came from (AgentLinkMcpSiteSource).
+  mcp_site_source?: AgentLinkMcpSiteSource;
   // Public render endpoint only: which published URL the connection came
   // through (its `via` query parameter). See AgentLinkMcpChannel.
   mcp_channel?: AgentLinkMcpChannel;
@@ -1544,7 +1550,9 @@ export type AnalyticsProperties = {
   // GalleryOpenTrigger — kept as two separate property names rather than one
   // shared key because the two events can, in principle, both be present on
   // the same underlying gallery-open session and need independent values.
-  trigger?: GalleryOpenTrigger;
+  // The server-side sample_page_created / sample_page_skipped events reuse
+  // the key for what ran the pipeline (SamplePageTrigger).
+  trigger?: GalleryOpenTrigger | SamplePageTrigger;
   template_gallery_trigger?: GalleryOpenTrigger;
   // Foreign-dialect hint (#373). `macro_type` on these events is always the
   // CURRENT macro's type (sequence — the only surface this ships on today);
@@ -1825,7 +1833,7 @@ export type AnalyticsProperties = {
   writeback_required?: boolean;
 
   // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
-  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. Also on attachment_upload_* and macro_export_* for a Connect-era macro whose backup PNG is zenuml-<uuid>.png. */
   legacy_uuid?: string;
   value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
 

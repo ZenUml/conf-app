@@ -1,0 +1,47 @@
+name: PR validation dedupe
+
+# Keeps the `conf-app-pr-slot` queue of PR validation short. GitHub keeps at most
+# 100 pending runs in one concurrency group and fails every new run past that
+# (2026-12-08 23:34Z). This workflow cancels the waiting runs of one PR that
+# would only be skipped or fail once they reach the slot: runs of an older head,
+# a later duplicate of the current head, and every waiting run of a closed PR.
+# Started runs are never cancelled. Logic and tests: scripts/ci/pr-run-dedupe.mjs.
+#
+# No concurrency group: it must never wait behind the queue it trims.
+# It runs trusted code from the default branch only. A fork PR gets a read-only
+# token, so its cancels fail and are logged; this repository takes no fork PRs.
+on:
+  pull_request:
+    types: [synchronize, closed, reopened, ready_for_review, labeled]
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        type: string
+        required: true
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  dedupe:
+    name: Cancel waiting PR validation runs nobody needs
+    # A `test:run` label and Ready for Review add a run for an unchanged head.
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'test:run' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Cancel stale and duplicate waiting runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+        # Until the PR that adds the script is merged, the default branch has none.
+        run: |
+          if [ ! -f scripts/ci/pr-run-dedupe.mjs ]; then echo "::notice::scripts/ci/pr-run-dedupe.mjs is not on the default branch yet."; exit 0; fi
+          node scripts/ci/pr-run-dedupe.mjs

@@ -280,8 +280,9 @@ jobs:
           PR: ${{ inputs.pr-number }}
           CANDIDATE: ${{ inputs.ref }}
           DECISION_ID: ${{ inputs.decision-id }}
-          GREP: ${{ inputs.grep }}
-        run: node .pr-test-controller/scripts/test-selection/pr-decision.mjs check --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID" --grep "$GREP"
+        # The child's parent job ran the full check; this light recheck (2 REST
+        # calls + git ls-remote) confirms it still stands (docs/ops/ci-api-budget.md, 2a).
+        run: node .pr-test-controller/scripts/test-selection/pr-decision.mjs recheck --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID"
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -422,8 +423,9 @@ jobs:
           PR: ${{ inputs.pr-number }}
           CANDIDATE: ${{ inputs.ref }}
           DECISION_ID: ${{ inputs.decision-id }}
-          GREP: ${{ inputs.grep }}
-        run: node .pr-test-controller/scripts/test-selection/pr-decision.mjs check --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID" --grep "$GREP"
+        # The child's parent job ran the full check; this light recheck (2 REST
+        # calls + git ls-remote) confirms it still stands (docs/ops/ci-api-budget.md, 2a).
+        run: node .pr-test-controller/scripts/test-selection/pr-decision.mjs recheck --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID"
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5

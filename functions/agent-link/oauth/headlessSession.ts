@@ -16,13 +16,21 @@
 import { hashSessionId, mintSessionId, type McpClientInfo } from '../mcpAnalytics';
 
 /**
- * A re-initialize this soon after the last one, from the same OAuth client
+ * A re-initialize this soon after the session's last activity (its initialize
+ * or, since migration 0043, its latest tool call), from the same OAuth client
  * reporting the same clientInfo, continues that session: same id, no second
  * `agent_link_mcp_initialized`. Hosts re-run the handshake on every reconnect
  * (8,661 initializes from 57 users in 30 days to 2026-12-04), which made the
  * event a reconnect counter rather than a session counter. Two parallel
  * sessions of one client share an id within the window; that undercount is
  * the price of not keeping per-connection state.
+ *
+ * A different clientInfo version or a different OAuth client is a different
+ * session even seconds apart, and that is right: on 2026-12-07/08 such pairs
+ * were separate installs running side by side (claude-code 2.1.339-ccs,
+ * 2.1.339 and 2.1.340-ccs alternating hour by hour on one OAuth client; two
+ * DCR registrations of claude-code 2.1.337 initializing 8 s apart), not one
+ * process reconnecting.
  */
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
 /** Rows older than this are deleted when the same user opens a session. */
@@ -81,35 +89,71 @@ export async function openSession(
   }
 }
 
+/** A call is activity: it keeps its session inside the idle window. */
+async function touchSession(db: SessionDb, userKey: string, sessionId: string, nowMs: number): Promise<void> {
+  await db.prepare('UPDATE McpHeadlessSession SET lastInitAt = MAX(lastInitAt, ?3) WHERE userKey = ?1 AND sessionId = ?2')
+    .bind(userKey, sessionId, nowMs).run();
+}
+
+/**
+ * The client behind an OAuth client with no session on record: the name its
+ * registration maps to, else the client this user last ran under a matching
+ * name from another registration (a host that registered again, as kiro did on
+ * 2026-12-07), else unknown. Any of them still opens a session.
+ */
+async function clientForRegistration(db: SessionDb, userKey: string, registrationName: string | undefined): Promise<McpClientInfo> {
+  const known = clientFromRegistration(registrationName);
+  if (known) return known;
+  if (registrationName) {
+    const seen = await db.prepare(
+      `SELECT clientName, clientVersion FROM McpHeadlessSession WHERE userKey = ?1 AND LOWER(clientName) = LOWER(?2)
+       ORDER BY lastInitAt DESC LIMIT 1`,
+    ).bind(userKey, registrationName).first<{ clientName: string; clientVersion: string }>();
+    if (seen) return { name: seen.clientName, version: seen.clientVersion };
+  }
+  return { name: 'unknown', version: 'unknown' };
+}
+
 /**
  * The session a tools/call belongs to: the header a compliant client echoes;
- * else this OAuth client's latest session on record; else, when `inferred`
- * names the client, a session the call starts, so a client that never
- * initialized since we began recording (a connection opened before the
- * deploy) still has its calls grouped and named.
+ * else this OAuth client's latest session while it is inside the idle window;
+ * else a session the call starts, named after the client of that stale session
+ * or after the token's registration. Only a D1 failure leaves a call with
+ * none. Every call moves its session's activity time.
  */
 export async function sessionForCall(
   db: SessionDb | undefined,
   userId: string,
   oauthClientId: string,
   headerSessionId: string | undefined,
-  inferred: McpClientInfo | undefined,
+  registrationName: string | undefined,
   nowMs: number,
 ): Promise<{ sessionId?: string; source: SessionSource }> {
-  if (headerSessionId) return { sessionId: headerSessionId, source: 'header' };
-  if (!db) return { source: 'none' };
+  if (!db) return headerSessionId ? { sessionId: headerSessionId, source: 'header' } : { source: 'none' };
   try {
+    const userKey = await userKeyOf(userId);
+    if (headerSessionId) {
+      await touchSession(db, userKey, headerSessionId, nowMs).catch(() => undefined);
+      return { sessionId: headerSessionId, source: 'header' };
+    }
     const last = await db.prepare(
-      `SELECT sessionId FROM McpHeadlessSession WHERE userKey = ?1 AND oauthClientId = ?2
+      `SELECT sessionId, clientName, clientVersion, lastInitAt FROM McpHeadlessSession WHERE userKey = ?1 AND oauthClientId = ?2
        ORDER BY lastInitAt DESC LIMIT 1`,
-    ).bind(await userKeyOf(userId), oauthClientId).first<{ sessionId: string }>();
-    if (last?.sessionId) return { sessionId: last.sessionId, source: 'last_session' };
+    ).bind(userKey, oauthClientId).first<{ sessionId: string; clientName: string; clientVersion: string; lastInitAt: number }>();
+    if (last && Math.abs(nowMs - last.lastInitAt) < SESSION_IDLE_MS) {
+      await touchSession(db, userKey, last.sessionId, nowMs);
+      return { sessionId: last.sessionId, source: 'last_session' };
+    }
+    // 2026-12-07 21:44: a kiro read_diagram 3.5 h after its initialize came on
+    // a token from a new DCR registration, found no session, and went unnamed.
+    const info = last
+      ? { name: last.clientName, version: last.clientVersion }
+      : await clientForRegistration(db, userKey, registrationName);
+    const started = await openSession(db, userId, oauthClientId, info, nowMs);
+    return { sessionId: started.sessionId, source: 'started_by_call' };
   } catch {
-    return { source: 'none' };
+    return headerSessionId ? { sessionId: headerSessionId, source: 'header' } : { source: 'none' };
   }
-  if (!inferred) return { source: 'none' };
-  const started = await openSession(db, userId, oauthClientId, inferred, nowMs);
-  return { sessionId: started.sessionId, source: 'started_by_call' };
 }
 
 /** Remember the site a call targeted, so this user's next initialize can name it. */
@@ -121,6 +165,25 @@ export async function noteSite(db: SessionDb | undefined, userId: string, sessio
     ).bind(await userKeyOf(userId), sessionId, cloudId, nowMs).run();
   } catch {
     // analytics only
+  }
+}
+
+/**
+ * Claim the one report of this session's site. True for the first caller
+ * only: the initialize that names a site, or else the session's first call
+ * that does. False when the session is not on record (another install's
+ * initialize replaced it) or D1 fails, so a site is never reported twice.
+ */
+export async function claimSiteReport(db: SessionDb | undefined, userId: string, sessionId: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const row = await db.prepare(
+      `UPDATE McpHeadlessSession SET siteSessionId = ?2
+       WHERE userKey = ?1 AND sessionId = ?2 AND siteSessionId IS NOT ?2 RETURNING sessionId`,
+    ).bind(await userKeyOf(userId), sessionId).first<{ sessionId: string }>();
+    return row !== null;
+  } catch {
+    return false;
   }
 }
 
@@ -147,6 +210,7 @@ export async function lastSiteOf(db: SessionDb | undefined, userId: string): Pro
 const CLIENT_BY_REGISTRATION: ReadonlyArray<[RegExp, string]> = [
   [/^Claude Code\b/, 'claude-code'],
   [/^Cursor$/, 'cursor-vscode'],
+  [/^kiro$/, 'kiro'],
 ];
 
 export function clientFromRegistration(registrationName: string | undefined): McpClientInfo | undefined {

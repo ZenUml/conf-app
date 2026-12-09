@@ -1,5 +1,5 @@
 import {setUpWindowLocation} from "../../../tests/SetUpWindowLocation";
-import {getClientDomain, getSpaceKey, getSubdomain, isForgeSpaceContextStale, resolveForgeSpace} from "@/utils/ContextParameters/ContextParameters";
+import {getClientDomain, getSpaceKey, getSubdomain, isCustomDomainSite, isForgeSpaceContextStale, resolveForgeSpace} from "@/utils/ContextParameters/ContextParameters";
 import { vi } from 'vitest';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 
@@ -21,6 +21,19 @@ describe('ContextParameters', () => {
     ['https://1024.atlassian.ne', ''],
   ])('base url [%s] => subdomain [%s]', (baseUrl: string, subdomain: string) => {
     expect(getSubdomain(baseUrl)).toBe(subdomain)
+  })
+
+  // #1131: Confluence on a custom domain. getClientDomain cannot name it.
+  it.each([
+    [{ siteUrl: 'https://wiki.example.com' }, true],
+    [{ extension: { location: 'https://wiki.example.com/wiki/spaces/A/pages/1' } }, true],
+    [{ siteUrl: 'https://example-tenant.atlassian.net' }, false],
+    [{ siteUrl: 'not a url' }, false],
+    [null, false],
+  ])('isCustomDomainSite(%o) => %s', (ctx: any, expected: boolean) => {
+    vi.mocked(forgeGlobal).forgeContext = ctx;
+    if (expected) expect(getClientDomain()).toBe('');
+    expect(isCustomDomainSite()).toBe(expected);
   })
 
   it('should return client domain from Forge context', () => {

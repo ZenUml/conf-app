@@ -170,7 +170,7 @@ import {
   rememberedMcpClient,
   rememberMcpClient,
 } from '@/composables/agentLink/connectInstructions'
-import { writeClipboard } from '@/composables/agentLink/clipboard'
+import { writeClipboard } from '@/utils/clipboard'
 import { openUrl } from '@/model/globals/forgeGlobal'
 
 // The viewer's "Connect MCP" button opens this over the inline macro. First

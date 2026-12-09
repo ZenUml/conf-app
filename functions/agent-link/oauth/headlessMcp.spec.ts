@@ -15,18 +15,25 @@ import { resolve } from 'node:path';
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
 /**
- * D1 for the headless MCP: McpHeadlessSession is real SQLite (migration 0042),
- * so the session UPSERT runs as it does in production; siteFacts.ts's lookup
- * answers with the given row.
+ * D1 for the headless MCP: McpHeadlessSession and DiagramAudience are real
+ * SQLite (migrations 0042, 0043), so the session UPSERT and the viewer lookup
+ * run as they do in production; siteFacts.ts's lookup answers with the given
+ * row. `sqlite` seeds and inspects the real tables.
  */
 function sessionDb(site: { clientDomain?: string | null; appIds?: string | null } | null = null) {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(resolve(process.cwd(), 'functions/migrations/0042_mcp_headless_session.sql'), 'utf8'));
+  const migration = (name: string) => readFileSync(resolve(process.cwd(), 'functions/migrations', name), 'utf8');
+  db.exec(migration('0042_mcp_headless_session.sql'));
+  db.exec(`CREATE TABLE DiagramAudience (cloudId TEXT NOT NULL, forgeAppId TEXT NOT NULL, customContentId TEXT NOT NULL,
+    accountId TEXT NOT NULL, firstViewedAt TEXT NOT NULL, lastViewedAt TEXT NOT NULL, viewDays INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (cloudId, forgeAppId, customContentId, accountId)) WITHOUT ROWID`);
+  db.exec(migration('0043_mcp_session_site.sql'));
   return {
+    sqlite: db,
     prepare(sql: string) {
       return {
         bind(...values: unknown[]) {
-          const real = sql.includes('McpHeadlessSession');
+          const real = sql.includes('McpHeadlessSession') || sql.includes('DiagramAudience');
           const stmt = {
             bind: () => stmt,
             first: async () => (real ? ((db.prepare(sql).get(...(values as never[])) as unknown) ?? null) : site),
@@ -101,10 +108,10 @@ function atlassianFetch(overrides: Partial<Record<'sites' | 'customContent' | 'c
   return { fetchImpl, calls };
 }
 
-async function tokenFor(store: GrantStoreLike, scope = 'diagram.read diagram.write', resource = resourceFor(ORIGIN)) {
+async function tokenFor(store: GrantStoreLike, scope = 'diagram.read diagram.write', resource = resourceFor(ORIGIN), clientId = 'client-A') {
   const { token } = await issueAccessToken(
     store,
-    { userId: ACCOUNT, clientId: 'client-A', scope, resource },
+    { userId: ACCOUNT, clientId, scope, resource },
     Date.now(),
   );
   return token;
@@ -864,7 +871,7 @@ describe('MCP tracking v1 (headless)', () => {
       scope: 'read:page:confluence',
     });
     const DB = sessionDb(site);
-    return { ...env, env: { ...env.env, DB: DB as never, MIXPANEL_TOKEN: 'mp-token' } };
+    return { ...env, sqlite: DB.sqlite, env: { ...env.env, DB: DB as never, MIXPANEL_TOKEN: 'mp-token', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'PRODUCTION' } };
   }
 
   async function send(
@@ -990,20 +997,94 @@ describe('MCP tracking v1 (headless)', () => {
     expect(inits[1].properties).toEqual(expect.objectContaining({ cloud_id: SITE, app_variant: 'lite' }));
   });
 
-  it('sends unknown site facts on initialize, never a token refresh, when the stored token has expired', async () => {
-    const events = captureEvents();
-    const env = await trackedEnv({ clientDomain: 'one', appIds: LITE_APP });
+  async function expireStoredToken(env: Awaited<ReturnType<typeof trackedEnv>>) {
     await saveGrant(env.store, 'grant-key', ACCOUNT, {
       accessToken: 'at-old',
       refreshToken: 'rt-1',
-      accessTokenExpiresAtMs: Date.now() - 1000,
+      accessTokenExpiresAtMs: 1,
       scope: 'read:page:confluence',
     });
+  }
+
+  it('sends unknown site facts on initialize, never a token refresh, when the stored token has expired', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'one', appIds: LITE_APP });
+    await expireStoredToken(env);
     const { fetchImpl, calls } = atlassianFetch();
     const request = rpc(await tokenFor(env.store), 'initialize', { clientInfo: { name: 'c', version: '1' } });
     await handleHeadlessRpc(request, env.env, await request.clone().json(), { fetchImpl });
     expect(calls).toEqual([]);
-    expect(events[0].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown' }));
+    expect(events[0].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown', mcp_site_source: 'none' }));
+  });
+
+  it('names the site of an initialize from the diagrams the user viewed when nothing else can', async () => {
+    // 2026-12-07 07:11: an omp-coding-agent initialize said unknown/unknown; the
+    // user's first call came 15 h later. The user had viewed diagrams on that site.
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'beta.atlassian.net', appIds: LITE_APP });
+    await expireStoredToken(env);
+    const insert = env.sqlite.prepare('INSERT INTO DiagramAudience VALUES (?, ?, ?, ?, ?, ?, 1)');
+    insert.run('old-site', LITE_APP, 'cc-0', ACCOUNT, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z');
+    insert.run(SITE, LITE_APP, 'cc-1', ACCOUNT, '2026-11-20T00:00:00Z', '2026-11-27T00:17:58Z');
+    insert.run('other-site', LITE_APP, 'cc-2', '712020:someone-else', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+    const { fetchImpl, calls } = atlassianFetch();
+    const request = rpc(await tokenFor(env.store), 'initialize', { clientInfo: { name: 'omp-coding-agent', version: '1.0.0' } });
+    await handleHeadlessRpc(request, env.env, await request.clone().json(), { fetchImpl });
+    expect(calls).toEqual([]);
+    expect(events[0].properties).toEqual(expect.objectContaining({
+      cloud_id: SITE,
+      client_domain: 'beta',
+      app_variant: 'lite',
+      mcp_site_source: 'diagram_viewer',
+      environment_type: 'PRODUCTION',
+    }));
+  });
+
+  it('sends the site once, with the first call that names one, when the initialize could not', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv({ clientDomain: 'acme.atlassian.net', appIds: LITE_APP });
+    await expireStoredToken(env);
+    const token = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 7, 7, 11);
+    const init = await send(env, token, 'initialize', { clientInfo: { name: 'omp-coding-agent', version: '1.0.0' } }, {}, t0);
+    const session = { 'Mcp-Session-Id': init.headers.get('Mcp-Session-Id')! };
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, session, t0 + 60_000);
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } }, session, t0 + 120_000);
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } }, session, t0 + 180_000);
+    const resolved = events.filter((e) => e.event === 'agent_link_mcp_session_site_resolved');
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0].properties).toEqual(expect.objectContaining({
+      mcp_session_id: events.find((e) => e.event === 'agent_link_mcp_initialized')!.properties.mcp_session_id,
+      mcp_client_name: 'omp-coding-agent',
+      cloud_id: SITE,
+      client_domain: 'acme',
+      app_variant: 'lite',
+      mcp_tool: 'read_diagram',
+      environment_type: 'PRODUCTION',
+    }));
+
+    // A session whose initialize named its site gets no second report.
+    await send(env, token, 'initialize', { clientInfo: { name: 'cursor-vscode', version: '1.0.0' } }, {}, t0 + 240_000);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized').at(-1)!.properties.mcp_site_source).toBe('last_call');
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } }, {}, t0 + 300_000);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_session_site_resolved')).toHaveLength(1);
+  });
+
+  it('counts a tool call as activity, so a reconnect within 30 minutes of it continues the session', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    const token = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 7, 9);
+    const info = { clientInfo: { name: 'claude-code', version: '2.1.337' } };
+    const first = await send(env, token, 'initialize', info, {}, t0);
+    const session = first.headers.get('Mcp-Session-Id')!;
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { 'Mcp-Session-Id': session }, t0 + 25 * 60_000);
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, {}, t0 + 50 * 60_000);
+    const again = await send(env, token, 'initialize', info, {}, t0 + 75 * 60_000);
+    expect(again.headers.get('Mcp-Session-Id')).toBe(session);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(1);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_tool_called').map((e) => e.properties.mcp_session_source))
+      .toEqual(['header', 'last_session']);
   });
 
   it('names a client that never initialized from its registration, and groups its calls', async () => {
@@ -1023,14 +1104,57 @@ describe('MCP tracking v1 (headless)', () => {
     expect(events.filter((e) => e.event === 'agent_link_mcp_initialized')).toHaveLength(0);
   });
 
-  it('sends unknown client and no session when none was ever opened', async () => {
+  it('starts a session for a client it cannot name, and sends none only when D1 fails', async () => {
     const events = captureEvents();
     const env = await trackedEnv();
     const token = await tokenFor(env.store);
     await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { 'Mcp-Session-Id': 'forged' });
-    expect(events[0].properties).toEqual(expect.objectContaining({ mcp_client_name: 'unknown', mcp_client_version: 'unknown' }));
-    expect(events[0].properties.mcp_session_id).toBeUndefined();
-    expect(events[0].properties.mcp_session_source).toBe('none');
+    await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    const calls = events.filter((e) => e.event === 'agent_link_mcp_tool_called').map((e) => e.properties);
+    expect(calls[0]).toEqual(expect.objectContaining({ mcp_client_name: 'unknown', mcp_client_version: 'unknown', mcp_session_source: 'started_by_call' }));
+    expect(calls[0].mcp_session_id).toBeTruthy();
+    expect(calls[1].mcp_session_id).toBe(calls[0].mcp_session_id);
+
+    const broken = { ...env, env: { ...env.env, DB: { prepare: () => { throw new Error('D1 down'); } } as never } };
+    await send(broken, token, 'tools/call', { name: 'list_sites', arguments: {} });
+    const last = events.filter((e) => e.event === 'agent_link_mcp_tool_called').at(-1)!.properties;
+    expect(last.mcp_session_source).toBe('none');
+    expect(last.mcp_session_id).toBeUndefined();
+  });
+
+  it('starts a named session when the last one has gone idle, or the host registered again', async () => {
+    // 2026-12-07: kiro initialized at 18:16 and called read_diagram at 21:44
+    // with no Mcp-Session-Id, on a token from a new DCR registration named
+    // "kiro". The call found no session and went out as unknown / none.
+    const events = captureEvents();
+    const env = await trackedEnv();
+    await saveClient(env.store, { clientId: 'client-A', redirectUris: ['http://localhost/cb'], clientName: 'kiro', createdAtMs: 1 });
+    await saveClient(env.store, { clientId: 'client-B', redirectUris: ['http://localhost/cb'], clientName: 'Kiro IDE', createdAtMs: 2 });
+    const first = await tokenFor(env.store);
+    const t0 = Date.UTC(2026, 11, 7, 18, 16, 26);
+    const init = await send(env, first, 'initialize', { clientInfo: { name: 'kiro', version: '0.0.0' } }, {}, t0);
+    const initSession = await hashSessionId(init.headers.get('Mcp-Session-Id')!);
+
+    // Same registration, 3.5 h later, no header: a new session of the same client.
+    await send(env, first, 'tools/call', { name: 'list_sites', arguments: {} }, {}, t0 + 208 * 60_000);
+    // A new registration whose name matches the client the user ran: that client.
+    const second = await tokenFor(env.store, undefined, undefined, 'client-B');
+    await send(env, second, 'tools/call', { name: 'list_sites', arguments: {} }, {}, t0 + 209 * 60_000);
+    const calls = events.filter((e) => e.event === 'agent_link_mcp_tool_called').map((e) => e.properties);
+    expect(calls.map((c) => [c.mcp_session_source, c.mcp_client_name, c.mcp_client_version])).toEqual([
+      ['started_by_call', 'kiro', '0.0.0'],
+      ['started_by_call', 'unknown', 'unknown'],
+    ]);
+    expect(calls[0].mcp_session_id).not.toBe(initSession);
+    expect(calls[1].mcp_session_id).not.toBe(calls[0].mcp_session_id);
+
+    // The registration name exactly as kiro sends it.
+    const third = await tokenFor(env.store, undefined, undefined, 'client-C');
+    await saveClient(env.store, { clientId: 'client-C', redirectUris: ['http://localhost/cb'], clientName: 'kiro', createdAtMs: 3 });
+    await send(env, third, 'tools/call', { name: 'list_sites', arguments: {} }, {}, t0 + 210 * 60_000);
+    expect(events.filter((e) => e.event === 'agent_link_mcp_tool_called').at(-1)!.properties).toEqual(
+      expect.objectContaining({ mcp_session_source: 'started_by_call', mcp_client_name: 'kiro' }),
+    );
   });
 
   it('falls back to the domain D1 holds for the cloud id, then to unknown', async () => {
@@ -1042,7 +1166,7 @@ describe('MCP tracking v1 (headless)', () => {
     clearSiteFactsCache();
     const unknown = await trackedEnv(null);
     await send(unknown, await tokenFor(unknown.store), 'tools/call', { name: 'read_diagram', arguments: { cloudId: SITE, contentId: 'cc-1' } });
-    expect(events[1].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown' }));
+    expect(events.filter((e) => e.event === 'agent_link_mcp_tool_called')[1].properties).toEqual(expect.objectContaining({ client_domain: 'unknown', app_variant: 'unknown' }));
   });
 
   it('attributes a call that names no site to the grant’s only site', async () => {

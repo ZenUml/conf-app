@@ -35,7 +35,10 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
 - DIAGRAMLY (`sources/diagramly.py`, 15 min): daily bars of signed-in users who generated a diagram (Mixpanel raw Export API,
   `diagram_generated`, `product_type = diagramly-web`, `environment = production`, `user_id` and `diagram_id`
   non-empty; distinct `user_id` per Melbourne day). 14 full days plus today, drawn hollow and labelled `today`.
-  Includes internal accounts. The query is a callable `query(first_day, last_day) -> {date: count}`.
+  Internal accounts are dropped by `user_id`: ids from the local `diagramly-internal.json` (`{"user_ids": [...]}`)
+  plus every user id in the sign-up check's log `~/.local/state/diagramly/signup-e2e.log`. With neither file the
+  count includes them and the axis says `incl. internal`. The query is a callable
+  `query(first_day, last_day, internal_ids) -> {date: count}`.
   A cell whose data has `sample: true` prints SAMPLE in its corner.
 
 The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has

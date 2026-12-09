@@ -28,9 +28,25 @@ import { clickEditorPublish, expectModalClosed, fillEditorTitle, modalContentFra
 import { pageBannerFrame as csatBannerFrame, expectBannerAbsent, expectCsatAbsent, setAppMocks, clearPaywallMarkers } from '../../helpers/pageBanner.js';
 import { MacroPage } from '../../pages/MacroPage.js';
 
-// Time for the page banner to mount and decide (show, or view.close()) after a
-// page load. Used only where the assertion is an absence.
-const BANNER_DECISION_WINDOW_MS = 5_000;
+// How long a negative test watches for the survey after a page load. Matches
+// the 20 s the positive tests give the survey to appear, so a survey that
+// would mount late still lands inside the window.
+const CSAT_WATCH_WINDOW_MS = 20_000;
+const CSAT_WATCH_INTERVAL_MS = 500;
+
+/**
+ * Fail if this app's CSAT survey shows at any point during the window. A
+ * banner that declines closes itself and leaves no state to wait on, so a
+ * single absence check right after load would pass before it could appear.
+ */
+async function expectCsatStaysAbsent(page: Page, windowMs = CSAT_WATCH_WINDOW_MS): Promise<void> {
+  const deadline = Date.now() + windowMs;
+  while (Date.now() < deadline) {
+    const shown = await (await csatBannerFrame(page)).locator('.pb-bar').count().catch(() => 0);
+    expect(shown, 'CSAT survey appeared with no pending save').toBe(0);
+    await page.waitForTimeout(CSAT_WATCH_INTERVAL_MS);
+  }
+}
 
 // Matches CsatBanner.vue's productName; Diagramly has its own survey branding.
 const CSAT_QUESTION = new RegExp(`how.s ${testConfig.productType === 'diagramly' ? 'Diagramly' : 'ZenUML'} working`, 'i');
@@ -238,11 +254,7 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
     await clearPaywallMarkers(page);
     await page.reload();
     await expect(new MacroPage(page).getSequenceMacroFrame().locator('body')).toBeVisible({ timeout: 30_000 });
-    // A banner that decides not to show closes itself and leaves no DOM state
-    // to wait on, so give it the window it would need to mount before
-    // asserting absence; an immediate check would pass before it could appear.
-    await page.waitForTimeout(BANNER_DECISION_WINDOW_MS);
-    await expectCsatAbsent(page);
+    await expectCsatStaysAbsent(page);
   });
 
   // -------------------------------------------------------------------------

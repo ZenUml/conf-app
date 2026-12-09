@@ -363,7 +363,11 @@ async function runSamplePage({ trigger, event, context, retryCount, variant, app
     // keep the guard result, so content orphaned by the failed attempt cannot
     // turn into an existing_usage skip.
     guards = blocking.guards || null;
-    await kvs.set(MARKER_KEY, { state: 'claimed', at: new Date(Date.now()).toISOString(), guards });
+    // attempts: the backfill's own count, kept so a tick that dies after the
+    // takeover cannot reset it.
+    const takeover = { state: 'claimed', at: new Date(Date.now()).toISOString(), guards };
+    if (blocking.attempts) takeover.attempts = blocking.attempts;
+    await kvs.set(MARKER_KEY, takeover);
   }
 
   if (!guards) {

@@ -798,6 +798,17 @@ describe('sample page for an existing installation (scheduled backfill)', () => 
     expect(await tick()).toMatchObject({ outcome: 'already_done' });
   });
 
+  it('keeps the attempt count when a tick crashes after taking over a pending retry', async () => {
+    flagState.rule = BACKFILL_RULE;
+    kv.set(MARKER_KEY, { state: 'retry_pending', at: daysAgo(1), guards: null, attempts: 2 });
+    installSite();
+    // The tick dies (timeout) right after the takeover: no catch runs.
+    asAppRequest.mockImplementation(() => new Promise(() => {}));
+    void tick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(kv.get(MARKER_KEY)).toMatchObject({ state: 'claimed', attempts: 2 });
+  });
+
   it('leaves a pending Forge retry of the install trigger alone', async () => {
     flagState.rule = BACKFILL_RULE;
     kv.set(MARKER_KEY, { state: 'retry_pending', at: new Date(NOW).toISOString(), guards: null });

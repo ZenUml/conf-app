@@ -1,7 +1,7 @@
 import { getAuthorizationHeader } from '../utils/requestUtils';
 import { validateContextToken } from '../utils/authenticate';
 import { captureError } from '../utils/sentry';
-import type { SpaceLicenseRecord } from './space-license';
+import { licenseKey, type SpaceLicenseRecord } from './space-license';
 import { json } from '../OkResponse';
 import { resolveEnforcement, type SpaceEnforcement } from '../service/paywallEnforcement';
 import { readLiteLicenceInactive, type LiteLicenceInactiveRecord } from '../service/liteLicenceInactive';
@@ -224,7 +224,7 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
     // User-scoped extension (checked first): only when the token carries a
     // real accountId — never build/match a key on a missing one.
     if (accountId) {
-      const userLicenseRaw = await env.SPACE_LICENSE_KV.get(`license:${cloudId}:${spaceKey}:${accountId}`);
+      const userLicenseRaw = await env.SPACE_LICENSE_KV.get(licenseKey(cloudId, spaceKey, accountId));
       if (userLicenseRaw) {
         const userRecord = JSON.parse(userLicenseRaw) as SpaceLicenseRecord;
         const userIsActive = userRecord.status === 'active';
@@ -238,10 +238,10 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
       }
     }
 
-    const licenseRaw = await env.SPACE_LICENSE_KV.get(`license:${cloudId}:${spaceKey}`);
+    const licenseRaw = await env.SPACE_LICENSE_KV.get(licenseKey(cloudId, spaceKey));
 
     if (!licenseRaw) {
-      console.log('space-status: no license found for', `license:${cloudId}:${spaceKey}`);
+      console.log('space-status: no license found for', licenseKey(cloudId, spaceKey));
       if (paidRail) {
         return json(paidRail.value || { isPaid: false, decisionKnown: paidRail.value === null }, { headers: NO_STORE });
       }
@@ -255,7 +255,7 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
     const isPaid = isActive && !isExpired;
 
     console.log('space-status: license check', {
-      key: `license:${cloudId}:${spaceKey}`,
+      key: licenseKey(cloudId, spaceKey),
       status: record.status,
       expiresAt: record.expiresAt,
       isActive,

@@ -165,6 +165,8 @@ async function openInConfluence(commentId: string) {
   const page = new URL(props.context.pageUrl)
   const { router } = await import('@forge/bridge')
   await router.navigate(`${page.origin}${page.pathname}?focusedCommentId=${commentId}#comment-${commentId}`)
+  // Same page: Confluence scrolls to the comment under this modal, so close it.
+  await close()
 }
 
 async function close() {

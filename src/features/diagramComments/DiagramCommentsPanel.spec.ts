@@ -11,7 +11,8 @@ const track = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: track }))
 const navigate = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@forge/bridge', () => ({ router: { navigate } }))
-vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn() }))
+const closeView = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/model/globals/forgeGlobal', () => ({ getView: vi.fn(async () => ({ close: closeView })) }))
 
 import { ConfluenceStatusError } from './confluenceComments'
 import DiagramCommentsPanel from './DiagramCommentsPanel.vue'
@@ -120,10 +121,11 @@ describe('DiagramCommentsPanel', () => {
     expect(wrapper.find('[data-testid="diagram-comments-list"]').exists()).toBe(true)
   })
 
-  it('"Open in Confluence" navigates the page to that comment', async () => {
+  it('"Open in Confluence" navigates the page to that comment and closes the modal over it', async () => {
     const wrapper = await open()
     await wrapper.get('[data-testid="diagram-comment-open"]').trigger('click')
     await flushPromises()
     expect(navigate).toHaveBeenCalledWith('https://example.atlassian.net/wiki/spaces/SD/pages/123/Title?focusedCommentId=c1#comment-c1')
+    expect(closeView).toHaveBeenCalledOnce()
   })
 })

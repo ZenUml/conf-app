@@ -27,7 +27,7 @@ import { mountRoot } from '@/mount-root'
 import { asyncApiViewerSurface } from '@/utils/asyncapi/viewerSurface'
 import { guardEditClick } from '@/utils/guardEditClick'
 import { trackAuthoringStarted } from '@/utils/analytics/authoringStarted'
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { attributionFromCustomContent } from '@/model/DiagramAttribution'
 import { publishDiagramAttribution } from '@/utils/viewerLoadOutcome'
 

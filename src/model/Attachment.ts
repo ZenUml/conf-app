@@ -10,6 +10,7 @@ import type { Attachment } from '@/model/ConfluenceTypes';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
 import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -17,6 +18,7 @@ import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/a
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
 import { toast } from '@/utils/toast';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
+import { withTimeout } from '@/lib/withTimeout';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -292,17 +294,6 @@ class ToPngTimeoutError extends Error {
 // 10s bound on just the capture step leaves ample margin and shouldn't cut
 // off a legitimate slow capture; it only needs to be shorter than "forever".
 const TOPNG_CAPTURE_TIMEOUT_MS = 10_000;
-
-/** Race `promise` against a timeout; on timeout, reject with `makeTimeoutError()`. */
-function withTimeout<T>(promise: Promise<T>, ms: number, makeTimeoutError: () => Error): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(makeTimeoutError()), ms);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
-    );
-  });
-}
 
 /**
  * Convert diagram to PNG.
@@ -1111,6 +1102,10 @@ async function createAttachmentIfContentChanged(
   // (utils/attachment/permissionDenialFlight.ts); settled in the finally.
   let denialFlight: DenialFlight | undefined;
   let permissionDenied = false;
+  // The user-side write got a 401/403 and the app fallback then failed for
+  // another reason: every other macro would repeat the user-side 401/403, so
+  // they skip for the rest of this page load (no 24 h memo).
+  let fallbackFailed = false;
   let uploadAllowed = false;
 
   window.createAttachmentInProgress = true;
@@ -1151,9 +1146,9 @@ async function createAttachmentIfContentChanged(
           feature_area: 'macro', surface: 'viewer',
           page_id: ctx.page_id, custom_content_id: macroCustomContentId,
           attachment_name: ctx.attachment_name,
-          suppress_reason: 'permission_denied',
+          suppress_reason: denial.reason,
           suppress_source: denial.source,
-          http_status: 403,
+          ...(denial.reason === 'permission_denied' ? { http_status: 403 } : {}),
           suppressed_count: noteSuppressedRetry(denialKey),
           denied_age_ms: Date.now() - denial.deniedAt,
         });
@@ -1318,6 +1313,11 @@ async function createAttachmentIfContentChanged(
   } catch (e: any) {
     const httpStatus = extractHttpStatus(e);
     const viaAppFallback = fallbackFromStatus !== undefined;
+    // Only failures that say the write cannot work for anyone on this page:
+    // no response, a 5xx, or the app also lacking access (401/403/404). A 413
+    // (this PNG is too large) or another 4xx is about this attachment only.
+    fallbackFailed = viaAppFallback && (
+      !httpStatus || httpStatus >= 500 || [401, 403, 404, 429].includes(httpStatus));
     // 429: Confluence is rate-limiting this user. The write did not fail, it
     // was refused for now, and the next view after the cooldown retries it.
     // Start the site-wide cooldown so the other macros' backfills stand down
@@ -1423,7 +1423,7 @@ async function createAttachmentIfContentChanged(
     // `Error` (anonymous `new Error(...)`), losing the HTTP status hidden in
     // the message. Use `http_<status>` when we can recover it.
     const errorName = (e instanceof Error && e.name) ? e.name : (e == null ? 'null' : typeof e);
-    const errorMessage = String((e as { message?: unknown })?.message ?? e ?? '').slice(0, 200);
+    const errorMessageText = errorMessage(e);
     const label = buildFailureLabel(e, httpStatus, viaAppFallback);
     // Explicit 'none' rather than omission — see NO_CONFLUENCE_ERROR_CLASS in
     // SnapshotAttachment.ts. An absent property cannot be told apart from an
@@ -1438,7 +1438,7 @@ async function createAttachmentIfContentChanged(
     trackEvent(label, 'attachment_upload_failed', 'export', {
       ...ctx,
       error_name: errorName,
-      error_message: errorMessage,
+      error_message: errorMessageText,
       http_status: httpStatus,
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),
@@ -1456,9 +1456,13 @@ async function createAttachmentIfContentChanged(
     throw e;
   } finally {
     window.createAttachmentInProgress = false;
-    // Release the macros waiting on this attempt: they skip on a denial, run
-    // their own upload after a success, and pass the lead on otherwise.
-    denialFlight?.settle(permissionDenied ? 'denied' : uploadAllowed ? 'allowed' : 'none');
+    // Release the macros waiting on this attempt: they skip on a denial or a
+    // failed app fallback, run their own upload after a success, and pass the
+    // lead on otherwise.
+    denialFlight?.settle(permissionDenied ? 'denied'
+      : uploadAllowed ? 'allowed'
+      : fallbackFailed ? 'stopped'
+      : 'none');
   }
 }
 

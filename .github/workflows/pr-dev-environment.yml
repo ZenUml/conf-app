@@ -110,7 +110,7 @@ jobs:
       - name: Write the variant manifest edits
         run: node scripts/ci/manifest-edits.mjs "lite" manifest-edits.sh
       - name: Apply the variant manifest edits
-        uses: mikefarah/yq@master
+        uses: mikefarah/yq@v4.54.3
         with:
           cmd: sh manifest-edits.sh
 

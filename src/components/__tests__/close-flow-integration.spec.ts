@@ -71,7 +71,6 @@ function makeStore(overrides: Record<string, any> = {}) {
         ...overrides,
       } as any,
       error: null,
-      onElementClick: () => {},
     } as any,
   });
 }
@@ -296,7 +295,7 @@ describe('Test 5 — saved event removes the draft from localStorage', () => {
     expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
 
     // Simulate successful publish.
-    EventBus.$emit('saved');
+    EventBus.$emit('saved', 'saved-id');
 
     // clearDraft is async — allow microtasks to flush.
     await new Promise((r) => setTimeout(r, 0));
@@ -312,7 +311,7 @@ describe('Test 5 — saved event removes the draft from localStorage', () => {
 
     store.commit('updateCode2', 'A->B: published change');
     await nextTick();
-    EventBus.$emit('saved');
+    EventBus.$emit('saved', 'saved-id');
     await vi.runAllTimersAsync();
 
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
@@ -337,7 +336,7 @@ describe('Test 6 — publish-committing clears the draft before the editor close
     expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
 
     // No microtask flush: view.submit may tear the iframe down right after.
-    EventBus.$emit('publish-committing');
+    EventBus.$emit('publish-committing', 'c1');
 
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
@@ -349,7 +348,7 @@ describe('Test 6 — publish-committing clears the draft before the editor close
 
     store.commit('updateCode2', 'A->B: published change');
     await nextTick();
-    EventBus.$emit('publish-committing');
+    EventBus.$emit('publish-committing', 'c1');
     // A late auto-title change during teardown must not write either.
     store.dispatch('updateTitle', 'Late auto title');
     await nextTick();
@@ -366,7 +365,7 @@ describe('Test 6 — publish-committing clears the draft before the editor close
 
     store.commit('updateCode2', 'A->B: publish failed');
     await nextTick();
-    EventBus.$emit('publish-committing');
+    EventBus.$emit('publish-committing', 'c1');
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
 
     EventBus.$emit('publish-commit-failed', new Error('MACRO_NOT_FOUND'));
@@ -403,7 +402,7 @@ describe('Test 6 — publish-committing clears the draft before the editor close
     store.commit('updateCode2', 'A->B: saved, modal stays open');
     await nextTick();
 
-    EventBus.$emit('saved');
+    EventBus.$emit('saved', 'saved-id');
     await new Promise((r) => setTimeout(r, 0));
     await closeHandler()();
 

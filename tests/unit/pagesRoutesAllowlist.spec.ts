@@ -26,7 +26,19 @@ const NOT_ROUTED: Record<string, string> = {
   'functions/api/analytics/saved-queries.ts': ANALYTICS_DASHBOARD_ONLY_LOCAL,
 };
 
-const HANDLER = /export\s+(const|async\s+function|function|let)\s+onRequest(Get|Post|Put|Patch|Delete|Head|Options)?\b/;
+// _routes.json entries with no handler file: _middleware.ts answers them itself.
+const MIDDLEWARE_SERVED: Record<string, string> = {
+  '/.well-known/oauth-protected-resource': 'oauthDiscoveryResponse in functions/_middleware.ts',
+  '/.well-known/oauth-protected-resource/*': 'oauthDiscoveryResponse in functions/_middleware.ts',
+  '/.well-known/oauth-authorization-server': 'oauthDiscoveryResponse in functions/_middleware.ts',
+  '/.well-known/oauth-authorization-server/*': 'oauthDiscoveryResponse in functions/_middleware.ts',
+  '/.well-known/openai-apps-challenge': 'openaiAppsChallengeResponse in functions/_middleware.ts',
+};
+
+// Declared handlers (`export const onRequestGet`) and re-exported ones
+// (`export { onRequestGet } from './render'`, as in functions/mcp/index.ts).
+const HANDLER =
+  /export\s+(const|async\s+function|function|let)\s+onRequest(Get|Post|Put|Patch|Delete|Head|Options)?\b|export\s*\{[^}]*\bonRequest(Get|Post|Put|Patch|Delete|Head|Options)?\b[^}]*\}/;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -68,5 +80,46 @@ describe('public/_routes.json covers every Pages Function', () => {
     const included = routes.include.some((p) => matches(p, path));
     const excluded = (routes.exclude ?? []).some((p) => matches(p, path));
     expect(included && !excluded, `${path} is not routed: add it to public/_routes.json "include", or to NOT_ROUTED with a reason`).toBe(true);
+  });
+});
+
+/** Every concrete path a handler file can serve, as a pattern: [id] and [[path]] become *. */
+function handlerPattern(file: string): string {
+  const parts = relative(functionsDir, file).replace(/\.(ts|js)$/, '').split('/');
+  if (parts.at(-1) === 'index') parts.pop();
+  return '/' + parts.map((p) => (/^\[.+\]$/.test(p) ? '*' : p)).join('/');
+}
+
+/** True when some request path could match both glob patterns (only * wildcards). */
+function overlaps(a: string, b: string): boolean {
+  return matches(a, b.replaceAll('*', 'x')) || matches(b, a.replaceAll('*', 'x'));
+}
+
+const handlerPatterns = routeFiles.map(handlerPattern);
+
+describe('public/_routes.json lists only paths something serves', () => {
+  it('MIDDLEWARE_SERVED lists only _routes.json entries', () => {
+    for (const p of Object.keys(MIDDLEWARE_SERVED)) expect(routes.include).toContain(p);
+  });
+
+  it.each(routes.include.map((p) => [p]))('%s matches a handler file or a middleware-served path', (pattern) => {
+    if (MIDDLEWARE_SERVED[pattern]) return;
+    const served = handlerPatterns.some((h) => overlaps(pattern, h));
+    expect(served, `${pattern} is in _routes.json but no functions/ file exports onRequest* for it: remove it, or add it to MIDDLEWARE_SERVED with the code that answers it`).toBe(true);
+  });
+});
+
+describe('vite.config.mjs dev proxy forwards only paths a handler serves', () => {
+  const viteConfig = readFileSync(join(root, 'vite.config.mjs'), 'utf8');
+  const proxyBlock = viteConfig.slice(viteConfig.indexOf('proxy: {'));
+  const proxyKeys = [...proxyBlock.matchAll(/^\s*'(\/[^']*)':\s*\{\s*target:/gm)].map((m) => m[1]);
+
+  it('finds the proxy keys', () => {
+    expect(proxyKeys).toContain('/track');
+  });
+
+  it.each(proxyKeys.map((k) => [k]))('%s is a prefix of a handler path', (key) => {
+    const served = handlerPatterns.some((h) => h === key || h.startsWith(`${key}/`));
+    expect(served, `vite.config.mjs proxies ${key}, but no functions/ file serves it: remove the proxy entry`).toBe(true);
   });
 });

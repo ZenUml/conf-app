@@ -1,0 +1,9 @@
+authorize jobs since 2026-12-08T22:00Z: 60, heads 20
+22 hit-at-start | job=success | newest-at-start=ok
+11 hit-within-300s | job=success | newest-at-start=none
+8 hit-within-90s | job=success | newest-at-start=none
+7 approved-later | job=success | newest-at-start=none
+5 hit-within-300s | job=failure | newest-at-start=none
+4 hit-within-90s | job=failure | newest-at-start=none
+2 hit-at-start | job=failure | newest-at-start=ok
+1 hit-within-300s | job=failure | newest-at-start=fail

@@ -1,0 +1,4 @@
+# etag.mjs run 2026-12-09 ~05:40 UTC, user token, head c7bb997 (PR #1549)
+first 200 W/"e6888a15..." 1 [ [ 148074674499, 'success', 'github-actions' ] ]
+cond 304 898
+used delta (incl 1 counted GET, rate_limit calls free) 1

@@ -125,10 +125,7 @@ export class MacroMetrics {
       console.debug('[metrics:kv:read] miss', { domain, space });
       const metrics = await this.collectMetrics(space, currentSpace.id, PAYWALL_COUNT_CEILING);
       if (metrics) {
-        // A count that reached the ceiling stopped early and is partial: it
-        // answers the gate, but caching it would store a low total as the
-        // space's count. Only a complete count is cached; the save path
-        // (reportMacroMetrics) writes the full one.
+        // A count that reached the ceiling is partial: do not cache it.
         if (metrics.total < PAYWALL_COUNT_CEILING) await this.writeToKV(domain, space, metrics);
         return { ...metrics, source: 'collect' };
       }
@@ -156,24 +153,16 @@ export class MacroMetrics {
     // Errors here propagate to the caller (reportMacroMetrics / getMacroMetrics),
     // which already catches and fires the same trackError('report_macro_metrics')
     // event — a local catch here would only duplicate that single error event.
-    // A context that yields only a space key (page banner after SPA
-    // navigation, non-Forge contexts) resolves the numeric id first. The old
-    // v1 CQL fallback here was search-index-backed, under-counted large
-    // spaces and ignored the gate-path ceiling (#1249).
+    // A context with only a space key resolves the numeric id (#1249).
     const resolvedSpaceId = spaceId || await this.resolveSpaceId(space);
     if (!resolvedSpaceId) {
       console.warn('[metrics:collect] space id not resolved', { space });
       return undefined;
     }
 
-    // Count from the V2 space custom-content endpoint (system of record),
-    // paginated per content type.
-    //
-    // When `ceiling` is set (latency-critical read/gate path) stop as soon
-    // as the total crosses it — the paywall decision can't change above the
-    // limit, so a huge space must not stall the awaited editor/fullscreen
-    // mount enumerating thousands of items. The save path passes no ceiling
-    // and enumerates fully so the cached/analytics count stays accurate.
+    // Count from the V2 space custom-content endpoint, per content type.
+    // With `ceiling` (gate path) stop once the total crosses it; the save
+    // path passes none and counts fully.
     for (const type of this.apWrapper.getMacroContentTypes()) {
       const url = `/api/v2/spaces/${resolvedSpaceId}/custom-content?type=${encodeURIComponent(type)}&body-format=raw&limit=250`;
       if (ceiling != null) {

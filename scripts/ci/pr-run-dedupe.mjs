@@ -82,7 +82,7 @@ async function github(path, method = 'GET') {
     headers: { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`GitHub API returned ${response.status}`);
+  if (!response.ok) throw new Error(`GitHub API returned ${response.status} for ${method} ${path} (rate limit remaining ${response.headers.get('x-ratelimit-remaining') ?? '?'}): ${(await response.text()).slice(0, 200)}`);
   return response.status === 202 || response.status === 204 ? null : response.json();
 }
 
@@ -99,6 +99,8 @@ async function workflowRuns(query) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pr = process.env.PR_NUMBER;
   if (!/^[1-9][0-9]*$/.test(String(pr))) throw new Error(`PR_NUMBER must be a PR number, got "${pr}"`);
+  // Trimming the queue is housekeeping: a failed lookup (often the shared
+  // GITHUB_TOKEN rate limit) is a warning, never a red check on the PR.
   await dedupe({
     pr,
     fetchPull: number => github(`/pulls/${number}`),
@@ -109,5 +111,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     countWaiting: async () => (await Promise.all(['pending', 'queued'].map(status =>
       github(`/actions/workflows/pr-validation.yml/runs?status=${status}&per_page=1`)))).reduce((sum, body) => sum + body.total_count, 0),
     summary: text => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); },
-  });
+  }).catch(error => console.log(`::warning::PR validation dedupe did nothing: ${error.message}`));
 }

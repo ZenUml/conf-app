@@ -841,7 +841,7 @@ test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv',
   // checks out with persist-credentials: false, so the token must come from the env.
   const { githubApi } = await import('../pr-decision.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'fake-git-'));
-  writeFileSync(join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/argv"\nprintf '%s' "$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0" > "${dir}/config"\nprintf '${'a'.repeat(40)}\\trefs/heads/main\\n'\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/argv"\nprintf '%s' "$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1" > "${dir}/config"\nprintf '${'a'.repeat(40)}\\trefs/heads/main\\n'\n`, { mode: 0o755 });
   const saved = { PATH: process.env.PATH, GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL };
   try {
     process.env.PATH = `${dir}:${saved.PATH}`; process.env.GH_TOKEN = 'secret-token'; delete process.env.GITHUB_SERVER_URL;
@@ -854,6 +854,48 @@ test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv',
     assert.equal(readFileSync(join(dir, 'config'), 'utf8'), '=', 'no token, no credential');
   } finally {
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression, 2026-12-09 (runs 48275966879, 48277051708): actions/checkout leaves its own
+// http.<server>/.extraheader in the repository config. Adding a second one made GitHub
+// answer 400 "Duplicate header: Authorization" and broke every PR E2E. Real git, real HTTP.
+test('githubApi().lsRemote sends one Authorization header inside a checkout, with one in global config too', async () => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'ls-remote-auth-'));
+  const log = join(dir, 'requests.jsonl');
+  const server = spawn(process.execPath, ['-e', `
+    const http = require('node:http'), fs = require('node:fs');
+    const s = http.createServer((req, res) => {
+      const auth = [];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) if (/^authorization$/i.test(req.rawHeaders[i])) auth.push(req.rawHeaders[i + 1]);
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(auth) + '\\n');
+      res.statusCode = auth.length > 1 ? 400 : 404; res.end();
+    });
+    s.listen(0, '127.0.0.1', () => console.log(s.address().port));`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const [chunk] = await once(server.stdout, 'data');
+  const server_url = `http://127.0.0.1:${String(chunk).trim()}`;
+  const repo = join(dir, 'checkout');
+  mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', '--local', `http.${server_url}/.extraheader`, 'AUTHORIZATION: basic from-checkout']);
+  const globalConfig = join(dir, 'gitconfig');
+  writeFileSync(globalConfig, `[http "${server_url}/"]\n\textraheader = AUTHORIZATION: basic from-global\n`);
+  const saved = { cwd: process.cwd(), GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  try {
+    process.chdir(repo); process.env.GH_TOKEN = 'secret-token'; process.env.GITHUB_SERVER_URL = server_url; process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    await assert.rejects(githubApi('example/repo').lsRemote(['refs/heads/main']));
+    const requests = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(requests.length >= 1);
+    const ours = `basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`;
+    for (const auth of requests) assert.deepEqual(auth, [ours]);
+  } finally {
+    process.chdir(saved.cwd);
+    for (const k of ['GH_TOKEN', 'GITHUB_SERVER_URL', 'GIT_CONFIG_GLOBAL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    server.kill();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -4,6 +4,7 @@ import process from 'node:process';
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { CATEGORIES, CATEGORY_VERSION } from '../../tests/e2e-tests/config/categories.mjs';
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../../tests/e2e-tests/config/impact-map.mjs';
@@ -41,12 +42,17 @@ export function githubApi(repo) {
   // Git transport does not count against the REST rate limit (docs/ops/ci-api-budget.md,
   // phase 2c, probe run 48235459644, which measured authenticated calls). The token goes
   // in an extra header through GIT_CONFIG_* env, as actions/checkout does, never in argv.
+  // actions/checkout leaves its own extraheader in the repository config; two headers make
+  // GitHub answer 400 "Duplicate header: Authorization" (runs 48275966879, 48277051708).
+  // So git runs outside any repository, and an empty value first resets any header from
+  // global or system config; ours is then the only one.
   call.lsRemote = async refs => {
     const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
     const token = process.env.GH_TOKEN;
-    const auth = token ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {};
-    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...auth } });
+    const key = `http.${server}/.extraheader`;
+    const auth = token ? { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: key,
+      GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {};
+    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { cwd: tmpdir(), encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...auth } });
     return new Map(output.split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
   };
   return call;

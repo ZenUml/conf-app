@@ -10,8 +10,11 @@ counted once, with the app of its earliest new pair. Sites whose key contains an
 *-stg, diagramly, ...) are dropped. Site key = the Forge site host without ".atlassian.net" (Mixpanel's
 client_domain).
 Migration or reinstall (迁移/重装): when the earliest Marketplace licence start of the same site and app is more than
-MIGRATION_DAYS (7) Sydney days before the day the pair was first seen, the pair is a Connect-to-Forge migration or a
-reinstall, not a new customer. It is dropped from the funnel (funnel.now and funnel.before) and from the rows. The
+MIGRATION_DAYS (7) Sydney days before the day of the previous read (the earliest moment the install can have
+appeared; the first-seen day when there is none), the pair is a Connect-to-Forge migration or a reinstall, not a new
+customer. Measuring from the previous read, not from first seen, keeps an install whose licence started inside a
+long gap between reads (the seeded snapshot history has gaps of weeks) a new customer. This is the second
+safeguard: a site rename is caught first by the installation id in sources/forge_installs.py. It is dropped from the funnel (funnel.now and funnel.before) and from the rows. The
 start is the minimum of maintenanceStartDate, latestEvaluationStartDate and latestMaintenanceStartDate over every
 record of that site and app, active or not: FREE (Lite) records carry only the maintenance dates, and an expired
 licence before a reinstall must still count. The earliest start is used because the question is "did this customer
@@ -64,7 +67,7 @@ UTC = dt.timezone.utc
 CONF_APP = marketplace.CONF_APP
 CACHE_PATH = Path.home() / ".local/share/remarkable-board/cache/sites.json"  # store.Store's file for this section
 MAX_ROWS = 7
-MIGRATION_DAYS = 7  # a licence older than this at first sighting means a migration or reinstall
+MIGRATION_DAYS = 7  # a licence older than this at the previous read means a migration or reinstall
 ROW_DAYS = 60  # the list can fill from older installs without changing either weekly cohort
 INTERNAL = ("zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg",
             "diagramly", "danshuitaihejie", "async-prd", "unknown_atlassian_domain")
@@ -114,7 +117,7 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
     "since" is the earliest day it can have happened (that start, else the previous read's day): the row's steps
     count from there, so a macro opened on the install day before the read that saw it still counts.
     "migrated" is True when the earliest licence start of that site and app is more than MIGRATION_DAYS before the
-    first-seen day (a migration or reinstall, not a new customer)."""
+    previous read's day (a migration or reinstall, not a new customer)."""
     starts, earliest = {}, {}
     for rec in records:
         key, product = marketplace.site_key(rec.get("cloudSiteHostname")), marketplace.PRODUCT_BY_KEY.get(rec.get("addonKey"))
@@ -133,7 +136,7 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
         days = sorted(d for d in starts.get((r["site"], r["product"]), ()) if lo <= d <= seen.date())
         at = dt.datetime.combine(days[-1], dt.time(), tzinfo=SYDNEY) if days and days[-1] < seen.date() else seen
         first = earliest.get((r["site"], r["product"]))
-        migrated = first is not None and (seen.date() - first).days > MIGRATION_DAYS
+        migrated = first is not None and (lo - first).days > MIGRATION_DAYS  # lo: the previous read's day
         out.append({**r, "at": at, "since": days[-1] if days else lo, "migrated": migrated})  # earliest day the install can have happened
     return out
 

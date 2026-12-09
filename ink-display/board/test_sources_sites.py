@@ -401,9 +401,8 @@ class MigrationOrReinstall(unittest.TestCase):
         pair = seen("example-gap.atlassian.net", "2026-11-04T21:00:00Z", "2026-09-30T21:00:00Z")
         inside = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-10-20")])
         before = self.fetch([pair], [self.rec("example-gap.atlassian.net", "2026-09-20")])
-        self.assertEqual(inside["funnel"]["now"][0], 1)
-        self.assertEqual([r["name"] for r in inside["rows"]], ["example-gap"])
-        self.assertEqual(before["funnel"]["now"][0], 0)
+        self.assertEqual([r["name"] for r in inside["rows"]], ["example-gap"])  # dated 20 Oct, its licence start
+        self.assertEqual(before["rows"], [])
 
     def test_earliest_start_of_any_record_and_field_counts(self):
         # a fresh trial (inside 7 days) on a site whose expired licence for the same app started months ago

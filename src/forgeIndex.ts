@@ -2,7 +2,7 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
-import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
+import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
 import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, openModal, isInserting, isConfiguring, isFullscreenMode, isExportEntry } from '@/model/globals/forgeGlobal';
@@ -123,14 +123,6 @@ async function initializeCriticalPath() {
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
     mountFeedbackModal(context);
-    return { macroData: null, feedbackHandled: true };
-  }
-
-  // Viewer Create's slash-command guide (src/features/createGuide). Same early exit as
-  // feedback: `feedbackHandled` makes main() skip the viewer, editor and feedback host.
-  if (context.extension?.modal?.macroMode === CREATE_GUIDE_MACRO_MODE) {
-    const { mountCreateGuideModal } = await import('@/features/createGuide/mountCreateGuide');
-    mountCreateGuideModal(context);
     return { macroData: null, feedbackHandled: true };
   }
 
@@ -557,6 +549,44 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     setSequenceViewerLoadState(viewerDoc);
   };
 
+  // Editor staleness hint (docs/superpowers/specs/
+  // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline page-editor
+  // renders only, offer a drift-based "update this diagram" strip.
+  // Fire-and-forget — never on the render critical path; the module gates
+  // itself (surface, type, flag, drift, dismissal) and never throws.
+  //
+  // Called from BOTH places that hold a freshly fetched custom content: the
+  // network load below and revalidateSequenceViewer (the content-SWR cache
+  // hit). The inline page editor (extension.isEditing, no modal) is not
+  // `isEditorMode()`, so it takes the cache-hit render whenever this browser
+  // has seen the diagram before — usually, because editors view the page
+  // before clicking Edit. Wiring only the network path hid the hint on every
+  // such render (reproduced on zenuml production, 2026-12-09).
+  //
+  //  - macro type: `diagramType` is the lowercase string HINT_MACRO_TYPES
+  //    expects ('sequence'|'mermaid'|'plantuml').
+  //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
+  //    toolbar's real Edit button uses (GenericViewer.vue's edit() method),
+  //    handled by the EventBus.$on('edit', ...) listener below, which opens
+  //    the fullscreen editor modal.
+  const runStalenessHint = (
+    ccId: string,
+    diagramType: string | undefined,
+    version: { createdAt: string; authorId?: string },
+  ) => {
+    if (!diagramType) return;
+    import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
+      maybeShowStalenessHint({
+        context,
+        macroType: diagramType,
+        ccId,
+        ccLastModified: version.createdAt,
+        ccAuthorId: version.authorId,
+        onCta: () => EventBus.$emit('edit'),
+      })
+    ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+  };
+
   const revalidateSequenceViewer = async (
     ccId: string,
     pageId: string | undefined,
@@ -591,6 +621,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
             isDisplayMode: globals.apWrapper.isDisplayMode(),
           })
         ).catch(e => console.debug('[snapshot] backfill skipped', e));
+      }
+      if (loaded.customContent?.version) {
+        runStalenessHint(String(ccId), withLegacyDiagramType(fresh)?.diagramType, loaded.customContent.version);
       }
       const serialized = JSON.stringify(fresh);
       putCachedContent(ccId, serialized, freshAttribution);
@@ -714,33 +747,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       ).catch(e => console.debug('[snapshot] backfill skipped', e));
     }
 
-    // Editor staleness hint (docs/superpowers/specs/
-    // 2026-07-18-job-b-editor-staleness-hint-design.md): on inline
-    // page-editor renders only, offer a drift-based "update this diagram"
-    // strip. Fire-and-forget like the snapshot backfill above — never on
-    // the render critical path, and the module gates itself (surface,
-    // type, flag, drift, dismissal) and never throws.
-    //
-    // Integration facts (task-4-report.md):
-    //  - macro type: `doc.diagramType` (src/model/Diagram/Diagram.ts) is
-    //    already the same lowercase string the orchestrator's
-    //    HINT_MACRO_TYPES set expects ('sequence'|'mermaid'|'plantuml'|
-    //    'graph') — no derivation from isSequence/isAsyncApi needed.
-    //  - CTA: EventBus.$emit('edit') is the SAME mechanism the viewer
-    //    toolbar's real Edit button uses (GenericViewer.vue's edit()
-    //    method) — handled by the EventBus.$on('edit', ...) listener
-    //    below, which opens the fullscreen editor modal.
     if (doc && loaded.customContent?.version) {
-      import('@/utils/stalenessHint/maybeShowStalenessHint').then(({ maybeShowStalenessHint }) =>
-        maybeShowStalenessHint({
-          context,
-          macroType: doc!.diagramType,
-          ccId: String(customContentId),
-          ccLastModified: loaded.customContent!.version!.createdAt,
-          ccAuthorId: loaded.customContent!.version!.authorId,
-          onCta: () => EventBus.$emit('edit'),
-        })
-      ).catch(e => console.debug('[staleness-hint] wiring skipped', e));
+      runStalenessHint(String(customContentId), doc.diagramType, loaded.customContent.version);
     }
   }
 
@@ -1259,7 +1267,7 @@ async function maybeRevealPlacedMacro(
   diagramType: string | undefined,
 ) {
   try {
-    const { claimReveal, revealThisMacro, followThisMacro } = await import('@/utils/byline/revealDiagram');
+    const { claimReveal, revealThisMacro, followThisMacro, settled } = await import('@/utils/byline/revealDiagram');
     const ageMs = claimReveal(pageId, customContentId);
     if (ageMs === null) return;
 
@@ -1284,21 +1292,6 @@ async function maybeRevealPlacedMacro(
   }
 }
 
-/** Resolve once the document has held the same height twice in a row, or at the deadline. */
-function settled(deadlineMs = 4000, quietMs = 250): Promise<void> {
-  return new Promise(resolve => {
-    const started = Date.now();
-    let last = -1;
-    const tick = () => {
-      const h = document.documentElement.scrollHeight;
-      if (h === last || Date.now() - started > deadlineMs) return resolve();
-      last = h;
-      window.setTimeout(tick, quietMs);
-    };
-    window.setTimeout(tick, quietMs);
-  });
-}
-
 // Main function to orchestrate the two-phase loading
 async function main() {
   // Phase 1: Critical path rendering
@@ -1309,6 +1302,9 @@ async function main() {
     await loadHeavyComponents(criticalData);
     if (!criticalData.feedbackHandled) {
       const context = await initForgeContext();
+      // A page opened from a link to one diagram scrolls to it. Run here, not at the
+      // end of loadHeavyComponents, which returns early for a cached sequence diagram.
+      void revealFromDiagramLink(context);
       const { installFeedbackHost } = await import('@/features/feedback/mountFeedback');
       installFeedbackHost(context);
     }
@@ -1335,11 +1331,11 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     // — it emits the `missing_custom_content_id` skip telemetry and
     // returns early. Per-callsite fast paths previously here suppressed
     // that central event, hiding the highest-volume class of skips.
-    if (globals.apWrapper.isDisplayMode() && await globals.apWrapper.canUserEdit()) {
+    if (globals.apWrapper.isDisplayMode()) {
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
       await createAttachmentIfContentChanged(code, diagramType);
     } else {
-      console.debug("Attachment will no be created as it's not in view mode or the user is unauthorized to edit.");
+      console.debug("Attachment will not be created as it's not in view mode.");
     }
   } catch (e) {
     // Do not re-throw the error
@@ -1943,28 +1939,24 @@ EventBus.$on('closeFullscreen', async () => {
   await (await getView()).close({ exportSession });
 });
 
-EventBus.$on('updateContent', async (diagram: Diagram) => {
-  if (await globals.apWrapper.canUserEdit()) {
-    // ZEN-1170 Defect 1: catch the legacy-load-blocked refusal locally so it
-    // doesn't surface as an unhandled rejection. Autosave paths must stay
-    // silent when refused — the user sees the toast surfaced by the explicit
-    // 'save' handler if they try to save manually.
-    saveToPlatform(diagram).catch((error) => {
-      if (error instanceof LegacyLoadBlockedSaveError) {
-        console.debug('updateContent save refused: legacy load blocked');
-        return;
-      }
-      // conf-app#320: the persistence layer now throws when a save returns no
-      // usable id. Autosave must stay silent — the explicit 'save' handler
-      // surfaces the retry toast — so swallow it rather than raising an
-      // unhandled rejection. The macro config is never written from autosave.
-      if (error instanceof InvalidSavedContentIdError) {
-        console.debug('updateContent save produced no usable customContentId; skipping');
-        return;
-      }
-      throw error;
-    });
-  } else {
-    console.info('Your changes cannot be persistent as you are not authorized to edit.');
-  }
+EventBus.$on('updateContent', (diagram: Diagram) => {
+  // ZEN-1170 Defect 1: catch the legacy-load-blocked refusal locally so it
+  // doesn't surface as an unhandled rejection. Autosave paths must stay
+  // silent when refused — the user sees the toast surfaced by the explicit
+  // 'save' handler if they try to save manually.
+  saveToPlatform(diagram).catch((error) => {
+    if (error instanceof LegacyLoadBlockedSaveError) {
+      console.debug('updateContent save refused: legacy load blocked');
+      return;
+    }
+    // conf-app#320: the persistence layer now throws when a save returns no
+    // usable id. Autosave must stay silent — the explicit 'save' handler
+    // surfaces the retry toast — so swallow it rather than raising an
+    // unhandled rejection. The macro config is never written from autosave.
+    if (error instanceof InvalidSavedContentIdError) {
+      console.debug('updateContent save produced no usable customContentId; skipping');
+      return;
+    }
+    throw error;
+  });
 });

@@ -55,21 +55,38 @@ describe('sample page manifest wiring', () => {
     expect(t.events).not.toContain('avi:forge:upgraded:app')
   })
 
-  // Which sample-page modules each variant build ships (owner, 2026-12-07):
-  // Diagramly both; Lite the install trigger only; Full and AsyncAPI none.
+  // Which sample-page modules each variant build ships (owner, 2026-12-07;
+  // backfill 2026-12-09): Diagramly all; Lite the install trigger and the
+  // backfill; Full and AsyncAPI none.
+  const BACKFILL = ['samplePageBackfillFn', 'sample-page-backfill-daily']
   const SHIPS: Record<string, string[]> = {
-    diagramly: ['samplePageInstalledFn', 'sample-page-installed-trigger', 'samplePageRemovedFn', 'sample-page-removed-trigger'],
-    lite: ['samplePageInstalledFn', 'sample-page-installed-trigger'],
+    diagramly: ['samplePageInstalledFn', 'sample-page-installed-trigger', 'samplePageRemovedFn', 'sample-page-removed-trigger', ...BACKFILL],
+    lite: ['samplePageInstalledFn', 'sample-page-installed-trigger', ...BACKFILL],
     full: [],
     asyncapi: [],
   }
   const ALL_KEYS = SHIPS.diagramly
 
+  it('declares the daily backfill on the backfill handler', () => {
+    expect(manifest.modules.scheduledTrigger).toContainEqual({
+      key: 'sample-page-backfill-daily',
+      function: 'samplePageBackfillFn',
+      interval: 'day',
+    })
+    expect(manifest.modules.function).toContainEqual({ key: 'samplePageBackfillFn', handler: 'sample-page.backfillHandler' })
+  })
+
+  it('stays within the Forge limit of five scheduled triggers in the base manifest', () => {
+    expect(manifest.modules.scheduledTrigger.length).toBeLessThanOrEqual(5)
+  })
+
   it.each(Object.keys(SHIPS))('%s ships exactly its sample-page modules', (variant) => {
     const all = exprsFor(variant).join('\n')
     expect(all).not.toMatch(/del\(\.modules\.trigger\)/)
+    const stripsAllScheduled = /del\(\.modules\.scheduledTrigger\)/.test(all)
     for (const key of ALL_KEYS) {
-      expect(all.includes(`"${key}"`), `${variant} strips ${key}`).toBe(!SHIPS[variant].includes(key))
+      const stripped = all.includes(`"${key}"`) || (key === 'sample-page-backfill-daily' && stripsAllScheduled)
+      expect(stripped, `${variant} strips ${key}`).toBe(!SHIPS[variant].includes(key))
     }
   })
 

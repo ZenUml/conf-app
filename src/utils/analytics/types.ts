@@ -81,6 +81,7 @@ import type {
   AgentLinkRenderNextAction,
   ActivationPath,
   GalleryOpenTrigger,
+  SamplePageTrigger,
   CodePanelToggleTrigger,
   InlineEditDiagram,
   InlineEditKind,
@@ -97,16 +98,11 @@ import type {
   CreateNotFoundShape,
   SaveFailureProbeStatus,
   SpaceProbeStatus,
-  ArchitectureTokenLookupOutcome,
-  ArchitectureTokenStaleReason,
-  ArchitectureTokenIndexSource,
   AuthoringOutcome,
   MagicFailureReason,
   FeedbackCaptureMethod,
   FeedbackDismissReason,
   FeedbackHandoffOutcome,
-  CreateGuideVariant,
-  CreateGuideCloseMethod,
   HighlightTargetType,
   HighlightFeedback,
   HighlightFeedbackReason,
@@ -581,11 +577,6 @@ export type AnalyticsProperties = {
   // super-properties, never report content.
   feedback_token?: string;
   viewer_replay_id?: string;
-  // Viewer Create slash-command guide (create_guide_*).
-  create_guide_variant?: CreateGuideVariant;
-  create_guide_close_method?: CreateGuideCloseMethod;
-  /** Milliseconds from the modal opening to it closing. */
-  create_guide_watched_ms?: number;
   // Content
   content_id?: string;
   content_type?: string;
@@ -627,29 +618,7 @@ export type AnalyticsProperties = {
   // which is the pre-2026-09-02 behaviour rather than the intended one.
   gate_target?: 'diagram' | 'footer';
   space_admin_count?: number;
-  // Architecture Tokens Phase 1. Counts only.
-  lookup_outcome?: ArchitectureTokenLookupOutcome; // required on new lookup-success events
-  participant_count?: number;          // participants declared in this diagram
-  participants_with_related?: number;  // of which have >=1 accessible related page
-  participants_anchored?: number;      // of those, how many got a circle placed on a lifeline
-  related_pages_total?: number;        // sum of accessible related pages
-  index_age_days?: number;             // now - indexedAt, whole days
-  related_count?: number;              // for one participant (popover / click)
-  label_variant_count?: number;        // distinct rawLabel values among related
-  same_space?: boolean;                // clicked page in the same space as the viewer's page
-  same_page?: boolean;                 // the opened participant also appears in another diagram on this page
-  error_kind?: string;                 // 'timeout' | 'network' | 'http_<status>' | body error_kind
-  // related_diagrams_lookup_failed with error_kind 'stale_index' only. That one kind covers
-  // three cases, told apart here: 'version_mismatch' (the live diagram is at another version
-  // than its index rows), 'not_in_live_read' (the viewer's live read did not return the
-  // diagram at all), 'no_page_container' (it was returned, but without a pageId).
-  // Absent on events from a backend deployed before 2026-11-18.
-  stale_reason?: ArchitectureTokenStaleReason;
-  indexed_version?: number;            // the version the index rows were written for
-  live_version?: number;               // the live version; only with 'version_mismatch'
-  // Which writer produced the stale index rows: 'save' | 'heal' | 'backfill' | 'unknown'.
-  // Absent on events from a backend that does not send it.
-  index_source?: ArchitectureTokenIndexSource;
+  error_kind?: string;                 // failure class, e.g. 'http' | 'network' | 'other'
   // Join key on every `attachment_upload_*` event (model/Attachment.ts
   // UploadContext), mirroring the backend joinKeyProps() in src/export.js so
   // analysts can left-join uploads -> exports on (cloud_id, custom_content_id,
@@ -955,9 +924,12 @@ export type AnalyticsProperties = {
   // authorId (picks the copy variant).
   drift_count?: number;
   is_diagram_author?: boolean;
-  // Whether the current user can edit the page/macro. Set on
-  // `viewer_source_opened` / `viewer_source_copied` so read-only vs editor
-  // audience for the View Source panel (#333) can be split.
+  /**
+   * @deprecated No longer sent from 2026-12-09 (#879). It was set on
+   * `viewer_source_opened`, `viewer_source_copied` and `create_guide_opened`
+   * from the `canUserEdit()` stub, which always answered true, so every
+   * recorded value is `true` and carries no information.
+   */
   has_edit_permission?: boolean;
   // `viewer_source_opened`: true when the panel was opened in the Fullscreen
   // viewer, false in the inline page viewer. `surface` stays 'viewer' in both
@@ -1549,7 +1521,9 @@ export type AnalyticsProperties = {
   // GalleryOpenTrigger — kept as two separate property names rather than one
   // shared key because the two events can, in principle, both be present on
   // the same underlying gallery-open session and need independent values.
-  trigger?: GalleryOpenTrigger;
+  // The server-side sample_page_created / sample_page_skipped events reuse
+  // the key for what ran the pipeline (SamplePageTrigger).
+  trigger?: GalleryOpenTrigger | SamplePageTrigger;
   template_gallery_trigger?: GalleryOpenTrigger;
   // Foreign-dialect hint (#373). `macro_type` on these events is always the
   // CURRENT macro's type (sequence — the only surface this ships on today);

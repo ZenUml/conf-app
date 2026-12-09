@@ -20,9 +20,6 @@ export type FeatureArea =
   // the Home page rather than on a page carrying a diagram.
   | "homepage_feed"
   | "diagram_impact"
-  // Architecture Tokens: "also appears in other diagrams" context for Mermaid
-  // sequence participants. Read-only in Phase 1; index built offline.
-  | "architecture_tokens"
   // The "What's new" release-notes strip in the shared page-banner host. Its
   // own area because, like "byline", it renders on any page — including pages
   // with no diagram — and measures announcement reach, not a macro lifecycle.
@@ -75,26 +72,6 @@ export type TitleDraftAddFailure =
   | "conflict"
   | "save_failed"
   | "failed";
-
-/** Whether an Architecture Tokens lookup found index rows for the current diagram. */
-export type ArchitectureTokenLookupOutcome = "indexed" | "index_miss";
-
-/**
- * Which case sits behind a `related_diagrams_lookup_failed` with `error_kind: 'stale_index'`.
- * Mirrors `StaleReason` in functions/architecture-tokens/service.ts.
- */
-export type ArchitectureTokenStaleReason =
-  | "version_mismatch"
-  | "not_in_live_read"
-  | "no_page_container";
-
-/**
- * Which writer produced the index rows behind a `stale_index` failure, read from the rows'
- * run id: `save` (the save-time sync, run id `save:N`), `heal` (a repair by the related lookup,
- * `heal:N`), `backfill` (the upload tool, a `YYYY-MM-DD` run id), `unknown` (any other run id).
- * Mirrors `IndexSource` in functions/architecture-tokens/service.ts.
- */
-export type ArchitectureTokenIndexSource = "save" | "heal" | "backfill" | "unknown";
 
 /** Magic's finite failure vocabulary; never send source, SVG, or hashes. */
 export type MagicFailureReason =
@@ -445,6 +422,11 @@ export type PaywallPolicySource = "default_on" | "exemption" | "fail_open";
 // surfaces stay comparable on the same axis.
 export type GalleryOpenTrigger = "auto_first_open" | "manual";
 
+// What ran the sample-page pipeline (src/sample-page.js): the install
+// lifecycle trigger, or the daily scheduled backfill for an existing
+// installation. On sample_page_created and sample_page_skipped.
+export type SamplePageTrigger = "installed" | "backfill";
+
 // Which control the user reached for to hide/show the editor's left code
 // panel. 'panel_button' is the toggle pinned to the panel's bottom-left
 // corner — one button that both hides and shows, so it is not two values;
@@ -590,16 +572,6 @@ export type FeedbackDismissReason = "close_button" | "cancel_button" | "escape";
 
 /** Observable outcome when the saved report hands off to public support. */
 export type FeedbackHandoffOutcome = "opened" | "blocked" | "failed";
-
-/** Which slash-command creation guide the viewer's Create button opened. */
-export type CreateGuideVariant = "zenuml" | "graph" | "api";
-
-/**
- * How the creation guide modal closed. `button` / `escape` come from the guide's own
- * controls (via view.close payload); `host` is any Confluence-side close (blanket click,
- * Escape while focus is on Confluence's dialog element) that reaches onClose without one.
- */
-export type CreateGuideCloseMethod = "button" | "escape" | "host";
 
 export type AnalyticsEventName =
   // Markdown: debounced document render starts/completes in editor or viewer.
@@ -1303,16 +1275,6 @@ export type AnalyticsEventName =
   // `header_stage` (0-3) — the collapse stage the header was in, because at
   // stage 3 Source and Connect MCP are reachable only through this menu.
   | "viewer_more_menu_opened"
-  // Viewer "Create" slash-command guide. The top-actions Create button opens an
-  // untitled Forge medium modal that loops a silent video of: Edit the page ->
-  // place the caret -> type "/" + macro name -> pick the macro. impression fires
-  // once per eligible viewer instance (button rendered); opened on click;
-  // closed when the modal closes, with how and how long it was watched;
-  // open_failed when the Forge bridge rejects openModal.
-  | "create_guide_impression"
-  | "create_guide_opened"
-  | "create_guide_closed"
-  | "create_guide_open_failed"
   // Every accepted, user-attributed CodeMirror transaction that replaces at
   // least 95% of the editable OLD document. This is an operation signal; a
   // saved outcome is established separately by macro_save_succeeded carrying
@@ -1686,13 +1648,6 @@ export type AnalyticsEventName =
   // 'write_failed' is reported on _failed, never here.
   | "diagram_audience_registration_succeeded"
   | "diagram_audience_registration_failed"
-  // Architecture Tokens Phase 1 (viewer footer + lifeline popover). No label
-  // text, page id, or tenant vocabulary on any of these.
-  | "related_diagrams_lookup_succeeded"
-  | "related_diagrams_lookup_failed"
-  | "related_token_indicators_shown"
-  | "related_diagram_popover_opened"
-  | "related_diagram_link_clicked"
   // Save-time PNG backup upload, async mode (#392). The frontend hands the PNG
   // to /forge-upload-attachment with `async: true`, gets an ack after
   // validation, emits `attachment_upload_queued` and returns — the real
@@ -1778,7 +1733,9 @@ export type AnalyticsEventName =
   // forge_trigger).
   // distinct_id is the installer's accountId when Forge supplies it, so the
   // site's funnel joins app_installed. Properties: feature_area 'sample_page',
-  // product_type, cloud_id, installation_id; _created adds space_key, page_id,
+  // product_type, cloud_id, installation_id, trigger (installed | backfill:
+  // install lifecycle trigger or the daily backfill of an existing install,
+  // whose distinct_id is installation:<id>); _created adds space_key, page_id,
   // editors_30d; _skipped adds reason (flag_off | existing_usage |
   // existing_sample_page | holdout | no_space | failed), and for
   // existing_usage existing_product (lite | full | diagramly |

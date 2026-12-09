@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、49 个 Interface**（编号到 F80，F29 已退役，见 [F29](#f29)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、48 个 Interface**（编号到 F81，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -75,7 +75,6 @@
 | PB | `page-banner` — 共享 Page banner | Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
 | UB | `unplaced-banner` — 未放置图表 Banner | 独立的 Forge banner 模块，由页面属性触发。 | [manifest.yml:492](manifest.yml#L492) |
 | DA | `admin-demo` — Diagramly Admin | 空间演示页 enrollment；CI 与本地 wizard 存在生成差异。 | [src/components/Admin/CreateDemoPage.vue:3](src/components/Admin/CreateDemoPage.vue#L3) |
-| CG | `create-guide` — Create 引导模态框 | Lite 内联查看器的 Create 入口打开的插入说明。 | [src/features/createGuide/CreateGuideModal.vue:1](src/features/createGuide/CreateGuideModal.vue#L1) |
 | OA | `analytics-console` — 运维 Analytics 页面 | 构建出的 analytics.html；未找到 Forge 菜单接入，部署访问权限待另验。 | [src/components/Analytics/AnalyticsDashboard.vue:20](src/components/Analytics/AnalyticsDashboard.vue#L20) |
 | SLA | `space-license-admin` — 运维 Space License Admin | 独立 /admin/ 页面，以运维凭证操作空间许可证。 | [public/admin/index.html:70](public/admin/index.html#L70) |
 | OM | `metrics-inspector` — 运维 Metrics Inspector | 独立 /admin/metrics.html 的缓存和诊断查看。 | [public/admin/metrics.html:100](public/admin/metrics.html#L100) |
@@ -127,7 +126,6 @@
 | [F42 加载失败与重试](#f42) | · | G | · | · | · | · | ● | · | · | · | · | · | · |
 | [F43 页面编辑态过时提示](#f43) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F44 作者与可选浏览信息](#f44) | · | G | · | · | · | · | · | · | · | · | · | · | · |
-| [F46 Create 插入引导](#f46) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F47 宏内容清单、搜索与打开](#f47) | · | · | · | · | · | · | · | ● | ● | · | · | · | · |
 | [F59 反馈报告](#f59) | · | ↗ | ↗ | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · |
 | [F64 外部 MCP 接入设置](#f64) | · | G | · | · | · | · | · | · | · | · | · | · | · |
@@ -165,8 +163,6 @@
 | [F41 加载与内容恢复](#f41) | G | · | · | G | · | · | · | · |
 | [F42 加载失败与重试](#f42) | ● | ● | · | ● | · | · | · | · |
 | [F44 作者与可选浏览信息](#f44) | G | G | · | G | · | · | · | · |
-| [F45 相关图表与参与者关系](#f45) | G | G | · | · | · | · | · | · |
-| [F46 Create 插入引导](#f46) | G | · | · | G | · | · | · | · |
 | [F54 用量提示与付费引导](#f54) | G | · | · | · | · | · | · | · |
 | [F57 Fullscreen 访问恢复](#f57) | · | G | · | · | · | · | · | · |
 | [F59 反馈报告](#f59) | ↗ | ↗ | G | ↗ | · | · | · | · |
@@ -177,44 +173,44 @@
 | [F76 渲染事件与阶段遥测](#f76) | A | · | · | · | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
+| [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
-| Feature | DB • dashboard | GS • get-started | AD • api-dashboard | PU • plan-usage | DL • diagram-locations | RF • request-full | HF • home-feed | BD • byline-diagrams | BA • byline-activation | AA • aide | PB • page-banner | UB • unplaced-banner | DA • admin-demo | CG • create-guide |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [F01 创建宏内容](#f01) | · | · | ↗ | · | · | · | · | ↗ | ● | · | · | · | · | · |
-| [F02 编辑宏内容](#f02) | · | · | ↗ | · | · | · | · | · | ↗ | · | · | · | · | · |
-| [F19 API 规范编辑](#f19) | · | · | ↗ | · | · | · | · | · | · | · | · | · | · | · |
-| [F22 宏内容渲染](#f22) | · | · | · | · | · | · | · | · | ● | · | · | · | · | · |
-| [F28 查看与复制源码](#f28) | · | · | · | · | · | · | · | G | · | · | · | · | · | · |
-| [F30 宏内容、页面与放置链接](#f30) | · | · | ↗ | · | ↗ | · | ↗ | ● | G | · | G | G | · | · |
-| [F32 粘贴创建与引用宏](#f32) | · | · | · | · | · | · | · | ↗ | ↗ | · | ↗ | ↗ | · | · |
-| [F33 临时富分享预览](#f33) | · | · | · | · | · | · | · | · | G | · | · | · | · | · |
-| [F42 加载失败与重试](#f42) | · | · | ● | · | ● | · | · | ● | · | · | · | · | · | · |
-| [F46 Create 插入引导](#f46) | · | · | · | · | · | · | · | · | · | · | · | · | · | ● |
-| [F47 宏内容清单、搜索与打开](#f47) | · | · | ● | · | ● | · | ● | ● | · | · | · | · | · | · |
-| [F48 归档 API 文档](#f48) | · | · | ● | · | · | · | · | · | · | · | · | · | · | · |
-| [F49 已保存但未放置的宏内容](#f49) | · | · | · | · | · | · | · | G | · | · | G | G | · | · |
-| [F50 接受预制图表](#f50) | · | · | · | · | · | · | · | · | ● | · | · | · | · | · |
-| [F51 入门教程与资源](#f51) | ● | ● | · | · | · | · | ● | · | · | · | · | · | · | ● |
-| [F52 站点与空间用量](#f52) | · | · | · | ● | · | · | · | · | · | · | ↗ | · | · | · |
-| [F53 宏内容所在页面盘点](#f53) | · | · | · | ↗ | ● | · | · | · | · | · | · | · | · | · |
-| [F54 用量提示与付费引导](#f54) | · | · | · | ● | · | · | · | · | · | · | G | · | · | · |
-| [F55 Full 升级入口](#f55) | · | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · | · |
-| [F56 向管理员请求 Full](#f56) | · | · | · | ↗ | · | ● | · | · | · | · | · | · | · | · |
-| [F57 Fullscreen 访问恢复](#f57) | · | · | · | G | · | G | · | · | · | · | · | · | · | · |
-| [F58 空间 Bundle 购买](#f58) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
-| [F59 反馈报告](#f59) | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · | · | · | G | · |
-| [F60 满意度调查](#f60) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
-| [F61 定向调查](#f61) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
-| [F62 产品更新发现](#f62) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
-| [F63 Diagramly Aide 问答](#f63) | · | · | · | · | · | · | · | · | · | ● | · | · | · | · |
-| [F64 外部 MCP 接入设置](#f64) | · | · | · | · | · | · | G | · | · | · | · | · | · | · |
-| [F69 空间演示页 enrollment](#f69) | · | · | · | · | · | · | · | · | · | · | · | · | G | · |
-| [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · | · |
-| [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · |
-| [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · |
-| [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · |
+| Feature | DB • dashboard | GS • get-started | AD • api-dashboard | PU • plan-usage | DL • diagram-locations | RF • request-full | HF • home-feed | BD • byline-diagrams | BA • byline-activation | AA • aide | PB • page-banner | UB • unplaced-banner | DA • admin-demo |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [F01 创建宏内容](#f01) | · | · | ↗ | · | · | · | · | ↗ | ● | · | · | · | · |
+| [F02 编辑宏内容](#f02) | · | · | ↗ | · | · | · | · | · | ↗ | · | · | · | · |
+| [F19 API 规范编辑](#f19) | · | · | ↗ | · | · | · | · | · | · | · | · | · | · |
+| [F22 宏内容渲染](#f22) | · | · | · | · | · | · | · | · | ● | · | · | · | · |
+| [F28 查看与复制源码](#f28) | · | · | · | · | · | · | · | G | · | · | · | · | · |
+| [F30 宏内容、页面与放置链接](#f30) | · | · | ↗ | · | ↗ | · | ↗ | ● | G | · | G | G | · |
+| [F32 粘贴创建与引用宏](#f32) | · | · | · | · | · | · | · | ↗ | ↗ | · | ↗ | ↗ | · |
+| [F33 临时富分享预览](#f33) | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F42 加载失败与重试](#f42) | · | · | ● | · | ● | · | · | ● | · | · | · | · | · |
+| [F47 宏内容清单、搜索与打开](#f47) | · | · | ● | · | ● | · | ● | ● | · | · | · | · | · |
+| [F48 归档 API 文档](#f48) | · | · | ● | · | · | · | · | · | · | · | · | · | · |
+| [F49 已保存但未放置的宏内容](#f49) | · | · | · | · | · | · | · | G | · | · | G | G | · |
+| [F50 接受预制图表](#f50) | · | · | · | · | · | · | · | · | ● | · | · | · | · |
+| [F51 入门教程与资源](#f51) | ● | ● | · | · | · | · | ● | · | · | · | · | · | · |
+| [F52 站点与空间用量](#f52) | · | · | · | ● | · | · | · | · | · | · | ↗ | · | · |
+| [F53 宏内容所在页面盘点](#f53) | · | · | · | ↗ | ● | · | · | · | · | · | · | · | · |
+| [F54 用量提示与付费引导](#f54) | · | · | · | ● | · | · | · | · | · | · | G | · | · |
+| [F55 Full 升级入口](#f55) | · | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · |
+| [F56 向管理员请求 Full](#f56) | · | · | · | ↗ | · | ● | · | · | · | · | · | · | · |
+| [F57 Fullscreen 访问恢复](#f57) | · | · | · | G | · | G | · | · | · | · | · | · | · |
+| [F58 空间 Bundle 购买](#f58) | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F59 反馈报告](#f59) | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · | · | · | G |
+| [F60 满意度调查](#f60) | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F61 定向调查](#f61) | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F62 产品更新发现](#f62) | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F63 Diagramly Aide 问答](#f63) | · | · | · | · | · | · | · | · | · | ● | · | · | · |
+| [F64 外部 MCP 接入设置](#f64) | · | · | · | · | · | · | G | · | · | · | · | · | · |
+| [F69 空间演示页 enrollment](#f69) | · | · | · | · | · | · | · | · | · | · | · | · | G |
+| [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · |
+| [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · |
+| [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
@@ -732,9 +728,9 @@
 
 **交互面**：`page-editor-preview` G。
 
-**契约与边界**：限定 ZenUML/Mermaid/PlantUML/Graph、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。
+**契约与边界**：限定 ZenUML/Mermaid/PlantUML（sequence 家族；Graph 走自己的入口 forge-graph-viewer/-editor，不接这条提示，2026-12-09 从类型集合中去掉）、开关、漂移阈值和未关闭提示；只在 Confluence page editor 的宏预览触发，不把原生配置或所有 fullscreen 统称 editor。页面编辑态预览不算 `isEditorMode()`，会走内容 SWR 缓存命中的渲染；提示判断在网络加载和缓存命中后的重新校验（`revalidateSequenceViewer`）两处都运行，同一个 `runStalenessHint`。此前只接在网络加载上，浏览器里有该图缓存时（编辑者先看过页面）提示从不出现。
 
-**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:648](src/forgeIndex.ts#L648)。
+**代码证据**：[src/utils/stalenessHint/core.ts:15](src/utils/stalenessHint/core.ts#L15)；[src/utils/stalenessHint/maybeShowStalenessHint.ts:6](src/utils/stalenessHint/maybeShowStalenessHint.ts#L6)；[src/forgeIndex.ts:581](src/forgeIndex.ts#L581)；[src/forgeIndex.ts:635](src/forgeIndex.ts#L635)；[src/forgeIndex.ts:760](src/forgeIndex.ts#L760)。
 
 <a id="f44"></a>
 ### F44 · 作者与可选浏览信息 — `attribution`
@@ -747,27 +743,8 @@
 
 **代码证据**：[src/components/Viewer/GenericViewer.vue:485](src/components/Viewer/GenericViewer.vue#L485)；[src/components/Viewer/DiagramAttributionFooter.vue:1](src/components/Viewer/DiagramAttributionFooter.vue#L1)；[src/components/Viewer/DiagramAttributionFooter.vue:47](src/components/Viewer/DiagramAttributionFooter.vue#L47)。[src/utils/viewerBootstrap.ts:176](src/utils/viewerBootstrap.ts#L176)；[src/utils/viewerBootstrap.ts:222](src/utils/viewerBootstrap.ts#L222)。
 
-<a id="f45"></a>
-### F45 · 相关图表与参与者关系 — `related-diagrams`
-
-**能力**：显示参与者计数、相关位置与其他页面的导航。
-
-**交互面**：`inline-viewer` G；`fullscreen-viewer` G。
-
-**契约与边界**：有已存 ID 的 ZenUML 或 Mermaid sequence diagram，且相关功能开关开启。依赖 architecture token/related 后端，不能由该组件存在推断 guest 或任意图种都可用。
-
-**代码证据**：[src/components/Viewer/GenericViewer.vue:907](src/components/Viewer/GenericViewer.vue#L907)；[src/components/Viewer/GenericViewer.vue:1443](src/components/Viewer/GenericViewer.vue#L1443)；[src/components/Viewer/RelatedDiagramsFooter.vue:25](src/components/Viewer/RelatedDiagramsFooter.vue#L25)；[functions/api/architecture-tokens/related.ts:1](functions/api/architecture-tokens/related.ts#L1)。
-
 <a id="f46"></a>
-### F46 · Create 插入引导 — `creation-guidance`
-
-**能力**：说明如何从 Confluence 插入适用图表。
-
-**交互面**：`inline-viewer` G；`create-guide` ●；`page-editor-preview` G；`embedded-viewer` G。
-
-**契约与边界**：Lite、开关、支持类型、非 fullscreen 且正常操作行满足条件才有 Create 入口；打开指导模态框，不是直接在当前位置创建 custom content。showCreateGuide 未统一排除 isEmbedded；满足相同 Lite／类型／模式条件的 PEP 和文字 EV 也有接线。**待 UI 验证**入口在这两个宿主中是否可见，以及是否成功打开引导。
-
-**代码证据**：[src/components/Viewer/GenericViewer.vue:1138](src/components/Viewer/GenericViewer.vue#L1138)；[src/forgeIndex.ts:105](src/forgeIndex.ts#L105)；[src/features/createGuide/CreateGuideModal.vue:1](src/features/createGuide/CreateGuideModal.vue#L1)。[src/components/Viewer/GenericViewer.vue:1145](src/components/Viewer/GenericViewer.vue#L1145)。
+**F46 · Create 插入引导 — `creation-guidance`（已退役）**：2026-12-10 随 Create 引导（`create-guide-enabled` 开关，从未对客户开启）移除而删除，交互面 `create-guide`（CG）一并删除；编号保留不复用，其他编号不变。
 
 <a id="f47"></a>
 ### F47 · 宏内容清单、搜索与打开 — `diagram-discovery`
@@ -818,7 +795,7 @@
 
 **能力**：介绍类型、插入/创建/保存步骤，提供文档、视频和支持链接。
 
-**交互面**：`dashboard` ●；`get-started` ●；`home-feed` ●；`create-guide` ●。
+**交互面**：`dashboard` ●；`get-started` ●；`home-feed` ●。
 
 **契约与边界**：Dashboard 与 Admin Get Started 是两个入口、同一个 GetStarted 教程组件。其 createFirstDiagram 等方法没有可见模板绑定。Home 的 Flowchart/Graph/Sequence/OpenAPI 样例 accordion 提供截图与操作说明，Quick start 打开文档。
 
@@ -1181,6 +1158,24 @@
 
 **代码证据**：[functions/service/liteLicenceInactive.ts](functions/service/liteLicenceInactive.ts)；[functions/api/space-status.ts](functions/api/space-status.ts)；[src/composables/useCustomerSuccessService.ts](src/composables/useCustomerSuccessService.ts)；[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/components/Viewer/LicenseNoticeStrip.vue](src/components/Viewer/LicenseNoticeStrip.vue)；[src/features/liteLicenceInactive/state.ts](src/features/liteLicenceInactive/state.ts)。
 
+<a id="f81"></a>
+### F81 · 从链接定位到图 — `diagram-link-reveal`
+
+**能力**：页面 URL 带有指向某个宏的参数时，打开页面后该宏把页面滚动到自己并闪一次高亮框（与 byline“Add to page”放置后的定位用同一套 `revealThisMacro`／`followThisMacro`）。这是图上评论（issue #1047）的第一步：评论里的链接会带这些参数；本 PR 只做接收端，没有生成链接的入口。
+
+**交互面**：`inline-viewer` G（URL 带 `zenumlDiagram` 且 `zenumlLocal` 等于本宏 localId）。`fullscreen-viewer`、`editor`／`fullscreen-editor` 不定位（没有可滚动的页面，编辑器不能被移动）。
+
+**契约与边界**：
+- 链接格式：`<页面 URL>?zenumlDiagram=<customContentId>&zenumlLocal=<宏 localId>[&dv=<图版本>][&zn=<随机串>]`。每个宏从 `forgeContext.extension.location` 读页面 URL；Confluence 从 `viewpage.action?pageId=` 跳到带标题的 URL 时保留这些参数（lite-stg 2026-12-09 实测）。
+- 没有 `zenumlDiagram`（或为空）的 URL 不是我们的链接，不做任何事，即使 `zenumlLocal` 碰巧相同。`zenumlLocal` 不等于本宏 localId 的宏也不做任何事。
+- 普通页面加载只做一次字符串查找：不调用模式判断，不读写 sessionStorage，不加载定位代码（`revealDiagram` 动态加载只在匹配时发生）。
+- 每个标签页每个链接只定位一次：sessionStorage 键 `zenumlLinkReveal:<localId>|<zn 或 dv 或空>`；刷新同一链接不再闪，`zn` 不同的另一个链接会再次定位。
+- 不发埋点事件（`diagram_revealed` 只配对 byline 放置，不复用）。
+- 运行位置：`main()` 中查看器加载之后，与 feedback host 同一处；不放在 `loadHeavyComponents` 末尾，因为缓存命中的 sequence 图会在那之前返回。
+- **验证状态（本 PR）**：单元测试覆盖参数解析、非本宏与非我方链接、普通加载零开销、每标签页一次、编辑器与全屏不定位；UI 证据见 PR。
+
+**代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/utils/byline/revealDiagram.ts](src/utils/byline/revealDiagram.ts)。
+
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |
@@ -1193,7 +1188,7 @@
 | 后端路由 | 外部 Agent、OAuth、分享、writeback、附件等必须在 Pages allowlist 中；有函数文件不等于入口可路由。 | [public/_routes.json:1](public/_routes.json#L1) |
 | 查看器的实际模式门槛 | PEP 仅 isEditing 且无 configuring/inserting 可仍是 display 模式；Workspace hideHeader 预览另算。ADV 的 macroMode=viewer 即使承载 OpenAPI GenericViewer 也不显示通用工具栏。 | [src/model/ApWrapper2.ts:1510](src/model/ApWrapper2.ts#L1510)；[src/model/globals/forgeGlobal.ts:227](src/model/globals/forgeGlobal.ts#L227)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12) |
 | 数据与页面一致性 | 正文保存、PNG/JSON 附件、页面放置、索引、计数、后端镜像是不同完成条件；列表可能给出延迟/部分数据。 | [src/model/Attachment.ts:432](src/model/Attachment.ts#L432)；[src/components/PlanUsage/DiagramLocations.vue:202](src/components/PlanUsage/DiagramLocations.vue#L202)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:557](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L557) |
-| 后台运行面 | 安装/卸载、page capture、macro count、Full presence、Lite→Full conversion、architecture indexing、邮件/webhook 通常先作为前述能力的后端依赖记录；若其中某个对外入口有独立契约，且单列有助于界定 E2E 覆盖，则可登记为非 UI Interface，不因其属于后台就排除。 | [manifest.yml:726](manifest.yml#L726)；[src/full-presence.ts:1](src/full-presence.ts#L1)；[src/lite-full-conversion.ts:1](src/lite-full-conversion.ts#L1)；[functions/architecture-tokens/indexOnSave.ts:1](functions/architecture-tokens/indexOnSave.ts#L1) |
+| 后台运行面 | 安装/卸载、page capture、macro count、Full presence、Lite→Full conversion、邮件/webhook 通常先作为前述能力的后端依赖记录；若其中某个对外入口有独立契约，且单列有助于界定 E2E 覆盖，则可登记为非 UI Interface，不因其属于后台就排除。 | [manifest.yml:726](manifest.yml#L726)；[src/full-presence.ts:1](src/full-presence.ts#L1)；[src/lite-full-conversion.ts:1](src/lite-full-conversion.ts#L1) |
 
 ## 保留实现、源文漂移与尚未验证的边界
 

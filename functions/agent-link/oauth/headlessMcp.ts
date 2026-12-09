@@ -8,6 +8,7 @@
 // treated as headless, because that is the mode whose 401 carries the
 // discovery challenge: an unknown credential should teach the client how to
 // get a real one, not just refuse it.
+import { isUuid } from '../../utils/ids';
 
 import {
   authenticateHeadless,
@@ -614,11 +615,9 @@ export function outcomeOfToolError(failure: HeadlessToolError): McpToolOutcome {
 }
 
 /** Atlassian cloudIds are UUIDs; anything else is client free text and is dropped. */
-const CLOUD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function cloudIdOf(args: unknown): string | undefined {
   const value = ((args ?? {}) as { cloudId?: unknown }).cloudId;
-  return typeof value === 'string' && CLOUD_ID_RE.test(value) ? value : undefined;
+  return isUuid(value) ? value : undefined;
 }
 
 /**

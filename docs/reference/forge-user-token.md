@@ -4,7 +4,7 @@ Moved from the root `CLAUDE.md` on 2026-12-04; the rules stay there in short for
 
 ## Anonymous viewers get no Forge user token (guests: changed 2026-11-10/11)
 
-Forge omits `x-forge-oauth-user` on `invokeRemote` when no user is in session; the token is "only sent for invocations that have a user in session". Every backend endpoint that requires that header then fails: `magic-writeback`, `forge-upload-attachment`, `forge-custom-content`, `metrics-cache/snapshot`, `api/diagram-impact`, `api/architecture-tokens/related`. The FIT carries no account-type claim, so the backend can only observe "user token absent". Macros render for guests since ZEN-1170 (2026-05-22) and for anonymous visitors since `c7fb3658` (2026-10-06). Guests still save diagrams, because the frontend bridge (`requestConfluence`) runs as the guest.
+Forge omits `x-forge-oauth-user` on `invokeRemote` when no user is in session; the token is "only sent for invocations that have a user in session". Every backend endpoint that requires that header then fails: `magic-writeback`, `forge-upload-attachment`, `forge-custom-content`, `metrics-cache/snapshot`, `api/diagram-impact` (and, until its removal on 2026-12-09, `api/architecture-tokens/related`). The FIT carries no account-type claim, so the backend can only observe "user token absent". Macros render for guests since ZEN-1170 (2026-05-22) and for anonymous visitors since `c7fb3658` (2026-10-06). Guests still save diagrams, because the frontend bridge (`requestConfluence`) runs as the guest.
 
 **Before 2026-11-10/11 (observed):** unlicensed (guest) viewers got no token either. Atlassian's [unlicensed-users guide](https://developer.atlassian.com/platform/forge/access-to-forge-apps-for-unlicensed-users/) said Confluence guests "can't make asUser calls" (open suggestion [ECO-1450](https://jira.atlassian.com/browse/ECO-1450)). On 2026-10-08, on one Lite customer site, guests (real accounts, each confined to one space) produced ~95% of all `magic_writeback_completed` `unavailable` outcomes; `magic-writeback.ts` answered them with 401.
 
@@ -18,7 +18,7 @@ Forge omits `x-forge-oauth-user` on `invokeRemote` when no user is in session; t
 | That this change is what stopped the 403s. | Inferred |
 | Anonymous viewers still get no token. | Documented only; not measured |
 
-**Telemetry trap:** `callRemote` throws on any non-200, and `RelatedDiagramsFooter.vue` recorded every such throw as `error_kind: network`. Those ~19,000 "network" failures were HTTP 403. A fix is in progress in another PR; it is not fixed here yet.
+**Telemetry trap:** `callRemote` throws on any non-200, and the removed `RelatedDiagramsFooter.vue` recorded every such throw as `error_kind: network`. Those ~19,000 "network" failures were HTTP 403. Any new caller of `callRemote` that reports failures must read the HTTP status, not assume a network error.
 
 Rules:
 

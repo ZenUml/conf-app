@@ -1,4 +1,5 @@
 import { ForgeRequestError } from "@/utils/forgeRequestError";
+import { RemoteCallError } from "@/utils/remoteCallError";
 import { readResponseMeta, withResponseMeta } from "@/utils/responseMeta";
 
 export async function loadAllPaginatedData(requestFunc: any, initialUrl: string, consumer: (data: any) => void): Promise<void> {
@@ -127,10 +128,7 @@ export async function callRemote(
 
   const response = await forgeCallRemote(url, method, data);
   if (response.status !== 200 && response.status !== 201) {
-    const body = typeof response.body === 'string' ? response.body : JSON.stringify(response.body);
-    throw Object.assign(new Error(`HTTP ${response.status}: ${body || 'No body'}`), {
-      status: response.status,
-    });
+    throw new RemoteCallError(response.status, response.body);
   }
 
   return response.body;

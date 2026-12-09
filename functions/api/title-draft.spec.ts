@@ -46,20 +46,26 @@ describe('POST /api/title-draft', () => {
   });
   it('answers 400 for bad bodies', async () => {
     const bad: any[] = [
-      'not json', '{"pageId":"123"', { title }, { pageId: 'abc', title }, { pageId: '1'.repeat(31), title }, { pageId: 123, title },
+      'not json', '{"pageId":"123"', { title }, { pageId: 'abc', title }, { pageId: '1'.repeat(31), title }, { pageId: '1'.repeat(21), title }, { pageId: 123, title },
       { pageId: '123' }, { pageId: '123', title: '' }, { pageId: '123', title: 'x'.repeat(256) }, { pageId: '123', title: 5 },
       { pageId: '123', title, spaceName: 'x'.repeat(256) }, { pageId: '123', title, spaceName: 7 },
       { pageId: '123', title, spaceName: 'x'.repeat(2100) },
     ];
     for (const b of bad) expect((await invoke(request(b))).status, JSON.stringify(b).slice(0, 40)).toBe(400);
     expect((await invoke(request({ pageId: '123', title: 'x'.repeat(255) }))).status).toBe(200);
-    expect(rows()).toHaveLength(1);
+    // The shared Confluence id rule (#990): up to 20 digits.
+    expect((await invoke(request({ pageId: '1'.repeat(20), title }))).status).toBe(200);
+    expect(rows()).toHaveLength(2);
   });
   it('queues the first miss as pending', async () => {
     const res = await invoke();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'pending' });
     expect(rows()).toMatchObject([{ cloud_id: 'tenant-a', forge_app_id: 'app-a', page_id: '123', title, title_hash: hashOf(title), space_name: 'Payments', status: 'pending', mermaid: null }]);
+  });
+  it('stores title_hash as the full SHA-256 hex (known vector, shared sha256Hex #891)', async () => {
+    expect((await invoke(request({ pageId: '123', title: 'abc' }))).status).toBe(200);
+    expect(rows()[0].title_hash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
   it('answers pending again for a repeat without rewriting the row', async () => {
     await invoke();

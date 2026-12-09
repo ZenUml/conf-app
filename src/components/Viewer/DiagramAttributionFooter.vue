@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { DiagramAttribution } from '@/model/DiagramAttribution';
 import { forgeRequest } from '@/utils/requestUtil';
+import { RemoteCallError } from '@/utils/remoteCallError'
 import { getDiagramImpact, registerDiagramImpactView, type DiagramImpactSummary } from '@/services/DiagramImpact';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { DWELL_GATE_THRESHOLDS, qualifiesForDwell } from '@/components/Viewer/diagramDwellGate';
@@ -66,8 +67,7 @@ async function loadSummary() {
  * status, `network` for a fetch TypeError and `bridge_error` (with `error_name`) otherwise.
  */
 function registrationFailureDetail(error: unknown): { http_status?: number; error_code: string; error_name?: string } {
-  const status = (error as { status?: unknown } | null)?.status;
-  if (typeof status !== 'number') {
+  if (!(error instanceof RemoteCallError)) {
     // A fetch that never got a response is a TypeError. Anything else without a status was
     // rejected by the Forge bridge (a reserved 401, a non-JSON gateway body): not a dropped
     // connection, so it keeps its name instead.
@@ -75,9 +75,7 @@ function registrationFailureDetail(error: unknown): { http_status?: number; erro
     const name = error instanceof Error ? error.name : undefined;
     return { error_code: 'bridge_error', ...(name ? { error_name: name.slice(0, 64) } : {}) };
   }
-  const message = error instanceof Error ? error.message : '';
-  const code = message.match(/^HTTP \d+: \{"error":"([a-z_]{1,64})"\}$/)?.[1];
-  return { http_status: status, error_code: code ?? 'http_error' };
+  return { http_status: error.status, error_code: error.errorCode ?? 'http_error' };
 }
 
 async function qualify() {

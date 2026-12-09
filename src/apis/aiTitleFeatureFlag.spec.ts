@@ -55,7 +55,6 @@ vi.mock('@forge/bridge', () => ({
 import {
   isAiChatEnabled,
   isAiRepairEnabled,
-  isArchitectureTokensEnabled,
   resolveInsertHintRollout,
   isNoLicenseNoticeEnabled,
   isLocalFirstSyncEnabled,
@@ -176,29 +175,6 @@ describe('ai-chat-repair-enabled (retired)', () => {
   it('has no reader: the flag is no longer read by the app', async () => {
     const mod = await import('./aiTitleFeatureFlag')
     expect('isAiChatRepairEnabled' in mod).toBe(false)
-  })
-})
-
-describe('isArchitectureTokensEnabled', () => {
-  beforeEach(() => {
-    resetFeatureFlagsForTests()
-    forgeState.isForge = true
-    forgeState.context = {
-      cloudId: 'cloud-1',
-      accountId: 'account-1',
-      environmentType: 'STAGING',
-    }
-    featureFlagsState.instances = []
-    featureFlagsState.nextValue = true
-    featureFlagsState.initializeError = undefined
-    featureFlagsState.checkError = undefined
-  })
-
-  it('checks the Forge architecture-tokens-enabled flag with a false default', async () => {
-    await expect(isArchitectureTokensEnabled()).resolves.toBe(true)
-
-    const instance = featureFlagsState.instances[0]
-    expect(instance.checkFlag).toHaveBeenCalledWith('architecture-tokens-enabled', false)
   })
 })
 

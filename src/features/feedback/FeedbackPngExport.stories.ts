@@ -39,7 +39,6 @@ function configureProductionViewerFixture() {
       modal: { macroMode: 'fullscreen' },
     },
   }
-  globals.apWrapper.canUserEdit = async () => true
   globals.apWrapper.initializeContext = async () => undefined
   globals.apWrapper.getCurrentPage = async () => ({ title: 'Example page' }) as any
 

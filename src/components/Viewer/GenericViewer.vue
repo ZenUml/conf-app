@@ -123,7 +123,7 @@
                 :expires-at="agentLinkExpiresAt"
               />
             </div>
-            <div v-if="!isLoadFailed" class="viewer-top-actions" :class="{ 'viewer-top-actions--with-create': showCreateGuide }">
+            <div v-if="!isLoadFailed" class="viewer-top-actions">
               <!-- Inline Refined toggle (staged header): one pressed/unpressed
                    button instead of Fullscreen's two-segment switch. Same
                    availability gate. Stays visible at rest while pressed. -->
@@ -203,7 +203,7 @@
                    always labels it. Tooltip and accessible name say
                    "Connect MCP". -->
               <!-- The button test's pinned button (connectMcpPinned) renders at the
-                   right end of the row instead, before Create: visible at rest
+                   right end of the row instead: visible at rest
                    while its neighbours are hidden, it would otherwise float
                    mid-row. Moved in the DOM, not with CSS order, so Tab still
                    follows what is seen. -->
@@ -273,22 +273,6 @@
                   <path stroke-linecap="round" stroke-linejoin="round" :d="connectMcpIcon" />
                 </svg>
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
-              </button>
-              <!-- Create: opens the slash-command creation guide (src/features/createGuide).
-                   Last in the row and visible without hover — a discovery affordance. -->
-              <button
-                v-if="showCreateGuide"
-                type="button"
-                class="viewer-btn-ghost viewer-btn-create viewer-act-create"
-                aria-label="Create"
-                title="Add a diagram to this page"
-                aria-haspopup="dialog"
-                @click="openCreateGuide"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="viewer-icon">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                </svg>
-                <span class="viewer-btn-label">Create</span>
               </button>
             </div>
           </div>
@@ -403,29 +387,17 @@
             <!-- Canvas overlay anchor: a zero-height block between the diagram
                  and the footer row. Slot content (the Mermaid highlight feedback
                  pill) positions itself against this box, so it floats over the
-                 diagram's bottom edge, stays above the byline / related-diagrams
-                 row, and is never inside captureNode's export clone. Only
+                 diagram's bottom edge, stays above the byline row, and is never inside captureNode's export clone. Only
                  mounted when a parent fills the slot, so other diagram types'
                  DOM is unchanged. -->
             <div v-if="!isLoadFailed && $slots['viewer-canvas-overlay']" class="viewer-canvas-overlay">
               <slot name="viewer-canvas-overlay"></slot>
             </div>
             <div
-              v-if="!isLoadFailed && (diagramAttribution || (architectureTokensEnabled && showRelatedDiagrams))"
+              v-if="!isLoadFailed && diagramAttribution"
               class="viewer-footer-row"
             >
-              <RelatedDiagramsFooter
-                v-if="architectureTokensEnabled && showRelatedDiagrams"
-                :custom-content-id="relatedCustomContentId"
-                :ready="viewerLoadState === 'ready'"
-                :enabled="architectureTokensEnabled"
-                :surface="isFullscreenMode ? 'fullscreen' : 'viewer'"
-                :macro-type="diagramType === 'sequence' ? 'sequence' : 'mermaid'"
-                :svg-host="getCaptureNode"
-                :page-id="currentPageId"
-              />
               <DiagramAttributionFooter
-                v-if="diagramAttribution"
                 :attribution="diagramAttribution"
                 :macro-type="diagramType"
                 :ready="viewerLoadState === 'ready'"
@@ -576,7 +548,7 @@ import { useAgentLinkSession } from '@/composables/agentLink/useAgentLinkSession
 import { createBridgeOps, createUnwiredBridgeOps } from '@/composables/agentLink/bridgeOps'
 import { createForgeAgentLinkBridge } from '@/composables/agentLink/forgeBridge'
 import { readSession, readAnySession } from '@/composables/agentLink/sessionHandoff'
-import { isArchitectureTokensEnabled, isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
+import { isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { resolveLicenseNotice as evaluateLicenseNotice, readMockLicenseInactive } from '@/features/licenseNotice/licenseNotice'
 import { siteEnforcementNotice } from '@/features/licenseNotice/siteEnforcementNotice'
 import { isLiteLicenceInactiveDismissed } from '@/features/liteLicenceInactive/state'
@@ -584,8 +556,6 @@ import { loadLicenseNoticeEvidence } from '@/features/licenseNotice/loadEvidence
 import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
 import LicenseWatermark from '@/components/Viewer/LicenseWatermark.vue'
 import LicenseNoticeStrip from '@/components/Viewer/LicenseNoticeStrip.vue'
-import { createGuideVariant } from '@/features/createGuide/createGuideVariant'
-import { openCreateGuide } from '@/features/createGuide/openCreateGuide'
 import forgeGlobal, { getContext, openUrl } from '@/model/globals/forgeGlobal'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
@@ -594,12 +564,12 @@ import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDee
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
-import RelatedDiagramsFooter from '@/components/Viewer/RelatedDiagramsFooter.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
 import { isSavedRefusalTitle, visibleDiagramTitle } from '@/lib/aiTitleGuard.js'
 import DiagramViewport from '@/components/Viewer/DiagramViewport.vue'
 import { validateMagicArtifact } from '@/utils/magic/artifact'
 import { callRemote } from '@/utils/requestUtil'
+import { RemoteCallError } from '@/utils/remoteCallError'
 import { magicGenerationKey, readMagicPreference, readMagicFeedback, writeMagicPreference, writeMagicFeedback } from '@/utils/magic/localPreference'
 import { claimInlineMagicWriteback } from '@/utils/magic/inlineWriteback'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
@@ -634,10 +604,6 @@ const RENAME_INPUT_MIN_WIDTH_PX = 160
 const RENAME_INPUT_MAX_WIDTH_PX = 420
 const RENAME_INPUT_CHROME_PX = 18
 const SUPPORT_PORTAL_URL = 'https://zenuml.atlassian.net/servicedesk'
-
-function isMermaidSequenceSource(source) {
-  return /^\s*\uFEFF?\s*(?:---(?:\r?\n)[\s\S]*?(?:\r?\n)---\s*)?(?:(?:%%[^\r\n]*)(?:\r?\n|$)\s*)*sequenceDiagram(?:\s|$)/.test(source ?? '')
-}
 
 /**
  * Last-resort floor for an export-entry Fullscreen open. Every renderer now
@@ -691,7 +657,6 @@ export default {
   data: () => ({
     developerMode: readDeveloperMode(),
     zoomHeaderTarget: null,
-    canUserEdit: true,
     isHovering: false,
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
     // header, and what besides hover keeps its actions revealed.
@@ -734,7 +699,6 @@ export default {
     connectMcpOpenedAt: 0,
     // The client tab showing in the dialog, for its analytics rows.
     connectMcpClient: 'claude_code',
-    architectureTokensEnabled: false,
     // Full variant 'no active license' notice; resolved off the render path.
     licenseNoticeActive: false,
     // Lite per-site enforcement: { count, limit, stage } while the notice shows.
@@ -744,8 +708,6 @@ export default {
     licenseNoticeBasis: null,
     licenseNoticeRequestId: 0,
     licenseNoticeExpiryTimer: null,
-    createGuideFeatureEnabled: false,
-    createGuideImpressionTracked: false,
     agentLinkSession: null,
     loadFailedTelemetryEmitted: false,
     // Onboarding funnel "second diagram" prompt (SecondDiagramPrompt.vue):
@@ -822,7 +784,6 @@ export default {
     ThinkingOverlay,
     DiagramAttributionFooter,
     SecondDiagramPrompt,
-    RelatedDiagramsFooter,
     LicenseWatermark,
     LicenseNoticeStrip,
   },
@@ -853,7 +814,7 @@ export default {
         && (this.magicPreviousFeedback == null || this.magicFeedbackThanked);
     },
     // Only the parts of the header whose width depends on the stage; the rest
-    // (chips, Connect, Create, slot actions, page nav) is measured as-is.
+    // (chips, Connect, slot actions, page nav) is measured as-is.
     headerModel() {
       return {
         hasSource: this.showViewSource,
@@ -866,7 +827,7 @@ export default {
     },
     // Anything that changes the header's content without resizing the viewer.
     headerLayoutSignature() {
-      return JSON.stringify([this.title, this.headerModel, this.showCreateGuide, this.showAgentLinkConnect,
+      return JSON.stringify([this.title, this.headerModel, this.showAgentLinkConnect,
         this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed]);
     },
     moreMenuEntries() {
@@ -914,14 +875,6 @@ export default {
     },
     failedCustomContentId() {
       return getForgeCustomContentId();
-    },
-    showRelatedDiagrams() {
-      const isSupportedDiagram = this.diagramType === DiagramType.Sequence
-        || (this.diagramType === DiagramType.Mermaid && isMermaidSequenceSource(this.diagram?.mermaidCode));
-      return isSupportedDiagram && Boolean(this.relatedCustomContentId);
-    },
-    relatedCustomContentId() {
-      return getForgeCustomContentId() ?? this.diagramAttribution?.customContentId ?? '';
     },
     currentPageId() {
       return window.forgeGlobal?.forgeContext?.extension?.content?.id ?? undefined;
@@ -983,7 +936,7 @@ export default {
       // user to the page editor never appears.
       // Snapshot fallback: same surface — Edit is shown disabled with a
       // "cached copy" tooltip (see editDisabledReason).
-      return this.canUserEdit && (isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback);
+      return isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback;
     },
     recoveredFromOrphanMessage() {
       // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
@@ -1037,7 +990,7 @@ export default {
       if (this.hideEdit || this.isFullscreenMode || this.isEmbedded || this.isLoadFailed) return false;
       if (this.diagramType !== DiagramType.Sequence && this.diagramType !== DiagramType.Mermaid) return false;
       if (!this.magicIdentityReady || !this.currentAccountId) return false;
-      if (!this.canUserEdit || !this.isCustomContent || !this.diagram?.id) return false;
+      if (!this.isCustomContent || !this.diagram?.id) return false;
       return !this.editDisabledReason;
     },
     // Live Agent Link MVP scope (design §11/§12): agent-native DSL types only.
@@ -1054,8 +1007,8 @@ export default {
     connectMcpSupported() {
       return !!this.diagramType && this.diagramType !== DiagramType.Unknown;
     },
-    // View Source (#333): text types only. NOT gated on canUserEdit — the
-    // audience includes readers without edit permission. OpenAPI added
+    // View Source (#333): text types only. Not gated on edit permission — the
+    // audience includes readers without it. OpenAPI added
     // 2026-11-18 (P4): readers opened the editor only to read the spec. The
     // panel shows the stored text unchanged (YAML or JSON). Graph (DrawIO XML)
     // and AsyncAPI (own viewer) stay out.
@@ -1113,7 +1066,7 @@ export default {
       };
     },
     // Treatment arm, inline, for viewers who can edit the page (Confluence's
-    // answer, not the canUserEdit() stub): visible at rest, like a pinned Edit.
+    // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
       return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
@@ -1144,7 +1097,6 @@ export default {
     showFullscreenMcpCard() {
       return this.showAgentLinkConnect
         && this.isFullscreenMode
-        && !!this.canUserEdit
         && this.isDisplayMode
         && !this.hideHeader
         && !this.isLoadFailed
@@ -1166,24 +1118,6 @@ export default {
         pageId: this.currentPageId ? String(this.currentPageId) : '',
         contentId: getForgeCustomContentId() ?? this.diagram?.id ?? '',
       };
-    },
-    createGuideVariant() {
-      return createGuideVariant(this.diagramType);
-    },
-    // Lite only: the recorded guides show the Lite macro titles. Users who cannot edit the
-    // page cannot insert a macro, so the guide would teach a dead end. The first three gates are
-    // the action row's own, so the impression never counts a viewer whose row is not rendered
-    // (editor preview, macro configuration, load failure).
-    showCreateGuide() {
-      return this.isDisplayMode
-        && !this.hideHeader
-        && !this.isLoadFailed
-        && (this.createGuideFeatureEnabled || import.meta.env.DEV)
-        && !!forgeGlobal.isLite
-        && this.createGuideVariant !== null
-        && !!this.canUserEdit
-        && !this.hideEdit
-        && !this.isFullscreenMode;
     },
     // Collapsed (non-fullscreen) "● live" indicator (design §3 decision #8).
     showAgentLinkBadge() {
@@ -1296,19 +1230,6 @@ export default {
     relationshipHighlights() {
       this.clearMagicHighlights();
       if (this.magicActive) this.$nextTick(this.installMagicHighlights);
-    },
-    showCreateGuide: {
-      immediate: true,
-      handler(shown) {
-        if (!shown || this.createGuideImpressionTracked) return;
-        this.createGuideImpressionTracked = true;
-        trackAnalyticsEvent('create_guide_impression', {
-          feature_area: 'macro',
-          surface: 'viewer',
-          macro_type: this.diagramType ?? 'none',
-          create_guide_variant: this.createGuideVariant,
-        });
-      },
     },
     headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1471,11 +1392,6 @@ export default {
       this.exportAutoOpenTimer = setTimeout(this.openExportOnce, EXPORT_AUTO_OPEN_FALLBACK_MS);
     }
     try {
-      this.canUserEdit = await globals.apWrapper.canUserEdit();
-    } catch (e) {
-      console.error('canUserEdit failed', e);
-    }
-    try {
       // SecondDiagramPrompt's author-match display condition — fails closed
       // (stays null) on any resolve error, which the prompt already treats
       // as "not the creator".
@@ -1499,12 +1415,6 @@ export default {
       this.mcpPromoState = createMcpPromoState(promoScope);
       this.mcpPromoAllowed = this.mcpPromoState.canShow();
     }
-    try {
-      this.architectureTokensEnabled = await isArchitectureTokensEnabled();
-    } catch {
-      this.architectureTokensEnabled = false;
-    }
-    this.createGuideFeatureEnabled = await isCreateGuideEnabled();
     // Live Agent Link real bridge (design §4.2/§4.4): when relay sessions are
     // on and a real Forge-bridge context (globals.apWrapper) is available,
     // swap the placeholder for the ApWrapper2-backed bridge so writeDiagram
@@ -1772,12 +1682,10 @@ export default {
       } catch (error) {
         // Original remains usable when optional delivery is unavailable. Only a
         // status code is kept; never the error text.
-        const message = error instanceof Error ? error.message : '';
-        const status = /^HTTP (\d{3})/.exec(message)?.[1];
         // The backend answers 403 { error: 'no_user_credential' } when Forge sent
         // no user token. Check it before the generic status mapping.
-        if (message.includes('no_user_credential')) reason = 'no_user_credential';
-        else reason = status ? `remote_${status}` : 'client_exception';
+        if (!(error instanceof RemoteCallError)) reason = 'client_exception';
+        else reason = error.errorCode === 'no_user_credential' ? 'no_user_credential' : `remote_${error.status}`;
       }
       finally {
         // Inline, a miss is the common no-op answer; only real deliveries and
@@ -2025,7 +1933,7 @@ export default {
     // Picks the smallest collapse stage at which the title shows enough of
     // itself (viewerHeaderLayout.ts). Only the stage-dependent controls are
     // modelled; everything else in the row is read off the DOM as it stands,
-    // so chips, Connect, Create and slot actions are accounted for exactly.
+    // so chips, Connect and slot actions are accounted for exactly.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
       const root = this.$refs.viewerRoot;
@@ -2440,14 +2348,13 @@ export default {
       this.openViewSource();
     },
     // View Source panel (#333). Uses in-memory diagram DSL — no refetch.
-    // Available to all viewers; do not gate on canUserEdit.
+    // Available to all viewers; do not gate on edit permission.
     openViewSource(actionLocation) {
       this.showSourcePanel = true;
       trackAnalyticsEvent('viewer_source_opened', {
         feature_area: 'macro',
         surface: 'viewer',
         macro_type: this.diagramType ?? 'none',
-        has_edit_permission: !!this.canUserEdit,
         is_fullscreen: !!this.isFullscreenMode,
         ...(actionLocation ? { action_location: actionLocation } : {}),
       });
@@ -2461,7 +2368,6 @@ export default {
         feature_area: 'macro',
         surface: 'viewer',
         macro_type: this.diagramType ?? 'none',
-        has_edit_permission: !!this.canUserEdit,
         outcome: 'copied',
         copy_source: 'view_source',
         ...(attribution ? { copy_id: attribution.copy_id } : {}),
@@ -2643,13 +2549,6 @@ export default {
         return;
       }
       this.fullscreen({ openExport: true, actionLocation });
-    },
-    openCreateGuide() {
-      openCreateGuide({
-        variant: this.createGuideVariant,
-        macroType: this.diagramType ?? 'none',
-        hasEditPermission: !!this.canUserEdit,
-      });
     },
     fullscreen(options = {}) {
       const openExport = options.openExport === true;
@@ -3254,16 +3153,15 @@ export default {
   flex-shrink: 0;
 }
 /* Inline reveal, per control: hidden until hover, keyboard focus inside the
-   macro, or an open header menu (headerRevealed). Create (a discovery
-   affordance), the page navigation and a pressed Refined toggle stay visible
-   at rest. Opacity only — a hidden control still takes focus, which reveals. */
+   macro, or an open header menu (headerRevealed). The page navigation and a
+   pressed Refined toggle stay visible at rest. Opacity only — a hidden control still takes focus, which reveals. */
 .viewer-top-actions > * { transition: opacity 200ms ease; }
-.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-btn-create):not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
+.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
   opacity: 0;
 }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:
    Refined, page nav, slot actions, Source, Connect MCP, |, More,
-   Edit, Fullscreen, Create. */
+   Edit, Fullscreen. */
 
 .viewer-header-sep {
   flex-shrink: 0;
@@ -3309,13 +3207,6 @@ export default {
 .viewer-refined-toggle--pressed:hover { background: var(--magic-primary-hover); }
 .viewer-refined-toggle:focus-visible { outline: 2px solid var(--magic-primary); outline-offset: 2px; }
 .viewer-refined-toggle:disabled { opacity: .5; cursor: not-allowed; }
-
-.viewer-btn-create {
-  color: #0052CC;
-  background: #F0F6FF;
-  border-color: #B3D4FF;
-}
-.viewer-btn-create:hover { background: #DEEBFF; border-color: #85B8FF; }
 
 
 .magic-feedback {

@@ -48,7 +48,9 @@ export function summarize(manifest) {
   return {
     licensing: manifest.app?.licensing?.enabled === true,
     modules,
-    remotes: sorted((manifest.remotes ?? []).map((remote) => `${remote.key}: ${sorted(remote.operations ?? []).join(', ')}`)),
+    // Each remote as declared: a dropped storage declaration (#383/#460), baseUrl or auth
+    // token is a per-variant change the snapshot must show.
+    remotes: [...(manifest.remotes ?? [])].sort((a, b) => a.key.localeCompare(b.key)),
     scopes: sorted(manifest.permissions?.scopes ?? []),
     external,
     content: manifest.permissions?.content ?? null,

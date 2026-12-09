@@ -1,3 +1,5 @@
+import { toClientDomain } from '../../../src/lib/clientDomain';
+import { sha256Hex } from '../../../src/lib/sha256Hex';
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain } from '../../utils/dbUtils';
 import {
   fitInvocationSource,
@@ -135,20 +137,6 @@ export function errorResponse(error: unknown): Response {
   return json({ error: 'Internal Server Error' }, { status: 500, headers: NO_STORE_HEADERS });
 }
 
-export function normalizeClientDomain(value: string): string {
-  const trimmed = value.trim().toLowerCase();
-  if (!trimmed) return '';
-  let hostname = trimmed;
-  try {
-    hostname = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname;
-  } catch {
-    // Keep the original compatibility key when it is not URL-shaped.
-  }
-  return hostname.endsWith('.atlassian.net')
-    ? hostname.slice(0, -'.atlassian.net'.length)
-    : hostname;
-}
-
 export function productTypeForAppId(appId: string): ProductType | undefined {
   return APP_PRODUCTS[appId.split('/').pop() || appId];
 }
@@ -165,11 +153,18 @@ function productTypeFromAddonKey(addonKey: string): ProductType | undefined {
 async function resolveClientDomain(
   env: SnapshotEnv,
   fit: Pick<VerifiedForgeFit, 'cloudId' | 'forgeAppAri' | 'forgeAppId'>,
+  siteUrl: string | undefined,
 ): Promise<string> {
+  // The verified FIT's siteUrl is the same value the auth middleware upserts
+  // into AtlassianInstance on every macro request, so reading it back from D1
+  // added nothing but a dependency: whenever another reader stalled the
+  // production D1, every /metrics-cache call failed with 500 (item 244).
+  const fromFit = siteUrl ? toClientDomain(siteUrl) : '';
+  if (fromFit) return fromFit;
   const raw = await getAtlassianInstanceClientDomain(env.DB, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppAri, fit.cloudId)
     || await getForgeInstallationClientDomain(env.DB, fit.forgeAppId, fit.cloudId);
-  const domain = raw ? normalizeClientDomain(raw) : '';
+  const domain = raw ? toClientDomain(raw) : '';
   if (!domain) {
     throw new HttpError(403, 'Authenticated installation domain is unresolved');
   }
@@ -184,7 +179,7 @@ function rejectSpoofedIdentity(
   const url = new URL(request.url);
   const domainHint = url.searchParams.get('domain')
     ?? (typeof body?.domain === 'string' ? body.domain : undefined);
-  if (domainHint && normalizeClientDomain(domainHint) !== context.clientDomain) {
+  if (domainHint && toClientDomain(domainHint) !== context.clientDomain) {
     throw new HttpError(403, 'Request domain does not match authenticated installation');
   }
 
@@ -288,7 +283,11 @@ export async function authenticateMetricsRequest(
     forgeAppAri: verifiedContext.forgeAppAri || `ari:cloud:ecosystem::app/${appId}`,
     forgeAppId: appId,
   };
-  const clientDomain = await resolveClientDomain(env, normalizedFit);
+  const fitSiteUrl = fit?.payload?.context?.siteUrl;
+  const siteUrl = options.forgeContext
+    ? verifiedContext.siteUrl
+    : (typeof fitSiteUrl === 'string' ? fitSiteUrl : undefined);
+  const clientDomain = await resolveClientDomain(env, normalizedFit, siteUrl);
   const environment = verifiedContext.environmentType || env.ENVIRONMENT || 'unknown';
   if (
     env.EXPECTED_FORGE_ENVIRONMENT_TYPE
@@ -437,12 +436,6 @@ export function assertCounts(metrics: MacroCounts): void {
   }
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 export function boundedString(value: unknown, allowed: readonly string[], fallback: string): string {
   return typeof value === 'string' && allowed.includes(value) ? value : fallback;

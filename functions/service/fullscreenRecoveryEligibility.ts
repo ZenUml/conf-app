@@ -1,8 +1,9 @@
+import { toClientDomain } from '../../src/lib/clientDomain';
+import { licenseKey } from '../api/space-license';
 import {
   getAtlassianInstanceClientDomain,
   getForgeInstallationClientDomain,
 } from '../utils/dbUtils';
-import { normalizeClientDomain } from '../metrics-cache/snapshot/common';
 import type { RecoveryEnv, RecoveryIdentity, RecoveryPolicy } from './fullscreenRecoveryService';
 
 export const FULLSCREEN_RECOVERY_MACROS_LIMIT = 100;
@@ -34,7 +35,7 @@ export async function resolveSiteDomain(
   const rawDomain = await getAtlassianInstanceClientDomain(db, identity.cloudId)
     || await getForgeInstallationClientDomain(db, appAri, identity.cloudId)
     || await getForgeInstallationClientDomain(db, identity.forgeAppId, identity.cloudId);
-  const domain = rawDomain ? normalizeClientDomain(rawDomain) : '';
+  const domain = rawDomain ? toClientDomain(rawDomain) : '';
   return /^[a-z0-9][a-z0-9-]{0,126}$/.test(domain) ? domain : '';
 }
 
@@ -60,8 +61,8 @@ export async function recoveryEligibility(
     if (count < FULLSCREEN_RECOVERY_MACROS_LIMIT) return 'disabled';
 
     const [userRaw, spaceRaw, exemptionRaw] = await Promise.all([
-      env.SPACE_LICENSE_KV.get(`license:${identity.cloudId}:${spaceKey}:${identity.accountId}`),
-      env.SPACE_LICENSE_KV.get(`license:${identity.cloudId}:${spaceKey}`),
+      env.SPACE_LICENSE_KV.get(licenseKey(identity.cloudId, spaceKey, identity.accountId)),
+      env.SPACE_LICENSE_KV.get(licenseKey(identity.cloudId, spaceKey)),
       env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
     ]);
     const userPaid = paidLicense(userRaw, now);

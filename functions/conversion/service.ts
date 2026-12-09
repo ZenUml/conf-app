@@ -29,6 +29,7 @@ import { json } from '../OkResponse';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import type { AnalyticsEventName } from '../service/analyticsTypes';
+import { isConfluenceId } from '../utils/ids';
 
 export type ConversionEnv = SnapshotEnv;
 
@@ -225,7 +226,7 @@ export async function handleBodies(
       jobId?: unknown;
     } | null;
     const ids = Array.isArray(body?.contentIds)
-      ? body!.contentIds.filter((v): v is string => typeof v === 'string' && /^\d+$/.test(v))
+      ? body!.contentIds.filter(isConfluenceId) // best effort: invalid entries are dropped, not rejected
       : [];
     if (ids.length === 0) throw new HttpError(400, 'contentIds required');
     if (ids.length > MAX_BODY_IDS) throw new HttpError(400, `contentIds > ${MAX_BODY_IDS}`);

@@ -152,10 +152,11 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
       contentType: 'application/json',
     });
   } catch (e) {
-    // callRemote throws on a non-2xx transport response (e.g. the function
-    // itself 500'd); normalise so the failure is labelled consistently, same
-    // as Attachment.ts's uploadAttachmentViaApp.
-    throw new Error(`snapshot upload transport error: ${(e as Error)?.message ?? e}`);
+    // callRemote throws a RemoteCallError on a non-2xx transport response
+    // (e.g. the function itself 500'd); normalise so the failure is labelled
+    // consistently, same as Attachment.ts's uploadAttachmentViaApp. The cause
+    // keeps its status for snapshotSkipReason.
+    throw new Error(`snapshot upload transport error: ${(e as Error)?.message ?? e}`, { cause: e });
   }
   const result: any = typeof raw === 'string' ? JSON.parse(raw) : raw;
   if (!result?.ok) {
@@ -186,9 +187,9 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
  *   publish (same benign 404 the PNG backup recovers from).
  *
  * Returns `undefined` for anything else (5xx, transport error, unexpected) —
- * those remain genuine `snapshot_create_failed` failures. Reads a numeric
- * `.status` off the error when present (set by `uploadSnapshot`), falling back
- * to parsing `HTTP <nnn>` from the message.
+ * those remain genuine `snapshot_create_failed` failures. Reads the `.status`
+ * `uploadSnapshot` sets on a backend answer, or the status of the
+ * RemoteCallError it wraps as `cause` on a transport answer.
  */
 /**
  * Build the analytics failure fields for a snapshot write error (#398).
@@ -227,11 +228,8 @@ export function snapshotFailureDetail(e: unknown): {
 export function snapshotSkipReason(
   e: unknown,
 ): 'no_write_permission' | 'page_not_published' | undefined {
-  let status = (e as { status?: number } | undefined)?.status;
-  if (typeof status !== 'number' || status === 0) {
-    const m = /HTTP (\d{3})/.exec(String(e instanceof Error ? e.message : e));
-    status = m ? Number(m[1]) : undefined;
-  }
+  const err = e as { status?: number; cause?: { status?: number } } | undefined;
+  const status = err?.status ?? err?.cause?.status;
   if (status === 401 || status === 403) return 'no_write_permission';
   if (status === 404) return 'page_not_published';
   return undefined;

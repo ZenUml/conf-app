@@ -20,7 +20,6 @@ function configureEditor() {
     moduleKey: 'zenuml-sequence-macro-lite',
     extension: { modal: { macroMode: 'editor' }, macro: { isConfiguring: true } },
   }
-  globals.apWrapper.canUserEdit = async () => true
 }
 
 type Story = StoryObj<typeof FeedbackHost>

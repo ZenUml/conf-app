@@ -56,6 +56,29 @@ describe('createSafeStorage over a working store', () => {
     circular.self = circular;
     expect(t.setJson('k', circular)).toBe(false);
   });
+
+  it('treats a throwing validate like a failed one: drops the entry, returns undefined', () => {
+    const store = memory();
+    store.setItem('k', 'null');
+    const t = createSafeStorage(() => store);
+    const reads = (v: unknown): v is { users: object } => typeof (v as { users: unknown }).users === 'object';
+    expect(() => t.getJson('k', reads)).not.toThrow();
+    store.setItem('k', 'null');
+    expect(t.getJson('k', reads)).toBeUndefined();
+    expect(store.getItem('k')).toBeNull();
+  });
+
+  it.each([
+    ['undefined', undefined],
+    ['a function', () => 1],
+    ['a symbol', Symbol('s')],
+  ])('returns false for %s and keeps the previous value', (_label, value) => {
+    const store = memory();
+    store.setItem('k', '{"n":1}');
+    const t = createSafeStorage(() => store);
+    expect(t.setJson('k', value)).toBe(false);
+    expect(store.getItem('k')).toBe('{"n":1}');
+  });
 });
 
 describe('createSafeStorage when storage throws', () => {

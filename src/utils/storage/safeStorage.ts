@@ -74,19 +74,30 @@ export function createSafeStorage(resolve: () => Storage): SafeStorage {
         remove(key);
         return undefined;
       }
-      if (validate && !validate(parsed)) {
+      let valid = true;
+      if (validate) {
+        try {
+          valid = validate(parsed);
+        } catch {
+          valid = false;
+        }
+      }
+      if (!valid) {
         remove(key);
         return undefined;
       }
       return parsed as T;
     },
     setJson(key: string, value: unknown): boolean {
-      let raw: string;
+      let raw: string | undefined;
       try {
         raw = JSON.stringify(value);
       } catch {
         return false;
       }
+      // undefined, a function or a symbol stringify to undefined; storage would
+      // coerce it to the invalid JSON "undefined" and overwrite a valid entry.
+      if (raw === undefined) return false;
       return setString(key, raw);
     },
   };

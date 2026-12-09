@@ -8,6 +8,7 @@
 // 40-101 (Ticket interface, b64url helpers, hmac/sha256, imgKeyFor,
 // timingSafeEqual), 105-117 (verifyToken), 318-338 (imageFresh, isTicket,
 // SUBDOMAIN_RE), plus `signTicket` moved from functions/deeplink-ticket.ts.
+import { isConfluenceId } from "./ids";
 
 export interface Env {
   DEEPLINK_KV?: KVNamespace;
@@ -74,10 +75,8 @@ export function isTicket(value: unknown): value is Ticket {
     !!t &&
     typeof t.d === "string" &&
     SUBDOMAIN_RE.test(t.d) &&
-    typeof t.p === "string" &&
-    /^\d+$/.test(t.p) &&
-    typeof t.c === "string" &&
-    /^\d+$/.test(t.c) &&
+    isConfluenceId(t.p) &&
+    isConfluenceId(t.c) &&
     typeof t.m === "number" &&
     Number.isFinite(t.m)
   );

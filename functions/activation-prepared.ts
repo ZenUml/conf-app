@@ -1,6 +1,7 @@
 import { OkResponse, response } from "./OkResponse";
 import { captureError } from "./utils/sentry";
 import type { ForgeRequestData } from "./utils/authenticate";
+import { isConfluenceId } from "./utils/ids";
 
 // Backend for the `zenuml-byline-newuser` activation nudge (byline-activation
 // spec). Backs the `zenuml-prepared-diagram` content property: the frontend
@@ -23,7 +24,6 @@ export interface Env {
   DB: D1Database;
 }
 
-const DIGITS_RE = /^\d+$/;
 const MAX_TITLE_CHARS = 300;
 const MAX_DIAGRAM_SOURCE_BYTES = 100 * 1024;
 
@@ -69,7 +69,7 @@ export const onRequest = async ({
 async function handleGet(request: Request, env: Env, cloudId: string) {
   const url = new URL(request.url);
   const pageId = url.searchParams.get("pageId") || "";
-  if (!DIGITS_RE.test(pageId)) {
+  if (!isConfluenceId(pageId)) {
     return response(400, "pageId must be a numeric string");
   }
 
@@ -111,7 +111,7 @@ async function handlePost(request: Request, env: Env, cloudId: string, appId: st
   }
 
   const pageId = typeof body.pageId === "string" ? body.pageId : "";
-  if (!DIGITS_RE.test(pageId)) {
+  if (!isConfluenceId(pageId)) {
     return response(400, "pageId must be a numeric string");
   }
 

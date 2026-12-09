@@ -24,12 +24,18 @@ export const WARN_AT = 70;
 const WAITING = new Set(['pending', 'queued', 'waiting', 'requested']);
 const sha = value => /^[a-f0-9]{40}$/.test(String(value));
 
-export function planCancellations({ pr, headSha, open, runs }) {
+// GitHub lists only open PRs in a run's `pull_requests`, so a closed PR's runs
+// are found by its head branch instead (run 48197400945 after PR #1537 closed).
+const ofPull = (run, number, headRef, open) => run.pull_requests?.length
+  ? run.pull_requests.some(pull => pull.number === number)
+  : !open && Boolean(headRef) && run.head_branch === headRef;
+
+export function planCancellations({ pr, headSha, headRef, open, runs }) {
   const number = Number(pr);
   if (!Number.isInteger(number) || number < 1 || !sha(headSha)) return [];
   const waiting = runs
     .filter(run => run.event === 'pull_request' && Number(run.run_attempt) === 1 && WAITING.has(run.status)
-      && run.pull_requests?.some(pull => pull.number === number))
+      && ofPull(run, number, headRef, open))
     .sort((a, b) => a.id - b.id);
   if (!open) return waiting.map(run => ({ id: run.id, reason: 'pr-closed' }));
   const current = waiting.filter(run => run.head_sha === headSha);
@@ -41,7 +47,7 @@ export function planCancellations({ pr, headSha, open, runs }) {
 export async function dedupe({ pr, fetchPull, listWaitingRuns, getRun, cancelRun, countWaiting, log = console.log, summary = () => {} }) {
   const pull = await fetchPull(pr);
   const runs = await listWaitingRuns(pull.head.ref);
-  const plan = planCancellations({ pr, headSha: pull.head.sha, open: pull.state === 'open', runs });
+  const plan = planCancellations({ pr, headSha: pull.head.sha, headRef: pull.head.ref, open: pull.state === 'open', runs });
   const cancelled = [];
   for (const item of plan) {
     try {

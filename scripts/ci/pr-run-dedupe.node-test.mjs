@@ -4,8 +4,8 @@ import { dedupe, planCancellations } from './pr-run-dedupe.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
-const run = (id, over = {}) => ({ id, event: 'pull_request', status: 'pending', run_attempt: 1, head_sha: HEAD, pull_requests: [{ number: 7 }], ...over });
-const plan = (runs, over = {}) => planCancellations({ pr: 7, headSha: HEAD, open: true, runs, ...over });
+const run = (id, over = {}) => ({ id, event: 'pull_request', status: 'pending', run_attempt: 1, head_sha: HEAD, head_branch: 'feature', pull_requests: [{ number: 7 }], ...over });
+const plan = (runs, over = {}) => planCancellations({ pr: 7, headSha: HEAD, headRef: 'feature', open: true, runs, ...over });
 
 test('a queued run of a head the PR has moved past is cancelled', () => {
   assert.deepEqual(plan([run(1, { head_sha: OLD }), run(2)]), [{ id: 1, reason: 'stale-head' }]);
@@ -33,6 +33,15 @@ test('manual dispatches, re-run attempts and other PRs are left alone', () => {
 test('a closed PR has every queued run cancelled, because the gate would fail them', () => {
   assert.deepEqual(plan([run(1), run(2, { head_sha: OLD }), run(3, { status: 'in_progress' })], { open: false }),
     [{ id: 1, reason: 'pr-closed' }, { id: 2, reason: 'pr-closed' }]);
+});
+
+test('runs of a closed PR lose their pull_requests link, so the PR branch identifies them', () => {
+  // Seen on run 48197400945 (PR #1537 closed): pull_requests became [] while the run still waited.
+  const orphan = over => run(1, { pull_requests: [], ...over });
+  assert.deepEqual(plan([orphan(), run(2, { pull_requests: [{ number: 8 }] }), orphan({ id: 3, head_branch: 'other' })], { open: false }),
+    [{ id: 1, reason: 'pr-closed' }]);
+  // An open PR's runs carry the link; an unlinked run on its branch is not assumed to be its own.
+  assert.deepEqual(plan([orphan({ head_sha: OLD }), run(2)]), []);
 });
 
 test('without a valid PR number or head nothing is cancelled', () => {

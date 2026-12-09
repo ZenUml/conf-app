@@ -3,7 +3,6 @@ import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyE
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
 import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
-import { CREATE_GUIDE_MACRO_MODE } from '@/features/createGuide/constants';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
 import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, openModal, isInserting, isConfiguring, isFullscreenMode, isExportEntry } from '@/model/globals/forgeGlobal';
@@ -124,14 +123,6 @@ async function initializeCriticalPath() {
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
     mountFeedbackModal(context);
-    return { macroData: null, feedbackHandled: true };
-  }
-
-  // Viewer Create's slash-command guide (src/features/createGuide). Same early exit as
-  // feedback: `feedbackHandled` makes main() skip the viewer, editor and feedback host.
-  if (context.extension?.modal?.macroMode === CREATE_GUIDE_MACRO_MODE) {
-    const { mountCreateGuideModal } = await import('@/features/createGuide/mountCreateGuide');
-    mountCreateGuideModal(context);
     return { macroData: null, feedbackHandled: true };
   }
 

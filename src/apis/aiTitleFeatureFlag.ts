@@ -4,7 +4,6 @@ import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
 const AI_REPAIR_FLAG_ID = 'ai-repair-enabled'
-const CREATE_GUIDE_FLAG_ID = 'create-guide-enabled'
 const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
@@ -101,22 +100,6 @@ export async function isAiChatEnabled(): Promise<boolean> {
     return await client.checkFlag(AI_CHAT_FLAG_ID, false)
   } catch (error) {
     console.error('Failed to load AI Chat feature flag:', error)
-    return false
-  }
-}
-
-/**
- * Viewer "Create" button that opens the slash-command creation guide
- * (src/features/createGuide). Fail-closed: a missing flag or a lookup error hides it.
- */
-export async function isCreateGuideEnabled(): Promise<boolean> {
-  if (!forgeGlobal.isForge) return false
-
-  try {
-    const client = await getFeatureFlagsClient()
-    return await client.checkFlag(CREATE_GUIDE_FLAG_ID, false)
-  } catch (error) {
-    console.error('Failed to load Create guide feature flag:', error)
     return false
   }
 }

@@ -123,7 +123,7 @@
                 :expires-at="agentLinkExpiresAt"
               />
             </div>
-            <div v-if="!isLoadFailed" class="viewer-top-actions" :class="{ 'viewer-top-actions--with-create': showCreateGuide }">
+            <div v-if="!isLoadFailed" class="viewer-top-actions">
               <!-- Inline Refined toggle (staged header): one pressed/unpressed
                    button instead of Fullscreen's two-segment switch. Same
                    availability gate. Stays visible at rest while pressed. -->
@@ -203,7 +203,7 @@
                    always labels it. Tooltip and accessible name say
                    "Connect MCP". -->
               <!-- The button test's pinned button (connectMcpPinned) renders at the
-                   right end of the row instead, before Create: visible at rest
+                   right end of the row instead: visible at rest
                    while its neighbours are hidden, it would otherwise float
                    mid-row. Moved in the DOM, not with CSS order, so Tab still
                    follows what is seen. -->
@@ -273,22 +273,6 @@
                   <path stroke-linecap="round" stroke-linejoin="round" :d="connectMcpIcon" />
                 </svg>
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
-              </button>
-              <!-- Create: opens the slash-command creation guide (src/features/createGuide).
-                   Last in the row and visible without hover — a discovery affordance. -->
-              <button
-                v-if="showCreateGuide"
-                type="button"
-                class="viewer-btn-ghost viewer-btn-create viewer-act-create"
-                aria-label="Create"
-                title="Add a diagram to this page"
-                aria-haspopup="dialog"
-                @click="openCreateGuide"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="viewer-icon">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                </svg>
-                <span class="viewer-btn-label">Create</span>
               </button>
             </div>
           </div>
@@ -564,7 +548,7 @@ import { useAgentLinkSession } from '@/composables/agentLink/useAgentLinkSession
 import { createBridgeOps, createUnwiredBridgeOps } from '@/composables/agentLink/bridgeOps'
 import { createForgeAgentLinkBridge } from '@/composables/agentLink/forgeBridge'
 import { readSession, readAnySession } from '@/composables/agentLink/sessionHandoff'
-import { isCreateGuideEnabled, isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
+import { isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import { resolveLicenseNotice as evaluateLicenseNotice, readMockLicenseInactive } from '@/features/licenseNotice/licenseNotice'
 import { siteEnforcementNotice } from '@/features/licenseNotice/siteEnforcementNotice'
 import { isLiteLicenceInactiveDismissed } from '@/features/liteLicenceInactive/state'
@@ -572,8 +556,6 @@ import { loadLicenseNoticeEvidence } from '@/features/licenseNotice/loadEvidence
 import { currentLicenseNoticeOccurrence } from '@/features/licenseNotice/noticeOccurrence'
 import LicenseWatermark from '@/components/Viewer/LicenseWatermark.vue'
 import LicenseNoticeStrip from '@/components/Viewer/LicenseNoticeStrip.vue'
-import { createGuideVariant } from '@/features/createGuide/createGuideVariant'
-import { openCreateGuide } from '@/features/createGuide/openCreateGuide'
 import forgeGlobal, { getContext, openUrl } from '@/model/globals/forgeGlobal'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
@@ -726,8 +708,6 @@ export default {
     licenseNoticeBasis: null,
     licenseNoticeRequestId: 0,
     licenseNoticeExpiryTimer: null,
-    createGuideFeatureEnabled: false,
-    createGuideImpressionTracked: false,
     agentLinkSession: null,
     loadFailedTelemetryEmitted: false,
     // Onboarding funnel "second diagram" prompt (SecondDiagramPrompt.vue):
@@ -834,7 +814,7 @@ export default {
         && (this.magicPreviousFeedback == null || this.magicFeedbackThanked);
     },
     // Only the parts of the header whose width depends on the stage; the rest
-    // (chips, Connect, Create, slot actions, page nav) is measured as-is.
+    // (chips, Connect, slot actions, page nav) is measured as-is.
     headerModel() {
       return {
         hasSource: this.showViewSource,
@@ -847,7 +827,7 @@ export default {
     },
     // Anything that changes the header's content without resizing the viewer.
     headerLayoutSignature() {
-      return JSON.stringify([this.title, this.headerModel, this.showCreateGuide, this.showAgentLinkConnect,
+      return JSON.stringify([this.title, this.headerModel, this.showAgentLinkConnect,
         this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed]);
     },
     moreMenuEntries() {
@@ -1139,23 +1119,6 @@ export default {
         contentId: getForgeCustomContentId() ?? this.diagram?.id ?? '',
       };
     },
-    createGuideVariant() {
-      return createGuideVariant(this.diagramType);
-    },
-    // Lite only: the recorded guides show the Lite macro titles. Users who cannot edit the
-    // page cannot insert a macro, so the guide would teach a dead end. The first three gates are
-    // the action row's own, so the impression never counts a viewer whose row is not rendered
-    // (editor preview, macro configuration, load failure).
-    showCreateGuide() {
-      return this.isDisplayMode
-        && !this.hideHeader
-        && !this.isLoadFailed
-        && (this.createGuideFeatureEnabled || import.meta.env.DEV)
-        && !!forgeGlobal.isLite
-        && this.createGuideVariant !== null
-        && !this.hideEdit
-        && !this.isFullscreenMode;
-    },
     // Collapsed (non-fullscreen) "● live" indicator (design §3 decision #8).
     showAgentLinkBadge() {
       return RELAY_SESSIONS_ENABLED && this.agentLinkMvpSupported && !this.isFullscreenMode;
@@ -1267,19 +1230,6 @@ export default {
     relationshipHighlights() {
       this.clearMagicHighlights();
       if (this.magicActive) this.$nextTick(this.installMagicHighlights);
-    },
-    showCreateGuide: {
-      immediate: true,
-      handler(shown) {
-        if (!shown || this.createGuideImpressionTracked) return;
-        this.createGuideImpressionTracked = true;
-        trackAnalyticsEvent('create_guide_impression', {
-          feature_area: 'macro',
-          surface: 'viewer',
-          macro_type: this.diagramType ?? 'none',
-          create_guide_variant: this.createGuideVariant,
-        });
-      },
     },
     headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1465,7 +1415,6 @@ export default {
       this.mcpPromoState = createMcpPromoState(promoScope);
       this.mcpPromoAllowed = this.mcpPromoState.canShow();
     }
-    this.createGuideFeatureEnabled = await isCreateGuideEnabled();
     // Live Agent Link real bridge (design §4.2/§4.4): when relay sessions are
     // on and a real Forge-bridge context (globals.apWrapper) is available,
     // swap the placeholder for the ApWrapper2-backed bridge so writeDiagram
@@ -1984,7 +1933,7 @@ export default {
     // Picks the smallest collapse stage at which the title shows enough of
     // itself (viewerHeaderLayout.ts). Only the stage-dependent controls are
     // modelled; everything else in the row is read off the DOM as it stands,
-    // so chips, Connect, Create and slot actions are accounted for exactly.
+    // so chips, Connect and slot actions are accounted for exactly.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
       const root = this.$refs.viewerRoot;
@@ -2601,12 +2550,6 @@ export default {
       }
       this.fullscreen({ openExport: true, actionLocation });
     },
-    openCreateGuide() {
-      openCreateGuide({
-        variant: this.createGuideVariant,
-        macroType: this.diagramType ?? 'none',
-      });
-    },
     fullscreen(options = {}) {
       const openExport = options.openExport === true;
       trackEvent('fullscreen', 'click', 'viewing');
@@ -3210,16 +3153,15 @@ export default {
   flex-shrink: 0;
 }
 /* Inline reveal, per control: hidden until hover, keyboard focus inside the
-   macro, or an open header menu (headerRevealed). Create (a discovery
-   affordance), the page navigation and a pressed Refined toggle stay visible
-   at rest. Opacity only — a hidden control still takes focus, which reveals. */
+   macro, or an open header menu (headerRevealed). The page navigation and a
+   pressed Refined toggle stay visible at rest. Opacity only — a hidden control still takes focus, which reveals. */
 .viewer-top-actions > * { transition: opacity 200ms ease; }
-.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-btn-create):not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
+.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
   opacity: 0;
 }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:
    Refined, page nav, slot actions, Source, Connect MCP, |, More,
-   Edit, Fullscreen, Create. */
+   Edit, Fullscreen. */
 
 .viewer-header-sep {
   flex-shrink: 0;
@@ -3265,13 +3207,6 @@ export default {
 .viewer-refined-toggle--pressed:hover { background: var(--magic-primary-hover); }
 .viewer-refined-toggle:focus-visible { outline: 2px solid var(--magic-primary); outline-offset: 2px; }
 .viewer-refined-toggle:disabled { opacity: .5; cursor: not-allowed; }
-
-.viewer-btn-create {
-  color: #0052CC;
-  background: #F0F6FF;
-  border-color: #B3D4FF;
-}
-.viewer-btn-create:hover { background: #DEEBFF; border-color: #85B8FF; }
 
 
 .magic-feedback {

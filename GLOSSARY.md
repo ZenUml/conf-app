@@ -369,9 +369,6 @@ The dedicated banner for saved macro content that has not been placed on the pag
 **Diagramly Admin（空间演示页管理，`admin-demo`）**:
 The administration interface for enrolling a space in Diagramly demo-page creation. It is distinct from the customer getting-started tutorials.
 
-**Create guide（Create 插入引导，`create-guide`）**:
-The insertion instructions opened through the Lite inline viewer's Create entry point. It is guidance for inserting a macro, rather than a macro authoring interface.
-
 ### Operations interfaces
 
 **Analytics console（运维分析页，`analytics-console`）**:

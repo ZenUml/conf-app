@@ -87,7 +87,6 @@ const UNCLASSIFIED_BEFORE_GUARD = new Set<string>([
   "attachment_upload_rate_limited",
   "bundle_checkout_continued",
   "bundle_checkout_redirected",
-  "create_guide_open_failed",
   "csat_dismissed",
   "csat_displayed",
   "csat_submitted",

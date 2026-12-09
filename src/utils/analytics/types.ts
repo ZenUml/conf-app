@@ -103,8 +103,6 @@ import type {
   FeedbackCaptureMethod,
   FeedbackDismissReason,
   FeedbackHandoffOutcome,
-  CreateGuideVariant,
-  CreateGuideCloseMethod,
   HighlightTargetType,
   HighlightFeedback,
   HighlightFeedbackReason,
@@ -579,11 +577,6 @@ export type AnalyticsProperties = {
   // super-properties, never report content.
   feedback_token?: string;
   viewer_replay_id?: string;
-  // Viewer Create slash-command guide (create_guide_*).
-  create_guide_variant?: CreateGuideVariant;
-  create_guide_close_method?: CreateGuideCloseMethod;
-  /** Milliseconds from the modal opening to it closing. */
-  create_guide_watched_ms?: number;
   // Content
   content_id?: string;
   content_type?: string;

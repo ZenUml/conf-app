@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
+import { RemoteCallError } from '@/utils/remoteCallError';
 
 const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrack } = vi.hoisted(() => {
   return {
@@ -296,14 +297,13 @@ describe('snapshotFailureDetail', () => {
 // the new field into the skip event twice and the failure event not at all.
 describe('maybeBackfillSnapshot — analytics emission', () => {
   const diagram = { diagramType: DiagramType.Mermaid, mermaidCode: 'graph TD; A-->B' } as any;
+  // What callRemote throws for a non-2xx answer from /forge-upload-attachment.
   const envelope = (status: number, cls: string, msg: string) =>
-    Object.assign(
-      new Error(
-        `snapshot upload HTTP ${status}: ` +
-          JSON.stringify({ statusCode: status, data: {}, message: `com.atlassian.x.${cls}: ${msg}` })
-      ),
-      { status }
-    );
+    new RemoteCallError({
+      status,
+      endpoint: '/forge-upload-attachment',
+      body: { statusCode: status, data: {}, message: `com.atlassian.x.${cls}: ${msg}` },
+    });
 
   beforeEach(() => {
     // The 403 case records a per-page write-denial memo in localStorage; the
@@ -441,9 +441,8 @@ describe('snapshotSkipReason', () => {
     expect(snapshotSkipReason(Object.assign(new Error('x'), { status: 404 }))).toBe('page_not_published');
   });
 
-  it('falls back to parsing the HTTP status out of the message when no .status is set', () => {
-    expect(snapshotSkipReason(new Error('snapshot upload HTTP 403: forbidden'))).toBe('no_write_permission');
-    expect(snapshotSkipReason(new Error('snapshot upload HTTP 404: NotFoundException'))).toBe('page_not_published');
+  it('does not parse a status out of the message text (#927)', () => {
+    expect(snapshotSkipReason(new Error('snapshot upload HTTP 403: forbidden'))).toBeUndefined();
   });
 
   it('returns undefined for genuine failures (5xx / transport / no status)', () => {

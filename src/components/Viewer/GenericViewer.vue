@@ -600,6 +600,7 @@ import { isSavedRefusalTitle, visibleDiagramTitle } from '@/lib/aiTitleGuard.js'
 import DiagramViewport from '@/components/Viewer/DiagramViewport.vue'
 import { validateMagicArtifact } from '@/utils/magic/artifact'
 import { callRemote } from '@/utils/requestUtil'
+import { RemoteCallError } from '@/utils/remoteCallError'
 import { magicGenerationKey, readMagicPreference, readMagicFeedback, writeMagicPreference, writeMagicFeedback } from '@/utils/magic/localPreference'
 import { claimInlineMagicWriteback } from '@/utils/magic/inlineWriteback'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
@@ -1770,12 +1771,13 @@ export default {
       } catch (error) {
         // Original remains usable when optional delivery is unavailable. Only a
         // status code is kept; never the error text.
-        const message = error instanceof Error ? error.message : '';
-        const status = /^HTTP (\d{3})/.exec(message)?.[1];
         // The backend answers 403 { error: 'no_user_credential' } when Forge sent
         // no user token. Check it before the generic status mapping.
-        if (message.includes('no_user_credential')) reason = 'no_user_credential';
-        else reason = status ? `remote_${status}` : 'client_exception';
+        if (error instanceof RemoteCallError) {
+          reason = error.errorCode === 'no_user_credential' ? 'no_user_credential' : `remote_${error.status}`;
+        } else {
+          reason = 'client_exception';
+        }
       }
       finally {
         // Inline, a miss is the common no-op answer; only real deliveries and

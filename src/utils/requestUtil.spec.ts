@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { callRemote, forgeRequest, loadPaginatedDataUntil } from './requestUtil';
 import { ForgeRequestError, templateUrl } from './forgeRequestError';
+import { RemoteCallError } from './remoteCallError';
 import { responseMetaOf } from './responseMeta';
 
 const mockRequestConfluence = vi.fn();
@@ -17,6 +18,35 @@ describe('callRemote', () => {
       status: 403,
       message: 'HTTP 403: {"error":"no_user_credential"}',
     });
+  });
+
+  it('throws a RemoteCallError with the status and the backend error code (#927)', async () => {
+    mockInvokeRemote.mockResolvedValue({ status: 403, body: { error: 'no_user_credential' } });
+    const error = await callRemote('/magic-writeback?x=1', 'POST', {}).catch((e) => e);
+    expect(error).toBeInstanceOf(RemoteCallError);
+    expect(error).toMatchObject({ status: 403, errorCode: 'no_user_credential', endpoint: '/magic-writeback' });
+  });
+
+  it('sets no error code for a non-JSON 502 body', async () => {
+    mockInvokeRemote.mockResolvedValue({ status: 502, body: '<html>Bad gateway</html>' });
+    const error = await callRemote('/activation-prepared?pageId=1').catch((e) => e);
+    expect(error).toBeInstanceOf(RemoteCallError);
+    expect(error.status).toBe(502);
+    expect(error.errorCode).toBeUndefined();
+    expect(error.message).toBe('HTTP 502: <html>Bad gateway</html>');
+    expect(error.bodyPrefix).toBe('<html>Bad gateway</html>');
+  });
+
+  it('reads the error code from a JSON string body, and ignores a code that is not a short token', async () => {
+    mockInvokeRemote.mockResolvedValue({ status: 404, body: '{"error":"not_found"}' });
+    expect((await callRemote('/a').catch((e) => e)).errorCode).toBe('not_found');
+    mockInvokeRemote.mockResolvedValue({ status: 500, body: { error: 'Something broke: see logs' } });
+    expect((await callRemote('/a').catch((e) => e)).errorCode).toBeUndefined();
+  });
+
+  it('keeps the old message for an empty body', async () => {
+    mockInvokeRemote.mockResolvedValue({ status: 500, body: '' });
+    expect((await callRemote('/a').catch((e) => e)).message).toBe('HTTP 500: No body');
   });
 });
 

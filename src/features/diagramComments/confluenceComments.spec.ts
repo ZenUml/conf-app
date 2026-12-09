@@ -11,29 +11,37 @@ const BLOG = { id: '456', kind: 'blogpost' } as const
 const PAGE_URL = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title'
 
 const res = (status: number, body: unknown = {}) => ({ ok: status < 300, status, json: async () => body })
-// Confluence v1 child-comment shape (checked on full-stg 2026-12-10).
-const v1 = (id: string, adf: unknown, extra: Record<string, unknown> = {}, created = '2026-12-10T01:00:00.000Z') => ({
+// Confluence v2 footer-comment shape. Only v2 routes: through the Forge
+// bridge, v1 /wiki/rest/api/content/* answers 410 Gone (checked on whimet6,
+// 2026-12-10; a direct REST call to the same URL answers 200).
+const v2 = (id: string, adf: unknown, created = '2026-12-10T01:00:00.000Z', author = `author-${id}`) => ({
   id,
-  ancestors: [],
-  extensions: { location: 'footer' },
-  history: { createdDate: created, createdBy: { accountId: `author-${id}` } },
-  version: { when: created, by: { accountId: `editor-${id}` } },
-  body: { atlas_doc_format: { value: JSON.stringify(adf) } },
-  ...extra,
+  status: 'current',
+  version: { number: 1, createdAt: created, authorId: author },
+  body: { atlas_doc_format: { representation: 'atlas_doc_format', value: JSON.stringify(adf) } },
 })
-const comment = (id: string, diagramId: string, nonce: string, query = '', created?: string) => v1(id, buildCommentAdf({
+const comment = (id: string, diagramId: string, nonce: string, query = '', created?: string) => v2(id, buildCommentAdf({
   text: `text ${id}`,
   mention: null,
   link: { href: `${PAGE_URL}?zenumlDiagram=${diagramId}&zenumlLocal=L1&zn=${nonce}${query}`, label: 'Diagram' },
-}), {}, created)
+}), created)
 const textAdf = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
-const plain = (id: string) => v1(id, textAdf('hi'))
-const reply = (id: string, rootId: string, text: string, created = '2026-12-10T02:00:00.000Z', author?: string) =>
-  v1(id, textAdf(text), {
-    ancestors: [{ id: rootId }],
-    ...(author ? { history: { createdDate: created, createdBy: { accountId: author } } } : {}),
-  }, created)
+const plain = (id: string) => v2(id, textAdf('hi'))
+const reply = (id: string, text: string, created = '2026-12-10T02:00:00.000Z', author?: string) => v2(id, textAdf(text), created, author)
 const page = (results: unknown[], next?: string) => res(200, { results, _links: next ? { next } : {} })
+const ROOTS = '/wiki/api/v2/pages/123/footer-comments?body-format=atlas_doc_format&limit=100'
+const CHILDREN = (id: string) => `/wiki/api/v2/footer-comments/${id}/children?body-format=atlas_doc_format&limit=100`
+
+/** A fake Confluence that answers by URL: the page's top-level comments and each comment's replies. */
+function serve(roots: unknown[], children: Record<string, unknown[]> = {}) {
+  request.mockImplementation(async (url: string) => {
+    if (url.startsWith('/wiki/rest/api/content')) return res(410)
+    if (url === ROOTS) return page(roots)
+    const child = /^\/wiki\/api\/v2\/footer-comments\/([^/]+)\/children/.exec(url)
+    if (child) return page(children[child[1]] ?? [])
+    throw new Error(`unexpected ${url}`)
+  })
+}
 
 beforeEach(() => { request.mockReset() })
 
@@ -76,52 +84,56 @@ describe('readPermissions', () => {
 })
 
 describe('readPageThreads', () => {
-  it('groups replies under their thread and skips comments without a diagram link', async () => {
-    request.mockResolvedValueOnce(page([
-      comment('1', '9', 'a', '&px=10&py=20&dv=3'),
-      plain('2'),
-      reply('3', '1', 'first reply'),
-      reply('4', '2', 'reply to a plain comment'),
-      v1('5', textAdf('inline'), { extensions: { location: 'inline' } }),
-      comment('6', 'other', 'b'),
-    ]))
-    const threads = await readPageThreads(PAGE)
+  it('reads only v2 routes: the bridge answers 410 to v1 content routes', async () => {
+    serve([comment('1', '9', 'a')])
+    await readPageThreads(PAGE, () => true)
+    expect(request.mock.calls.map(c => c[0])).toEqual([ROOTS, CHILDREN('1')])
+  })
+
+  it('keeps diagram threads, skips comments without a diagram link, and reads replies only where asked', async () => {
+    serve(
+      [comment('1', '9', 'a', '&px=10&py=20&dv=3'), plain('2'), comment('6', 'other', 'b')],
+      { 1: [reply('3', 'first reply')], 6: [reply('7', 'not asked for')] },
+    )
+    const threads = await readPageThreads(PAGE, root => root.diagramId === '9')
     expect(threads.map(t => [t.root.id, t.root.diagramId, t.replies.map(r => r.text)])).toEqual([
       ['1', '9', ['first reply']],
       ['6', 'other', []],
     ])
     expect(threads[0].root.pin).toEqual({ x: 10, y: 20, dv: 3 })
     expect(threads[0].root.authorId).toBe('author-1')
-    expect(request.mock.calls[0][0]).toBe(
-      '/wiki/rest/api/content/123/child/comment?depth=all&limit=100&expand=body.atlas_doc_format,version,ancestors,history,extensions.location',
-    )
+    expect(request.mock.calls.map(c => c[0])).not.toContain(CHILDREN('6'))
   })
 
-  it('a reply to a reply belongs to the top-level thread', async () => {
-    request.mockResolvedValueOnce(page([comment('1', '9', 'a'), v1('7', textAdf('nested'), { ancestors: [{ id: '1' }, { id: '3' }] })]))
-    expect((await readPageThreads(PAGE))[0].replies.map(r => r.id)).toEqual(['7'])
+  it('without a reply filter, reads no replies (one call per 100 comments)', async () => {
+    serve([comment('1', '9', 'a')], { 1: [reply('3', 'x')] })
+    expect((await readPageThreads(PAGE))[0].replies).toEqual([])
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('pages with more than 100 comments: follows every next link, so every pin shows', async () => {
     const first = Array.from({ length: 100 }, (_, i) => comment(`a${i}`, '9', `n${i}`, '&px=1&py=1'))
-    request
-      .mockResolvedValueOnce(page(first, '/rest/api/content/123/child/comment?next=true&limit=100&start=100'))
-      .mockResolvedValueOnce(page([comment('b1', '9', 'last', '&px=50&py=50'), reply('b2', 'a0', 'late reply')]))
-    const threads = await readPageThreads(PAGE)
+    const NEXT = '/wiki/api/v2/pages/123/footer-comments?body-format=atlas_doc_format&limit=100&cursor=c2'
+    request.mockImplementation(async (url: string) => {
+      if (url === ROOTS) return page(first, NEXT)
+      if (url === NEXT) return page([comment('b1', '9', 'last', '&px=50&py=50')])
+      if (url === CHILDREN('a0')) return page([reply('r1', 'late reply')], `${CHILDREN('a0')}&cursor=r2`)
+      if (url === `${CHILDREN('a0')}&cursor=r2`) return page([reply('r2', 'later reply', '2026-12-10T03:00:00.000Z')])
+      if (url.includes('/children')) return page([])
+      throw new Error(`unexpected ${url}`)
+    })
+    const threads = await readPageThreads(PAGE, () => true)
     expect(threads).toHaveLength(101)
     expect(threads.find(t => t.root.id === 'b1')?.root.pin).toEqual({ x: 50, y: 50 })
-    expect(threads.find(t => t.root.id === 'a0')?.replies.map(r => r.text)).toEqual(['late reply'])
-    expect(request.mock.calls[1][0]).toBe('/wiki/rest/api/content/123/child/comment?next=true&limit=100&start=100')
+    expect(threads.find(t => t.root.id === 'a0')?.replies.map(r => r.text)).toEqual(['late reply', 'later reply'])
   })
 
   it('orders threads and replies oldest first', async () => {
-    request.mockResolvedValueOnce(page([
-      comment('2', '9', 'b', '', '2026-12-10T05:00:00.000Z'),
-      comment('1', '9', 'a', '', '2026-12-10T01:00:00.000Z'),
-      reply('4', '1', 'later', '2026-12-10T09:00:00.000Z'),
-      reply('3', '1', 'earlier', '2026-12-10T08:00:00.000Z'),
-    ]))
-    const threads = await readPageThreads(PAGE)
+    serve(
+      [comment('2', '9', 'b', '', '2026-12-10T05:00:00.000Z'), comment('1', '9', 'a', '', '2026-12-10T01:00:00.000Z')],
+      { 1: [reply('4', 'later', '2026-12-10T09:00:00.000Z'), reply('3', 'earlier', '2026-12-10T08:00:00.000Z')] },
+    )
+    const threads = await readPageThreads(PAGE, () => true)
     expect(threads.map(t => t.root.id)).toEqual(['1', '2'])
     expect(threads[0].replies.map(r => r.text)).toEqual(['earlier', 'later'])
   })
@@ -158,23 +170,20 @@ describe('postDiagramComment', () => {
   })
 
   it('after a 5xx, reads back and reports the comment posted when its nonce is there', async () => {
-    request
-      .mockResolvedValueOnce(res(503))
-      .mockResolvedValueOnce(page([comment('1', '9', 'n1')]))
+    serve([comment('1', '9', 'n1')])
+    request.mockResolvedValueOnce(res(503))
     expect(await postDiagramComment(PAGE, '9', 'n1', adf)).toEqual({ kind: 'posted', readBack: true })
   })
 
   it('after a 5xx, reports not_saved when the read-back does not hold the nonce', async () => {
-    request
-      .mockResolvedValueOnce(res(504))
-      .mockResolvedValueOnce(page([comment('1', '9', 'older')]))
+    serve([comment('1', '9', 'older')])
+    request.mockResolvedValueOnce(res(504))
     expect(await postDiagramComment(PAGE, '9', 'n1', adf)).toEqual({ kind: 'not_saved', status: 504 })
   })
 
   it('after no answer (the bridge threw), reads back too', async () => {
-    request
-      .mockRejectedValueOnce(new Error('timeout'))
-      .mockResolvedValueOnce(page([comment('1', '9', 'n1')]))
+    serve([comment('1', '9', 'n1')])
+    request.mockRejectedValueOnce(new Error('timeout'))
     expect(await postDiagramComment(PAGE, '9', 'n1', adf)).toEqual({ kind: 'posted', readBack: true })
   })
 
@@ -197,16 +206,14 @@ describe('postReply', () => {
   })
 
   it('after a 5xx, finds the reply by author and text among newer replies', async () => {
-    request
-      .mockResolvedValueOnce(res(502))
-      .mockResolvedValueOnce(page([comment('1', '9', 'a'), reply('5', '1', 'thanks', '2026-12-10T02:00:00.000Z', 'me')]))
+    serve([comment('1', '9', 'a')], { 1: [reply('5', 'thanks', '2026-12-10T02:00:00.000Z', 'me')] })
+    request.mockResolvedValueOnce(res(502))
     expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'posted', readBack: true })
   })
 
   it('after a 5xx, an older identical reply does not count', async () => {
-    request
-      .mockResolvedValueOnce(res(502))
-      .mockResolvedValueOnce(page([comment('1', '9', 'a'), reply('5', '1', 'thanks', '2026-12-10T01:00:00.000Z', 'me')]))
+    serve([comment('1', '9', 'a')], { 1: [reply('5', 'thanks', '2026-12-10T01:00:00.000Z', 'me')] })
+    request.mockResolvedValueOnce(res(502))
     expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'not_saved', status: 502 })
   })
 

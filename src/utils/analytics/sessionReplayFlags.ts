@@ -63,6 +63,25 @@ async function defaultCreateClient(): Promise<FlagClient> {
 
 const OFF: SessionReplayConfig = { percent: 0, source: 'off' };
 
+/**
+ * Flags answered by the session-replay initialize, so they cost no request of
+ * their own: the viewer already downloads the flag configuration here once per
+ * iframe (#1575, owner ruling 2026-12-10: one combined read). An iframe that
+ * never initializes analytics never gets an answer; callers treat that as off.
+ */
+const PIGGYBACK_FLAGS = ['diagram-comments-enabled'] as const;
+type PiggybackFlag = (typeof PIGGYBACK_FLAGS)[number];
+let publishAnswers: (answers: Partial<Record<PiggybackFlag, boolean>>) => void = () => {};
+let answers = new Promise<Partial<Record<PiggybackFlag, boolean>>>((resolve) => { publishAnswers = resolve; });
+
+export function readWithSessionReplayFlags(name: PiggybackFlag): Promise<boolean> {
+  return answers.then((all) => all[name] === true);
+}
+
+export function resetSessionReplayFlagsForTests(): void {
+  answers = new Promise((resolve) => { publishAnswers = resolve; });
+}
+
 export async function getSessionReplayConfig(deps?: {
   createClient?: () => Promise<FlagClient>;
   getForgeContext?: () => Promise<{ cloudId?: string; accountId?: string; environmentType?: string } | undefined>;
@@ -77,6 +96,7 @@ export async function getSessionReplayConfig(deps?: {
       // has NO `installContext` field — the install ARI is constructed from
       // cloudId and passed as an ATTRIBUTE, with accountId as the bucketing
       // identifier (verified live on lite-dev, 2026-06-10).
+      publishAnswers({});
       return OFF;
     }
 
@@ -89,9 +109,12 @@ export async function getSessionReplayConfig(deps?: {
       { environment: mapEnvironment(context?.environmentType) },
     );
 
-    return client.checkFlag(FULL_FLAG, false) ? { percent: 100, source: 'targeted' } : OFF;
+    const flagClient = client;
+    publishAnswers(Object.fromEntries(PIGGYBACK_FLAGS.map((name) => [name, flagClient.checkFlag(name, false)])));
+    return flagClient.checkFlag(FULL_FLAG, false) ? { percent: 100, source: 'targeted' } : OFF;
   } catch (e) {
     console.debug('[session-replay] off: evaluation failed', e);
+    publishAnswers({});
     return OFF;
   } finally {
     try {

@@ -21,10 +21,7 @@ const USERS = [
 function thread(id: string, diagramId: string, query: string, author = 'creator') {
   return {
     id,
-    ancestors: [],
-    extensions: { location: 'footer' },
-    history: { createdDate: `2026-12-10T0${id.length}:00:00.000Z`, createdBy: { accountId: author } },
-    version: { when: '2026-12-10T01:00:00.000Z' },
+    version: { number: 1, createdAt: `2026-12-10T0${id.length}:00:00.000Z`, authorId: author },
     body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({
       text: `question ${id}`,
       mention: null,
@@ -38,7 +35,9 @@ function confluence(comments: unknown[], state: ThreadState | null = null) {
   let property = state ? { id: 'p1', version: { number: 1 }, value: state } : null
   const writes: any[] = []
   request.mockImplementation(async (url: string, method: string, body?: any) => {
-    if (url.includes('/child/comment')) return res(200, { results: comments, _links: {} })
+    if (url.includes('/wiki/rest/api/content')) return res(410) // the bridge answers 410 to v1 content routes
+    if (url.includes('/footer-comments?')) return res(200, { results: comments, _links: {} })
+    if (url.includes('/children?')) return res(200, { results: [], _links: {} })
     if (url.includes('/properties') && method === 'GET') return res(200, { results: property ? [{ ...property, key: THREAD_STATE_KEY }] : [] })
     if (url.includes('/properties')) {
       writes.push({ method, body })

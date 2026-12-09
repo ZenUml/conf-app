@@ -1,4 +1,5 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
+import { readWithSessionReplayFlags } from '@/utils/analytics/sessionReplayFlags'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
 import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
@@ -122,14 +123,19 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
 }
 
 /**
- * Diagram comments (#1047, src/features/diagramComments): the Comment button on
- * the viewer's right edge. Fail-closed: a missing flag or a lookup error means
- * no button, and the viewer stays exactly as it was.
+ * Diagram comments (#1047, src/features/diagramComments). Fail-closed: a
+ * missing flag or a lookup error means no comments, and the viewer stays
+ * exactly as it was. No request of its own (owner ruling 2026-12-10):
+ * - Full reads it from the client its license notice initializes in every viewer;
+ * - Lite and Diagramly read it from the session-replay initialize, which runs
+ *   when the iframe sends its first kept analytics event. An iframe that sends
+ *   none never answers, so it shows no comments.
  */
 export async function isDiagramCommentsEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false
 
   try {
+    if (import.meta.env.PRODUCT_TYPE !== 'full') return await readWithSessionReplayFlags(DIAGRAM_COMMENTS_FLAG_ID)
     const client = await getFeatureFlagsClient()
     return await client.checkFlag(DIAGRAM_COMMENTS_FLAG_ID, false)
   } catch (error) {
@@ -138,10 +144,6 @@ export async function isDiagramCommentsEnabled(): Promise<boolean> {
   }
 }
 
-/**
- * Full variant "no active license" watermark + upgrade strip in the viewer.
- * Fail-closed: a missing flag or a lookup error means no notice.
- */
 export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return standaloneNoLicenseNoticeEnabled()
 

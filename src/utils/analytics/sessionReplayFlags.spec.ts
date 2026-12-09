@@ -3,6 +3,8 @@ import {
   getSessionReplayConfig,
   mapEnvironment,
   FULL_FLAG,
+  readWithSessionReplayFlags,
+  resetSessionReplayFlagsForTests,
 } from './sessionReplayFlags'
 
 function fakeClient(flags: Record<string, boolean>) {
@@ -101,5 +103,33 @@ describe('getSessionReplayConfig (Forge feature flags)', () => {
     })
     expect(result).toEqual({ percent: 0, source: 'off' })
     expect(client.shutdown).toHaveBeenCalledOnce()
+  })
+})
+
+describe('flags answered by the same initialize (one combined read)', () => {
+  it('answers diagram-comments-enabled from the session-replay client: one initialize, no second client', async () => {
+    resetSessionReplayFlagsForTests()
+    const client = fakeClient({ 'diagram-comments-enabled': true })
+    const answer = readWithSessionReplayFlags('diagram-comments-enabled')
+    await getSessionReplayConfig({ createClient: async () => client, getForgeContext: async () => FORGE_CONTEXT })
+    await expect(answer).resolves.toBe(true)
+    expect(client.initialize).toHaveBeenCalledTimes(1)
+    expect(client.checkFlag).toHaveBeenCalledWith('diagram-comments-enabled', false)
+  })
+
+  it('is false when the flag is off, when the evaluation fails, and without a cloudId', async () => {
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({ createClient: async () => fakeClient({}), getForgeContext: async () => FORGE_CONTEXT })
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled')).resolves.toBe(false)
+
+    resetSessionReplayFlagsForTests()
+    const broken = fakeClient({})
+    broken.initialize.mockRejectedValueOnce(new Error('bridge down'))
+    await getSessionReplayConfig({ createClient: async () => broken, getForgeContext: async () => FORGE_CONTEXT })
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled')).resolves.toBe(false)
+
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({ createClient: async () => fakeClient({ 'diagram-comments-enabled': true }), getForgeContext: async () => ({}) as any })
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled')).resolves.toBe(false)
   })
 })

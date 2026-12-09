@@ -60,7 +60,9 @@ import {
   isLocalFirstSyncEnabled,
   resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
+  isDiagramCommentsEnabled,
 } from './aiTitleFeatureFlag'
+import { getSessionReplayConfig, resetSessionReplayFlagsForTests } from '@/utils/analytics/sessionReplayFlags'
 
 describe('isAiRepairEnabled', () => {
   beforeEach(() => {
@@ -399,3 +401,38 @@ describe('isLocalFirstSyncEnabled', () => {
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(false);
   });
 });
+
+describe('isDiagramCommentsEnabled (no request of its own)', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    resetSessionReplayFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'STAGING' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    vi.unstubAllEnvs()
+  })
+
+  it('Lite and Diagramly: starts no flag client; the session-replay initialize answers it', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    let answer: boolean | undefined
+    void isDiagramCommentsEnabled().then(v => { answer = v })
+    await new Promise(r => setTimeout(r, 0))
+    expect(featureFlagsState.instances).toHaveLength(0)
+    expect(answer).toBeUndefined()
+    await getSessionReplayConfig()
+    await new Promise(r => setTimeout(r, 0))
+    expect(answer).toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+  })
+
+  it('Full: reads it from the client the license notice already initialized', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'full')
+    await isNoLicenseNoticeEnabled()
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
+  })
+})

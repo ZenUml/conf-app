@@ -116,7 +116,10 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
   async function load() {
     state.status = 'loading';
     try {
-      const [all, threadState] = await Promise.all([readPageThreads(setup.host), readThreadState(setup.host)]);
+      const [all, threadState] = await Promise.all([
+        readPageThreads(setup.host, root => root.diagramId === setup.diagramId),
+        readThreadState(setup.host),
+      ]);
       const mine = all.filter(t => t.root.diagramId === setup.diagramId);
       const ids = mine.flatMap(t => [t.root.authorId, ...t.replies.map(r => r.authorId)]);
       state.users = await readUsers([setup.me, ...(setup.creatorAccountId ? [setup.creatorAccountId] : []), ...ids]);

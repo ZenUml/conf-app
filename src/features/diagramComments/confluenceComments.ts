@@ -56,51 +56,54 @@ export interface DiagramThread {
   replies: CommentReply[];
 }
 
-interface RawV1Comment {
+interface RawComment {
   id: string;
-  ancestors?: Array<{ id: string }>;
-  extensions?: { location?: string };
-  history?: { createdDate?: string; createdBy?: { accountId?: string } };
-  version: { when: string; by?: { accountId?: string } };
+  version: { createdAt: string; authorId: string };
   body: { atlas_doc_format: { value: string } };
 }
 
-/**
- * Every diagram thread on the host page, for all its diagrams, oldest first,
- * with replies. One request per 100 comments: Confluence's v1 child-comment
- * list returns top-level comments and replies together (depth=all). Footer
- * comments only; a top-level comment without a diagram link is not a thread.
- */
-export async function readPageThreads(host: CommentHost): Promise<DiagramThread[]> {
-  const raws: RawV1Comment[] = [];
-  let url: string | undefined =
-    `/wiki/rest/api/content/${host.id}/child/comment?depth=all&limit=100` +
-    '&expand=body.atlas_doc_format,version,ancestors,history,extensions.location';
-  while (url) {
-    const data: { results: RawV1Comment[]; _links: { next?: string } } = await getJson(url);
+/** Every page of a v2 list. v2 `next` links already start with /wiki. */
+async function readAll(url: string): Promise<RawComment[]> {
+  const raws: RawComment[] = [];
+  let next: string | undefined = url;
+  while (next) {
+    const data: { results: RawComment[]; _links?: { next?: string } } = await getJson(next);
     raws.push(...data.results);
-    // v1 `next` is relative to /wiki.
-    url = data._links.next ? `/wiki${data._links.next.replace(/^\/wiki/, '')}` : undefined;
+    next = data._links?.next;
   }
-  const authorOf = (raw: RawV1Comment) => raw.history?.createdBy?.accountId ?? raw.version.by?.accountId ?? '';
-  const createdOf = (raw: RawV1Comment) => raw.history?.createdDate ?? raw.version.when;
-  const adfOf = (raw: RawV1Comment) => JSON.parse(raw.body.atlas_doc_format.value);
+  return raws;
+}
 
-  const threads = new Map<string, DiagramThread>();
-  for (const raw of raws) {
-    if ((raw.extensions?.location ?? 'footer') !== 'footer' || raw.ancestors?.length) continue;
-    const root = readComment({ id: raw.id, authorId: authorOf(raw), createdAt: createdOf(raw), adf: adfOf(raw) });
-    if (root) threads.set(root.id, { root, replies: [] });
+/**
+ * Every diagram thread on the host page, for all its diagrams, oldest first.
+ * Only v2 routes: through the Forge bridge, v1 /wiki/rest/api/content/*
+ * answers 410 Gone (a direct REST call to the same URL answers 200).
+ *
+ * Top-level footer comments cost one request per 100. Replies cost one more
+ * request per thread, so they are read only for the threads `withReplies`
+ * accepts (this diagram's). Replies are one level deep: a reply to a reply,
+ * written in Confluence, stays in Confluence. A top-level comment without a
+ * diagram link is not a thread.
+ */
+export async function readPageThreads(
+  host: CommentHost,
+  withReplies: (root: DiagramComment) => boolean = () => false,
+): Promise<DiagramThread[]> {
+  const adfOf = (raw: RawComment) => JSON.parse(raw.body.atlas_doc_format.value);
+  const roots = await readAll(`/wiki/api/v2/${collection(host)}/${host.id}/footer-comments?body-format=atlas_doc_format&limit=100`);
+  const threads: DiagramThread[] = [];
+  for (const raw of roots) {
+    const root = readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf: adfOf(raw) });
+    if (root) threads.push({ root, replies: [] });
   }
-  for (const raw of raws) {
-    const rootId = raw.ancestors?.[0]?.id;
-    const thread = rootId ? threads.get(rootId) : undefined;
-    if (thread) thread.replies.push({ id: raw.id, authorId: authorOf(raw), createdAt: createdOf(raw), text: replyText(adfOf(raw)) });
-  }
+  await Promise.all(threads.filter(t => withReplies(t.root)).map(async thread => {
+    const raws = await readAll(`/wiki/api/v2/footer-comments/${thread.root.id}/children?body-format=atlas_doc_format&limit=100`);
+    thread.replies = raws.map(raw => ({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, text: replyText(adfOf(raw)) }));
+  }));
   const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
-  const list = [...threads.values()].sort((a, b) => byTime(a.root, b.root));
-  for (const thread of list) thread.replies.sort(byTime);
-  return list;
+  threads.sort((a, b) => byTime(a.root, b.root));
+  for (const thread of threads) thread.replies.sort(byTime);
+  return threads;
 }
 
 export interface ConfluenceUser {
@@ -183,7 +186,7 @@ export async function postReply(
   } catch (error) {
     console.warn('[diagram comments] reply got no answer; reading back', error);
   }
-  const thread = (await readPageThreads(host)).find(t => t.root.id === rootId);
+  const thread = (await readPageThreads(host, root => root.id === rootId)).find(t => t.root.id === rootId);
   const saved = thread?.replies.some(r => r.authorId === author && r.text === text.trim() && r.createdAt >= since);
   return saved ? { kind: 'posted', readBack: true } : { kind: 'not_saved', ...(status ? { status } : {}) };
 }

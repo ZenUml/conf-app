@@ -1189,14 +1189,14 @@
 **交互面**：`inline-viewer` G、`embedded-viewer` G（Comment 按钮、钉、线程卡片、列表都在查看器里）；`diagram-comments-modal` ●（宏太小时的 Forge modal）；`feedback-dialog` G（反馈按钮改名 “Report a bug”）。`fullscreen-viewer`（v1 不显示钉）、编辑器、页面编辑器里的宏预览（`extension.isEditing`）、匿名读者没有入口。
 
 **契约与边界**：
-- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。
+- 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。 读开关不发自己的请求（owner 2026-12-10）：Full 用 license notice 在每个查看器里已初始化的同一客户端；Lite、Diagramly 用 session replay 的那一次 `initialize`（iframe 发出第一个被保留的分析事件时）。没有这次初始化的 iframe 拿不到答案，按关闭处理，不显示评论。
 - 权限：读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`。有 `create comment` 才有 Comment 按钮和回复框；有 `update page|blogpost` 才有 Resolve／Reopen 和 Move pin。没有评论权限的读者仍看到钉和线程；匿名读者什么都看不到。
 - 钉的数据（URL 参数，按名读取，未知参数忽略）：`px`、`py` 是钉在绘图框内的百分比（0–100，两位小数），绘图框按渲染器取：sequence 用 `.frame`，Mermaid／PlantUML 用 svg-pan-zoom 的 `.svg-pan-zoom_viewport`，Graph 用 `.graph-viewer-canvas svg > g`；`dv` 是发评论时图的版本；可选 `gp`（Graph 页）、`ml=r`（Mermaid 精排布局）。`px`／`py` 缺失或越界时评论不是钉，只在列表里。
 - 类型：sequence、Mermaid、PlantUML、Graph 有钉；OpenAPI、AsyncAPI 只有列表（列表里有新评论框）。Embed 的评论挂在宿主页。
 - Resolve 与移动后的位置：存在页面属性 `zenuml-diagram-comments`（`{threads: {<rootCommentId>: {resolved?, pin?}}}`）。写入用属性版本号：409 时重读、只合并自己的那一条、重试，最多 5 次；不覆盖整张表；不存在的评论的条目在下一次写入时删掉（写入前重读页面评论，读失败就不删）。
 - 过期：图的版本比 `dv` 新（或精排布局状态不同）时钉变成琥珀色虚线并在卡片里提示；有页面编辑权限的读者可以 Move pin（作者没有编辑权限时也不能）。
 - 小宏：放不下 360 × 240 的卡片时打开 `diagram-comments-modal`；宏小于 480 × 320 时钉缩成 16px 圆点。
-- 读取：`GET /wiki/rest/api/content/{id}/child/comment?depth=all&limit=100`，跟随 `_links.next` 读完全部（超过 100 条也显示所有钉）；回复按 `ancestors[0]` 归到根评论；只取 footer comment。
+- 读取：只用 v2（经 Forge bridge 调 v1 `/wiki/rest/api/content/*` 返回 410，直接 REST 却是 200）。`GET /wiki/api/v2/{pages|blogposts}/{id}/footer-comments?limit=100` 读顶层评论，跟随 `_links.next` 读完全部（超过 100 条也显示所有钉）；回复只为本图的线程读 `GET /wiki/api/v2/footer-comments/{id}/children`（每个线程多一次请求），只读一层：在 Confluence 里对回复的回复留在 Confluence。
 - 提及：新线程默认 @ 图的创建者（可删除）；创建者是 app 账号或就是读者本人时不 @。
 - 结果不确定（5xx 或桥接调用没有回答）：先读回（新线程按链接里的 `zn`，回复按作者、正文和时间）；找到算已发表，找不到才提示重试。4xx 是拒绝，不读回。
 - 事件：`diagram_comment_thread_opened`、`diagram_comment_load_failed`、`diagram_comment_posted`（`comment_kind`、`has_pin`）、`diagram_comment_post_failed`、`diagram_comment_state_changed`（`state_change`）、`diagram_comment_state_change_failed`；`surface` = viewer／modal。不发评论文字、作者或账号 id。

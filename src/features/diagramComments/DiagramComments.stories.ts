@@ -27,13 +27,11 @@ const USERS = [
   { accountId: 'peng', displayName: 'Peng Xiao', accountType: 'atlassian' },
 ]
 
+// Confluence v2 footer comments (the bridge answers 410 to v1 content routes).
 function root(id: string, author: string, hours: number, text: string, pin: string) {
   return {
     id,
-    ancestors: [],
-    extensions: { location: 'footer' },
-    history: { createdDate: ago(hours), createdBy: { accountId: author } },
-    version: { when: ago(hours) },
+    version: { number: 1, createdAt: ago(hours), authorId: author },
     body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({
       text,
       mention: null,
@@ -42,32 +40,36 @@ function root(id: string, author: string, hours: number, text: string, pin: stri
   }
 }
 
-function reply(id: string, parent: string, author: string, hours: number, text: string) {
+function reply(id: string, author: string, hours: number, text: string) {
   return {
     id,
-    ancestors: [{ id: parent }],
-    extensions: { location: 'footer' },
-    history: { createdDate: ago(hours), createdBy: { accountId: author } },
-    version: { when: ago(hours) },
+    version: { number: 1, createdAt: ago(hours), authorId: author },
     body: { atlas_doc_format: { value: JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }) } },
   }
 }
 
 const COMMENTS = [
   root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=27&py=14&dv=4'),
-  reply('11', '1', 'maria', 24, 'Schema check only. Stock is checked in Order Service.'),
-  reply('12', '1', 'peng', 3, 'Added a note on the arrow. OK to resolve?'),
   root('2', 'maria', 24, 'Should charge be idempotent on retry?', '&px=73&py=32&dv=4'),
   root('3', 'aiko', 5, 'Which provider is this, Stripe or Adyen?', '&px=93&py=4&dv=4'),
   root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4'),
   root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3'),
 ]
+const REPLIES: Record<string, unknown[]> = {
+  1: [
+    reply('11', 'maria', 24, 'Schema check only. Stock is checked in Order Service.'),
+    reply('12', 'peng', 3, 'Added a note on the arrow. OK to resolve?'),
+  ],
+}
 const RESOLVED: ThreadState = { threads: { 4: { resolved: { by: 'robert', at: ago(2) } }, 5: { resolved: { by: 'robert', at: ago(2) } } } }
 
 function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: number } = {}) {
   resetStubResponses()
   stubResponses.confluence = [
-    { match: '/child/comment', body: { results: opts.comments ?? COMMENTS, _links: {} } },
+    // Matched by substring, first entry wins: each thread's replies, then the page's comments, then the POST.
+    ...Object.entries(REPLIES).map(([id, results]) => ({ match: `footer-comments/${id}/children`, body: { results, _links: {} } })),
+    { match: '/children?', body: { results: [], _links: {} } },
+    { match: 'footer-comments?', body: { results: opts.comments ?? COMMENTS, _links: {} } },
     { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? RESOLVED }] } },
     { match: 'api/v2/footer-comments', status: opts.postStatus ?? 201, body: { id: 'new' } },
     { match: 'users-bulk', body: { results: USERS } },

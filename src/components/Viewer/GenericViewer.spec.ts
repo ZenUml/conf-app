@@ -22,6 +22,7 @@ import { parseEmbedDeeplink } from '@/utils/embedDeeplink'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
 import { readCopyAttribution } from '@/utils/analytics/copyAttribution'
 import { callRemote } from '@/utils/requestUtil'
+import { RemoteCallError } from '@/utils/remoteCallError'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { sha256Hex } from '@/lib/sha256Hex'
 import { writeMagicPreference } from '@/utils/magic/localPreference'
@@ -251,12 +252,12 @@ describe('GenericViewer (chrome-less)', () => {
         expect(props.magic_writeback_reason).toBe('unknown');
       });
       it('maps a thrown HTTP error to remote_<status> without message text', async () => {
-        const props = await run(async () => { throw new Error('HTTP 401: private body'); });
+        const props = await run(async () => { throw new RemoteCallError(401, 'private body'); });
         expect(props.magic_writeback_reason).toBe('remote_401');
         expect(JSON.stringify(props)).not.toContain('private');
       });
       it('maps a backend 403 no_user_credential to its own reason, not remote_403', async () => {
-        const props = await run(async () => { throw new Error('HTTP 403: {"error":"no_user_credential"}'); });
+        const props = await run(async () => { throw new RemoteCallError(403, { error: 'no_user_credential' }); });
         expect(props).toEqual(expect.objectContaining({ magic_writeback_outcome: 'unavailable', magic_writeback_reason: 'no_user_credential' }));
       });
       it('maps any other throw to client_exception', async () => {

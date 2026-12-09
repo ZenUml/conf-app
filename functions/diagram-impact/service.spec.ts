@@ -97,6 +97,16 @@ describe('diagram impact service', () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 
+  // Forge reserves a remote 401 for its own invocation-token failure, so passing
+  // Confluence's 401 through made it unreadable on the client (#1129 review).
+  it('answers a Confluence 401 as 403 confluence_unauthorized, never as 401', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response({ error: 'unauthorized' }, 401)));
+
+    await expect(getDiagramImpactSummary({
+      env: { DB: fakeDb() }, data, forgeOAuthUser: 'token', customContentId: 'content-a',
+    })).rejects.toMatchObject<Partial<DiagramImpactRequestError>>({ status: 403, code: 'confluence_unauthorized' });
+  });
+
   it('uses Confluence author fields to exclude contributors from registration', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ ...content, authorId: 'viewer-a' })));
 

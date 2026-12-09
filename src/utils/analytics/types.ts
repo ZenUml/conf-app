@@ -592,6 +592,8 @@ export type AnalyticsProperties = {
   page_id?: string;
   custom_content_id?: string;
   attachment_name?: string;
+  /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
+  macro_config_keys?: string;
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload
@@ -1825,7 +1827,7 @@ export type AnalyticsProperties = {
   writeback_required?: boolean;
 
   // Legacy content-property macros (src/utils/legacyContentPropertyTelemetry.ts).
-  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. */
+  /** Macro config (storage) uuid of a legacy content-property macro; not the current macro's macro_uuid. Also on attachment_upload_* and macro_export_* for a Connect-era macro whose backup PNG is zenuml-<uuid>.png. */
   legacy_uuid?: string;
   value_type?: 'object' | 'string_legacy' | 'string' | 'null' | 'other';
 

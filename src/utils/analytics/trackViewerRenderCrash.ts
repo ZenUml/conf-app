@@ -26,6 +26,7 @@
 // against the viewer-surface failure rate the audit measures.
 import { trackAnalyticsEvent } from './trackAnalyticsEvent';
 import type { MacroTypeValue } from './catalog';
+import { errorMessage } from '@/lib/errors.js';
 
 export function trackViewerRenderCrash(
   macroType: MacroTypeValue,
@@ -33,10 +34,7 @@ export function trackViewerRenderCrash(
   error: unknown,
 ): void {
   if (!isDisplayMode) return;
-  const failure_reason =
-    typeof error === 'string'
-      ? error
-      : ((error as { message?: string } | null)?.message ?? String(error));
+  const failure_reason = errorMessage(error);
   trackAnalyticsEvent('viewer_load_failed', {
     feature_area: 'macro',
     surface: 'viewer',

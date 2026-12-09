@@ -135,23 +135,41 @@ export function verifyDailyGate(gate, producer, rootId, attempt, source, produce
 
 // A lost response is ambiguous: the child may exist and must still be found.
 // Only GitHub's explicit missing-ref rejection proves this dispatch created none.
+// The dispatch response carries the child's `workflow_run_id`; it is recorded in the
+// marker so the wait and the cleanup read that one run instead of listing 100 runs.
 export function dispatchWithRecord(api, workflow, body, marker) {
   rmSync(`${marker}.rejected`, { force: true });
   // Persist before invoking gh: an interrupted request may still create a child.
   writeFileSync(`${marker}.attempted`, 'attempted');
+  let response;
   try {
-    api(`actions/workflows/${workflow}/dispatches`, ['--method', 'POST', '--input', '-'], JSON.stringify(body));
+    response = api(`actions/workflows/${workflow}/dispatches`, ['--method', 'POST', '--input', '-'], JSON.stringify(body));
   } catch (error) {
     if (error.status === 1 && !error.signal && /^gh: No ref found for: [^\r\n]+ \(HTTP 422\)\s*$/.test(String(error.stderr || ''))) {
       writeFileSync(`${marker}.rejected`, 'missing ref');
     }
     throw error;
   }
-  writeFileSync(marker, 'dispatched');
+  const id = Number.isSafeInteger(response?.workflow_run_id) && response.workflow_run_id > 0 ? response.workflow_run_id : null;
+  writeFileSync(marker, id ? String(id) : 'dispatched');
+  return id;
+}
+
+export function recordedRunId(marker) {
+  if (!existsSync(marker)) return null;
+  const text = readFileSync(marker, 'utf8').trim();
+  return /^[1-9][0-9]*$/.test(text) ? Number(text) : null;
 }
 
 export async function cleanupWithRecord(api, title, workflow, pause, marker) {
   if (!existsSync(`${marker}.attempted`) || existsSync(`${marker}.rejected`)) return;
+  const id = recordedRunId(marker);
+  if (id) {
+    const child = api(`actions/runs/${id}`);
+    if (child.status === 'completed') return;
+    await stopChild(api, child, pause, Date.now() + 8 * 60000);
+    return;
+  }
   await closeChild(api, title, workflow, pause, undefined, existsSync(marker));
 }
 
@@ -205,6 +223,10 @@ export async function closeChild(api, title, workflow, pause, deadline, expected
     return;
   }
   if (child.status === 'completed') return;
+  await stopChild(api, child, pause, deadline, now);
+}
+
+async function stopChild(api, child, pause, deadline, now = Date.now) {
   let cancellationRequested = false;
   while (now() < deadline) {
     if (!cancellationRequested) {
@@ -219,6 +241,34 @@ export async function closeChild(api, title, workflow, pause, deadline, expected
     if (child.status === 'completed') return;
   }
   throw new Error(`Child E2E has not stopped: ${child.html_url}`);
+}
+
+// How often a running child's status is read. E2E children take 4-25 minutes, so
+// a 30 s period delays the result by at most 30 s and costs a sixth of a 5 s period.
+export const STATUS_POLL_MS = 30000;
+
+// Dispatches the child, finds it (from the dispatch response, or by listing runs when
+// the response has no run id) and waits for it to complete. `onChild` sees the child
+// as soon as it is known, so the caller can cancel it on failure.
+export async function dispatchAndWait({ api, workflow, title, body, marker, pause, now = Date.now, waitMs, discoveryMs,
+  pollMs = STATUS_POLL_MS, discoveryPollMs = 5000, isInterrupted = () => false, onChild = () => {}, log = console.log }) {
+  const id = dispatchWithRecord(api, workflow, body, marker);
+  let child;
+  if (id) {
+    child = api(`actions/runs/${id}`);
+    if (child?.display_title !== title) throw new Error(`Run ${id} is not the dispatched child: ${child?.display_title}`);
+  } else {
+    child = await discoverChild(api, workflow, title, () => pause(discoveryPollMs), now() + discoveryMs, { now, log });
+    if (!child) throw new Error(`No matching child run created: ${title}`);
+  }
+  onChild(child);
+  const deadline = now() + waitMs;
+  while (child.status !== 'completed' && !isInterrupted() && now() < deadline) {
+    await pause(pollMs);
+    child = api(`actions/runs/${child.id}`);
+    onChild(child);
+  }
+  return child;
 }
 
 async function main() {
@@ -281,21 +331,23 @@ async function main() {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   try {
-    dispatchWithRecord(api, workflow, dispatchBody(env), dispatchMarker);
-    child = await discoverChild(api, workflow, title, pause, Date.now() + discoveryWindowMs(env));
-    if (!child) throw new Error(`No matching child run created: ${title}`);
-    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `run-id=${child.id}\n`);
-    if (interrupted) throw new Error('Parent cancelled');
-    const url = child.html_url;
-    console.log(`Child workflow run: ${url}`);
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `### [${env.CHILD_TITLE} details](${url})\n\n`);
     const waitMinutes = Number(env.WAIT_MINUTES || 30);
     if (!Number.isFinite(waitMinutes) || waitMinutes < 1 || waitMinutes > 300) throw new Error('Invalid child wait limit');
-    const finishDeadline = Date.now() + waitMinutes * 60000;
-    while (child.status !== 'completed' && !interrupted && Date.now() < finishDeadline) {
-      await pause();
-      child = api(`actions/runs/${child.id}`);
-    }
+    let announced = false;
+    child = await dispatchAndWait({
+      api, workflow, title, body: dispatchBody(env), marker: dispatchMarker,
+      pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
+      waitMs: waitMinutes * 60000, discoveryMs: discoveryWindowMs(env), isInterrupted: () => interrupted,
+      onChild: found => {
+        child = found;
+        if (announced) return;
+        announced = true;
+        if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `run-id=${found.id}\n`);
+        console.log(`Child workflow run: ${found.html_url}`);
+        appendFileSync(env.GITHUB_STEP_SUMMARY, `### [${env.CHILD_TITLE} details](${found.html_url})\n\n`);
+      },
+    });
+    const url = child.html_url;
     appendFileSync(env.GITHUB_STEP_SUMMARY, `Result: **${child.conclusion || child.status}**\n`);
     if (child.status !== 'completed') {
       throw new Error(interrupted ? 'Parent cancelled' : `Child workflow exceeded the ${waitMinutes}-minute wait limit`);

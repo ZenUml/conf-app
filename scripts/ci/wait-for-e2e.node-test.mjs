@@ -343,3 +343,86 @@ test('cleanup stops looking after the window when the child never appears', asyn
     { now: clock.now, discoveryMs: 120000, log: () => {} }), /Dispatched child not found/);
   assert.ok(clock.now() - start >= 120000 && clock.now() - start < 130000);
 });
+
+// GitHub API budget (docs/ops/ci-api-budget.md, phase 1a): the dispatch response
+// carries the child's run id, and the wait loop polls every 30 s. A 7-minute child
+// used to cost about 85 calls (a 100-run listing plus a poll every 5 s).
+function fakeChildApi({ dispatchResponse, title, finishAfterMs, clock }) {
+  const calls = [];
+  const run = () => ({ id: 77, display_title: title, html_url: 'https://example.test/runs/77', run_attempt: 1,
+    status: clock.now >= finishAfterMs ? 'completed' : 'in_progress', conclusion: clock.now >= finishAfterMs ? 'success' : null });
+  const api = (path, args = []) => {
+    calls.push(`${args.includes('POST') ? 'POST' : 'GET'} ${path}`);
+    if (path.endsWith('/dispatches')) return dispatchResponse;
+    if (path === 'actions/runs/77') return run();
+    if (path.startsWith('actions/workflows/') && path.includes('/runs?')) return { workflow_runs: [run()] };
+    throw new Error(`unexpected ${path}`);
+  };
+  return { api, calls };
+}
+
+test('a 7-minute child costs at most 17 calls when dispatch returns its run id', async () => {
+  const { dispatchAndWait } = await import('./wait-for-e2e.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'budget-'));
+  try {
+    const clock = { now: 0 };
+    const title = 'PR E2E · parent 1 · attempt 1 · source ' + 'a'.repeat(40);
+    const { api, calls } = fakeChildApi({ dispatchResponse: { workflow_run_id: 77 }, title, finishAfterMs: 7 * 60000, clock });
+    const child = await dispatchAndWait({ api, workflow: 'child.yml', title, body: { ref: 'main', inputs: {} }, marker: join(dir, 'm'),
+      pause: async ms => { clock.now += ms; }, now: () => clock.now, waitMs: 30 * 60000, discoveryMs: 600000 });
+    assert.equal(child.status, 'completed');
+    assert.ok(!calls.some(call => call.includes('/runs?')), `no run listing: ${calls}`);
+    assert.ok(calls.length <= 17, `calls: ${calls.length}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a dispatch response without a run id falls back to discovery, then polls every 30 s', async () => {
+  const { dispatchAndWait } = await import('./wait-for-e2e.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'budget-'));
+  try {
+    const clock = { now: 0 };
+    const title = 'PR E2E · parent 2 · attempt 1 · source ' + 'b'.repeat(40);
+    const { api, calls } = fakeChildApi({ dispatchResponse: null, title, finishAfterMs: 7 * 60000, clock });
+    const child = await dispatchAndWait({ api, workflow: 'child.yml', title, body: { ref: 'main', inputs: {} }, marker: join(dir, 'm'),
+      pause: async ms => { clock.now += ms; }, now: () => clock.now, waitMs: 30 * 60000, discoveryMs: 600000 });
+    assert.equal(child.conclusion, 'success');
+    assert.equal(calls.filter(call => call.includes('/runs?')).length, 1);
+    assert.ok(calls.length <= 18, `calls: ${calls.length}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a run id whose title is not this parent\'s child is refused', async () => {
+  const { dispatchAndWait } = await import('./wait-for-e2e.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'budget-'));
+  try {
+    const clock = { now: 0 };
+    const { api } = fakeChildApi({ dispatchResponse: { workflow_run_id: 77 }, title: 'someone else', finishAfterMs: 0, clock });
+    await assert.rejects(dispatchAndWait({ api, workflow: 'child.yml', title: 'mine', body: { ref: 'main', inputs: {} }, marker: join(dir, 'm'),
+      pause: async ms => { clock.now += ms; }, now: () => clock.now, waitMs: 60000, discoveryMs: 60000 }), /not the dispatched child/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('cleanup reads the recorded run id instead of listing runs', async () => {
+  const { dispatchWithRecord, cleanupWithRecord } = await import('./wait-for-e2e.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'budget-'));
+  try {
+    const clock = { now: 0 };
+    const { api, calls } = fakeChildApi({ dispatchResponse: { workflow_run_id: 77 }, title: 't', finishAfterMs: 0, clock });
+    const marker = join(dir, 'm');
+    dispatchWithRecord(api, 'child.yml', { ref: 'main', inputs: {} }, marker);
+    await cleanupWithRecord(api, 't', 'child.yml', async () => {}, marker);
+    assert.deepEqual(calls, ['POST actions/workflows/child.yml/dispatches', 'GET actions/runs/77']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

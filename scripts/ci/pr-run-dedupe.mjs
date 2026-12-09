@@ -71,6 +71,9 @@ export async function dedupe({ pr, fetchPull, listWaitingRuns, getRun, cancelRun
       cancelled.push(item);
       log(`Cancelled run ${item.id} (${item.reason}).`);
     } catch (error) {
+      // A rate-limit refusal ends the run: every further call would be refused
+      // too and would only spend the repository's shared GITHUB_TOKEN budget.
+      if (error.status === 403 || error.status === 429) throw error;
       log(`Could not cancel run ${item.id}: ${error.message}`);
     }
   }
@@ -95,34 +98,45 @@ async function github(path, method = 'GET') {
     headers: { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`GitHub API returned ${response.status} for ${method} ${path} (rate limit remaining ${response.headers.get('x-ratelimit-remaining') ?? '?'}): ${(await response.text()).slice(0, 200)}`);
+  if (!response.ok) {
+    const message = `GitHub API returned ${response.status} for ${method} ${path} (rate limit remaining ${response.headers.get('x-ratelimit-remaining') ?? '?'}): ${(await response.text()).slice(0, 200)}`;
+    throw Object.assign(new Error(message), { status: response.status });
+  }
   return response.status === 202 || response.status === 204 ? null : response.json();
 }
 
-async function workflowRuns(query) {
-  const rows = [];
-  for (let page = 1; page <= 10; page++) {
-    const body = await github(`/actions/workflows/pr-validation.yml/runs?${query}&per_page=100&page=${page}`);
-    rows.push(...body.workflow_runs);
-    if (body.workflow_runs.length < 100) return rows;
-  }
-  throw new Error('Too many pages');
+// GITHUB_TOKEN allows 1,000 calls an hour for the whole repository, and CI
+// already reaches that limit at peak. So: one call each for the PR, its waiting
+// runs and the queue size, plus two per cancel; no retries. Runs waiting in a
+// concurrency group are `pending`; `queued` (not yet in a group, about one at a
+// time) is not read, and the next event picks such a run up.
+export function liveDependencies(request) {
+  return {
+    fetchPull: number => request(`/pulls/${number}`),
+    listWaitingRuns: async ref => {
+      const rows = [];
+      for (let page = 1; page <= 10; page++) {
+        const body = await request(`/actions/workflows/pr-validation.yml/runs?branch=${encodeURIComponent(ref)}&event=pull_request&status=pending&per_page=100&page=${page}`);
+        rows.push(...body.workflow_runs);
+        if (body.workflow_runs.length < 100) return rows;
+      }
+      throw new Error('Too many pages');
+    },
+    getRun: id => request(`/actions/runs/${id}`),
+    cancelRun: id => request(`/actions/runs/${id}/cancel`, 'POST'),
+    countWaiting: async () => (await request('/actions/workflows/pr-validation.yml/runs?status=pending&per_page=1')).total_count,
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pr = process.env.PR_NUMBER;
   if (!/^[1-9][0-9]*$/.test(String(pr))) throw new Error(`PR_NUMBER must be a PR number, got "${pr}"`);
-  // Trimming the queue is housekeeping: a failed lookup (often the shared
-  // GITHUB_TOKEN rate limit) is a warning, never a red check on the PR.
-  await dedupe({
-    pr,
-    fetchPull: number => github(`/pulls/${number}`),
-    listWaitingRuns: async ref => (await Promise.all(['pending', 'queued'].map(status =>
-      workflowRuns(`branch=${encodeURIComponent(ref)}&event=pull_request&status=${status}`)))).flat(),
-    getRun: id => github(`/actions/runs/${id}`),
-    cancelRun: id => github(`/actions/runs/${id}/cancel`, 'POST'),
-    countWaiting: async () => (await Promise.all(['pending', 'queued'].map(status =>
-      github(`/actions/workflows/pr-validation.yml/runs?status=${status}&per_page=1`)))).reduce((sum, body) => sum + body.total_count, 0),
-    summary: text => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); },
-  }).catch(error => console.log(`::warning::PR validation dedupe did nothing: ${error.message}`));
+  const summary = text => { if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); };
+  // Trimming the queue is housekeeping: a failed call (often the shared
+  // GITHUB_TOKEN rate limit) stops it with a warning, never a red check, and
+  // is not retried. The next PR event tries again.
+  await dedupe({ pr, ...liveDependencies(github), summary }).catch(error => {
+    console.log(`::warning::PR validation dedupe stopped: ${error.message}`);
+    summary(`## PR validation queue\n\nStopped without retrying: ${error.message}\n`);
+  });
 }

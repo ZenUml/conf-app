@@ -181,11 +181,21 @@ The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is t
 | 1e | [#1552](https://github.com/ZenUml/conf-app/pull/1552) | gate on `pull_request`: 1–2 → 0 | locked by test |
 | 1f | [#1553](https://github.com/ZenUml/conf-app/pull/1553) | api-plan: 6 → 0 | locked by test |
 | 2a | [#1554](https://github.com/ZenUml/conf-app/pull/1554) | plan/shard recheck: 10–11 → ≤ 2 | after locked by test |
-| 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) | preview/export gate: 10–11 → 1 when the check run is there | measured live (`counted: 1`) |
+| 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) (part 1: `gate` command); part 2 (workflow switch) opens after #1555 is on `main` | preview/export gate: 10–11 → 1 when the check run is there; ~3 expected | 1 measured on a runner; ~3 derived from the replay |
 | 2c | [#1556](https://github.com/ZenUml/conf-app/pull/1556) | `check` on PR #1549: 11 → 6; sync −4 | measured live |
 | 4 | pending | 0 calls; slot holds only Deploy: Lite and E2E validation | — |
 
 Most of these workflows run default-branch code (`pull_request_target`, `workflow_dispatch` children, controller checkouts), so a PR's own CI does not run its change. Hourly figures after merge come from a new probe run at the 30-PR level.
+
+Runner checks for 2a, 2b and 2c, probe run [48239695951](https://github.com/ZenUml/conf-app/actions/runs/48239695951) on PR #1549 with `GITHUB_TOKEN` (raw lines: [`probe-runner-checks.txt`](ci-api-budget-evidence/probe-runner-checks.txt)):
+
+| Check | Result | Kind |
+|---|---|---|
+| 2b `gate` with `contents`/`pull-requests: read` only, and with `checks: read` added | HTTP 200 both; `passed: true, counted: 1` | measured |
+| 2c `check` with `persist-credentials: false` | no git credential configured; 3 anonymous `ls-remote` reads; 6 REST calls | measured |
+| 2a `recheck` in a candidate checkout, 5 runs | `current: true` each; `used` +16 = 10 expected + background | measured |
+
+Hit rate of the 2b gate, replay of the last 60 `Authorize preview/export` jobs (2026-12-08 22:00Z – 12-09 05:40Z, 20 heads) against each head's check-run timeline: approving check run at job start 40%, within 90 s 60%, within 300 s 88%. The gate therefore waits up to 300 s on a missing or failing check run.
 
 ### 2.3 What stays queued
 

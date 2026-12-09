@@ -1,4 +1,5 @@
 import {trackEvent, addonKey, connectKeyOverride} from '@/utils/window';
+import { ERROR_MESSAGE_MAX, errorMessage } from '@/lib/errors.js';
 import { httpStatusProp } from '@/utils/analytics/legacyErrorProps';
 import time from '@/utils/timer';
 import * as renderPerf from '@/utils/analytics/renderPerf';
@@ -578,7 +579,11 @@ export default class ApWrapper2 {
 
   private buildStructuredErrorProps(error: any): { error_message: string; http_status?: number; error_code?: string } {
     return {
-      error_message: String(error?.message || error?.responseText || error).substring(0, 500),
+      // A message, else the raw response text, else errorMessage() (allowlisted
+      // diagnostic fields of a message-less object, never "[object Object]").
+      error_message: error?.message || error?.responseText
+        ? String(error.message || error.responseText).slice(0, ERROR_MESSAGE_MAX)
+        : errorMessage(error),
       // Omitted when unknown (rule N8, docs/analytics/property-naming.md), never the string 'unknown'.
       ...httpStatusProp(error),
       // Atlassian error envelope code (e.g. INVALID_REQUEST_BODY, NOT_FOUND),
@@ -1250,7 +1255,7 @@ export default class ApWrapper2 {
       return Object.assign({}, best, { value: diagram }) as ICustomContentV2;
     } catch (e: any) {
       console.error('findLegacyCustomContentByUuid', e);
-      trackEvent(String(e?.message || e).substring(0, 200), 'find_legacy_custom_content_by_uuid', 'error');
+      trackEvent(errorMessage(e, 200), 'find_legacy_custom_content_by_uuid', 'error');
       return undefined;
     }
   }

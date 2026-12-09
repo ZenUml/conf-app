@@ -434,6 +434,18 @@ describe('MacroMetrics', () => {
       expect(mockEventTracker).toHaveBeenCalledWith('TypeError: Failed to fetch', 'report_macro_metrics', 'error');
     });
 
+    // Back/forward cache: a page restored after pagehide is open again, so a
+    // failed fetch there is a real network failure (#1512 review).
+    it('keeps a TypeError as an error after pagehide then pageshow (restored from bfcache)', async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pageshow'));
+      mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await macroMetrics.reportMacroMetrics();
+
+      expect(mockEventTracker).toHaveBeenCalledWith('TypeError: Failed to fetch', 'report_macro_metrics', 'error');
+    });
+
     it('keeps a non-network TypeError as an error even after pagehide', async () => {
       window.dispatchEvent(new Event('pagehide'));
       mockApWrapper.getCurrentSpace.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'key')"));

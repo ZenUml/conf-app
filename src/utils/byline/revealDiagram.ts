@@ -321,3 +321,18 @@ export function followThisMacro(
   }
   return stop
 }
+
+/** Resolve once the document has held the same height twice in a row, or at the deadline. */
+export function settled(deadlineMs = 4000, quietMs = 250): Promise<void> {
+  return new Promise(resolve => {
+    const started = Date.now();
+    let last = -1;
+    const tick = () => {
+      const h = document.documentElement.scrollHeight;
+      if (h === last || Date.now() - started > deadlineMs) return resolve();
+      last = h;
+      window.setTimeout(tick, quietMs);
+    };
+    window.setTimeout(tick, quietMs);
+  });
+}

@@ -36,6 +36,9 @@ describe('MacroMetrics', () => {
     buildTypesClauseFilter: vi.fn(),
     requestAllPaginatedData: vi.fn(),
     requestPaginatedDataUntil: vi.fn(),
+    // GET /api/v2/spaces?keys=<key> resolves the numeric space id (#1249).
+    request: vi.fn(),
+    getMacroContentTypes: vi.fn(),
     isLite: vi.fn()
   };
 
@@ -52,6 +55,13 @@ describe('MacroMetrics', () => {
     // Default mock implementations
     mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace });
     mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=page');
+    mockApWrapper.request.mockResolvedValue({ results: [{ id: 'space-1', key: mockSpace }] });
+    (mockApWrapper as any).getMacroContentTypes = vi.fn().mockReturnValue(['T-seq']);
+    // The gate path pages with a stop condition; by default it behaves like
+    // requestAllPaginatedData so one mock drives both paths. Re-set each test:
+    // clearAllMocks keeps an implementation a previous test installed.
+    mockApWrapper.requestPaginatedDataUntil.mockImplementation((url: string, consumer: (d: any) => void) =>
+      mockApWrapper.requestAllPaginatedData(url, consumer));
     mockApWrapper.isLite.mockReturnValue(false);
   });
 
@@ -73,7 +83,7 @@ describe('MacroMetrics', () => {
           lastUpdated: new Date().toISOString()
         };
 
-        (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+        (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
         const result = await macroMetrics.getMacroMetrics();
 
@@ -85,6 +95,21 @@ describe('MacroMetrics', () => {
           'GET'
         );
         expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      });
+
+      // #1248: the backend has answered contract=2 with the envelope since
+      // 2026-07-18; a bare object is no longer read as a cache hit.
+      it('treats a non-envelope 200 body as a miss and collects', async () => {
+        (callRemote as any).mockResolvedValueOnce({ space: mockSpace, total: 5 });
+        mockApWrapper.requestAllPaginatedData.mockImplementation((url, consumer) => {
+          consumer({ results: [] });
+          return Promise.resolve({});
+        });
+
+        const result = await macroMetrics.getMacroMetrics();
+
+        expect(result?.source).not.toBe('kv');
+        expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalled();
       });
 
       it('should collect new metrics if KV returns null', async () => {
@@ -487,7 +512,7 @@ describe('MacroMetrics', () => {
         openapi: 1, mermaid: 1, plantuml: 0, asyncapi: 0, markdown: 0, unknown: 0,
         isLite: false, lastUpdated: new Date().toISOString()
       };
-      (callRemote as any).mockResolvedValueOnce(cachedMetrics);
+      (callRemote as any).mockResolvedValueOnce({ mode: 'legacy', metrics: cachedMetrics });
 
       await macroMetrics.getMacroMetrics();
 
@@ -545,20 +570,69 @@ describe('MacroMetrics', () => {
     });
   });
 
-  describe('URL building', () => {
-    it('should build correct search URL', async () => {
-      // Mock KV miss to force new collection
+  // #1249: a space known only by key (page banner after SPA navigation, a
+  // context without space) used to fall back to the under-counting v1 CQL
+  // search with no gate-path ceiling. Resolve the numeric id and count via V2.
+  describe('space without a numeric id', () => {
+    it('resolves the id from the key and counts through V2 with the gate ceiling', async () => {
       (callRemote as any).mockResolvedValueOnce(null);
-
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
       mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
 
       await macroMetrics.getMacroMetrics();
 
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
+      expect(mockApWrapper.request).toHaveBeenCalledWith(`/api/v2/spaces?keys=${mockSpace}&limit=1`);
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledWith(
+        '/api/v2/spaces/space-1/custom-content?type=T-seq&body-format=raw&limit=250',
+        expect.any(Function),
+        expect.any(Function),
       );
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalledWith(
+        expect.stringContaining('/rest/api/content/search'), expect.anything());
+    });
+
+    // Codex review of #1528: the gate path stops at the ceiling, so its count
+    // is partial. Caching it would store a low total as the space's count.
+    it('does not cache a count that stopped at the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (_url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          for (const page of [new Array(120).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }),
+            new Array(80).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } })]) {
+            consumer({ results: page });
+            if (shouldStop()) return;
+          }
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result?.total).toBe(120);
+      expect(result?.source).toBe('collect');
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
+    });
+
+    it('caches a count that finished under the ceiling', async () => {
+      (callRemote as any).mockResolvedValueOnce(null).mockResolvedValueOnce({ success: true });
+      mockApWrapper.requestAllPaginatedData.mockImplementation((_url: string, consumer: (d: unknown) => void) => {
+        consumer({ results: new Array(40).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+        return Promise.resolve({});
+      });
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(callRemote).toHaveBeenCalledWith(
+        expect.stringContaining('/metrics-cache/update'), 'POST',
+        expect.objectContaining({ metrics: expect.objectContaining({ total: 40 }) }));
+    });
+
+    it('does not count when the key does not resolve to a space id', async () => {
+      (callRemote as any).mockResolvedValueOnce(null);
+      mockApWrapper.request.mockResolvedValue({ results: [] });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(result).toBeUndefined();
+      expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
+      expect(mockApWrapper.requestPaginatedDataUntil).not.toHaveBeenCalled();
     });
   });
 
@@ -604,7 +678,25 @@ describe('MacroMetrics', () => {
       expect(mockApWrapper.requestAllPaginatedData).not.toHaveBeenCalled();
       expect(result?.total).toBe(250);
       expect(result?.sequence).toBe(250);
-      expect(result?.graph).toBe(0);
+      expect(result?.graph).toBe(0);      // Partial count: returned to the gate, never cached (Codex review of #1528).
+      expect(callRemote).not.toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/update'), 'POST', expect.anything());
+    });
+
+    // Codex review of #1528: the banner shows above 100, so a type that ends at
+    // exactly 100 must not stop the count before the other types.
+    it('keeps counting past exactly 100 on the gate path', async () => {
+      (callRemote as any).mockResolvedValueOnce(null); // KV miss
+      mockApWrapper.requestPaginatedDataUntil.mockImplementation(
+        async (url: string, consumer: (d: any) => void, shouldStop: () => boolean) => {
+          const count = url.includes('type=T-seq') ? 100 : 5;
+          consumer({ results: new Array(count).fill({ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }) });
+          shouldStop();
+        });
+
+      const result = await macroMetrics.getMacroMetrics();
+
+      expect(mockApWrapper.requestPaginatedDataUntil).toHaveBeenCalledTimes(2);
+      expect(result?.total).toBe(105);
     });
 
     // Save path (reportMacroMetrics is fire-and-forget, not latency-critical):
@@ -635,19 +727,6 @@ describe('MacroMetrics', () => {
       );
     });
 
-    it('falls back to the v1 CQL search when no numeric space id is available', async () => {
-      mockApWrapper.getCurrentSpace.mockResolvedValue({ key: mockSpace }); // no id
-      (callRemote as any).mockResolvedValueOnce(null);
-      mockApWrapper.buildTypesClauseFilter.mockReturnValue('type=customContent');
-      mockApWrapper.requestAllPaginatedData.mockResolvedValue({});
-
-      await macroMetrics.getMacroMetrics();
-
-      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalledWith(
-        `/rest/api/content/search?expand=body.raw&cql=space in ("${mockSpace}") and (type=customContent)`,
-        expect.any(Function)
-      );
-    });
   });
 
   // A silent (swallowed) KV write failure left stale-low counts cached with no

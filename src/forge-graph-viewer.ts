@@ -3,7 +3,7 @@ import {trackEvent, serializeError} from "@/utils/window";
 import globals from '@/model/globals';
 import {decompress} from '@/utils/compress';
 import ForgeGraphViewer from "@/components/Viewer/ForgeGraphViewer.vue";
-import EventBus from './EventBus'
+import EventBus from '@/EventBus'
 import { getContext as initForgeContext, openModal } from './model/globals/forgeGlobal';
 import { DataSource, Diagram, DiagramType } from "@/model/Diagram/Diagram";
 import { reportOrphanObserved } from '@/utils/orphanTelemetry';

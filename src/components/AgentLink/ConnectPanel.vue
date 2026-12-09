@@ -204,6 +204,7 @@ import SessionTtl from './SessionTtl.vue'
 import RailActions from './RailActions.vue'
 import SessionNotice from './SessionNotice.vue'
 import { buildConnectPrompt, mcpAddCommand } from '@/composables/agentLink/connectInstructions'
+import { writeClipboard } from '@/utils/clipboard'
 
 
 const props = withDefaults(
@@ -280,19 +281,15 @@ const copyButtonLabel = computed(() => {
 })
 
 async function onCopyPrompt() {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(promptText.value)
-      copyState.value = 'copied'
-      if (copyRevertTimer) clearTimeout(copyRevertTimer)
-      copyRevertTimer = setTimeout(() => {
-        copyState.value = 'default'
-      }, 2000)
-      return
-    }
-  } catch (e) {
-    console.warn('[agent-link] failed to copy connect prompt', e)
+  if (await writeClipboard(promptText.value)) {
+    copyState.value = 'copied'
+    if (copyRevertTimer) clearTimeout(copyRevertTimer)
+    copyRevertTimer = setTimeout(() => {
+      copyState.value = 'default'
+    }, 2000)
+    return
   }
+  console.warn('[agent-link] failed to copy connect prompt')
   copyState.value = 'failed'
 }
 

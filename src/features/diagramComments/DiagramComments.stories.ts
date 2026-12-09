@@ -112,6 +112,9 @@ const DIAGRAM_SVG = `
   </g>
 </svg>`
 
+/** What PinLayer asked the Forge modal to show (panel F), for play checks. */
+const modalCalls: unknown[] = []
+
 interface MacroArgs {
   setup: CommentsSetup
   width: number
@@ -124,6 +127,7 @@ interface MacroArgs {
 function macroStory(args: MacroArgs): StoryObj {
   return {
     loaders: [async () => {
+      modalCalls.length = 0
       stub(args.stubOpts)
       const store = createCommentsStore(args.setup)
       await store.load()
@@ -135,7 +139,7 @@ function macroStory(args: MacroArgs): StoryObj {
       setup: () => ({
         store: loaded.store as CommentsStore,
         context: storyFeedbackContext('viewer'),
-        openModal: (view: unknown) => console.info('[story] open the comments modal', view),
+        openModal: (view: unknown) => { modalCalls.push(view); console.info('[story] open the comments modal', view) },
         openInConfluence: (id: unknown) => console.info('[story] open in Confluence', id),
       }),
       template: `
@@ -285,7 +289,28 @@ export const E_Stale = {
 }
 
 /** F · A small macro: pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
-export const F_SmallMacro = macroStory({ setup: baseSetup(), width: 440, height: 280 })
+export const F_SmallMacro = {
+  ...macroStory({ setup: baseSetup(), width: 440, height: 280 }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    const pins = await canvas.findAllByTestId('diagram-comment-pin')
+    await expect(pins).toHaveLength(3)
+    await userEvent.click(pins[0])
+    await waitFor(() => expect(modalCalls).toEqual([{ kind: 'thread', threadId: '1' }]))
+    await expect(canvas.queryByTestId('diagram-comment-card')).toBeNull()
+  },
+}
+
+/** F · A small macro in comment mode: the click drops the pin and the composer opens in the modal. */
+export const F_SmallMacroCompose = {
+  ...macroStory({ setup: baseSetup(), width: 440, height: 280, prepare: s => s.startPlacing() }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    const box = body.querySelector('.svg-pan-zoom_viewport')!.getBoundingClientRect()
+    await userEvent.pointer({ keys: '[MouseLeft]', coords: { clientX: box.left + box.width * 0.5, clientY: box.top + box.height * 0.5 } })
+    await waitFor(() => expect(modalCalls).toEqual([{ kind: 'compose', pin: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }) }]))
+  },
+}
 
 const SNAPSHOT: DiagramSnapshot = {
   dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="700" height="340" viewBox="0 0 700 340"><rect width="700" height="340" fill="#fff"/>${DIAGRAM_SVG.replace(/<svg[^>]*>|<\/svg>/g, '')}</svg>`)}`,

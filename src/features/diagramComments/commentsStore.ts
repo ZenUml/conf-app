@@ -278,7 +278,11 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     state.busy = true;
     state.notice = null;
     try {
-      state.threadState = await updateThreadEntry(setup.host, threadId, apply, state.liveIds);
+      // Prune with the comments that exist now, not at load time: a thread posted
+      // since then (by anyone, on any diagram of the page) must keep its entry.
+      const live = await readPageThreads(setup.host).then(all => new Set(all.map(t => t.root.id)), () => null);
+      if (live) state.liveIds = live;
+      state.threadState = await updateThreadEntry(setup.host, threadId, apply, live);
       trackAnalyticsEvent('diagram_comment_state_changed', { ...base(), state_change: change });
     } catch (error) {
       console.error('[diagram comments] could not save', change, error);

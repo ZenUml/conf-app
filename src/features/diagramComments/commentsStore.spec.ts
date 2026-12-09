@@ -52,7 +52,11 @@ function confluence(comments: unknown[], state: ThreadState | null = null) {
     }
     throw new Error(`unexpected ${method} ${url}`)
   })
-  return { writes, property: () => property }
+  return {
+    writes,
+    property: () => property,
+    setProperty: (value: ThreadState) => { property = { id: 'p1', version: { number: (property?.version.number ?? 0) + 1 }, value } },
+  }
 }
 
 const setup = (over: Partial<CommentsSetup> = {}): CommentsSetup => ({
@@ -172,6 +176,15 @@ describe('posting a pinned comment', () => {
 })
 
 describe('resolve, reopen and move', () => {
+  it('the thread\'s own author without page edit permission cannot move its pin or resolve it', async () => {
+    confluence([thread('1', '9', '&px=10&py=10', 'me')])
+    const store = createCommentsStore(setup({ permissions: { comment: true, edit: false } }))
+    await store.load()
+    const mine = store.pinned.value[0]
+    expect(mine.root.authorId).toBe('me')
+    expect([store.canMove(mine), store.canResolve]).toEqual([false, false])
+  })
+
   it('who may: page editors resolve and move; a comment-only reader replies only', () => {
     const editor = createCommentsStore(setup())
     const commenter = createCommentsStore(setup({ permissions: { comment: true, edit: false } }))
@@ -192,6 +205,18 @@ describe('resolve, reopen and move', () => {
     expect(Object.keys(fake.property()!.value.threads).sort()).toEqual(['1', '2'])
     expect(store.pinned.value).toEqual([])
     expect(track).toHaveBeenCalledWith('diagram_comment_state_changed', expect.objectContaining({ state_change: 'resolved' }))
+  })
+
+  it('keeps the entry of a thread posted and resolved after this reader loaded the page', async () => {
+    const comments = [thread('1', '9', '&px=10&py=10')]
+    const fake = confluence(comments)
+    const store = createCommentsStore(setup())
+    await store.load()
+    // Another reader (or another macro on the page) posts thread 7 and resolves it.
+    comments.push(thread('7', 'other', '&px=1&py=1'))
+    fake.setProperty({ threads: { 7: { resolved: { by: 'x', at: 't' } } } })
+    await store.resolve('1')
+    expect(Object.keys(fake.property()!.value.threads).sort()).toEqual(['1', '7'])
   })
 
   it('reopen puts the pin back', async () => {

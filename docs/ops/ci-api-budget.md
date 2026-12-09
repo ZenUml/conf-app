@@ -1,6 +1,6 @@
 # CI GitHub API budget: measurements and plan (2026-12-09)
 
-Status: proposal and measurements only. Nothing here is merged or enabled. The probe workflow lives only on the remote branch `draft/ci-api-budget-probe` (no PR); delete that branch when no longer needed.
+Status: the owner approved phases 1, 2 and 4 on 2026-12-09; phase 3 (GitHub App) is on hold. Implementation PRs are listed in [2.4](#24-implementation-status). The probe branch `draft/ci-api-budget-probe` was deleted after the last probe (2026-12-09).
 Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHUB_TOKEN`.
 
 ## Summary
@@ -128,6 +128,20 @@ Findings:
 - Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,000/hour) meet that without an App. The owner's stated target (≤ 500/hour, half of 1,000) still needs phase 3.
 
 
+### Git transport is not counted (phase 2c precondition)
+
+Same probe branch, run [48235459644](https://github.com/ZenUml/conf-app/actions/runs/48235459644), 2026-12-09 05:23 UTC, `GITHUB_TOKEN`. Three rounds of: 60 s idle, 200 × `git ls-remote origin refs/heads/main refs/pull/1527/head` (with the checkout's token, so authenticated), 50 × REST `GET pulls/1527`. Raw lines: [`probe-ls-remote.txt`](ci-api-budget-evidence/probe-ls-remote.txt).
+
+| Block | Round 1 | Round 2 | Round 3 | What it shows |
+|---|---|---|---|---|
+| idle, 60 s | +35 | +45 | +17 | background from other runs |
+| 200 × `git ls-remote`, ~46 s | +41 | +32 | +9 | within background: **not counted** |
+| 50 × REST GET, 22 s | +69 | +54 | +68 | ~50 + background: counted |
+
+**Measured:** `git ls-remote` does not use the REST rate limit, with or without credentials. No GitHub document states this, so it can change; the code falls back to nothing, a git failure fails closed.
+
+Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` answered 304 and moved `used` by +0; the one 200 moved it +1 (user token, 2026-12-09). Phase 1a and 2b rely on this.
+
 ## 2. Plan
 
 ### 2.1 Principles
@@ -149,11 +163,29 @@ Findings:
 | **1g** | Run recovery: skip when the failed run is `PR checks` and its failed jobs are authorization jobs (`if:` on `workflow_run.name` + a cheap check), or limit to `PR validation` + main | `.github/workflows/e2e-rerun.yml` | ~−60/hour at peak | none |
 | **2a** | `Authorize preview/export`: read the `PR test decision` check run for the head SHA (1 call) instead of a full `check` | `pr-checks.yml`, `export-modal-nightly.yml`, small reader in `scripts/test-selection/` | −9 × ~3.4 runs/push ≈ −30/push | **Owner decision.** These jobs hold no secrets; they only save runner time. A same-repo branch could forge a check run, but only collaborators can push branches (fork PRs are closed by `block-external-prs.yml`). |
 | **2b** | Child E2E: one full `check` in `parent`, then a 1-call "still current" probe per plan/shard job (head unchanged via `git ls-remote`, no decision comment newer than the dispatch) | `e2e-test.yml`, `pr-agent-e2e-validation.yml`, `pr-decision.mjs` (new `recheck-light`) | −9 per shard/plan ≈ −100 per E2E | **Owner decision.** Same failure condition (superseded decision or moved head) is still detected; the files/permission re-read is not repeated per shard. |
-| **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Owner decision** and **verify first**: no GitHub doc says git transport is outside the REST budget; confirm with the probe before relying on it. |
+| **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Owner decision.** Precondition verified: the probe shows git transport is not counted ([Git transport](#git-transport-is-not-counted-phase-2c-precondition)). |
 | **3** | GitHub App token for reads (section 3) | the workflows above + one composite action | moves all remaining reads off `GITHUB_TOKEN` | see section 3 risks |
 | **4** | Slot scope: move `gate` and `select` out of the locked run | `pr-validation.yml` split | 0 calls; removes the hour-long queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
 
 All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is independent of 1–3.
+
+### 2.4 Implementation status
+
+The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is the per-shard light recheck (row 2b above) and the owner's **2b** is the preview/export check-run read (row 2a above). The PRs use the owner's labels.
+
+| Owner label | PR | Before → after per unit | Kind |
+|---|---|---|---|
+| 1a | [#1549](https://github.com/ZenUml/conf-app/pull/1549) | parent wait for a 7-min child: ~85 → ≤ 17 | after locked by test |
+| 1b | [#1550](https://github.com/ZenUml/conf-app/pull/1550) | decision syncs per push: 4.8 → ~2.2 | derived from hour-00 event mix |
+| 1d | [#1551](https://github.com/ZenUml/conf-app/pull/1551) | basic-scope: 3 → 0 | locked by test |
+| 1e | [#1552](https://github.com/ZenUml/conf-app/pull/1552) | gate on `pull_request`: 1–2 → 0 | locked by test |
+| 1f | [#1553](https://github.com/ZenUml/conf-app/pull/1553) | api-plan: 6 → 0 | locked by test |
+| 2a | [#1554](https://github.com/ZenUml/conf-app/pull/1554) | plan/shard recheck: 10–11 → ≤ 2 | after locked by test |
+| 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) | preview/export gate: 10–11 → 1 when the check run is there | measured live (`counted: 1`) |
+| 2c | [#1556](https://github.com/ZenUml/conf-app/pull/1556) | `check` on PR #1549: 11 → 6; sync −4 | measured live |
+| 4 | pending | 0 calls; slot holds only Deploy: Lite and E2E validation | — |
+
+Most of these workflows run default-branch code (`pull_request_target`, `workflow_dispatch` children, controller checkouts), so a PR's own CI does not run its change. Hourly figures after merge come from a new probe run at the 30-PR level.
 
 ### 2.3 What stays queued
 

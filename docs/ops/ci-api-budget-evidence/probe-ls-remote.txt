@@ -1,0 +1,13 @@
+# Probe run 48235459644 (draft/ci-api-budget-probe, GITHUB_TOKEN, 2026-12-09 05:23 UTC)
+# lsr = 200 x 'git ls-remote origin refs/heads/main refs/pull/1527/head' (checkout credentials, so authenticated)
+# rest = 50 x 'gh api repos/ZenUml/conf-app/pulls/1527'; used = GET /rate_limit .resources.core.used
+RESULT block=$name start_used=$a end_used=$b delta=$((b-a)) seconds=$((t1-t0))"[0m
+RESULT block=idle start_used=1086 end_used=1121 delta=35 seconds=60
+RESULT block=ls-remote-200 start_used=1121 end_used=1162 delta=41 seconds=45
+RESULT block=rest-50 start_used=1162 end_used=1231 delta=69 seconds=22
+RESULT block=idle start_used=1231 end_used=1276 delta=45 seconds=60
+RESULT block=ls-remote-200 start_used=1276 end_used=1308 delta=32 seconds=46
+RESULT block=rest-50 start_used=1308 end_used=1362 delta=54 seconds=22
+RESULT block=idle start_used=1362 end_used=1379 delta=17 seconds=60
+RESULT block=ls-remote-200 start_used=1379 end_used=1388 delta=9 seconds=46
+RESULT block=rest-50 start_used=1388 end_used=1456 delta=68 seconds=22

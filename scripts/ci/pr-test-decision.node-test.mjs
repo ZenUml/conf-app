@@ -117,7 +117,15 @@ test('standalone preview and export require trusted PR authorization and replay 
   for (const [wf, id, suite] of [[checks, 'authorize-preview', 'preview-e2e'], [exporting, 'authorize', 'export-modal']]) {
     assert.ok(wf.on.pull_request.types.includes('labeled'));
     const gate = wf.jobs[id];
-    assert.ok(authorization(gate));
+    // Phase 2b (docs/ops/ci-api-budget.md): read the decision check run on the
+    // PR head first; the gate falls back to the full check itself.
+    const step = steps(gate).find(s => /pr-decision\.mjs gate\b/.test(s.run ?? ''));
+    assert.ok(step, `${id} must use the check-run gate`);
+    assert.ok(!authorization(gate), `${id} must not run the full check directly`);
+    assert.equal(step.env.HEAD, '${{ github.event.pull_request.head.sha }}');
+    assert.equal(step.env.CANDIDATE, '${{ github.sha }}');
+    assert.match(step.run, /--head "\$HEAD"/);
+    assert.ok(gate['timeout-minutes'] >= 5);
     assert.equal(steps(gate).find(step => step.uses?.startsWith('actions/checkout@')).with.ref, defaultRef);
     assert.ok(needs(wf.jobs[suite]).includes(id));
     assert.match(String(gate.if), /test:run/);

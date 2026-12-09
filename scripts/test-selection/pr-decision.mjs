@@ -371,6 +371,47 @@ function args(argv) {
   return result;
 }
 
+// Check-run gate for the preview and export suites (docs/ops/ci-api-budget.md, phase 2b).
+// The controller's sync publishes a "PR test decision" check run on the PR head.
+// When the newest one from github-actions approves this head, that is the gate:
+// one counted call. Repeat polls send If-None-Match; a 304 does not count against
+// the rate limit. Anything else returns passed=false and the caller runs the full check.
+const DECISION_CHECK = 'PR test decision';
+export async function gateFromCheckRun(request, { head, waitMs = 90000, pollMs = 15000, maxCounted = 4, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+  if (!sha(head)) throw new Error('Invalid PR head');
+  const path = `/commits/${head}/check-runs?check_name=${encodeURIComponent(DECISION_CHECK)}&filter=all&per_page=100`;
+  const deadline = now() + waitMs;
+  let etag, body, counted = 0;
+  for (;;) {
+    const response = await request(path, etag);
+    if (response.status === 200) { counted++; etag = response.etag ?? undefined; body = response.body; }
+    else if (response.status !== 304) return { passed: false, reason: `check-run-http-${response.status}`, counted };
+    const runs = (body?.check_runs ?? []).filter(run => run?.name === DECISION_CHECK && run.app?.slug === 'github-actions');
+    const newest = runs.sort((a, b) => b.id - a.id)[0];
+    if (newest) {
+      let summary = null;
+      try { summary = JSON.parse(newest.output?.summary ?? ''); } catch {}
+      const approved = newest.status === 'completed' && newest.conclusion === 'success' && newest.head_sha === head
+        && summary?.executable === true && summary.head_sha === head;
+      return approved ? { passed: true, check_run_id: newest.id, counted } : { passed: false, reason: 'check-run-not-approved', counted };
+    }
+    if (counted >= maxCounted || now() + pollMs > deadline) return { passed: false, reason: 'check-run-missing', counted };
+    await sleep(pollMs);
+  }
+}
+
+function checkRunRequest(repo) {
+  const token = process.env.GH_TOKEN;
+  const root = process.env.GITHUB_API_URL || 'https://api.github.com';
+  return async (path, etag) => {
+    const response = await fetch(`${root}/repos/${repo}${path}`, { headers: {
+      accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
+      ...(token ? { authorization: `Bearer ${token}` } : {}), ...(etag ? { 'if-none-match': etag } : {}),
+    }, signal: AbortSignal.timeout(30000) });
+    return { status: response.status, etag: response.headers.get('etag'), body: response.status === 200 ? await response.json() : null };
+  };
+}
+
 async function main() {
   const a = args(process.argv.slice(2));
   const repo = a.repo || process.env.GITHUB_REPOSITORY || execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim();
@@ -383,6 +424,17 @@ async function main() {
     const output = { mode: authorized.resolved.mode, grep: authorized.resolved.grep, candidate: authorized.candidate, 'pr-number': String(authorized.context.pr.number), 'decision-id': String(authorized.result.comment_id) };
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([k, v]) => `${k}=${v}\n`).join(''));
     console.log(JSON.stringify(output));
+    return;
+  }
+  if (a.command === 'gate') {
+    let gate;
+    try { gate = await gateFromCheckRun(checkRunRequest(repo), { head: a.head }); }
+    catch (error) { gate = { passed: false, reason: `check-run-error: ${error.message}` }; }
+    console.log(JSON.stringify(gate));
+    if (gate.passed) return;
+    console.log('Falling back to the full decision check.');
+    const authorized = await authorize(api, a.pr, { candidate: a.candidate });
+    console.log(JSON.stringify({ mode: authorized.resolved.mode, candidate: authorized.candidate, 'decision-id': String(authorized.result.comment_id) }));
     return;
   }
   if (a.command === 'draft') { console.log(JSON.stringify(await draftIfUnresolved(api, a.pr))); return; }
@@ -411,6 +463,6 @@ async function main() {
     });
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `needs-draft=${synced.needs_draft}\npr-number=${context.pr.number}\n`);
     console.log(JSON.stringify(synced));
-  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check --pr NUMBER [--file decision.json]');
+  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check|gate --pr NUMBER [--file decision.json]');
 }
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1; });

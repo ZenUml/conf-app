@@ -110,6 +110,7 @@ import type { LicenseNoticeBasis } from '@/features/licenseNotice/licenseNotice'
 import { MARKETPLACE_UPGRADE_URL, SUPPORT_EMAIL, SUPPORT_TICKET_URL } from '@/features/licenseNotice/licenseNotice'
 import { adminMessage, daysToUninstall, dismissLiteLicenceInactive, noticeText, uninstallPhrase } from '@/features/liteLicenceInactive/state'
 import { getBaseUrl } from '@/utils/ContextParameters/ContextParameters'
+import { writeClipboard } from '@/utils/clipboard'
 
 const COPIED_MS = 1400
 
@@ -189,7 +190,9 @@ function onCopyAdminMessage() {
   clearTimeout(adminCopiedTimer)
   adminCopiedTimer = setTimeout(() => { adminCopied.value = false }, COPIED_MS)
   trackAnalyticsEvent('license_notice_admin_message_copied', baseProps())
-  navigator.clipboard?.writeText(adminMessage(siteHost(), liteInactivePhrase.value)).catch(() => {})
+  void writeClipboard(adminMessage(siteHost(), liteInactivePhrase.value)).then((ok) => {
+    if (!ok) { adminCopied.value = false; clearTimeout(adminCopiedTimer) }
+  })
 }
 
 function onDismiss() {
@@ -218,12 +221,16 @@ async function onUpgrade() {
 
 function onCopyEmail() {
   // Show the confirmation first: the clipboard promise can stay pending in a
-  // sandboxed iframe, and the address is selectable text either way.
+  // sandboxed iframe, and the address is selectable text either way. A denied
+  // Clipboard API falls back to execCommand (writeClipboard); when no path
+  // copies, the confirmation is taken back.
   copied.value = true
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => { copied.value = false }, COPIED_MS)
   trackAnalyticsEvent('license_notice_email_copied', baseProps())
-  navigator.clipboard?.writeText(SUPPORT_EMAIL).catch(() => {})
+  void writeClipboard(SUPPORT_EMAIL).then((ok) => {
+    if (!ok) { copied.value = false; clearTimeout(copiedTimer) }
+  })
 }
 
 async function onTicket() {

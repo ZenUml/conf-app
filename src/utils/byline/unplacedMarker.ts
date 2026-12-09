@@ -1,5 +1,6 @@
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters'
+import { markerKey } from '@/utils/storage/markerKey'
 
 /**
  * Cross-iframe marker for the unplaced-diagram page banner.
@@ -176,12 +177,6 @@ export function sanitizeUnplacedEntries(raw: unknown): UnplacedDiagramEntry[] {
     }))
 }
 
-/** encodeURIComponent + 'unknown' fallback, so the byline write and the banner
- *  read derive byte-identical keys (mirrors warningBanner.ts). */
-function normalizeKeyPart(value: string): string {
-  return encodeURIComponent(value || 'unknown')
-}
-
 /**
  * Identity for the page this iframe is mounted on, or `null` when the page is
  * unknown.
@@ -199,11 +194,11 @@ export function deriveUnplacedIdentity(): UnplacedIdentity | null {
 }
 
 export function unplacedMarkerKey(identity: UnplacedIdentity): string {
-  return ['bylineUnplaced', normalizeKeyPart(identity.clientDomain), normalizeKeyPart(identity.pageId)].join(':')
+  return markerKey('bylineUnplaced', identity.clientDomain, identity.pageId)
 }
 
 export function unplacedBannerMarkerKey(identity: UnplacedIdentity): string {
-  return ['bylineUnplacedBanner', normalizeKeyPart(identity.clientDomain), normalizeKeyPart(identity.pageId)].join(':')
+  return markerKey('bylineUnplacedBanner', identity.clientDomain, identity.pageId)
 }
 
 /** Every localStorage access here is best-effort: a restrictive iframe or a

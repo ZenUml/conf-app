@@ -389,6 +389,7 @@ import { choosePlacement, PICKER_OPEN_FAILED_MESSAGE, placementEventProps } from
 import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { buildDiagramDeeplink, newlyCreatedId } from '@/utils/embedDeeplink'
 import { BYLINE_MODAL_ORIGIN } from '@/utils/paywall/modalOrigin'
+import { writeClipboard } from '@/utils/clipboard'
 import { withDeadline } from '@/lib/withTimeout'
 
 /** Drives nothing in the template any more — the picker renders immediately
@@ -1021,14 +1022,11 @@ async function onAddToPage(d: PageDiagram) {
 
 async function onCopySource(d: PageDiagram) {
   acted = true
-  try {
-    await navigator.clipboard.writeText(d.source)
+  if (await copyText(d.source)) {
     copiedId.value = d.id
     setTimeout(() => {
       if (copiedId.value === d.id) copiedId.value = null
     }, 2000)
-  } catch (e) {
-    console.error('[byline] clipboard write failed', e)
   }
   // Its own event, not byline_diagram_opened: copying the DSL is not opening
   // the diagram, and counting both as index engagement would make that number
@@ -1280,13 +1278,9 @@ function onRetryCreate() {
 }
 
 async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch (e) {
-    console.error('[byline] clipboard write failed', e)
-    return false
-  }
+  const ok = await writeClipboard(text)
+  if (!ok) console.error('[byline] clipboard write failed')
+  return ok
 }
 
 function flashCopied() {

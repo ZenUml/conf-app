@@ -490,7 +490,7 @@ export type InlineEditRejection =
 
 // Effective Session Replay policy stamped on analytics events. `authoring`
 // means a sampled macro create/edit start requested recording independently of
-// the Forge flag cohort. See macro_create_started / macro_edit_started below.
+// the Forge targeting flag. See macro_create_started / macro_edit_started below.
 // `plan_usage_page` is the same kind of hardcoded override, in the opposite
 // direction from the page-banner's hardcoded 0% — see _initMixpanel in
 // trackAnalyticsEvent.ts. `fullscreen` is a third of that kind: the modal is
@@ -506,7 +506,6 @@ export type InlineEditRejection =
 // reserved for "the flag/policy said off".
 export type SessionReplayEventSource =
   | "targeted"
-  | "sampled"
   | "authoring"
   // First empty new macro of a browser on a site (editor_template_gallery_opened
   // with template_gallery_trigger "auto_first_open"): always recorded.
@@ -542,8 +541,10 @@ export type SessionReplayStartCallOutcome =
  * `clarity_replay_outcome` super-property (no event of its own).
  * `started`         — clarity.start() was called (text and images masked,
  *                     no cookies, no account id).
- * `skipped_surface` — not an editor or fullscreen iframe.
- * `skipped_flag`    — `clarity-replay-enabled` is off for this user/site.
+ * `skipped_surface` — not an editor or fullscreen iframe, or no Confluence site.
+ * `skipped_variant` — Full or AsyncAPI (only Lite and Diagramly record).
+ * `skipped_opt_out` — the site or account opted out via support, or the
+ *                     opt-out lookup gave no clear answer.
  * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
  *                     yes (EEA/UK/CH visitor, or a non-2xx reply).
  * `skipped_timeout` — no answer from the Worker within 2 s.
@@ -555,7 +556,8 @@ export type SessionReplayStartCallOutcome =
 export type ClarityReplayOutcome =
   | "started"
   | "skipped_surface"
-  | "skipped_flag"
+  | "skipped_variant"
+  | "skipped_opt_out"
   | "skipped_geo"
   | "skipped_timeout"
   | "skipped_unreachable"
@@ -2164,8 +2166,23 @@ export type AnalyticsEventName =
   // (AgentLinkMcpSessionSource); a call from a client with no session on
   // record starts one, named from its OAuth registration when that is a
   // known host (Claude Code, Cursor).
+  // Since 2026-12-08: the `_initialized` site may also come from the site the
+  // user last viewed a diagram on (`mcp_site_source`, AgentLinkMcpSiteSource);
+  // every headless event carries `environment_type` (PRODUCTION / STAGING /
+  // DEVELOPMENT; staging sends to this project too); a call without a header
+  // continues this OAuth client's session only inside the 30-minute idle
+  // window, which every call extends, and otherwise starts one; and a call
+  // from a new registration is named after the client the user last ran
+  // under the same name.
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
+  // Once per headless MCP session whose `_initialized` named no site: sent
+  // with the first tool call that does, with that call's `app_variant`,
+  // `client_domain`, `cloud_id`, `mcp_tool` and the session's
+  // `mcp_session_id` and client. A session's tenant is its `_initialized`'s
+  // when that is not 'unknown', else this event's; a session with neither
+  // never targeted a site.
+  | "agent_link_mcp_session_site_resolved"
   // The public render endpoint (POST /mcp/render, no sign-in) reuses
   // the AA pair and the MCP Apps view pair (`agent_link_app_view_*`) rather
   // than adding events: every one of them carries `mcp_mode: 'render'`.
@@ -2816,6 +2833,13 @@ export type McpProductType = "render-mcp" | "agent-link-mcp";
 // the call started one (client named from its OAuth registration);
 // 'none' = no session could be found or started.
 export type AgentLinkMcpSessionSource = "header" | "last_session" | "started_by_call" | "none";
+
+// Where a headless `_initialized` found its site (`mcp_site_source`).
+// 'last_call' = the site of this user's latest tool call; 'grant' = the
+// grant's only site, read with a still-valid access token; 'diagram_viewer' =
+// the site the user last viewed one of our diagrams on (D1 DiagramAudience);
+// 'none' = no site, so `client_domain` and `app_variant` are 'unknown'.
+export type AgentLinkMcpSiteSource = "last_call" | "grant" | "diagram_viewer" | "none";
 
 // Which of our apps the site a headless MCP call targeted has installed
 // (`app_variant`), from its ForgeInstallation rows (oauth/siteFacts.ts),

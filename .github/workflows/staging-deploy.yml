@@ -407,7 +407,7 @@ jobs:
       - name: Write the variant manifest edits
         run: node scripts/ci/manifest-edits.mjs "${{ needs.resolve.outputs.variant }}" manifest-edits.sh
       - name: Apply the variant manifest edits
-        uses: mikefarah/yq@master
+        uses: mikefarah/yq@v4.54.3
         with:
           cmd: sh manifest-edits.sh
       # Staging only: tighten the conversion trigger from hourly to 5-minute so
@@ -417,7 +417,7 @@ jobs:
       # Diagramly demo pipeline.
       - name: Speed up the conversion trigger on staging
         if: needs.resolve.outputs.variant == 'full'
-        uses: mikefarah/yq@master
+        uses: mikefarah/yq@v4.54.3
         with:
           cmd: |
             yq eval '

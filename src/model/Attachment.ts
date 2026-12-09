@@ -17,6 +17,7 @@ import { markUploadDenied, noteSuppressedRetry, type DenialKey } from '@/utils/a
 import { checkUploadDenial, type DenialFlight } from '@/utils/attachment/permissionDenialFlight';
 import { toast } from '@/utils/toast';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
+import { withTimeout } from '@/lib/withTimeout';
 
 type PngState = 'generating' | 'waiting_for_publish' | 'generation_failed' | 'upload_denied' | 'upload_failed' | 'ready';
 
@@ -292,17 +293,6 @@ class ToPngTimeoutError extends Error {
 // 10s bound on just the capture step leaves ample margin and shouldn't cut
 // off a legitimate slow capture; it only needs to be shorter than "forever".
 const TOPNG_CAPTURE_TIMEOUT_MS = 10_000;
-
-/** Race `promise` against a timeout; on timeout, reject with `makeTimeoutError()`. */
-function withTimeout<T>(promise: Promise<T>, ms: number, makeTimeoutError: () => Error): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(makeTimeoutError()), ms);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
-    );
-  });
-}
 
 /**
  * Convert diagram to PNG.

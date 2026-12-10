@@ -97,6 +97,8 @@ export default {
     };
   },
   mounted() {
+    // A comment back-link to a pin on another page (#1047): show that page.
+    this.$watch(() => viewerView.requestedGraphPage, () => this.showRequestedPage());
     this.renderViewer();
   },
   beforeUnmount() {
@@ -136,6 +138,7 @@ export default {
     currentPage(index) {
       viewerView.graphPage = index;
     },
+
     effectiveGraphXml() {
       this.renderViewer();
     },
@@ -240,6 +243,7 @@ export default {
         }
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
+        this.showRequestedPage();
         // Classify the XML that was rendered (effectiveGraphXml honours the
         // `graphXml` prop and the Board document), not just store.graphXml.
         if (!emptyBody) {
@@ -524,6 +528,12 @@ export default {
       this.wheelZoomHandler = null;
       this.unbindPinch?.();
       this.unbindPinch = null;
+    },
+    showRequestedPage() {
+      const index = viewerView.requestedGraphPage;
+      if (index === null || !this.graphViewer || !this.pageCount) return;
+      viewerView.requestedGraphPage = null;
+      if (index !== this.currentPage) this.goToPage(index);
     },
     goToPage(index) {
       if (!this.graphViewer || index < 0 || index >= this.pageCount) return;

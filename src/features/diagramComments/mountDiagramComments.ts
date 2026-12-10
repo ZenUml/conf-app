@@ -2,6 +2,7 @@
 // diagram-comments flag is on for a signed-in reader outside the page editor
 // (see mountFeedback.offerDiagramComments).
 import { followViewerView } from './viewerView';
+import { revealLinkedThread } from './revealLinkedThread';
 import { createApp, reactive, watch } from 'vue';
 import store from '@/model/store2';
 import { linkedThreadNonce } from '@/features/diagramLink/linkReveal';
@@ -91,11 +92,6 @@ export async function startDiagramComments(forgeContext: Record<string, any>): P
   await comments.load();
   // A link to one thread (the "On diagram" line, or Copy link) opens it at its pin.
   const nonce = linkedThreadNonce(setup.pageUrl, setup.localId);
-  const linked = nonce ? comments.view.value.find(t => t.root.nonce === nonce) : undefined;
-  if (linked) {
-    if (linked.resolved || !linked.pin || linked.elsewhere) comments.state.listOpen = true;
-    if (linked.resolved) comments.state.listTab = 'resolved';
-    comments.select(linked.root.id);
-  }
+  if (nonce) await revealLinkedThread(comments, nonce);
   return comments;
 }

@@ -246,6 +246,23 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
     }));
   });
 
+  it('switches to the page a comment back-link asks for, once rendered (#1047 pins)', async () => {
+    const { viewerView } = await import('@/features/diagramComments/viewerView');
+    viewerView.requestedGraphPage = 1;
+    const selectPage = vi.fn();
+    // @ts-ignore
+    window.GraphViewer = vi.fn(() => ({
+      graph: { getGraphBounds: () => ({ width: 200, height: 120 }), view: { scale: 1 }, border: 0, setPanning: vi.fn(), panningHandler: {} },
+      diagrams: [{}, {}],
+      currentPage: 0,
+      selectPage,
+    }));
+    mount(ForgeGraphViewer, { global: { plugins: [store] } });
+    await vi.waitFor(() => expect(selectPage).toHaveBeenCalledWith(1));
+    expect(viewerView.graphPage).toBe(1);
+    expect(viewerView.requestedGraphPage).toBeNull();
+  });
+
   describe('pan and zoom controls', () => {
     /** Opens at half natural size; scaleAndTranslate moves the view like mxGraph. */
     const graphStub = () => {

@@ -1646,6 +1646,36 @@ describe('GenericViewer (chrome-less)', () => {
         expect(headerComments.value!.togglePlacing).toHaveBeenCalled()
       })
 
+      // Staging 1d352a0ad, graph with pages at 300px: the open More menu
+      // (now holding "Comment (N)") was drawn under the comment pins, which
+      // sit in a fixed layer above the page.
+      // Staging 1d352a0ad at 300px: the hint only gets the title's space and
+      // shows "Cli…"; the full text stays in the tooltip.
+      it('the hint carries its full text as a tooltip', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        headerComments.value!.state.placing = true
+        await flushPromises()
+        const hint = wrapper.get('.viewer-edge-top [data-testid="diagram-comments-hint"]')
+        expect(hint.attributes('title')).toBe(hint.text())
+        expect(hint.text()).toContain('Esc to cancel')
+      })
+
+      it('the header More menu opens above the comment pins and the open card', () => {
+        const z = (file: string, selector: string) => {
+          const css = readFileSync(resolve(__dirname, file), 'utf-8')
+          const rule = css.slice(css.indexOf(selector))
+          return Number(/z-index:\s*(\d+)/.exec(rule.slice(0, rule.indexOf('}')))![1])
+        }
+        const menu = z('./GenericViewer.vue', '.viewer-act-more :deep(.overflow-menu-popover)')
+        expect(menu).toBeGreaterThan(z('../../features/diagramComments/PinLayer.vue', '.dc-layer {'))
+        expect(menu).toBeGreaterThan(z('../../features/diagramComments/PinLayer.vue', '.dc-card-place {'))
+        expect(menu).toBeGreaterThan(z('../../features/diagramComments/CommentPin.vue', '.dc-pin {'))
+      })
+
       it('a reader who may not comment gets nothing in the header', async () => {
         headerComments.value = fakeComments({ canComment: false })
         const wrapper = mountViewer()

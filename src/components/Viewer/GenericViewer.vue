@@ -14,7 +14,7 @@
            above the drawing holds the Comment button and the comment-mode
            hint. Only once comments have started (flag on, reader may comment). -->
       <div v-if="commentEntry && isDisplayMode" class="viewer-comment-strip" :class="{ 'viewer-comment-strip--commenting': !!commentHint }" data-testid="viewer-comment-strip">
-        <span class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint">{{ commentHint }}</span>
+        <span class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
         <DiagramCommentEntry :store="commentEntry" class="viewer-act-comment" />
       </div>
       <div class="screen-capture-content" ref="captureNode" :class="{'w-full': isWide, 'screen-capture-content--uncapped': fullscreenUncappedDiagram}">
@@ -40,7 +40,7 @@
               <!-- Diagram comments (Figma 07.10): in comment mode the title
                    area is the hint bar. The live region exists from the start
                    so the hint is announced when comment mode starts. -->
-              <span v-if="commentEntry" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint">{{ commentHint }}</span>
+              <span v-if="commentEntry" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"
@@ -3232,6 +3232,10 @@ export default {
 /* Diagram comments (Figma 07.10). Comment mode: the title area becomes the
    hint bar; the hint is empty (and takes no room) outside comment mode. */
 .viewer-comment-hint:empty { display: none; }
+/* The header More menu (which holds "Comment (N)" at stage 4) opens above
+   the diagram-comments layer: pins (10003) and the open card (10004) sit in
+   a fixed layer over the page. */
+.viewer-act-more :deep(.overflow-menu-popover) { z-index: 10005; }
 .viewer-comment-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
 .viewer-edge-top--commenting { background: #e9f2ff; }
 .viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint) { display: none; }

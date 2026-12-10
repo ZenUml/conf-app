@@ -67,11 +67,13 @@ export default {
   computed: {
     // Keeps the popover inside the viewer frame (#1600).
     popoverStyle() {
-      const { shift, maxWidth } = this.fit
-      if (!shift && maxWidth == null) return null
+      const { shift, maxWidth, maxHeight } = this.fit
+      if (!shift && maxWidth == null && maxHeight == null) return null
       return {
         ...(shift ? { transform: `translateX(${shift}px)` } : {}),
         ...(maxWidth != null ? { maxWidth: `${maxWidth}px`, minWidth: '0' } : {}),
+        // A short frame: the menu scrolls inside (#1600 round 4, A3).
+        ...(maxHeight != null ? { maxHeight: `${maxHeight}px`, overflowY: 'auto' } : {}),
       }
     },
   },

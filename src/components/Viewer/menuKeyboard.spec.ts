@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fitMenuInFrame } from './menuKeyboard'
+import { fitMenuHeight, fitMenuInFrame } from './menuKeyboard'
 
 // #1600: in a 221 px macro the More menu (210 px, right-aligned to its
 // trigger) ran past the frame's right edge or its left edge.
@@ -30,5 +30,21 @@ describe('fitMenuInFrame', () => {
       expect(right).toBeLessThanOrEqual(195)
       expect(right - width).toBeGreaterThanOrEqual(4)
     }
+  })
+})
+
+// Round 4 (A3): in a short frame the menu ran past the bottom and its last
+// items were cut off. It is capped to the room below its top and scrolls.
+describe('fitMenuHeight', () => {
+  it('leaves a menu that ends inside the frame uncapped', () => {
+    expect(fitMenuHeight({ top: 40, bottom: 260 }, { bottom: 300 })).toBeNull()
+  })
+
+  it('caps a menu that runs past the bottom to the room left, 4 px inside', () => {
+    expect(fitMenuHeight({ top: 40, bottom: 330 }, { bottom: 180 })).toBe(136)
+  })
+
+  it('keeps room for at least one item when the frame is very short', () => {
+    expect(fitMenuHeight({ top: 40, bottom: 330 }, { bottom: 50 })).toBe(36)
   })
 })

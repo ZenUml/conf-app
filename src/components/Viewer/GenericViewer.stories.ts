@@ -7,6 +7,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import mixpanel from '@/utils/analytics/mixpanelClient'
 import GenericViewer from './GenericViewer.vue'
 import GraphPageNav from './GraphPageNav.vue'
+import DiagramViewportToolbar from './DiagramViewportToolbar.vue'
 import DiagramPortal from '@/components/DiagramPortal.vue'
 import Sequence from '@/components/Sequence.vue'
 import Mermaid from '@/components/Mermaid.vue'
@@ -1562,7 +1563,7 @@ export const MermaidFullscreenMagicWritebackMiss: Story = {
 // shows the stage picked. The Graph fixture has no source, so stops at S2.
 
 const STAGED_COLUMN_ARG_TYPES = {
-  columnWidth: { control: 'select', options: [199, 221, 260, 300, 560, 680, 760, 1000] },
+  columnWidth: { control: 'select', options: [199, 210, 221, 240, 260, 280, 300, 315, 323, 340, 355, 380, 414, 440, 474, 508, 560, 680, 760, 1000] },
 }
 
 /** GenericViewer inside a fixed-width page column, the way Confluence lays out a macro. */
@@ -1652,6 +1653,56 @@ export const StagedHeaderGraphPages: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Next page' }))
     await expect(await canvas.findByText('2 of 3')).toBeVisible()
   },
+}
+
+/**
+ * The rows the Round 4 user test measured on Lite staging (#1600, PR #1601):
+ * zoom in the header, Connect MCP pinned at the right end ("Use with AI",
+ * someone who can edit), no Refined. Used by the width sweep that compares
+ * this branch with main.
+ */
+function stagingRowDecorator(options: Parameters<typeof configureStory>[0]) {
+  return () => {
+    configureStory(options)
+    try {
+      localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'outcome_label')
+      for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+    } catch { /* storage blocked */ }
+    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: true } })
+    return { template: '<story />' }
+  }
+}
+
+// The column width is a story arg, not a GenericViewer prop.
+const STAGING_ROW_ARGS = { args: { columnWidth: 760 }, argTypes: STAGED_COLUMN_ARG_TYPES } as unknown as Pick<Story, 'args' | 'argTypes'>
+
+const STAGED_GRAPH_ZOOM = `<DiagramViewportToolbar macro-type="graph" label="Graph" />`
+
+/** Sequence-like row: Mermaid with source and zoom, no Refined, a mid-length title. */
+export const StagedHeaderSourceZoom: Story = {
+  name: 'Staged header — source + zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Mermaid, title: 'Order service flow', mermaidCode: SAMPLE_MERMAID })],
+  render: (args: Args) => renderStagedColumn(args, '<Mermaid />'),
+}
+
+/** Single-page Graph with zoom: no source, Connect MCP. */
+export const StagedHeaderGraphZoom: Story = {
+  name: 'Staged header — Graph, one page, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: 'Graph (edited copy)' })],
+  render: (args: Args) => renderStagedColumn(args, `${STAGED_PLACEHOLDER('Graph (DrawIO) preview')}${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
+/** Two-page Graph with zoom and no title: page navigation, zoom, Connect MCP. */
+export const StagedHeaderGraphPagesZoom: Story = {
+  name: 'Staged header — Graph, 2 pages, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: '' })],
+  render: (args: Args) => renderStagedColumn(args, `
+    ${STAGED_PLACEHOLDER('Graph (DrawIO) preview — page {{ page + 1 }}')}${STAGED_GRAPH_ZOOM}
+    <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+  `, { DiagramViewportToolbar }),
 }
 
 /** The More (⋯) menu open: the former bottom-pill actions, then debug info.

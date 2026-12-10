@@ -66,10 +66,38 @@ export function fitMenuInFrame(
   return { shift: 0, maxWidth: null }
 }
 
-/** The popover's fit inside its nearest .viewer-frame, else the viewport. */
-export function measureMenuFit(popover: HTMLElement | undefined | null): { shift: number; maxWidth: number | null } {
-  if (!popover) return { shift: 0, maxWidth: null }
+/** Smallest height a capped menu keeps: one item and the popover padding. */
+export const MIN_MENU_HEIGHT = 36
+
+/**
+ * A menu that opens downward in a short frame (#1600 round 4, A3: 199 px
+ * and short Mermaid macros) ran past the bottom, and the iframe cut its last
+ * items off. Returns a height cap that ends the menu `inset` px above the
+ * bottom, so it scrolls inside; null when it already fits.
+ */
+export function fitMenuHeight(
+  menu: { top: number; bottom: number },
+  frame: { bottom: number },
+  inset = 4,
+): number | null {
+  const hi = frame.bottom - inset
+  if (menu.bottom <= hi) return null
+  return Math.max(MIN_MENU_HEIGHT, Math.floor(hi - menu.top))
+}
+
+export interface MenuFit { shift: number; maxWidth: number | null; maxHeight: number | null }
+
+/**
+ * The popover's fit inside its nearest .viewer-frame, else the viewport.
+ * Vertically the bound is also the viewport: an open menu lets the frame
+ * overflow, but the macro iframe still ends at the viewport bottom.
+ */
+export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit {
+  if (!popover) return { shift: 0, maxWidth: null, maxHeight: null }
   const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
-  const bounds = frame && frame.width > 0 ? frame : { left: 0, right: window.innerWidth }
-  return fitMenuInFrame(popover.getBoundingClientRect(), bounds)
+  const hasFrame = !!frame && frame.width > 0
+  const bounds = hasFrame ? frame : { left: 0, right: window.innerWidth }
+  const rect = popover.getBoundingClientRect()
+  const bottom = Math.min(hasFrame && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
+  return { ...fitMenuInFrame(rect, bounds), maxHeight: Number.isFinite(bottom) ? fitMenuHeight(rect, { bottom }) : null }
 }

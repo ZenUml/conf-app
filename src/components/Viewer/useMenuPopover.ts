@@ -1,5 +1,5 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { MENU_ITEM_SELECTOR, handleMenuKeydown, measureMenuFit } from './menuKeyboard'
+import { MENU_ITEM_SELECTOR, handleMenuKeydown, measureMenuFit, type MenuFit } from './menuKeyboard'
 
 /**
  * Open/close controller for the viewer header menus (OverflowMenu "More"):
@@ -14,8 +14,8 @@ import { MENU_ITEM_SELECTOR, handleMenuKeydown, measureMenuFit } from './menuKey
  */
 export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
   const open = ref(false)
-  // Sideways shift and width cap that keep the popover inside the frame.
-  const fit = ref<{ shift: number; maxWidth: number | null }>({ shift: 0, maxWidth: null })
+  // Sideways shift, width cap and height cap that keep the popover inside the frame.
+  const fit = ref<MenuFit>({ shift: 0, maxWidth: null, maxHeight: null })
   const containerRef = ref<HTMLElement | null>(null)
   const triggerRef = ref<HTMLElement | null>(null)
   const menuRef = ref<HTMLElement | null>(null)
@@ -24,7 +24,7 @@ export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
     if (open.value) return
     open.value = true
     emit('opened')
-    fit.value = { shift: 0, maxWidth: null }
+    fit.value = { shift: 0, maxWidth: null, maxHeight: null }
     nextTick(() => {
       fit.value = measureMenuFit(menuRef.value)
       containerRef.value?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus()

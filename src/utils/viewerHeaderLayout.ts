@@ -16,11 +16,14 @@
  * component injects text measurement (canvas measureText in the browser) and
  * the space the title gets at each stage.
  *
- * Spill (#1600, Conf App division 2026-12-11): when the row still overflows
- * the frame at the chosen stage, Edit, then Refined, then Fullscreen move into
- * More, as few as make the row fit. Zoom and the page navigation stay in the
- * row. A row that fits spills nothing, however short the title gets, so wider
- * macros are unchanged.
+ * Overflow (#1600, round 4 decision 2026-12-11): the stage above is main's
+ * title rule and stays as it is. Only when the real row still overflows the
+ * frame at that stage does the header take further steps, one level per
+ * measured frame (stepOverflow): first the stages left up to
+ * overflowStageCap (stage 3 moves Connect MCP into More, also for a diagram
+ * without source), then Edit, Refined, Fullscreen and the zoom buttons move
+ * into More, in that order. More itself never moves. A row that fits at
+ * main's stage is exactly main's row, however short the title gets.
  */
 
 export type HeaderStage = 0 | 1 | 2 | 3
@@ -48,6 +51,10 @@ export interface HeaderModel {
   connectMcp?: boolean
   /** Its stage-0 label; "MCP" unless the button test gives another. */
   connectMcpLabel?: string
+  /** The zoom buttons are in the row (diagram types that zoom inline). */
+  zoom?: boolean
+  /** Their measured group width in px. */
+  zoomWidth?: number
 }
 
 /** Width in px of a button label at the given font size (500 weight). */
@@ -61,36 +68,64 @@ const ICON = 28
 const GAP = 6
 const SEPARATOR = 1
 
+/** The last stage the title rule may pick (main's rule). */
 export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource' | 'connectMcp'>): HeaderStage {
+  return model.hasSource ? 3 : 2
+}
+
+/** The last stage an overflowing row may reach: stage 3 also moves Connect MCP alone. */
+export function overflowStageCap(model: Pick<HeaderModel, 'hasSource' | 'connectMcp'>): HeaderStage {
   return model.hasSource || model.connectMcp ? 3 : 2
 }
 
 /** A control that moves into More when the row overflows at the last stage. */
-export type SpillItem = 'edit' | 'refined' | 'fullscreen'
+export type SpillItem = 'edit' | 'refined' | 'fullscreen' | 'zoom'
 
 /** The order controls spill into More, limited to the ones present. */
-export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic'>): SpillItem[] {
+export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic' | 'zoom'>): SpillItem[] {
   const order: SpillItem[] = []
   if (model.hasEdit) order.push('edit')
   if (model.magic) order.push('refined')
   order.push('fullscreen')
+  if (model.zoom) order.push('zoom')
   return order
 }
 
+type OverflowModel = Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'hasEdit' | 'magic' | 'zoom'>
+
+/** How many overflow levels exist above main's stage: stages left, then controls. */
+export function overflowSteps(model: OverflowModel, mainStage: HeaderStage): number {
+  return Math.max(0, overflowStageCap(model) - mainStage) + spillOrder(model).length
+}
+
+/** The stage and spill count at an overflow level (0 = main's row). */
+export function resolveOverflow(model: OverflowModel, mainStage: HeaderStage, level: number): { stage: HeaderStage; spill: number } {
+  const stageSteps = Math.max(0, overflowStageCap(model) - mainStage)
+  if (level <= stageSteps) return { stage: (mainStage + Math.max(0, level)) as HeaderStage, spill: 0 }
+  return { stage: Math.max(mainStage, overflowStageCap(model)) as HeaderStage, spill: Math.min(level - stageSteps, spillOrder(model).length) }
+}
+
 /**
- * How many controls (in spillOrder) move into More: the fewest at which the
- * row fits, that is `spaceAt(spill)` (the title's raw space, negative when the
- * row overflows) is not negative. All of them when nothing fits.
+ * One step of the overflow loop, run after each layout with the row as it
+ * really rendered. An overflowing row goes one level up and records the
+ * column width at which that level overflowed. A row that fits tries one
+ * level down only when the column is now wider than where the level below
+ * overflowed, so the loop settles and never alternates.
  */
-export function pickHeaderSpill(options: {
-  model: Pick<HeaderModel, 'hasEdit' | 'magic'>
-  spaceAt: (spill: number) => number
-}): number {
-  const max = spillOrder(options.model).length
-  for (let spill = 0; spill < max; spill++) {
-    if (options.spaceAt(spill) >= 0) return spill
+export function stepOverflow(options: {
+  level: number
+  max: number
+  fits: boolean
+  column: number
+  failedAt: Record<number, number>
+}): { level: number; failedAt: Record<number, number> } {
+  const { level, max, fits, column, failedAt } = options
+  if (!fits) {
+    if (level >= max) return { level, failedAt }
+    return { level: level + 1, failedAt: { ...failedAt, [level]: column } }
   }
-  return max
+  if (level > 0 && column > (failedAt[level - 1] ?? -Infinity)) return { level: level - 1, failedAt }
+  return { level, failedAt }
 }
 
 /**
@@ -109,6 +144,7 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     // prev + "1 of N" (6px padding each side) + next, 2px apart.
     parts.push(ICON + 2 + 12 + measureLabel(`1 of ${model.pages}`, 12) + 2 + ICON)
   }
+  if (model.zoom && !spilled.has('zoom')) parts.push(model.zoomWidth ?? 0)
   const toolbar: number[] = []
   if (stage < 3) {
     // Source icon, then Connect MCP: labelled at stage 0 (8px padding
@@ -172,7 +208,10 @@ export function pickHeaderStage(options: {
 }
 
 export type MoreMenuItemId =
-  | SpillItem
+  | Exclude<SpillItem, 'zoom'>
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'type-items'
   | 'source'
   | 'connect-mcp'
   | 'separator'
@@ -199,18 +238,23 @@ export function moreMenuItems(options: {
   fullscreen: boolean
   /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
   developer?: boolean
-  /** Controls the overflowing row moved into More (pickHeaderSpill). */
+  /** Controls the overflowing row moved into More (resolveOverflow). */
   spilled?: SpillItem[]
 }): MoreMenuItemId[] {
   const versions = options.isCustomContent && !!options.developer
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
-  // Moved controls lead, in the order the row shows them.
+  // Moved controls lead in a fixed order (round 4, A4): Edit, Refined,
+  // Fullscreen, Connect MCP (a diagram without source at stage 3), zoom.
+  // Then 'type-items', where the diagram type's own items go, and the
+  // existing items. With nothing moved the menu is main's: type items first.
   const spilled = options.spilled ?? []
-  for (const id of ['refined', 'edit', 'fullscreen'] as const) if (spilled.includes(id)) items.push(id)
-  if (items.length) items.push('separator')
-  if (options.stage >= 3 && (options.hasSource || options.connectMcp)) {
-    if (options.hasSource) items.push('source')
+  for (const id of ['edit', 'refined', 'fullscreen'] as const) if (spilled.includes(id)) items.push(id)
+  if (options.stage >= 3 && !options.hasSource && options.connectMcp) items.push('connect-mcp')
+  if (spilled.includes('zoom')) items.push('zoom-in', 'zoom-out')
+  if (items.length) items.push('separator', 'type-items')
+  if (options.stage >= 3 && options.hasSource) {
+    items.push('source')
     if (options.connectMcp) items.push('connect-mcp')
     items.push('separator')
   }

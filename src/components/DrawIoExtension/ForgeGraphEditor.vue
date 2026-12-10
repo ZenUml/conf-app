@@ -22,6 +22,7 @@
          in the canvas's bottom-right corner: clear of the shape library on the
          left, the Format panel (240px) on the right and the page tabs below. -->
     <EditorMcpPromo
+      v-if="!loadFailed"
       diagram-type="graph"
       :code="mcpPromoXml"
       :diagram-id="customContentId || ''"

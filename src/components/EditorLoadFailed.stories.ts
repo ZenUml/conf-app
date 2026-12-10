@@ -62,6 +62,7 @@ export const CodeEditor: Story = {
     await expectNotice()
     const publish = within(document.body).getByRole('button', { name: /publish/i })
     await expect(publish).toBeDisabled()
+    await expect(within(document.body).queryByText('Start from your code')).toBeNull()
   },
 }
 

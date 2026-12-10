@@ -61,3 +61,9 @@ A decision stays valid while `main` changes nothing that maps to its selected pa
 2. Do **C** next: it removes the largest bucket and keeps the safety of today's rules.
 3. Consider **D** only after splitting the 18 `missing-or-stale-decision` into "head changed" and "base overlap"; head changes are correct failures and D does not help them.
 4. Do not build full pair binding now: largest change, and its shared-file risk removes a check that caught a real overlap (#1562).
+
+## Status (2026-12-10)
+
+- **E** merged in #1579 (`8b3ab6930`).
+- **C** is implemented in `scripts/test-selection/catalog-carry.mjs` (owner decision: build it now). Replay of the 20 `stale-policy-or-catalog` jobs with the real rule: **20 → 2 stale**. All 20 old catalogs were rebuilt from the decision's base commit and hashed exactly to the decision's fingerprints. The 18 carried jobs saw only an impact-map prose change, or a coverage change to `editing:fullscreen-editor` (commits `4271f7218` and `b844d4822`), which none of them selected. The 2 still stale saw the map add the feature `diagram-link-reveal` (`60beb58a2`), which the rule treats as stale. Scripts and per-job output: [`pr-decision-staleness-evidence/`](pr-decision-staleness-evidence/).
+- Correction to the #1548 row above: its `scenario_coverage_fingerprint` changed because `4271f7218` deleted two fullscreen specs (`draft-only-binding-samepage`, `regression`) and edited `csat-banner.spec.ts`, which changed the coverage of `editing:fullscreen-editor`. `test-dispositions.mjs` is not read by the coverage code.

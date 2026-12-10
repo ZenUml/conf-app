@@ -167,7 +167,7 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
 
   const cardAt = () => {
     const el = document.querySelector<HTMLElement>('.dc-card-place')
-    return el && { left: el.style.left, top: el.style.top }
+    return el && { left: el.style.left, top: el.style.top, width: el.style.width }
   }
 
   // F9 (PR #1575 user test): after a back-link, and for the composer near the
@@ -290,7 +290,7 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     await runFrames(2)
     store.select('a')
     await runFrames(2)
-    expect(cardAt()).toEqual({ left: '0px', top: '38px' })
+    expect(cardAt()).toMatchObject({ left: '0px', top: '38px' })
   })
 
   // Staging ffa313ebc, graph with pages at 1440px: with the list docked beside
@@ -360,6 +360,28 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     await runFrames(2)
     const left = Number.parseInt(cardAt()!.left, 10)
     expect(left + 360).toBeLessThanOrEqual(1040 - 32)
+  })
+
+  // R2 (round-3 user test): in a 360-392 px macro the room left of the tab is
+  // narrower than the card, so the card took the whole width and the tab
+  // covered Post, the close button or the text box edge. The card narrows to
+  // the room left of the tab instead.
+  it.each([
+    ['top right', { x: 95, y: 8 }, 381],
+    ['bottom right', { x: 95, y: 92 }, 381],
+    ['any pin at 360 px', { x: 50, y: 50 }, 360],
+  ])('a card in a narrow macro keeps clear of the Report a bug tab (%s)', async (_name, pin, width) => {
+    vi.stubGlobal('innerWidth', width)
+    vi.stubGlobal('innerHeight', 393)
+    document.body.insertAdjacentHTML('beforeend', '<div id="zenuml-feedback-host"><div class="feedback-edge"></div></div>')
+    box.size = { left: 0, top: 41, width, height: 352 }
+    const store = mountWith({ a: pin })
+    await runFrames(2)
+    store.select('a')
+    await runFrames(2)
+    const card = cardAt()!
+    expect(card).not.toBeNull()
+    expect(Number.parseInt(card.left, 10) + Number.parseInt(card.width, 10)).toBeLessThanOrEqual(width - 32)
   })
 
   // Conf App division decision (2026-12-11): a pin near the top painted over

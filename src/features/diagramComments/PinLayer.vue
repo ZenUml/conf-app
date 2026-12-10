@@ -41,7 +41,7 @@
       v-if="cardPlace"
       ref="cardEl"
       class="dc-card-place"
-      :style="{ left: `${cardPlace.left}px`, top: `${cardPlace.top}px` }"
+      :style="{ left: `${cardPlace.left}px`, top: `${cardPlace.top}px`, width: `${cardPlace.width}px` }"
     >
       <ThreadCard
         class="dc-card-scroll"
@@ -92,6 +92,8 @@ const room = ref({ width: window.innerWidth, height: window.innerHeight });
 const sidebar = ref<HTMLElement | null>(null);
 /** The collapsed width of the feedback host's "Report a bug" tab (FeedbackHost.vue). */
 const EDGE_TAB_WIDTH = 32;
+/** The narrowest card that still holds the composer's text box and buttons (R2). */
+const CARD_MIN_WIDTH = 300;
 const edgeTab = ref(false);
 let surface: DiagramSurface | null = null;
 let frame = 0;
@@ -187,10 +189,15 @@ const placeRoom = computed(() => {
   const docked = !!sidebar.value && store.state.listOpen && clipBox.value;
   const besideList = docked ? Math.min(room.value.width, clipBox.value!.left + clipBox.value!.width) : room.value.width;
   const clear = Math.min(besideList, edgeTab.value ? room.value.width - EDGE_TAB_WIDTH : besideList);
-  // Too narrow for the card: it may cover the list or the tab, as before,
-  // rather than leave for the modal.
-  const width = clear >= CARD_SIZE.width ? clear : room.value.width;
-  return { width, height: naturalHeight.value ?? room.value.height };
+  // Narrower than the card: the card narrows to that room (R2: in a 360-392 px
+  // macro the tab covered Post, the close button or the text box). Below
+  // CARD_MIN_WIDTH it may cover the list or the tab, as before, rather than
+  // leave for the modal.
+  // A macro narrower than the card still uses the modal (the threshold is unchanged).
+  const fits = room.value.width >= CARD_SIZE.width && clear >= CARD_MIN_WIDTH;
+  const width = fits ? clear : room.value.width;
+  const cardWidth = fits ? Math.min(CARD_SIZE.width, clear) : CARD_SIZE.width;
+  return { width, height: naturalHeight.value ?? room.value.height, cardWidth };
 });
 
 const cardPlace = computed(() => {
@@ -201,7 +208,7 @@ const cardPlace = computed(() => {
   // The card's real height once it is drawn (a composer is about 158 px, a long
   // thread more); CARD_SIZE only until then. A 240 px floor kept a card that
   // fits above the pin from opening there, and the macro grew instead (N13).
-  const card = { width: CARD_SIZE.width, height: cardHeight.value || CARD_SIZE.height };
+  const card = { width: placeRoom.value.cardWidth, height: cardHeight.value || CARD_SIZE.height };
   // A pin under the card cannot be clicked: prefer a side that covers no other pin.
   const half = small.value ? DOT_HALF : PIN_HALF;
   const openId = store.state.draftPin ? null : cardThread.value?.root.id;
@@ -210,7 +217,8 @@ const cardPlace = computed(() => {
     .map(pin => ({ x: pin.x + half, y: pin.y - half }));
   // Never over the macro's title bar and toolbar, above the drawing's window (F17).
   const minTop = Math.max(0, clipBox.value?.top ?? 0);
-  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8, others, half, minTop);
+  const place = placeCard(centre, card, placeRoom.value, PIN_HALF + 8, others, half, minTop);
+  return place && { ...place, width: card.width };
 });
 
 // Owner's rule (2026-12-10): a macro too short for the card grows while the
@@ -483,6 +491,7 @@ function boxStyle(box: Box) {
 .dc-card-place { position: fixed; z-index: 2; pointer-events: auto; }
 .dc-list-docked { margin-right: 32px; } /* clear of the Comment and Report a bug edge buttons */
 .dc-card-scroll { overflow-y: auto; box-sizing: border-box; }
+.dc-card-place > .dc-card-scroll { width: 100%; }
 </style>
 
 <style>

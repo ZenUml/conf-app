@@ -140,7 +140,8 @@ export function placeCard(
   // In the order of the rule; the last one (below, growing the macro) always applies.
   const places: CardPlace[] = [];
   if (anchor.x + gap + card.width <= room.width) places.push(fit(anchor.x + gap, besideTop, 'right'));
-  if (anchor.x - gap - card.width >= 0) places.push(fit(anchor.x - gap - card.width, besideTop, 'left'));
+  // A pin right of the room (under the Report a bug tab, R2): the card still ends inside the room.
+  if (anchor.x - gap - card.width >= 0) places.push(fit(Math.min(anchor.x - gap - card.width, room.width - card.width), besideTop, 'left'));
   if (below + card.height <= room.height) places.push(fit(left, below, 'below'));
   if (above >= minTop) places.push(fit(left, above, 'above'));
   places.push(fit(left, below, 'below'));

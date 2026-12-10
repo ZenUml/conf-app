@@ -389,9 +389,13 @@ function boxStyle(box: Box) {
 </script>
 
 <style scoped>
-.dc-layer { position: fixed; inset: 0; z-index: 10003; pointer-events: none; }
+/* Just above the diagram, the header (2) and the zoom hint (3); below the
+   floating pills and the Source panel (5), dialogs (6), menus (20) and the
+   "Report a bug" overlay. The layer is a stacking context: pins and the card
+   order inside it. */
+.dc-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
 .dc-frame { position: fixed; box-sizing: border-box; border: 2px solid #0c66e4; border-radius: 4px; pointer-events: none; }
-.dc-card-place { position: fixed; z-index: 10004; pointer-events: auto; }
+.dc-card-place { position: fixed; z-index: 2; pointer-events: auto; }
 .dc-list-docked { margin-right: 32px; } /* clear of the Comment and Report a bug edge buttons */
 .dc-card-scroll { overflow-y: auto; box-sizing: border-box; }
 </style>

@@ -1646,9 +1646,6 @@ describe('GenericViewer (chrome-less)', () => {
         expect(headerComments.value!.togglePlacing).toHaveBeenCalled()
       })
 
-      // Staging 1d352a0ad, graph with pages at 300px: the open More menu
-      // (now holding "Comment (N)") was drawn under the comment pins, which
-      // sit in a fixed layer above the page.
       // Staging 1d352a0ad at 300px: the hint only gets the title's space and
       // shows "Cli…"; the full text stays in the tooltip.
       it('the hint carries its full text as a tooltip', async () => {
@@ -1664,16 +1661,26 @@ describe('GenericViewer (chrome-less)', () => {
         expect(hint.text()).toContain('Esc to cancel')
       })
 
-      it('the header More menu opens above the comment pins and the open card', () => {
+      // Staging 1d352a0ad, graph with pages at 300px: the open More menu
+      // (now holding "Comment (N)") was drawn under the comment pins. The pin
+      // layer sat at 10003, above every viewer overlay (Connect MCP dialog,
+      // Source panel, the "Report a bug" overlay too). It belongs just above
+      // the diagram and the header, below everything that opens over them.
+      it('the comment pin layer sits above the diagram and header, below every overlay', () => {
         const z = (file: string, selector: string) => {
           const css = readFileSync(resolve(__dirname, file), 'utf-8')
           const rule = css.slice(css.indexOf(selector))
           return Number(/z-index:\s*(\d+)/.exec(rule.slice(0, rule.indexOf('}')))![1])
         }
-        const menu = z('./GenericViewer.vue', '.viewer-act-more :deep(.overflow-menu-popover)')
-        expect(menu).toBeGreaterThan(z('../../features/diagramComments/PinLayer.vue', '.dc-layer {'))
-        expect(menu).toBeGreaterThan(z('../../features/diagramComments/PinLayer.vue', '.dc-card-place {'))
-        expect(menu).toBeGreaterThan(z('../../features/diagramComments/CommentPin.vue', '.dc-pin {'))
+        const layer = z('../../features/diagramComments/PinLayer.vue', '.dc-layer {')
+        expect(layer).toBeGreaterThan(z('./GenericViewer.vue', '.viewer-frame--fullscreen .viewer-edge-top {'))
+        expect(layer).toBeGreaterThan(z('./ViewportZoomHint.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('./OverflowMenu.vue', '.overflow-menu-popover {'))
+        expect(layer).toBeLessThan(z('./ViewSourcePanel.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('../AgentLink/ConnectMcpDialog.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('../../features/feedback/FeedbackHost.vue', '.feedback-overlay {'))
+        // No comments-only override on the shared menu (condition 1: flag off unchanged).
+        expect(source).not.toContain('.viewer-act-more :deep(.overflow-menu-popover)')
       })
 
       it('a reader who may not comment gets nothing in the header', async () => {

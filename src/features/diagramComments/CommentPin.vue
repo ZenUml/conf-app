@@ -51,7 +51,7 @@ defineEmits<{ select: []; hover: [on: boolean] }>();
 </script>
 
 <style scoped>
-.dc-pin { position: fixed; z-index: 10003; width: 28px; height: 28px; margin: -28px 0 0 0; padding: 0; border: 2px solid #fff; border-radius: 14px 14px 14px 2px; background: var(--dc-avatar, #5e4db2); color: #fff; font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; box-shadow: 0 1px 4px rgba(9,30,66,.35); cursor: pointer; pointer-events: auto; display: flex; align-items: center; justify-content: center; transition: transform 120ms ease, opacity 120ms ease; }
+.dc-pin { position: fixed; z-index: 1; width: 28px; height: 28px; margin: -28px 0 0 0; padding: 0; border: 2px solid #fff; border-radius: 14px 14px 14px 2px; background: var(--dc-avatar, #5e4db2); color: #fff; font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; box-shadow: 0 1px 4px rgba(9,30,66,.35); cursor: pointer; pointer-events: auto; display: flex; align-items: center; justify-content: center; transition: transform 120ms ease, opacity 120ms ease; }
 .dc-pin:hover, .dc-pin--highlight { transform: scale(1.15); transform-origin: bottom left; }
 .dc-pin--selected { background: #0c66e4; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0c66e4; }
 .dc-pin--stale { border: 2px dashed #f5cd47; background: #a54800; }

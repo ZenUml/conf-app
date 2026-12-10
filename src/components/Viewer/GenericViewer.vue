@@ -3232,10 +3232,6 @@ export default {
 /* Diagram comments (Figma 07.10). Comment mode: the title area becomes the
    hint bar; the hint is empty (and takes no room) outside comment mode. */
 .viewer-comment-hint:empty { display: none; }
-/* The header More menu (which holds "Comment (N)" at stage 4) opens above
-   the diagram-comments layer: pins (10003) and the open card (10004) sit in
-   a fixed layer over the page. */
-.viewer-act-more :deep(.overflow-menu-popover) { z-index: 10005; }
 .viewer-comment-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
 .viewer-edge-top--commenting { background: #e9f2ff; }
 .viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint) { display: none; }

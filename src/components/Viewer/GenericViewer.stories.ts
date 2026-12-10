@@ -1562,7 +1562,7 @@ export const MermaidFullscreenMagicWritebackMiss: Story = {
 // shows the stage picked. The Graph fixture has no source, so stops at S2.
 
 const STAGED_COLUMN_ARG_TYPES = {
-  columnWidth: { control: 'select', options: [221, 260, 300, 560, 680, 760, 1000] },
+  columnWidth: { control: 'select', options: [199, 221, 260, 300, 560, 680, 760, 1000] },
 }
 
 /** GenericViewer inside a fixed-width page column, the way Confluence lays out a macro. */

@@ -58,7 +58,9 @@ export function fitMenuInFrame(
 ): { shift: number; maxWidth: number | null } {
   const lo = frame.left + inset
   const hi = frame.right - inset
-  if (menu.right - menu.left > hi - lo) return { shift: lo - menu.left, maxWidth: hi - lo }
+  // A capped menu shrinks toward its right anchor, so place that edge: then
+  // any width up to the cap starts at or after `lo`.
+  if (menu.right - menu.left > hi - lo) return { shift: hi - menu.right, maxWidth: hi - lo }
   if (menu.left < lo) return { shift: lo - menu.left, maxWidth: null }
   if (menu.right > hi) return { shift: hi - menu.right, maxWidth: null }
   return { shift: 0, maxWidth: null }

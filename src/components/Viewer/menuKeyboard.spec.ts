@@ -18,7 +18,17 @@ describe('fitMenuInFrame', () => {
     expect(fitMenuInFrame({ left: 151, right: 361 }, frame)).toEqual({ shift: -144, maxWidth: null })
   })
 
-  it('narrows a menu wider than the frame and pins it 4 px from the left edge', () => {
-    expect(fitMenuInFrame({ left: 20, right: 230 }, { left: 0, right: 200 })).toEqual({ shift: -16, maxWidth: 192 })
+  // The popover is anchored by its right edge (right: 0), so once max-width
+  // applies it shrinks toward that edge. Staging, 199 px macro (PR #1601,
+  // c9ed4593): trigger right edge 152, natural menu 210 px, content 182 px.
+  // Pinning the left edge put the narrowed menu at 32-214, past the frame.
+  it('narrows a menu wider than the frame and keeps it inside, whatever width it shrinks to', () => {
+    const fit = fitMenuInFrame({ left: -58, right: 152 }, { left: 0, right: 199 })
+    expect(fit.maxWidth).toBe(191)
+    for (const width of [120, 182, 191]) {
+      const right = 152 + fit.shift
+      expect(right).toBeLessThanOrEqual(195)
+      expect(right - width).toBeGreaterThanOrEqual(4)
+    }
   })
 })

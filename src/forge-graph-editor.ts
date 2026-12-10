@@ -1,7 +1,8 @@
 import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
-import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
+import { saveToPlatform, LegacyLoadBlockedSaveError, LoadFailedSaveError } from "@/model/ContentProvider/Persistence";
+import { mapCustomContentLoadError } from "@/utils/viewerLoadOutcome";
 import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
 import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import { newDraftKey } from "@/model/sync/draftKey";
@@ -140,6 +141,9 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
   } catch (error) {
+    // Figma 01.05: the saved diagram did not load; its warning is already on
+    // screen. Nothing to retry, keep, or submit.
+    if (error instanceof LoadFailedSaveError) return false;
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
     // content-property load failed. Retry won't help — direct the user to
     // refresh / contact support instead.
@@ -407,6 +411,7 @@ async function initializeMacro() {
 
   let doc: Diagram | undefined;
   let legacyLoadBlocked = false;
+  let ccLoadError: Diagram['loadError'] = undefined;
   if (customContentId) {
     const loaded = await globals.apWrapper.loadCustomContentWithOrphanRecovery(recoveryPageId, customContentId);
     doc = loaded.customContent?.value;
@@ -421,6 +426,7 @@ async function initializeMacro() {
       });
     } else if (!doc) {
       reportOrphanObserved(recoveryPageId, customContentId, 'graph', loaded.probeResult, { recoveryUsed: false, directFetch: loaded });
+      ccLoadError = mapCustomContentLoadError(loaded) ?? undefined;
     }
   }
 
@@ -514,12 +520,17 @@ async function initializeMacro() {
     if (own) doc = { ...(own.copy.body as Diagram), title: own.copy.title || own.copy.body.title, isNew: false } as Diagram;
   }
 
+  // Figma 01.05: a saved diagram that could not be loaded (and no recovery
+  // above found it) opens as "not loaded": the warning shows, DrawIO gets no
+  // Publish, and saveToPlatform refuses. It is never a new diagram — saving
+  // one used to create fresh content and repoint the macro at it.
   if (!doc) {
     doc = {
       diagramType: DiagramType.Graph,
       graphXml: EMPTY_GRAPH,
-      isNew: !legacyLoadBlocked,
+      isNew: !legacyLoadBlocked && !ccLoadError,
       legacyLoadBlocked: legacyLoadBlocked || undefined,
+      loadError: ccLoadError,
     } as Diagram;
   }
 
@@ -528,7 +539,7 @@ async function initializeMacro() {
   if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
   // The author's own unsynced edit (nobody published meanwhile), or, on a
   // conflict, the restore banner offers it.
-  {
+  if (!doc.loadError) {
     const seed = seedEditorDocFromLocalCopy({
       context,
       doc,

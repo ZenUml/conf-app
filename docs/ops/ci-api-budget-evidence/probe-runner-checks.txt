@@ -1,0 +1,8 @@
+# Probe run 48239695951 (draft/ci-api-budget-probe, GITHUB_TOKEN, 2026-12-09 ~06:00 UTC), PR #1549
+gate-without-checks-permission: RESULT raw-status 200
+gate-without-checks-permission: RESULT gate {"passed":true,"check_run_id":148079340613,"counted":1}
+ls-remote-check: RESULT no git credential configured
+ls-remote-check: RESULT check ok selected REST calls 6 /pulls/1549 /pulls/1549/files /issues/1549/comments /collaborators/MrCoder/permission /compare/13fa1708c276f4181e5f7c1d0943316aa4c58719...df2ff0cbe4c3b90d581cdde19738157f917ede89 /git/commits/9678d047fcf1088aa982541af171da9a96dabf0e
+gate-with-checks-read: RESULT raw-status 200
+gate-with-checks-read: RESULT gate {"passed":true,"check_run_id":148079340613,"counted":1}
+recheck: RESULT recheck {"current":true,"head":"c7bb997549f9513c9a67e6409056b8554176c691","decision_id":"7541345554"} x5 used-delta=16 (expected 10 + background)

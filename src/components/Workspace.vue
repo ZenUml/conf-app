@@ -197,7 +197,9 @@
         diagramType: computed(() => store.state.diagram.diagramType),
         code: computed(() => getCodeFromDiagram(store.state.diagram, store.state.diagram.diagramType) || ''),
         diagramId: computed(() => store.state.diagram.id || undefined),
-        covered: computed(() => showAIChat.value || templateGalleryOpen.value),
+        // Figma 01.05: no "start from your code" offer over a saved diagram
+        // that did not load.
+        covered: computed(() => showAIChat.value || templateGalleryOpen.value || !!store.state.diagram.loadError),
       })
       const workspaceRoot = ref<HTMLElement | null>(null)
       const paywallContinued = inject(editorPaywallContinued)

@@ -73,7 +73,7 @@ import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcom
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, setDraftBaseVersion, setLocalFirstDraftRules, onDraftWriteFailed, resetDraftWriteFailureNotice, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { autoTitleFromCode } from "@/model/sync/autoTitle";
-import { dismissSaveFailureNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
+import { dismissSaveFailureNotice, showLoadFailedNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -82,7 +82,8 @@ import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } fro
 import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
-import { openUrl } from "@/model/globals/forgeGlobal";
+import { getView, openUrl } from "@/model/globals/forgeGlobal";
+import { reloadViewer } from "@/utils/loadFailedRetry";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
@@ -209,6 +210,8 @@ export default {
       };
     },
     isPublishDisabled: function () {
+      // Figma 01.05: the saved diagram did not load.
+      if (this.$store.state.diagram.loadError) return true;
       // Flag OFF = release 2: no title, no Publish.
       if (!this.localFirstOn && !this.$store.state.diagram.title) return true;
       return !!this.$store.state.publishBlock;
@@ -419,6 +422,17 @@ export default {
     // labelled its macro_create_started / macro_viewed as `sequence`.
     // isAiChatEnabled never rejects (a failed lookup resolves false).
     isAiChatEnabled().then((enabled) => { this.aiChatEnabled = enabled; });
+
+    // Figma 01.05: an existing macro whose saved diagram could not be loaded.
+    // Show the warning and stop: no type switch, starter gallery, drafts or
+    // close guard — there is nothing of the user's to keep in this editor.
+    if (this.$store.state.diagram.loadError) {
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+      return;
+    }
 
     // Load user's preferred diagram type from localStorage for new diagrams.
     //

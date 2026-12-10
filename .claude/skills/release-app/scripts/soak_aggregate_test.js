@@ -45,6 +45,33 @@ test('rows keyed [window, signature, tenant], weighted by 1/sample_rate, as the 
   });
 });
 
+test('a renamed leading error class does not make a new signature; a different message still does', () => {
+  const old = 'Error: HTTP 400: {"error":"Missing required fields"}';
+  const renamed = 'RemoteCallError: HTTP 400: {"error":"Missing required fields"}';
+  const other = 'RemoteCallError: HTTP 400: {"error":"Invalid payload"}';
+  const rows = aggregate([
+    ev('report_macro_metrics_failed', { error_message: old, time: T - 604800 + 10 }),
+    ev('report_macro_metrics_failed', { error_message: renamed }),
+    ev('report_macro_metrics_failed', { error_message: other }),
+  ], OPTS);
+  const keys = rows.map((r) => r.key.join(' || '));
+  const sigs = new Set(rows.map((r) => r.key[1]));
+  assert.strictEqual(sigs.size, 2, keys.join('\n'));
+  const missing = rows.filter((r) => r.key[1].includes('Missing required fields'));
+  assert.deepStrictEqual(missing.map((r) => r.key[0]).sort(), [0, 1]);
+  assert.strictEqual(new Set(missing.map((r) => r.key[1])).size, 1);
+  assert.ok(missing[0].key[1].includes('HTTP 400'), 'displayed signature stays readable');
+});
+
+test('the class prefix is stripped from event_label too, and a bare message is left alone', () => {
+  const rows = aggregate([
+    ev('x_failed', { event_label: 'TypeError: boom' }),
+    ev('x_failed', { event_label: 'boom' }),
+    ev('x_failed', { event_label: 'Failed to fetch: boom' }),
+  ], OPTS);
+  assert.deepStrictEqual(rows.map((r) => r.key[1]).sort(), ['x_failed | - | - | - | Failed to fetch: boom', 'x_failed | - | - | - | boom']);
+});
+
 test('windows are half-open and compare seconds with milliseconds', () => {
   const rows = aggregate([
     ev('save_failed', { error_message: 'boom 1', time: T }),            // first second: in

@@ -73,8 +73,29 @@ check "deploy queued, smoke not created yet" 3 '[
 
 check "no jobs yet" 3 '[]'
 
-check "deploy job missing" 1 '[
+check "deploy job missing, every job completed" 1 '[
   {"name":"Smoke Test (Prod) — lite / shard 1/5","status":"completed","conclusion":"success"}
+]'
+
+check "only hold check, still running: deploy jobs not created yet" 3 '[
+  {"name":"Release hold check","status":"in_progress","conclusion":null}
+]'
+
+check "only hold check, queued: deploy jobs not created yet" 3 '[
+  {"name":"Release hold check","status":"queued","conclusion":null}
+]'
+
+check "only hold check, completed success: deploy jobs appear next" 3 '[
+  {"name":"Release hold check","status":"completed","conclusion":"success"}
+]'
+
+check "hold check done, another job still running, no deploy job" 3 '[
+  {"name":"Release hold check","status":"completed","conclusion":"success"},
+  {"name":"Prepare","status":"in_progress","conclusion":null}
+]'
+
+check "only hold check, completed failure: nothing will follow" 1 '[
+  {"name":"Release hold check","status":"completed","conclusion":"failure"}
 ]'
 
 exit "$fail"

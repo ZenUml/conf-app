@@ -38,6 +38,7 @@ vi.mock('@/model/globals/forgeGlobal', () => {
 vi.mock('@/model/ContentProvider/Persistence', () => ({
   saveToPlatform: h.saveToPlatform,
   LegacyLoadBlockedSaveError: class extends Error {},
+  LoadFailedSaveError: class extends Error {},
 }));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryPageEditorPaywall: vi.fn(async () => false) }));

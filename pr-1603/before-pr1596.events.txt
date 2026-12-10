@@ -1,0 +1,2 @@
+track requests: 1 events: 2
+   2  ('report_macro_metrics', 'pr-1596-b446b358a933feed528a1a11192e0f7839fe7772', 'error')

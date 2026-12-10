@@ -355,7 +355,38 @@ function onKey(event: KeyboardEvent) {
   if ((event.key === 'c' || event.key === 'C') && !event.metaKey && !event.ctrlKey && !event.altKey && store.canComment && store.setup.pins) {
     event.preventDefault();
     store.togglePlacing();
+    return;
   }
+  if (store.state.placing && !store.state.moving) placeByKey(event);
+}
+
+/**
+ * N2: comment mode without a pointer. Enter puts the pin at the centre of the
+ * part of the drawing in view (a focused button keeps its own Enter); the arrow
+ * keys then move it, 2% a step, 10% with Shift.
+ */
+function placeByKey(event: KeyboardEvent) {
+  const draft = store.state.draftPin;
+  if (event.key === 'Enter' && !draft && !(event.target instanceof Element && event.target.closest('button, a, [role="button"]'))) {
+    const seen = clipBox.value && contentBox.value && overlap(clipBox.value, contentBox.value);
+    const at = seen && toPercent(contentBox.value!, seen.left + seen.width / 2, seen.top + seen.height / 2);
+    if (!at) return;
+    event.preventDefault();
+    store.placeAt(at);
+    return;
+  }
+  const step = ARROWS[event.key];
+  if (!step || !draft) return;
+  event.preventDefault();
+  const by = event.shiftKey ? 10 : 2;
+  const clamp = (n: number) => Math.min(100, Math.max(0, n));
+  store.placeAt({ x: clamp(draft.x + step[0] * by), y: clamp(draft.y + step[1] * by) });
+}
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+function overlap(a: Box, b: Box): Box | null {
+  const left = Math.max(a.left, b.left), top = Math.max(a.top, b.top);
+  const width = Math.min(a.left + a.width, b.left + b.width) - left, height = Math.min(a.top + a.height, b.top + b.height) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
 }
 
 watch(framing, on => document.documentElement.classList.toggle('dc-placing', on));

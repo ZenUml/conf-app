@@ -188,6 +188,28 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(view.brought).toHaveLength(1)
   })
 
+  // N2 (round-2 user test): a pin could be placed only with a pointer.
+  it('keyboard: Enter in comment mode places the pin at the centre of the visible drawing, arrows nudge it, Enter on a button does not place', async () => {
+    const store = mountWith({})
+    await runFrames(2)
+    const key = (k: string, target: EventTarget = document.body, extra: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }))
+    store.startPlacing()
+    const button = document.createElement('button')
+    document.body.appendChild(button)
+    key('Enter', button)
+    expect(store.state.draftPin).toBeNull()
+    key('Enter')
+    expect(store.state.draftPin).toMatchObject({ x: 50, y: 50 })
+    key('ArrowRight')
+    key('ArrowUp', document.body, { shiftKey: true })
+    expect(store.state.draftPin).toMatchObject({ x: 52, y: 40 })
+    const input = document.createElement('textarea')
+    document.body.appendChild(input)
+    key('ArrowLeft', input)
+    expect(store.state.draftPin).toMatchObject({ x: 52, y: 40 })
+  })
+
   it('a pin with no room beside or above/below: the macro grows while the card is open and shrinks back on close', async () => {
     const store = mountWith({ mid: { x: 50, y: 80 } })
     await runFrames(2)

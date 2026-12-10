@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import EventBus from '@/EventBus'
 import { flushDraftForSaveFailure, onDraftWriteFailed } from '@/utils/draftStore'
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag'
@@ -36,6 +36,10 @@ vi.mock('@/composables/useAutoTitle', () => ({ notifyAiTitleSaved: vi.fn() }))
 
 import ForgeGraphEditor from '@/components/DrawIoExtension/ForgeGraphEditor.vue'
 import { makeDebouncedDraftSaver } from '@/utils/draftStore'
+
+// Tests run shuffled; an editor left mounted keeps its window 'message'
+// listener and would answer another test's DrawIO message.
+enableAutoUnmount(afterEach)
 
 // Owner decision 2026-12-10 (Figma Conf App 01.05), extended to the Graph
 // editor (Conf App division decision): when the saved diagram could not be

@@ -167,7 +167,16 @@ watch(cardEl, (el, old) => {
 
 /** The macro's own height while an open card has made it taller; null when it has not. */
 const naturalHeight = ref<number | null>(null);
-const placeRoom = computed(() => ({ width: room.value.width, height: naturalHeight.value ?? room.value.height }));
+// With the list docked beside the diagram the card stays left of it: its room
+// ends where the drawing's window ends, not at the macro's edge.
+const placeRoom = computed(() => {
+  const docked = !!sidebar.value && store.state.listOpen && clipBox.value;
+  const besideList = docked ? Math.min(room.value.width, clipBox.value!.left + clipBox.value!.width) : room.value.width;
+  // Too narrow beside the list for the card: it may cover the list, as before,
+  // rather than leave for the modal.
+  const width = besideList >= CARD_SIZE.width ? besideList : room.value.width;
+  return { width, height: naturalHeight.value ?? room.value.height };
+});
 
 const cardPlace = computed(() => {
   if (!anchor.value || (!store.state.draftPin && !cardThread.value)) return null;

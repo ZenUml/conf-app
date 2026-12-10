@@ -144,4 +144,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Keep the legacy flag-only JQL interface and imports unchanged.
+    if sys.argv[1:2] and sys.argv[1] in {"raw", "count", "query", "audit", "auth-status"}:
+        from mp_events import main as events_main
+        sys.exit(events_main())
     main()

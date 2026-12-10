@@ -116,6 +116,41 @@ describe('Graph editor: an existing macro whose saved diagram cannot be loaded',
     expect(Object.keys(localStorage)).toEqual(keysBefore);
   });
 
+  // Review F7: the author's unsynced local copy is not offered while the saved
+  // diagram did not load (the editor cannot publish it), and it is still kept,
+  // so a successful Try again opens on it.
+  it('keeps an unsynced local copy through a failed open and opens on it after a successful Try again', async () => {
+    const { writeLocalCopySync } = await import('@/model/sync/localCopy');
+    writeLocalCopySync('cloud-1', {
+      v: 1, operation: 'update', contentId: 'cc-on-another-page', baseVersion: 3, accountId: 'acc-author', macroType: 'graph',
+      title: 'Mine', body: { graphXml: '<mxfile>mine</mxfile>', diagramType: 'graph' }, keptAt: 1, attemptCount: 0, state: 'not_synced',
+    } as any);
+    const storedBefore = Object.keys(localStorage).sort();
+
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
+      customContent: undefined,
+      probeResult: { recoverable: false, candidateCount: 0, pageChildrenTotal: 0 },
+      directFetchStatus: 'other_error', directFetchHttpStatus: 500, directFetchErrorClass: 'structured',
+    });
+    const failed = await openEditor();
+    expect(failed.loadError).toBeTruthy();
+    expect(failed.graphXml).not.toBe('<mxfile>mine</mxfile>');
+    // Not offered either: no restore-banner draft was written beside the copy.
+    expect(Object.keys(localStorage).sort()).toEqual(storedBefore);
+
+    // Try again reloads the editor; this time Confluence answers.
+    vi.resetModules();
+    h.mountRoot.mockClear();
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
+      customContent: { id: 'cc-on-another-page', version: { number: 3 }, value: { id: 'cc-on-another-page', title: 'Saved', graphXml: '<mxfile>saved</mxfile>', diagramType: 'graph' } },
+      probeResult: { recoverable: false, candidateCount: 0, pageChildrenTotal: 0 },
+    });
+    const reopened = await openEditor();
+    expect(reopened.loadError).toBeUndefined();
+    expect(reopened.graphXml).toBe('<mxfile>mine</mxfile>');
+    expect(reopened.title).toBe('Mine');
+  });
+
   it('control: a new macro (no saved diagram) opens empty and creates its diagram on publish', async () => {
     h.config = {};
     const doc = await openEditor();

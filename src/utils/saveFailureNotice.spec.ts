@@ -158,4 +158,39 @@ describe('01.05 · the saved diagram could not be loaded', () => {
     button('Try again').click();
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  // Review F5/F6 (PR #1595): nothing in the failed editor can be kept, so the
+  // editor surface (#app: code pane, title, type switch, Templates, AI Chat,
+  // AI Repair, DrawIO) is inert while the warning is up, and keyboard focus
+  // starts on its first action.
+  describe('read-only editor and keyboard focus', () => {
+    let app: HTMLElement;
+    beforeEach(() => {
+      app = document.createElement('div');
+      app.id = 'app';
+      app.innerHTML = '<input id="title" /><button id="publish">Publish</button>';
+      document.body.appendChild(app);
+      (app.querySelector('#title') as HTMLInputElement).focus();
+    });
+    afterEach(() => app.remove());
+
+    it('makes the editor inert and focuses Close editor', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      expect(app.hasAttribute('inert')).toBe(true);
+      expect(notice().closest('[inert]')).toBeNull();
+      expect(document.activeElement).toBe(button('Close editor'));
+    });
+
+    it('gives the editor back when the warning is removed (Try again reloads into a working editor)', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      dismissSaveFailureNotice();
+      expect(app.hasAttribute('inert')).toBe(false);
+    });
+
+    it('control: a save-failure notice leaves the editor usable and focus where it was', () => {
+      showSaveFailureNotice('refused', { publish: vi.fn() });
+      expect(app.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement?.id).toBe('title');
+    });
+  });
 });

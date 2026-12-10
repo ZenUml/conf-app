@@ -106,10 +106,16 @@ const BUTTON_STYLE: Record<Appearance, string> = {
 };
 
 let currentRoot: HTMLElement | null = null;
+// Figma 01.05: while the load-failed warning is up, the editor surface is
+// inert (review F6: nothing typed there can be kept) and the warning's first
+// action holds keyboard focus (review F5).
+let inertEditor: HTMLElement | null = null;
 
 export function dismissSaveFailureNotice(): void {
   if (currentRoot?.parentNode) currentRoot.parentNode.removeChild(currentRoot);
   currentRoot = null;
+  inertEditor?.removeAttribute('inert');
+  inertEditor = null;
 }
 
 function appearanceOf(index: number, isSubtle: boolean): Appearance {
@@ -207,4 +213,9 @@ function render(kind: NoticeKind, handlers: Partial<SaveFailureNoticeHandlers & 
 
   document.body.appendChild(root);
   currentRoot = root;
+  if (kind === 'load-failed') {
+    inertEditor = document.getElementById('app');
+    inertEditor?.setAttribute('inert', '');
+    root.querySelector('button')?.focus();
+  }
 }

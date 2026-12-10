@@ -34,6 +34,7 @@
           :thread="null"
           flat
           @close="composing = false; store.stopPlacing()"
+          @posted="composing = false"
         />
         <ThreadCard
           v-else-if="selectedAtPin"

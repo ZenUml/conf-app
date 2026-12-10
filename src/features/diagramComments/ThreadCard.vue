@@ -121,7 +121,7 @@ const props = defineProps<{
   flat?: boolean;
   closable?: boolean;
 }>();
-const emit = defineEmits<{ close: []; move: []; openInConfluence: [commentId: string] }>();
+const emit = defineEmits<{ close: []; move: []; openInConfluence: [commentId: string]; posted: [] }>();
 
 const draft = ref('');
 const focused = ref(false);
@@ -147,7 +147,9 @@ async function submit() {
   const ok = props.thread
     ? await props.store.reply(props.thread.root.id, draft.value)
     : await props.store.postThread(draft.value, mention.value);
-  if (ok) draft.value = '';
+  if (!ok) return;
+  draft.value = '';
+  if (!props.thread) emit('posted');
 }
 
 function onEscape() {

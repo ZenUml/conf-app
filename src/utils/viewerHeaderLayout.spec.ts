@@ -3,6 +3,7 @@ import {
   MIN_TITLE_CHARS,
   controlsWidth,
   maxHeaderStage,
+  overflowHeaderStages,
   moreMenuItems,
   pickHeaderStage,
   visibleTitleChars,
@@ -140,10 +141,25 @@ describe('viewerHeaderLayout', () => {
     // stay). Flag off keeps stage 2 as the last stage.
     const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2, pageLabel: 48 } }
 
-    it('a type without Source gets stage 3 only with comments on', () => {
-      expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(3)
-      expect(maxHeaderStage({ ...GRAPH_COMMENTS, comments: undefined })).toBe(2)
-      expect(maxHeaderStage({ ...GRAPH_COMMENTS, connectMcp: false, comments: { count: 2 } })).toBe(2)
+    // Staging d070d4710: a single-page graph at 359px moved to stage 3 (Connect
+    // MCP into More) to win title characters, where 8324b0c92 kept it at
+    // stage 2. The comments-only stages are for overflow, never for the title.
+    it('a type without Source keeps stage 2 as its last title stage; 3 and 4 are overflow-only', () => {
+      expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(2)
+      expect(maxHeaderStage({ ...GRAPH_COMMENTS, hasSource: true })).toBe(3)
+      expect(overflowHeaderStages(GRAPH_COMMENTS)).toEqual([3, 4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false, comments: { count: 2 } })).toEqual([4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, hasSource: true })).toEqual([4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, comments: undefined })).toEqual([])
+    })
+
+    it('a type without Source does not leave stage 2 while the row fits', () => {
+      const pick = (space: Record<number, number>) => pickHeaderStage({
+        title: 'Payments platform regional topology', maxStage: 2, overflowStages: [3, 4], measureTitle, titleSpaceAt: s => space[s],
+      }).stage
+      expect(pick({ 0: -60, 1: -40, 2: 4, 3: 86, 4: 148 })).toBe(2)
+      expect(pick({ 0: -90, 1: -70, 2: -26, 3: 56, 4: 118 })).toBe(3)
+      expect(pick({ 0: -200, 1: -180, 2: -140, 3: -58, 4: 4 })).toBe(4)
     })
 
     it('its stage 3 frees Connect MCP and the page label', () => {
@@ -165,7 +181,7 @@ describe('viewerHeaderLayout', () => {
 
     it('picks stage 4 only when the last stage still overflows', () => {
       const pick = (space: Record<number, number>) => pickHeaderStage({
-        title: 'Payments topology', maxStage: 3, overflowStage: 4, measureTitle, titleSpaceAt: s => space[s],
+        title: 'Payments topology', maxStage: 3, overflowStages: [4], measureTitle, titleSpaceAt: s => space[s],
       }).stage
       expect(pick({ 0: -200, 1: -150, 2: -90, 3: 5, 4: 70 })).toBe(3)
       expect(pick({ 0: -200, 1: -150, 2: -90, 3: -10, 4: 52 })).toBe(4)
@@ -194,7 +210,7 @@ describe('viewerHeaderLayout', () => {
       ]
       for (const { model, extras } of fixtures) {
         const space = (s: HeaderStage) => frame - CHROME - extras - controlsWidth(model, s, measureLabel)
-        const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStage: 4, measureTitle, titleSpaceAt: space })
+        const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStages: overflowHeaderStages(model), measureTitle, titleSpaceAt: space })
         expect(space(stage)).toBeGreaterThanOrEqual(0)
       }
     })

@@ -595,7 +595,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, maxHeaderStage, moreMenuItems, overflowHeaderStages, pickHeaderStage } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -2021,9 +2021,10 @@ export default {
       const { stage, titleSpace } = pickHeaderStage({
         title: this.title,
         maxStage: maxHeaderStage(model),
-        // Comments on: if even the last stage overflows, the Comment entry
-        // moves into More (stage 4) instead of running past the edge.
-        overflowStage: model.comments ? 4 : undefined,
+        // Comments on: while even the last stage overflows, Connect MCP and the
+        // page label (no-Source types, stage 3), then the Comment entry
+        // (stage 4) move into More instead of running past the edge.
+        overflowStages: overflowHeaderStages(model),
         measureTitle,
         titleSpaceAt: (s) => column - chrome - titleNeighbours
           - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel)),

@@ -61,12 +61,22 @@ const ICON = 28
 const GAP = 6
 const SEPARATOR = 1
 
-export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'comments'>): HeaderStage {
-  if (model.hasSource) return 3
-  // Diagram comments add a button that never shrinks below an icon, so a
-  // type without Source (graph) gets a stage 3 too: Connect MCP moves into
-  // More and the page label hides. Without comments nothing changes.
-  return model.comments && (model.connectMcp || model.comments.pageLabel) ? 3 : 2
+/** The last stage the header may use to win title characters. */
+export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderStage {
+  return model.hasSource ? 3 : 2
+}
+
+/**
+ * Stages used only when the controls still overflow the row at the last
+ * title stage, in order. Diagram comments add a button that never shrinks
+ * below an icon: a type without Source first moves Connect MCP into More and
+ * hides the page label (stage 3), then any type moves Comment into More
+ * (stage 4). Without comments: none, so nothing changes.
+ */
+export function overflowHeaderStages(model: Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'comments'>): HeaderStage[] {
+  if (!model.comments) return []
+  if (model.hasSource) return [4]
+  return model.connectMcp || model.comments.pageLabel ? [3, 4] : [4]
 }
 
 /**
@@ -148,10 +158,10 @@ export function pickHeaderStage(options: {
   titleSpaceAt: (stage: HeaderStage) => number
   minChars?: number
   /**
-   * A stage used only when the controls still overflow at `maxStage` (never
-   * to win title characters): stage 4, Comment into More, with comments on.
+   * Stages used only while the controls still overflow (title space < 0),
+   * tried in order after `maxStage`; never to win title characters.
    */
-  overflowStage?: HeaderStage
+  overflowStages?: HeaderStage[]
 }): HeaderStageResult {
   const { title, maxStage, measureTitle, titleSpaceAt } = options
   const need = Math.min(options.minChars ?? MIN_TITLE_CHARS, title.length)
@@ -163,10 +173,12 @@ export function pickHeaderStage(options: {
     result = { stage, chars, titleSpace }
     if (chars >= need) break
   }
-  if (options.overflowStage != null && result.stage === maxStage && titleSpaceAt(maxStage) < 0) {
-    const stage = options.overflowStage
-    const titleSpace = Math.max(0, Math.round(titleSpaceAt(stage)))
-    return { stage, chars: visibleTitleChars(title, titleSpace, measureTitle), titleSpace }
+  if (result.stage === maxStage) {
+    for (const stage of options.overflowStages ?? []) {
+      if (titleSpaceAt(result.stage) >= 0) break
+      const titleSpace = Math.max(0, Math.round(titleSpaceAt(stage)))
+      result = { stage, chars: visibleTitleChars(title, titleSpace, measureTitle), titleSpace }
+    }
   }
   return result
 }

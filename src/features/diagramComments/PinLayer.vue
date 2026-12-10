@@ -57,7 +57,7 @@
     </div>
 
     <Teleport v-if="sidebar && store.state.listOpen" :to="sidebar">
-      <CommentsList class="dc-list-docked" :store="store" closable @close="store.state.listOpen = false" @move="store.state.moving = true" @open-in-confluence="openInConfluence" />
+      <CommentsList ref="listEl" class="dc-list-docked" :store="store" closable @close="store.state.listOpen = false" @move="store.state.moving = true" @open-in-confluence="openInConfluence" />
     </Teleport>
   </div>
 </template>
@@ -258,6 +258,19 @@ watch(openKey, key => {
   }, BRING_DELAY_MS);
 }, { flush: 'post' });
 
+// N4: a thread that opens inside the docked list (resolved, unpinned, another
+// draw.io page) is brought into view the same way, the list for the card.
+const listEl = ref<{ $el: HTMLElement } | null>(null);
+const listThreadKey = computed(() => (sidebar.value && store.state.listOpen && !cardPlace.value ? store.state.selectedId : null));
+watch(listThreadKey, key => {
+  if (!key) return;
+  window.setTimeout(() => {
+    const el = listEl.value?.$el;
+    if (!el || listThreadKey.value !== key) return;
+    unlessFullyVisible(el, () => bringIntoView(boxOf(el)));
+  }, BRING_DELAY_MS);
+}, { flush: 'post' });
+
 // Panel F: the macro is narrower than the card, so the thread or the composer opens in the modal.
 watch(
   () => [store.state.draftPin, store.state.selectedId, cardPlace.value] as const,
@@ -437,7 +450,10 @@ watch(() => store.state.listOpen, open => {
     measure();
     if (!sidebar.value) {
       store.state.listOpen = false;
-      props.openModal({ kind: 'list' });
+      // A back-link to a resolved (or unpinned) thread opens that thread (N4).
+      const id = store.state.selectedId;
+      if (id) store.select(null);
+      props.openModal(id ? { kind: 'thread', threadId: id } : { kind: 'list' });
       return;
     }
   }

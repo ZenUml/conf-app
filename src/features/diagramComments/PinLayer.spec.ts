@@ -17,6 +17,7 @@ vi.mock('./bringIntoView', () => ({
 }))
 import PinLayer from './PinLayer.vue'
 import { createCommentsStore } from './commentsStore'
+import { revealLinkedThread } from './revealLinkedThread'
 
 // The pin layer measures the drawing only when something moved it. Review of
 // PR 1575: it re-observed a "new" surface every frame and measured forever
@@ -302,6 +303,38 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     await runFrames(2)
     const left = Number.parseInt(cardAt()!.left, 10)
     expect(left + 360).toBeLessThanOrEqual(706)
+  })
+
+  // N4 (round-2 user test): a back-link to a resolved thread opened it in the
+  // docked list but left the page at the top, the macro off-screen.
+  it('a resolved thread a back-link opens in the docked list is brought into view', async () => {
+    vi.stubGlobal('innerWidth', 1040)
+    vi.stubGlobal('innerHeight', 480)
+    view.brought = []
+    view.fullyVisible = false
+    const side = document.createElement('div')
+    side.id = 'zenuml-comments-sidebar'
+    document.body.appendChild(side)
+    box.size = { left: 0, top: 41, width: 706, height: 439 }
+    const store = mountWith({ a: { x: 60, y: 40 } })
+    store.state.threads[0].resolved = { by: 'me', at: '2026-12-10T00:00:00.000Z' } as never
+    await runFrames(2)
+    await revealLinkedThread(store, 'na', async () => true)
+    await runFrames(2)
+    await new Promise(resolve => setTimeout(resolve, 450))
+    expect(document.querySelector('[data-testid="diagram-comment-thread"]')).not.toBeNull()
+    expect(view.brought).toHaveLength(1)
+  })
+
+  // N4, a macro too narrow for the list: the modal opened on the plain list,
+  // not on the thread the back-link names.
+  it('in a macro too narrow for the list, a revealed resolved thread opens in the modal as that thread', async () => {
+    const store = mountWith({ a: { x: 60, y: 40 } })
+    store.state.threads[0].resolved = { by: 'me', at: '2026-12-10T00:00:00.000Z' } as never
+    await runFrames(2)
+    await revealLinkedThread(store, 'na', async () => true)
+    await runFrames(2)
+    expect((store.wrapper.props('openModal') as ReturnType<typeof vi.fn>).mock.calls).toEqual([[{ kind: 'thread', threadId: 'a' }]])
   })
 
   // Staging a037a1535, Graph at 1440px: a card that opened right reached the

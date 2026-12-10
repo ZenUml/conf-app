@@ -57,6 +57,76 @@ class Decide(unittest.TestCase):
         self.assertIn("all errors", findings[0])
 
 
+def pairs(spec):
+    """spec: (tenant, sig, {window: weighted events})."""
+    return [{"key": [win, sig, tenant], "value": {"sum": float(n), "count": int(n)}}
+            for tenant, sig, by_win in spec for win, n in by_win.items()]
+
+
+OTHER = "convert_to_png | - | - | - | toPng_failed"
+# 2026-12-09 Full gate (Lite soak 15:20-23:22 UTC): one tenant re-sent a burst it
+# had also sent in the week-1 window; everyone else was flat. Total 443 vs median 282.
+BACKGROUND = ("tenant-b", OTHER, {0: 120, 1: 137, 2: 110})
+
+
+class TenantBurst(unittest.TestCase):
+    def test_one_tenant_repeating_a_known_burst_passes(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 323, 1: 298, 2: 18})]
+        blocked, summary, findings = soak_errors.decide(pairs(spec))
+        self.assertFalse(blocked, findings)
+        self.assertIn("443 errors in the soak window", summary)
+
+    def test_same_volume_from_a_new_tenant_blocks(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {1: 298, 2: 18}), ("tenant-c", SIG, {0: 323})]
+        blocked, _, findings = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_same_volume_from_a_new_signature_blocks(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {1: 298, 2: 18}), ("tenant-a", OTHER, {0: 323})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+    def test_tenant_far_above_its_own_peak_still_counts(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 600, 1: 298, 2: 18})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+    def test_twenty_tenants_each_back_at_their_own_peak_block(self):
+        # 2.0x overall, below the 2.5x per-signature spike: only the total rule sees it.
+        spec = [(f"t{i}", SIG, {0: 40, 1: 40}) for i in range(10)] + [(f"u{i}", SIG, {0: 40, 2: 40}) for i in range(10)]
+        blocked, _, findings = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_pseudo_tenant_gets_no_exemption(self):
+        # (none) and unknown_atlassian_domain aggregate many sites.
+        for pseudo in ("(none)", "unknown_atlassian_domain"):
+            spec = [BACKGROUND, (pseudo, SIG, {0: 500, 1: 500})]
+            self.assertTrue(soak_errors.decide(pairs(spec))[0], pseudo)
+
+    def test_history_in_one_week_is_exempt_only_up_to_that_week(self):
+        # No halving: 300 now against one earlier week of 300 is that week again;
+        # 500 now is 200 above it, and those 200 count.
+        self.assertFalse(soak_errors.decide(pairs([BACKGROUND, ("tenant-a", SIG, {0: 300, 1: 300})]))[0])
+        self.assertTrue(soak_errors.decide(pairs([BACKGROUND, ("tenant-a", SIG, {0: 500, 1: 200})]))[0])
+
+    def test_only_one_tenant_is_exempt(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 323, 1: 298, 2: 18}), ("tenant-c", OTHER, {0: 323, 1: 298, 2: 18})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+    def test_quiet_window_is_not_trimmed(self):
+        # Pairs moving within their own range do not shave the total below the raw count:
+        # a window over the limit with no tenant above its usual weeks still blocks.
+        spec = [(f"t{i}", SIG, {0: 13, 1: 10, 2: 6}) for i in range(30)]
+        blocked, summary, _ = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("390 errors in the soak window", summary)
+
+    def test_weight_ten_sampled_pair_is_capped_at_its_peak(self):
+        # One sampled event (weight 10) in a baseline week exempts at most 10.
+        spec = [BACKGROUND, ("tenant-a", "customcontent_orphan_observed | - | - | - | <n>", {0: 300, 2: 10})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+
 def export_lines(events):
     return io.BytesIO("".join(json.dumps(e) + "\n" for e in events).encode())
 

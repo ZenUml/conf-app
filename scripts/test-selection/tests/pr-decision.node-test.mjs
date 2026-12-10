@@ -678,14 +678,32 @@ test('actual target tip invalidates an old approval and rejects an old merge eve
   assert.equal(authorized.candidate, MERGE);
 });
 
-test('a target ref change during authorization fails closed', async () => {
-  const f = await fixture(); f.state.comments = [comment(f.decision)];
-  const api = async (path, ...rest) => {
+// The final check binds the PR head. A target that moved during the job only
+// fails it when the new commits touch a PR file (docs/ops/pr-decision-staleness.md, option E).
+function targetMovesDuringAuthorization(f) {
+  return async (path, ...rest) => {
     const response = await f.api(path, ...rest);
     if (path.startsWith('/git/commits/')) f.state.targetSha = 'e'.repeat(40);
     return response;
   };
-  await assert.rejects(authorize(api, 42), /PR advanced during authorization/);
+}
+
+test('a target commit during authorization that touches no PR file keeps the authorization', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.compare = { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'src/unrelated.ts' }] } };
+  const authorized = await authorize(targetMovesDuringAuthorization(f), 42);
+  assert.equal(authorized.candidate, MERGE);
+  assert.equal(authorized.selection.base_sha, BASE, 'records the base that was tested');
+});
+
+test('a target commit during authorization that touches a PR file still fails closed', async () => {
+  for (const compare of [
+    { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'docs/guide.md' }] } },
+    {}, // compare unavailable: unclear means stale
+  ]) {
+    const f = await fixture(); f.state.comments = [comment(f.decision)]; f.state.compare = compare;
+    await assert.rejects(authorize(targetMovesDuringAuthorization(f), 42), /PR advanced during authorization/);
+  }
 });
 
 test('target branch lookup failures and non-commit refs fail closed', async () => {
@@ -781,4 +799,198 @@ test('carry-over never changes the head, diff or candidate-head binding', async 
   await assert.rejects(authorize(f.api, 42), /missing-or-stale-decision/);
   f.state.comments = [comment({ ...f.decision, diff_fingerprint: 'other' })];
   await assert.rejects(authorize(f.api, 42), /changed-diff/);
+});
+
+// Phase 2c of docs/ops/ci-api-budget.md: the target-branch tip and the identity
+// re-reads come from `git ls-remote` (measured 2026-12-09, probe run 48235459644:
+// 200 ls-remote calls left rate_limit.used within background noise). REST stays
+// for the first PR read (state, changed_files, draft, base.ref).
+const withLsRemote = (f, override = {}) => {
+  const api = (...a) => f.api(...a);
+  api.lsRemote = async refs => {
+    f.state.git = [...(f.state.git ?? []), refs];
+    const known = { 'refs/pull/42/head': f.state.pr.head.sha, 'refs/heads/main': f.state.targetSha ?? BASE, ...override };
+    return new Map(refs.filter(ref => known[ref]).map(ref => [ref, known[ref]]));
+  };
+  return api;
+};
+const routes = f => f.state.calls.map(call => `${call.method} ${call.path.split('?')[0]}`);
+
+test('check makes 5 REST calls with git ls-remote, 10 without', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.calls = [];
+  await authorize(f.api, 42, { candidate: MERGE });
+  assert.equal(f.state.calls.length, 10);
+  f.state.calls = [];
+  await authorize(withLsRemote(f), 42, { candidate: MERGE });
+  assert.deepEqual(routes(f), ['GET /pulls/42', 'GET /pulls/42/files', 'GET /issues/42/comments', 'GET /collaborators/maintainer/permission', `GET /git/commits/${MERGE}`]);
+  assert.deepEqual(f.state.git, [['refs/heads/main'], ['refs/pull/42/head', 'refs/heads/main'], ['refs/pull/42/head', 'refs/heads/main']]);
+});
+
+test('sync saves 4 REST calls with git ls-remote and reads no git refs over REST', async () => {
+  const run = async api => {
+    const f = await fixture(); f.state.comments = [comment(f.decision)]; f.state.calls = [];
+    const a = api(f);
+    const context = await readContext(a, 42);
+    await syncAndPublish(a, context, await findDecision(a, context), { deferDraft: true, publishCheck: true });
+    return f;
+  };
+  const before = await run(f => f.api), after = await run(f => withLsRemote(f));
+  assert.equal(before.state.calls.length - after.state.calls.length, 4);
+  // 10 here includes one label creation: the fixture repository has no labels yet.
+  assert.ok(after.state.calls.length <= 10, `sync used ${after.state.calls.length}`);
+  assert.equal(after.state.calls.some(call => call.path.startsWith('/git/ref/')), false);
+});
+
+test('identity from git ls-remote still blocks a moved head, a moved target and a missing ref', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  await assert.rejects(authorize(withLsRemote(f, { 'refs/pull/42/head': 'e'.repeat(40) }), 42, { candidate: MERGE }), /PR changed during discovery/);
+  let reads = 0;
+  const moving = withLsRemote(f);
+  const lsRemote = moving.lsRemote;
+  moving.lsRemote = async refs => { const m = await lsRemote(refs); if (++reads === 3) m.set('refs/heads/main', 'e'.repeat(40)); return m; };
+  await assert.rejects(authorize(moving, 42, { candidate: MERGE }), /PR advanced during authorization/);
+  const missing = withLsRemote(f); missing.lsRemote = async () => new Map();
+  await assert.rejects(readContext(missing, 42), /target branch tip is invalid/);
+});
+
+test('identity from git ls-remote: a target moved by commits that touch no PR file keeps the authorization', async () => {
+  const f = await fixture(); f.state.comments = [comment(f.decision)];
+  f.state.compare = { [`${BASE}...${'e'.repeat(40)}`]: { status: 'ahead', merge_base_commit: { sha: BASE }, files: [{ filename: 'src/unrelated.ts' }] } };
+  let reads = 0;
+  const moving = withLsRemote(f);
+  const lsRemote = moving.lsRemote;
+  moving.lsRemote = async refs => { const m = await lsRemote(refs); if (++reads === 3) m.set('refs/heads/main', 'e'.repeat(40)); return m; };
+  const authorized = await authorize(moving, 42, { candidate: MERGE });
+  assert.equal(authorized.selection.base_sha, BASE);
+});
+
+test('githubApi().lsRemote authenticates with GH_TOKEN through env, never argv', async () => {
+  // The probe measured authenticated ls-remote (run 48235459644); pr-test-decision.yml
+  // checks out with persist-credentials: false, so the token must come from the env.
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'fake-git-'));
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/argv"\nprintf '%s' "$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1" > "${dir}/config"\nprintf '${'a'.repeat(40)}\\trefs/heads/main\\n'\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL };
+  try {
+    process.env.PATH = `${dir}:${saved.PATH}`; process.env.GH_TOKEN = 'secret-token'; delete process.env.GITHUB_SERVER_URL;
+    const refs = await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(refs.get('refs/heads/main'), 'a'.repeat(40));
+    assert.equal(readFileSync(join(dir, 'argv'), 'utf8').trim(), 'ls-remote https://github.com/example/repo.git refs/heads/main');
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`);
+    delete process.env.GH_TOKEN;
+    await githubApi('example/repo').lsRemote(['refs/heads/main']);
+    assert.equal(readFileSync(join(dir, 'config'), 'utf8'), '=', 'no token, no credential');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression, 2026-12-09 (runs 48275966879, 48277051708): actions/checkout leaves its own
+// http.<server>/.extraheader in the repository config. Adding a second one made GitHub
+// answer 400 "Duplicate header: Authorization" and broke every PR E2E. Real git, real HTTP.
+test('githubApi().lsRemote sends one Authorization header inside a checkout, with one in global config too', async () => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { githubApi } = await import('../pr-decision.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'ls-remote-auth-'));
+  const log = join(dir, 'requests.jsonl');
+  const server = spawn(process.execPath, ['-e', `
+    const http = require('node:http'), fs = require('node:fs');
+    const s = http.createServer((req, res) => {
+      const auth = [];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) if (/^authorization$/i.test(req.rawHeaders[i])) auth.push(req.rawHeaders[i + 1]);
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(auth) + '\\n');
+      res.statusCode = auth.length > 1 ? 400 : 404; res.end();
+    });
+    s.listen(0, '127.0.0.1', () => console.log(s.address().port));`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const [chunk] = await once(server.stdout, 'data');
+  const server_url = `http://127.0.0.1:${String(chunk).trim()}`;
+  const repo = join(dir, 'checkout');
+  mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', '--local', `http.${server_url}/.extraheader`, 'AUTHORIZATION: basic from-checkout']);
+  const globalConfig = join(dir, 'gitconfig');
+  writeFileSync(globalConfig, `[http "${server_url}/"]\n\textraheader = AUTHORIZATION: basic from-global\n`);
+  const saved = { cwd: process.cwd(), GH_TOKEN: process.env.GH_TOKEN, GITHUB_SERVER_URL: process.env.GITHUB_SERVER_URL, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  try {
+    process.chdir(repo); process.env.GH_TOKEN = 'secret-token'; process.env.GITHUB_SERVER_URL = server_url; process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    await assert.rejects(githubApi('example/repo').lsRemote(['refs/heads/main']));
+    const requests = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(requests.length >= 1);
+    const ours = `basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`;
+    for (const auth of requests) assert.deepEqual(auth, [ours]);
+  } finally {
+    process.chdir(saved.cwd);
+    for (const k of ['GH_TOKEN', 'GITHUB_SERVER_URL', 'GIT_CONFIG_GLOBAL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    server.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Per-pair catalog carry (docs/ops/pr-decision-staleness.md, option C) ---
+const { currentCatalogPreimage } = await import('../catalog-carry.mjs');
+const { createHash: hashOf } = await import('node:crypto');
+const P = { feature: 'rendering', interface: 'inline-viewer' };
+async function catalogMoved({ touch, scenarios = [], loader, files, editMap = text => text }) {
+  const f = await fixture(files);
+  f.state.targetSha = TIP;
+  f.state.compare = { [`${BASE}...${TIP}`]: ahead(BASE) };
+  const old = structuredClone(currentCatalogPreimage());
+  for (const entry of old.coverage.browser) entry.tests = entry.tests.map(t => t.scenarios.some(s => `${s.feature}:${s.interface}` === touch) ? { ...t, title: `${t.title} (older)` } : t);
+  old.impact_map = editMap(old.impact_map);
+  const decision = { ...f.decision, scenarios, evidence: [{ ...f.decision.evidence[0], scenarios }],
+    scenario_coverage_fingerprint: hashOf('sha256').update(JSON.stringify(old.coverage)).digest('hex'),
+    product_impact_fingerprint: hashOf('sha256').update(old.impact_map).digest('hex') };
+  f.state.comments = [comment(decision)];
+  const api = (...a) => f.api(...a);
+  if (loader !== null) api.catalogAt = loader ?? (async sha => { assert.equal(sha, BASE); f.state.loaded = (f.state.loaded ?? 0) + 1; return old; });
+  return { f, api };
+}
+
+test('a catalog change on main that touches none of the selected pairs keeps the decision', async () => {
+  const { f, api } = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P] });
+  const found = await findDecision(api, await readContext(api, 42));
+  assert.equal(found.valid, true);
+  assert.equal(found.catalog_carried, true);
+  assert.equal((await authorize(api, 42)).candidate, MERGE);
+  assert.ok(f.state.loaded >= 1);
+});
+
+test('a catalog change on main that touches a selected pair is still stale', async () => {
+  const { api } = await catalogMoved({ touch: 'rendering:inline-viewer', scenarios: [P] });
+  assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  await assert.rejects(authorize(api, 42), /stale-policy-or-catalog/);
+});
+
+test('catalog carry fails closed: no loader, a loader error, or a base that did not move', async () => {
+  const touch = 'connect-mcp:connect-mcp-dialog';
+  for (const loader of [null, async () => { throw new Error('fetch failed'); }, async () => ({})]) {
+    const { api } = await catalogMoved({ touch, scenarios: [P], loader });
+    assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  }
+  const { f, api } = await catalogMoved({ touch, scenarios: [P] });
+  f.state.targetSha = undefined; // same base as the decision: a catalog difference there is never carried
+  assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  assert.equal(f.state.loaded, undefined);
+});
+
+test('a map change on main that newly names a PR file is stale, under any feature', async () => {
+  const anchor = '[src/forgeIndex.ts:912](src/forgeIndex.ts#L912)；';
+  const files = [{ filename: 'src/forgeIndex.ts', status: 'modified', sha: 'blob' }];
+  const editMap = text => text.replace(anchor, '');
+  const named = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P], files, editMap });
+  assert.equal((await findDecision(named.api, await readContext(named.api, 42))).reason, 'stale-policy-or-catalog');
+  // The same map change carries for a PR whose files the map does not newly name.
+  const other = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P], editMap });
+  assert.equal((await findDecision(other.api, await readContext(other.api, 42))).catalog_carried, true);
+});
+
+test('a carried catalog never hides a later failure: the decision stays stale-policy-or-catalog', async () => {
+  const { f, api } = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P] });
+  f.state.comments = [comment({ ...JSON.parse(f.state.comments[0].body.split('```json\n')[1].split('\n```')[0]), diff_fingerprint: 'another diff' })];
+  const found = await findDecision(api, await readContext(api, 42));
+  assert.equal(found.reason, 'stale-policy-or-catalog');
+  assert.equal('catalog_carried' in found, false);
 });

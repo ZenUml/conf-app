@@ -46,6 +46,7 @@ vi.mock('@/model/SnapshotAttachment', () => ({
   snapshotAttachmentName: mockSnapshotAttachmentName,
   snapshotSkipReason: mockSnapshotSkipReason,
   snapshotFailureDetail: mockSnapshotFailureDetail,
+  snapshotWriter: (p: { fallbackFromStatus?: number }) => (p.fallbackFromStatus === undefined ? 'user' : 'app'),
 }));
 
 const mockSave = vi.fn((_d?: any): any => ({ id: 'mocked_custom_content_id', version: { number: 3 } }));
@@ -94,14 +95,27 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
       'mocked_custom_content_id',
       3,
     );
-    expect(mockUploadSnapshot).toHaveBeenCalledWith('host-page-1', snapshot);
+    expect(mockUploadSnapshot).toHaveBeenCalledWith('host-page-1', snapshot, expect.any(Object));
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_created', expect.objectContaining({
       feature_area: 'macro',
       surface: 'editor',
       snapshot_trigger: 'save',
       custom_content_id: 'mocked_custom_content_id',
       attachment_name: 'zenuml-mocked_custom_content_id.json',
+      snapshot_writer: 'user',
     }));
+  });
+
+  it('records that the app wrote the snapshot when the editor was denied', async () => {
+    const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'graph TD; A-->B', diagramType: DiagramType.Mermaid, snapshotAt: 'now' };
+    mockBuildSnapshot.mockReturnValue(snapshot);
+    mockUploadSnapshot.mockImplementation(async (_page: string, _snap: unknown, progress: { fallbackFromStatus?: number }) => {
+      progress.fallbackFromStatus = 403;
+    });
+
+    await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Mermaid, mermaidCode: 'graph TD; A-->B' }, mockApWrapper);
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_created', expect.objectContaining({ snapshot_writer: 'app' }));
   });
 
   it('does NOT upload a snapshot for a graph save (buildSnapshot returns undefined — out of scope)', async () => {

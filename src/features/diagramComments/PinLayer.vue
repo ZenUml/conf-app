@@ -90,6 +90,9 @@ const contentBox = ref<Box | null>(null);
 const clipBox = ref<Box | null>(null);
 const room = ref({ width: window.innerWidth, height: window.innerHeight });
 const sidebar = ref<HTMLElement | null>(null);
+/** The collapsed width of the feedback host's "Report a bug" tab (FeedbackHost.vue). */
+const EDGE_TAB_WIDTH = 32;
+const edgeTab = ref(false);
 let surface: DiagramSurface | null = null;
 let frame = 0;
 let mutation: MutationObserver | null = null;
@@ -117,6 +120,7 @@ function measure() {
   clipBox.value = surface ? boxOf(surface.clip) : null;
   room.value = { width: window.innerWidth, height: window.innerHeight };
   sidebar.value = room.value.width >= LIST_MIN_MACRO_WIDTH ? document.getElementById(COMMENTS_SIDEBAR_ID) : null;
+  edgeTab.value = !!document.querySelector('#zenuml-feedback-host .feedback-edge');
 }
 
 function schedule() {
@@ -169,12 +173,15 @@ watch(cardEl, (el, old) => {
 const naturalHeight = ref<number | null>(null);
 // With the list docked beside the diagram the card stays left of it: its room
 // ends where the drawing's window ends, not at the macro's edge.
+// The "Report a bug" tab at the right edge is an existing control drawn above
+// the comments layer: the card keeps clear of it too.
 const placeRoom = computed(() => {
   const docked = !!sidebar.value && store.state.listOpen && clipBox.value;
   const besideList = docked ? Math.min(room.value.width, clipBox.value!.left + clipBox.value!.width) : room.value.width;
-  // Too narrow beside the list for the card: it may cover the list, as before,
+  const clear = Math.min(besideList, edgeTab.value ? room.value.width - EDGE_TAB_WIDTH : besideList);
+  // Too narrow for the card: it may cover the list or the tab, as before,
   // rather than leave for the modal.
-  const width = besideList >= CARD_SIZE.width ? besideList : room.value.width;
+  const width = clear >= CARD_SIZE.width ? clear : room.value.width;
   return { width, height: naturalHeight.value ?? room.value.height };
 });
 

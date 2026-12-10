@@ -282,6 +282,23 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(left + 360).toBeLessThanOrEqual(706)
   })
 
+  // Staging a037a1535, Graph at 1440px: a card that opened right reached the
+  // macro edge, and the "Report a bug" tab (an existing control, above the
+  // comments layer) drew over its reply box. The card keeps clear of the tab.
+  it('the card keeps clear of the Report a bug tab at the right edge', async () => {
+    vi.stubGlobal('innerWidth', 1040)
+    vi.stubGlobal('innerHeight', 480)
+    document.body.insertAdjacentHTML('beforeend', '<div id="zenuml-feedback-host"><div class="feedback-edge"></div></div>')
+    box.size = { left: 0, top: 41, width: 1040, height: 439 }
+    // Pin centre at 634 + 14: right of it the card would run to 1030.
+    const store = mountWith({ a: { x: 61, y: 40 } })
+    await runFrames(2)
+    store.select('a')
+    await runFrames(2)
+    const left = Number.parseInt(cardAt()!.left, 10)
+    expect(left + 360).toBeLessThanOrEqual(1040 - 32)
+  })
+
   it('with the list docked and less than a card of drawing beside it, the card still opens in the macro', async () => {
     vi.stubGlobal('innerWidth', 660)
     vi.stubGlobal('innerHeight', 480)

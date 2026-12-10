@@ -12,7 +12,7 @@ import type { SpaceAdmin } from "@/model/SpaceAdmin";
 import { getCurrentPageMarkers } from "./demoPageStatus";
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface } from "./clarityReplay";
-import { decideSample } from "./eventSampling";
+import { decideSample, isStoppedInPreviewBuild } from "./eventSampling";
 import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
 import {
@@ -610,6 +610,7 @@ export async function _awaitableTrackAnalyticsEvent(
     // Volume sampling first: a dropped event must not pay the init cost — the
     // first tracked event per iframe otherwise triggers a Forge-bridge round
     // trip (session-replay flag) inside _initMixpanel.
+    if (isStoppedInPreviewBuild(eventName)) return;
     const sample = decideSample(eventName);
     if (!sample.keep) return;
 

@@ -163,6 +163,29 @@ describe('window utils', async () => {
     })
   })
 
+  describe('PR preview builds (app version pr-N-<sha>)', () => {
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('does not send report_macro_metrics from a pr- build, not even as an error', async () => {
+      vi.stubEnv('VITE_APP_VERSION', 'pr-1575-abc123')
+      await _awaitableTrackEvent('RemoteCallError: HTTP 403', 'report_macro_metrics', 'error')
+      await _awaitableTrackEvent('{}', 'report_macro_metrics', 'info')
+      expect(mixpanel.track).not.toHaveBeenCalled()
+    })
+
+    it('still sends other error events from a pr- build', async () => {
+      vi.stubEnv('VITE_APP_VERSION', 'pr-1575-abc123')
+      await _awaitableTrackEvent('boom', 'sync_custom_content', 'error')
+      expect(mixpanel.track).toHaveBeenCalledWith('sync_custom_content', expect.objectContaining({ event_category: 'error' }))
+    })
+
+    it('still sends report_macro_metrics errors from a release build', async () => {
+      vi.stubEnv('VITE_APP_VERSION', 'v2026.12.101450-lite')
+      await _awaitableTrackEvent('RemoteCallError: HTTP 403', 'report_macro_metrics', 'error')
+      expect(mixpanel.track).toHaveBeenCalledWith('report_macro_metrics', expect.objectContaining({ event_category: 'error' }))
+    })
+  })
+
   describe('getUrlParam', () => {
     it('should return undefined for non-existent parameter', () => {
       window.location.search = ''

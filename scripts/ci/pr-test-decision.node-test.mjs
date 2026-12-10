@@ -266,7 +266,7 @@ test('the decision sync runs only for events that can change the decision', () =
   const job = metadata.jobs.decision;
   const prt = (action, extra = {}) => allows(job, { 'github.event_name': 'pull_request_target', 'github.event.action': action, ...extra });
   for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) assert.equal(prt(action), true, action);
-  // Phase B (owner decision 2026-12-10): a `test:run` request changes neither the head nor
+  // Phase B (Conf App division decision B, 2026-12-10): a `test:run` request changes neither the head nor
   // the decision comment, and the decision comment that precedes it already synced. Its
   // sync was the third per push; PR gates fall back to the full check without it.
   assert.equal(prt('labeled', { 'github.event.label.name': 'test:run' }), false, 'test:run request');

@@ -24,7 +24,7 @@ jobs:
     # controller or an agent adds (test:selected, feature:*, interface:*) started a
     # 13-call sync each, about 2.4 per push (docs/ops/ci-api-budget.md, phase 1b).
     # A title or body edit does not sync, a base change does. A `test:run` request
-    # does not either (owner decision B, 2026-12-10): it changes neither the head nor
+    # does not either (Conf App division decision B, 2026-12-10): it changes neither the head nor
     # the decision comment, and the comment's own sync came just before it. It was
     # the third sync per push; the PR gates fall back to the full check without it.
     if: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request || github.event_name == 'pull_request_target' && github.event.action != 'labeled' && github.event.action != 'unlabeled' && github.event.action != 'edited' || github.event_name == 'pull_request_target' && github.event.action == 'edited' && github.event.changes.base }}

@@ -35,3 +35,14 @@ Build: PR validation run 48444492282, head `0d6a2c3ae`, deployed to Forge env `p
 
 - `after_copy_robot_src_readable.png`
 - `after_copy_robot_src_restricted.png`
+
+## AFTER rework (head cc8e5d826, 2026-12-10)
+
+Build: PR validation run 48472404597, Forge env `pr` on lite-dev deployed 04:32:42Z, bundle `index-xW4zIKjx.js`.
+
+| Step | Result |
+|---|---|
+| SRC custom content moved to version 2; robot views COPY | `POST .../att158138417/data` 200 and properties `PUT` 200 as robot; `zenuml-<cc>.json` now version 2 by robot, comment `snapshot-v1-cc2`, body `ccVersion: 2` |
+| SRC read-restricted to owner again; robot views COPY | version 2 diagram renders from the snapshot |
+
+- `after2_json_update_src_restricted.png`

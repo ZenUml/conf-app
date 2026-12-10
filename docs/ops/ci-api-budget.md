@@ -5,6 +5,7 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
 
 ## Summary
 
+- **After phases 1–2 (measured 2026-12-10):** **728** and **405** calls in the two hours with PR traffic, with 3–4 PRs active (2,463 quiet hour before). Projected to 30 PRs: about **2,900 calls/hour** (estimate), down from ~7,150 but **over 2,500**. The main cost is now the push itself, about 60 calls per push against 37 expected. See [Measured after phases 1–2](#measured-after-phases-12-2026-12-10).
 - **Measured limit is 5,000/hour, not 1,000.** A `GITHUB_TOKEN` probe read `limit=5000`, fixed hourly window (resets ~hh:01). A quiet hour (04:01–05:01, 3 pushes, 6 PR E2E) used **2,463**. See [Probe](#probe-what-the-limit-really-is).
 - **Budget runs out at peak.** On 2026-12-09 00:00–02:00 UTC (37 active PR branches, 46 pushes in hour 00), 10 of 10 sampled `PR test decision` failures and the sampled `PR validation`, `Run recovery`, `Render MCP Worker` and `Export modal` failures ended with `gh: API rate limit exceeded for installation`. By completion time, runs failed 00:52–00:59 and 01:36–02:01, each time until the hourly reset at hh:01.
 - **Demand, not one bad script.** At the hour-00 activity level, estimated demand is about **7,150 calls/hour** (01:01–01:36 the window emptied at a rate of ~8,500/hour) (table in [Budget estimate](#budget-estimate-30-prs-at-once)). The four largest consumers:
@@ -29,6 +30,40 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
   └──────────────────────────────┘                └──────────────────────────────┘
   + per PR E2E ~140, per main run ~600            + per PR E2E ~1 (+~29 App), main ~3 (+~145 App)
 ```
+
+## Measured after phases 1–2 (2026-12-10)
+
+Probe: run 48439095070 on `draft/ci-api-budget-probe` (deleted after the run). `gh api rate_limit` every 20 s, 00:22–03:44 UTC, 600 samples ([samples](ci-api-budget-evidence/probe-rate-limit-samples-2026-12-10.txt)). The window is not fixed at hh:01: it starts at the first call after a reset, so this time it ran hh:25–hh:25. With no calls, `used` stays 0 and `reset` moves along with the clock (02:26–03:44: 0 calls, 0 runs started).
+
+**Measured** (all runs started after `c1111f675` merged at 00:21:02; all 32 executed `PR checks` and `Export modal` runs used the new gate `pr-decision.mjs gate`, from their logs, [list](ci-api-budget-evidence/gate-class-2026-12-10.tsv); [run timeline](ci-api-budget-evidence/runs-timeline-2026-12-10.tsv)):
+
+| Window (UTC) | Calls used | PRs with runs | New head SHAs | Decision syncs that ran | `PR validation` that ran | PR E2E | `main` |
+|---|---|---|---|---|---|---|---|
+| 00:25:44–01:25:49 | **728** | 4 | 6 | 18 (12 push/label, 6 decision comment) | 7 | 5 | tail of one run (to 00:31) |
+| 01:25:49–02:25:57 (traffic stopped at 02:00) | **405** | 3 | 2 (+1 merge) | 7 | 4 | 3 | 1 run, failed after 11 min |
+| 02:25:57–03:44 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Before, for comparison: 2,463 in a quiet hour (3 pushes, 6 PR E2E) and ~7,150/hour demand at 37 PRs.
+
+**Per unit (estimated from 5-minute buckets of the samples, not measured one by one):**
+
+| Unit | Before | Expected after 1–2 | Seen now | Evidence |
+|---|---|---|---|---|
+| One push (decision syncs, `PR checks`, `Export modal`, `PR validation` gate and select, dedupe) | ~125 | ~37 | **~45–80, about 60** | push bursts: 00:56–01:05 (2 pushes) ~128; 01:16–01:25 (2 pushes, 1 E2E) ~132; 00:25–00:35 (4 pushes, end of a `main` run) ~212 |
+| One PR E2E (parent wait + child) | 105–160 | ~30 | **~5–15** | 00:50–00:55 and 01:05–01:10, with only an E2E running: 5 and 12 |
+| Idle (no run) | — | 0 | **0** | 01:10–01:15, 01:35–01:40, 02:00 onwards |
+| One `main` run | ~600 | ~150 | not measured | the only run failed after 11 min (flaky unit test) |
+
+**Projected to 30 PRs at once (estimate)**, same inputs as [Budget estimate](#budget-estimate-30-prs-at-once): 40 pushes × 60 = 2,400; 6 E2E × 15 = 90; 2 `main` runs × 150 (not measured) = 300; Run recovery 30 × 2 = 60; other ~20. Total **~2,870/hour**, range about 2,400–3,300 (per push 50–70). That is 57% of the 5,000 limit, down from ~143%. ⚠ **It is over 2,500.**
+
+**What still uses the budget (by estimated share at 30 PRs):**
+
+1. **Decision syncs, 3 per push** (~40 per push, ~1,600/hour). Expected 2.2: each push runs the sync for `synchronize` and once more for the decision comment, and label events still start some. Calls per sync (13–14) were not measured again.
+2. **The PR-side decision reads: `PR checks` 1.8 and `Export modal` 2.0 executed runs per push** (~20 per push, ~800/hour). Re-pushes and label events run them twice; cancelled duplicates are cheap.
+3. **`main` runs** (~300/hour if a run costs ~150; not measured, the only run failed early).
+4. **PR E2E** is no longer a top item (~90/hour).
+
+**Not measured:** a full `main` run, and calls per run for each workflow. Only 3–4 PRs were active, so the 30-PR figure is a linear projection from push bursts.
 
 ## How the numbers were obtained
 

@@ -1,0 +1,191 @@
+00:00:14	00:03:20	PR E2E	main	success	48435711360
+00:01:46	00:05:16	Build preparation	main	failure	48435962956
+00:01:48	00:08:46	Staging validation	main	success	48435969020
+00:07:00	00:11:58	PR E2E	main	failure	48436762931
+00:09:17	00:09:53	Draft preparation	main	failure	48437116862
+00:10:34	00:10:52	Run recovery	main	success	48437322768
+00:12:33	00:12:47	Run recovery	main	success	48437622889
+00:16:01	00:19:14	PR E2E	main	success	48438167617
+00:21:06	00:21:19	Agent text	main	success	48438933746
+00:21:06	00:31:02	Build, Test and Draft Release	main	success	48438933709
+00:21:07	00:21:26	PR validation dedupe	MrCoder/ci-budget-gate-switch-v2	success	48438936407
+00:21:07	00:23:14	PR dev environment	MrCoder/ci-budget-gate-switch-v2	success	48438936433
+00:21:23	00:22:45	npm_and_yarn in /. for protobufjs - Update #1775022834	main	failure	48438978870
+00:21:23	00:22:50	npm_and_yarn in /. for css-what - Update #1775022855	main	failure	48438979070
+00:21:30	00:25:23	Build preparation	main	success	48438995870
+00:21:30	00:29:14	Staging validation	main	success	48438996268
+00:21:56	00:22:36	API budget probe (draft, do not merge)	draft/ci-api-budget-probe	cancelled	48439060834
+00:22:09	03:44:45	API budget probe (draft, do not merge)	draft/ci-api-budget-probe	success	48439095070
+00:23:15	00:29:13	PR E2E	main	failure	48439265081
+00:24:51	00:25:10	PR test decision	fix/soak-gate-tenant-baseline	success	48439504435
+00:24:53	00:25:14	PR body	fix/soak-gate-tenant-baseline	cancelled	48439509739
+00:24:53	00:25:15	PR validation dedupe	fix/soak-gate-tenant-baseline	success	48439509709
+00:24:53	00:25:24	Agent text	fix/soak-gate-tenant-baseline	success	48439509763
+00:24:53	00:27:18	PR checks	fix/soak-gate-tenant-baseline	success	48439509669
+00:24:53	00:30:31	PR dev environment	fix/soak-gate-tenant-baseline	success	48439509743
+00:24:53	00:32:14	Export modal validation	fix/soak-gate-tenant-baseline	success	48439509794
+00:24:53	00:36:37	PR validation	fix/soak-gate-tenant-baseline	success	48439509816
+00:25:12	00:25:41	PR body	fix/soak-gate-tenant-baseline	success	48439559016
+00:25:31	00:26:02	PR test decision	main	success	48439609042
+00:25:57	00:26:06	PR validation	fix/soak-gate-tenant-baseline	cancelled	48439672064
+00:25:57	00:26:08	PR validation dedupe	fix/soak-gate-tenant-baseline	success	48439671919
+00:25:57	00:26:22	PR test decision	fix/soak-gate-tenant-baseline	success	48439672358
+00:25:57	00:27:37	PR checks	fix/soak-gate-tenant-baseline	success	48439672127
+00:25:57	00:32:14	Export modal validation	fix/soak-gate-tenant-baseline	success	48439672099
+00:27:32	00:28:53	Render MCP Worker	feat/diagram-comments-post	success	48439897362
+00:27:34	00:27:57	PR test decision	feat/diagram-comments-post	success	48439902683
+00:27:35	00:27:45	PR validation dedupe	feat/diagram-comments-post	success	48439905980
+00:27:35	00:27:52	Agent text	feat/diagram-comments-post	success	48439905985
+00:27:35	00:27:59	PR body	feat/diagram-comments-post	success	48439905817
+00:27:35	00:30:21	PR checks	feat/diagram-comments-post	success	48439905794
+00:27:35	00:31:51	PR dev environment	feat/diagram-comments-post	success	48439905883
+00:27:35	00:34:52	Export modal validation	feat/diagram-comments-post	success	48439905886
+00:27:35	00:44:25	PR validation	feat/diagram-comments-post	success	48439905973
+00:27:36	00:30:24	Render MCP Worker	feat/diagram-comments-post	success	48439906052
+00:28:13	00:28:55	PR test decision	main	success	48439995770
+00:28:22	00:28:23	Export modal validation	feat/diagram-comments-post	cancelled	48440017460
+00:28:22	00:28:24	PR checks	feat/diagram-comments-post	cancelled	48440017377
+00:28:22	00:28:30	PR checks	feat/diagram-comments-post	cancelled	48440017315
+00:28:42	00:29:01	PR validation	feat/diagram-comments-post	cancelled	48440068347
+00:28:42	00:29:03	PR validation dedupe	feat/diagram-comments-post	success	48440068216
+00:28:42	00:30:21	PR checks	feat/diagram-comments-post	success	48440068223
+00:28:42	00:35:07	Export modal validation	feat/diagram-comments-post	success	48440068174
+00:28:43	00:29:15	PR test decision	feat/diagram-comments-post	success	48440068843
+00:29:35	00:30:31	Draft preparation	main	success	48440194664
+00:33:11	00:36:10	PR E2E	main	success	48440738405
+00:39:32	00:42:53	Staging Deploy	feat/diagram-comments-post	success	48441673444
+00:39:35	00:46:02	Staging Deploy	feat/diagram-comments-post	success	48441679976
+00:40:32	00:40:41	PR body	MrCoder/ci-decision-pair-carry	success	48441826092
+00:40:32	00:40:45	Agent text	MrCoder/ci-decision-pair-carry	success	48441826116
+00:40:32	00:40:55	PR test decision	MrCoder/ci-decision-pair-carry	success	48441826097
+00:40:32	00:43:51	PR checks	MrCoder/ci-decision-pair-carry	success	48441826020
+00:40:32	00:43:52	PR E2E	main	success	48441827750
+00:40:32	00:47:41	Export modal validation	MrCoder/ci-decision-pair-carry	success	48441826012
+00:40:32	00:51:29	PR validation	MrCoder/ci-decision-pair-carry	success	48441826106
+00:40:33	00:45:53	PR dev environment	MrCoder/ci-decision-pair-carry	success	48441828372
+00:40:39	00:40:49	PR validation dedupe	fix/soak-gate-tenant-baseline	success	48441845446
+00:40:39	00:41:12	PR validation	fix/soak-gate-tenant-baseline	cancelled	48441845405
+00:40:39	00:46:03	Export modal validation	fix/soak-gate-tenant-baseline	success	48441845357
+00:40:40	00:41:00	PR test decision	fix/soak-gate-tenant-baseline	success	48441846258
+00:41:03	00:41:16	PR validation dedupe	fix/soak-gate-tenant-baseline	success	48441904678
+00:41:03	00:41:19	Agent text	main	success	48441904704
+00:41:03	00:43:09	PR dev environment	fix/soak-gate-tenant-baseline	success	48441904701
+00:41:45	00:42:02	PR test decision	main	success	48442005825
+00:42:10	00:42:19	PR validation	MrCoder/ci-decision-pair-carry	cancelled	48442068661
+00:42:10	00:42:22	PR validation dedupe	MrCoder/ci-decision-pair-carry	success	48442068635
+00:42:10	00:42:31	PR test decision	MrCoder/ci-decision-pair-carry	success	48442069124
+00:42:10	00:43:40	PR checks	MrCoder/ci-decision-pair-carry	success	48442068754
+00:42:10	00:48:14	Export modal validation	MrCoder/ci-decision-pair-carry	success	48442068767
+00:48:02	00:50:56	PR E2E	main	success	48442923699
+00:56:24	00:58:24	Render MCP Worker	fix/copied-macro-own-content	success	48444114716
+00:56:41	00:56:59	Agent text	fix/copied-macro-own-content	success	48444155575
+00:56:41	00:57:12	PR test decision	fix/copied-macro-own-content	success	48444155707
+00:56:41	00:57:19	PR validation	fix/copied-macro-own-content	failure	48444155607
+00:56:41	00:59:20	Render MCP Worker	fix/copied-macro-own-content	success	48444155604
+00:56:41	01:00:20	PR checks	fix/copied-macro-own-content	success	48444155699
+00:56:41	01:01:27	PR dev environment	fix/copied-macro-own-content	success	48444155499
+00:56:41	01:04:45	Export modal validation	fix/copied-macro-own-content	success	48444155565
+00:57:22	00:57:42	Run recovery	main	success	48444251254
+00:57:37	00:57:55	PR body	fix/copied-macro-own-content	success	48444286175
+00:58:35	00:59:07	PR test decision	main	success	48444422716
+00:58:44	00:58:46	Export modal validation	fix/copied-macro-own-content	cancelled	48444443069
+00:58:44	00:58:46	Export modal validation	fix/copied-macro-own-content	cancelled	48444443196
+00:58:44	00:58:46	PR checks	fix/copied-macro-own-content	cancelled	48444441802
+00:58:44	00:58:46	PR checks	fix/copied-macro-own-content	cancelled	48444443144
+00:58:45	00:58:46	Export modal validation	fix/copied-macro-own-content	cancelled	48444443693
+00:58:45	00:58:46	Export modal validation	fix/copied-macro-own-content	cancelled	48444443823
+00:58:45	00:58:46	PR checks	fix/copied-macro-own-content	cancelled	48444443786
+00:58:45	00:58:52	PR checks	fix/copied-macro-own-content	cancelled	48444443748
+00:59:05	00:59:27	PR validation dedupe	fix/copied-macro-own-content	success	48444492291
+00:59:05	00:59:38	PR test decision	fix/copied-macro-own-content	success	48444492379
+00:59:05	01:00:38	PR checks	fix/copied-macro-own-content	success	48444492261
+00:59:05	01:05:25	Export modal validation	fix/copied-macro-own-content	success	48444492360
+00:59:05	01:08:38	PR validation	fix/copied-macro-own-content	success	48444492282
+01:01:42	01:01:57	PR test decision	main	success	48444890704
+01:02:44	01:08:05	PR E2E	main	success	48445038692
+01:06:09	01:08:27	Render MCP Worker	fix/editor-load-failure-no-blank-publish	success	48445541919
+01:10:39	01:10:50	PR body	feat/diagram-comments-post	success	48446157603
+01:14:16	01:14:25	PR body	feat/diagram-comments-post	success	48446676605
+01:16:34	01:17:49	Render MCP Worker	feat/diagram-comments-post	success	48447004418
+01:16:35	01:17:00	PR test decision	feat/diagram-comments-post	success	48447008252
+01:16:37	01:16:45	PR validation dedupe	feat/diagram-comments-post	success	48447010942
+01:16:37	01:16:52	Agent text	feat/diagram-comments-post	success	48447010939
+01:16:37	01:16:56	PR body	feat/diagram-comments-post	success	48447010948
+01:16:37	01:17:13	PR validation	feat/diagram-comments-post	failure	48447010867
+01:16:37	01:18:54	Render MCP Worker	feat/diagram-comments-post	success	48447010828
+01:16:37	01:19:04	PR checks	feat/diagram-comments-post	success	48447010984
+01:16:37	01:21:40	PR dev environment	feat/diagram-comments-post	success	48447010938
+01:16:37	01:23:05	Export modal validation	feat/diagram-comments-post	success	48447010890
+01:16:50	01:17:00	PR body	fix/copied-macro-own-content	failure	48444155590
+01:17:16	01:17:31	Run recovery	main	success	48447104037
+01:17:16	01:17:38	PR test decision	main	success	48447103962
+01:17:31	01:17:33	Export modal validation	feat/diagram-comments-post	cancelled	48447137660
+01:17:31	01:17:33	PR checks	feat/diagram-comments-post	cancelled	48447137690
+01:17:47	01:17:56	PR body	fix/copied-macro-own-content	success	48447173317
+01:17:56	01:18:08	PR body	fix/copied-macro-own-content	success	48447193877
+01:18:03	01:18:13	PR validation dedupe	feat/diagram-comments-post	success	48447210698
+01:18:03	01:23:46	Export modal validation	feat/diagram-comments-post	success	48447210640
+01:18:03	01:25:46	PR validation	feat/diagram-comments-post	success	48447210766
+01:18:04	01:18:22	PR test decision	feat/diagram-comments-post	success	48447211032
+01:18:04	01:19:31	PR checks	feat/diagram-comments-post	success	48447210806
+01:21:22	01:25:26	PR E2E	main	success	48447677963
+01:24:30	01:24:39	PR validation dedupe	MrCoder/ci-decision-pair-carry	success	48448118840
+01:24:30	01:24:49	PR test decision	MrCoder/ci-decision-pair-carry	success	48448116815
+01:24:30	01:26:10	PR checks	MrCoder/ci-decision-pair-carry	success	48448118800
+01:24:30	01:28:28	PR dev environment	MrCoder/ci-decision-pair-carry	success	48448118699
+01:24:30	01:30:05	Export modal validation	MrCoder/ci-decision-pair-carry	success	48448118845
+01:24:30	01:32:21	PR validation	MrCoder/ci-decision-pair-carry	success	48448118847
+01:24:31	01:24:41	PR body	MrCoder/ci-decision-pair-carry	success	48448118897
+01:24:31	01:24:43	Agent text	MrCoder/ci-decision-pair-carry	success	48448118880
+01:24:46	01:25:09	PR test decision	main	success	48448154433
+01:25:19	01:25:27	PR validation	MrCoder/ci-decision-pair-carry	cancelled	48448232513
+01:25:19	01:25:30	PR validation dedupe	MrCoder/ci-decision-pair-carry	success	48448232397
+01:25:19	01:25:38	PR test decision	MrCoder/ci-decision-pair-carry	success	48448232926
+01:25:19	01:26:55	PR checks	MrCoder/ci-decision-pair-carry	success	48448232789
+01:25:19	01:30:44	Export modal validation	MrCoder/ci-decision-pair-carry	success	48448232393
+01:25:35	01:25:43	PR body	MrCoder/ci-decision-pair-carry	success	48448272341
+01:28:56	01:31:52	PR E2E	main	success	48448733153
+01:42:06	01:42:17	PR validation dedupe	MrCoder/ci-decision-pair-carry	success	48450540804
+01:42:06	01:42:22	PR validation	MrCoder/ci-decision-pair-carry	success	48450540912
+01:42:06	01:42:25	PR test decision	MrCoder/ci-decision-pair-carry	success	48450540859
+01:42:06	01:47:35	Export modal validation	MrCoder/ci-decision-pair-carry	success	48450540772
+01:42:31	01:42:40	PR validation dedupe	MrCoder/ci-decision-pair-carry	success	48450597048
+01:42:31	01:42:44	Agent text	main	success	48450596999
+01:42:31	01:44:26	PR dev environment	MrCoder/ci-decision-pair-carry	success	48450597039
+01:42:31	01:52:49	Build, Test and Draft Release	main	failure	48450596849
+01:42:58	01:46:21	Build preparation	main	failure	48450660356
+01:42:59	01:51:31	Staging validation	main	success	48450662376
+01:43:14	01:44:33	Render MCP Worker	feat/diagram-comments-post	success	48450695662
+01:43:15	01:43:46	PR test decision	feat/diagram-comments-post	success	48450698390
+01:43:16	01:43:23	PR body	feat/diagram-comments-post	success	48450699253
+01:43:16	01:43:29	Agent text	feat/diagram-comments-post	success	48450699343
+01:43:16	01:43:35	PR validation dedupe	feat/diagram-comments-post	success	48450699378
+01:43:16	01:44:27	PR validation	feat/diagram-comments-post	failure	48450699355
+01:43:16	01:45:32	Render MCP Worker	feat/diagram-comments-post	success	48450699367
+01:43:16	01:46:39	PR checks	feat/diagram-comments-post	success	48450699284
+01:43:16	01:48:22	PR dev environment	feat/diagram-comments-post	success	48450699473
+01:43:16	01:50:46	Export modal validation	feat/diagram-comments-post	success	48450699241
+01:44:31	01:44:46	Run recovery	main	success	48450865812
+01:44:54	01:45:10	PR test decision	main	success	48450916575
+01:45:42	01:45:57	PR validation dedupe	feat/diagram-comments-post	success	48451034400
+01:45:42	01:45:59	PR test decision	feat/diagram-comments-post	success	48451034768
+01:45:42	01:47:06	PR checks	feat/diagram-comments-post	success	48451034265
+01:45:42	01:51:56	Export modal validation	feat/diagram-comments-post	success	48451034257
+01:45:42	01:53:06	PR validation	feat/diagram-comments-post	success	48451034381
+01:46:02	01:46:15	PR body	MrCoder/ci-carry-table-row	success	48451078467
+01:46:02	01:46:17	Agent text	MrCoder/ci-carry-table-row	success	48451078642
+01:46:02	01:46:26	PR test decision	MrCoder/ci-carry-table-row	success	48451078903
+01:46:02	01:48:59	PR checks	MrCoder/ci-carry-table-row	success	48451078683
+01:46:02	01:51:32	PR dev environment	MrCoder/ci-carry-table-row	success	48451078680
+01:46:02	01:52:56	Export modal validation	MrCoder/ci-carry-table-row	success	48451078603
+01:46:02	01:59:50	PR validation	MrCoder/ci-carry-table-row	success	48451078678
+01:46:17	01:47:21	PR test decision	main	success	48451114294
+01:46:56	01:47:28	PR validation	MrCoder/ci-carry-table-row	cancelled	48451197780
+01:46:56	01:47:31	PR validation dedupe	MrCoder/ci-carry-table-row	success	48451197830
+01:46:56	01:47:45	PR test decision	MrCoder/ci-carry-table-row	success	48451198252
+01:46:56	01:48:51	PR checks	MrCoder/ci-carry-table-row	success	48451197846
+01:46:56	01:52:49	Export modal validation	MrCoder/ci-carry-table-row	success	48451197825
+01:49:39	01:52:29	PR E2E	main	success	48451558013
+01:51:56	01:52:33	Draft preparation	main	failure	48451865050
+01:52:53	01:53:08	Run recovery	main	success	48451994833
+01:56:29	01:59:38	PR E2E	main	success	48452473790

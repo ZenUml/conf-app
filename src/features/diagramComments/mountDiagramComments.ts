@@ -1,9 +1,9 @@
 // Start diagram comments in a viewer macro (#1047, pins). Loaded only when the
 // diagram-comments flag is on for a signed-in reader outside the page editor
 // (see mountFeedback.offerDiagramComments).
+import { followViewerView } from './viewerView';
 import { createApp, reactive, watch } from 'vue';
 import store from '@/model/store2';
-import EventBus from '@/EventBus';
 import { linkedThreadNonce } from '@/features/diagramLink/linkReveal';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
@@ -64,8 +64,7 @@ export async function startDiagramComments(forgeContext: Record<string, any>): P
     graphPage: 0,
     refined: false,
   });
-  EventBus.$on('diagram-graph-page', (index: number) => { setup.graphPage = index; });
-  EventBus.$on('diagram-layout-refined', (on: boolean) => { setup.refined = !!on; });
+  followViewerView(setup);
 
   const comments = createCommentsStore(setup);
   const openModalView = (view: ModalView) => {

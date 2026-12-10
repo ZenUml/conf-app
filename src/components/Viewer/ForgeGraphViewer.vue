@@ -42,6 +42,7 @@ import { trackRenderTime } from "@/utils/analytics/trackRenderTime";
 import { isLoadedEmptyBody, viewContentState } from "@/utils/analytics/contentState";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import EventBus from "@/EventBus";
+import { viewerView } from "@/features/diagramComments/viewerView";
 import { trackViewerRenderCrash } from "@/utils/analytics/trackViewerRenderCrash";
 import {
   isLegacyBoardDocument,
@@ -133,7 +134,7 @@ export default {
   watch: {
     // Diagram comments (#1047): pins belong to the draw.io page they were placed on.
     currentPage(index) {
-      EventBus.$emit('diagram-graph-page', index);
+      viewerView.graphPage = index;
     },
     effectiveGraphXml() {
       this.renderViewer();

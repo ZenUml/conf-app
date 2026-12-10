@@ -526,6 +526,7 @@ import { computed, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
+import { viewerView } from '@/features/diagramComments/viewerView'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";
@@ -1213,7 +1214,7 @@ export default {
   watch: {
     // Diagram comments (#1047): a pin placed on the Refined layout belongs to that picture.
     magicActive(on) {
-      EventBus.$emit('diagram-layout-refined', on);
+      viewerView.refined = !!on;
     },
     // Button test, treatment arm: ask Confluence once whether this person can
     // edit the page (see connectMcpPinned). Control never asks.

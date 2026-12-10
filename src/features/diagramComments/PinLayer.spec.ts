@@ -1,12 +1,20 @@
 import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markRaw } from 'vue'
+// Measuring is counted (and sized) through boxOf, not Element.prototype: other
+// spec files in the shared jsdom override getBoundingClientRect on subclasses.
+const box = vi.hoisted(() => ({ size: { left: 0, top: 0, width: 0, height: 0 } }))
+vi.mock('./pinGeometry', async importOriginal => {
+  const real = await importOriginal<typeof import('./pinGeometry')>()
+  return { ...real, boxOf: vi.fn(() => ({ ...box.size })) }
+})
+import { boxOf } from './pinGeometry'
 import PinLayer from './PinLayer.vue'
 import { createCommentsStore } from './commentsStore'
 
 // The pin layer measures the drawing only when something moved it. Review of
 // PR 1575: it re-observed a "new" surface every frame and measured forever
-// (480 getBoundingClientRect calls in 2 s with no input).
+// (480 getBoundingClientRect calls in 2 s with no input). Each measure reads two boxes.
 
 /** A ResizeObserver like the browser's: a newly observed target gets one callback. */
 class FakeResizeObserver {
@@ -58,7 +66,7 @@ const setup = {
 enableAutoUnmount(afterEach)
 
 describe('PinLayer: measuring', () => {
-  let rects: ReturnType<typeof vi.spyOn>
+  const rects = vi.mocked(boxOf)
 
   beforeEach(() => {
     FakeResizeObserver.all = []
@@ -67,10 +75,10 @@ describe('PinLayer: measuring', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
     vi.stubGlobal('cancelAnimationFrame', () => {})
     drawDiagram()
-    rects = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+    box.size = { left: 0, top: 0, width: 0, height: 0 }
+    rects.mockClear()
   })
   afterEach(() => {
-    rects.mockRestore()
     vi.unstubAllGlobals()
   })
 
@@ -120,7 +128,6 @@ describe('PinLayer: measuring', () => {
 })
 
 describe('PinLayer: a macro too short for the card grows while it is open', () => {
-  const sizes: Record<string, number> = {}
   beforeEach(() => {
     FakeResizeObserver.all = []
     frames = []
@@ -132,11 +139,9 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     drawDiagram()
     document.body.style.minHeight = ''
     // The drawing fills the 500 x 300 macro.
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 500, height: 300, right: 500, bottom: 300, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
-    Object.assign(sizes, {})
+    box.size = { left: 0, top: 0, width: 500, height: 300 }
   })
   afterEach(() => {
-    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     document.body.style.minHeight = ''
   })

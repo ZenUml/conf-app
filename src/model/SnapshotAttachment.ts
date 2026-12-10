@@ -34,6 +34,7 @@ import {
   type AttachmentWriteProgress,
 } from '@/model/Attachment';
 import { isSnapshotWriteDenied, markSnapshotWriteDenied } from '@/utils/snapshot/denialMemo';
+import forgeGlobal from '@/model/globals/forgeGlobal';
 
 const SNAPSHOT_TYPES: ReadonlyArray<DiagramType> = [
   DiagramType.Sequence, DiagramType.Mermaid, DiagramType.PlantUml, DiagramType.Markdown,
@@ -266,6 +267,11 @@ export async function maybeBackfillSnapshot(opts: {
     if (!opts.isDisplayMode) {
       // Editor surface: cross-page aliases only (see doc comment above).
       if (!opts.ccPageId || String(opts.ccPageId) === String(opts.hostPageId)) return;
+    } else if (!forgeGlobal.forgeContext?.accountId) {
+      // Anonymous viewer (public page): Forge sends no user token, so the
+      // user POST cannot act for them and the app rerun answers 403
+      // no_user_credential. Nothing can be written; try nothing.
+      return;
     } else if (isSnapshotWriteDenied(opts.hostPageId)) {
       // Viewer surface, known-denied page (#387): stop repeat-attempting a
       // write we already confirmed 401/403s here. Not a permission predictor —

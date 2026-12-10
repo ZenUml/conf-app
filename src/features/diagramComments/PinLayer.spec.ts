@@ -237,3 +237,38 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(cardAt()).toEqual({ left: '0px', top: '38px' })
   })
 })
+
+// F16 (PR #1575 user test): in comment mode a pointer over a Mermaid node
+// started its connection trace, and the trace's toast stayed over the new pin.
+// In comment mode the diagram is only a place to put the pin.
+describe('PinLayer: comment mode keeps the pointer from the diagram', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    drawDiagram()
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('hover and click reach a diagram node only outside comment mode', async () => {
+    const store = markRaw(createCommentsStore(setup))
+    mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: () => {}, openInConfluence: () => {} } })
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+    document.querySelector('.svg-pan-zoom_viewport')!.appendChild(node)
+    const seen: string[] = []
+    for (const type of ['pointerover', 'pointerenter', 'mouseover', 'click']) node.addEventListener(type, () => seen.push(type))
+    const fire = () => {
+      node.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+      node.dispatchEvent(new MouseEvent('pointerenter'))
+      node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      node.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    }
+    fire()
+    expect(seen).toEqual(['pointerover', 'pointerenter', 'mouseover', 'click'])
+    seen.length = 0
+    store.startPlacing()
+    await Promise.resolve()
+    fire()
+    expect(seen).toEqual([])
+  })
+})

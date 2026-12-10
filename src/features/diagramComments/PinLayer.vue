@@ -236,19 +236,40 @@ function isOurs(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('.dc-layer, #zenuml-feedback-host, [data-testid="diagram-comments-list"]');
 }
 
+/** The diagram itself (Mermaid, PlantUML, ZenUML, draw.io), where comment mode places pins. */
+function inDiagram(target: EventTarget | null) {
+  return target instanceof Element && !isOurs(target) && !!target.closest('.diagram-viewport, .transform-viewport, .graph-viewport');
+}
+
+/**
+ * Comment mode and Move pin: the diagram is only a place to put the pin, so
+ * hover and click do not reach it. A Mermaid node traced its connections on
+ * hover and showed its toast over the new pin (F16).
+ */
+function holdFromDiagram(event: Event) {
+  if (framing.value && inDiagram(event.target)) event.stopPropagation();
+}
+const HELD_EVENTS = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter'] as const;
+
 function onPointerDown(event: PointerEvent) {
   downAt = framing.value && !isOurs(event.target) ? { x: event.clientX, y: event.clientY } : null;
 }
 
 function onClick(event: MouseEvent) {
-  if (!framing.value || isOurs(event.target) || !downAt) {
+  if (!framing.value || isOurs(event.target)) {
     if (!framing.value && cardPlace.value && !isOurs(event.target) && !store.state.draftPin) store.select(null);
     return;
   }
+  // In comment mode a click on the diagram is ours, a drag's too: keep it from
+  // the diagram (a ZenUML name would start editing, a Mermaid node its trace).
+  if (inDiagram(event.target)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!downAt) return;
   const moved = Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y);
   downAt = null;
   if (moved > 4 || !clipBox.value || !contains(clipBox.value, { x: event.clientX, y: event.clientY })) return;
-  // The click is ours: keep it from the diagram (a ZenUML name would start editing).
   event.preventDefault();
   event.stopPropagation();
   const at = contentBox.value && toPercent(contentBox.value, event.clientX, event.clientY);
@@ -289,6 +310,7 @@ onMounted(() => {
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, true);
   window.addEventListener('click', onClick, true);
+  for (const type of HELD_EVENTS) window.addEventListener(type, holdFromDiagram, true);
   window.addEventListener('keydown', onKey);
   measure();
 });
@@ -304,6 +326,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerdown', onPointerDown, true);
   window.removeEventListener('click', onClick, true);
+  for (const type of HELD_EVENTS) window.removeEventListener(type, holdFromDiagram, true);
   window.removeEventListener('keydown', onKey);
   document.documentElement.classList.remove('dc-placing', 'dc-list-open');
   if (naturalHeight.value !== null) document.body.style.minHeight = '';

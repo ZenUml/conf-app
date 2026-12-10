@@ -2,14 +2,17 @@
 import process from 'node:process';
 // PR test decisions are written by repository collaborators, not inferred from labels.
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { existsSync, realpathSync, readFileSync, writeFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { CATEGORIES, CATEGORY_VERSION } from '../../tests/e2e-tests/config/categories.mjs';
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../../tests/e2e-tests/config/impact-map.mjs';
 import { POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classify.mjs';
 import { selectAgentFloor } from '../e2e-select.mjs';
 import { resolveSelection } from './resolve.mjs';
+import { catalogCarries, currentCatalogPreimage } from './catalog-carry.mjs';
 import { SCENARIO_COVERAGE, SCENARIO_COVERAGE_FINGERPRINT, API_LANES, hasPrCoverage } from '../../tests/e2e-tests/config/scenario-coverage.mjs';
 import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, parseProductImpact, changedProductImpactPairs, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
@@ -32,12 +35,59 @@ export const catalog = {
 
 export function githubApi(repo) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Invalid repository');
-  return async (path, method = 'GET', body) => {
+  const call = async (path, method = 'GET', body) => {
     const args = ['api', path.startsWith('/') ? `repos/${repo}${path}` : path, '--method', method];
     if (body !== undefined) args.push('--input', '-');
     const output = execFileSync('gh', args, { encoding: 'utf8', input: body === undefined ? undefined : JSON.stringify(body), timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
     return output.trim() ? JSON.parse(output) : null;
   };
+  // Git transport does not count against the REST rate limit (docs/ops/ci-api-budget.md,
+  // phase 2c, probe run 48235459644, which measured authenticated calls). The token goes
+  // in an extra header through GIT_CONFIG_* env, as actions/checkout does, never in argv.
+  // actions/checkout leaves its own extraheader in the repository config; two headers make
+  // GitHub answer 400 "Duplicate header: Authorization" (runs 48275966879, 48277051708).
+  // So git runs outside any repository, and an empty value first resets any header from
+  // global or system config; ours is then the only one.
+  call.lsRemote = async refs => {
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    const token = process.env.GH_TOKEN;
+    const key = `http.${server}/.extraheader`;
+    const auth = token ? { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: key,
+      GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {};
+    const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { cwd: tmpdir(), encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...auth } });
+    return new Map(output.split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
+  };
+  // The catalog preimage at an older main commit, for per-pair catalog carry
+  // (catalog-carry.mjs). One depth-1 git fetch into a temporary repository
+  // (about 11 s, 59 MB on 2026-12-10), the same token header as lsRemote, and
+  // the old catalog modules run in their own process. Any failure throws, and
+  // the caller treats the decision as stale.
+  // Cached per commit: one run can look up the same decision several times.
+  const catalogs = new Map();
+  call.catalogAt = commit => {
+    if (!catalogs.has(commit)) catalogs.set(commit, loadCatalog(commit));
+    return catalogs.get(commit);
+  };
+  const loadCatalog = async commit => {
+    if (!sha(commit)) throw new Error('Invalid commit');
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    const token = process.env.GH_TOKEN;
+    const key = `http.${server}/.extraheader`;
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(token ? { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: key,
+      GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {}) };
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-'));
+    try {
+      const git = (...args) => execFileSync('git', args, { cwd: dir, env, timeout: 120000, maxBuffer: 256 * 1024 * 1024 });
+      git('init', '-q', '--bare', 'repo.git');
+      execFileSync('git', ['fetch', '-q', '--depth=1', '--no-tags', `${server}/${repo}.git`, commit], { cwd: join(dir, 'repo.git'), env, timeout: 120000 });
+      const tar = execFileSync('git', ['archive', commit, 'tests/e2e-tests/config', 'tests/e2e-tests/tests', 'IMPACT-MAP.md'], { cwd: join(dir, 'repo.git'), env, timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+      mkdirSync(join(dir, 'tree'));
+      execFileSync('tar', ['-x', '-C', join(dir, 'tree')], { input: tar, timeout: 60000 });
+      const script = fileURLToPath(new URL('./catalog-carry.mjs', import.meta.url));
+      return JSON.parse(execFileSync(process.execPath, [script, 'preimage', join(dir, 'tree')], { cwd: dir, encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  return call;
 }
 
 const PERMISSION_ROUTE = /^\/collaborators\/([^/?]+)\/permission$/;
@@ -53,7 +103,7 @@ const PERMISSION_ROUTE = /^\/collaborators\/([^/?]+)\/permission$/;
  */
 export function withOwnPermissionFallback(api, repo) {
   let self;
-  return async (path, ...rest) => {
+  const wrapped = async (path, ...rest) => {
     const match = PERMISSION_ROUTE.exec(path);
     if (!match) return api(path, ...rest);
     try {
@@ -67,6 +117,9 @@ export function withOwnPermissionFallback(api, repo) {
       return { permission };
     }
   };
+  // Local commands judge a catalog carry the same way CI does.
+  if (api.catalogAt) wrapped.catalogAt = api.catalogAt;
+  return wrapped;
 }
 
 async function paginate(api, path) {
@@ -82,13 +135,34 @@ async function paginate(api, path) {
 
 // The PR API's base.sha can lag the target branch. Decisions bind to the
 // current target ref, and inability to resolve it must never authorize E2E.
+const validRef = ref => typeof ref === 'string' && ref && ref.length <= 1024 && !/[\r\n\0]/.test(ref);
+
+async function targetTip(api, ref) {
+  if (api.lsRemote) {
+    const tip = (await api.lsRemote([`refs/heads/${ref}`])).get(`refs/heads/${ref}`);
+    if (!sha(tip)) throw new Error('PR target branch tip is invalid');
+    return tip;
+  }
+  const target = await api(`/git/ref/heads/${encodeURIComponent(ref)}`);
+  if (target?.object?.type !== 'commit' || !sha(target.object.sha)) throw new Error('PR target branch tip is invalid');
+  return target.object.sha;
+}
+
 export async function readPull(api, number) {
   const pr = await api(`/pulls/${number}`);
   const ref = pr.base?.ref;
-  if (typeof ref !== 'string' || !ref || ref.length > 1024 || /[\r\n\0]/.test(ref)) throw new Error('PR target branch is invalid');
-  const target = await api(`/git/ref/heads/${encodeURIComponent(ref)}`);
-  if (target?.object?.type !== 'commit' || !sha(target.object.sha)) throw new Error('PR target branch tip is invalid');
-  return { ...pr, base: { ...pr.base, sha: target.object.sha } };
+  if (!validRef(ref)) throw new Error('PR target branch is invalid');
+  return { ...pr, base: { ...pr.base, sha: await targetTip(api, ref) } };
+}
+
+// Re-reads that only confirm the PR identity did not move. With git ls-remote this
+// costs no REST call: refs/pull/N/head is the PR head, refs/heads/<base> the target tip.
+async function readIdentity(api, pr) {
+  if (!api.lsRemote) return identity(await readPull(api, pr.number));
+  const head = `refs/pull/${pr.number}/head`, base = `refs/heads/${pr.base.ref}`;
+  const refs = await api.lsRemote([head, base]);
+  if (!sha(refs.get(head)) || !sha(refs.get(base))) throw new Error('PR identity is unreadable');
+  return { pr_number: pr.number, head_sha: refs.get(head), base_sha: refs.get(base) };
 }
 
 export async function readContext(api, number) {
@@ -97,8 +171,7 @@ export async function readContext(api, number) {
   if (pr.state !== 'open' || !sha(pr.head?.sha) || !sha(pr.base?.sha) || !Number.isSafeInteger(pr.changed_files)) throw new Error('PR is closed or its identity is invalid');
   const files = await paginate(api, `/pulls/${number}/files`);
   if (files.length !== pr.changed_files || files.length >= 3000) throw new Error('Incomplete changed-file discovery; triage required');
-  const fresh = await readPull(api, number);
-  if (!sameIdentity(identity(pr), identity(fresh))) throw new Error('PR changed during discovery; retry');
+  if (!sameIdentity(identity(pr), await readIdentity(api, pr))) throw new Error('PR changed during discovery; retry');
   const paths = [...new Set(files.flatMap(f => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]))].sort();
   const removed_paths = [...new Set(files.flatMap(f => f.status === 'removed' ? [f.filename]
     : f.status === 'renamed' && f.previous_filename ? [f.previous_filename] : []))].sort();
@@ -230,7 +303,19 @@ export async function findDecision(api, context) {
     // Editing a decision invalidates it; never revive an older approval.
     if (!decision) return { valid: false, reason: 'edited-or-malformed-decision', comment_id: comment.id };
     const moved = decision.mode === 'selected' && decision.pr_number === context.pr.number && decision.head_sha === context.pr.head.sha && decision.base_sha !== context.pr.base.sha;
-    const result = validateDecision(decision, context, { baseCarries: moved && await baseCarriesOver(api, decision.base_sha, context) });
+    const baseCarries = moved && await baseCarriesOver(api, decision.base_sha, context);
+    let result = validateDecision(decision, context, { baseCarries });
+    // A catalog change on main carries over only when it touches none of the decision's
+    // pairs, judged against the catalog rebuilt at the decision's base (catalog-carry.mjs).
+    // Only on a base that carried over; any loader or rule failure keeps it stale.
+    if (result.reason === 'stale-policy-or-catalog' && baseCarries && typeof api.catalogAt === 'function') {
+      let carry;
+      try { carry = catalogCarries(decision, currentCatalogPreimage(), await api.catalogAt(decision.base_sha), { prPaths: context.paths }); } catch { carry = { carries: false }; }
+      if (carry.carries) {
+        const again = validateDecision({ ...decision, ...catalog }, context, { baseCarries });
+        if (again.valid) result = { ...again, catalog_carried: true };
+      }
+    }
     return { ...result, decision, comment_id: comment.id, author: login, url: comment.html_url };
   }
   return { valid: false, reason: 'missing-collaborator-decision' };
@@ -295,8 +380,7 @@ export async function publish(api, context, input) {
   const decision = { ...input, ...catalog, diff_fingerprint: context.diff_fingerprint };
   const checked = validateDecision(decision, context);
   if (!checked.valid && checked.reason !== 'triage-requested') throw new Error(`Decision rejected: ${checked.reason}`);
-  const current = await readPull(api, context.pr.number);
-  if (!sameIdentity(identity(current), identity(context.pr))) throw new Error('PR changed before publication; inspect again');
+  if (!sameIdentity(await readIdentity(api, context.pr), identity(context.pr))) throw new Error('PR changed before publication; inspect again');
   await api(`/issues/${context.pr.number}/comments`, 'POST', { body: `${MARKER}\n\`\`\`json\n${JSON.stringify(decision, null, 2)}\n\`\`\`` });
   const latest = await readContext(api, context.pr.number);
   return synchronize(api, latest, await findDecision(api, latest));
@@ -357,8 +441,12 @@ export async function authorize(api, number, { candidate, expectedDecision, expe
   const resolved = resolveSelection({ selection, files: context.paths, head: source, tree: commit.tree.sha });
   if (!['selected', 'all'].includes(resolved.mode)) throw new Error('E2E blocked: invalid resolution');
   if (expectedMode && expectedMode !== resolved.mode || expectedGrep !== undefined && expectedGrep !== resolved.grep) throw new Error('E2E blocked: dispatch differs from decision');
-  const fresh = await readPull(api, number);
-  if (!sameIdentity(identity(fresh), identity(context.pr))) throw new Error('E2E blocked: PR advanced during authorization');
+  const fresh = await readIdentity(api, context.pr);
+  // Bind the head. A target that moved during this job stays acceptable when the new
+  // commits touch no PR file, the same rule as the decision's own base
+  // (docs/ops/pr-decision-staleness.md, option E). A fresh context: the carry cache is per tip.
+  if (fresh.pr_number !== context.pr.number || fresh.head_sha !== context.pr.head.sha
+    || fresh.base_sha !== context.pr.base.sha && !await baseCarriesOver(api, context.pr.base.sha, { pr: { base: { sha: fresh.base_sha } }, paths: context.paths })) throw new Error('E2E blocked: PR advanced during authorization');
   return { context, result, selection, resolved, candidate: source };
 }
 
@@ -395,6 +483,51 @@ function args(argv) {
   return result;
 }
 
+// Check-run gate for the preview and export suites (docs/ops/ci-api-budget.md, phase 2b).
+// The controller's sync publishes a "PR test decision" check run on the PR head.
+// When the newest one from github-actions approves this head, that is the gate:
+// one counted call. The sync often lags the push, and a push-time failure is often
+// followed by the decision comment's success (replay of 60 authorize jobs,
+// 2026-12-08/09: 40% approved at start, 60% within 90 s, 88% within 300 s), so a
+// missing or failing check run is re-polled. Re-polls send If-None-Match; a 304
+// does not count against the rate limit. On timeout the caller runs the full check.
+const DECISION_CHECK = 'PR test decision';
+export async function gateFromCheckRun(request, { head, waitMs = 300000, pollMs = 15000, maxCounted = 4, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+  if (!sha(head)) throw new Error('Invalid PR head');
+  const path = `/commits/${head}/check-runs?check_name=${encodeURIComponent(DECISION_CHECK)}&filter=all&per_page=100`;
+  const deadline = now() + waitMs;
+  let etag, body, counted = 0;
+  for (;;) {
+    const response = await request(path, etag);
+    if (response.status === 200) { counted++; etag = response.etag ?? undefined; body = response.body; }
+    else if (response.status !== 304) return { passed: false, reason: `check-run-http-${response.status}`, counted };
+    const runs = (body?.check_runs ?? []).filter(run => run?.name === DECISION_CHECK && run.app?.slug === 'github-actions');
+    const newest = runs.sort((a, b) => b.id - a.id)[0];
+    if (newest) {
+      let summary = null;
+      try { summary = JSON.parse(newest.output?.summary ?? ''); } catch {}
+      const approved = newest.status === 'completed' && newest.conclusion === 'success' && newest.head_sha === head
+        && summary?.executable === true && summary.head_sha === head;
+      if (approved) return { passed: true, check_run_id: newest.id, counted };
+    }
+    const reason = newest ? 'check-run-not-approved' : 'check-run-missing';
+    if (counted >= maxCounted || now() + pollMs > deadline) return { passed: false, reason, counted };
+    await sleep(pollMs);
+  }
+}
+
+function checkRunRequest(repo) {
+  const token = process.env.GH_TOKEN;
+  const root = process.env.GITHUB_API_URL || 'https://api.github.com';
+  return async (path, etag) => {
+    const response = await fetch(`${root}/repos/${repo}${path}`, { headers: {
+      accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
+      ...(token ? { authorization: `Bearer ${token}` } : {}), ...(etag ? { 'if-none-match': etag } : {}),
+    }, signal: AbortSignal.timeout(30000) });
+    return { status: response.status, etag: response.headers.get('etag'), body: response.status === 200 ? await response.json() : null };
+  };
+}
+
 async function main() {
   const a = args(process.argv.slice(2));
   const repo = a.repo || process.env.GITHUB_REPOSITORY || execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim();
@@ -412,6 +545,17 @@ async function main() {
   if (a.command === 'recheck') {
     const git = argv => execFileSync('git', argv, { encoding: 'utf8', timeout: 60000 });
     console.log(JSON.stringify(await recheckLight(api, a.pr, { candidate: a.candidate, decisionId: a['decision-id'], git })));
+    return;
+  }
+  if (a.command === 'gate') {
+    let gate;
+    try { gate = await gateFromCheckRun(checkRunRequest(repo), { head: a.head }); }
+    catch (error) { gate = { passed: false, reason: `check-run-error: ${error.message}` }; }
+    console.log(JSON.stringify(gate));
+    if (gate.passed) return;
+    console.log('Falling back to the full decision check.');
+    const authorized = await authorize(api, a.pr, { candidate: a.candidate });
+    console.log(JSON.stringify({ mode: authorized.resolved.mode, candidate: authorized.candidate, 'decision-id': String(authorized.result.comment_id) }));
     return;
   }
   if (a.command === 'draft') { console.log(JSON.stringify(await draftIfUnresolved(api, a.pr))); return; }
@@ -440,6 +584,6 @@ async function main() {
     });
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `needs-draft=${synced.needs_draft}\npr-number=${context.pr.number}\n`);
     console.log(JSON.stringify(synced));
-  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check|recheck --pr NUMBER [--file decision.json]');
+  } else throw new Error('Usage: pr-decision.mjs inspect|publish|sync|draft|check|recheck|gate --pr NUMBER [--file decision.json]');
 }
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1; });

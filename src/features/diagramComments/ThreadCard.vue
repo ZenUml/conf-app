@@ -39,6 +39,10 @@
         <strong>Diagram edited after this comment</strong>
         The pinned element appears more than once; the pin may be on another copy.
       </template>
+      <template v-else-if="thread.staleReason === 'layout'">
+        <strong>Placed in the {{ thread.pin?.refined ? 'Refined' : 'Original' }} layout</strong>
+        Switch layout to see where this pin points.
+      </template>
       <template v-else>
         <strong>Diagram edited after this comment</strong>
         The pin may no longer point at the same place.

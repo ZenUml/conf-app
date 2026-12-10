@@ -11,7 +11,7 @@ import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { reportSaveRefusedLegacyLoadBlocked } from '@/utils/legacyContentPropertyTelemetry';
 import { markRecentMacroActivity } from '@/utils/paywall/warningBanner';
 import { isValidCustomContentId } from '@/utils/customContentId';
-import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail } from '@/model/SnapshotAttachment';
+import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter } from '@/model/SnapshotAttachment';
 import { getEditorMutationSummary } from '@/utils/analytics/editorMutationTelemetry';
 import { markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
@@ -163,6 +163,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
     // Publish timing (snapshot_ms): the page-id lookup plus the upload. Set only
     // once the upload is reached, so a save that took no snapshot reports none.
     let snapshotStartedAt: number | undefined;
+    const snapshotProgress = {};
     try {
       const snapshot = buildSnapshot(diagram, savedId, customContent.version?.number);
       if (snapshot) {
@@ -170,7 +171,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
         const pageId = await apWrapper._getCurrentPageId();
         if (pageId) {
           snapshotStartedAt = startedAt;
-          await uploadSnapshot(pageId, snapshot);
+          await uploadSnapshot(pageId, snapshot, snapshotProgress);
           trackAnalyticsEvent('snapshot_created', {
             feature_area: 'macro',
             surface: 'editor',
@@ -178,6 +179,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
             snapshot_trigger: 'save',
             custom_content_id: savedId,
             attachment_name: snapshotAttachmentName(savedId),
+            snapshot_writer: snapshotWriter(snapshotProgress),
           });
         }
       }
@@ -192,12 +194,11 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
       // Two expected outcomes are skips, not failures:
       // - 404: the page is not published yet (draft); the save-path/backfill
       //   self-heals after publish.
-      // - 401/403: the upload runs as the APP, and the app has no attachment
-      //   permission on this page (page restriction or space setting).
-      //   Production reason: "PermissionException: User not permitted to create
-      //   attachments for content" (#1130). The user's own edit permission does
-      //   not cover the app, so this is a site setting, the same no_write_permission
-      //   the viewer backfill already skips.
+      // - 401/403: the editor and then the app (the rerun of a denied editor
+      //   write) have no attachment permission on this page (page
+      //   restriction or space setting). Production reason: "PermissionException:
+      //   User not permitted to create attachments for content" (#1130). This is
+      //   a site setting, the same no_write_permission the viewer backfill skips.
       //   Only a Confluence PermissionException proves that denial: the backend
       //   also answers 401 when the Forge system token or context is missing,
       //   and 403 when the user read check failed (even on an upstream 5xx).
@@ -218,6 +219,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           snapshot_skip_reason: skipReason,
           failure_reason,
           confluence_error_class,
+          snapshot_writer: snapshotWriter(snapshotProgress),
         });
       } else {
         trackAnalyticsEvent('snapshot_create_failed', {
@@ -228,6 +230,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           custom_content_id: savedId,
           failure_reason,
           confluence_error_class,
+          snapshot_writer: snapshotWriter(snapshotProgress),
         });
       }
     } finally {

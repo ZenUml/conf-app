@@ -605,6 +605,10 @@ export type AnalyticsProperties = {
   // (404) so there is nothing to attach to yet; the save-path/backfill
   // self-heals once the page is published.
   snapshot_skip_reason?: 'no_write_permission' | 'page_not_published';
+  // Who wrote the snapshot (snapshot_created), or whose write failed last
+  // (snapshot_backfill_skipped, snapshot_create_failed): `user` = the viewer
+  // or editor as themselves, `app` = the app after the user's write was denied.
+  snapshot_writer?: 'user' | 'app';
   // Diagram attribution and impact (Phase 1). These values intentionally
   // exclude viewer keys, attribution names, and other users' account IDs.
   has_last_updated_by?: boolean;

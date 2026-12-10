@@ -58,10 +58,11 @@ export interface ViewThread extends DiagramThread {
   /** Placed on another diagram version or layout: drawn amber and dashed, with a notice. */
   stale: boolean;
   /**
-   * Why it is amber. edited: the diagram changed since a position pin was placed.
-   * element: its element changed or is gone. twin: identical elements, it may be on another one.
+   * Why it is amber. version: the diagram changed since a position pin was placed.
+   * layout: placed in the other Mermaid layout. element: its element changed or is gone.
+   * twin: identical elements, it may be on another one.
    */
-  staleReason: 'edited' | 'element' | 'twin' | null;
+  staleReason: 'version' | 'layout' | 'element' | 'twin' | null;
   /** Placed on another draw.io page: listed, not drawn here. */
   elsewhere: boolean;
 }
@@ -110,7 +111,9 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
       const located = follow ? state.located[thread.root.id] : undefined;
       const staleReason = !pin ? null
         : follow ? (located?.certain ? null : located ? 'twin' : 'element')
-          : edited || !!pin.refined !== !!setup.refined ? 'edited' : null;
+          : edited ? 'version'
+            : !!pin.refined !== !!setup.refined ? 'layout'
+              : null;
       const at = located ? { x: located.x, y: located.y } : pin && { x: pin.x, y: pin.y };
       return { ...thread, pin, at, follow, resolved: !!entry.resolved, stale: !!staleReason, staleReason, elsewhere };
     }),

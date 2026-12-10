@@ -23,7 +23,9 @@ describe('PR checks that do not touch staging', () => {
     expect(Object.keys(checks.jobs).sort()).toEqual(['asyncapi-build', 'authorize-preview', 'basic-scope', 'build', 'lint', 'mcp-app-build', 'preview-e2e', 'typecheck', 'unit']);
     const guard = checks.jobs['authorize-preview'];
     expect(guard.steps.find((step: any) => step.uses?.startsWith('actions/checkout@')).with.ref).toBe('${{ github.event.repository.default_branch }}');
-    expect(guard.steps.find((step: any) => step.run?.includes('pr-decision.mjs check'))).toBeDefined();
+    // Phase 2b (docs/ops/ci-api-budget.md): the check-run gate, which falls back to the full check itself.
+    expect(guard.steps.find((step: any) => step.run?.includes('pr-decision.mjs gate'))).toBeDefined();
+    expect(guard.permissions.checks).toBe('read');
     expect(checks.jobs['preview-e2e'].needs).toBe('authorize-preview');
     expect(checks.jobs['preview-e2e'].if).toContain("needs.authorize-preview.result == 'success'");
     expect(checks.jobs.unit.if).toContain("github.event.action != 'labeled'");

@@ -72,6 +72,15 @@ describe('ForgeGraphEditor — the saved diagram could not be loaded', () => {
     expect(makeDebouncedDraftSaver).not.toHaveBeenCalled()
   })
 
+  // Review F5/F6: DrawIO behind the warning is inert and focus starts on
+  // Close editor.
+  it('makes DrawIO read-only and focuses Close editor', async () => {
+    const w = mountEditor({ title: 'Lamp', loadError: { directFetchStatus: 'other_error', httpStatus: 500 } })
+    await flushPromises()
+    expect(w.find('iframe').element.closest('[inert]')).not.toBeNull()
+    expect(document.activeElement).toBe(noticeButton('Close editor'))
+  })
+
   it('Close editor closes without saving; Try again loads the editor again', async () => {
     mountEditor({ title: '', loadError: { directFetchStatus: 'other_error', httpStatus: 500 } })
     await flushPromises()

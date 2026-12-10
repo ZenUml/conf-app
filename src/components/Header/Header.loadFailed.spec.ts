@@ -63,6 +63,15 @@ describe('Header — the saved diagram could not be loaded (01.05)', () => {
     expect(publishButton(w).attributes('disabled')).toBeDefined();
   });
 
+  // Review F5/F6: the editor behind the warning is inert and focus starts on
+  // Close editor.
+  it('makes the editor read-only and focuses Close editor', async () => {
+    const w = mount(Header, { global: { plugins: [store] }, attachTo: document.body });
+    await flushPromises();
+    expect(w.element.closest('[inert]')).not.toBeNull();
+    expect(document.activeElement).toBe(noticeButton('Close editor'));
+  });
+
   it('opens no starter gallery and keeps no draft of the empty editor', async () => {
     const w = mount(Header, { global: { plugins: [store] } });
     await flushPromises();

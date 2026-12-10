@@ -129,6 +129,15 @@ describe("React Header — the saved OpenAPI document could not be loaded (01.05
     expect(saver.save).not.toHaveBeenCalled();
   });
 
+  // Review F5/F6: the failure arrives after mount; the editor behind the
+  // warning becomes inert and focus moves to Close editor.
+  it("makes the editor read-only and focuses Close editor", async () => {
+    await renderHeader();
+    await loadFails();
+    expect(container.closest("[inert]")).not.toBeNull();
+    expect(document.activeElement).toBe(noticeButton("Close editor"));
+  });
+
   it("Close editor closes; Try again loads again", async () => {
     await renderHeader();
     await loadFails();

@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   holdBackupForCachedRender,
   isBackupSourceConfirmed,
@@ -55,18 +53,4 @@ describe('backupSourceGate (view-time PNG backup vs the content-SWR cache)', () 
   });
 });
 
-describe('forgeIndex wiring', () => {
-  const src = readFileSync(resolve(__dirname, '../../forgeIndex.ts'), 'utf8');
-
-  it('holds the backup on the content-SWR cache-hit render', () => {
-    const cacheHit = src.slice(src.indexOf('const cached = getCachedContent(customContentId);'));
-    expect(cacheHit.indexOf('holdBackupForCachedRender(')).toBeGreaterThan(-1);
-    expect(cacheHit.indexOf('holdBackupForCachedRender(')).toBeLessThan(cacheHit.indexOf('await mountSequenceViewer(viewerDoc'));
-  });
-
-  it('checks the rendered source before the diagramLoaded backup', () => {
-    const fn = src.slice(src.indexOf('async function createAttachment('));
-    expect(fn.indexOf('isBackupSourceConfirmed(')).toBeGreaterThan(-1);
-    expect(fn.indexOf('isBackupSourceConfirmed(')).toBeLessThan(fn.indexOf('await createAttachmentIfContentChanged(code'));
-  });
-});
+// The forgeIndex wiring is driven for real in src/forgeIndex.backupSourceGate.spec.ts.

@@ -1,0 +1,49 @@
+name: API budget sample
+
+# Observation A (docs/ops/ci-api-budget.md): read the GITHUB_TOKEN rate limit
+# every 10 minutes, so the hourly peak can be computed for a week without PR
+# traffic. GET /rate_limit is not counted against the limit. The reading is the
+# NAME of a tiny artifact; scripts/ci/api-budget-report.mjs lists 100 per call.
+on:
+  schedule:
+    # Minute 3, 13, ... 53: away from the top of the hour, when GitHub delays
+    # or drops scheduled runs under load.
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/api-budget-sample.yml']
+
+permissions: {}
+
+# Its own group: never queues behind or cancels another workflow.
+concurrency:
+  group: api-budget-sample-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read the GITHUB_TOKEN rate limit
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          at=$(date -u +%Y%m%dT%H%M%SZ)
+          read -r used remaining reset < <(gh api rate_limit --jq '.resources.core | "\(.used) \(.remaining) \(.reset)"')
+          name="api-rate-sample-${at}-u${used}-r${remaining}-t${reset}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "$name" > sample.txt
+          {
+            echo "| time (UTC) | used | remaining | reset (UTC) |"
+            echo "|---|---|---|---|"
+            echo "| $at | $used | $remaining | $(date -u -d "@$reset" +%FT%TZ) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Store the reading as an artifact name
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.read.outputs.name }}
+          path: sample.txt
+          retention-days: 35

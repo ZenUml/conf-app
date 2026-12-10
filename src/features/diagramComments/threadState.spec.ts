@@ -168,6 +168,25 @@ describe('updateThreadEntry', () => {
     expect(readLive).toHaveBeenCalledTimes(2)
   })
 
+  it('reads the comment ids after the property, so a thread posted between the two reads is not pruned', async () => {
+    const store = fakeStore({ threads: { old: { resolved: { by: 'u', at: 't' } } } })
+    const live = new Set(['old', 'c1'])
+    let raced = false
+    // Another reader posts thread c3 and stores its pin right after our first comment-id read.
+    const readLive = vi.fn(async () => {
+      const ids = new Set(live)
+      if (!raced) {
+        raced = true
+        live.add('c3')
+        store.set({ threads: { ...store.get()!.value.threads, c3: { pin: { x: 10, y: 20 } } } })
+      }
+      return ids
+    })
+    const result = await updateThreadEntry(PAGE, 'c1', resolve('me'), readLive)
+    expect(Object.keys(result.threads).sort()).toEqual(['c1', 'c3', 'old'])
+    expect(Object.keys(store.get()!.value.threads).sort()).toEqual(['c1', 'c3', 'old'])
+  })
+
   it('gives up after repeated conflicts', async () => {
     request.mockImplementation(async (_url: string, method: string) => (method === 'GET' ? stored(1, { threads: {} }) : res(409)))
     await expect(updateThreadEntry(PAGE, 'c1', resolve('me'), null)).rejects.toThrow('still conflicting')

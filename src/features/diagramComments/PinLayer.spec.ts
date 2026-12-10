@@ -153,8 +153,13 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
       replies: [],
     }))
     store.state.status = 'ready'
-    mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: vi.fn(), openInConfluence: () => {} } })
-    return store
+    const wrapper = mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: vi.fn(), openInConfluence: () => {} } })
+    return Object.assign(store, { wrapper })
+  }
+
+  const cardAt = () => {
+    const el = document.querySelector<HTMLElement>('.dc-card-place')
+    return el && { left: el.style.left, top: el.style.top }
   }
 
   it('a pin with no room beside or above/below: the macro grows while the card is open and shrinks back on close', async () => {
@@ -191,6 +196,34 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     store.state.listOpen = false
     store.select(null)
     await runFrames(2)
+    expect(document.body.style.minHeight).toBe('')
+  })
+
+  it('the frame following the grown body does not move the card, resize the pins or shrink the macro again', async () => {
+    const store = mountWith({ mid: { x: 50, y: 80 } })
+    await runFrames(2)
+    store.select('mid')
+    await runFrames(2)
+    const grown = document.body.style.minHeight
+    const before = cardAt()
+    expect(grown).not.toBe('')
+    // Forge resizes the iframe to the taller body: the window is now that tall.
+    vi.stubGlobal('innerHeight', Number.parseInt(grown, 10))
+    window.dispatchEvent(new Event('resize'))
+    await runFrames(3)
+    expect(cardAt()).toEqual(before)
+    expect(document.body.style.minHeight).toBe(grown)
+    // Still the 300 px macro's small pins: the grown height is the card's, not the macro's.
+    expect(document.querySelectorAll('.dc-pin--dot')).toHaveLength(1)
+  })
+
+  it('unmounting with a card open gives the macro its own height back', async () => {
+    const store = mountWith({ mid: { x: 50, y: 80 } })
+    await runFrames(2)
+    store.select('mid')
+    await runFrames(2)
+    expect(document.body.style.minHeight).not.toBe('')
+    store.wrapper.unmount()
     expect(document.body.style.minHeight).toBe('')
   })
 })

@@ -92,6 +92,14 @@ describe('placeCard', () => {
     }
   })
 
+  it('a card below or above a pin near the macro edge stays inside the macro', () => {
+    const room = { width: 400, height: 420 }
+    expect(placeCard({ x: 40, y: 60 }, card, room, gap)).toEqual({ left: 0, top: 82, side: 'below', height: 420 })
+    expect(placeCard({ x: 380, y: 60 }, card, room, gap)).toEqual({ left: 40, top: 82, side: 'below', height: 420 })
+    expect(placeCard({ x: 40, y: 400 }, card, room, gap)).toEqual({ left: 0, top: 138, side: 'above', height: 420 })
+    expect(placeCard({ x: 380, y: 400 }, card, room, gap)).toEqual({ left: 40, top: 138, side: 'above', height: 420 })
+  })
+
   it('no room right, left or below: opens above the pin when it fits there', () => {
     expect(placeCard({ x: 380, y: 380 }, card, { width: 760, height: 420 }, gap)).toEqual({ left: 200, top: 118, side: 'above', height: 420 })
   })

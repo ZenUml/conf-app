@@ -1,5 +1,5 @@
 <template>
-  <div class="comment-entry" :class="{ 'comment-entry--on': active }" data-testid="comment-entry">
+  <div class="comment-entry" :class="{ 'comment-entry--on': active, 'comment-entry--compact': compact }" data-testid="comment-entry">
     <button
       data-testid="comment-trigger"
       class="comment-trigger"
@@ -10,7 +10,7 @@
       @click="onComment"
     >
       <ChatBubbleLeftRightIcon aria-hidden="true" />
-      <span class="comment-label">Comment</span>
+      <span v-if="!compact" class="comment-label">Comment</span>
     </button>
     <button
       v-if="count > 0"
@@ -35,7 +35,8 @@ import { computed } from 'vue';
 import ChatBubbleLeftRightIcon from '@heroicons/vue/24/outline/ChatBubbleLeftRightIcon';
 import type { CommentsStore } from './commentsStore';
 
-const props = defineProps<{ store: CommentsStore }>();
+// compact: icon-only, from header stage 2 on narrow macros (like Fullscreen).
+const props = defineProps<{ store: CommentsStore; compact?: boolean }>();
 
 const count = computed(() => props.store.open.value.length);
 const active = computed(() => props.store.state.placing || props.store.state.listOpen);
@@ -55,6 +56,7 @@ function onComment() {
 .comment-entry { display: inline-flex; flex: none; align-items: stretch; height: 28px; white-space: nowrap; }
 .comment-trigger, .comment-count { box-sizing: border-box; height: 28px; margin: 0; border: 1px solid #dcdfe4; background: #fff; color: #44546f; font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
 .comment-trigger { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border-radius: 6px; }
+.comment-entry--compact .comment-trigger { padding: 0 5px; }
 .comment-trigger svg { width: 16px; height: 16px; flex: none; }
 .comment-count { min-width: 28px; padding: 0 8px; border-left: 0; border-radius: 0 6px 6px 0; font-weight: 700; font-size: 12px; }
 .comment-entry:has(.comment-count) .comment-trigger { border-radius: 6px 0 0 6px; }

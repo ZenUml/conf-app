@@ -1579,6 +1579,24 @@ describe('GenericViewer (chrome-less)', () => {
         expect(source).toMatch(/:not\(\.viewer-act-comment\) \{\s*opacity: 0;/)
       })
 
+      it('the header layout counts the Comment button, and it goes icon-only from stage 2 (condition 3)', async () => {
+        const off = mountViewer()
+        mounted.push(off)
+        await flushPromises()
+        expect((off.vm as any).headerModel).not.toHaveProperty('comments')
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect((wrapper.vm as any).headerModel.comments).toEqual({ count: 3 })
+        expect(wrapper.find('.comment-label').exists()).toBe(true)
+        ;(wrapper.vm as any).headerStage = 2
+        await flushPromises()
+        expect(wrapper.find('.comment-label').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('3')
+      })
+
       it('a reader who may not comment gets nothing in the header', async () => {
         headerComments.value = fakeComments({ canComment: false })
         const wrapper = mountViewer()

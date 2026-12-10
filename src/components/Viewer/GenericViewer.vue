@@ -287,7 +287,7 @@
               </button>
               <!-- Diagram comments (Figma 07.10): last in the row, visible at
                    rest, fixed width; the title truncates first. -->
-              <DiagramCommentEntry v-if="commentEntry" :store="commentEntry" class="viewer-act-comment" />
+              <DiagramCommentEntry v-if="commentEntry" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" />
             </div>
           </div>
 
@@ -856,6 +856,8 @@ export default {
         hasEdit: this.showEdit && !this.isFullscreenMode,
         connectMcp: this.showAgentLinkConnect && !this.isFullscreenMode,
         connectMcpLabel: this.connectMcpLabel,
+        // Flag off: no key at all, so the model and its stages stay as before.
+        ...(this.commentEntry ? { comments: { count: this.commentCount } } : {}),
       };
     },
     // Anything that changes the header's content without resizing the viewer.

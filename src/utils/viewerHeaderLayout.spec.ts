@@ -114,6 +114,31 @@ describe('viewerHeaderLayout', () => {
     })
   })
 
+  // Figma Conf App 07.10 (PR #1575): the Comment button ends the header row.
+  // Narrow macros (staging, 340px frame) cut it off the right edge; from stage
+  // 2 it drops its label (icon and count stay) so the row fits.
+  describe('the diagram-comments button', () => {
+    const withComments = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count } })
+
+    it('is counted in the controls at every stage', () => {
+      for (const s of [0, 1, 2, 3] as HeaderStage[]) {
+        expect(controlsWidth(withComments(3), s, measureLabel)).toBeGreaterThan(controlsWidth(PLANTUML_SHORT.model, s, measureLabel))
+      }
+    })
+
+    it('drops its label from stage 2, and the count adds the same width at every stage', () => {
+      const extra = (s: HeaderStage, count: number) => controlsWidth(withComments(count), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(1, 0) - extra(2, 0)).toBeGreaterThanOrEqual(measureLabel('Comment', 13))
+      expect(extra(2, 0)).toBe(extra(3, 0))
+      expect(extra(2, 12) - extra(2, 0)).toBe(extra(0, 12) - extra(0, 0))
+    })
+
+    it('a model without comments measures as before (flag off)', () => {
+      expect(controlsWidth({ ...PLANTUML_SHORT.model }, 0, measureLabel)).toBe(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel))
+      expect(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel)).toBe(controlsWidth({ ...PLANTUML_SHORT.model, comments: undefined }, 0, measureLabel))
+    })
+  })
+
   describe('pickHeaderStage — prototype fixtures', () => {
     // Expected stage per column width. Read as: the smallest stage at which
     // the title still shows >= min(24, title.length) characters. 400 and 500

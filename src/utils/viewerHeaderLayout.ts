@@ -41,6 +41,8 @@ export interface HeaderModel {
   connectMcp?: boolean
   /** Its stage-0 label; "MCP" unless the button test gives another. */
   connectMcpLabel?: string
+  /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
+  comments?: { count: number }
 }
 
 /** Width in px of a button label at the given font size (500 weight). */
@@ -88,6 +90,14 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
   }
   // 10px padding each side, 16px icon, 6px gap, label.
   toolbar.push(stage < 2 ? 42 + measureLabel('Fullscreen', 13) : ICON)
+  if (model.comments) {
+    // Same geometry as Fullscreen: labelled below stage 2, icon-only after
+    // (28: 16px icon, 5px padding and 1px border each side). The count is its own segment,
+    // 8px padding each side, never narrower than an icon button.
+    let entry = stage < 2 ? 42 + measureLabel('Comment', 13) : ICON
+    if (model.comments.count > 0) entry += Math.max(ICON, 16 + measureLabel(String(model.comments.count), 12))
+    toolbar.push(entry)
+  }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
   return sum(parts) + GAP * (parts.length - 1)
 }

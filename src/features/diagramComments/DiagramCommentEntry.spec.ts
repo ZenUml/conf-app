@@ -9,17 +9,26 @@ import DiagramCommentEntry from './DiagramCommentEntry.vue'
 // viewer header. F28/F29: it did grow on hover and moved under the pointer.
 const source = readFileSync(resolve(__dirname, './DiagramCommentEntry.vue'), 'utf-8')
 
-function entry(open: number, pins = true) {
+function entry(open: number, pins = true, compact = false) {
   const store = markRaw({
     setup: { pins },
     state: reactive({ placing: false, listOpen: false }),
     open: computed(() => Array(open).fill({})),
     togglePlacing: vi.fn(),
   }) as any
-  return { store, wrapper: mount(DiagramCommentEntry, { props: { store } }) }
+  return { store, wrapper: mount(DiagramCommentEntry, { props: { store, compact } }) }
 }
 
 describe('DiagramCommentEntry (header Comment button)', () => {
+  // Condition 3 (narrow macros): from header stage 2 the button drops its
+  // label like Fullscreen; the icon, the count and the accessible name stay.
+  it('compact: no visible label, same accessible name and count', () => {
+    const { wrapper } = entry(2, true, true)
+    expect(wrapper.find('.comment-label').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C), 2 open')
+    expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('2')
+  })
+
   it('its accessible name says Comment, the shortcut and the open count', () => {
     expect(entry(0).wrapper.get('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C)')
     expect(entry(1).wrapper.get('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C), 1 open')

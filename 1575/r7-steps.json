@@ -1,0 +1,77 @@
+{
+ "started": "2026-12-10T22:19:49.768Z",
+ "ended": "2026-12-10T22:23:19.379Z",
+ "steps": [
+  [
+   "2026-12-10T22:20:11.472Z",
+   "page 264732673 macros",
+   6
+  ],
+  [
+   "2026-12-10T22:20:11.484Z",
+   "build",
+   {
+    "bundle": "index-ieHFP7xx.js",
+    "version": "pr-1575-81d9dfdae5e8e3e2eb945b8afde1676ff29a939d",
+    "shas": [
+     "81d9dfdae5e8e3e2eb945b8afde1676ff29a939d"
+    ]
+   }
+  ],
+  [
+   "2026-12-10T22:20:11.689Z",
+   "QA1575U pages",
+   [
+    [
+     "262997009",
+     "QA 1575 user test (throwaway) Home"
+    ],
+    [
+     "264503380",
+     "PR 1575 narrow macro check (throwaway)"
+    ],
+    [
+     "264634571",
+     "PR 1575 round 5 wide graph (throwaway)"
+    ],
+    [
+     "264700083",
+     "PR 1575 round 5 three columns (throwaway)"
+    ],
+    [
+     "264732673",
+     "PR 1575 comment-only reader check (throwaway)"
+    ]
+   ]
+  ],
+  [
+   "2026-12-10T22:21:36.220Z",
+   "magic toggle on page 264700083 macro 1",
+   {
+    "toggle": true,
+    "toggleOn": "true",
+    "survey": true
+   }
+  ],
+  [
+   "2026-12-10T22:21:37.079Z",
+   "magic prompt",
+   {
+    "page": "264700083",
+    "title": "PR 1575 round 5 three columns (throwaway)",
+    "macro": 1
+   }
+  ],
+  [
+   "2026-12-10T22:23:11.376Z",
+   "thread opened",
+   {
+    "page": "264634571",
+    "macro": 0,
+    "tab": "open",
+    "row": "RY robot1 yanhui4 hours ago N5 probe: pin on Store No replie",
+    "card": true
+   }
+  ]
+ ]
+}

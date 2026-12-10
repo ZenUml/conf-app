@@ -1,0 +1,70 @@
+{
+ "remote_calls_inner_status": [
+  [
+   "https://conf-stg-lite.zenuml.com/api/diagram-impact",
+   200,
+   19
+  ],
+  [
+   "https://conf-stg-lite.zenuml.com/api/diagram-impact/view",
+   200,
+   7
+  ],
+  [
+   "https://conf-stg-lite.zenuml.com/api/space-status",
+   200,
+   19
+  ],
+  [
+   "https://conf-stg-lite.zenuml.com/api/targeted-survey",
+   200,
+   63
+  ],
+  [
+   "https://conf-stg-lite.zenuml.com/api/user-cohorts",
+   200,
+   1
+  ],
+  [
+   "https://conf-stg-lite.zenuml.com/forge-user-behavior",
+   200,
+   7
+  ]
+ ],
+ "remote_inner_403": 0,
+ "requests_total": 12899,
+ "mixpanel_requests": 10,
+ "mixpanel_track_status": {
+  "200": 5
+ },
+ "events_sent": {
+  "report_macro_metrics": 0,
+  "magic_layout_feedback_prompt_shown": 0,
+  "diagram_comment_thread_opened": 0,
+  "macro_viewed": 5
+ },
+ "all_event_names": [
+  [
+   "macro_viewed",
+   5
+  ],
+  [
+   "$identify",
+   1
+  ]
+ ],
+ "app_versions_on_events": [
+  [
+   "pr-1575-81d9dfdae5e8e3e2eb945b8afde1676ff29a939d",
+   5
+  ],
+  [
+   "None",
+   1
+  ]
+ ],
+ "http_403": 0,
+ "http_403_urls": [],
+ "metrics_cache_calls": 0,
+ "metrics_cache_urls": []
+}

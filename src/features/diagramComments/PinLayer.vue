@@ -6,7 +6,7 @@
 
     <template v-if="contentBox && clipBox">
       <CommentPin
-        v-for="pin in visiblePins"
+        v-for="pin in settling ? [] : visiblePins"
         :key="pin.thread.root.id"
         :thread-id="pin.thread.root.id"
         :x="pin.x"
@@ -417,6 +417,37 @@ function placeByKey(event: KeyboardEvent) {
   const clamp = (n: number) => Math.min(100, Math.max(0, n));
   store.placeAt({ x: clamp(draft.x + step[0] * by), y: clamp(draft.y + step[1] * by) });
 }
+// N5 leftover: while the list docks or undocks, the drawing re-lays out over a
+// few frames (draw.io for up to 2 s on a slow machine), and pins measured on the
+// way were drawn off their node. The pins wait until the drawing's box holds
+// still for STILL_FRAMES frames (at most SETTLE_MAX_MS), then draw once.
+const STILL_FRAMES = 3;
+const SETTLE_MAX_MS = 2000;
+const settling = ref(false);
+let settleFrame = 0;
+let settleTimer: number | undefined;
+function endSettle() {
+  cancelAnimationFrame(settleFrame);
+  window.clearTimeout(settleTimer);
+  settling.value = false;
+}
+watch(() => !!sidebar.value && store.state.listOpen, () => {
+  endSettle();
+  settling.value = true;
+  let last = '';
+  let still = 0;
+  const step = () => {
+    measure();
+    const now = JSON.stringify(contentBox.value);
+    still = now === last ? still + 1 : 0;
+    last = now;
+    if (still >= STILL_FRAMES) endSettle();
+    else settleFrame = requestAnimationFrame(step);
+  };
+  settleFrame = requestAnimationFrame(step);
+  settleTimer = window.setTimeout(endSettle, SETTLE_MAX_MS);
+});
+
 /** The draft pin was placed by Enter and the text box does not have focus yet (N2). */
 const keyPlaced = ref(false);
 watch(() => store.state.draftPin === null, gone => { if (gone) keyPlaced.value = false; });
@@ -449,6 +480,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  endSettle();
   window.clearTimeout(bringTimer);
   stopWatching();
   mutation?.disconnect();

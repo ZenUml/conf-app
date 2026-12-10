@@ -353,6 +353,34 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(left + 360).toBeLessThanOrEqual(706)
   })
 
+  // N5 leftover (round-3 user test): while the list docked, the draw.io pin was
+  // drawn about 75 px off its node for up to 2 s, then moved. A docking or
+  // undocking list hides the pins until the drawing holds still, then draws
+  // them once, in place.
+  it('pins are hidden while the list docks and the drawing moves, and come back once it holds still', async () => {
+    vi.stubGlobal('innerWidth', 1040)
+    vi.stubGlobal('innerHeight', 480)
+    const side = document.createElement('div')
+    side.id = 'zenuml-comments-sidebar'
+    document.body.appendChild(side)
+    box.size = { left: 0, top: 41, width: 1040, height: 439 }
+    const store = mountWith({ a: { x: 50, y: 50 } })
+    await runFrames(2)
+    const pins = () => document.querySelectorAll('[data-testid="diagram-comment-pin"]').length
+    expect(pins()).toBe(1)
+    store.state.listOpen = true
+    await flushPromises()
+    expect(pins()).toBe(0)
+    // The drawing shrinks beside the list over a few frames.
+    box.size = { left: 0, top: 41, width: 800, height: 439 }
+    await runFrames(1)
+    box.size = { left: 0, top: 41, width: 706, height: 439 }
+    await runFrames(1)
+    expect(pins()).toBe(0)
+    await runFrames(4)
+    expect(pins()).toBe(1)
+  })
+
   // N4 (round-2 user test): a back-link to a resolved thread opened it in the
   // docked list but left the page at the top, the macro off-screen.
   it('a resolved thread a back-link opens in the docked list is brought into view', async () => {

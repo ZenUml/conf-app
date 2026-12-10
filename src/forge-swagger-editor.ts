@@ -49,6 +49,7 @@ import {
   captureOpenApiEditorBaseline,
   createOpenApiEditorState,
   hasOpenApiEditorChanges,
+  openApiEditorDoc,
   type OpenApiEditorBaseline,
 } from '@/model/OpenApi/OpenApiEditorState';
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
@@ -378,41 +379,16 @@ async function initializeMacro() {
       target: buildOpenApiEditorTarget(),
     });
 
-    let doc: Diagram | undefined;
-    if (outcome.kind === 'opened') {
-      doc = outcome.document.doc;
-      capturedOrigin = {
-        originalCustomContentId: outcome.document.origin.originalCustomContentId,
-        recoveryPageId: outcome.document.origin.recoveryPageId,
-        recoveredFromOrphan: outcome.document.origin.recoveredFromOrphan,
-      };
-    } else if (outcome.error.indeterminate) {
-      // An id existed but the failure was indeterminate (forbidden/5xx/
-      // malformed on the direct fetch) — content may still exist, just
-      // unverifiable right now. Data-integrity guard: mount NULL_DIAGRAM
-      // with legacyLoadBlocked set so saveToPlatform refuses to persist
-      // over it, instead of silently letting Publish overwrite the real
-      // document with a blank template.
-      doc = { ...NULL_DIAGRAM, legacyLoadBlocked: true };
-      capturedOrigin = { recoveredFromOrphan: false };
-    } else {
-      // A clean, confirmed-absent customContentId (deleted, or nothing ever
-      // existed) with nothing left to recover — self-heals like a brand-new
-      // macro: a fresh save creates a new document, and originalCustomContentId
-      // (the now-dead id) still drives deriveWritebackSignals' macroNeedsRepair
-      // so the macro config gets repointed at the replacement, mirroring
-      // forge-graph-editor.ts's own not-found repair path. That repoint only
-      // happens on submittable surfaces (inserting || configuring) though —
-      // in the in-viewer Edit modal, decideWriteback correctly returns
-      // needsWriteback: false (issue #170's pre-existing gate) and the macro
-      // keeps pointing at the dead id.
-      doc = { ...NULL_DIAGRAM };
-      capturedOrigin = {
-        originalCustomContentId: outcome.error.customContentId,
-        recoveryPageId,
-        recoveredFromOrphan: false,
-      };
-    }
+    // Figma 01.05: a failed outcome (404, 403, 5xx or network) opens as "not
+    // loaded" — warning shown, Publish off, saveToPlatform refuses.
+    const doc: Diagram = openApiEditorDoc(outcome);
+    capturedOrigin = outcome.kind === 'opened'
+      ? {
+          originalCustomContentId: outcome.document.origin.originalCustomContentId,
+          recoveryPageId: outcome.document.origin.recoveryPageId,
+          recoveredFromOrphan: outcome.document.origin.recoveredFromOrphan,
+        }
+      : { recoveredFromOrphan: false };
 
     // Record that a dashboard-edit target actually loaded with content, so
     // saveOpenApiAndExit only pins (forces an in-place update) for a real doc.
@@ -448,7 +424,7 @@ async function initializeMacro() {
 
     // eslint-disable-next-line
     // @ts-ignore
-    window.updateSpec(store.state.diagram.code || OpenApiExample);
+    window.updateSpec(editorDiagram.code);
 
     // Initialize spec listeners for validation and store sync
     window.specListeners = window.specListeners || [];
@@ -474,7 +450,7 @@ async function initializeMacro() {
       }).use(store).mount(syntaxErrorBoxContainer);
     }
 
-    mountEditorMcpPromo(isNewOpenApi ? undefined : customContentId);
+    if (!editorDiagram.loadError) mountEditorMcpPromo(isNewOpenApi ? undefined : customContentId);
 
     // Track begin event (create or edit)
     // conf-app: MacroUtil.isCreateNew() reads only extension.config.customContentId

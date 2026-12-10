@@ -31,9 +31,15 @@ export function setGraphEditorMode(value: unknown): GraphEditorMode {
   return currentMode
 }
 
-export function buildDrawioEditorSrc(mode: unknown): string {
+// canPublish=false (Figma 01.05, the saved diagram did not load): DrawIO shows
+// no Publish button and binds no save shortcut (noSaveBtn=1 with
+// saveAndExit=0&publishClose=0).
+export function buildDrawioEditorSrc(mode: unknown, canPublish = true): string {
   const normalized = normalizeGraphEditorMode(mode)
-  const base = `./drawio/index.html?${DRAWIO_EDITOR_BASE_QUERY}`
+  const query = canPublish
+    ? DRAWIO_EDITOR_BASE_QUERY
+    : DRAWIO_EDITOR_BASE_QUERY.replace('saveAndExit=1&publishClose=1', 'saveAndExit=0&publishClose=0')
+  const base = `./drawio/index.html?${query}`
   if (normalized === 'board') {
     return `${base}&ui=sketch&sketch=1&format=0`
   }

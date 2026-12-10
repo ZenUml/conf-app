@@ -123,7 +123,7 @@
 | [F39 Confluence PDF / Word 导出](#f39) | · | A | A | A | · | · | · | · | · | · | · | · | · |
 | [F40 源文快照与附件后备](#f40) | · | A | A | A | · | · | · | · | · | · | · | · | · |
 | [F41 加载与内容恢复](#f41) | · | G | G | G | · | · | · | · | · | · | · | · | · |
-| [F42 加载失败与重试](#f42) | · | G | · | · | · | · | ● | · | · | · | · | · | · |
+| [F42 加载失败与重试](#f42) | · | G | ● | ● | ● | ● | ● | · | · | · | · | · | · |
 | [F43 页面编辑态过时提示](#f43) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F44 作者与可选浏览信息](#f44) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F47 宏内容清单、搜索与打开](#f47) | · | · | · | · | · | · | · | ● | ● | · | · | · | · |
@@ -715,11 +715,13 @@
 
 **能力**：结束加载状态、显示原因并在安全情况下重新读取。
 
-**交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` ●；`asyncapi-editor` ●；`api-dashboard` ●；`diagram-locations` ●；`byline-diagrams` ●；`page-editor-preview` G。
+**交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` ●；`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-dashboard` ●；`diagram-locations` ●；`byline-diagrams` ●；`page-editor-preview` G。
 
-**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要数据已不存在的宏）。
+**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。
 
-**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
+编辑器打不开已保存的图（Figma 01.05，owner decision 2026-12-10）：宏有 customContentId，按 id 读取失败（404、403、5xx、网络失败）且孤儿、旧内容属性、按 uuid 查找、本地副本都没找到时，`editor`、`fullscreen-editor`（文字图种，forgeIndex）、`graph-editor`（forge-graph-editor）、`openapi-editor`（forge-swagger-editor）都把编辑器文档标成 `loadError`，并显示同一条警告 "Couldn't open the saved diagram"（Close editor / Try again，不显示原因）。Publish 关闭：文字编辑器按钮禁用，Graph 的 DrawIO 不显示 Publish（`saveAndExit=0&publishClose=0`），OpenAPI 按钮禁用；`saveToPlatform` 遇到 `loadError` 抛 `LoadFailedSaveError`，任何保存路径都不能用空图替换已保存的图。不写草稿、不提供草稿恢复、不弹 starter 模板、OpenAPI 不填示例规范。Try again 重新加载 iframe；Close editor 关闭编辑器不保存。新宏（还没有 customContentId）不受影响。Graph 与 OpenAPI 原来的 404 自愈（保存新内容并把宏改指过去）已删除（Conf App division decision）。`embed-picker` 与 `asyncapi-editor` 未改。查看器不变。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要数据已不存在的宏）。
+
+**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/utils/saveFailureNotice.ts:1](src/utils/saveFailureNotice.ts#L1)；[src/model/ContentProvider/Persistence.ts:36](src/model/ContentProvider/Persistence.ts#L36)；[src/components/Header/Header.vue:429](src/components/Header/Header.vue#L429)；[src/forge-graph-editor.ts:528](src/forge-graph-editor.ts#L528)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:120](src/components/DrawIoExtension/ForgeGraphEditor.vue#L120)；[src/model/OpenApi/OpenApiEditorState.ts:31](src/model/OpenApi/OpenApiEditorState.ts#L31)；[src/components/react/Header.tsx:46](src/components/react/Header.tsx#L46)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
 
 <a id="f43"></a>
 ### F43 · 页面编辑态过时提示 — `staleness-hint`

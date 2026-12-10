@@ -920,6 +920,10 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   }
   if (isSequence && !doc && customContentId && !legacyLoadBlocked) {
     doc = { ...NULL_DIAGRAM };
+    // Figma 01.05: the editor must know the saved diagram did not load, so it
+    // shows the warning and Publish stays off (saveToPlatform refuses too).
+    // The viewer keeps its own load-outcome path (applyViewerLoadOutcome).
+    if (ccLoadError && await isEditorMode()) doc.loadError = ccLoadError;
   }
   if (isSequence && !doc) {
     if (legacyLoadBlocked) {
@@ -1145,7 +1149,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       })) return;
     }
 
-    if (editable && doc) {
+    if (editable && doc && !doc.loadError) {
       // ADR-0013 5.2: a macro with no content yet carries its draftKey into
       // the body of the create.
       if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
@@ -1502,6 +1506,9 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedS
 }
 
 EventBus.$on('save', async () => {
+  // Figma 01.05: the saved diagram did not load; Publish is off and the
+  // notice is on screen. A shortcut or racy emit must not reach the save.
+  if (store.state.diagram.loadError) return;
   // Belt for the publishBlock backstop (model/editDupGate.ts): Publish is
   // disabled in Header.vue when set, but keyboard shortcuts / racy emits can
   // still reach here. Refuse outright rather than forking an unreferenced CC.

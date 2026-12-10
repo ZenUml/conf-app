@@ -5,7 +5,9 @@ import { setupCloseGuard } from "@/utils/closeGuard";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import yaml from "js-yaml";
-import { openUrl } from "@/model/globals/forgeGlobal";
+import { getView, openUrl } from "@/model/globals/forgeGlobal";
+import { reloadViewer } from "@/utils/loadFailedRetry";
+import { showLoadFailedNotice } from "@/utils/saveFailureNotice";
 import { getOpenApiTitleField } from '@/model/OpenApi/OpenApiEditorState';
 import OpenApiTitleInput from '@/components/react/OpenApiTitleInput';
 import store from '@/model/store2';
@@ -38,6 +40,25 @@ const Component = ({
   const onRestoreRef = useRef<((p: any) => void) | null>(null);
   const savingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiChatWasVisibleRef = useRef(false);
+  // Figma 01.05: the saved document did not load (forge-swagger-editor.ts
+  // sets diagram.loadError after this Header has mounted). Publish is off and
+  // no draft is written or offered.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadFailedRef = useRef(false);
+
+  useEffect(() => store.watch(
+    (state: any) => !!state.diagram?.loadError,
+    (failed: boolean) => {
+      if (!failed || loadFailedRef.current) return;
+      loadFailedRef.current = true;
+      setLoadFailed(true);
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+    },
+    { immediate: true },
+  ), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +128,8 @@ const Component = ({
     // The spec just published; it is not an unsaved change.
     let publishedSpec: string | null = null;
     const isUnsavedSpec = (spec: string) =>
-      !publishCommitting
+      !loadFailedRef.current
+      && !publishCommitting
       && originalSpec.current !== null
       && spec !== originalSpec.current
       && spec !== publishedSpec;
@@ -130,7 +152,7 @@ const Component = ({
 
       // Restore prompt if a newer draft is sitting in localStorage.
       const draft = await loadDraft(scope);
-      if (draft) {
+      if (draft && !loadFailedRef.current) {
         const baseline = originalSpec.current ?? '';
         const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? (window as any).diagram?.updatedAt;
         if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && draft.code !== baseline) {
@@ -373,7 +395,7 @@ const Component = ({
           <span>Help</span>
         </button>
         <div className="inline-block ml-2">
-          <PublishButton saveAndExit={handleSaveAndExit} disabled={!title} loading={isSaving} />
+          <PublishButton saveAndExit={handleSaveAndExit} disabled={!title || loadFailed} loading={isSaving} />
         </div>
       </div>
     </header>

@@ -61,6 +61,7 @@ import {
 import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
+import { holdBackupForCachedRender, isBackupSourceConfirmed } from '@/utils/renderCache/backupSourceGate';
 import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/legacyDiagramType';
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
@@ -591,6 +592,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     ccId: string,
     pageId: string | undefined,
     cachedHash: string,
+    confirmBackupSource: (fetchedSource: string | undefined) => void,
   ) => {
     try {
       const loaded = await globals.apWrapper.loadCustomContentWithOrphanRecovery(
@@ -606,7 +608,16 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         reportOrphanObserved(pageId, ccId, 'sequence', loaded.probeResult, { recoveryUsed: false, directFetch: loaded });
       }
       const fresh = loaded.customContent?.value;
-      if (!fresh) return; // content unreadable now — keep the last-known-good cached render
+      if (!fresh) {
+        // content unreadable now — keep the last-known-good cached render,
+        // but do not back it up: nothing confirmed it is current.
+        confirmBackupSource(undefined);
+        return;
+      }
+      // @ts-ignore - fresh may be a partial spread type; matches the happy-path mount below
+      const freshDoc: Diagram = withPlantUmlViewerFallback(fresh);
+      // The source the viewer renders for this doc (what diagramLoaded carries).
+      confirmBackupSource(getDiagramData(withLegacyDiagramType(freshDoc)));
       const freshAttribution = attributionFromCustomContent(loaded.customContent);
       if (loaded.customContent) {
         rememberLoadedCustomContentVersion(ccId, loaded.customContent.version?.number);
@@ -629,11 +640,10 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       putCachedContent(ccId, serialized, freshAttribution);
       if (hashContent(serialized) !== cachedHash) {
         renderPerf.markContentSource('fetch');
-        // @ts-ignore - fresh may be a partial spread type; matches the happy-path mount below
-        const freshDoc: Diagram = withPlantUmlViewerFallback(fresh);
         await mountSequenceViewer(freshDoc, freshAttribution);
       }
     } catch (e) {
+      confirmBackupSource(undefined);
       console.warn('[content-swr] background revalidate failed; cached render stands', e);
     }
   };
@@ -646,6 +656,11 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // @ts-ignore - cachedDoc may be a partial spread type; matches the happy-path mount below
         const viewerDoc: Diagram = withPlantUmlViewerFallback(cachedDoc);
         renderPerf.markContentSource('swr_cache');
+        // The cached doc may be older than Confluence (the editor modal primes
+        // this cache with the pre-edit doc), so its view-time backup PNG waits
+        // for the revalidate and writes only the fetched source
+        // (utils/renderCache/backupSourceGate.ts).
+        const confirmBackupSource = holdBackupForCachedRender();
         // Revalidate BEFORE the (possibly gated) mount: an offscreen macro
         // must not delay its freshness check / orphan reporting / snapshot
         // backfill until the viewport gate releases (#384 review F4). If
@@ -661,9 +676,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // immediately.
         if (viewerGatePromise && getGateMode() === 'load') {
           void viewerGatePromise.then(() =>
-            revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash));
+            revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash, confirmBackupSource));
         } else {
-          void revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash);
+          void revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash, confirmBackupSource);
         }
         // Attribution comes from the cache entry: this path returns without ever
         // reaching the fetch that derives it. An entry written before the cache
@@ -1332,6 +1347,12 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     // returns early. Per-callsite fast paths previously here suppressed
     // that central event, hiding the highest-volume class of skips.
     if (globals.apWrapper.isDisplayMode()) {
+      // A content-SWR cache-hit render may show an older doc than Confluence
+      // holds; only a source the fetch confirmed is written.
+      if (!(await isBackupSourceConfirmed(code))) {
+        console.debug('Attachment skipped: the rendered source is not the fetched content.');
+        return;
+      }
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
       await createAttachmentIfContentChanged(code, diagramType);
     } else {

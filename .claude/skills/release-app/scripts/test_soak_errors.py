@@ -90,6 +90,42 @@ class TenantBurst(unittest.TestCase):
         spec = [BACKGROUND, ("tenant-a", SIG, {0: 600, 1: 298, 2: 18})]
         self.assertTrue(soak_errors.decide(pairs(spec))[0])
 
+    def test_twenty_tenants_each_back_at_their_own_peak_block(self):
+        # 2.0x overall, below the 2.5x per-signature spike: only the total rule sees it.
+        spec = [(f"t{i}", SIG, {0: 40, 1: 40}) for i in range(10)] + [(f"u{i}", SIG, {0: 40, 2: 40}) for i in range(10)]
+        blocked, _, findings = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_pseudo_tenant_gets_no_exemption(self):
+        # (none) and unknown_atlassian_domain aggregate many sites.
+        for pseudo in ("(none)", "unknown_atlassian_domain"):
+            spec = [BACKGROUND, (pseudo, SIG, {0: 500, 1: 500})]
+            self.assertTrue(soak_errors.decide(pairs(spec))[0], pseudo)
+
+    def test_history_in_one_week_is_exempt_only_up_to_that_week(self):
+        # No halving: 300 now against one earlier week of 300 is that week again;
+        # 500 now is 200 above it, and those 200 count.
+        self.assertFalse(soak_errors.decide(pairs([BACKGROUND, ("tenant-a", SIG, {0: 300, 1: 300})]))[0])
+        self.assertTrue(soak_errors.decide(pairs([BACKGROUND, ("tenant-a", SIG, {0: 500, 1: 200})]))[0])
+
+    def test_only_one_tenant_is_exempt(self):
+        spec = [BACKGROUND, ("tenant-a", SIG, {0: 323, 1: 298, 2: 18}), ("tenant-c", OTHER, {0: 323, 1: 298, 2: 18})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
+    def test_quiet_window_is_not_trimmed(self):
+        # Pairs moving within their own range do not shave the total below the raw count:
+        # a window over the limit with no tenant above its usual weeks still blocks.
+        spec = [(f"t{i}", SIG, {0: 13, 1: 10, 2: 6}) for i in range(30)]
+        blocked, summary, _ = soak_errors.decide(pairs(spec))
+        self.assertTrue(blocked)
+        self.assertIn("390 errors in the soak window", summary)
+
+    def test_weight_ten_sampled_pair_is_capped_at_its_peak(self):
+        # One sampled event (weight 10) in a baseline week exempts at most 10.
+        spec = [BACKGROUND, ("tenant-a", "customcontent_orphan_observed | - | - | - | <n>", {0: 300, 2: 10})]
+        self.assertTrue(soak_errors.decide(pairs(spec))[0])
+
 
 def export_lines(events):
     return io.BytesIO("".join(json.dumps(e) + "\n" for e in events).encode())

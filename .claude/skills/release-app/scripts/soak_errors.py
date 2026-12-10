@@ -11,8 +11,9 @@ which reuses the radar's signature.js. Needs `node` on the path.
 
 BLOCK when either is true:
   - all errors together > TOTAL_RATIO x the baseline median and >= TOTAL_MIN_DELTA above it,
-    where each tenant x signature pair counts at its usual level (median of the
-    growth weeks) plus anything above its highest growth week;
+    and still so without the one real tenant whose errors repeat the most of what
+    it sent in the growth weeks (that tenant's pairs leave the window up to each
+    pair's highest growth week, and leave those weeks in full);
   - one signature on >= MIN_TENANTS tenants is new, or spikes by the radar's
     ratio and delta.
 
@@ -21,6 +22,7 @@ Exits 2 when Mixpanel cannot be queried; the caller treats that as BLOCK.
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -127,6 +129,11 @@ def aggregate(rows):
     return total, raw, tenants
 
 
+def over_limit(total, base_totals):
+    median = statistics.median(base_totals)
+    return total > TOTAL_RATIO * max(median, 1.0) and total - median >= TOTAL_MIN_DELTA
+
+
 def decide(rows):
     """(blocked, summary, findings) for rows keyed [window, signature, tenant]."""
     total, raw, tenants = aggregate(rows)
@@ -134,21 +141,32 @@ def decide(rows):
     now_total = sum(n for (w, _), n in total.items() if w == 0)
     base_totals = [sum(n for (w, _), n in total.items() if w == week) for week in weeks]
     base_median = statistics.median(base_totals)
-    # A tenant x signature pair counts in the total at its usual level (median of
-    # the growth weeks) plus whatever exceeds its highest growth week. One site
-    # re-sending a burst it already sent is not a release regression (2026-12-09:
-    # one tenant's repeated 404 burst lifted the total from ~120 to 443).
-    pair = defaultdict(float)
-    for row in rows:
-        pair[tuple(row["key"])] += row["value"]["sum"]
-    counted = 0.0
-    for (w, sig, tenant), n in pair.items():
-        if w == 0:
-            history = [pair.get((week, sig, tenant), 0.0) for week in weeks]
-            counted += min(n, statistics.median(history)) + max(0.0, n - max(history))
+    exempt = ""
     findings = []
-    if counted > TOTAL_RATIO * max(base_median, 1.0) and counted - base_median >= TOTAL_MIN_DELTA:
-        findings.append(f"all errors {counted:.0f} counted vs median {base_median:.0f}")
+    if over_limit(now_total, base_totals):
+        # One real tenant re-sending what it already sent is not a release
+        # regression (2026-12-09: one site's repeated 404 burst lifted the total
+        # from ~145 to 443). Judge the window again without that tenant's known
+        # pairs: each pair leaves the window up to its highest growth week (the same
+        # recent weeks the baseline uses, not older highs), and leaves those weeks in full. Only the one tenant with the most such
+        # volume; (none) and unknown_atlassian_domain stand for many sites.
+        pair = defaultdict(float)
+        for row in rows:
+            pair[tuple(row["key"])] += row["value"]["sum"]
+        known = defaultdict(float)
+        for (w, sig, tenant), n in pair.items():
+            if w == 0 and tenant not in radar.NO_TENANT:
+                known[(tenant, sig)] = min(n, max(pair.get((week, sig, tenant), 0.0) for week in weeks))
+        by_tenant = defaultdict(float)
+        for (tenant, _), n in known.items():
+            by_tenant[tenant] += n
+        top = max(by_tenant, key=by_tenant.get, default=None)
+        mine = [sig for (tenant, sig) in known if tenant == top]
+        without = [base - sum(pair.get((week, sig, top), 0.0) for sig in mine) for week, base in zip(weeks, base_totals)]
+        if over_limit(now_total - by_tenant.get(top, 0.0), without):
+            findings.append(f"all errors {now_total:.0f} vs median {base_median:.0f}")
+        else:
+            exempt = f"; without one tenant's known errors ({hashlib.sha1(top.encode()).hexdigest()[:6]}): {now_total - by_tenant[top]:.0f} vs median {statistics.median(without):.0f}"
 
     for sig in sorted({s for (w, s) in total if w == 0}, key=lambda s: -total[(0, s)]):
         count, received, n_tenants = total[(0, sig)], raw[(0, sig)], len(tenants[(0, sig)])
@@ -162,7 +180,7 @@ def decide(rows):
                 and count - median >= radar.SPIKE_MIN_DELTA):
             findings.append(f"spike `{sig}` {count:.0f} vs median {median:.0f}, {n_tenants} tenants")
 
-    summary = f"{now_total:.0f} errors in the soak window ({counted:.0f} counted), baseline median {base_median:.0f} (weeks: {', '.join(f'{n:.0f}' for n in base_totals)})"
+    summary = f"{now_total:.0f} errors in the soak window, baseline median {base_median:.0f} (weeks: {', '.join(f'{n:.0f}' for n in base_totals)}){exempt}"
     return bool(findings), summary, findings
 
 

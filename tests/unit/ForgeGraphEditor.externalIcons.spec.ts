@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 
 vi.mock('@/utils/requestUtil', () => ({ callRemote: vi.fn() }))
 vi.mock('@/components/DrawIoExtension/DrawIoExtension.vue', () => ({ default: { name: 'DrawIoExtension', template: '<div/>' } }))
@@ -55,6 +55,10 @@ const loads = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map((c) => c[
 
 describe('ForgeGraphEditor external icons', () => {
   beforeEach(() => { vi.mocked(callRemote).mockReset(); setGraphEditorMode('diagram') })
+  // vitest runs with isolate: false, so an editor left mounted keeps its window
+  // 'message' listener for the next test file in the worker (it answered
+  // ForgeGraphEditor.loadFailed.spec.ts's save message 6 times in CI).
+  enableAutoUnmount(afterEach)
   afterEach(() => { document.body.innerHTML = ''; vi.useRealTimers() })
 
   it('loads at once, with no request, when the diagram has no external icons', () => {

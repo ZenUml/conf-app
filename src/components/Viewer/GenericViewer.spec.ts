@@ -1903,6 +1903,32 @@ describe('GenericViewer (chrome-less)', () => {
         expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
       })
 
+      // N7 (round-2 user test, Graph at 320px): at stage 4 the Comment entry is
+      // in More, so in comment mode no Leave button showed; only the hint's
+      // "Esc" told the way out. In comment mode the active Comment button takes
+      // More's 28px slot (More only cancels then); the count stays in the list.
+      it('stage 4 in comment mode: the Leave button replaces More in the row, at the same width', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        vm.headerStage = 4
+        await flushPromises()
+        expect(wrapper.find('.viewer-top-actions [data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(true)
+        comments.state.placing = true
+        await flushPromises()
+        const trigger = wrapper.get('.viewer-top-actions [data-testid="comment-trigger"]')
+        expect(trigger.attributes('aria-label')).toMatch(/^Leave comment mode/)
+        expect(wrapper.find('.viewer-top-actions [data-testid="comment-count"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(false)
+        await trigger.trigger('click')
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+      })
+
       it('no header row (chrome-less): a 32px strip holds the button and the hint', async () => {
         headerComments.value = fakeComments()
         const wrapper = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })

@@ -234,7 +234,7 @@
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
               <span v-if="showViewSource && !isFullscreenMode" class="viewer-header-sep viewer-act-sep" aria-hidden="true"></span>
-              <OverflowMenu ref="moreMenu" class="viewer-act-more" trigger-label="More" menu-label="More actions"
+              <OverflowMenu v-if="!leaveInMoreSlot" ref="moreMenu" class="viewer-act-more" trigger-label="More" menu-label="More actions"
                 @opened="onMoreMenuOpened" @closed="moreMenuOpen = false">
                 <template #default="{ close }">
                   <!-- Lead items from the diagram-type wrapper (the Mermaid
@@ -292,7 +292,7 @@
               </button>
               <!-- Diagram comments (Figma 07.10): last in the row, visible at
                    rest, fixed width; the title truncates first. -->
-              <DiagramCommentEntry v-if="commentEntry && headerStage < 4" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
+              <DiagramCommentEntry v-if="commentEntry && (headerStage < 4 || leaveInMoreSlot)" :store="commentEntry" :compact="headerStage >= 2" :hide-count="leaveInMoreSlot" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
             </div>
           </div>
 
@@ -829,6 +829,12 @@ export default {
     },
     commentHint() {
       return commentModeHint(this.commentEntry);
+    },
+    // N7: at stage 4 the Comment entry lives in More, so comment mode had no
+    // Leave button. While placing, the active button takes More's 28px slot
+    // (More then only cancels); the row keeps its width.
+    leaveInMoreSlot() {
+      return !!this.commentEntry?.state.placing && this.headerStage >= 4;
     },
     commentHintShort() {
       return commentModeHintShort(this.commentEntry);

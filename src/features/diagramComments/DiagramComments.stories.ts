@@ -369,6 +369,12 @@ export const C_ShortMacroGrows = {
     await within(body).findByTestId('diagram-comment-card')
     await expect(modalCalls).toEqual([])
     await waitFor(() => expect(Number.parseInt(body.style.minHeight, 10)).toBeGreaterThanOrEqual(240))
+    // The card opens where it covers no other pin, so each stays one click away.
+    for (const pin of within(body).getAllByTestId('diagram-comment-pin')) {
+      const r = pin.getBoundingClientRect()
+      const hit = canvasElement.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      await expect(hit && pin.contains(hit)).toBe(true)
+    }
   },
 }
 

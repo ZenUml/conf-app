@@ -226,4 +226,13 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     store.wrapper.unmount()
     expect(document.body.style.minHeight).toBe('')
   })
+
+  it('opens the card where it covers no other pin (Conf App division, 2026-12-10)', async () => {
+    // Right of `a` would cover `b`; below `a` (growing the macro) covers nothing.
+    const store = mountWith({ a: { x: 10, y: 10 }, b: { x: 80, y: 20 } })
+    await runFrames(2)
+    store.select('a')
+    await runFrames(2)
+    expect(cardAt()).toEqual({ left: '0px', top: '38px' })
+  })
 })

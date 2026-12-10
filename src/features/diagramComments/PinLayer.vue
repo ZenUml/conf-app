@@ -159,6 +159,7 @@ const anchor = computed(() => {
 
 // The real card height: a stale notice or a long thread makes it taller than CARD_SIZE.
 const PIN_HALF = 14;
+const DOT_HALF = 8;
 const cardEl = ref<HTMLElement | null>(null);
 const cardHeight = ref(0);
 const cardResize = new ResizeObserver(() => { cardHeight.value = cardEl.value?.offsetHeight ?? 0; });
@@ -177,7 +178,13 @@ const cardPlace = computed(() => {
   // Placed in the macro's own height, not the grown one, so growing never changes the placement.
   const centre = { x: anchor.value.x + PIN_HALF, y: anchor.value.y - PIN_HALF };
   const card = { width: CARD_SIZE.width, height: Math.max(cardHeight.value, CARD_SIZE.height) };
-  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8);
+  // A pin under the card cannot be clicked: prefer a side that covers no other pin.
+  const half = small.value ? DOT_HALF : PIN_HALF;
+  const openId = store.state.draftPin ? null : cardThread.value?.root.id;
+  const others = visiblePins.value
+    .filter(pin => pin.thread.root.id !== openId)
+    .map(pin => ({ x: pin.x + half, y: pin.y - half }));
+  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8, others, half);
 });
 
 // Owner's rule (2026-12-10): a macro too short for the card grows while the

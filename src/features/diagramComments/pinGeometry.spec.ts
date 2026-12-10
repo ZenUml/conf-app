@@ -112,6 +112,35 @@ describe('placeCard', () => {
     expect(placeCard({ x: 100, y: 50 }, card, { width: 900, height: 200 })).toEqual({ left: 116, top: 0, side: 'right', height: 240 })
   })
 
+  describe('other pins (Conf App division, 2026-12-10: prefer a side that covers no other pin)', () => {
+    const room = { width: 900, height: 500 }
+    const r = 14
+
+    it('skips right when the card there would cover another pin, and opens left', () => {
+      expect(placeCard({ x: 450, y: 100 }, card, room, gap, [{ x: 600, y: 95 }], r)?.side).toBe('left')
+    })
+
+    it('skips right and left when both cover a pin, and opens below', () => {
+      expect(placeCard({ x: 450, y: 100 }, card, room, gap, [{ x: 600, y: 95 }, { x: 300, y: 90 }], r)).toEqual({ left: 270, top: 122, side: 'below', height: 500 })
+    })
+
+    it('grows the macro below rather than cover a pin, when no side in the macro is free', () => {
+      // Story C_ShortMacroGrows: 900 x 200, the open pin between two others.
+      const place = placeCard({ x: 516, y: 85 }, card, { width: 900, height: 200 }, gap, [{ x: 391, y: 61 }, { x: 570, y: 48 }], r)
+      expect(place).toEqual({ left: 336, top: 107, side: 'below', height: 347 })
+    })
+
+    it('a pin just outside the card counts as free; one touching its edge does not', () => {
+      expect(placeCard({ x: 100, y: 100 }, card, room, gap, [{ x: 122 + 360 + r + 1, y: 100 }], r)?.side).toBe('right')
+      expect(placeCard({ x: 100, y: 100 }, card, room, gap, [{ x: 122 + 360 + r - 1, y: 100 }], r)?.side).not.toBe('right')
+    })
+
+    it('when every side covers a pin, keeps the usual rule', () => {
+      const all = [{ x: 600, y: 95 }, { x: 300, y: 90 }, { x: 450, y: 200 }, { x: 450, y: 20 }]
+      expect(placeCard({ x: 450, y: 100 }, card, room, gap, all, r)).toEqual(placeCard({ x: 450, y: 100 }, card, room, gap))
+    })
+  })
+
   it('is null (open the modal) only when the macro is narrower than the card', () => {
     expect(placeCard({ x: 100, y: 50 }, card, { width: 359, height: 900 })).toBeNull()
     expect(placeCard({ x: 100, y: 50 }, card, { width: 360, height: 100 })).not.toBeNull()

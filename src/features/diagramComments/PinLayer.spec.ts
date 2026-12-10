@@ -151,6 +151,7 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     store.state.threads = Object.entries(pins).map(([id, pin]) => ({
       root: { id, authorId: 'me', createdAt: '2026-12-10T00:00:00.000Z', text: 't', diagramId: '9', nonce: `n${id}`, pin },
       replies: [],
+      resolved: null,
     }))
     store.state.status = 'ready'
     const wrapper = mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: vi.fn(), openInConfluence: () => {} } })

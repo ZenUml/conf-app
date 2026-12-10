@@ -4,7 +4,7 @@ import { buildCommentAdf, buildReplyAdf } from './commentBody'
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/byline/confluenceRequest', () => ({ requestConfluenceJson: request }))
 
-import { commentHostOf, postDiagramComment, postReply, readPageThreads, readPermissions, readUsers } from './confluenceComments'
+import { commentHostOf, postDiagramComment, postReply, readPageThreads, readPermissions, readUsers, setResolved } from './confluenceComments'
 
 const PAGE = { id: '123', kind: 'page' } as const
 const BLOG = { id: '456', kind: 'blogpost' } as const
@@ -159,6 +159,32 @@ describe('readPageThreads', () => {
     const threads = await readPageThreads(PAGE, () => true)
     expect(threads.map(t => t.root.id)).toEqual(['1', '2'])
     expect(threads[0].replies.map(r => r.text)).toEqual(['earlier', 'later'])
+  })
+})
+
+describe('Confluence\'s own resolve (F10: one resolved state)', () => {
+  it('reads each thread\'s resolve state, who changed it and when, from the comment list', async () => {
+    const resolved = { ...comment('c1', '9', 'n1'), resolutionStatus: 'resolved', resolutionLastModifierId: 'u7', resolutionLastModifiedAt: '2026-12-10T05:00:00.000Z' }
+    const reopened = { ...comment('c2', '9', 'n2'), resolutionStatus: 'reopened', resolutionLastModifierId: 'u8', resolutionLastModifiedAt: '2026-12-10T06:00:00.000Z' }
+    const open = { ...comment('c3', '9', 'n3'), resolutionStatus: 'open' }
+    serve([resolved, reopened, open])
+    const threads = await readPageThreads(PAGE)
+    expect(threads.map(t => t.resolved)).toEqual([{ by: 'u7', at: '2026-12-10T05:00:00.000Z' }, null, null])
+  })
+
+  it('resolves and reopens with Confluence\'s footer-comment update, as the reader', async () => {
+    request.mockResolvedValue(res(200, {}))
+    await setResolved('c1', true)
+    await setResolved('c1', false)
+    expect(request.mock.calls).toEqual([
+      ['/wiki/api/v2/footer-comments/c1', 'PUT', { resolved: true }],
+      ['/wiki/api/v2/footer-comments/c1', 'PUT', { resolved: false }],
+    ])
+  })
+
+  it('throws the status when Confluence refuses', async () => {
+    request.mockResolvedValue(res(403))
+    await expect(setResolved('c1', true)).rejects.toMatchObject({ status: 403 })
   })
 })
 

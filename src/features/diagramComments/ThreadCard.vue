@@ -23,12 +23,19 @@
         >
           Reopen
         </button>
-        <span v-if="!store.canResolve && thread.resolved" class="dc-tag">Resolved</span>
       </template>
       <button v-if="closable" type="button" class="dc-icon-btn" aria-label="Close" data-testid="diagram-comment-close" @click="$emit('close')">
         <XMarkIcon aria-hidden="true" />
       </button>
     </header>
+
+    <p v-if="thread?.resolution" class="dc-resolution" data-testid="diagram-comment-resolution">
+      <span class="dc-tag">Resolved</span>
+      <span>
+        by {{ nameOf(thread.resolution.by) }}<template v-if="thread.resolution.at">
+          · <time :datetime="thread.resolution.at" :title="new Date(thread.resolution.at).toLocaleString()">{{ timeAgo(thread.resolution.at) }}</time></template>
+      </span>
+    </p>
 
     <div v-if="thread?.stale && store.setup.pins" class="dc-stale" role="note" data-testid="diagram-comment-stale">
       <template v-if="thread.staleReason === 'layout'">
@@ -178,6 +185,7 @@ onMounted(async () => {
 .dc-text-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: #44546f; font: 500 12px/1 inherit; cursor: pointer; }
 .dc-text-btn:hover { background: #f1f2f4; }
 .dc-text-btn svg { width: 14px; height: 14px; }
+.dc-resolution { display: flex; align-items: center; gap: 6px; margin: 0 12px 4px; color: #626f86; font-size: 12px; }
 .dc-tag { padding: 2px 6px; border-radius: 3px; background: #dcfff1; color: #216e4e; font-size: 11px; font-weight: 600; }
 .dc-icon-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; display: flex; align-items: center; justify-content: center; background: transparent; color: #626f86; cursor: pointer; }
 .dc-icon-btn:hover { background: #f1f2f4; }

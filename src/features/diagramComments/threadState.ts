@@ -1,10 +1,11 @@
 // What Confluence comments cannot hold for a diagram thread (#1047, pins):
-// whether it is resolved, and where its pin was moved to. Both live in ONE
-// page property on the host page, keyed by the thread's comment id.
+// where its pin was moved to. It lives in ONE page property on the host page,
+// keyed by the thread's comment id. Resolved state is Confluence's own
+// (resolutionStatus on the footer comment), never stored here.
 //
 // Why a page property: only the comment's author and space admins may write a
 // property on a comment (checked on full-stg 2026-12-10, a page editor got 403),
-// so a page editor could not resolve someone else's thread. A page property is
+// so a page editor could not move someone else's pin. A page property is
 // writable by anyone who can edit the page, creates no page version, and is
 // invisible in the page.
 //
@@ -19,7 +20,6 @@ import { collection, ConfluenceStatusError, type CommentHost } from './permissio
 export const THREAD_STATE_KEY = 'zenuml-diagram-comments';
 
 export interface ThreadEntry {
-  resolved?: { by: string; at: string };
   /** Where the pin was moved to; overrides the position in the comment's link. */
   pin?: PinPosition;
 }
@@ -39,13 +39,10 @@ const propertiesUrl = (host: CommentHost) => `/wiki/api/v2/${collection(host)}/$
 
 function readEntry(value: unknown): ThreadEntry | null {
   if (!value || typeof value !== 'object') return null;
-  const raw = value as { resolved?: { by?: unknown; at?: unknown }; pin?: unknown };
-  const resolved = raw.resolved && typeof raw.resolved.by === 'string' && typeof raw.resolved.at === 'string'
-    ? { by: raw.resolved.by, at: raw.resolved.at }
-    : undefined;
+  // An entry from before Confluence's own resolve (a `resolved` field) keeps only its pin.
+  const raw = value as { pin?: unknown };
   const pin = raw.pin === undefined ? null : readPinPosition(raw.pin);
-  if (!resolved && !pin) return null;
-  return { ...(resolved ? { resolved } : {}), ...(pin ? { pin } : {}) };
+  return pin ? { pin } : null;
 }
 
 /** The stored value, keeping only well-formed entries: any page editor can write this property. */
@@ -70,7 +67,7 @@ async function readStored(host: CommentHost): Promise<StoredProperty | null> {
   return found ? { ...found, value: normalise(found.value) } : null;
 }
 
-/** The threads' resolved state and moved pins on this page. Empty when nothing was ever written. */
+/** The moved pins on this page. Empty when nothing was ever written. */
 export async function readThreadState(host: CommentHost): Promise<ThreadState> {
   return (await readStored(host))?.value ?? { threads: {} };
 }
@@ -92,7 +89,7 @@ export function nextThreadState(
     if (!liveIds || liveIds.has(id)) threads[id] = entry;
   }
   const entry = change({ ...(threads[commentId] ?? {}) });
-  if (entry.resolved || entry.pin) threads[commentId] = entry;
+  if (entry.pin) threads[commentId] = entry;
   else delete threads[commentId];
   return { threads };
 }

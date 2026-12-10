@@ -31,13 +31,23 @@ function thread(id: string, diagramId: string, query: string, author = 'creator'
 }
 
 /** A fake Confluence: the page's comments, its thread-state property, users. Records writes. */
-function confluence(comments: unknown[], state: ThreadState | null = null) {
+function confluence(comments: any[], state: ThreadState | null = null, replies: Record<string, unknown[]> = {}) {
   let property = state ? { id: 'p1', version: { number: 1 }, value: state } : null
   const writes: any[] = []
   request.mockImplementation(async (url: string, method: string, body?: any) => {
     if (url.includes('/wiki/rest/api/content')) return res(410) // the bridge answers 410 to v1 content routes
     if (url.includes('/footer-comments?')) return res(200, { results: comments, _links: {} })
-    if (url.includes('/children?')) return res(200, { results: [], _links: {} })
+    const child = /footer-comments\/([^/]+)\/children\?/.exec(url)
+    if (child) return res(200, { results: replies[child[1]] ?? [], _links: {} })
+    const one = /^\/wiki\/api\/v2\/footer-comments\/([^/?]+)$/.exec(url)
+    if (one && method === 'PUT') {
+      writes.push({ method, url, body })
+      const c = comments.find(x => x.id === one[1])
+      Object.assign(c, body.resolved
+        ? { resolutionStatus: 'resolved', resolutionLastModifierId: 'me', resolutionLastModifiedAt: '2026-12-10T09:00:00.000Z' }
+        : { resolutionStatus: 'reopened', resolutionLastModifierId: 'me', resolutionLastModifiedAt: '2026-12-10T09:01:00.000Z' })
+      return res(200)
+    }
     if (url.includes('/properties') && method === 'GET') return res(200, { results: property ? [{ ...property, key: THREAD_STATE_KEY }] : [] })
     if (url.includes('/properties')) {
       writes.push({ method, body })
@@ -80,10 +90,11 @@ beforeEach(() => {
 
 describe('loading', () => {
   it('keeps only this diagram\'s threads, and resolved threads leave the diagram', async () => {
-    confluence(
-      [thread('1', '9', '&px=10&py=10&dv=4'), thread('2', 'other', '&px=1&py=1'), thread('3', '9', '&px=50&py=50&dv=4')],
-      { threads: { 3: { resolved: { by: 'creator', at: 't' } } } },
-    )
+    confluence([
+      thread('1', '9', '&px=10&py=10&dv=4'),
+      thread('2', 'other', '&px=1&py=1'),
+      { ...thread('3', '9', '&px=50&py=50&dv=4'), resolutionStatus: 'resolved', resolutionLastModifierId: 'creator', resolutionLastModifiedAt: 't' },
+    ])
     const store = createCommentsStore(setup())
     await store.load()
     expect(store.view.value.map(t => t.root.id)).toEqual(['1', '3'])
@@ -188,56 +199,63 @@ describe('posting a pinned comment', () => {
   })
 })
 
-describe('resolve, reopen and move', () => {
-  it('the thread\'s own author without page edit permission cannot move its pin or resolve it', async () => {
-    confluence([thread('1', '9', '&px=10&py=10', 'me')])
-    const store = createCommentsStore(setup({ permissions: { comment: true, edit: false } }))
-    await store.load()
-    const mine = store.pinned.value[0]
-    expect(mine.root.authorId).toBe('me')
-    expect([store.canMove(mine), store.canResolve]).toEqual([false, false])
-  })
+const resolvedIn = (id: string, diagramId: string, query: string) =>
+  ({ ...thread(id, diagramId, query), resolutionStatus: 'resolved', resolutionLastModifierId: 'creator', resolutionLastModifiedAt: '2026-12-10T05:00:00.000Z' })
+const reply = (id: string, text: string) => ({
+  id,
+  version: { number: 1, createdAt: `2026-12-10T08:${id.padStart(2, '0')}:00.000Z`, authorId: 'creator' },
+  body: { atlas_doc_format: { value: JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }) } },
+})
 
-  it('who may: page editors resolve and move; a comment-only reader replies only', () => {
+describe('resolve, reopen and move (F10: Confluence\'s own resolve is the only resolved state)', () => {
+  it('who may: anyone who can comment resolves and reopens, as in Confluence; only page editors move a pin', async () => {
+    confluence([thread('1', '9', '&px=10&py=10', 'me')])
     const editor = createCommentsStore(setup())
     const commenter = createCommentsStore(setup({ permissions: { comment: true, edit: false } }))
     const viewer = createCommentsStore(setup({ permissions: { comment: false, edit: false } }))
+    await commenter.load()
+    const mine = commenter.pinned.value[0]
     expect([editor.canResolve, editor.canReply]).toEqual([true, true])
-    expect([commenter.canResolve, commenter.canReply]).toEqual([false, true])
+    expect([commenter.canResolve, commenter.canReply, commenter.canMove(mine)]).toEqual([true, true, false])
     expect([viewer.canResolve, viewer.canReply, viewer.canComment]).toEqual([false, false, false])
   })
 
-  it('resolving keeps entries of the page\'s other diagrams, and drops entries of deleted comments', async () => {
-    const fake = confluence(
-      [thread('1', '9', '&px=10&py=10'), thread('2', 'other', '&px=1&py=1')],
-      { threads: { 2: { resolved: { by: 'x', at: 't' } }, gone: { resolved: { by: 'x', at: 't' } } } },
-    )
+  it('a thread resolved in Confluence leaves the diagram and says who resolved it and when', async () => {
+    confluence([resolvedIn('1', '9', '&px=10&py=10'), thread('2', '9', '&px=20&py=20')])
     const store = createCommentsStore(setup())
     await store.load()
+    expect(store.pinned.value.map(t => t.root.id)).toEqual(['2'])
+    expect(store.resolved.value[0].resolution).toEqual({ by: 'creator', at: '2026-12-10T05:00:00.000Z' })
+  })
+
+  it('Resolve resolves the Confluence comment and writes nothing to the page property; Reopen puts the pin back', async () => {
+    const fake = confluence([thread('1', '9', '&px=10&py=10')])
+    const store = createCommentsStore(setup({ permissions: { comment: true, edit: false } }))
+    await store.load()
     await store.resolve('1')
-    expect(Object.keys(fake.property()!.value.threads).sort()).toEqual(['1', '2'])
+    expect(fake.writes).toEqual([{ method: 'PUT', url: '/wiki/api/v2/footer-comments/1', body: { resolved: true } }])
+    expect(fake.property()).toBeNull()
     expect(store.pinned.value).toEqual([])
     expect(track).toHaveBeenCalledWith('diagram_comment_state_changed', expect.objectContaining({ state_change: 'resolved' }))
-  })
-
-  it('keeps the entry of a thread posted and resolved after this reader loaded the page', async () => {
-    const comments = [thread('1', '9', '&px=10&py=10')]
-    const fake = confluence(comments)
-    const store = createCommentsStore(setup())
-    await store.load()
-    // Another reader (or another macro on the page) posts thread 7 and resolves it.
-    comments.push(thread('7', 'other', '&px=1&py=1'))
-    fake.setProperty({ threads: { 7: { resolved: { by: 'x', at: 't' } } } })
-    await store.resolve('1')
-    expect(Object.keys(fake.property()!.value.threads).sort()).toEqual(['1', '7'])
-  })
-
-  it('reopen puts the pin back', async () => {
-    confluence([thread('1', '9', '&px=10&py=10')], { threads: { 1: { resolved: { by: 'x', at: 't' } } } })
-    const store = createCommentsStore(setup())
-    await store.load()
     await store.reopen('1')
+    expect(fake.writes[1]).toEqual({ method: 'PUT', url: '/wiki/api/v2/footer-comments/1', body: { resolved: false } })
     expect(store.pinned.value.map(t => t.root.id)).toEqual(['1'])
+  })
+
+  it('F11: replies posted since the card opened are shown first, and Resolve waits for the next click', async () => {
+    const replies: Record<string, unknown[]> = { 1: [reply('1', 'first')] }
+    const fake = confluence([thread('1', '9', '&px=10&py=10')], null, replies)
+    const store = createCommentsStore(setup())
+    await store.load()
+    store.select('1')
+    replies['1'].push(reply('2', 'posted meanwhile'))
+    await store.resolve('1')
+    expect(fake.writes).toEqual([])
+    expect(store.selected.value?.replies.map(r => r.text)).toEqual(['first', 'posted meanwhile'])
+    expect(store.state.notice?.text).toMatch(/new repl/i)
+    await store.resolve('1')
+    expect(fake.writes).toHaveLength(1)
+    expect(store.pinned.value).toEqual([])
   })
 
   it('Move pin: the next placement moves the selected thread\'s pin', async () => {
@@ -251,25 +269,38 @@ describe('resolve, reopen and move', () => {
     expect(store.view.value[0].stale).toBe(false)
   })
 
-  it('Resolve after Move keeps the moved pin', async () => {
+  it('Resolve after Move keeps the moved pin, and the property holds only the pin', async () => {
     const fake = confluence([thread('1', '9', '&px=10&py=10')])
     const store = createCommentsStore(setup())
     await store.load()
     await store.movePin('1', { x: 40, y: 45 })
     await store.resolve('1')
-    expect(fake.property()?.value.threads['1']).toEqual({ pin: { x: 40, y: 45 }, resolved: expect.objectContaining({ by: 'me' }) })
+    expect(fake.property()?.value.threads['1']).toEqual({ pin: { x: 40, y: 45 } })
     await store.reopen('1')
     expect(store.pinned.value[0].pin).toEqual({ x: 40, y: 45 })
   })
 
-  it('a failed write keeps the thread and says so', async () => {
+  it('moving keeps entries of the page\'s other diagrams, and drops entries of deleted comments', async () => {
+    const fake = confluence(
+      [thread('1', '9', '&px=10&py=10'), thread('2', 'other', '&px=1&py=1')],
+      { threads: { 2: { pin: { x: 5, y: 5 } }, gone: { pin: { x: 6, y: 6 } } } },
+    )
+    const store = createCommentsStore(setup())
+    await store.load()
+    await store.movePin('1', { x: 40, y: 45 })
+    expect(Object.keys(fake.property()!.value.threads).sort()).toEqual(['1', '2'])
+  })
+
+  it('a refused resolve keeps the thread and says so', async () => {
     confluence([thread('1', '9', '&px=10&py=10')])
     const store = createCommentsStore(setup())
     await store.load()
-    request.mockImplementation(async (_url: string, method: string) => (method === 'GET' ? res(200, { results: [] }) : res(403)))
+    const inner = request.getMockImplementation()!
+    request.mockImplementation(async (url: string, method: string, body?: any) => (method === 'PUT' ? res(403) : inner(url, method, body)))
     await store.resolve('1')
     expect(store.state.notice?.text).toContain("Couldn't save")
     expect(store.pinned.value).toHaveLength(1)
+    expect(track).toHaveBeenCalledWith('diagram_comment_state_change_failed', expect.objectContaining({ state_change: 'resolved', http_status: 403 }))
   })
 })
 

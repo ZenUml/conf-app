@@ -5,21 +5,39 @@
 // comment is tied to one diagram (see commentBody.ts).
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
 import { readComment, replyText, type AdfNode, type CommentReply, type DiagramComment } from './commentBody';
-import { collection, getJson, type CommentHost } from './permissions';
+import { collection, ConfluenceStatusError, getJson, type CommentHost } from './permissions';
 
 export { commentHostOf, ConfluenceStatusError, readPermissions, type CommentHost, type CommentPermissions } from './permissions';
+
+/** Who resolved a thread in Confluence, and when. */
+export interface Resolution {
+  by: string;
+  at: string;
+}
 
 /** One diagram comment and the Confluence replies under it. */
 export interface DiagramThread {
   root: DiagramComment;
   replies: CommentReply[];
+  /**
+   * Confluence's own resolve state of the top-level comment (F10, 2026-12-10):
+   * the only resolved state. Null when open or reopened.
+   */
+  resolved: Resolution | null;
 }
 
 interface RawComment {
   id: string;
   version: { createdAt: string; authorId: string };
   body: { atlas_doc_format: { value: string } };
+  /** v2 footer comments: 'open' | 'resolved' | 'reopened' (checked on whimet6 2026-12-10). */
+  resolutionStatus?: string;
+  resolutionLastModifierId?: string;
+  resolutionLastModifiedAt?: string;
 }
+
+const resolutionOf = (raw: RawComment): Resolution | null =>
+  raw.resolutionStatus === 'resolved' ? { by: raw.resolutionLastModifierId ?? '', at: raw.resolutionLastModifiedAt ?? '' } : null;
 
 /** Every page of a v2 list. v2 `next` links already start with /wiki. */
 async function readAll(url: string): Promise<RawComment[]> {
@@ -62,7 +80,7 @@ export async function readPageThreads(
   for (const raw of roots) {
     const adf = adfOf(raw);
     const root = adf && readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf });
-    if (root) threads.push({ root, replies: [] });
+    if (root) threads.push({ root, replies: [], resolved: resolutionOf(raw) });
   }
   await Promise.all(threads.filter(t => withReplies(t.root)).map(async thread => {
     const raws = await readAll(`/wiki/api/v2/footer-comments/${thread.root.id}/children?body-format=atlas_doc_format&limit=100`);
@@ -75,6 +93,18 @@ export async function readPageThreads(
   threads.sort((a, b) => byTime(a.root, b.root));
   for (const thread of threads) thread.replies.sort(byTime);
   return threads;
+}
+
+/**
+ * Resolve or reopen a thread with Confluence's own footer-comment resolve, as
+ * the reader. Checked on whimet6 2026-12-10: anyone who can comment on the page
+ * may resolve or reopen any footer comment; it creates no page or comment
+ * version and sends no notification.
+ */
+export async function setResolved(commentId: string, resolved: boolean): Promise<void> {
+  const url = `/wiki/api/v2/footer-comments/${commentId}`;
+  const res = await requestConfluenceJson(url, 'PUT', { resolved });
+  if (!res.ok) throw new ConfluenceStatusError(res.status, url);
 }
 
 export interface ConfluenceUser {

@@ -30,9 +30,11 @@ const USERS = [
 ]
 
 // Confluence v2 footer comments (the bridge answers 410 to v1 content routes).
-function root(id: string, author: string, hours: number, text: string, pin: string) {
+function root(id: string, author: string, hours: number, text: string, pin: string, resolvedBy?: string) {
   return {
     id,
+    // Confluence's own resolve (F10): the only resolved state.
+    ...(resolvedBy ? { resolutionStatus: 'resolved', resolutionLastModifierId: resolvedBy, resolutionLastModifiedAt: ago(2) } : {}),
     version: { number: 1, createdAt: ago(hours), authorId: author },
     body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({
       text,
@@ -54,8 +56,8 @@ const COMMENTS = [
   root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=27&py=14&dv=4'),
   root('2', 'maria', 24, 'Should charge be idempotent on retry?', '&px=73&py=32&dv=4'),
   root('3', 'aiko', 5, 'Which provider is this, Stripe or Adyen?', '&px=93&py=4&dv=4'),
-  root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4'),
-  root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3'),
+  root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4', 'robert'),
+  root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3', 'robert'),
 ]
 const REPLIES: Record<string, unknown[]> = {
   1: [
@@ -63,7 +65,7 @@ const REPLIES: Record<string, unknown[]> = {
     reply('12', 'peng', 3, 'Added a note on the arrow. OK to resolve?'),
   ],
 }
-const RESOLVED: ThreadState = { threads: { 4: { resolved: { by: 'robert', at: ago(2) } }, 5: { resolved: { by: 'robert', at: ago(2) } } } }
+const NO_MOVES: ThreadState = { threads: {} }
 
 function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: number } = {}) {
   resetStubResponses()
@@ -72,7 +74,7 @@ function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: nu
     ...Object.entries(REPLIES).map(([id, results]) => ({ match: `footer-comments/${id}/children`, body: { results, _links: {} } })),
     { match: '/children?', body: { results: [], _links: {} } },
     { match: 'footer-comments?', body: { results: opts.comments ?? COMMENTS, _links: {} } },
-    { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? RESOLVED }] } },
+    { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? NO_MOVES }] } },
     { match: 'api/v2/footer-comments', status: opts.postStatus ?? 201, body: { id: 'new' } },
     { match: 'users-bulk', body: { results: USERS } },
   ]
@@ -272,13 +274,14 @@ export const C_Thread = {
 /** C · Near the right edge the card flips to the left of the pin. */
 export const C_ThreadFlipsNearEdge = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.select('3') })
 
-/** C · A comment-only reader: reply box, no Resolve, no Move pin. */
+/** C · A comment-only reader: reply box and Resolve (Confluence lets any commenter resolve), no Move pin. */
 export const C_ThreadCommentOnlyReader = {
   ...macroStory({ setup: baseSetup({ permissions: { comment: true, edit: false } }), width: 900, height: 420, prepare: s => s.select('1') }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement.ownerDocument.body)
     await canvas.findAllByTestId('diagram-comment')
-    await expect(canvas.queryByTestId('diagram-comment-resolve')).toBeNull()
+    await expect(canvas.getByTestId('diagram-comment-resolve')).toBeVisible()
+    await expect(canvas.queryByTestId('diagram-comment-move')).toBeNull()
     await expect(canvas.getByTestId('diagram-comment-input')).toBeVisible()
   },
 }
@@ -295,13 +298,20 @@ export const D_List = {
   },
 }
 
-/** D · The Resolved tab; a resolved thread opens in the list and can be reopened. */
-export const D_ListResolved = macroStory({
-  setup: baseSetup(),
-  width: 1000,
-  height: 440,
-  prepare: s => { s.state.listOpen = true; s.state.listTab = 'resolved'; s.select('4') },
-})
+/** D · The Resolved tab; a resolved thread opens in the list with who resolved it and when, and can be reopened. */
+export const D_ListResolved = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 1000,
+    height: 440,
+    prepare: s => { s.state.listOpen = true; s.state.listTab = 'resolved'; s.select('4') },
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findByTestId('diagram-comment-resolution')).toHaveTextContent(/Resolved\s*by Robert Lee · 2 hours ago/)
+    await expect(canvas.getByTestId('diagram-comment-reopen')).toBeVisible()
+  },
+}
 
 /** E · The diagram changed after the comment: amber dashed pin, a notice, and Move pin. */
 export const E_Stale = {

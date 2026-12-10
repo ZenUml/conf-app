@@ -24,23 +24,31 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
     render: () => h(FeedbackHost, { context, comments: comments.value }),
   }).mount(container)
   if (context.surface === 'viewer') {
-    // A rejection (flag, permission or comment lookup failed) leaves comments off and reaches the global error handler.
-    void offerDiagramComments(forgeContext).then(started => { comments.value = started })
+    // A permission-read failure is reported inside the gate. Anything else that
+    // rejects (a chunk that failed to load) leaves comments off and is logged.
+    void offerDiagramComments(forgeContext).then(
+      started => { comments.value = started },
+      error => console.error('[diagram comments] not started', error),
+    )
   }
 }
 
 /**
- * Diagram comments (#1047, pins) start for a signed-in viewer. The flag is read
- * first: with it off, no comments code loads and no Confluence request is made.
- * A reader who cannot comment still sees pins and threads (no Comment button,
- * no reply box). Not in the Confluence page editor (`extension.isEditing`): the
- * page there is an unsaved edit, and a back-link would point at the editor.
+ * Diagram comments (#1047, pins) start for a signed-in viewer who may comment.
+ * The flag is read first: with it off, no comments code loads and no Confluence
+ * request is made. Then the small gate chunk reads the reader's permissions;
+ * a reader who cannot comment gets nothing more (no comments read, no pins).
+ * Not in the Confluence page editor (`extension.isEditing`): the page there is
+ * an unsaved edit, and a back-link would point at the editor.
  */
 async function offerDiagramComments(forgeContext: Record<string, any>): Promise<CommentsStore | null> {
   if (!forgeContext.accountId || forgeContext.extension?.isEditing === true) return null
   if (!(await isDiagramCommentsEnabled())) return null
+  const { passCommentGate } = await import('@/features/diagramComments/commentGate')
+  const gate = await passCommentGate(forgeContext)
+  if (!gate) return null
   const { startDiagramComments } = await import('@/features/diagramComments/mountDiagramComments')
-  return startDiagramComments(forgeContext)
+  return startDiagramComments(forgeContext, gate)
 }
 
 function isFeedbackContext(value: unknown): value is FeedbackContext {

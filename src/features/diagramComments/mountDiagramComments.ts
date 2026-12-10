@@ -3,13 +3,13 @@
 // (see mountFeedback.offerDiagramComments).
 import { followViewerView } from './viewerView';
 import { revealLinkedThread } from './revealLinkedThread';
-import { createApp, reactive, watch } from 'vue';
+import { createApp, reactive } from 'vue';
 import store from '@/model/store2';
 import { linkedThreadNonce } from '@/features/diagramLink/linkReveal';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
-import { commentHostOf, readPermissions } from './confluenceComments';
+import type { CommentGate } from './commentGate';
 import { createCommentsStore, type CommentsSetup, type CommentsStore } from './commentsStore';
 import { openCommentsModal, snapshotSurface, type ModalView } from './commentsModal';
 import { findDiagramSurface } from './pinGeometry';
@@ -18,20 +18,6 @@ import PinLayer from './PinLayer.vue';
 const LAYER_ID = 'zenuml-diagram-comments';
 /** Diagram types drawn as one picture get pins; OpenAPI and AsyncAPI get the list only. */
 const PINNED_TYPES = new Set(['sequence', 'mermaid', 'plantuml', 'graph']);
-
-function whenAttributed(): Promise<NonNullable<typeof store.state.diagramAttribution>> {
-  return new Promise(resolve => {
-    const stop = watch(
-      () => store.state.diagramAttribution,
-      attribution => {
-        if (!attribution) return;
-        queueMicrotask(() => stop());
-        resolve(attribution);
-      },
-      { immediate: true },
-    );
-  });
-}
 
 export async function openInConfluence(pageUrl: string, commentId: string | null) {
   const page = new URL(pageUrl);
@@ -42,13 +28,11 @@ export async function openInConfluence(pageUrl: string, commentId: string | null
 }
 
 /**
- * Read what the reader may do, wait for the diagram's identity, then load the
- * comments and draw the pins. Returns the store for the Comment button, or null
- * when the host page has no id (nothing to comment on).
+ * Load the comments and draw the pins, for a reader who passed the comment
+ * gate (commentGate.ts). Returns the store for the Comment button.
  */
-export async function startDiagramComments(forgeContext: Record<string, any>): Promise<CommentsStore | null> {
-  const host = commentHostOf(forgeContext);
-  const [permissions, attribution] = await Promise.all([readPermissions(host), whenAttributed()]);
+export async function startDiagramComments(forgeContext: Record<string, any>, gate: CommentGate): Promise<CommentsStore> {
+  const { host, permissions, attribution } = gate;
   const macroType = toMacroType(store.state.diagram.diagramType) as MacroTypeValue;
   const setup: CommentsSetup = reactive({
     host,

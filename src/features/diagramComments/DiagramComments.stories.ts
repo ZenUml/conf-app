@@ -3,6 +3,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { markRaw } from 'vue'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue'
+import appStore from '@/model/store2'
+import { passCommentGate } from './commentGate'
 import { storyFeedbackContext } from '@/features/feedback/feedbackStoryFixtures'
 import { buildCommentAdf } from './commentBody'
 import { createCommentsStore, type CommentsSetup, type CommentsStore } from './commentsStore'
@@ -184,14 +186,41 @@ export const A_AtRest = {
   },
 }
 
-/** A · A reader who cannot comment: pins and threads, no Comment button. */
-export const A_ReaderWithoutCommentPermission = {
-  ...macroStory({ setup: baseSetup({ permissions: { comment: false, edit: false } }), width: 900, height: 420 }),
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+/**
+ * A · A reader who cannot comment: the macro asks Confluence one thing (the
+ * operations read, through the real comment gate) and then nothing more. No
+ * comments read, no pins, no Comment button; the edge button stays "Feedback".
+ */
+export const A_ReaderWithoutCommentPermission: StoryObj = {
+  loaders: [async () => {
+    stub()
+    stubResponses.confluence.unshift({ match: '/operations', body: { operations: [{ operation: 'read', targetType: 'page' }] } })
+    appStore.commit('setDiagramAttribution', { customContentId: '9', createdByAccountId: 'robert' })
+    const gate = await passCommentGate({ accountId: 'peng', extension: { content: { id: '123', type: 'page' }, location: PAGE_URL } })
+    return { gate, seen: [...stubResponses.seen] }
+  }],
+  render: (_a, { loaded }) => ({
+    components: { FeedbackHost },
+    setup: () => ({ context: storyFeedbackContext('viewer'), comments: loaded.gate }),
+    template: `
+      <div style="width:100vw;height:100vh;box-sizing:border-box;border:1px solid #dcdfe4;background:#fff;display:flex;flex-direction:column;font-family:-apple-system,Segoe UI,sans-serif">
+        <div style="padding:10px 14px;font-weight:600;color:#172b4d;font-size:14px">Checkout — order flow</div>
+        <div class="diagram-viewport" style="flex:1;position:relative"><div class="diagram-viewport-content" style="width:100%;height:100%">${DIAGRAM_SVG}</div></div>
+        <FeedbackHost :context="context" :comments="comments" :suppress-during-export="false" />
+      </div>`,
+  }),
+  parameters: {
+    layout: 'fullscreen',
+    viewport: { options: { macro: { name: 'Macro 900 × 420', styles: { width: '900px', height: '420px' } } } },
+  },
+  globals: { viewport: { value: 'macro', isRotated: false } },
+  play: async ({ canvasElement, loaded }) => {
     const canvas = within(canvasElement.ownerDocument.body)
-    await waitFor(() => expect(canvas.getAllByTestId('diagram-comment-pin')).toHaveLength(3))
-    await expect(canvas.queryByTestId('comment-trigger')).toBeNull()
+    await expect(loaded.gate).toBeNull()
+    await expect(loaded.seen).toEqual(['/wiki/api/v2/pages/123/operations'])
     await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Send feedback')
+    await expect(canvas.queryByTestId('comment-trigger')).toBeNull()
+    await expect(canvas.queryAllByTestId('diagram-comment-pin')).toHaveLength(0)
   },
 }
 

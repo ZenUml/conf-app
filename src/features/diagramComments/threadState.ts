@@ -14,7 +14,7 @@
 // from an older read.
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
 import { readPinPosition, type PinPosition } from '@/features/diagramLink/linkReveal';
-import { ConfluenceStatusError, type CommentHost } from './confluenceComments';
+import { collection, ConfluenceStatusError, type CommentHost } from './permissions';
 
 export const THREAD_STATE_KEY = 'zenuml-diagram-comments';
 
@@ -35,7 +35,6 @@ interface StoredProperty {
 }
 
 const MAX_ATTEMPTS = 5;
-const collection = (host: CommentHost) => (host.kind === 'blogpost' ? 'blogposts' : 'pages');
 const propertiesUrl = (host: CommentHost) => `/wiki/api/v2/${collection(host)}/${host.id}/properties`;
 
 function readEntry(value: unknown): ThreadEntry | null {

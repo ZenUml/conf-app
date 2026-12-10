@@ -1577,7 +1577,8 @@ export type AnalyticsEventName =
   // "viewer" in the macro, "modal" in the small-macro Forge modal).
   // thread_opened: a pin or list row opened a thread. load_failed: the
   // comments, the page property or the authors could not be read (http_status
-  // when Confluence answered). posted: comment_kind thread | reply; a thread
+  // when Confluence answered); failure_reason "permissions" when the reader's
+  // operations read failed before anything else loaded. posted: comment_kind thread | reply; a thread
   // also carries has_pin (false for list-only types) and has_creator_mention;
   // is_read_back is true when the post got a 5xx or no answer and the
   // read-back found it. post_failed: comment_kind and failure_reason rejected

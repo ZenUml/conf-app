@@ -928,3 +928,48 @@ test('githubApi().lsRemote sends one Authorization header inside a checkout, wit
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- Per-pair catalog carry (docs/ops/pr-decision-staleness.md, option C) ---
+const { currentCatalogPreimage } = await import('../catalog-carry.mjs');
+const { createHash: hashOf } = await import('node:crypto');
+const P = { feature: 'rendering', interface: 'inline-viewer' };
+async function catalogMoved({ touch, scenarios = [], loader }) {
+  const f = await fixture();
+  f.state.targetSha = TIP;
+  f.state.compare = { [`${BASE}...${TIP}`]: ahead(BASE) };
+  const old = structuredClone(currentCatalogPreimage());
+  for (const entry of old.coverage.browser) entry.tests = entry.tests.map(t => t.scenarios.some(s => `${s.feature}:${s.interface}` === touch) ? { ...t, title: `${t.title} (older)` } : t);
+  const decision = { ...f.decision, scenarios, evidence: [{ ...f.decision.evidence[0], scenarios }],
+    scenario_coverage_fingerprint: hashOf('sha256').update(JSON.stringify(old.coverage)).digest('hex') };
+  f.state.comments = [comment(decision)];
+  const api = (...a) => f.api(...a);
+  if (loader !== null) api.catalogAt = loader ?? (async sha => { assert.equal(sha, BASE); f.state.loaded = (f.state.loaded ?? 0) + 1; return old; });
+  return { f, api };
+}
+
+test('a catalog change on main that touches none of the selected pairs keeps the decision', async () => {
+  const { f, api } = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P] });
+  const found = await findDecision(api, await readContext(api, 42));
+  assert.equal(found.valid, true);
+  assert.equal(found.catalog_carried, true);
+  assert.equal((await authorize(api, 42)).candidate, MERGE);
+  assert.ok(f.state.loaded >= 1);
+});
+
+test('a catalog change on main that touches a selected pair is still stale', async () => {
+  const { api } = await catalogMoved({ touch: 'rendering:inline-viewer', scenarios: [P] });
+  assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  await assert.rejects(authorize(api, 42), /stale-policy-or-catalog/);
+});
+
+test('catalog carry fails closed: no loader, a loader error, or a base that did not move', async () => {
+  const touch = 'connect-mcp:connect-mcp-dialog';
+  for (const loader of [null, async () => { throw new Error('fetch failed'); }, async () => ({})]) {
+    const { api } = await catalogMoved({ touch, scenarios: [P], loader });
+    assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  }
+  const { f, api } = await catalogMoved({ touch, scenarios: [P] });
+  f.state.targetSha = undefined; // same base as the decision: a catalog difference there is never carried
+  assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
+  assert.equal(f.state.loaded, undefined);
+});

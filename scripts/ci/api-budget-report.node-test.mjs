@@ -48,3 +48,20 @@ test('the sampler workflow is isolated, cheap and off the top of the hour', () =
   assert.deepEqual([...run.matchAll(/gh api ([^\s]+)/g)].map(m => m[1]), ['rate_limit']);
   assert.ok(job.steps.some(step => String(step.uses).startsWith('actions/upload-artifact@')));
 });
+
+test('the artifact listing is only roughly newest first: a sample on a later page is still found', async () => {
+  const { listSamples } = await import('./api-budget-report.mjs');
+  const name = 'api-rate-sample-20261210T044613Z-u391-r4609-t1796880539';
+  const pages = [
+    [{ name: 'e2e', created_at: '2026-12-10T04:47:47Z' }, { name: 'e2e', created_at: '2026-12-10T04:38:09Z' }],
+    [{ name, created_at: '2026-12-10T04:46:14Z' }, { name: 'e2e', created_at: '2026-12-10T01:43:21Z' }],
+    [{ name: 'e2e', created_at: '2026-12-08T01:00:00Z' }, { name: 'e2e', created_at: '2026-12-08T00:00:00Z' }],
+    [{ name: 'api-rate-sample-20261208T000000Z-u1-r4999-t1796700000', created_at: '2026-12-08T00:00:00Z' }],
+  ];
+  const seen = [];
+  const fake = path => { const page = Number(/[?&]page=(\d+)/.exec(path)[1]); seen.push(page); return { artifacts: pages[page - 1] ?? [] }; };
+  const samples = listSamples('o/r', '2026-12-10T04:40:00Z', '2026-12-10T04:50:00Z', { gh: fake, perPage: 2 });
+  assert.deepEqual(samples.map(s => s.used), [391]);
+  // Stops once a whole page is more than a day older than the range.
+  assert.deepEqual(seen, [1, 2, 3]);
+});

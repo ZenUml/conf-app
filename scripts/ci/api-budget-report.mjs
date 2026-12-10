@@ -54,16 +54,18 @@ function gh(path, { raw = false } = {}) {
   return raw ? out : JSON.parse(out);
 }
 
-export function listSamples(repo, since, until) {
+// The listing is only roughly newest first (a sample uploaded at 04:46 was listed
+// after one from 04:38), so stop only when a whole page is a day older than `since`.
+export function listSamples(repo, since, until, { gh: read = gh, perPage = 100 } = {}) {
   const samples = [];
+  const stop = new Date(Date.parse(since) - 86400000).toISOString();
   for (let page = 1; page <= 1000; page++) {
-    const { artifacts } = gh(`repos/${repo}/actions/artifacts?per_page=100&page=${page}`);
+    const { artifacts } = read(`repos/${repo}/actions/artifacts?per_page=${perPage}&page=${page}`);
     for (const artifact of artifacts) {
       const sample = parseSampleName(artifact.name);
       if (sample && sample.at >= since && sample.at < until) samples.push(sample);
     }
-    // The listing is newest first.
-    if (artifacts.length < 100 || artifacts.at(-1).created_at < since) break;
+    if (artifacts.length < perPage || artifacts.every(artifact => artifact.created_at < stop)) break;
   }
   return samples.sort((a, b) => a.at.localeCompare(b.at));
 }

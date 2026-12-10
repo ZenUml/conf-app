@@ -5,7 +5,7 @@ import {
 import mixpanel, { MIXPANEL_RECORDER_SRC } from "@/utils/analytics/mixpanelClient";
 import {DiagramType} from "@/model/Diagram/Diagram";
 import forgeGlobal from "@/model/globals/forgeGlobal";
-import { decideSample } from "@/utils/analytics/eventSampling";
+import { decideSample, isStoppedInPreviewBuild } from "@/utils/analytics/eventSampling";
 import { normalizeProductType, type ProductType } from "@/utils/analytics/productType";
 import { isOctoberReplayBudgetActive } from "@/utils/analytics/octoberReplayBudget";
 
@@ -115,6 +115,8 @@ export async function _awaitableTrackEvent(
   // name, so a sampled action like `sync_custom_content` (0.1) would otherwise
   // drop ~90% of its *error* occurrences too, undercounting failures ~10×
   // (conf-app#267). eventSampling.ts documents rate 1 for error events — honor it.
+  // PR preview builds stop a few names in every category (eventSampling.ts).
+  if (isStoppedInPreviewBuild(action)) return;
   const sample = category === 'error' ? { keep: true, rate: 1 } : decideSample(action);
   if (!sample.keep) return;
   try {

@@ -2030,9 +2030,7 @@ export default {
       const hintEl = area.querySelector('.viewer-comment-hint-visible');
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width
         - (hintEl ? hintEl.getBoundingClientRect().width + (parseFloat(getComputedStyle(area).columnGap) || 0) : 0));
-      let model = this.headerModel;
-      const pageLabel = model.comments && actions.querySelector('.viewer-page-nav-label');
-      if (pageLabel) model = { ...model, comments: { ...model.comments, pageLabel: 12 + measureLabel(pageLabel.textContent.trim(), 12) } };
+      const model = this.headerModel;
       const measuredActions = actions.getBoundingClientRect().width;
       const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
       const titleSpaceAt = (s) => column - chrome - titleNeighbours
@@ -2060,8 +2058,8 @@ export default {
       const { stage, titleSpace } = pickHeaderStage({
         title: this.title,
         maxStage: maxHeaderStage(model),
-        // Comments on: while even the last stage overflows, Connect MCP and the
-        // page label (no-Source types, stage 3), then the Comment entry
+        // Comments on: while even the last stage overflows, Connect MCP
+        // (no-Source types, stage 3), then the Comment entry
         // (stage 4) move into More instead of running past the edge.
         overflowStages: overflowHeaderStages(model),
         measureTitle,
@@ -3488,12 +3486,6 @@ export default {
 .viewer-frame[data-stage="4"] .viewer-act-connect-mcp,
 .viewer-frame[data-stage="3"] .viewer-act-sep,
 .viewer-frame[data-stage="4"] .viewer-act-sep { display: none; }
-/* Stage 3 without Source exists only with diagram comments (graph pages):
-   the "1 of N" label leaves the row but stays for screen readers. */
-.viewer-frame[data-stage="3"] .viewer-header-nav :deep(.viewer-page-nav-label),
-.viewer-frame[data-stage="4"] .viewer-header-nav :deep(.viewer-page-nav-label) {
-  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-}
 
 /* ----- Fullscreen header actions -----------------------------------------
    Labels by viewport (the modal is the viewport): >= 1280px every action is

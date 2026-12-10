@@ -137,9 +137,8 @@ describe('viewerHeaderLayout', () => {
     // Graph with pages at 340px (staging, 8324b0c92): stage 2 is its last
     // stage, and the row still ran 59px past the frame with the Comment
     // button. With comments on, a type without Source gets a stage 3 that
-    // moves Connect MCP into More and hides the "1 of N" label (the arrows
-    // stay). Flag off keeps stage 2 as the last stage.
-    const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2, pageLabel: 48 } }
+    // moves Connect MCP into More. Flag off keeps stage 2 as the last stage.
+    const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2 } }
 
     // Staging d070d4710: a single-page graph at 359px moved to stage 3 (Connect
     // MCP into More) to win title characters, where 8324b0c92 kept it at
@@ -162,9 +161,14 @@ describe('viewerHeaderLayout', () => {
       expect(pick({ 0: -200, 1: -180, 2: -140, 3: -58, 4: 4 })).toBe(4)
     })
 
-    it('its stage 3 frees Connect MCP and the page label', () => {
+    // N6 (round-2 user test): stage 3 hid the "1 of 2" label at 320-359px with
+    // the flag on; flag off kept it. An existing control never gives way to
+    // the Comment entry: stage 3 frees Connect MCP only, then stage 4 moves
+    // Comment into More.
+    it('its stage 3 frees Connect MCP only; the page label stays at every stage', () => {
       const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
-      expect(at(2) - at(3)).toBe(28 + 6 + 48)
+      expect(at(2) - at(3)).toBe(28 + 6)
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false })).toEqual([4])
       expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, comments: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
         .toEqual(['connect-mcp', 'separator'])
     })
@@ -205,13 +209,18 @@ describe('viewerHeaderLayout', () => {
         { model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 7 } }, extras: 0 },
         { model: { hasSource: true, magic: true, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 4 } }, extras: 0 },
         { model: { hasSource: false, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 3 } }, extras: 64 + 6 },
-        { model: { ...GRAPH_COMMENTS, comments: { count: 4, pageLabel: 48 } }, extras: 64 + 6 + 28 + 2 + 2 + 28 + 6 },
+        // The page nav (arrows and the 48px "1 of 2" label) is measured, never modelled.
+        { model: { ...GRAPH_COMMENTS, comments: { count: 4 } }, extras: 64 + 6 + 28 + 2 + 48 + 2 + 28 + 6 },
         { model: { hasSource: false, magic: false, pages: 0, hasEdit: false, connectMcp: false, comments: { count: 12 } }, extras: 0 },
       ]
       for (const { model, extras } of fixtures) {
         const space = (s: HeaderStage) => frame - CHROME - extras - controlsWidth(model, s, measureLabel)
         const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStages: overflowHeaderStages(model), measureTitle, titleSpaceAt: space })
-        expect(space(stage)).toBeGreaterThanOrEqual(0)
+        // Graph with pages at 300px overflows with the flag off too (its last
+        // stage keeps Connect MCP, 28 + 6, in the row). The flag never makes it
+        // worse, and no existing control gives way (N6).
+        const flagOff = frame - CHROME - extras - controlsWidth({ ...model, comments: undefined }, maxHeaderStage(model), measureLabel) - (model.connectMcp && !model.hasSource ? 28 + 6 : 0)
+        expect(space(stage)).toBeGreaterThanOrEqual(Math.min(0, flagOff))
       }
     })
 

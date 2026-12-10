@@ -24,7 +24,7 @@ export const HEADER_STAGE_NAMES: Record<HeaderStage, string> = {
   0: 'all labels',
   1: 'Edit + Refined + Connect MCP → icon',
   2: 'Fullscreen → icon',
-  3: 'Source + Connect MCP → More (with comments: page label hidden)',
+  3: 'Source + Connect MCP → More',
   4: 'Comment → More (comments on, the row still overflows at stage 3)',
 }
 
@@ -45,8 +45,6 @@ export interface HeaderModel {
   /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
   comments?: {
     count: number
-    /** Width of the graph "1 of N" page label (6px padding each side); stage 3 hides it. */
-    pageLabel?: number
   }
 }
 
@@ -69,14 +67,14 @@ export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderSta
 /**
  * Stages used only when the controls still overflow the row at the last
  * title stage, in order. Diagram comments add a button that never shrinks
- * below an icon: a type without Source first moves Connect MCP into More and
- * hides the page label (stage 3), then any type moves Comment into More
- * (stage 4). Without comments: none, so nothing changes.
+ * below an icon: a type without Source first moves Connect MCP into More
+ * (stage 3), then any type moves Comment into More (stage 4). The graph page
+ * label never gives way (N6). Without comments: none, so nothing changes.
  */
 export function overflowHeaderStages(model: Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'comments'>): HeaderStage[] {
   if (!model.comments) return []
   if (model.hasSource) return [4]
-  return model.connectMcp || model.comments.pageLabel ? [3, 4] : [4]
+  return model.connectMcp ? [3, 4] : [4]
 }
 
 /**
@@ -123,9 +121,6 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     toolbar.push(entry)
   }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
-  // The page label sits in the page nav, which the DOM measures; it is
-  // modelled here only so stage 3 can account for hiding it.
-  if (model.comments?.pageLabel && stage < 3) return sum(parts) + GAP * (parts.length - 1) + model.comments.pageLabel
   return sum(parts) + GAP * (parts.length - 1)
 }
 

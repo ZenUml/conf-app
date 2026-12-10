@@ -1929,6 +1929,10 @@ describe('GenericViewer (chrome-less)', () => {
         expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
       })
 
+      it('no stage hides the graph "1 of N" page label (N6)', () => {
+        expect(source).not.toMatch(/data-stage="[34]"\][^{]*viewer-page-nav-label/)
+      })
+
       it('no header row (chrome-less): a 32px strip holds the button and the hint', async () => {
         headerComments.value = fakeComments()
         const wrapper = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })

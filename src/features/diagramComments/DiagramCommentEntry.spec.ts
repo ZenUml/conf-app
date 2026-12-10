@@ -22,6 +22,14 @@ function entry(open: number, pins = true, compact = false) {
 describe('DiagramCommentEntry (header Comment button)', () => {
   // Condition 3 (narrow macros): from header stage 2 the button drops its
   // label like Fullscreen; the icon, the count and the accessible name stay.
+  // Staging afdd0fdf7, 221px macro: the button is loaded on demand, so the
+  // header measured its row before the button was there and never again.
+  // It reports when it is in the row so the header measures once more.
+  it('reports when it is in the row (ready), once', () => {
+    const { wrapper } = entry(4)
+    expect(wrapper.emitted('ready')).toHaveLength(1)
+  })
+
   it('compact: no visible label, same accessible name and count', () => {
     const { wrapper } = entry(2, true, true)
     expect(wrapper.find('.comment-label').exists()).toBe(false)

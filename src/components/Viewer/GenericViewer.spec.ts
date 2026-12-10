@@ -1666,6 +1666,38 @@ describe('GenericViewer (chrome-less)', () => {
         }
       })
 
+      // Staging afdd0fdf7, 221px ZenUML macro: the header measured the row
+      // while the Comment button chunk was still loading (row 166px, fits at
+      // stage 3); the button then added 62px and nothing measured again, so it
+      // ran 33px past the edge. The loaded button asks for a new measurement.
+      it('the header measures again once the Comment button is in the row', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // Let the layout frame scheduled on mount run first.
+        await new Promise(r => setTimeout(r, 50))
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 221 })
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockReturnValue({ width: 228 } as DOMRect)
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { cb(0); return 0 })
+        try {
+          vm.headerStage = 3
+          await flushPromises()
+          wrapper.findComponent({ name: 'DiagramCommentEntry' }).vm.$emit('ready')
+          await flushPromises()
+          expect(vm.headerStage).toBe(4)
+        } finally {
+          raf.mockRestore()
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
       // Decision msg_31051e55c319: where even stage 3 overflows (graph with
       // pages below ~330px) the Comment entry moves into More.
       it('stage 4: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {

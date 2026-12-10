@@ -287,7 +287,7 @@
               </button>
               <!-- Diagram comments (Figma 07.10): last in the row, visible at
                    rest, fixed width; the title truncates first. -->
-              <DiagramCommentEntry v-if="commentEntry && headerStage < 4" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" />
+              <DiagramCommentEntry v-if="commentEntry && headerStage < 4" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
             </div>
           </div>
 

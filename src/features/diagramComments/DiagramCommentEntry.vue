@@ -31,12 +31,16 @@
 // F15 group). It never covers the diagram, never grows on hover and stays
 // visible at rest. Pinned types: it starts and leaves comment mode (or press
 // C); the count beside it opens the list. OpenAPI and AsyncAPI: it opens the list.
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import ChatBubbleLeftRightIcon from '@heroicons/vue/24/outline/ChatBubbleLeftRightIcon';
 import type { CommentsStore } from './commentsStore';
 
 // compact: icon-only, from header stage 2 on narrow macros (like Fullscreen).
 const props = defineProps<{ store: CommentsStore; compact?: boolean }>();
+// This component is loaded on demand. The header measures its row before the
+// button exists; `ready` tells it the button is in the row now.
+const emit = defineEmits<{ ready: [] }>();
+onMounted(() => emit('ready'));
 
 const count = computed(() => props.store.open.value.length);
 const active = computed(() => props.store.state.placing || props.store.state.listOpen);

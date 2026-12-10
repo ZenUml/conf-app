@@ -9,7 +9,8 @@ import { DiagramType } from './Diagram/Diagram';
 // here. requestConfluence serves fetchSnapshot's download GET and the viewer's
 // own POST, which these tests deny, so uploadSnapshot reruns the write as the
 // app through callRemote (/forge-upload-attachment).
-const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAnalyticsEvent } = vi.hoisted(() => ({
+const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAnalyticsEvent, forgeCtx } = vi.hoisted(() => ({
+  forgeCtx: { accountId: 'acc-viewer' as string | undefined },
   mockGetAttachmentsV2: vi.fn(),
   mockRequestConfluence: vi.fn(),
   mockCallRemote: vi.fn(),
@@ -18,6 +19,10 @@ const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAn
 
 vi.mock('@/model/globals', () => ({
   default: { apWrapper: { getAttachmentsV2: mockGetAttachmentsV2 } },
+}));
+
+vi.mock('@/model/globals/forgeGlobal', () => ({
+  default: { forgeContext: forgeCtx },
 }));
 
 vi.mock('@forge/bridge', () => ({
@@ -62,6 +67,7 @@ describe('maybeBackfillSnapshot', () => {
     mockCallRemote.mockReset();
     mockTrackAnalyticsEvent.mockReset();
     downloaded = undefined;
+    forgeCtx.accountId = 'acc-viewer';
     mockRequestConfluence.mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === 'POST'
       ? { ok: false, status: 403, text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}' }
       : { ok: true, text: async () => JSON.stringify(downloaded) }));
@@ -181,6 +187,20 @@ describe('maybeBackfillSnapshot', () => {
       snapshot_skip_reason: 'page_not_published', surface: 'viewer',
     }));
     expect(mockTrackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
+  });
+
+  // An anonymous viewer (public page, no accountId) has no user token: the
+  // bridge POST cannot act for them and the app rerun answers 403
+  // no_user_credential. Nothing to write, so nothing is tried or recorded.
+  it('viewer surface: an anonymous viewer attempts no write', async () => {
+    forgeCtx.accountId = undefined;
+    mockGetAttachmentsV2.mockResolvedValue([]);
+
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+
+    expect(userPosts()).toHaveLength(0);
+    expect(mockCallRemote).not.toHaveBeenCalled();
+    expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
   });
 
   // Editor surface (isDisplayMode: false) keeps its ORIGINAL restriction:

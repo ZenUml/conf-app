@@ -46,7 +46,7 @@ describe('CommentsModal', () => {
   it('after Post shows the posted thread, not an empty composer', async () => {
     confluence()
     const context: CommentsModalContext = { setup, view: { kind: 'compose', pin: { x: 40, y: 40 } }, token: 't' }
-    const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise(() => {}) } })
+    const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) } })
     await flushPromises()
     await wrapper.get('[data-testid="diagram-comment-input"]').setValue('Is this idempotent?')
     await wrapper.get('[data-testid="diagram-comment-composer"]').trigger('submit')

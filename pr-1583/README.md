@@ -23,3 +23,15 @@ files of the page view (not published: they hold session tokens).
 | COPY7 | editor can read the source custom content | fork works: new custom content under COPY7, macro relinked, page v2, source unchanged (`i1_copy7_after_update.png`) |
 | COPY8 | source read-restricted, snapshot exists | editor loads the diagram from the snapshot; fork and relink on publish (`i1_copy8_editor.png`) |
 | COPYPAGE3 | no snapshot, editor cannot read the source | editor opens EMPTY (`i1_copy3_editor.png`); closed without saving, page unchanged v1 (`i1_copy3_closed.png`). Tracked as a separate data-loss fix. |
+
+## AFTER (PR build, 2026-12-10)
+
+Build: PR validation run 48444492282, head `0d6a2c3ae`, deployed to Forge env `pr` on lite-dev at 01:02:21Z; macro iframe loaded `89cd3bf7-.../assets/index-BgYcwBJ8.js`.
+
+| Step | Result |
+|---|---|
+| COPY page (edit restricted to owner + robot) references SRC's custom content; robot views COPY | `zenuml-<cc>.json` POST child/attachment 200, author robot (01:14:12Z); PNG also written by robot |
+| SRC read-restricted to owner; robot custom-content GET 404; robot views COPY | diagram renders live (12 SVG, no img) from the JSON snapshot |
+
+- `after_copy_robot_src_readable.png`
+- `after_copy_robot_src_restricted.png`

@@ -78,6 +78,26 @@ describe('ForgeGraphEditor — the saved diagram could not be loaded', () => {
     expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
+  // Review F1 (PR #1595): Cmd+S / Ctrl+S inside DrawIO posts {event:'save'}
+  // even without a Publish button. In the failed state that message must do
+  // nothing: the warning, both buttons and the title stay as they are.
+  it("ignores DrawIO's save message (Cmd+S) while the saved diagram could not be loaded", async () => {
+    const ensureTitle = vi.fn(async () => {})
+    ;(window as any).ensureTitle = ensureTitle
+    const doc = { title: 'Lamp', loadError: { directFetchStatus: 'other_error', httpStatus: 500 } }
+    const w = mountEditor(doc)
+    await flushPromises()
+    window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ event: 'save', xml: '<mxfile/>' }) }))
+    await flushPromises()
+    expect(notice()?.getAttribute('data-kind')).toBe('load-failed')
+    expect(noticeButton('Close editor')).toBeTruthy()
+    expect(noticeButton('Try again')).toBeTruthy()
+    expect(ensureTitle).not.toHaveBeenCalled()
+    expect(w.props('saveGraphAndExit')).not.toHaveBeenCalled()
+    expect(doc.title).toBe('Lamp')
+    delete (window as any).ensureTitle
+  })
+
   it('control: a diagram that loaded shows no warning and keeps the Publish button', async () => {
     const w = mountEditor({ title: 'Lamp' })
     await flushPromises()

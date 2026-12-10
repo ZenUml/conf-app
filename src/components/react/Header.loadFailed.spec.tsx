@@ -87,6 +87,12 @@ describe("React Header — the saved OpenAPI document could not be loaded (01.05
 
   it("shows the warning, turns Publish off, and keeps no draft", async () => {
     await renderHeader();
+    // A titled spec first (review F2): the empty-title rule cannot keep
+    // Publish off, so only loadError does.
+    act(() => {
+      for (const listener of window.specListeners!) listener("openapi: 3.0.0\ninfo:\n  title: Swagger Petstore");
+    });
+    expect(h.publishProps.at(-1).disabled).toBe(false);
     await loadFails();
 
     expect(notice()?.getAttribute("data-kind")).toBe("load-failed");

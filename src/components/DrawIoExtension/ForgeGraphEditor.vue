@@ -438,6 +438,10 @@ export default {
         }
       }
       else if (payload.event === 'save') {
+        // Figma 01.05: the saved diagram could not be loaded, so nothing in
+        // this editor can be published. DrawIO still posts 'save' on
+        // Cmd+S / Ctrl+S; leave the warning, its buttons and the title alone.
+        if (this.loadFailed) return;
         this.drawioModified = false;
         // Persist the full <mxfile> wrapper so multi-page diagrams keep
         // every page. Previously we extracted the first <mxGraphModel>

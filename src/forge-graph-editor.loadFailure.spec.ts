@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   loadCustomContentWithOrphanRecovery: vi.fn(),
   mountRoot: vi.fn(),
   config: {} as Record<string, unknown>,
+  trackEvent: vi.fn(),
 }));
 
 vi.mock('@/model/globals', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/model/globals/forgeGlobal', () => {
     isConfiguring: vi.fn(async () => false),
   };
 });
+vi.mock('@/utils/window', async (orig) => ({ ...(await orig<any>()), trackEvent: h.trackEvent }));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryPageEditorPaywall: vi.fn(async () => false) }));
 vi.mock('@/components/DrawIoExtension/ForgeGraphEditor.vue', () => ({ default: {} }));
@@ -88,6 +90,30 @@ describe('Graph editor: an existing macro whose saved diagram cannot be loaded',
     expect(result).not.toBe('saved');
     expect(apWrapper.createCustomContentV2).not.toHaveBeenCalled();
     expect(apWrapper.saveCustomContentV2).not.toHaveBeenCalled();
+  });
+
+  // Review F2 (mutant M10): a publish that reaches saveGraphAndExit in the
+  // failed state stops at the refused save. It records no save failure,
+  // keeps no local copy, and never commits or closes the macro.
+  it('a publish of the failed doc stops quietly: no save_failed, no submit, no local copy', async () => {
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
+      customContent: undefined,
+      probeResult: { recoverable: false, candidateCount: 0, pageChildrenTotal: 0 },
+      directFetchStatus: 'other_error', directFetchHttpStatus: 500, directFetchErrorClass: 'structured',
+    });
+    await openEditor();
+    const props = h.mountRoot.mock.calls[0][2];
+    const { getView } = await import('@/model/globals/forgeGlobal');
+    const view = { close: vi.fn(), submit: vi.fn() };
+    vi.mocked(getView).mockResolvedValue(view as any);
+    const keysBefore = Object.keys(localStorage);
+
+    await expect(props.saveGraphAndExit({ graphXml: '<mxfile/>' })).resolves.toBe(false);
+
+    expect(h.trackEvent.mock.calls.map((c) => c[0])).not.toContain('save_failed');
+    expect(view.submit).not.toHaveBeenCalled();
+    expect(view.close).not.toHaveBeenCalled();
+    expect(Object.keys(localStorage)).toEqual(keysBefore);
   });
 
   it('control: a new macro (no saved diagram) opens empty and creates its diagram on publish', async () => {

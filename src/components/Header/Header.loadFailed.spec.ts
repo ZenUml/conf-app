@@ -45,15 +45,19 @@ describe('Header — the saved diagram could not be loaded (01.05)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dismissSaveFailureNotice();
+    // A title and local-first ON (review F2): neither the empty-title rule
+    // nor the flag can keep Publish off, so only loadError does.
     store.state.diagram = {
       ...NULL_DIAGRAM,
+      id: 'cc-1',
+      title: 'Orders',
       loadError: { directFetchStatus: 'other_error', httpStatus: 403, errorClass: 'structured' },
     } as any;
   });
   afterEach(() => dismissSaveFailureNotice());
 
   it('shows the warning and turns Publish off', async () => {
-    const w = mount(Header, { global: { plugins: [store] } });
+    const w = mount(Header, { global: { plugins: [store] }, data: () => ({ localFirstOn: true }) });
     await flushPromises();
     expect(notice()?.getAttribute('data-kind')).toBe('load-failed');
     expect(publishButton(w).attributes('disabled')).toBeDefined();

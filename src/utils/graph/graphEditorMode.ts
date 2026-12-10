@@ -32,8 +32,9 @@ export function setGraphEditorMode(value: unknown): GraphEditorMode {
 }
 
 // canPublish=false (Figma 01.05, the saved diagram did not load): DrawIO shows
-// no Publish button and binds no save shortcut (noSaveBtn=1 with
-// saveAndExit=0&publishClose=0).
+// no Publish button (noSaveBtn=1 with saveAndExit=0&publishClose=0). DrawIO
+// still posts {event:'save'} on Cmd+S / Ctrl+S; ForgeGraphEditor ignores that
+// message while the load error is set.
 export function buildDrawioEditorSrc(mode: unknown, canPublish = true): string {
   const normalized = normalizeGraphEditorMode(mode)
   const query = canPublish

@@ -1,6 +1,6 @@
 # CI GitHub API budget: measurements and plan (2026-12-09)
 
-Status: the owner approved phases 1, 2 and 4 on 2026-12-09; phase 3 (GitHub App) is on hold. Implementation PRs are listed in [2.4](#24-implementation-status). The probe branch `draft/ci-api-budget-probe` was deleted after the last probe (2026-12-09).
+Status: the owner approved phases 1, 2 and 4 on 2026-12-09; phase 3 (GitHub App) is on hold. Implementation PRs are listed in [2.4](#24-implementation-status). The probe branch `draft/ci-api-budget-probe` was deleted after the last probe (2026-12-10). Owner decision 2026-12-10: no read-only GitHub App for now; cut the remaining decision-sync repeats (B) and observe hourly use for a week (A).
 Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHUB_TOKEN`.
 
 ## Summary

@@ -16,7 +16,7 @@
     </template>
 
     <template v-else>
-      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage">
+      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage" :data-spill="!isFullscreenMode && headerSpill ? headerSpill : null">
         <!-- viewer-body is a plain wrapper (no layout of its own) unless the
              Fullscreen Connect rail is showing, in which case it becomes a
              two-column flex row — see .viewer-body--with-agent-rail below. -->
@@ -127,7 +127,7 @@
               <!-- Inline Refined toggle (staged header): one pressed/unpressed
                    button instead of Fullscreen's two-segment switch. Same
                    availability gate. Stays visible at rest while pressed. -->
-              <button v-if="showInlineRefined" type="button" class="viewer-refined-toggle"
+              <button v-if="showInlineRefined && !headerSpilled.includes('refined')" type="button" class="viewer-refined-toggle"
                 :class="{ 'viewer-refined-toggle--pressed': magicActive }"
                 data-testid="magic-toggle" aria-label="Refined layout"
                 :disabled="!magicActive && (!diagram?.magic || magicPending)"
@@ -234,11 +234,12 @@
                     <button
                       v-else
                       type="button"
-                      role="menuitem"
+                      :role="item === 'refined' ? 'menuitemcheckbox' : 'menuitem'"
+                      :aria-checked="item === 'refined' ? (magicActive ? 'true' : 'false') : null"
                       tabindex="-1"
                       class="overflow-menu-item"
                       :data-testid="`more-menu-${item}`"
-                      :disabled="item === 'debug' && isDownloadingDebug"
+                      :disabled="moreMenuItemDisabled(item)"
                       @click="onMoreMenuSelect(item, close)"
                     >
                       <span class="overflow-menu-item-icon">
@@ -247,18 +248,22 @@
                         </svg>
                       </span>
                       <span>{{ moreMenuMeta[item].label }}</span>
+                      <!-- Refined keeps its pressed state as a check mark (#1600). -->
+                      <svg v-if="item === 'refined' && magicActive" class="overflow-menu-item-check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m4.5 12.75 6 6 9-13.5" />
+                      </svg>
                     </button>
                   </template>
                 </template>
               </OverflowMenu>
               <!-- Also disabled while a title rename PUT is in flight: the modal would boot on the pre-rename body and its later save would reinstate the old title. -->
-              <button v-if="showEdit && !isFullscreenMode" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
+              <button v-if="showEdit && !isFullscreenMode && !headerSpilled.includes('edit')" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                 </svg>
                 <span class="viewer-btn-label">Edit</span>
               </button>
-              <button v-if="!isFullscreenMode" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
+              <button v-if="!isFullscreenMode && !headerSpilled.includes('fullscreen')" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
                 </svg>
@@ -576,7 +581,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderSpill, pickHeaderStage, spillOrder } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -633,6 +638,10 @@ const ICON_PATHS = {
   bug: 'M9 4.5a3 3 0 0 1 6 0M5 8h14M7 8v6a5 5 0 0 0 10 0V8M4 11h3M17 11h3M5 17l-1.5 2M19 17l1.5 2M12 14v6m0 0-2.25-2.25M12 20l2.25-2.25',
 };
 const MORE_MENU_META = {
+  // Spilled from an overflowing row (#1600); same icons as their buttons.
+  'refined': { label: 'Refined', icon: 'm4.5 19.5 11-11 2 2-11 11a1.4 1.4 0 0 1-2-2Z M18 2l.55 1.75L20.3 4.3l-1.75.55L18 6.6l-.55-1.75-1.75-.55 1.75-.55L18 2ZM21 10l.35 1.15L22.5 11.5l-1.15.35L21 13l-.35-1.15-1.15-.35 1.15-.35L21 10Z' },
+  'edit': { label: 'Edit', icon: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10' },
+  'fullscreen': { label: 'Fullscreen', icon: 'M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15' },
   'source': { label: 'Source', icon: ICON_PATHS.code },
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
@@ -661,6 +670,9 @@ export default {
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
     // header, and what besides hover keeps its actions revealed.
     headerStage: 0,
+    // Controls (spillOrder) moved into More because the row overflows the
+    // frame even at the last stage (#1600).
+    headerSpill: 0,
     // Width the title gets at that stage. It caps the title, because on a
     // fit-content frame an uncapped nowrap title is the header's min-content
     // and would widen the card past the page column.
@@ -839,7 +851,11 @@ export default {
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
         developer: this.developerMode,
+        spilled: this.headerSpilled,
       });
+    },
+    headerSpilled() {
+      return this.isFullscreenMode ? [] : spillOrder(this.headerModel).slice(0, this.headerSpill);
     },
     moreMenuMeta() {
       return MORE_MENU_META;
@@ -1963,15 +1979,21 @@ export default {
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
       const model = this.headerModel;
       const measuredActions = actions.getBoundingClientRect().width;
-      const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
+      const modelledNow = controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
+      // Raw title space (negative when the row overflows) at a stage and spill.
+      const spaceAt = (s, spill) => column - chrome - titleNeighbours
+        - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel, spill));
       const { stage, titleSpace } = pickHeaderStage({
         title: this.title,
         maxStage: maxHeaderStage(model),
         measureTitle,
-        titleSpaceAt: (s) => column - chrome - titleNeighbours
-          - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel)),
+        titleSpaceAt: (s) => spaceAt(s, 0),
       });
+      // Only a row that still overflows at the chosen stage moves controls
+      // into More, so a macro whose row fits is unchanged (#1600).
+      const spill = pickHeaderSpill({ model, spaceAt: (k) => spaceAt(stage, k) });
       if (stage !== this.headerStage) this.headerStage = stage;
+      if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;
     },
     onHeaderFocusIn() {
@@ -1993,9 +2015,18 @@ export default {
     },
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
+    moreMenuItemDisabled(item) {
+      if (item === 'debug') return this.isDownloadingDebug;
+      if (item === 'edit') return !!this.editDisabledReason || this.isSavingRename;
+      if (item === 'refined') return !this.magicActive && (!this.diagram?.magic || this.magicPending);
+      return false;
+    },
     onMoreMenuSelect(item, close) {
       const where = 'header_more_menu';
       switch (item) {
+        case 'edit': close(); this.edit(); return;
+        case 'refined': close(); this.toggleMagic('manual'); return;
+        case 'fullscreen': close(); this.fullscreen({ actionLocation: where }); return;
         case 'source': close(); this.openViewSource(where); return;
         case 'connect-mcp': close(); this.openConnectMcpDialog(where); return;
         case 'copy-diagram-link': this.copyDeeplink(where); close(); return;
@@ -3248,7 +3279,7 @@ export default {
   color: var(--magic-text);
   font-size: 12px;
 }
-.magic-inline-survey-options { display: flex; align-items: center; gap: 6px; }
+.magic-inline-survey-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .magic-inline-survey button { font-family: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .magic-inline-survey-thanks { color: var(--magic-text-soft); }
 

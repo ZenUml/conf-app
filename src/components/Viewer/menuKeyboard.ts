@@ -44,13 +44,30 @@ export function handleMenuKeydown(
 }
 
 /**
- * Header menus are right-anchored to their trigger. On a narrow card (a short
- * diagram with the trigger near the left) that would push the popover past
- * the viewer frame's left edge, so anchor it to the trigger's left instead.
- * The boundary is the nearest .viewer-frame, else the viewport.
+ * Header menus are right-anchored to their trigger. In a narrow macro that
+ * can put the popover past either edge of the viewer frame (#1600: a 221 px
+ * macro, More with Edit and Fullscreen after it, ran the menu 140 px past the
+ * right edge). Returns how far to move the popover sideways, and a width cap
+ * when the frame is narrower than the menu, so it sits `inset` px inside both
+ * edges. Rects are viewport coordinates.
  */
-export function shouldAlignMenuStart(popover: HTMLElement | undefined | null): boolean {
-  if (!popover) return false
-  const boundary = popover.closest('.viewer-frame')?.getBoundingClientRect().left ?? 0
-  return popover.getBoundingClientRect().left < boundary
+export function fitMenuInFrame(
+  menu: { left: number; right: number },
+  frame: { left: number; right: number },
+  inset = 4,
+): { shift: number; maxWidth: number | null } {
+  const lo = frame.left + inset
+  const hi = frame.right - inset
+  if (menu.right - menu.left > hi - lo) return { shift: lo - menu.left, maxWidth: hi - lo }
+  if (menu.left < lo) return { shift: lo - menu.left, maxWidth: null }
+  if (menu.right > hi) return { shift: hi - menu.right, maxWidth: null }
+  return { shift: 0, maxWidth: null }
+}
+
+/** The popover's fit inside its nearest .viewer-frame, else the viewport. */
+export function measureMenuFit(popover: HTMLElement | undefined | null): { shift: number; maxWidth: number | null } {
+  if (!popover) return { shift: 0, maxWidth: null }
+  const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
+  const bounds = frame && frame.width > 0 ? frame : { left: 0, right: window.innerWidth }
+  return fitMenuInFrame(popover.getBoundingClientRect(), bounds)
 }

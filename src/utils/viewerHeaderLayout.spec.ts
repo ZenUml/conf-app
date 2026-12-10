@@ -4,7 +4,9 @@ import {
   controlsWidth,
   maxHeaderStage,
   moreMenuItems,
+  pickHeaderSpill,
   pickHeaderStage,
+  spillOrder,
   visibleTitleChars,
   type HeaderModel,
   type HeaderStage,
@@ -64,6 +66,57 @@ describe('viewerHeaderLayout', () => {
     it('allows stage 3 (Source + Connect MCP into More) only when the diagram has source', () => {
       expect(maxHeaderStage(MERMAID_LONG.model)).toBe(3)
       expect(maxHeaderStage(GRAPH_PAGES.model)).toBe(2)
+    })
+
+    it('allows stage 3 for a diagram without source when Connect MCP can move into More (#1600)', () => {
+      expect(maxHeaderStage({ hasSource: false, connectMcp: true })).toBe(3)
+      expect(maxHeaderStage({ hasSource: false, connectMcp: false })).toBe(2)
+    })
+  })
+
+  describe('spill: controls move into More only when the row would overflow (#1600)', () => {
+    const MERMAID = MERMAID_LONG.model
+    const GRAPH_MCP: HeaderModel = { ...GRAPH_PAGES.model, connectMcp: true }
+
+    it('moves Edit first, then Refined, then Fullscreen, skipping the ones that are absent', () => {
+      expect(spillOrder(MERMAID)).toEqual(['edit', 'refined', 'fullscreen'])
+      expect(spillOrder(GRAPH_MCP)).toEqual(['edit', 'fullscreen'])
+      expect(spillOrder({ ...GRAPH_MCP, hasEdit: false })).toEqual(['fullscreen'])
+    })
+
+    it('counts Connect MCP for a diagram without source and drops it at stage 3', () => {
+      expect(controlsWidth(GRAPH_MCP, 3, measureLabel)).toBeLessThan(controlsWidth(GRAPH_MCP, 2, measureLabel))
+      expect(controlsWidth(GRAPH_MCP, 2, measureLabel) - controlsWidth(GRAPH_MCP, 3, measureLabel)).toBe(28 + 6)
+    })
+
+    it('takes each moved control out of the row width', () => {
+      const at = (spill: number) => controlsWidth(MERMAID, 3, measureLabel, spill)
+      expect(at(0) - at(1)).toBe(28 + 6) // Edit
+      expect(at(1) - at(2)).toBe(28 + 6) // Refined
+      expect(at(2) - at(3)).toBe(28 + 6) // Fullscreen
+    })
+
+    it('moves nothing while the row fits, even when the title is short of the minimum', () => {
+      expect(pickHeaderSpill({ model: MERMAID, spaceAt: () => 3 })).toBe(0)
+      expect(pickHeaderSpill({ model: MERMAID, spaceAt: () => 0 })).toBe(0)
+    })
+
+    it('moves the fewest controls that make the row fit', () => {
+      // Each moved control frees 34 px; the row is 40 px too wide at spill 0.
+      expect(pickHeaderSpill({ model: MERMAID, spaceAt: (k) => -40 + 34 * k })).toBe(2)
+      expect(pickHeaderSpill({ model: MERMAID, spaceAt: (k) => -20 + 34 * k })).toBe(1)
+    })
+
+    it('stops at the last control when nothing makes the row fit', () => {
+      expect(pickHeaderSpill({ model: MERMAID, spaceAt: () => -500 })).toBe(3)
+      expect(pickHeaderSpill({ model: GRAPH_MCP, spaceAt: () => -500 })).toBe(2)
+    })
+
+    it('lists the moved controls first in More, in row order, then a divider', () => {
+      const items = moreMenuItems({ stage: 3, hasSource: true, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['edit', 'refined'] })
+      expect(items.slice(0, 6)).toEqual(['refined', 'edit', 'separator', 'source', 'connect-mcp', 'separator'])
+      const all = moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['edit', 'fullscreen'] })
+      expect(all.slice(0, 5)).toEqual(['edit', 'fullscreen', 'separator', 'connect-mcp', 'separator'])
     })
   })
 
@@ -202,6 +255,11 @@ describe('viewerHeaderLayout', () => {
         'source', 'connect-mcp', 'separator',
       ])
       expect(moreMenuItems({ ...base, connectMcp: true, stage: 2 })).not.toContain('connect-mcp')
+    })
+
+    it('lists Connect MCP without Source at stage 3 for a diagram without source (#1600)', () => {
+      expect(moreMenuItems({ ...base, hasSource: false, connectMcp: true, stage: 3 }).slice(0, 2)).toEqual(['connect-mcp', 'separator'])
+      expect(moreMenuItems({ ...base, hasSource: false, connectMcp: true, stage: 2 })).not.toContain('connect-mcp')
     })
 
     it('never lists Source or Connect MCP for a diagram without source', () => {

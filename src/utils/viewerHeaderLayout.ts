@@ -8,12 +8,19 @@
  *   stage 1  Edit, Refined and Connect MCP become icon-only
  *   stage 2  Fullscreen becomes icon-only
  *   stage 3  Source and Connect MCP move into the More (⋯) menu
- *            (only when the diagram has source; otherwise stage 2 is the last)
+ *            (only when there is one of them to move; otherwise stage 2 is
+ *            the last)
  *
  * The chosen stage is the smallest one at which the title shows at least
  * min(MIN_TITLE_CHARS, title.length) characters. Everything here is pure: the
  * component injects text measurement (canvas measureText in the browser) and
  * the space the title gets at each stage.
+ *
+ * Spill (#1600, Conf App division 2026-12-11): when the row still overflows
+ * the frame at the chosen stage, Edit, then Refined, then Fullscreen move into
+ * More, as few as make the row fit. Zoom and the page navigation stay in the
+ * row. A row that fits spills nothing, however short the title gets, so wider
+ * macros are unchanged.
  */
 
 export type HeaderStage = 0 | 1 | 2 | 3
@@ -54,8 +61,36 @@ const ICON = 28
 const GAP = 6
 const SEPARATOR = 1
 
-export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderStage {
-  return model.hasSource ? 3 : 2
+export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource' | 'connectMcp'>): HeaderStage {
+  return model.hasSource || model.connectMcp ? 3 : 2
+}
+
+/** A control that moves into More when the row overflows at the last stage. */
+export type SpillItem = 'edit' | 'refined' | 'fullscreen'
+
+/** The order controls spill into More, limited to the ones present. */
+export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic'>): SpillItem[] {
+  const order: SpillItem[] = []
+  if (model.hasEdit) order.push('edit')
+  if (model.magic) order.push('refined')
+  order.push('fullscreen')
+  return order
+}
+
+/**
+ * How many controls (in spillOrder) move into More: the fewest at which the
+ * row fits, that is `spaceAt(spill)` (the title's raw space, negative when the
+ * row overflows) is not negative. All of them when nothing fits.
+ */
+export function pickHeaderSpill(options: {
+  model: Pick<HeaderModel, 'hasEdit' | 'magic'>
+  spaceAt: (spill: number) => number
+}): number {
+  const max = spillOrder(options.model).length
+  for (let spill = 0; spill < max; spill++) {
+    if (options.spaceAt(spill) >= 0) return spill
+  }
+  return max
 }
 
 /**
@@ -63,9 +98,10 @@ export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderSta
  * group keeps the same width at every stage and is accounted for by the DOM
  * measurement in GenericViewer, alongside badges and injected actions.
  */
-export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLabel: MeasureLabel): number {
+export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLabel: MeasureLabel, spill = 0): number {
+  const spilled = new Set(spillOrder(model).slice(0, spill))
   const parts: number[] = []
-  if (model.magic) {
+  if (model.magic && !spilled.has('refined')) {
     // 1px border + 8px padding each side, 16px icon, 5px gap, "Refined" label.
     parts.push(stage < 1 ? 2 + 8 + 16 + 5 + measureLabel('Refined', 12) + 8 : ICON)
   }
@@ -74,20 +110,21 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     parts.push(ICON + 2 + 12 + measureLabel(`1 of ${model.pages}`, 12) + 2 + ICON)
   }
   const toolbar: number[] = []
-  if (model.hasSource && stage < 3) {
+  if (stage < 3) {
     // Source icon, then Connect MCP: labelled at stage 0 (8px padding
     // + 1px border each side, 16px icon, 6px gap, label), icon-only after.
-    toolbar.push(ICON)
+    // The separator follows Source only.
+    if (model.hasSource) toolbar.push(ICON)
     if (model.connectMcp) toolbar.push(stage < 1 ? 40 + measureLabel(model.connectMcpLabel ?? 'MCP', 13) : ICON)
-    toolbar.push(SEPARATOR)
+    if (model.hasSource) toolbar.push(SEPARATOR)
   }
   toolbar.push(ICON) // More
-  if (model.hasEdit) {
+  if (model.hasEdit && !spilled.has('edit')) {
     // 8px padding + 1px border each side, 16px icon, 6px gap, label.
     toolbar.push(stage < 1 ? 40 + measureLabel('Edit', 13) : ICON)
   }
   // 10px padding each side, 16px icon, 6px gap, label.
-  toolbar.push(stage < 2 ? 42 + measureLabel('Fullscreen', 13) : ICON)
+  if (!spilled.has('fullscreen')) toolbar.push(stage < 2 ? 42 + measureLabel('Fullscreen', 13) : ICON)
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
   return sum(parts) + GAP * (parts.length - 1)
 }
@@ -135,6 +172,7 @@ export function pickHeaderStage(options: {
 }
 
 export type MoreMenuItemId =
+  | SpillItem
   | 'source'
   | 'connect-mcp'
   | 'separator'
@@ -161,12 +199,18 @@ export function moreMenuItems(options: {
   fullscreen: boolean
   /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
   developer?: boolean
+  /** Controls the overflowing row moved into More (pickHeaderSpill). */
+  spilled?: SpillItem[]
 }): MoreMenuItemId[] {
   const versions = options.isCustomContent && !!options.developer
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
-  if (options.stage >= 3 && options.hasSource) {
-    items.push('source')
+  // Moved controls lead, in the order the row shows them.
+  const spilled = options.spilled ?? []
+  for (const id of ['refined', 'edit', 'fullscreen'] as const) if (spilled.includes(id)) items.push(id)
+  if (items.length) items.push('separator')
+  if (options.stage >= 3 && (options.hasSource || options.connectMcp)) {
+    if (options.hasSource) items.push('source')
     if (options.connectMcp) items.push('connect-mcp')
     items.push('separator')
   }

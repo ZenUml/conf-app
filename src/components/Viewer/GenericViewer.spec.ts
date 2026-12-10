@@ -1528,6 +1528,12 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/\.viewer-top-actions \{[^}]*flex-shrink: 0;/)
     })
 
+    // #1600: in a 221 px Mermaid macro the inline layout survey's three
+    // buttons (Refined, Original, No preference) held the frame at 258 px.
+    it('wraps the inline layout survey buttons instead of widening the frame', () => {
+      expect(source).toMatch(/\.magic-inline-survey-options \{[^}]*flex-wrap: wrap;/)
+    })
+
     it('gives every action the hooks the stage rules target, and a visible name once icon-only', async () => {
       store.commit('updateDiagramType', DiagramType.Sequence)
       const wrapper = mountViewer()
@@ -1568,6 +1574,56 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       expect(wrapper.find('[data-testid="view-source-panel"]').exists()).toBe(true)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith('viewer_source_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
+    })
+
+    // #1600: at 221 px the row still overflowed at stage 3 and the frame cut
+    // off More's neighbours. Spill moves Edit, then Refined, then Fullscreen.
+    it('moves Edit and then Fullscreen out of the row and into the top of More when the row overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 1
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBe('1')
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Edit', 'Source'])
+
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
+      expect(moreMenuLabels(wrapper).slice(0, 3)).toEqual(['Edit', 'Fullscreen', 'Source'])
+    })
+
+    it('runs Edit and Fullscreen from More once they have moved there', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      const emit = vi.spyOn(EventBus, '$emit')
+      await clickMoreItem(wrapper, 'Edit')
+      expect(emit).toHaveBeenCalledWith('edit')
+      emit.mockRestore()
+      await clickMoreItem(wrapper, 'Fullscreen', { clearAnalytics: true })
+      expect(trackAnalyticsEvent).toHaveBeenCalledWith('fullscreen_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
+    })
+
+    it('keeps every control in the row when nothing overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBeUndefined()
     })
   })
 

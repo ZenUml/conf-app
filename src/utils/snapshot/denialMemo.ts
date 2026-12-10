@@ -2,10 +2,11 @@
  * Viewer-backfill snapshot-write denial memo (#387).
  *
  * `viewer_backfill` (SnapshotAttachment.ts's maybeBackfillSnapshot) writes the
- * diagram-source snapshot from the read/viewer surface via the
- * app-authenticated `/forge-upload-attachment` backend. On some pages that
- * app-authenticated write is itself denied (403/401) — verified in production,
- * see issue #387's second comment: this is a content-level permission denial
+ * diagram-source snapshot from the read/viewer surface as the viewer, and
+ * reruns a denied write as the app through the `/forge-upload-attachment`
+ * backend. On some pages that app-authenticated write is itself denied
+ * (403/401) — verified in production, see issue #387's second comment: this
+ * is a content-level permission denial
  * on the APP's write, not the viewing user's read permission, so there is no
  * client-side signal to predict it
  * up front. Without a memo, every view of a permanently-denied page re-attempts
@@ -32,7 +33,11 @@
  * view once the page is published; memoing it would defeat the feature.
  */
 
-const DENIED_KEY_PREFIX = 'zenuml:snapshot:denied:';
+// v2: a denial now means the viewer AND the app (the rerun of the viewer's
+// denied write) were refused. Memos from before, when only the app wrote, are
+// ignored, so editors of a page whose restriction leaves out the app backfill
+// at once instead of after up to 7 days (they expire on their own).
+const DENIED_KEY_PREFIX = 'zenuml:snapshot:denied:v2:';
 const DENIAL_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — long enough to stop the flood, short enough to self-heal
 
 export type KvStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;

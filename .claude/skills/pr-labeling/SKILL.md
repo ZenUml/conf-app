@@ -75,7 +75,8 @@ A decision binds the PR head and a base commit. A `selected` decision stays vali
 | `main` since the decision's base | Result |
 |---|---|
 | A commit touches a file the PR changes, or renames one | Stale |
-| A catalog changed (`IMPACT-MAP.md`, scenario coverage, categories, selectors) | Stale (`stale-policy-or-catalog`) |
+| Categories, policy or selectors changed | Stale (`stale-policy-or-catalog`) |
+| `IMPACT-MAP.md` or scenario coverage changed | Kept only when the change touches none of the decision's pairs: no selected pair's tests, categories, API lanes or map marks changed; no pair, feature or interface was added; no pair gained PR coverage; the PR test project list is the same; and the map names none of the PR's files in a section where it did not before. Otherwise stale (`stale-policy-or-catalog`). Rules: `scripts/test-selection/catalog-carry.mjs` |
 | 300 or more files changed, or the decision is `all` | Stale |
 
 Read the blocking line in the `Select E2E for this PR` job, then act on it:

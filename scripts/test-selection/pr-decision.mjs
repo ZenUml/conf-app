@@ -2,8 +2,9 @@
 import process from 'node:process';
 // PR test decisions are written by repository collaborators, not inferred from labels.
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { existsSync, realpathSync, readFileSync, writeFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { CATEGORIES, CATEGORY_VERSION } from '../../tests/e2e-tests/config/categories.mjs';
@@ -11,6 +12,7 @@ import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../../tests/e2e-tests/config
 import { POLICY_VERSION, EXECUTION_SELECTOR_CATALOG_FINGERPRINT } from './classify.mjs';
 import { selectAgentFloor } from '../e2e-select.mjs';
 import { resolveSelection } from './resolve.mjs';
+import { catalogCarries, currentCatalogPreimage } from './catalog-carry.mjs';
 import { SCENARIO_COVERAGE, SCENARIO_COVERAGE_FINGERPRINT, API_LANES, hasPrCoverage } from '../../tests/e2e-tests/config/scenario-coverage.mjs';
 import { FEATURES, INTERFACES, SCENARIOS, scenarioKey, validScenarios, parseProductImpact, changedProductImpactPairs, PRODUCT_IMPACT_FINGERPRINT, PRODUCT_IMPACT_STRUCTURE, PRODUCT_IMPACT_STRUCTURE_FINGERPRINT } from '../../tests/e2e-tests/config/product-impact.mjs';
 
@@ -55,6 +57,36 @@ export function githubApi(repo) {
     const output = execFileSync('git', ['ls-remote', `${server}/${repo}.git`, ...refs], { cwd: tmpdir(), encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...auth } });
     return new Map(output.split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
   };
+  // The catalog preimage at an older main commit, for per-pair catalog carry
+  // (catalog-carry.mjs). One depth-1 git fetch into a temporary repository
+  // (about 11 s, 59 MB on 2026-12-10), the same token header as lsRemote, and
+  // the old catalog modules run in their own process. Any failure throws, and
+  // the caller treats the decision as stale.
+  // Cached per commit: one run can look up the same decision several times.
+  const catalogs = new Map();
+  call.catalogAt = commit => {
+    if (!catalogs.has(commit)) catalogs.set(commit, loadCatalog(commit));
+    return catalogs.get(commit);
+  };
+  const loadCatalog = async commit => {
+    if (!sha(commit)) throw new Error('Invalid commit');
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    const token = process.env.GH_TOKEN;
+    const key = `http.${server}/.extraheader`;
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(token ? { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: key,
+      GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` } : {}) };
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-'));
+    try {
+      const git = (...args) => execFileSync('git', args, { cwd: dir, env, timeout: 120000, maxBuffer: 256 * 1024 * 1024 });
+      git('init', '-q', '--bare', 'repo.git');
+      execFileSync('git', ['fetch', '-q', '--depth=1', '--no-tags', `${server}/${repo}.git`, commit], { cwd: join(dir, 'repo.git'), env, timeout: 120000 });
+      const tar = execFileSync('git', ['archive', commit, 'tests/e2e-tests/config', 'tests/e2e-tests/tests', 'IMPACT-MAP.md'], { cwd: join(dir, 'repo.git'), env, timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+      mkdirSync(join(dir, 'tree'));
+      execFileSync('tar', ['-x', '-C', join(dir, 'tree')], { input: tar, timeout: 60000 });
+      const script = fileURLToPath(new URL('./catalog-carry.mjs', import.meta.url));
+      return JSON.parse(execFileSync(process.execPath, [script, 'preimage', join(dir, 'tree')], { cwd: dir, encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
   return call;
 }
 
@@ -71,7 +103,7 @@ const PERMISSION_ROUTE = /^\/collaborators\/([^/?]+)\/permission$/;
  */
 export function withOwnPermissionFallback(api, repo) {
   let self;
-  return async (path, ...rest) => {
+  const wrapped = async (path, ...rest) => {
     const match = PERMISSION_ROUTE.exec(path);
     if (!match) return api(path, ...rest);
     try {
@@ -85,6 +117,9 @@ export function withOwnPermissionFallback(api, repo) {
       return { permission };
     }
   };
+  // Local commands judge a catalog carry the same way CI does.
+  if (api.catalogAt) wrapped.catalogAt = api.catalogAt;
+  return wrapped;
 }
 
 async function paginate(api, path) {
@@ -268,7 +303,19 @@ export async function findDecision(api, context) {
     // Editing a decision invalidates it; never revive an older approval.
     if (!decision) return { valid: false, reason: 'edited-or-malformed-decision', comment_id: comment.id };
     const moved = decision.mode === 'selected' && decision.pr_number === context.pr.number && decision.head_sha === context.pr.head.sha && decision.base_sha !== context.pr.base.sha;
-    const result = validateDecision(decision, context, { baseCarries: moved && await baseCarriesOver(api, decision.base_sha, context) });
+    const baseCarries = moved && await baseCarriesOver(api, decision.base_sha, context);
+    let result = validateDecision(decision, context, { baseCarries });
+    // A catalog change on main carries over only when it touches none of the decision's
+    // pairs, judged against the catalog rebuilt at the decision's base (catalog-carry.mjs).
+    // Only on a base that carried over; any loader or rule failure keeps it stale.
+    if (result.reason === 'stale-policy-or-catalog' && baseCarries && typeof api.catalogAt === 'function') {
+      let carry;
+      try { carry = catalogCarries(decision, currentCatalogPreimage(), await api.catalogAt(decision.base_sha), { prPaths: context.paths }); } catch { carry = { carries: false }; }
+      if (carry.carries) {
+        const again = validateDecision({ ...decision, ...catalog }, context, { baseCarries });
+        if (again.valid) result = { ...again, catalog_carried: true };
+      }
+    }
     return { ...result, decision, comment_id: comment.id, author: login, url: comment.html_url };
   }
   return { valid: false, reason: 'missing-collaborator-decision' };

@@ -6,9 +6,11 @@ import { DiagramType } from './Diagram/Diagram';
 // (getAttachmentsV2 / requestConfluence / callRemote) rather than the
 // functions under test, so the real fetchSnapshot/buildSnapshot/uploadSnapshot
 // logic (already covered by SnapshotAttachment.spec.ts) still runs for real
-// here. requestConfluence remains for fetchSnapshot's download GET; callRemote
-// is uploadSnapshot's transport to the /forge-upload-attachment backend.
-const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAnalyticsEvent } = vi.hoisted(() => ({
+// here. requestConfluence serves fetchSnapshot's download GET and the viewer's
+// own POST, which these tests deny, so uploadSnapshot reruns the write as the
+// app through callRemote (/forge-upload-attachment).
+const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAnalyticsEvent, forgeCtx } = vi.hoisted(() => ({
+  forgeCtx: { accountId: 'acc-viewer' as string | undefined },
   mockGetAttachmentsV2: vi.fn(),
   mockRequestConfluence: vi.fn(),
   mockCallRemote: vi.fn(),
@@ -19,12 +21,17 @@ vi.mock('@/model/globals', () => ({
   default: { apWrapper: { getAttachmentsV2: mockGetAttachmentsV2 } },
 }));
 
+vi.mock('@/model/globals/forgeGlobal', () => ({
+  default: { forgeContext: forgeCtx },
+}));
+
 vi.mock('@forge/bridge', () => ({
   requestConfluence: mockRequestConfluence,
 }));
 
 vi.mock('@/utils/requestUtil', () => ({
   callRemote: mockCallRemote,
+  forgeRequest: vi.fn(),
 }));
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -32,6 +39,12 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }));
 
 import { maybeBackfillSnapshot } from './SnapshotAttachment';
+
+// The viewer's own write is denied (403), so the app write under test runs.
+// A GET is fetchSnapshot's download of `downloaded` (none by default).
+let downloaded: unknown;
+const serveDownload = (snapshot: unknown) => { downloaded = snapshot; };
+const userPosts = () => mockRequestConfluence.mock.calls.filter(([, init]) => init?.method === 'POST');
 
 const diagram = { diagramType: DiagramType.Mermaid, mermaidCode: 'graph TD; A-->B', title: 'T' } as any;
 
@@ -53,6 +66,11 @@ describe('maybeBackfillSnapshot', () => {
     mockRequestConfluence.mockReset();
     mockCallRemote.mockReset();
     mockTrackAnalyticsEvent.mockReset();
+    downloaded = undefined;
+    forgeCtx.accountId = 'acc-viewer';
+    mockRequestConfluence.mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === 'POST'
+      ? { ok: false, status: 403, text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}' }
+      : { ok: true, text: async () => JSON.stringify(downloaded) }));
     // The #387 denial memo persists in localStorage across calls by design —
     // clear it between tests so one test's confirmed denial can't leak into
     // another test's assertions about a fresh page.
@@ -65,9 +83,8 @@ describe('maybeBackfillSnapshot', () => {
 
     await maybeBackfillSnapshot(baseOpts());
 
-    // fetchSnapshot's getAttachmentsV2 GET, then uploadSnapshot's backend call
-    // (never requestConfluence — the v1 child/attachment endpoint 404s through
-    // the Forge client proxy regardless of verb; see SnapshotAttachment.uploadSnapshot).
+    // fetchSnapshot's getAttachmentsV2 GET, the viewer's denied POST, then the
+    // app's backend call.
     expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' });
     expect(mockCallRemote).toHaveBeenCalledTimes(1);
     expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
@@ -75,7 +92,7 @@ describe('maybeBackfillSnapshot', () => {
       attachmentName: 'zenuml-12345.json',
       contentType: 'application/json',
     }));
-    expect(mockRequestConfluence).not.toHaveBeenCalled();
+    expect(userPosts()).toHaveLength(1);
     expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_created', expect.objectContaining({
       feature_area: 'macro', surface: 'editor', snapshot_trigger: 'editor_backfill', custom_content_id: '12345',
     }));
@@ -113,7 +130,7 @@ describe('maybeBackfillSnapshot', () => {
       dsl: 'graph TD; A-->B', snapshotAt: '2026-07-01T00:00:00.000Z',
     };
     mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
-    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve(JSON.stringify(existingSnapshot)) });
+    serveDownload(existingSnapshot);
 
     await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page', ccVersion: 5 }));
 
@@ -172,6 +189,20 @@ describe('maybeBackfillSnapshot', () => {
     expect(mockTrackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
   });
 
+  // An anonymous viewer (public page, no accountId) has no user token: the
+  // bridge POST cannot act for them and the app rerun answers 403
+  // no_user_credential. Nothing to write, so nothing is tried or recorded.
+  it('viewer surface: an anonymous viewer attempts no write', async () => {
+    forgeCtx.accountId = undefined;
+    mockGetAttachmentsV2.mockResolvedValue([]);
+
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+
+    expect(userPosts()).toHaveLength(0);
+    expect(mockCallRemote).not.toHaveBeenCalled();
+    expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
   // Editor surface (isDisplayMode: false) keeps its ORIGINAL restriction:
   // cross-page aliases only. A same-page macro already gets a snapshot at
   // save time on every save after the first successful one, so an editor
@@ -194,7 +225,7 @@ describe('maybeBackfillSnapshot', () => {
       dsl: 'graph TD; A-->B', snapshotAt: '2026-07-01T00:00:00.000Z',
     };
     mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
-    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve(JSON.stringify(existingSnapshot)) });
+    serveDownload(existingSnapshot);
 
     await maybeBackfillSnapshot(baseOpts({ ccVersion: 5 }));
 
@@ -213,12 +244,13 @@ describe('maybeBackfillSnapshot', () => {
     // and uploadSnapshot's existence lookup — id 'att-7' means the latter
     // targets an update, not a duplicate create.
     mockGetAttachmentsV2.mockResolvedValue([{ id: 'att-7', _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
-    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve(JSON.stringify(staleSnapshot)) });
+    serveDownload(staleSnapshot);
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-7', versionNumber: 1 });
 
     await maybeBackfillSnapshot(baseOpts({ ccVersion: 5 }));
 
-    expect(mockRequestConfluence).toHaveBeenCalledTimes(1); // fetchSnapshot's download check only
+    expect(mockRequestConfluence.mock.calls[0][0]).toContain('/download/'); // fetchSnapshot's download check
+    expect(userPosts().map(([url]) => url)).toEqual(['/wiki/rest/api/content/host-page/child/attachment/att-7/data']);
     expect(mockCallRemote).toHaveBeenCalledTimes(1);
     expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
       attachmentId: 'att-7', // existing attachment -> update, not a duplicate create
@@ -277,6 +309,19 @@ describe('maybeBackfillSnapshot', () => {
       expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
       expect(mockCallRemote).not.toHaveBeenCalled();
       expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
+    });
+
+    // Before the viewer wrote first, the memo recorded the APP's denial. On a
+    // page whose edit restriction leaves out the app, that memo would keep
+    // its editors from backfilling for up to 7 days after this change.
+    it('ignores a memo recorded when only the app wrote', async () => {
+      window.localStorage.setItem('zenuml:snapshot:denied:host-page', String(Date.now()));
+      mockGetAttachmentsV2.mockResolvedValue([]);
+      mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-1', versionNumber: 1 });
+
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+
+      expect(userPosts()).toHaveLength(1);
     });
 
     it('a 401 on the first view also memoes — the second view attempts nothing', async () => {

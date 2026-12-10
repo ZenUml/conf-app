@@ -227,7 +227,14 @@ export default {
         this.updateCaptureBox();
         this.captureResizeObserver?.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
-          this.captureResizeObserver = new ResizeObserver(() => this.updateCaptureBox());
+          // draw.io refits 100 ms after its own resize sensor; a canvas narrowed by
+          // the docked comments list showed clipped first, then rescaled (F23).
+          // Refit here, before the new size is painted; a no-op when the width
+          // did not change. Not after the reader zoomed or panned.
+          this.captureResizeObserver = new ResizeObserver(() => {
+            if (!this.userMoved) this.graphViewer?.fitGraph?.();
+            this.updateCaptureBox();
+          });
           this.captureResizeObserver.observe(container);
         }
         this.userMoved = false;

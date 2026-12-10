@@ -1920,6 +1920,10 @@ export default {
       if (this.isFullscreenMode || typeof ResizeObserver === 'undefined' || !(root instanceof Element)) return;
       this.headerResizeObserver = new ResizeObserver(() => this.scheduleHeaderLayout());
       this.headerResizeObserver.observe(root);
+      // The docked comments list narrows the surface, not the viewer (F13); its
+      // width is not fed by the header, so observing it cannot feed back.
+      const sidebar = root.querySelector('#zenuml-comments-sidebar');
+      if (sidebar) this.headerResizeObserver.observe(sidebar);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
       this.$nextTick(this.scheduleHeaderLayout);

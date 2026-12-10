@@ -1522,6 +1522,23 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/const root = this\.\$refs\.viewerRoot;[\s\S]*?headerResizeObserver\.observe\(root\)/)
     })
 
+    // F13 (PR #1575 user test): docking the comments list narrows the surface
+    // but not the viewer, so the stage was not measured again and the title
+    // was cut to "Checkout sequ…" while the actions kept their labels.
+    it('measures the header again when the comments list docks beside the surface', async () => {
+      const observed: Element[] = []
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(_cb: () => void) {}
+        observe(el: Element) { observed.push(el) }
+        disconnect() {}
+      })
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      expect(observed).toContain(wrapper.find('#zenuml-comments-sidebar').element)
+      vi.unstubAllGlobals()
+    })
+
     // lite-stg, 2026-10-02: a squeezed row wrapped "Connect to Agent" onto two lines. The title
     // truncates instead.
     it('lets the title give way rather than squeezing the buttons', () => {

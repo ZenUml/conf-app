@@ -609,3 +609,32 @@ describe('ForgeGraphViewer external icons (icons.diagrams.net through the backen
     await expect(awaitExternalIcons(container)).resolves.toBeUndefined();
   });
 });
+
+// F23 (PR #1575 user test): docking the comments list narrowed the canvas, and
+// draw.io refits 100 ms after its resize sensor fires, so the diagram showed
+// clipped behind the list first and was rescaled later. The viewer refits in
+// the resize observer, before the narrower frame is painted.
+describe('ForgeGraphViewer: a narrower canvas refits at once', () => {
+  it('refits when the canvas changes size, unless the reader zoomed or panned', async () => {
+    let resized: (() => void) | null = null
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { resized = cb }
+      observe() {}
+      disconnect() {}
+    })
+    store.state.diagram = { ...NULL_DIAGRAM, diagramType: DiagramType.Graph, graphXml: VALID_XML }
+    // @ts-ignore — DrawIO globals
+    window.mxUtils = { parseXml: vi.fn(() => ({ documentElement: {} })) }
+    const fitGraph = vi.fn()
+    // @ts-ignore — GraphViewer global
+    window.GraphViewer = vi.fn(() => ({ diagrams: [{}], currentPage: 0, fitGraph, graph: { view: { scale: 1 }, getGraphBounds: () => ({ x: 0, y: 0, width: 100, height: 50 }) } }))
+    const wrapper = mount(ForgeGraphViewer, { global: { plugins: [store] } })
+    await vi.waitFor(() => expect(resized).not.toBeNull())
+    resized!()
+    expect(fitGraph).toHaveBeenCalledTimes(1)
+    ;(wrapper.vm as any).userMoved = true
+    resized!()
+    expect(fitGraph).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+})

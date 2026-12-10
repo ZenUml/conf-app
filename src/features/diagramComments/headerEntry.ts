@@ -29,14 +29,15 @@ export function commentModeHintShort(store: CommentsStore | null): string {
   return '';
 }
 
-export type CommentHintForm = 'full' | 'short' | 'icon';
+export type CommentHintForm = 'full' | 'short' | 'icon' | 'none';
 
 /** Width of the narrowest form: 16px icon, 4px gap, "Esc". */
 export const HINT_ICON_WIDTH = (measure: (text: string) => number) => 16 + 4 + measure('Esc');
 
-/** The widest hint form that fits `space` px; the icon form is the floor. */
+/** The widest hint form that fits `space` px; 'none' when not even the icon form fits (never clipped). */
 export function pickCommentHintForm(space: number, full: string, short: string, measure: (text: string) => number): CommentHintForm {
   if (measure(full) <= space) return 'full';
   if (measure(short) <= space) return 'short';
-  return 'icon';
+  if (HINT_ICON_WIDTH(measure) <= space) return 'icon';
+  return 'none';
 }

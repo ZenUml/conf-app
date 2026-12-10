@@ -1609,9 +1609,10 @@ describe('GenericViewer (chrome-less)', () => {
         const vm = wrapper.vm as any
         const root = vm.$refs.viewerRoot as HTMLElement
         Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
-        // The row fits at stage 0 but leaves the title too few characters.
+        // The row fits at stage 0 with room for the icon hint (16 + 4 + 21),
+        // but leaves the title too few characters.
         const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
-          .mockReturnValue({ width: 270 } as DOMRect)
+          .mockReturnValue({ width: 250 } as DOMRect)
         const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
         try {
           vm.headerStage = 0
@@ -1821,6 +1822,48 @@ describe('GenericViewer (chrome-less)', () => {
           const live = wrapper.get('[data-testid="diagram-comments-hint"]')
           expect(live.text()).toBe('Click a point on the diagram to comment · Esc to cancel')
           expect(visible().attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Staging, head f117c3b25: at 300-359 px the stage held while the row
+      // fit, leaving the hint less room than the icon and "Esc", so it showed
+      // clipped. The header now moves up until the icon form fits; when no
+      // stage gives it room, the visible hint is left out (the live region
+      // still announces the full sentence).
+      it('comment mode: the header moves up until the icon and "Esc" fit, and shows no clipped hint when nothing fits', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 1000 })
+        let actionsWidth = 100
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 0
+          comments.state.placing = true
+          await flushPromises()
+          // 20px left at stage 0: less than the icon form (16 + 4 + 21).
+          actionsWidth = 980
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(vm.headerStage).toBeGreaterThan(0)
+          const visible = wrapper.get('[data-testid="diagram-comments-hint-visible"]')
+          expect(visible.text()).toBe('Esc')
+          // No stage leaves room: no visible hint at all, the announcement stays.
+          actionsWidth = 5000
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(false)
+          expect(wrapper.get('[data-testid="diagram-comments-hint"]').text()).toBe('Click a point on the diagram to comment · Esc to cancel')
         } finally {
           ctx.mockRestore()
           rect.mockRestore()

@@ -45,7 +45,7 @@
               <!-- What is seen: the full sentence, a short form, or the icon
                    and "Esc", whichever fits (updateHeaderStage picks it). The
                    live region above keeps the full sentence for screen readers. -->
-              <span v-if="commentEntry && commentHint" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
+              <span v-if="commentEntry && commentHint && commentHintForm !== 'none'" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"
@@ -546,7 +546,7 @@ import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
 import { viewerView } from '@/features/diagramComments/viewerView'
-import { headerComments, commentModeHint, commentModeHintShort, pickCommentHintForm } from '@/features/diagramComments/headerEntry'
+import { headerComments, commentModeHint, commentModeHintShort, pickCommentHintForm, HINT_ICON_WIDTH } from '@/features/diagramComments/headerEntry'
 import CursorArrowRaysIcon from '@heroicons/vue/24/outline/CursorArrowRaysIcon'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
@@ -2037,14 +2037,16 @@ export default {
       // (the list docks, the first comment adds a count) the header moves up
       // to the first stage that fits, never down. Re-picked when it ends.
       if (this.commentHint) {
-        if (titleSpaceAt(this.headerStage) < 0) {
+        // "Fits" includes room for the narrowest hint form (icon + "Esc").
+        const measureHint = (text) => measureLabel(text, 13);
+        const hintFloor = HINT_ICON_WIDTH(measureHint);
+        if (titleSpaceAt(this.headerStage) < hintFloor) {
           const later = [...Array(maxHeaderStage(model) + 1).keys(), ...overflowHeaderStages(model)]
             .filter(s => s > this.headerStage);
-          if (later.length) this.headerStage = later.find(s => titleSpaceAt(s) >= 0) ?? later[later.length - 1];
+          if (later.length) this.headerStage = later.find(s => titleSpaceAt(s) >= hintFloor) ?? later[later.length - 1];
         }
-        // The visible hint takes the widest form that fits; never clipped.
+        // The visible hint takes the widest form that fits, or none; never clipped.
         const space = Math.max(0, Math.floor(titleSpaceAt(this.headerStage)));
-        const measureHint = (text) => measureLabel(text, 13);
         const form = pickCommentHintForm(space, this.commentHint, this.commentHintShort, measureHint);
         if (form !== this.commentHintForm) this.commentHintForm = form;
         return;

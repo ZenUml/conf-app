@@ -103,6 +103,26 @@ describe("React Header — the saved OpenAPI document could not be loaded (01.05
     expect(saveDraftSync).not.toHaveBeenCalled();
   });
 
+  // forge-swagger-editor.ts sets the failed doc and calls updateSpec('') in the
+  // same task; Swagger's spec listeners run synchronously inside updateSpec,
+  // before any store watcher. The empty spec must not become a draft, or Try
+  // again offers to "Restore" an empty document over the saved one.
+  it("the empty spec pushed in the same task as the failure is not kept as a draft", async () => {
+    await renderHeader();
+    const saver = vi.mocked(makeDebouncedDraftSaver).mock.results.at(-1)?.value;
+    for (const listener of window.specListeners!) listener("openapi: 3.0.0\ninfo:\n  title: Swagger Petstore");
+
+    act(() => {
+      const doc = { ...NULL_DIAGRAM, code: "", loadError: { directFetchStatus: "other_error", errorClass: "structured" } } as any;
+      store.state.diagram = doc;
+      (window as any).diagram = doc;
+      (window as any).specContent = "";
+      for (const listener of window.specListeners!) listener("");
+    });
+
+    expect(saver.save).not.toHaveBeenCalled();
+  });
+
   it("Close editor closes; Try again loads again", async () => {
     await renderHeader();
     await loadFails();

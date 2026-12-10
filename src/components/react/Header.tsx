@@ -42,15 +42,15 @@ const Component = ({
   const aiChatWasVisibleRef = useRef(false);
   // Figma 01.05: the saved document did not load (forge-swagger-editor.ts
   // sets diagram.loadError after this Header has mounted). Publish is off and
-  // no draft is written or offered.
+  // no draft is written or offered. Draft checks read the store directly:
+  // Swagger's spec listeners run inside updateSpec, before this watcher fires.
   const [loadFailed, setLoadFailed] = useState(false);
-  const loadFailedRef = useRef(false);
+  const loadFailedNow = () => !!(store.state as any).diagram?.loadError;
 
   useEffect(() => store.watch(
     (state: any) => !!state.diagram?.loadError,
     (failed: boolean) => {
-      if (!failed || loadFailedRef.current) return;
-      loadFailedRef.current = true;
+      if (!failed) return;
       setLoadFailed(true);
       showLoadFailedNotice({
         closeEditor: async () => (await getView()).close(),
@@ -128,7 +128,7 @@ const Component = ({
     // The spec just published; it is not an unsaved change.
     let publishedSpec: string | null = null;
     const isUnsavedSpec = (spec: string) =>
-      !loadFailedRef.current
+      !loadFailedNow()
       && !publishCommitting
       && originalSpec.current !== null
       && spec !== originalSpec.current
@@ -152,7 +152,7 @@ const Component = ({
 
       // Restore prompt if a newer draft is sitting in localStorage.
       const draft = await loadDraft(scope);
-      if (draft && !loadFailedRef.current) {
+      if (draft && !loadFailedNow()) {
         const baseline = originalSpec.current ?? '';
         const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? (window as any).diagram?.updatedAt;
         if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && draft.code !== baseline) {

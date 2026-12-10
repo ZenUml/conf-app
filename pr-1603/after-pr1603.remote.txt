@@ -1,0 +1,9 @@
+remote OK:
+  8 https://conf-stg-lite.zenuml.com/api/targeted-survey
+  1 https://conf-stg-lite.zenuml.com/api/user-cohorts
+  1 https://conf-stg-lite.zenuml.com/api/space-status
+  1 https://conf-stg-lite.zenuml.com/api/diagram-impact
+  1 https://conf-stg-lite.zenuml.com/magic-writeback
+  1 https://conf-stg-lite.zenuml.com/api/diagram-impact/view
+remote FAILED:
+metrics-cache calls: 0

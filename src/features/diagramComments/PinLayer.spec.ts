@@ -200,6 +200,14 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     document.body.appendChild(button)
     key('Enter', button)
     expect(store.state.draftPin).toBeNull()
+    // The Comment button that started comment mode still has focus: its Enter
+    // places the pin instead of leaving the mode.
+    const trigger = document.createElement('button')
+    trigger.dataset.testid = 'comment-trigger'
+    document.body.appendChild(trigger)
+    expect(key('Enter', trigger)).toBe(false)
+    expect(store.state.draftPin).toMatchObject({ x: 50, y: 50 })
+    store.state.draftPin = null
     key('Enter')
     expect(store.state.draftPin).toMatchObject({ x: 50, y: 50 })
     key('ArrowRight')

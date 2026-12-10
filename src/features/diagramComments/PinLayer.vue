@@ -375,12 +375,15 @@ function onKey(event: KeyboardEvent) {
 
 /**
  * N2: comment mode without a pointer. Enter puts the pin at the centre of the
- * part of the drawing in view (a focused button keeps its own Enter); the arrow
+ * part of the drawing in view; the arrow
  * keys then move it, 2% a step, 10% with Shift.
  */
 function placeByKey(event: KeyboardEvent) {
   const draft = store.state.draftPin;
-  if (event.key === 'Enter' && !draft && !(event.target instanceof Element && event.target.closest('button, a, [role="button"]'))) {
+  // A focused button keeps its own Enter, except the Comment button that just
+  // started comment mode: a second Enter there places the pin, not leaves.
+  const control = event.target instanceof Element ? event.target.closest('button, a, [role="button"]') : null;
+  if (event.key === 'Enter' && !draft && (!control || control.matches('[data-testid="comment-trigger"]'))) {
     const seen = clipBox.value && contentBox.value && overlap(clipBox.value, contentBox.value);
     const at = seen && toPercent(contentBox.value!, seen.left + seen.width / 2, seen.top + seen.height / 2);
     if (!at) return;

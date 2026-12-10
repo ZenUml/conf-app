@@ -29,6 +29,7 @@ vi.mock('@/utils/viewerBootstrap', () => ({ bootstrapForgeViewer: vi.fn() }));
 vi.mock('@/EventBus', () => ({ default: { $on: vi.fn() } }));
 
 import { loadDiagram } from './forge-embed-viewer';
+import { loadedCustomContentVersion, resetLoadedCustomContentVersions } from '@/features/feedback/loadedCustomContentVersion';
 
 const CLOUD_ID = '494a0c9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
 const CONTENT_ID = '123456789';
@@ -154,5 +155,24 @@ describe('Embed AutoConvert analytics', () => {
 
     expect(h.loadCustomContentWithOrphanRecovery).toHaveBeenCalledWith('page-1', CONTENT_ID);
     expect(h.trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('Embed loaded diagram version', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetLoadedCustomContentVersions();
+    h.context = { cloudId: CLOUD_ID, extension: { content: { id: 'page-1' }, config: { customContentId: CONTENT_ID } } };
+  });
+
+  // Diagram comment pins record the version they were placed on; without it an
+  // embedded diagram's pins never show "edited" and never follow their element.
+  it('remembers the version of the embedded diagram for diagram comments', async () => {
+    const diagram = { diagramType: DiagramType.Sequence, code: 'A->B: hi' } as Diagram;
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({ customContent: { id: CONTENT_ID, version: { number: 3 }, value: diagram } });
+
+    await loadDiagram();
+
+    expect(loadedCustomContentVersion(CONTENT_ID)).toBe(3);
   });
 });

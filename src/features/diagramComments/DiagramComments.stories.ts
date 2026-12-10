@@ -10,6 +10,8 @@ import { buildCommentAdf } from './commentBody'
 import { createCommentsStore, type CommentsSetup, type CommentsStore } from './commentsStore'
 import { THREAD_STATE_KEY, type ThreadState } from './threadState'
 import PinLayer from './PinLayer.vue'
+import DiagramCommentEntry from './DiagramCommentEntry.vue'
+import { commentModeHint } from './headerEntry'
 import CommentsModal from './CommentsModal.vue'
 import type { CommentsModalContext, DiagramSnapshot } from './commentsModal'
 
@@ -141,16 +143,23 @@ function macroStory(args: MacroArgs): StoryObj {
       return { store: markRaw(store) }
     }],
     render: (_a, { loaded }) => ({
-      components: { FeedbackHost, PinLayer },
+      components: { FeedbackHost, PinLayer, DiagramCommentEntry },
       setup: () => ({
         store: loaded.store as CommentsStore,
+        hint: () => commentModeHint(loaded.store as CommentsStore),
         context: storyFeedbackContext('viewer'),
         openModal: (view: unknown) => { modalCalls.push(view); console.info('[story] open the comments modal', view) },
         openInConfluence: (id: unknown) => console.info('[story] open in Confluence', id),
       }),
       template: `
         <div style="width:100vw;height:100vh;box-sizing:border-box;border:1px solid #dcdfe4;background:#fff;display:flex;flex-direction:column;font-family:-apple-system,Segoe UI,sans-serif">
-          <div style="padding:10px 14px;font-weight:600;color:#172b4d;font-size:14px">Checkout — order flow</div>
+          <!-- The viewer header row (GenericViewer .viewer-edge-top), Figma 07.10:
+               title or comment-mode hint on the left, the Comment button at the end. -->
+          <div data-testid="story-header" :style="{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', height: '40px', boxSizing: 'border-box', padding: '6px 12px', borderBottom: '1px solid #E5E7EB', background: hint() ? '#e9f2ff' : '#fff' }">
+            <span role="status" aria-live="polite" data-testid="diagram-comments-hint" style="font-size:13px;font-weight:500;color:#0055cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ hint() }}</span>
+            <span v-if="!hint()" style="font-weight:600;color:#172b4d;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">Checkout — order flow</span>
+            <DiagramCommentEntry v-if="store.canComment" :store="store" />
+          </div>
           <div class="viewer-body" style="flex:1;min-height:0;display:flex">
             <div class="viewer-surface" style="flex:1;min-width:0;position:relative">
               <div class="diagram-viewport" style="position:absolute;inset:0 0 8px 0">
@@ -227,7 +236,32 @@ export const A_ReaderWithoutCommentPermission: StoryObj = {
 }
 
 /** B · Comment mode: blue frame, hint pill, other pins dim. */
-export const B_CommentMode = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() })
+export const B_CommentMode = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() }),
+  // Figma 07.10: the hint is in the header row, nothing of ours sits on the drawing but the frame.
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findByTestId('diagram-comments-hint')).toHaveTextContent('Click a point on the diagram to comment · Esc to cancel')
+    const header = canvas.getByTestId('story-header').getBoundingClientRect()
+    const hint = canvas.getByTestId('diagram-comments-hint').getBoundingClientRect()
+    await expect(hint.bottom).toBeLessThanOrEqual(header.bottom)
+    await expect(canvas.getByTestId('comment-trigger')).toHaveAttribute('aria-pressed', 'true')
+  },
+}
+
+/** A · Narrow macro (320 px): the Comment button keeps one line and its size; the title truncates first. */
+export const A_NarrowMacro = {
+  ...macroStory({ setup: baseSetup(), width: 320, height: 420 }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    const trigger = await canvas.findByTestId('comment-trigger')
+    const box = trigger.getBoundingClientRect()
+    await expect(box.height).toBe(28)
+    const header = canvas.getByTestId('story-header')
+    const title = Array.from(header.querySelectorAll('span')).find(el => el.textContent?.includes('Checkout'))!
+    await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
+  },
+}
 
 /** B · One click dropped the pin; the composer opens beside it with the creator mentioned (removable). */
 export const B_Composer = {

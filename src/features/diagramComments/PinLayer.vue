@@ -1,12 +1,8 @@
 <template>
   <div class="dc-layer" data-testid="diagram-comments-layer">
-    <!-- B: comment mode frames the diagram window; zoom and pan still work. -->
-    <template v-if="framing && clipBox">
-      <div class="dc-frame" data-testid="diagram-comments-frame" :style="boxStyle(clipBox)"></div>
-      <div class="dc-hint" role="status" data-testid="diagram-comments-hint" :style="hintStyle(clipBox)">
-        {{ store.state.moving ? 'Click the new spot for this pin · Esc to cancel' : 'Click anywhere on the diagram to comment · Esc to cancel' }}
-      </div>
-    </template>
+    <!-- B: comment mode frames the diagram window; zoom and pan still work.
+         The hint is in the viewer header, off the drawing (Figma 07.10). -->
+    <div v-if="framing && clipBox" class="dc-frame" data-testid="diagram-comments-frame" :style="boxStyle(clipBox)"></div>
 
     <template v-if="contentBox && clipBox">
       <CommentPin
@@ -390,15 +386,11 @@ function boxStyle(box: Box) {
   return { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` };
 }
 
-function hintStyle(box: Box) {
-  return { left: `${box.left + box.width / 2}px`, top: `${box.top + box.height - 12}px` };
-}
 </script>
 
 <style scoped>
 .dc-layer { position: fixed; inset: 0; z-index: 10003; pointer-events: none; }
 .dc-frame { position: fixed; box-sizing: border-box; border: 2px solid #0c66e4; border-radius: 4px; pointer-events: none; }
-.dc-hint { position: fixed; transform: translate(-50%, -100%); padding: 6px 12px; border-radius: 14px; background: #172b4d; color: #fff; font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; }
 .dc-card-place { position: fixed; z-index: 10004; pointer-events: auto; }
 .dc-list-docked { margin-right: 32px; } /* clear of the Comment and Report a bug edge buttons */
 .dc-card-scroll { overflow-y: auto; box-sizing: border-box; }

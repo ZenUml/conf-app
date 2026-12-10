@@ -48,6 +48,7 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }))
 
 import store from '@/model/store2'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 import { installFeedbackHost } from './mountFeedback'
 
 const viewer = (extra: Record<string, unknown> = {}) => ({
@@ -76,6 +77,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     confluence.operations = [{ operation: 'create', targetType: 'comment' }]
     confluence.request.mockClear()
     track.mockClear()
+    headerComments.value = null
     ;(store.state as any).diagramAttribution = { customContentId: '9', createdByAccountId: 'creator-1' }
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -86,6 +88,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(flag.read).toHaveBeenCalledTimes(1)
     expect(comments.loaded).toBe(0)
     expect(comments.start).not.toHaveBeenCalled()
+    expect(headerComments.value).toBeNull()
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
   })
@@ -99,12 +102,14 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
   })
 
-  it('flag on and the reader may comment: comments start, Comment appears and Feedback becomes "Report a bug"', async () => {
+  it('flag on and the reader may comment: comments start, the header gets the Comment button and Feedback becomes "Report a bug"', async () => {
     flag.on = true
     installFeedbackHost(viewer())
     await settle()
     expect(comments.start).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('[data-testid="comment-trigger"]')).not.toBeNull()
+    // The viewer header shows the Comment button (Figma 07.10); not the feedback host.
+    expect(headerComments.value?.canComment).toBe(true)
+    expect(document.querySelector('#zenuml-feedback-host [data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Report a bug')
   })
 

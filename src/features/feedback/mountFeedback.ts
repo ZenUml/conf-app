@@ -10,6 +10,7 @@ import { createFeedbackTransport } from './feedbackTransport'
 import { registerAnalyticsSuperProperties } from '@/utils/analytics/trackAnalyticsEvent'
 import type { FeedbackContext } from './feedbackSession'
 import type { CommentsStore } from '@/features/diagramComments/commentsStore'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 
 const HOST_ID = 'zenuml-feedback-host'
 
@@ -27,7 +28,11 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
     // A permission-read failure is reported inside the gate. Anything else that
     // rejects (a chunk that failed to load) leaves comments off and is logged.
     void offerDiagramComments(forgeContext).then(
-      started => { comments.value = started },
+      started => {
+        comments.value = started
+        // The viewer header shows the Comment button (Figma 07.10).
+        if (started?.canComment) headerComments.value = started
+      },
       error => console.error('[diagram comments] not started', error),
     )
   }

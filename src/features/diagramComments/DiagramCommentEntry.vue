@@ -1,11 +1,12 @@
 <template>
-  <div class="comment-edge" :class="{ 'comment-edge--on': active }" data-testid="comment-edge">
+  <div class="comment-entry" :class="{ 'comment-entry--on': active }" data-testid="comment-entry">
     <button
       data-testid="comment-trigger"
       class="comment-trigger"
       type="button"
-      :aria-label="store.setup.pins ? (store.state.placing ? 'Leave comment mode' : 'Comment (C)') : 'Comments'"
+      :aria-label="label"
       :aria-pressed="store.setup.pins ? (store.state.placing ? 'true' : 'false') : undefined"
+      title="Comment (C)"
       @click="onComment"
     >
       <ChatBubbleLeftRightIcon aria-hidden="true" />
@@ -17,6 +18,7 @@
       class="comment-count"
       data-testid="comment-count"
       :aria-label="`${count} open ${count === 1 ? 'comment' : 'comments'}: show all`"
+      :aria-pressed="store.state.listOpen ? 'true' : 'false'"
       @click="store.state.listOpen = !store.state.listOpen"
     >
       {{ count }}
@@ -25,9 +27,10 @@
 </template>
 
 <script setup lang="ts">
-// The Comment button on the viewer's right edge, above "Report a bug" (#1047).
-// Pinned types: it starts and leaves comment mode (or press C); the count
-// beside it opens the list. OpenAPI and AsyncAPI: it opens the list.
+// The Comment button at the end of the viewer header row (Figma Conf App 07.10,
+// F15 group). It never covers the diagram, never grows on hover and stays
+// visible at rest. Pinned types: it starts and leaves comment mode (or press
+// C); the count beside it opens the list. OpenAPI and AsyncAPI: it opens the list.
 import { computed } from 'vue';
 import ChatBubbleLeftRightIcon from '@heroicons/vue/24/outline/ChatBubbleLeftRightIcon';
 import type { CommentsStore } from './commentsStore';
@@ -36,6 +39,10 @@ const props = defineProps<{ store: CommentsStore }>();
 
 const count = computed(() => props.store.open.value.length);
 const active = computed(() => props.store.state.placing || props.store.state.listOpen);
+const label = computed(() => {
+  const base = props.store.setup.pins ? (props.store.state.placing ? 'Leave comment mode' : 'Comment (C)') : 'Comments';
+  return count.value > 0 ? `${base}, ${count.value} open` : base;
+});
 
 function onComment() {
   if (props.store.setup.pins) props.store.togglePlacing();
@@ -44,16 +51,14 @@ function onComment() {
 </script>
 
 <style scoped>
-/* Same shape as the feedback edge (FeedbackHost.vue), one button above it. */
-.comment-edge { position: fixed; z-index: 10002; right: 0; top: calc(50% - 68px); height: 40px; display: flex; justify-content: flex-end; align-items: center; }
-.comment-trigger { width: 32px; height: 40px; padding: 0 0 0 8px; border: 0; border-radius: 6px 0 0 6px; background: #4b5563; color: #fff; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; transition: width 150ms ease; cursor: pointer; display: flex; flex: none; align-items: center; gap: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.20); }
+/* Fixed size: the same width at rest, on hover and in comment mode. */
+.comment-entry { display: inline-flex; flex: none; align-items: stretch; height: 28px; white-space: nowrap; }
+.comment-trigger, .comment-count { box-sizing: border-box; height: 28px; margin: 0; border: 1px solid #dcdfe4; background: #fff; color: #44546f; font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.comment-trigger { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border-radius: 6px; }
 .comment-trigger svg { width: 16px; height: 16px; flex: none; }
-.comment-label { white-space: nowrap; opacity: 0; transition: opacity 150ms ease; }
-.comment-edge:hover .comment-trigger, .comment-trigger:focus-visible { width: 108px; }
-.comment-edge:hover .comment-label, .comment-trigger:focus-visible .comment-label { opacity: 1; }
-.comment-edge--on .comment-trigger { background: #0c66e4; }
-.comment-count { position: absolute; left: -10px; top: -6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border: 2px solid #fff; border-radius: 9px; background: #0c66e4; color: #fff; font: 700 10px/14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: pointer; transition: left 150ms ease; }
-.comment-edge:hover .comment-count { left: -86px; }
-.comment-trigger:focus-visible, .comment-count:focus-visible { outline: 0; box-shadow: 0 2px 8px rgba(0,0,0,.20), inset 0 0 0 2px #fff, inset 0 0 0 4px #2563eb; }
-@media (prefers-reduced-motion: reduce) { .comment-trigger, .comment-label, .comment-count { transition: none; } }
+.comment-count { min-width: 28px; padding: 0 8px; border-left: 0; border-radius: 0 6px 6px 0; font-weight: 700; font-size: 12px; }
+.comment-entry:has(.comment-count) .comment-trigger { border-radius: 6px 0 0 6px; }
+.comment-trigger:hover, .comment-count:hover { background: #f1f2f4; }
+.comment-entry--on .comment-trigger[aria-pressed="true"], .comment-count[aria-pressed="true"] { background: #0c66e4; border-color: #0c66e4; color: #fff; }
+.comment-trigger:focus-visible, .comment-count:focus-visible { outline: 2px solid #0c66e4; outline-offset: 1px; }
 </style>

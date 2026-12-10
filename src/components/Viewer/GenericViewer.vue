@@ -10,6 +10,13 @@
          "Submit a ticket" error panel here. -->
     <!-- Embed/portal hosts request a chrome-less surface — render the diagram only. -->
     <template v-if="!isDisplayMode || hideHeader">
+      <!-- Diagram comments (Figma 07.10): with no header row, a 32px strip
+           above the drawing holds the Comment button and the comment-mode
+           hint. Only once comments have started (flag on, reader may comment). -->
+      <div v-if="commentEntry && isDisplayMode" class="viewer-comment-strip" :class="{ 'viewer-comment-strip--commenting': !!commentHint }" data-testid="viewer-comment-strip">
+        <span class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint">{{ commentHint }}</span>
+        <DiagramCommentEntry :store="commentEntry" class="viewer-act-comment" />
+      </div>
       <div class="screen-capture-content" ref="captureNode" :class="{'w-full': isWide, 'screen-capture-content--uncapped': fullscreenUncappedDiagram}">
         <slot></slot>
       </div>
@@ -28,8 +35,12 @@
                collapse in stages as the title runs out of room — see
                updateHeaderStage() and src/utils/viewerHeaderLayout.ts; the
                stage is published as data-stage on .viewer-frame. -->
-          <div class="viewer-edge-top" :style="headerTitleSpace == null || isFullscreenMode ? null : { '--viewer-title-max': `${headerTitleSpace}px` }">
+          <div class="viewer-edge-top" :class="{ 'viewer-edge-top--commenting': !!commentHint }" :style="headerTitleSpace == null || isFullscreenMode ? null : { '--viewer-title-max': `${headerTitleSpace}px` }">
             <div class="viewer-title-area">
+              <!-- Diagram comments (Figma 07.10): in comment mode the title
+                   area is the hint bar. The live region exists from the start
+                   so the hint is announced when comment mode starts. -->
+              <span v-if="commentEntry" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint">{{ commentHint }}</span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"
@@ -274,6 +285,9 @@
                 </svg>
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
+              <!-- Diagram comments (Figma 07.10): last in the row, visible at
+                   rest, fixed width; the title truncates first. -->
+              <DiagramCommentEntry v-if="commentEntry" :store="commentEntry" class="viewer-act-comment" />
             </div>
           </div>
 
@@ -522,11 +536,12 @@
 import {trackEvent} from "@/utils/window";
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/analytics/trackAnalyticsEvent";
 
-import { computed, markRaw } from 'vue'
+import { computed, defineAsyncComponent, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
 import { viewerView } from '@/features/diagramComments/viewerView'
+import { headerComments, commentModeHint } from '@/features/diagramComments/headerEntry'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";
@@ -774,6 +789,8 @@ export default {
     };
   },
   components: {
+    // Loaded only once diagram comments have started (headerComments set).
+    DiagramCommentEntry: defineAsyncComponent(() => import('@/features/diagramComments/DiagramCommentEntry.vue')),
     SyncStatusIcon,
     Debug,
     ExportModal,
@@ -792,6 +809,18 @@ export default {
     LicenseNoticeStrip,
   },
   computed: {
+    // Diagram comments in the header (Figma 07.10): null unless comments
+    // started for a reader who may comment; never in Fullscreen.
+    commentEntry() {
+      const entry = headerComments.value;
+      return entry && entry.canComment && !this.isFullscreenMode ? entry : null;
+    },
+    commentHint() {
+      return commentModeHint(this.commentEntry);
+    },
+    commentCount() {
+      return this.commentEntry ? this.commentEntry.open.value.length : 0;
+    },
     ...mapState({
       diagramType: state => state.diagram.diagramType,
       diagram: state => state.diagram,
@@ -832,7 +861,8 @@ export default {
     // Anything that changes the header's content without resizing the viewer.
     headerLayoutSignature() {
       return JSON.stringify([this.title, this.headerModel, this.showAgentLinkConnect,
-        this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed]);
+        this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed,
+        ...(this.commentEntry ? [this.commentCount, !!this.commentHint] : [])]);
     },
     moreMenuEntries() {
       return moreMenuItems({
@@ -3168,9 +3198,17 @@ export default {
    macro, or an open header menu (headerRevealed). The page navigation and a
    pressed Refined toggle stay visible at rest. Opacity only — a hidden control still takes focus, which reveals. */
 .viewer-top-actions > * { transition: opacity 200ms ease; }
-.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
+.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned):not(.viewer-act-comment) {
   opacity: 0;
 }
+/* Diagram comments (Figma 07.10). Comment mode: the title area becomes the
+   hint bar; the hint is empty (and takes no room) outside comment mode. */
+.viewer-comment-hint:empty { display: none; }
+.viewer-comment-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
+.viewer-edge-top--commenting { background: #e9f2ff; }
+.viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint) { display: none; }
+.viewer-comment-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; box-sizing: border-box; padding: 2px 8px; }
+.viewer-comment-strip--commenting { background: #e9f2ff; }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:
    Refined, page nav, slot actions, Source, Connect MCP, |, More,
    Edit, Fullscreen. */

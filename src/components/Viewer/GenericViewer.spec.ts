@@ -1,5 +1,6 @@
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
-import { h, ref } from 'vue'
+import { computed, h, markRaw, reactive, ref } from 'vue'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -1537,6 +1538,95 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       expect(observed).toContain(wrapper.find('#zenuml-comments-sidebar').element)
       vi.unstubAllGlobals()
+    })
+
+    // Figma Conf App 07.10 (PR #1575, F15 group): the Comment button and the
+    // comment-mode hint live in the header row, never on the drawing.
+    describe('diagram comments in the header (07.10)', () => {
+      const fakeComments = (over: Record<string, unknown> = {}) => markRaw({
+        canComment: true,
+        setup: { pins: true },
+        state: reactive({ placing: false, moving: false, listOpen: false }),
+        open: computed(() => [{}, {}, {}]),
+        togglePlacing: vi.fn(),
+        ...over,
+      }) as any
+      afterEach(() => { headerComments.value = null })
+
+      it('flag off (no comments started): no Comment button, no hint, no strip, same header as before', async () => {
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="diagram-comments-hint"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-edge-top').classes()).not.toContain('viewer-edge-top--commenting')
+        const chromeless = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(chromeless)
+        expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
+      })
+
+      it('comments started: the Comment button ends the actions row, named with the count', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const actions = wrapper.get('.viewer-top-actions').element
+        expect(actions.lastElementChild?.classList.contains('viewer-act-comment')).toBe(true)
+        expect(wrapper.get('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C), 3 open')
+        expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('3')
+        // Visible at rest: excluded from the hover-only reveal rule.
+        expect(source).toMatch(/:not\(\.viewer-act-comment\) \{\s*opacity: 0;/)
+      })
+
+      it('a reader who may not comment gets nothing in the header', async () => {
+        headerComments.value = fakeComments({ canComment: false })
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        expect(wrapper.find('.viewer-act-comment').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="diagram-comments-hint"]').exists()).toBe(false)
+      })
+
+      it('comment mode: the title area becomes the hint, in a live region that exists before the mode starts', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        const hint = wrapper.get('[data-testid="diagram-comments-hint"]')
+        expect(hint.attributes('role')).toBe('status')
+        expect(hint.text()).toBe('')
+        comments.state.placing = true
+        await flushPromises()
+        expect(hint.text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+        expect(wrapper.get('.viewer-edge-top').classes()).toContain('viewer-edge-top--commenting')
+        comments.state.moving = true
+        await flushPromises()
+        expect(hint.text()).toBe('Click the new spot for this pin · Esc to cancel')
+      })
+
+      it('no header row (chrome-less): a 32px strip holds the button and the hint', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="viewer-comment-strip"] [data-testid="comment-trigger"]').exists()).toBe(true)
+        expect(source).toMatch(/\.viewer-comment-strip \{[^}]*height: 32px;/)
+      })
+
+      it('a new count measures the header again (the title gives way first)', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        const before = (wrapper.vm as any).headerLayoutSignature
+        headerComments.value = fakeComments({ open: computed(() => Array(12).fill({})) })
+        await flushPromises()
+        expect((wrapper.vm as any).headerLayoutSignature).not.toBe(before)
+      })
     })
 
     // lite-stg, 2026-10-02: a squeezed row wrapped "Connect to Agent" onto two lines. The title

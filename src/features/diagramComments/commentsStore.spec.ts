@@ -107,6 +107,20 @@ describe('loading', () => {
     expect(store.pinned.value.map(t => t.root.id)).toEqual(['1'])
   })
 
+  it('a stale pin says why: another diagram version wins over another Mermaid layout', async () => {
+    confluence([
+      thread('1', '9', '&px=10&py=10&dv=4&ml=r'),
+      thread('22', '9', '&px=10&py=10&dv=3'),
+      thread('333', '9', '&px=10&py=10&dv=3&ml=r'),
+      thread('4444', '9', '&px=10&py=10&dv=4'),
+    ])
+    const store = createCommentsStore(setup())
+    await store.load()
+    expect(store.view.value.map(t => [t.root.id, t.staleReason])).toEqual([
+      ['1', 'layout'], ['22', 'version'], ['333', 'version'], ['4444', null],
+    ])
+  })
+
   it('a moved pin overrides the position in the link', async () => {
     confluence([thread('1', '9', '&px=10&py=10&dv=3')], { threads: { 1: { pin: { x: 70, y: 30, dv: 4 } } } })
     const store = createCommentsStore(setup())

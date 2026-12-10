@@ -51,6 +51,8 @@ export interface ViewThread extends DiagramThread {
   resolved: boolean;
   /** Placed on another diagram version or layout: drawn amber and dashed, with a notice. */
   stale: boolean;
+  /** Why it is stale: the diagram changed since, or it was placed in the other Mermaid layout. */
+  staleReason: 'version' | 'layout' | null;
   /** Placed on another draw.io page: listed, not drawn here. */
   elsewhere: boolean;
 }
@@ -88,11 +90,11 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
       const entry = state.threadState.threads[thread.root.id] ?? {};
       const pin = setup.pins ? (entry.pin ?? thread.root.pin) : null;
       const elsewhere = !!pin && (pin.graphPage ?? 0) !== (setup.graphPage ?? 0);
-      const stale = !!pin && (
-        (pin.dv !== undefined && setup.diagramVersion !== undefined && pin.dv !== setup.diagramVersion)
-        || !!pin.refined !== !!setup.refined
-      );
-      return { ...thread, pin, resolved: !!entry.resolved, stale, elsewhere };
+      const staleReason = !pin ? null
+        : pin.dv !== undefined && setup.diagramVersion !== undefined && pin.dv !== setup.diagramVersion ? 'version'
+          : !!pin.refined !== !!setup.refined ? 'layout'
+            : null;
+      return { ...thread, pin, resolved: !!entry.resolved, stale: !!staleReason, staleReason, elsewhere };
     }),
   );
   const open = computed(() => view.value.filter(t => !t.resolved));

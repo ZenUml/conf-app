@@ -290,6 +290,22 @@ export const E_Stale = {
   },
 }
 
+/** E · Placed in the other Mermaid layout (same diagram version): amber pin, and the notice names the layout, not an edit. */
+export const E_StaleOtherLayout = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 900,
+    height: 420,
+    stubOpts: { state: { threads: {} }, comments: [root('5', 'maria', 500, 'Should charge be idempotent on retry?', '&px=60&py=47&dv=4&ml=r')] },
+    prepare: s => s.select('5'),
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    const note = await canvas.findByTestId('diagram-comment-stale')
+    await waitFor(() => expect(note.textContent).toContain('Placed in the Refined layout'))
+  },
+}
+
 /** F · A small macro: pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
 export const F_SmallMacro = {
   ...macroStory({ setup: baseSetup(), width: 440, height: 280 }),

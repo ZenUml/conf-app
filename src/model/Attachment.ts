@@ -95,7 +95,7 @@ interface AttachmentMeta {
  * attachment. `uri` is the v1 POST target. Shared by the user-side upload and
  * the app-side fallback so both agree on the destination.
  */
-interface UploadTarget {
+export interface UploadTarget {
   isUpdate: boolean;
   uri: string;
   attachmentId?: string;
@@ -549,18 +549,12 @@ async function renderAttachmentPng(
 }
 
 /**
- * POST the rendered PNG to Confluence as the *viewing user* (the
+ * POST a file to Confluence as the *viewing user* (the
  * `@forge/bridge.requestConfluence` path). Throws `AttachmentUploadHttpError`
  * on a non-2xx response — including the `viewer can't write` 401/403 that the
- * app-side fallback recovers (issue #166).
+ * PNG's app-side fallback recovers (issue #166).
  */
-async function postAttachmentAsUser(
-  attachmentName: string,
-  uri: string,
-  effectiveHash: string,
-  blob: Blob,
-): Promise<ApiResponse> {
-  const file = new File([blob], attachmentName, { type: 'image/png' });
+export async function postAttachmentAsUser(uri: string, effectiveHash: string, file: File): Promise<ApiResponse> {
   return await makeRequest(buildPostRequestToUploadAttachment(uri, effectiveHash, file));
 }
 
@@ -633,7 +627,7 @@ export function attachmentNameByIdentifier(id: string): string {
  * We surface this as a typed error so the outer catch can handle it without
  * re-throwing (draft pages are expected — not a bug).
  */
-class DraftPageError extends Error {
+export class DraftPageError extends Error {
   constructor(body: string) {
     super(`Attachment upload skipped — page is a draft: ${body}`);
     this.name = 'DraftPageError';
@@ -863,7 +857,7 @@ async function findAttachmentViaV2(
  * (previously only the new-attachment path looked, so wrapped-403s on updates
  * slipped through uncaught).
  */
-function parseUploadResult(
+export function parseUploadResult(
   response: ApiResponse,
   target: UploadTarget,
   effectiveHash: string,
@@ -1240,7 +1234,9 @@ async function createAttachmentIfContentChanged(
       // Only a denied data POST can rerun the whole write as the app.
       let stage: 'post' | 'put' = 'post';
       const postAndParse = async (t: UploadTarget): Promise<AttachmentMeta> =>
-        parseUploadResult(await postAttachmentAsUser(attachmentName, t.uri, effectiveHash, blob), t, effectiveHash);
+        parseUploadResult(
+          await postAttachmentAsUser(t.uri, effectiveHash, new File([blob], attachmentName, { type: 'image/png' })),
+          t, effectiveHash);
       try {
         try {
           attachmentMeta = await postAndParse(target);

@@ -192,12 +192,11 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
       // Two expected outcomes are skips, not failures:
       // - 404: the page is not published yet (draft); the save-path/backfill
       //   self-heals after publish.
-      // - 401/403: the upload runs as the APP, and the app has no attachment
-      //   permission on this page (page restriction or space setting).
-      //   Production reason: "PermissionException: User not permitted to create
-      //   attachments for content" (#1130). The user's own edit permission does
-      //   not cover the app, so this is a site setting, the same no_write_permission
-      //   the viewer backfill already skips.
+      // - 401/403: the writer (the editor, or the app when the editor cannot
+      //   edit the page) has no attachment permission on this page (page
+      //   restriction or space setting). Production reason: "PermissionException:
+      //   User not permitted to create attachments for content" (#1130). This is
+      //   a site setting, the same no_write_permission the viewer backfill skips.
       //   Only a Confluence PermissionException proves that denial: the backend
       //   also answers 401 when the Forge system token or context is missing,
       //   and 403 when the user read check failed (even on an upstream 5xx).

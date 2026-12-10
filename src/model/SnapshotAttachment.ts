@@ -26,7 +26,17 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import { callRemote } from '@/utils/requestUtil';
-import { extractConfluenceMessage, parseConfluenceErrorClass } from '@/model/Attachment';
+import {
+  buildAttachmentBasePath,
+  DraftPageError,
+  extractConfluenceMessage,
+  parseConfluenceErrorClass,
+  parseUploadResult,
+  postAttachmentAsUser,
+  type UploadTarget,
+} from '@/model/Attachment';
+import forgeGlobal from '@/model/globals/forgeGlobal';
+import { canEditPage } from '@/features/titleDraft/canEdit';
 import { isSnapshotWriteDenied, markSnapshotWriteDenied } from '@/utils/snapshot/denialMemo';
 
 const SNAPSHOT_TYPES: ReadonlyArray<DiagramType> = [
@@ -100,14 +110,13 @@ function jsonToBase64(snapshot: DiagramSnapshotV1): Promise<string> {
 /**
  * Upload (create-or-replace) the snapshot as a page attachment.
  *
- * Root cause (verified in production 2026-07-18, page 2935849027): the v1
- * `child/attachment` endpoint is unreachable through the client-side Forge
- * `requestConfluence` proxy at all — PUT (attempt 1) and POST (attempt 2, PR
- * #352) BOTH 404'd, while the sibling PNG attachment (Attachment.ts) succeeded
- * on the same save via the app-authenticated `/forge-upload-attachment`
- * backend. The v2 API has no attachment-upload endpoint either, so that
- * backend is the only path — mirror `uploadAttachmentViaApp` (Attachment.ts)
- * exactly: same endpoint, same callRemote shape, JSON payload instead of PNG.
+ * A viewer who can edit the page writes as themselves, through the same
+ * `requestConfluence` POST the PNG backup uses (Attachment.ts). Anyone else
+ * writes through the app-authenticated `/forge-upload-attachment` backend. A
+ * page whose edit restriction leaves out the app denies the app's write with
+ * 403 PermissionException while its editors can still attach (lite-stg
+ * 2026-12-10: same view, user PNG POST 200, app snapshot POST 403), so writing
+ * as the app alone left those pages, and copies of them, without a snapshot.
  *
  * Throws on any failure — every caller wraps this so a snapshot write never
  * fails the surrounding save/render.
@@ -138,6 +147,18 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
   // deterministic from ccVersion (never Date.now()/random) so re-uploads of
   // the same version are idempotent and inspectable.
   const hash = `snapshot-v1-cc${snapshot.ccVersion ?? 0}`;
+
+  const accountId = forgeGlobal.forgeContext?.accountId;
+  if (accountId && await canEditPage(pageId, accountId)) {
+    const base = buildAttachmentBasePath(pageId);
+    const target: UploadTarget = attachmentId
+      ? { isUpdate: true, attachmentId, versionNumber, uri: `${base}/${attachmentId}/data` }
+      : { isUpdate: false, versionNumber, uri: base };
+    const file = new File([JSON.stringify(snapshot)], name, { type: 'application/json' });
+    parseUploadResult(await postAttachmentAsUser(target.uri, hash, file), target, hash);
+    return;
+  }
+
   const dataBase64 = await jsonToBase64(snapshot);
 
   let raw: unknown;
@@ -178,11 +199,12 @@ export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1
  * (see the module header), so the two normal outcomes below should not pollute
  * the `snapshot_create_failed` error signal:
  *
- * - `no_write_permission` (401/403): the app-auth upload was denied — typically
+ * - `no_write_permission` (401/403): the upload was denied — typically
  *   a read-only viewer with no attachment-write permission. This is the
  *   #211/#162 "viewer-triggered uploads are unreliable" case the original plan
  *   avoided by writing only from permission-guaranteed surfaces.
- * - `page_not_published` (404): the host page is an unpublished draft, so there
+ * - `page_not_published` (404, or the draft answer a user write gets as a
+ *   200-wrapped 404): the host page is an unpublished draft, so there
  *   is nothing to attach to yet; the save-path/backfill self-heals after
  *   publish (same benign 404 the PNG backup recovers from).
  *
@@ -231,7 +253,7 @@ export function snapshotSkipReason(
   const err = e as { status?: number; cause?: { status?: number } } | undefined;
   const status = err?.status ?? err?.cause?.status;
   if (status === 401 || status === 403) return 'no_write_permission';
-  if (status === 404) return 'page_not_published';
+  if (status === 404 || e instanceof DraftPageError) return 'page_not_published';
   return undefined;
 }
 

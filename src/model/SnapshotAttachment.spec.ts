@@ -2,14 +2,24 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
 import { RemoteCallError } from '@/utils/remoteCallError';
 
-const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrack } = vi.hoisted(() => {
+const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrack, mockCanEditPage } = vi.hoisted(() => {
   return {
     mockGetAttachmentsV2: vi.fn(),
     mockRequestConfluence: vi.fn(),
     mockCallRemote: vi.fn(),
     mockTrack: vi.fn(),
+    mockCanEditPage: vi.fn(),
   };
 });
+
+vi.mock('@/features/titleDraft/canEdit', () => ({
+  canEditPage: mockCanEditPage,
+}));
+
+vi.mock('@/model/globals/forgeGlobal', () => ({
+  default: { forgeContext: { accountId: 'acc-viewer' } },
+  getContext: vi.fn(),
+}));
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: mockTrack,
@@ -102,6 +112,77 @@ describe('uploadSnapshot', () => {
     mockRequestConfluence.mockReset();
     mockGetAttachmentsV2.mockReset();
     mockCallRemote.mockReset();
+    mockCanEditPage.mockReset();
+    // A viewer who cannot edit the page: the app writes the snapshot.
+    mockCanEditPage.mockResolvedValue(false);
+  });
+
+  // A page whose edit restriction leaves out the app answers the app's write
+  // with 403 PermissionException, while a person who may edit the page can
+  // attach to it (lite-stg 2026-12-10: same view, user PNG POST 200, app
+  // snapshot 403). So a viewer who can edit the page writes as themselves.
+  it('writes as the viewing user when they can edit the page', async () => {
+    mockCanEditPage.mockResolvedValue(true);
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue({
+      ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 'att-new-1' }] }),
+    });
+
+    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
+
+    expect(mockCanEditPage).toHaveBeenCalledWith('page-1', 'acc-viewer');
+    expect(mockCallRemote).not.toHaveBeenCalled();
+    const [url, init] = mockRequestConfluence.mock.calls[0];
+    expect(url).toBe('/wiki/rest/api/content/page-1/child/attachment');
+    expect(init.method).toBe('POST');
+    const file = (init.body as FormData).get('file') as File;
+    expect(file.name).toBe('zenuml-12345.json');
+    expect(file.type).toBe('application/json');
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(file);
+    });
+    expect(JSON.parse(text)).toMatchObject({ ccId: '12345', ccVersion: 7 });
+    expect((init.body as FormData).get('comment')).toBe('snapshot-v1-cc7');
+  });
+
+  it('writes a new version as the viewing user when the snapshot exists', async () => {
+    mockCanEditPage.mockResolvedValue(true);
+    mockGetAttachmentsV2.mockResolvedValue([{ id: 'att-9', version: { number: 3 } }]);
+    mockRequestConfluence.mockResolvedValue({ ok: true, status: 200, text: async () => '{}' });
+
+    await uploadSnapshot('page-1', snapshot);
+
+    expect(mockRequestConfluence.mock.calls[0][0]).toBe('/wiki/rest/api/content/page-1/child/attachment/att-9/data');
+    expect(mockCallRemote).not.toHaveBeenCalled();
+  });
+
+  it('treats a user write to a draft page as an unpublished page', async () => {
+    mockCanEditPage.mockResolvedValue(true);
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue({
+      ok: true, status: 200, text: async () => '{"statusCode":404,"message":"No content found with id : ContentId{id=1} and status : draft"}',
+    });
+
+    const e = await uploadSnapshot('page-1', snapshot).catch((err) => err);
+
+    expect(snapshotSkipReason(e)).toBe('page_not_published');
+  });
+
+  it('keeps the status of a denied user write so the caller records a skip', async () => {
+    mockCanEditPage.mockResolvedValue(true);
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue({
+      ok: false, status: 403,
+      text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: User not permitted to create attachments for content: ContentId{id=1}"}',
+    });
+
+    const e = await uploadSnapshot('page-1', snapshot).catch((err) => err);
+
+    expect(snapshotSkipReason(e)).toBe('no_write_permission');
+    expect(snapshotFailureDetail(e).confluence_error_class).toBe('PermissionException');
+    expect(mockCallRemote).not.toHaveBeenCalled();
   });
 
   // Regression: BOTH prior implementations (PUT, then POST in PR #352) 404'd

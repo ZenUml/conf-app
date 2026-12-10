@@ -175,7 +175,7 @@ describe('01.05 · the saved diagram could not be loaded', () => {
       promo = document.createElement('div');
       alreadyInert = document.createElement('div');
       alreadyInert.setAttribute('inert', '');
-      document.body.append(app, promo, alreadyInert);
+      for (const el of [app, promo, alreadyInert]) document.body.appendChild(el);
       (app.querySelector('#title') as HTMLInputElement).focus();
     });
     afterEach(() => { app.remove(); promo.remove(); alreadyInert.remove(); });

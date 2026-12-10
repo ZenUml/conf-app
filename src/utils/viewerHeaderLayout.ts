@@ -24,7 +24,7 @@ export const HEADER_STAGE_NAMES: Record<HeaderStage, string> = {
   0: 'all labels',
   1: 'Edit + Refined + Connect MCP → icon',
   2: 'Fullscreen → icon',
-  3: 'Source + Connect MCP → More',
+  3: 'Source + Connect MCP → More (with comments: page label hidden)',
 }
 
 /** What the header contains — only the parts whose width depends on the stage. */
@@ -42,7 +42,11 @@ export interface HeaderModel {
   /** Its stage-0 label; "MCP" unless the button test gives another. */
   connectMcpLabel?: string
   /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
-  comments?: { count: number }
+  comments?: {
+    count: number
+    /** Width of the graph "1 of N" page label (6px padding each side); stage 3 hides it. */
+    pageLabel?: number
+  }
 }
 
 /** Width in px of a button label at the given font size (500 weight). */
@@ -56,8 +60,12 @@ const ICON = 28
 const GAP = 6
 const SEPARATOR = 1
 
-export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderStage {
-  return model.hasSource ? 3 : 2
+export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'comments'>): HeaderStage {
+  if (model.hasSource) return 3
+  // Diagram comments add a button that never shrinks below an icon, so a
+  // type without Source (graph) gets a stage 3 too: Connect MCP moves into
+  // More and the page label hides. Without comments nothing changes.
+  return model.comments && (model.connectMcp || model.comments.pageLabel) ? 3 : 2
 }
 
 /**
@@ -83,6 +91,11 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     if (model.connectMcp) toolbar.push(stage < 1 ? 40 + measureLabel(model.connectMcpLabel ?? 'MCP', 13) : ICON)
     toolbar.push(SEPARATOR)
   }
+  if (!model.hasSource && model.comments && model.connectMcp && stage < 3) {
+    // Without Source, Connect MCP stays an icon until stage 3 moves it into
+    // More. Modelled only with comments, which is when that stage exists.
+    toolbar.push(ICON)
+  }
   toolbar.push(ICON) // More
   if (model.hasEdit) {
     // 8px padding + 1px border each side, 16px icon, 6px gap, label.
@@ -99,6 +112,9 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     toolbar.push(entry)
   }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
+  // The page label sits in the page nav, which the DOM measures; it is
+  // modelled here only so stage 3 can account for hiding it.
+  if (model.comments?.pageLabel && stage < 3) return sum(parts) + GAP * (parts.length - 1) + model.comments.pageLabel
   return sum(parts) + GAP * (parts.length - 1)
 }
 
@@ -175,8 +191,9 @@ export function moreMenuItems(options: {
   const versions = options.isCustomContent && !!options.developer
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
-  if (options.stage >= 3 && options.hasSource) {
-    items.push('source')
+  // Stage 3 exists without Source only when diagram comments are on.
+  if (options.stage >= 3 && (options.hasSource || options.connectMcp)) {
+    if (options.hasSource) items.push('source')
     if (options.connectMcp) items.push('connect-mcp')
     items.push('separator')
   }

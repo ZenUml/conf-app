@@ -2005,7 +2005,9 @@ export default {
         + parseFloat(edgeStyle.paddingLeft) + parseFloat(edgeStyle.paddingRight)
         + (parseFloat(getComputedStyle(area).marginRight) || 0);
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
-      const model = this.headerModel;
+      let model = this.headerModel;
+      const pageLabel = model.comments && actions.querySelector('.viewer-page-nav-label');
+      if (pageLabel) model = { ...model, comments: { ...model.comments, pageLabel: 12 + measureLabel(pageLabel.textContent.trim(), 12) } };
       const measuredActions = actions.getBoundingClientRect().width;
       const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
       const { stage, titleSpace } = pickHeaderStage({
@@ -3408,6 +3410,11 @@ export default {
 .viewer-frame[data-stage="3"] .viewer-act-source,
 .viewer-frame[data-stage="3"] .viewer-act-connect-mcp,
 .viewer-frame[data-stage="3"] .viewer-act-sep { display: none; }
+/* Stage 3 without Source exists only with diagram comments (graph pages):
+   the "1 of N" label leaves the row but stays for screen readers. */
+.viewer-frame[data-stage="3"] .viewer-header-nav :deep(.viewer-page-nav-label) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
 
 /* ----- Fullscreen header actions -----------------------------------------
    Labels by viewport (the modal is the viewport): >= 1280px every action is

@@ -133,6 +133,26 @@ describe('viewerHeaderLayout', () => {
       expect(extra(2, 12) - extra(2, 0)).toBe(extra(0, 12) - extra(0, 0))
     })
 
+    // Graph with pages at 340px (staging, 8324b0c92): stage 2 is its last
+    // stage, and the row still ran 59px past the frame with the Comment
+    // button. With comments on, a type without Source gets a stage 3 that
+    // moves Connect MCP into More and hides the "1 of N" label (the arrows
+    // stay). Flag off keeps stage 2 as the last stage.
+    const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2, pageLabel: 48 } }
+
+    it('a type without Source gets stage 3 only with comments on', () => {
+      expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(3)
+      expect(maxHeaderStage({ ...GRAPH_COMMENTS, comments: undefined })).toBe(2)
+      expect(maxHeaderStage({ ...GRAPH_COMMENTS, connectMcp: false, comments: { count: 2 } })).toBe(2)
+    })
+
+    it('its stage 3 frees Connect MCP and the page label', () => {
+      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
+      expect(at(2) - at(3)).toBe(28 + 6 + 48)
+      expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
+        .toEqual(['connect-mcp', 'separator'])
+    })
+
     it('a model without comments measures as before (flag off)', () => {
       expect(controlsWidth({ ...PLANTUML_SHORT.model }, 0, measureLabel)).toBe(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel))
       expect(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel)).toBe(controlsWidth({ ...PLANTUML_SHORT.model, comments: undefined }, 0, measureLabel))

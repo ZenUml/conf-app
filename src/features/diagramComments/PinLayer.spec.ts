@@ -314,6 +314,33 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     store.wrapper.unmount()
   })
 
+  // N13 (PR #1575 user test round 2, reproduced on staging eabf32b60): a
+  // 381 x 393 px Sequence macro, pin near the bottom, 258 px between the header
+  // and the pin. The 158 px composer opened below and grew the macro to 563 px:
+  // placement used a 240 px floor instead of the card's measured height, so
+  // "above" did not fit. The owner's rule prefers a place that does not grow.
+  it('uses the card\'s measured height: a card that fits above the pin opens there and the macro does not grow', async () => {
+    vi.stubGlobal('innerWidth', 381)
+    vi.stubGlobal('innerHeight', 393)
+    box.size = { left: 0, top: 41, width: 381, height: 352 }
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('dc-card-place') ? 158 : 0
+    })
+    try {
+      const store = mountWith({ low: { x: 10, y: 75 } })
+      await runFrames(2)
+      store.select('low')
+      await runFrames(3)
+      const card = cardAt()!
+      const pinY = 41 + 0.75 * 352
+      expect(Number.parseInt(card.top, 10) + 158).toBeLessThanOrEqual(pinY)
+      expect(Number.parseInt(card.top, 10)).toBeGreaterThanOrEqual(41)
+      expect(document.body.style.minHeight).toBe('')
+    } finally {
+      height.mockRestore()
+    }
+  })
+
   it('with the list docked and less than a card of drawing beside it, the card still opens in the macro', async () => {
     vi.stubGlobal('innerWidth', 660)
     vi.stubGlobal('innerHeight', 480)

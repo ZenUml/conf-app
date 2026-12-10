@@ -197,7 +197,10 @@ const cardPlace = computed(() => {
   // Measure from the pin's centre (the pin is 28 px, drawn up and right of its point) so the card never covers it.
   // Placed in the macro's own height, not the grown one, so growing never changes the placement.
   const centre = { x: anchor.value.x + PIN_HALF, y: anchor.value.y - PIN_HALF };
-  const card = { width: CARD_SIZE.width, height: Math.max(cardHeight.value, CARD_SIZE.height) };
+  // The card's real height once it is drawn (a composer is about 158 px, a long
+  // thread more); CARD_SIZE only until then. A 240 px floor kept a card that
+  // fits above the pin from opening there, and the macro grew instead (N13).
+  const card = { width: CARD_SIZE.width, height: cardHeight.value || CARD_SIZE.height };
   // A pin under the card cannot be clicked: prefer a side that covers no other pin.
   const half = small.value ? DOT_HALF : PIN_HALF;
   const openId = store.state.draftPin ? null : cardThread.value?.root.id;

@@ -28,6 +28,7 @@
         <XMarkIcon aria-hidden="true" />
       </button>
     </header>
+    <p v-if="keyPlaced && !thread" class="dc-key-hint" role="status" data-testid="diagram-comment-key-hint">Arrow keys move the pin (Shift: faster). Enter or Tab to write.</p>
 
     <p v-if="thread?.resolution" class="dc-resolution" data-testid="diagram-comment-resolution">
       <span class="dc-tag">Resolved</span>
@@ -120,6 +121,8 @@ const props = defineProps<{
   thread: ViewThread | null;
   flat?: boolean;
   closable?: boolean;
+  /** The pin was placed by keyboard: focus stays on the pin and the card says how to move it (N2). */
+  keyPlaced?: boolean;
 }>();
 const emit = defineEmits<{ close: []; move: []; openInConfluence: [commentId: string]; posted: [] }>();
 
@@ -184,7 +187,7 @@ async function copyLink() {
 }
 
 onMounted(async () => {
-  if (!props.thread) {
+  if (!props.thread && !props.keyPlaced) {
     await nextTick();
     input.value?.focus();
   }
@@ -192,6 +195,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.dc-key-hint { margin: 0; padding: 6px 12px; background: #e9f2ff; color: #0055cc; font-size: 12px; border-bottom: 1px solid #dcdfe4; }
 .dc-card { box-sizing: border-box; width: 360px; max-height: min(480px, calc(100vh - 16px)); display: flex; flex-direction: column; background: #fff; color: #172b4d; border-radius: 8px; box-shadow: 0 8px 24px rgba(9,30,66,.25), 0 0 1px rgba(9,30,66,.31); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
 .dc-card--flat { width: auto; max-height: none; height: 100%; box-shadow: none; border-radius: 0; }
 .dc-card-head { display: flex; align-items: center; gap: 6px; padding: 10px 8px 8px 14px; border-bottom: 1px solid #f1f2f4; flex: none; }

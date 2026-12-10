@@ -1,4 +1,4 @@
-import { mount, enableAutoUnmount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markRaw } from 'vue'
 // Measuring is counted (and sized) through boxOf, not Element.prototype: other
@@ -217,6 +217,46 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     document.body.appendChild(input)
     key('ArrowLeft', input)
     expect(store.state.draftPin).toMatchObject({ x: 52, y: 40 })
+  })
+
+  // N2 caveat (round-3 user test): after Enter placed the draft, focus went to
+  // the text box, so the arrows moved the caret, not the pin, and nothing said
+  // how to move it. A pin placed by keyboard keeps focus, the card says how to
+  // move it, and Enter or Tab goes on to the text box.
+  it('keyboard: a pin placed by Enter keeps the arrows; the card says so; Enter or Tab then goes to the text box', async () => {
+    const store = mountWith({})
+    await runFrames(2)
+    const key = (k: string, target: EventTarget = document.body, extra: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }))
+    store.startPlacing()
+    key('Enter')
+    await runFrames(2)
+    await flushPromises()
+    const input = () => document.querySelector<HTMLTextAreaElement>('.dc-card-place textarea')
+    expect(input()).not.toBeNull()
+    expect(document.activeElement).not.toBe(input())
+    expect(document.querySelector('[data-testid="diagram-comment-key-hint"]')?.textContent).toContain('Arrow keys move the pin')
+    key('ArrowRight')
+    expect(store.state.draftPin).toMatchObject({ x: 52, y: 50 })
+    expect(key('Enter')).toBe(false)
+    await flushPromises()
+    expect(document.activeElement).toBe(input())
+    expect(document.querySelector('[data-testid="diagram-comment-key-hint"]')).toBeNull()
+    expect(store.state.draftPin).toMatchObject({ x: 52, y: 50 })
+  })
+
+  it('keyboard: Tab after a keyboard-placed pin goes to the text box', async () => {
+    const store = mountWith({})
+    await runFrames(2)
+    store.startPlacing()
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await runFrames(2)
+    await flushPromises()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(tab)
+    await flushPromises()
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.querySelector('.dc-card-place textarea'))
   })
 
   it('a pin with no room beside or above/below: the macro grows while the card is open and shrinks back on close', async () => {

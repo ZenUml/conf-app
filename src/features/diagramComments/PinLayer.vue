@@ -49,6 +49,7 @@
         :key="cardThread?.root.id ?? 'new'"
         :store="store"
         :thread="cardThread"
+        :key-placed="keyPlaced && !cardThread"
         closable
         @close="closeCard"
         @move="store.state.moving = true"
@@ -388,6 +389,15 @@ function onKey(event: KeyboardEvent) {
  */
 function placeByKey(event: KeyboardEvent) {
   const draft = store.state.draftPin;
+  // A pin placed by keyboard: Enter or Tab goes on to the text box.
+  if (draft && keyPlaced.value && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
+    const box = cardEl.value?.querySelector('textarea');
+    if (!box) return;
+    event.preventDefault();
+    keyPlaced.value = false;
+    box.focus();
+    return;
+  }
   // A focused button keeps its own Enter, except the Comment button that just
   // started comment mode: a second Enter there places the pin, not leaves.
   const control = event.target instanceof Element ? event.target.closest('button, a, [role="button"]') : null;
@@ -397,6 +407,7 @@ function placeByKey(event: KeyboardEvent) {
     if (!at) return;
     event.preventDefault();
     store.placeAt(at);
+    keyPlaced.value = true;
     return;
   }
   const step = ARROWS[event.key];
@@ -406,6 +417,9 @@ function placeByKey(event: KeyboardEvent) {
   const clamp = (n: number) => Math.min(100, Math.max(0, n));
   store.placeAt({ x: clamp(draft.x + step[0] * by), y: clamp(draft.y + step[1] * by) });
 }
+/** The draft pin was placed by Enter and the text box does not have focus yet (N2). */
+const keyPlaced = ref(false);
+watch(() => store.state.draftPin === null, gone => { if (gone) keyPlaced.value = false; });
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 function overlap(a: Box, b: Box): Box | null {
   const left = Math.max(a.left, b.left), top = Math.max(a.top, b.top);

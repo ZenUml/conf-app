@@ -1980,6 +1980,10 @@ export default {
     // so chips, Connect and slot actions are accounted for exactly.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
+      // Comment mode: the hint replaces the title and truncates on its own;
+      // the controls keep the stage they had so nothing moves under the
+      // pointer (Figma 07.10). The stage is picked again when it ends.
+      if (this.commentHint) return;
       const root = this.$refs.viewerRoot;
       const edge = root?.querySelector?.('.viewer-edge-top');
       const area = edge?.querySelector('.viewer-title-area');

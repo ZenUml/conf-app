@@ -1597,6 +1597,34 @@ describe('GenericViewer (chrome-less)', () => {
         expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('3')
       })
 
+      // Staging 2420c1f6d, graph with pages at 1440px: starting comment mode
+      // re-staged the header to 2 (the hidden title was still given room next
+      // to the hint), so the Comment button lost its label under the pointer.
+      it('comment mode keeps the header stage it started with', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 0
+          headerComments.value!.state.placing = true
+          await flushPromises()
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(0)
+          headerComments.value!.state.placing = false
+          await flushPromises()
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBeGreaterThan(0)
+        } finally {
+          ctx.mockRestore()
+        }
+      })
+
       it('a reader who may not comment gets nothing in the header', async () => {
         headerComments.value = fakeComments({ canComment: false })
         const wrapper = mountViewer()

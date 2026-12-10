@@ -1856,14 +1856,22 @@ describe('GenericViewer (chrome-less)', () => {
           vm.updateHeaderStage()
           await flushPromises()
           expect(vm.headerStage).toBeGreaterThan(0)
-          const visible = wrapper.get('[data-testid="diagram-comments-hint-visible"]')
-          expect(visible.text()).toBe('Esc')
+          // A later stage gives at least the icon and "Esc" (or more).
+          expect(vm.commentHintForm).toMatch(/^(icon|short|full)$/)
+          expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(true)
           // No stage leaves room: no visible hint at all, the announcement stays.
           actionsWidth = 5000
           vm.updateHeaderStage()
           await flushPromises()
           expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(false)
           expect(wrapper.get('[data-testid="diagram-comments-hint"]').text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          // The 'mark' form (16-40px of room): the icon alone, no clipped "Esc".
+          vm.commentHintForm = 'mark'
+          await flushPromises()
+          const mark = wrapper.get('[data-testid="diagram-comments-hint-visible"]')
+          expect(mark.find('svg').exists()).toBe(true)
+          expect(mark.text()).toBe('')
+          expect(mark.attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
         } finally {
           ctx.mockRestore()
           rect.mockRestore()

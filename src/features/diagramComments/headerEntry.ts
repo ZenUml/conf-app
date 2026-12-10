@@ -29,15 +29,22 @@ export function commentModeHintShort(store: CommentsStore | null): string {
   return '';
 }
 
-export type CommentHintForm = 'full' | 'short' | 'icon' | 'none';
+export type CommentHintForm = 'full' | 'short' | 'icon' | 'mark' | 'none';
 
 /** Width of the narrowest form: 16px icon, 4px gap, "Esc". */
 export const HINT_ICON_WIDTH = (measure: (text: string) => number) => 16 + 4 + measure('Esc');
 
-/** The widest hint form that fits `space` px; 'none' when not even the icon form fits (never clipped). */
+/** Width of the icon alone ('mark'). */
+export const HINT_MARK_WIDTH = 16;
+
+/**
+ * The widest hint form that fits `space` px, never clipped: the sentence, the
+ * short form, the icon and "Esc", the icon alone, or nothing below 16 px.
+ */
 export function pickCommentHintForm(space: number, full: string, short: string, measure: (text: string) => number): CommentHintForm {
   if (measure(full) <= space) return 'full';
   if (measure(short) <= space) return 'short';
   if (HINT_ICON_WIDTH(measure) <= space) return 'icon';
+  if (HINT_MARK_WIDTH <= space) return 'mark';
   return 'none';
 }

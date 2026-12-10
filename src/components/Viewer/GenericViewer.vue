@@ -45,7 +45,7 @@
               <!-- What is seen: the full sentence, a short form, or the icon
                    and "Esc", whichever fits (updateHeaderStage picks it). The
                    live region above keeps the full sentence for screen readers. -->
-              <span v-if="commentEntry && commentHint && commentHintForm !== 'none'" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
+              <span v-if="commentEntry && commentHint && commentHintForm !== 'none'" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><CursorArrowRaysIcon v-else-if="commentHintForm === 'mark'" class="viewer-comment-hint-icon" /><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"

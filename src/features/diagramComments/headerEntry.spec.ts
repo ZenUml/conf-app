@@ -31,10 +31,15 @@ describe('comment-mode hint forms', () => {
   // Staging, head f117c3b25: with less room than the icon and "Esc", the icon
   // form was still picked and showed clipped ("E", or nothing but the icon).
   // Below the icon form nothing is shown; the live region still announces it.
-  it('shows nothing when even the icon and "Esc" do not fit', () => {
+  // Staging, head 263498f94: at 221 px the last stage leaves 29 px, less
+  // than the icon and "Esc" (41 px), so no hint showed at all. The icon alone
+  // (16 px) still marks comment mode without clipped text.
+  it('shows the icon alone when the icon and "Esc" do not fit, and nothing below 16 px', () => {
     const full = commentModeHint(store({ placing: true }))
     const short = commentModeHintShort(store({ placing: true }))
-    expect(pickCommentHintForm(HINT_ICON_WIDTH(measure) - 1, full, short, measure)).toBe('none')
+    expect(pickCommentHintForm(HINT_ICON_WIDTH(measure) - 1, full, short, measure)).toBe('mark')
+    expect(pickCommentHintForm(16, full, short, measure)).toBe('mark')
+    expect(pickCommentHintForm(15, full, short, measure)).toBe('none')
     expect(pickCommentHintForm(0, full, short, measure)).toBe('none')
   })
 })

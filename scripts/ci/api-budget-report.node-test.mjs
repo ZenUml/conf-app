@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import yaml from 'js-yaml';
-import { sampleName, parseSampleName, hourlyPeaks, rateLimited } from './api-budget-report.mjs';
+import { sampleName, parseSampleName, hourlyPeaks, rateLimited, hoursWithoutSamples, alerts, parseArgs } from './api-budget-report.mjs';
 
 test('a sample round-trips through its artifact name', () => {
   const name = sampleName({ at: '2026-12-10T04:13:56Z', used: 452, remaining: 4548, reset: 1796792484 });
@@ -32,21 +32,72 @@ test('a rate-limit failure is recognised from the log text', () => {
   assert.equal(rateLimited('AssertionError: expected 1 to be 2'), false);
 });
 
+const load = file => yaml.load(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8'));
+const runOf = job => job.steps.map(step => step.run ?? '').join('\n');
+// The two copies of the sampler must write the same artifact name from the same bucket.
+const readStep = job => job.steps.find(step => step.id === 'read');
+
 test('the sampler workflow is isolated, cheap and off the top of the hour', () => {
-  const wf = yaml.load(readFileSync(new URL('../../.github/workflows/api-budget-sample.yml', import.meta.url), 'utf8'));
+  const wf = load('api-budget-sample.yml');
   const cron = wf.on.schedule[0].cron;
   const minutes = cron.split(' ')[0];
   assert.match(minutes, /^[1-9]-59\/10$/, 'every 10 minutes, never at :00');
-  assert.deepEqual(wf.permissions, {}, 'no token permissions');
+  assert.deepEqual(wf.permissions, {}, 'no token permissions at workflow level');
   assert.match(wf.concurrency.group, /^api-budget-sample/, 'its own concurrency group');
-  const others = readFileSync(new URL('../../.github/workflows/pr-validation.yml', import.meta.url), 'utf8');
-  assert.equal(others.includes('api-budget-sample'), false);
-  const job = Object.values(wf.jobs)[0];
+  const job = wf.jobs.sample;
   assert.ok(job['timeout-minutes'] <= 3);
-  const run = job.steps.map(step => step.run ?? '').join('\n');
+  assert.deepEqual(job.permissions, { issues: 'write' }, 'only the alert issue');
   // The only REST read is rate_limit, which GitHub does not count against the limit.
-  assert.deepEqual([...run.matchAll(/gh api ([^\s]+)/g)].map(m => m[1]), ['rate_limit']);
+  assert.deepEqual([...runOf(job).matchAll(/gh api ([^\s]+)/g)].map(m => m[1]), ['rate_limit']);
   assert.ok(job.steps.some(step => String(step.uses).startsWith('actions/upload-artifact@')));
+  assert.equal(wf.on.workflow_dispatch.inputs['alert-above'].default, '4000');
+});
+
+test('PR validation samples the same bucket in a job that cannot change the PR result', () => {
+  const wf = load('pr-validation.yml');
+  const job = wf.jobs['api-budget-sample'];
+  assert.ok(job, 'an api-budget-sample job');
+  assert.equal(job['continue-on-error'], true);
+  assert.equal(job.needs, undefined, 'waits for nothing');
+  assert.equal(job.if, wf.jobs.gate.if, 'runs exactly when the gate runs, not on ignored label updates');
+  for (const [name, other] of Object.entries(wf.jobs)) {
+    const needs = [other.needs ?? []].flat();
+    assert.equal(needs.includes('api-budget-sample'), false, `${name} must not need the sampler`);
+  }
+  assert.deepEqual(job.permissions, { issues: 'write' });
+  assert.ok(job['timeout-minutes'] <= 3);
+  // Same token (github.token = GITHUB_TOKEN), same command, same artifact name.
+  const pr = readStep(job), sampler = readStep(load('api-budget-sample.yml').jobs.sample);
+  assert.equal(pr.run, sampler.run);
+  assert.deepEqual(pr.env, sampler.env);
+  assert.equal(pr.env.GH_TOKEN, '${{ github.token }}');
+  // The PR copy never fails its job on an alert; the scheduled copy does.
+  const prAlert = job.steps.find(step => step.id === 'alert'), sampleAlert = load('api-budget-sample.yml').jobs.sample.steps.find(step => step.id === 'alert');
+  assert.equal(prAlert.env.FAIL_ON_ALERT, 'false');
+  assert.equal(sampleAlert.env.FAIL_ON_ALERT, 'true');
+  assert.equal(prAlert.run, sampleAlert.run);
+  assert.match(prAlert.env.ALERT_ABOVE, /vars\.API_BUDGET_ALERT_ABOVE \|\| '4000'/);
+  // The alert uses gh issue (GraphQL, a separate bucket), never the REST API.
+  assert.doesNotMatch(prAlert.run, /gh api /);
+  assert.match(prAlert.run, /gh issue (list|create)/);
+});
+
+test('hours without a sample are listed, so a gap is not read as zero use', () => {
+  const s = (at, used) => ({ at, used, remaining: 5000 - used, reset: 1 });
+  const samples = [s('2026-12-10T04:45:15Z', 391), s('2026-12-10T04:50:01Z', 558), s('2026-12-10T07:10:00Z', 0), s('2026-12-10T10:40:39Z', 656)];
+  assert.deepEqual(hoursWithoutSamples(samples, '2026-12-10T04:00:00Z', '2026-12-10T11:30:00Z'),
+    ['2026-12-10T05:00Z', '2026-12-10T06:00Z', '2026-12-10T08:00Z', '2026-12-10T09:00Z', '2026-12-10T11:00Z']);
+  // A partial first hour that has a sample counts as covered; an empty range has no hours.
+  assert.deepEqual(hoursWithoutSamples(samples, '2026-12-10T04:30:00Z', '2026-12-10T05:00:00Z'), []);
+});
+
+test('the alert threshold is a parameter, 4000 by default, and fires only above it', () => {
+  assert.equal(parseArgs(['--since', 'x']).alertAbove, 4000);
+  assert.equal(parseArgs(['--since', 'x', '--alert-above', '100']).alertAbove, 100);
+  assert.throws(() => parseArgs(['--since', 'x', '--alert-above', 'lots']), /alert-above/);
+  const peaks = [{ window_end: 'a', peak_used: 4000 }, { window_end: 'b', peak_used: 4001 }];
+  assert.deepEqual(alerts(peaks, 4000).map(p => p.window_end), ['b']);
+  assert.deepEqual(alerts(peaks, 5000), []);
 });
 
 test('the artifact listing is only roughly newest first: a sample on a later page is still found', async () => {

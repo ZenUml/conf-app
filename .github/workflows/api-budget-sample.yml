@@ -4,12 +4,24 @@ name: API budget sample
 # every 10 minutes, so the hourly peak can be computed for a week without PR
 # traffic. GET /rate_limit is not counted against the limit. The reading is the
 # NAME of a tiny artifact; scripts/ci/api-budget-report.mjs lists 100 per call.
+# The schedule has not fired since it was added (2026-12-10), so every PR
+# validation run takes the same sample too (job api-budget-sample there; the
+# read step and the alert step must stay identical, api-budget-report.node-test.mjs).
+#
+# Alert (Conf App division decision, 2026-12-10): a reading above ALERT_ABOVE
+# (default 4000) opens one issue per rate-limit window and fails this run. The
+# issue calls go through gh issue (GraphQL), not the REST bucket being measured.
 on:
   schedule:
     # Minute 3, 13, ... 53: away from the top of the hour, when GitHub delays
     # or drops scheduled runs under load.
     - cron: '3-59/10 * * * *'
   workflow_dispatch:
+    inputs:
+      alert-above:
+        description: Alert when used is above this (lower it to test the alert)
+        type: string
+        default: '4000'
   pull_request:
     paths: ['.github/workflows/api-budget-sample.yml']
 
@@ -24,6 +36,8 @@ jobs:
   sample:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      issues: write
     steps:
       - name: Read the GITHUB_TOKEN rate limit
         id: read
@@ -34,7 +48,7 @@ jobs:
           at=$(date -u +%Y%m%dT%H%M%SZ)
           read -r used remaining reset < <(gh api rate_limit --jq '.resources.core | "\(.used) \(.remaining) \(.reset)"')
           name="api-rate-sample-${at}-u${used}-r${remaining}-t${reset}"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          { echo "name=$name"; echo "used=$used"; echo "reset=$reset"; } >> "$GITHUB_OUTPUT"
           echo "$name" > sample.txt
           {
             echo "| time (UTC) | used | remaining | reset (UTC) |"
@@ -47,3 +61,27 @@ jobs:
           name: ${{ steps.read.outputs.name }}
           path: sample.txt
           retention-days: 35
+      - name: Alert when the reading is above the threshold
+        id: alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          USED: ${{ steps.read.outputs.used }}
+          RESET: ${{ steps.read.outputs.reset }}
+          ALERT_ABOVE: ${{ inputs.alert-above || vars.API_BUDGET_ALERT_ABOVE || '4000' }}
+          FAIL_ON_ALERT: 'true'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$USED" -le "$ALERT_ABOVE" ]; then echo "used $USED, not above $ALERT_ABOVE"; exit 0; fi
+          end=$(date -u -d "@$RESET" +%FT%TZ)
+          echo "::error::GITHUB_TOKEN used $USED of 5000 in the rate-limit window ending $end (alert above $ALERT_ABOVE)"
+          title="API budget alert: GITHUB_TOKEN use above $ALERT_ABOVE in the window ending $end"
+          body="GITHUB_TOKEN used **$USED** of 5000 in the rate-limit window ending $end UTC (alert above $ALERT_ABOVE). First reading: $RUN_URL. Report: \`node scripts/ci/api-budget-report.mjs --since <ISO>\` (docs/ops/ci-api-budget.md)."
+          # One issue per window: gh issue uses GraphQL, a separate bucket from the REST limit.
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty") || existing=failed
+          if [ -z "$existing" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" || echo "::warning::could not open the alert issue"
+          else
+            echo "alert issue already open or lookup failed: $existing"
+          fi
+          if [ "$FAIL_ON_ALERT" = true ]; then exit 1; fi

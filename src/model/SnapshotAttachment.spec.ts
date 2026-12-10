@@ -2,19 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
 import { RemoteCallError } from '@/utils/remoteCallError';
 
-const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrack, mockCanEditPage } = vi.hoisted(() => {
+const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockForgeRequest, mockTrack } = vi.hoisted(() => {
   return {
     mockGetAttachmentsV2: vi.fn(),
     mockRequestConfluence: vi.fn(),
     mockCallRemote: vi.fn(),
+    mockForgeRequest: vi.fn(),
     mockTrack: vi.fn(),
-    mockCanEditPage: vi.fn(),
   };
 });
-
-vi.mock('@/features/titleDraft/canEdit', () => ({
-  canEditPage: mockCanEditPage,
-}));
 
 vi.mock('@/model/globals/forgeGlobal', () => ({
   default: { forgeContext: { accountId: 'acc-viewer' } },
@@ -39,6 +35,7 @@ vi.mock('@forge/bridge', () => ({
 
 vi.mock('@/utils/requestUtil', () => ({
   callRemote: mockCallRemote,
+  forgeRequest: mockForgeRequest,
 }));
 
 import {
@@ -50,6 +47,7 @@ import {
   snapshotSkipReason,
   snapshotFailureDetail,
   maybeBackfillSnapshot,
+  snapshotWriter,
   type DiagramSnapshotV1,
 } from './SnapshotAttachment';
 
@@ -107,30 +105,40 @@ describe('uploadSnapshot', () => {
     version: 1, ccId: '12345', dsl: 'A.method()', diagramType: DiagramType.Sequence,
     snapshotAt: '2026-07-18T00:00:00.000Z',
   };
+  const ok = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+  const denied = {
+    ok: false, status: 403,
+    text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: User not permitted to create attachments for content: ContentId{id=1}"}',
+  };
+  const sameName = {
+    ok: false, status: 400,
+    text: async () => '{"statusCode":400,"message":"com.atlassian.confluence.api.service.exceptions.BadRequestException: Cannot add a new attachment with same file name as an existing attachment: zenuml-12345.json"}',
+  };
+  const fileText = (file: File) => new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(file);
+  });
 
   beforeEach(() => {
     mockRequestConfluence.mockReset();
     mockGetAttachmentsV2.mockReset();
     mockCallRemote.mockReset();
-    mockCanEditPage.mockReset();
-    // A viewer who cannot edit the page: the app writes the snapshot.
-    mockCanEditPage.mockResolvedValue(false);
+    mockForgeRequest.mockReset();
+    mockForgeRequest.mockResolvedValue({});
   });
 
-  // A page whose edit restriction leaves out the app answers the app's write
-  // with 403 PermissionException, while a person who may edit the page can
-  // attach to it (lite-stg 2026-12-10: same view, user PNG POST 200, app
-  // snapshot 403). So a viewer who can edit the page writes as themselves.
-  it('writes as the viewing user when they can edit the page', async () => {
-    mockCanEditPage.mockResolvedValue(true);
+  // Same write as the PNG backup (Attachment.ts writeAttachment): the viewer
+  // first. A page whose edit restriction leaves out the app denies the app's
+  // write while its editors can still attach (lite-stg 2026-12-10).
+  it('writes as the viewing user first', async () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
-    mockRequestConfluence.mockResolvedValue({
-      ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 'att-new-1' }] }),
-    });
+    mockRequestConfluence.mockResolvedValue(ok({ results: [{ id: 'att-new-1' }] }));
 
-    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
+    const progress = {};
+    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 }, progress);
 
-    expect(mockCanEditPage).toHaveBeenCalledWith('page-1', 'acc-viewer');
+    expect(snapshotWriter(progress)).toBe('user');
     expect(mockCallRemote).not.toHaveBeenCalled();
     const [url, init] = mockRequestConfluence.mock.calls[0];
     expect(url).toBe('/wiki/rest/api/content/page-1/child/attachment');
@@ -138,17 +146,16 @@ describe('uploadSnapshot', () => {
     const file = (init.body as FormData).get('file') as File;
     expect(file.name).toBe('zenuml-12345.json');
     expect(file.type).toBe('application/json');
-    const text = await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.readAsText(file);
-    });
-    expect(JSON.parse(text)).toMatchObject({ ccId: '12345', ccVersion: 7 });
+    expect(JSON.parse(await fileText(file))).toMatchObject({ ccId: '12345', ccVersion: 7 });
     expect((init.body as FormData).get('comment')).toBe('snapshot-v1-cc7');
+    // The comment is stamped as the PNG write does, so a same-name re-read can
+    // compare it.
+    expect(mockForgeRequest).toHaveBeenCalledWith(
+      '/wiki/rest/api/content/page-1/child/attachment/att-new-1', 'PUT',
+      expect.objectContaining({ metadata: { comment: 'snapshot-v1-cc7' } }), { throwOnHttpError: true });
   });
 
   it('writes a new version as the viewing user when the snapshot exists', async () => {
-    mockCanEditPage.mockResolvedValue(true);
     mockGetAttachmentsV2.mockResolvedValue([{ id: 'att-9', version: { number: 3 } }]);
     mockRequestConfluence.mockResolvedValue({ ok: true, status: 200, text: async () => '{}' });
 
@@ -159,7 +166,6 @@ describe('uploadSnapshot', () => {
   });
 
   it('treats a user write to a draft page as an unpublished page', async () => {
-    mockCanEditPage.mockResolvedValue(true);
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockRequestConfluence.mockResolvedValue({
       ok: true, status: 200, text: async () => '{"statusCode":404,"message":"No content found with id : ContentId{id=1} and status : draft"}',
@@ -168,51 +174,36 @@ describe('uploadSnapshot', () => {
     const e = await uploadSnapshot('page-1', snapshot).catch((err) => err);
 
     expect(snapshotSkipReason(e)).toBe('page_not_published');
-  });
-
-  it('keeps the status of a denied user write so the caller records a skip', async () => {
-    mockCanEditPage.mockResolvedValue(true);
-    mockGetAttachmentsV2.mockResolvedValue([]);
-    mockRequestConfluence.mockResolvedValue({
-      ok: false, status: 403,
-      text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: User not permitted to create attachments for content: ContentId{id=1}"}',
-    });
-
-    const e = await uploadSnapshot('page-1', snapshot).catch((err) => err);
-
-    expect(snapshotSkipReason(e)).toBe('no_write_permission');
-    expect(snapshotFailureDetail(e).confluence_error_class).toBe('PermissionException');
     expect(mockCallRemote).not.toHaveBeenCalled();
   });
 
-  // Regression: BOTH prior implementations (PUT, then POST in PR #352) 404'd
-  // through the client-side Forge `requestConfluence` proxy — the v1
-  // `child/attachment` endpoint is unreachable that way regardless of verb.
-  // Verified in production 2026-07-18 on page 2935849027, while the sibling
-  // PNG attachment (Attachment.ts) succeeded on the same save via the
-  // /forge-upload-attachment backend (app-authenticated). The v2 API has no
-  // attachment-upload endpoint at all, so that backend is the only path —
-  // mirror Attachment.ts's uploadAttachmentViaApp exactly.
-  it('calls the backend to create a NEW attachment when none exists yet', async () => {
+  // Review of PR #1583: an editor whose group may edit the page but not add
+  // attachments got no snapshot once only the user wrote it.
+  it('reruns a denied user write as the app, with the JSON body', async () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue(denied);
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-1', versionNumber: 1 });
 
-    await uploadSnapshot('page-1', snapshot);
+    const progress = {};
+    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 }, progress);
 
+    expect(snapshotWriter(progress)).toBe('app');
     expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
       pageId: 'page-1',
       attachmentName: 'zenuml-12345.json',
       contentType: 'application/json',
+      hash: 'snapshot-v1-cc7',
       versionNumber: 1,
       dataBase64: expect.any(String),
     }));
-    expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST',
-      expect.not.objectContaining({ attachmentId: expect.anything() }));
-    expect(mockRequestConfluence).not.toHaveBeenCalled();
+    const payload = mockCallRemote.mock.calls[0][2];
+    expect(payload).not.toHaveProperty('attachmentId');
+    expect(JSON.parse(atob(payload.dataBase64))).toMatchObject({ ccId: '12345', ccVersion: 7 });
   });
 
-  it('calls the backend with the existing attachmentId + bumped version on update', async () => {
+  it('reruns a denied new version as the app with the existing id', async () => {
     mockGetAttachmentsV2.mockResolvedValue([{ id: 'att-9', version: { number: 3 } }]);
+    mockRequestConfluence.mockResolvedValue(denied);
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-9', versionNumber: 4 });
 
     await uploadSnapshot('page-1', snapshot);
@@ -223,44 +214,67 @@ describe('uploadSnapshot', () => {
     }));
   });
 
-  it('falls back to a create call (version 1, no id) when the existence lookup fails', async () => {
+  it('keeps the status when the app is denied too, so the caller records a skip', async () => {
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue(denied);
+    mockCallRemote.mockResolvedValue({
+      ok: false, status: 403,
+      body: '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}',
+    });
+
+    const progress = {};
+    const e = await uploadSnapshot('page-1', snapshot, progress).catch((err) => err);
+
+    expect(snapshotSkipReason(e)).toBe('no_write_permission');
+    expect(snapshotFailureDetail(e).confluence_error_class).toBe('PermissionException');
+    expect(snapshotWriter(progress)).toBe('app');
+  });
+
+  // Review of PR #1583: the existence lookup failed, so the write was a create
+  // and Confluence refused the name. The backend used to turn this into a new
+  // version; the user path must too, or the snapshot stays stale.
+  it('turns a same-name 400 after a failed lookup into a new version', async () => {
     mockGetAttachmentsV2.mockRejectedValue(new Error('lookup boom'));
-    mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-2', versionNumber: 1 });
+    mockRequestConfluence
+      .mockResolvedValueOnce(sameName)
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{}' });
+    mockForgeRequest.mockImplementation(async (url: string, method: string) => (method === 'GET'
+      ? { results: [{ id: 'att-5', version: { number: 2 }, metadata: { comment: 'snapshot-v1-cc3' } }] }
+      : {}));
 
-    await uploadSnapshot('page-1', snapshot);
+    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
 
-    expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
-      versionNumber: 1,
-    }));
-    expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST',
-      expect.not.objectContaining({ attachmentId: expect.anything() }));
+    expect(mockRequestConfluence.mock.calls[1][0]).toBe('/wiki/rest/api/content/page-1/child/attachment/att-5/data');
+    expect(mockCallRemote).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing more when a same-name 400 finds this version already written', async () => {
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValueOnce(sameName);
+    mockForgeRequest.mockImplementation(async (url: string, method: string) => (method === 'GET'
+      ? { results: [{ id: 'att-5', version: { number: 2 }, metadata: { comment: 'snapshot-v1-cc7' } }] }
+      : {}));
+
+    await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
+
+    expect(mockRequestConfluence).toHaveBeenCalledTimes(1);
+    expect(mockForgeRequest).not.toHaveBeenCalledWith(expect.anything(), 'PUT', expect.anything(), expect.anything());
   });
 
   it('derives a deterministic hash from ccVersion — never Date.now()/random', async () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
-    mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-1', versionNumber: 1 });
+    mockRequestConfluence.mockResolvedValue(ok({ results: [{ id: 'att-1' }] }));
 
     await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
     await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
 
-    const hashes = mockCallRemote.mock.calls.map(([, , payload]: any[]) => payload.hash);
-    expect(hashes[0]).toBe('snapshot-v1-cc7');
-    expect(hashes[1]).toBe(hashes[0]); // same ccVersion -> identical hash every time
+    const comments = mockRequestConfluence.mock.calls.map(([, init]: any[]) => (init.body as FormData).get('comment'));
+    expect(comments).toEqual(['snapshot-v1-cc7', 'snapshot-v1-cc7']);
   });
 
-  it('throws on a non-ok backend result, attaching the HTTP status to the error', async () => {
+  it('throws when the app transport itself rejects', async () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
-    mockCallRemote.mockResolvedValue({ ok: false, status: 403, body: 'forbidden' });
-    await expect(uploadSnapshot('page-1', snapshot)).rejects.toThrow(/403/);
-    // The status is attached so callers can classify an expected skip without
-    // re-parsing the message.
-    await uploadSnapshot('page-1', snapshot).catch((e) => {
-      expect((e as { status?: number }).status).toBe(403);
-    });
-  });
-
-  it('throws when the callRemote transport itself rejects', async () => {
-    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockRequestConfluence.mockResolvedValue(denied);
     mockCallRemote.mockRejectedValue(new Error('network down'));
     await expect(uploadSnapshot('page-1', snapshot)).rejects.toThrow(/network down/);
   });
@@ -268,6 +282,7 @@ describe('uploadSnapshot', () => {
   it('throws (without a network call) for an invalid ccId', async () => {
     await expect(uploadSnapshot('page-1', { ...snapshot, ccId: 'undefined' })).rejects.toThrow();
     expect(mockCallRemote).not.toHaveBeenCalled();
+    expect(mockRequestConfluence).not.toHaveBeenCalled();
   });
 });
 
@@ -389,7 +404,45 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     mockTrack.mockReset();
     mockGetAttachmentsV2.mockReset();
     mockCallRemote.mockReset();
+    mockForgeRequest.mockReset();
+    mockForgeRequest.mockResolvedValue({});
     mockGetAttachmentsV2.mockResolvedValue([]);
+    // Every mock this describe relies on is set here, so test order cannot
+    // leak a user-path answer in (the repo shuffles tests). The viewer's own
+    // write is denied, so the app write the tests drive is the one recorded.
+    mockRequestConfluence.mockReset();
+    mockRequestConfluence.mockResolvedValue({
+      ok: false, status: 403,
+      text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}',
+    });
+  });
+
+  it('says the viewer wrote the snapshot on snapshot_created', async () => {
+    mockRequestConfluence.mockResolvedValue({
+      ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 'att-u1' }] }),
+    });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-1', ccId: '12345', diagram, isDisplayMode: true });
+    const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_created');
+    expect(call![1]).toMatchObject({ snapshot_writer: 'user' });
+  });
+
+  it('says the app wrote the snapshot after the viewer was denied', async () => {
+    mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-a1', versionNumber: 1 });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-2', ccId: '12345', diagram, isDisplayMode: true });
+    const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_created');
+    expect(call![1]).toMatchObject({ snapshot_writer: 'app' });
+  });
+
+  it('says which writer failed on snapshot_backfill_skipped and snapshot_create_failed', async () => {
+    mockCallRemote.mockRejectedValue(envelope(403, 'PermissionException', 'not permitted'));
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-3', ccId: '12345', diagram, isDisplayMode: true });
+    expect(mockTrack.mock.calls.find((c) => c[0] === 'snapshot_backfill_skipped')![1])
+      .toMatchObject({ snapshot_writer: 'app' });
+
+    mockRequestConfluence.mockResolvedValue({ ok: false, status: 500, text: async () => 'boom' });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-4', ccId: '12345', diagram, isDisplayMode: true });
+    expect(mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed')![1])
+      .toMatchObject({ snapshot_writer: 'user' });
   });
 
   it('stamps confluence_error_class on snapshot_create_failed (genuine error)', async () => {

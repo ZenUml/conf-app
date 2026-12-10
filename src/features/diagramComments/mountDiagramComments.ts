@@ -13,6 +13,7 @@ import { createCommentsStore, type CommentsSetup, type CommentsStore } from './c
 import { openCommentsModal, snapshotSurface, type ModalView } from './commentsModal';
 import { findDiagramSurface } from './pinGeometry';
 import PinLayer from './PinLayer.vue';
+import { elementAnchorsFor } from './elementAnchor';
 
 const LAYER_ID = 'zenuml-diagram-comments';
 /** Diagram types drawn as one picture get pins; OpenAPI and AsyncAPI get the list only. */
@@ -74,6 +75,8 @@ export async function startDiagramComments(forgeContext: Record<string, any>): P
       view,
       surface && setup.pins ? () => snapshotSurface(surface.content, surface.clip) : null,
       () => { void comments.load(); },
+      undefined,
+      comments.state.located,
     );
   };
 
@@ -83,6 +86,7 @@ export async function startDiagramComments(forgeContext: Record<string, any>): P
     document.body.appendChild(container);
     createApp(PinLayer, {
       store: comments,
+      anchors: elementAnchorsFor(macroType, document.body, () => store.state.diagram.code),
       openModal: openModalView,
       openInConfluence: (id: string | null) => openInConfluence(setup.pageUrl, id),
     }).mount(container);

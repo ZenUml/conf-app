@@ -31,8 +31,18 @@
     </header>
 
     <div v-if="thread?.stale && store.setup.pins" class="dc-stale" role="note" data-testid="diagram-comment-stale">
-      <strong>Diagram edited after this comment</strong>
-      The pin may no longer point at the same place.
+      <template v-if="thread.staleReason === 'element'">
+        <strong>The pinned element changed or is gone</strong>
+        The pin stays where it was placed.
+      </template>
+      <template v-else-if="thread.staleReason === 'twin'">
+        <strong>Diagram edited after this comment</strong>
+        The pinned element appears more than once; the pin may be on another copy.
+      </template>
+      <template v-else>
+        <strong>Diagram edited after this comment</strong>
+        The pin may no longer point at the same place.
+      </template>
     </div>
 
     <ol v-if="thread" class="dc-comments" data-testid="diagram-comment-thread">

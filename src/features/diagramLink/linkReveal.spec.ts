@@ -154,6 +154,21 @@ describe('pin data in the link', () => {
     expect(readDiagramLink(href)).toEqual({ diagramId: '9', nonce: 'abc', pin: { x: 10, y: 20, dv: 3 } });
   });
 
+  it('round-trips an element anchor, any text in its key included', () => {
+    const anchor = { kind: 'zs', key: '{"p":[[-1,"async","A","B","A->B: ping & 100% /x?#",0]],"c":1,"g":0,"gc":1}', ox: 12.345, oy: 50 };
+    const href = diagramLink(PAGE, { ...base, pin: { x: 10, y: 20, dv: 3, anchor } });
+    expect(readDiagramLink(href)?.pin).toEqual({ x: 10, y: 20, dv: 3, anchor: { ...anchor, ox: 12.35 } });
+  });
+
+  it('reads a pin without an anchor, or with an incomplete one, as a position pin', () => {
+    const at = `${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc&px=10&py=20&dv=3`;
+    expect(readDiagramLink(at)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&eo=5,5`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B&eo=5`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B&eo=5,5`)?.pin).toEqual({ x: 10, y: 20, dv: 3, anchor: { kind: 'zp', key: 'B', ox: 5, oy: 5 } });
+  });
+
   it('reads parameters in any order', () => {
     const href = `${PAGE}?py=20&zn=abc&dv=3&zenumlLocal=${LOCAL}&px=10&zenumlDiagram=9`;
     expect(readDiagramLink(href)?.pin).toEqual({ x: 10, y: 20, dv: 3 });

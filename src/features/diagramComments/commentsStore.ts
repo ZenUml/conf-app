@@ -20,6 +20,8 @@ import {
   type PostOutcome,
 } from './confluenceComments';
 import { readThreadState, updateThreadEntry, type ThreadState } from './threadState';
+import type { ElementAnchor } from './elementAnchor';
+import type { Percent } from './pinGeometry';
 
 /** Everything a macro knows about its diagram and reader. Serialisable: the Forge modal gets a copy. */
 export interface CommentsSetup {
@@ -46,16 +48,28 @@ export interface CommentsSetup {
 }
 
 export interface ViewThread extends DiagramThread {
-  /** Where the pin is drawn: moved position, else the link's. Null: list only. */
+  /** The stored pin: moved position, else the link's. Null: list only. */
   pin: PinPosition | null;
+  /** Where the pin is drawn: on its element when the element was found, else the stored position. */
+  at: Percent | null;
+  /** An element pin on a newer diagram version: its element is looked up in the render. */
+  follow: boolean;
   resolved: boolean;
   /** Placed on another diagram version or layout: drawn amber and dashed, with a notice. */
   stale: boolean;
+  /**
+   * Why it is amber. edited: the diagram changed since a position pin was placed.
+   * element: its element changed or is gone. twin: identical elements, it may be on another one.
+   */
+  staleReason: 'edited' | 'element' | 'twin' | null;
   /** Placed on another draw.io page: listed, not drawn here. */
   elsewhere: boolean;
 }
 
 export type Notice = { threadId: string | null; text: string } | null;
+
+/** An element pin's element in the current render: a share of the drawing, or null when not found. */
+export type Located = (Percent & { certain: boolean }) | null;
 
 export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'modal' = 'viewer') {
   const state = reactive({
@@ -78,6 +92,8 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     highlightId: null as string | null,
     busy: false,
     notice: null as Notice,
+    /** Element pins on a newer version, by thread id, as the pin layer last found them. */
+    located: {} as Record<string, Located>,
   });
 
   const base = (): AnalyticsProperties => ({ feature_area: 'diagram_comments', surface, macro_type: setup.macroType });
@@ -88,11 +104,15 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
       const entry = state.threadState.threads[thread.root.id] ?? {};
       const pin = setup.pins ? (entry.pin ?? thread.root.pin) : null;
       const elsewhere = !!pin && (pin.graphPage ?? 0) !== (setup.graphPage ?? 0);
-      const stale = !!pin && (
-        (pin.dv !== undefined && setup.diagramVersion !== undefined && pin.dv !== setup.diagramVersion)
-        || !!pin.refined !== !!setup.refined
-      );
-      return { ...thread, pin, resolved: !!entry.resolved, stale, elsewhere };
+      const edited = !!pin && pin.dv !== undefined && setup.diagramVersion !== undefined && pin.dv !== setup.diagramVersion;
+      // An element pin that finds its element follows it, even on a newer version.
+      const follow = edited && !!pin.anchor;
+      const located = follow ? state.located[thread.root.id] : undefined;
+      const staleReason = !pin ? null
+        : follow ? (located?.certain ? null : located ? 'twin' : 'element')
+          : edited || !!pin.refined !== !!setup.refined ? 'edited' : null;
+      const at = located ? { x: located.x, y: located.y } : pin && { x: pin.x, y: pin.y };
+      return { ...thread, pin, at, follow, resolved: !!entry.resolved, stale: !!staleReason, staleReason, elsewhere };
     }),
   );
   const open = computed(() => view.value.filter(t => !t.resolved));
@@ -152,11 +172,12 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     else startPlacing();
   }
 
-  /** A click in comment mode (or with Move pin armed) at this share of the diagram. */
-  function placeAt(at: { x: number; y: number }) {
+  /** A click in comment mode (or with Move pin armed) at this share of the diagram, on an element or not. */
+  function placeAt(at: { x: number; y: number; anchor?: ElementAnchor }) {
     const pin: PinPosition = {
       x: at.x,
       y: at.y,
+      ...(at.anchor ? { anchor: at.anchor } : {}),
       ...(setup.diagramVersion !== undefined ? { dv: setup.diagramVersion } : {}),
       ...(setup.graphPage ? { graphPage: setup.graphPage } : {}),
       ...(setup.refined ? { refined: true } : {}),
@@ -240,6 +261,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
         ...base(),
         comment_kind: 'thread',
         has_pin: !!pin,
+        has_element_anchor: !!pin?.anchor,
         has_creator_mention: !!mention,
         is_read_back: outcome.readBack,
       });

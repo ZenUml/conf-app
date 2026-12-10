@@ -180,7 +180,7 @@ function elementPinStory(opts: { placedOn: string; shown: string; pins: Pinned[]
   }
 }
 
-const meta: Meta = { title: 'Viewer/DiagramComments/ElementPins' }
+const meta: Meta = { title: 'Viewer/ElementPins' }
 export default meta
 
 type Ctx = { canvasElement: HTMLElement }

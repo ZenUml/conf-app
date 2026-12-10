@@ -6,6 +6,7 @@ import { revealLinkedThread } from './revealLinkedThread';
 import { createApp, reactive } from 'vue';
 import store from '@/model/store2';
 import { linkedThreadNonce } from '@/features/diagramLink/linkReveal';
+import { onPageLocation } from '@/features/diagramLink/locationWatch';
 import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
@@ -77,5 +78,10 @@ export async function startDiagramComments(forgeContext: Record<string, any>, ga
   // A link to one thread (the "On diagram" line, or Copy link) opens it at its pin.
   const nonce = linkedThreadNonce(setup.pageUrl, setup.localId);
   if (nonce) await revealLinkedThread(comments, nonce);
+  // The same link clicked in this tab: Confluence navigates without reloading the macro (F1).
+  onPageLocation(location => {
+    const linked = linkedThreadNonce(location, setup.localId);
+    if (linked) void revealLinkedThread(comments, linked);
+  });
   return comments;
 }

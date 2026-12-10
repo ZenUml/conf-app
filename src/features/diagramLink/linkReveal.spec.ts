@@ -104,6 +104,12 @@ describe('revealFromDiagramLink', () => {
     expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
   });
 
+  it('F1: a same-tab click on the same link again reveals again (an explicit navigation)', async () => {
+    await revealFromDiagramLink(linked('&zn=n1'));
+    await revealFromDiagramLink(linked('&zn=n1'), { navigated: true });
+    expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['the editor', 'editor'],
     ['Fullscreen', 'fullscreen'],

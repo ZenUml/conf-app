@@ -55,7 +55,7 @@
             @mouseleave="store.state.highlightId = null"
             @focus="store.state.highlightId = thread.root.id"
             @blur="store.state.highlightId = null"
-            @click="store.select(thread.root.id)"
+            @click="threadsInline ? store.select(thread.root.id) : store.reveal(thread.root.id)"
           >
             <span class="dc-avatar" :style="{ background: avatarColour(thread.root.authorId) }" aria-hidden="true">{{ initials(nameOf(thread.root.authorId)) }}</span>
             <span class="dc-row-body">

@@ -352,3 +352,30 @@ describe('Copy link', () => {
     expect(new URL(store.threadLink(store.view.value[0])).searchParams.has('zn')).toBe(false)
   })
 })
+
+// F22: a list row uses the back-link's path, so a pin on another draw.io page
+// switches the viewer to that page and opens the thread at its pin.
+describe('reveal (list row, F22)', () => {
+  it('a row for a pin on draw.io page 2 asks the viewer for page 2, then opens the thread at its pin', async () => {
+    const { viewerView } = await import('./viewerView')
+    viewerView.graphPage = 0
+    viewerView.requestedGraphPage = null
+    confluence([thread('1', '9', '&px=10&py=10&dv=4&gp=1')])
+    const { reactive } = await import('vue')
+    const s = reactive(setup({ macroType: 'graph', graphPage: 0 }))
+    const store = createCommentsStore(s)
+    await store.load()
+    store.state.listOpen = true
+    expect(store.view.value[0].elsewhere).toBe(true)
+    const done = store.reveal('1')
+    expect(viewerView.requestedGraphPage).toBe(1)
+    // The draw.io viewer shows page 2; followViewerView copies it into the setup.
+    s.graphPage = 1
+    viewerView.graphPage = 1
+    await done
+    expect(store.state.selectedId).toBe('1')
+    expect(store.view.value[0].elsewhere).toBe(false)
+    viewerView.graphPage = 0
+    viewerView.requestedGraphPage = null
+  })
+})

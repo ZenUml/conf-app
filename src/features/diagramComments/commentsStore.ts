@@ -3,6 +3,7 @@
 // the writes. The pin layer, the list and the Forge modal all render from it.
 import { computed, reactive } from 'vue';
 import { diagramLink, type PinPosition } from '@/features/diagramLink/linkReveal';
+import { revealThread } from './revealLinkedThread';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { AnalyticsProperties } from '@/utils/analytics/types';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
@@ -406,6 +407,8 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     canMove,
     load,
     refresh,
+    /** Open a thread at its pin the way a back-link does: switch the draw.io page first (F22). */
+    reveal: (id: string) => revealThread({ view, state, select, refresh }, id),
     startPlacing,
     stopPlacing,
     togglePlacing,

@@ -147,11 +147,15 @@ export function linkRevealKey(location: string | undefined, localId: string | un
 
 interface LinkContext {
   localId?: string;
-  extension?: { location?: string };
+  extension?: { location?: string; isEditing?: boolean };
 }
 
-/** Scroll to and ring this macro when the page was opened from a link to it. */
-export async function revealFromDiagramLink(context: LinkContext | undefined): Promise<void> {
+/**
+ * Scroll to and ring this macro when the page was opened from a link to it.
+ * `navigated`: the reader just clicked the link in this tab (F1, seen by
+ * locationWatch), so reveal even when this tab already revealed that link.
+ */
+export async function revealFromDiagramLink(context: LinkContext | undefined, options: { navigated?: boolean } = {}): Promise<void> {
   const key = linkRevealKey(context?.extension?.location, context?.localId);
   if (!key) return;
   // A page view only: the editor must not move, and Fullscreen has no page to scroll.
@@ -159,11 +163,29 @@ export async function revealFromDiagramLink(context: LinkContext | undefined): P
 
   // sessionStorage is shared by every macro iframe on the page, so the key carries the localId.
   const guard = GUARD_PREFIX + key;
-  if (window.sessionStorage.getItem(guard)) return;
+  if (!options.navigated && window.sessionStorage.getItem(guard)) return;
   window.sessionStorage.setItem(guard, '1');
 
   const { settled, revealThisMacro, followThisMacro } = await import('@/utils/byline/revealDiagram');
   await settled();
   revealThisMacro();
   followThisMacro();
+}
+
+/**
+ * In a page view, follow later same-tab clicks on links to this page (F1): the
+ * macro is not reloaded then, so read the page url again and reveal this macro
+ * when a new url names it. Diagram comments listen too (onPageLocation).
+ */
+export async function followDiagramLinks(context: LinkContext | undefined): Promise<void> {
+  if (!context?.localId || !context.extension || context.extension.isEditing === true) return;
+  if ((await isEditorMode()) || (await isFullscreenMode())) return;
+  const { followPageLocation, onPageLocation } = await import('./locationWatch');
+  onPageLocation(location => {
+    void revealFromDiagramLink({ ...context, extension: { ...context.extension, location } }, { navigated: true });
+  });
+  followPageLocation(context.extension.location, async () => {
+    const { view } = await import('@forge/bridge');
+    return ((await view.getContext()) as LinkContext | undefined)?.extension?.location;
+  });
 }

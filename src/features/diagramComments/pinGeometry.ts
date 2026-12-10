@@ -69,32 +69,42 @@ export function contains(box: Box, point: { x: number; y: number }): boolean {
   return point.x >= box.left && point.x <= box.left + box.width && point.y >= box.top && point.y <= box.top + box.height;
 }
 
-export type Side = 'right' | 'left';
+export type Side = 'right' | 'left' | 'below' | 'above';
+
+export interface CardPlace {
+  left: number;
+  top: number;
+  side: Side;
+  /** The macro height the card needs: more than room.height when the macro must grow while the card is open. */
+  height: number;
+}
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
 /**
- * Where a card of `card` size opens beside an anchor inside `room` (the macro
- * iframe's visible area): right of the anchor, flipped left near the right
- * edge, and moved up near the bottom. Null when it fits on neither side: the
- * thread then opens in the Forge modal.
+ * Where a card of `card` size opens beside an anchor (the pin's centre) inside
+ * `room` (the macro iframe's visible area). Owner's rule, 2026-12-10:
+ *   1. right of the pin, else left (top moved up near the bottom);
+ *   2. else below the pin, else above it, clamped horizontally inside the macro;
+ *      never over the pin (`gap` from its centre);
+ *   3. when the height is not enough, below anyway, with `height` saying how
+ *      tall the macro must grow while the card is open;
+ *   4. null (the Forge modal) only when the macro is narrower than the card.
  */
 export function placeCard(
   anchor: { x: number; y: number },
   card: { width: number; height: number },
   room: { width: number; height: number },
   gap = 16,
-): { left: number; top: number; side: Side } | null {
-  if (card.height > room.height) return null;
-  let side: Side;
-  let left: number;
-  if (anchor.x + gap + card.width <= room.width) {
-    side = 'right';
-    left = anchor.x + gap;
-  } else if (anchor.x - gap - card.width >= 0) {
-    side = 'left';
-    left = anchor.x - gap - card.width;
-  } else {
-    return null;
-  }
-  const top = Math.max(0, Math.min(anchor.y - 20, room.height - card.height));
-  return { left, top, side };
+): CardPlace | null {
+  if (card.width > room.width) return null;
+  const fit = (left: number, top: number, side: Side): CardPlace => ({ left, top, side, height: Math.max(room.height, top + card.height) });
+  const besideTop = clamp(anchor.y - 20, 0, Math.max(0, room.height - card.height));
+  if (anchor.x + gap + card.width <= room.width) return fit(anchor.x + gap, besideTop, 'right');
+  if (anchor.x - gap - card.width >= 0) return fit(anchor.x - gap - card.width, besideTop, 'left');
+  const left = clamp(anchor.x - card.width / 2, 0, room.width - card.width);
+  const below = anchor.y + gap;
+  const above = anchor.y - gap - card.height;
+  if (below + card.height > room.height && above >= 0) return fit(left, above, 'above');
+  return fit(left, below, 'below');
 }

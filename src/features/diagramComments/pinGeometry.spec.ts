@@ -61,9 +61,11 @@ describe('findDiagramSurface', () => {
 
 describe('placeCard', () => {
   const card = { width: 360, height: 240 }
+  // PinLayer passes the pin's centre and a gap of 22 px (half a pin + 8).
+  const gap = 22
 
   it('opens right of the pin when there is room', () => {
-    expect(placeCard({ x: 100, y: 100 }, card, { width: 900, height: 500 })).toEqual({ left: 116, top: 80, side: 'right' })
+    expect(placeCard({ x: 100, y: 100 }, card, { width: 900, height: 500 })).toEqual({ left: 116, top: 80, side: 'right', height: 500 })
   })
 
   it('flips left near the right edge', () => {
@@ -74,8 +76,36 @@ describe('placeCard', () => {
     expect(placeCard({ x: 100, y: 480 }, card, { width: 900, height: 500 })?.top).toBe(260)
   })
 
-  it('is null (open the modal) when neither side has 360 x 240 px', () => {
-    expect(placeCard({ x: 300, y: 50 }, card, { width: 600, height: 500 })).toBeNull()
-    expect(placeCard({ x: 100, y: 50 }, card, { width: 900, height: 200 })).toBeNull()
+  it('760 px macro, pin at x=366 (no room right or left): opens below the pin, inside the macro, not over it', () => {
+    const pin = { x: 366 + 14, y: 100 }
+    const place = placeCard(pin, card, { width: 760, height: 420 }, gap)
+    expect(place).toEqual({ left: 200, top: 122, side: 'below', height: 420 })
+    expect(place!.top).toBeGreaterThan(pin.y + 14)
+  })
+
+  it('640 px macro, every pin in the old dead zone (x 245..367) gets a card in the macro', () => {
+    for (let x = 245; x <= 367; x += 1) {
+      const place = placeCard({ x: x + 14, y: 60 }, card, { width: 640, height: 420 }, gap)
+      expect(place?.side).toBe('below')
+      expect(place!.left).toBeGreaterThanOrEqual(0)
+      expect(place!.left + card.width).toBeLessThanOrEqual(640)
+    }
+  })
+
+  it('no room right, left or below: opens above the pin when it fits there', () => {
+    expect(placeCard({ x: 380, y: 380 }, card, { width: 760, height: 420 }, gap)).toEqual({ left: 200, top: 118, side: 'above', height: 420 })
+  })
+
+  it('no room right, left, below or above: opens below and asks for a taller macro', () => {
+    expect(placeCard({ x: 380, y: 200 }, card, { width: 760, height: 420 }, gap)).toEqual({ left: 200, top: 222, side: 'below', height: 462 })
+  })
+
+  it('a macro shorter than the card: opens beside the pin and asks for the card\'s height', () => {
+    expect(placeCard({ x: 100, y: 50 }, card, { width: 900, height: 200 })).toEqual({ left: 116, top: 0, side: 'right', height: 240 })
+  })
+
+  it('is null (open the modal) only when the macro is narrower than the card', () => {
+    expect(placeCard({ x: 100, y: 50 }, card, { width: 359, height: 900 })).toBeNull()
+    expect(placeCard({ x: 100, y: 50 }, card, { width: 360, height: 100 })).not.toBeNull()
   })
 })

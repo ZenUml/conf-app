@@ -118,3 +118,74 @@ describe('PinLayer: measuring', () => {
     expect(rects).toHaveBeenCalled()
   })
 })
+
+describe('PinLayer: a macro too short for the card grows while it is open', () => {
+  const sizes: Record<string, number> = {}
+  beforeEach(() => {
+    FakeResizeObserver.all = []
+    frames = []
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.stubGlobal('innerWidth', 500)
+    vi.stubGlobal('innerHeight', 300)
+    drawDiagram()
+    document.body.style.minHeight = ''
+    // The drawing fills the 500 x 300 macro.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 500, height: 300, right: 500, bottom: 300, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+    Object.assign(sizes, {})
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    document.body.style.minHeight = ''
+  })
+
+  function mountWith(pins: Record<string, { x: number; y: number }>) {
+    const store = markRaw(createCommentsStore(setup))
+    store.state.threads = Object.entries(pins).map(([id, pin]) => ({
+      root: { id, authorId: 'me', createdAt: '2026-12-10T00:00:00.000Z', text: 't', diagramId: '9', nonce: `n${id}`, pin },
+      replies: [],
+    }))
+    store.state.status = 'ready'
+    mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: vi.fn(), openInConfluence: () => {} } })
+    return store
+  }
+
+  it('a pin with no room beside or above/below: the macro grows while the card is open and shrinks back on close', async () => {
+    const store = mountWith({ mid: { x: 50, y: 80 } })
+    await runFrames(2)
+    store.select('mid')
+    await runFrames(2)
+    expect(document.querySelector('[data-testid="diagram-comment-card"]')).not.toBeNull()
+    expect(Number.parseInt(document.body.style.minHeight, 10)).toBeGreaterThan(300)
+    store.select(null)
+    await runFrames(2)
+    expect(document.body.style.minHeight).toBe('')
+  })
+
+  it('switching to a pin that fits beside it brings the macro back to its own height', async () => {
+    const store = mountWith({ mid: { x: 50, y: 80 }, edge: { x: 10, y: 20 } })
+    await runFrames(2)
+    store.select('mid')
+    await runFrames(2)
+    expect(document.body.style.minHeight).not.toBe('')
+    store.select('edge')
+    await runFrames(2)
+    expect(document.querySelector('[data-testid="diagram-comment-card"]')).not.toBeNull()
+    expect(document.body.style.minHeight).toBe('')
+  })
+
+  it('opening and closing the list leaves no extra height', async () => {
+    const store = mountWith({ mid: { x: 50, y: 80 } })
+    await runFrames(2)
+    store.select('mid')
+    await runFrames(2)
+    store.state.listOpen = true
+    await runFrames(2)
+    store.state.listOpen = false
+    store.select(null)
+    await runFrames(2)
+    expect(document.body.style.minHeight).toBe('')
+  })
+})

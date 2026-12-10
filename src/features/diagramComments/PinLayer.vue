@@ -99,7 +99,7 @@ let mutation: MutationObserver | null = null;
 let resize: ResizeObserver | null = null;
 
 const framing = computed(() => store.state.placing || store.state.moving);
-const small = computed(() => room.value.width < SMALL_MACRO.width || room.value.height < SMALL_MACRO.height);
+const small = computed(() => placeRoom.value.width < SMALL_MACRO.width || placeRoom.value.height < SMALL_MACRO.height);
 
 function measure() {
   frame = 0;
@@ -167,19 +167,35 @@ watch(cardEl, (el, old) => {
   if (el) cardResize.observe(el);
 });
 
+/** The macro's own height while an open card has made it taller; null when it has not. */
+const naturalHeight = ref<number | null>(null);
+const placeRoom = computed(() => ({ width: room.value.width, height: naturalHeight.value ?? room.value.height }));
+
 const cardPlace = computed(() => {
   if (!anchor.value || (!store.state.draftPin && !cardThread.value)) return null;
-  // Whether the card fits beside the pin is decided on CARD_SIZE; the top is
-  // clamped with the measured height so the whole card stays in the macro.
   // Measure from the pin's centre (the pin is 28 px, drawn up and right of its point) so the card never covers it.
+  // Placed in the macro's own height, not the grown one, so growing never changes the placement.
   const centre = { x: anchor.value.x + PIN_HALF, y: anchor.value.y - PIN_HALF };
-  const place = placeCard(centre, CARD_SIZE, room.value, PIN_HALF + 8);
-  if (!place) return null;
-  const height = Math.min(Math.max(cardHeight.value, CARD_SIZE.height), room.value.height);
-  return { ...place, top: Math.max(0, Math.min(place.top, room.value.height - height)) };
+  const card = { width: CARD_SIZE.width, height: Math.max(cardHeight.value, CARD_SIZE.height) };
+  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8);
 });
 
-// Panel F: no room beside the pin, so the thread or the composer opens in the modal.
+// Owner's rule (2026-12-10): a macro too short for the card grows while the
+// card is open (the Forge frame follows the document height; checked on the
+// product) and returns to its own height when the card closes or moves to a
+// pin that needs no extra height.
+watch(() => cardPlace.value?.height ?? null, need => {
+  const own = naturalHeight.value ?? room.value.height;
+  if (need !== null && need > own) {
+    naturalHeight.value = own;
+    document.body.style.minHeight = `${Math.ceil(need)}px`;
+  } else if (naturalHeight.value !== null) {
+    naturalHeight.value = null;
+    document.body.style.minHeight = '';
+  }
+});
+
+// Panel F: the macro is narrower than the card, so the thread or the composer opens in the modal.
 watch(
   () => [store.state.draftPin, store.state.selectedId, cardPlace.value] as const,
   () => {
@@ -283,6 +299,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', onClick, true);
   window.removeEventListener('keydown', onKey);
   document.documentElement.classList.remove('dc-placing', 'dc-list-open');
+  if (naturalHeight.value !== null) document.body.style.minHeight = '';
 });
 
 // The list goes beside the diagram; in a macro narrower than 640 px (or a

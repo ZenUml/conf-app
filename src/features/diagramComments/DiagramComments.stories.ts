@@ -337,9 +337,44 @@ export const E_StaleOtherLayout = {
   },
 }
 
-/** F · A small macro: pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
+/**
+ * C · A pin with no room for the card on either side (640 px macro, pin in the
+ * middle): the card opens below the pin, inside the macro, not over the pin.
+ */
+export const C_ThreadBelowPin = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 640,
+    height: 420,
+    stubOpts: { comments: [root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=48&py=20&dv=4')] },
+    prepare: s => s.select('1'),
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    const card = await within(body).findByTestId('diagram-comment-card')
+    const pin = body.querySelector('[data-testid="diagram-comment-pin"]')!.getBoundingClientRect()
+    const box = card.getBoundingClientRect()
+    await expect(modalCalls).toEqual([])
+    await expect(box.top).toBeGreaterThan(pin.bottom)
+    await expect(box.left).toBeGreaterThanOrEqual(0)
+    await expect(box.right).toBeLessThanOrEqual(640)
+  },
+}
+
+/** C · A macro shorter than the card: the macro grows while the card is open and returns to its height on close. */
+export const C_ShortMacroGrows = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 200, prepare: s => s.select('2') }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    await within(body).findByTestId('diagram-comment-card')
+    await expect(modalCalls).toEqual([])
+    await waitFor(() => expect(Number.parseInt(body.style.minHeight, 10)).toBeGreaterThanOrEqual(240))
+  },
+}
+
+/** F · A macro narrower than the card (360 px): pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
 export const F_SmallMacro = {
-  ...macroStory({ setup: baseSetup(), width: 440, height: 280 }),
+  ...macroStory({ setup: baseSetup(), width: 340, height: 280 }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement.ownerDocument.body)
     const pins = await canvas.findAllByTestId('diagram-comment-pin')
@@ -350,9 +385,9 @@ export const F_SmallMacro = {
   },
 }
 
-/** F · A small macro in comment mode: the click drops the pin and the composer opens in the modal. */
+/** F · A macro narrower than the card in comment mode: the click drops the pin and the composer opens in the modal. */
 export const F_SmallMacroCompose = {
-  ...macroStory({ setup: baseSetup(), width: 440, height: 280, prepare: s => s.startPlacing() }),
+  ...macroStory({ setup: baseSetup(), width: 340, height: 280, prepare: s => s.startPlacing() }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const body = canvasElement.ownerDocument.body
     const box = body.querySelector('.svg-pan-zoom_viewport')!.getBoundingClientRect()

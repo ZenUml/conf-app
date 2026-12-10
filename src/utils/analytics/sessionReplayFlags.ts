@@ -74,7 +74,67 @@ type PiggybackFlag = (typeof PIGGYBACK_FLAGS)[number];
 let publishAnswers: (answers: Partial<Record<PiggybackFlag, boolean>>) => void = () => {};
 let answers = new Promise<Partial<Record<PiggybackFlag, boolean>>>((resolve) => { publishAnswers = resolve; });
 
-export function readWithSessionReplayFlags(name: PiggybackFlag): Promise<boolean> {
+/**
+ * The answers are also kept for the UTC day, per site, in the app origin's
+ * localStorage. A repeat view of a macro sends no kept analytics event
+ * (macro_viewed repeats are sampled at 1%), so it never initializes; it reads
+ * the answer an earlier view saved today instead of making a request of its
+ * own. A new UTC day ignores the saved answer, so the first view of the day
+ * reads the flag again: turning the flag on or off reaches readers by the next
+ * UTC day at the latest (owner ruling 2026-12-10). Only a successful
+ * evaluation is saved.
+ */
+const FLAGS_OF_DAY_PREFIX = 'zenuml.flagsOfDay';
+type DayStorage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
+interface DayDeps {
+  storage?: DayStorage | null;
+  clock?: () => number;
+}
+
+function defaultDayStorage(): DayStorage | null {
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function readDayAnswers(cloudId: string, deps?: DayDeps): Partial<Record<PiggybackFlag, boolean>> | null {
+  try {
+    const storage = deps?.storage === undefined ? defaultDayStorage() : deps.storage;
+    const raw = storage?.getItem(`${FLAGS_OF_DAY_PREFIX}:${cloudId}`);
+    if (!raw) return null;
+    const record = JSON.parse(raw) as { d?: string; f?: Partial<Record<PiggybackFlag, boolean>> };
+    return record?.d === utcDay((deps?.clock ?? Date.now)()) && record.f ? record.f : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDayAnswers(cloudId: string, flags: Partial<Record<PiggybackFlag, boolean>>, deps?: DayDeps): void {
+  try {
+    const storage = deps?.storage === undefined ? defaultDayStorage() : deps.storage;
+    storage?.setItem(`${FLAGS_OF_DAY_PREFIX}:${cloudId}`, JSON.stringify({ d: utcDay((deps?.clock ?? Date.now)()), f: flags }));
+  } catch {
+    // Storage unavailable: this iframe still has its own answer.
+  }
+}
+
+export async function readWithSessionReplayFlags(
+  name: PiggybackFlag,
+  deps?: DayDeps & { getForgeContext?: () => Promise<{ cloudId?: string } | undefined> },
+): Promise<boolean> {
+  try {
+    const cloudId = (await (deps?.getForgeContext ?? getContext)())?.cloudId;
+    const saved = cloudId ? readDayAnswers(cloudId, deps) : null;
+    if (saved && name in saved) return saved[name] === true;
+  } catch {
+    // No context: wait for this iframe's own initialize.
+  }
   return answers.then((all) => all[name] === true);
 }
 
@@ -82,7 +142,7 @@ export function resetSessionReplayFlagsForTests(): void {
   answers = new Promise((resolve) => { publishAnswers = resolve; });
 }
 
-export async function getSessionReplayConfig(deps?: {
+export async function getSessionReplayConfig(deps?: DayDeps & {
   createClient?: () => Promise<FlagClient>;
   getForgeContext?: () => Promise<{ cloudId?: string; accountId?: string; environmentType?: string } | undefined>;
 }): Promise<SessionReplayConfig> {
@@ -110,7 +170,9 @@ export async function getSessionReplayConfig(deps?: {
     );
 
     const flagClient = client;
-    publishAnswers(Object.fromEntries(PIGGYBACK_FLAGS.map((name) => [name, flagClient.checkFlag(name, false)])));
+    const flags = Object.fromEntries(PIGGYBACK_FLAGS.map((name) => [name, flagClient.checkFlag(name, false)]));
+    saveDayAnswers(cloudId, flags, deps);
+    publishAnswers(flags);
     return flagClient.checkFlag(FULL_FLAG, false) ? { percent: 100, source: 'targeted' } : OFF;
   } catch (e) {
     console.debug('[session-replay] off: evaluation failed', e);

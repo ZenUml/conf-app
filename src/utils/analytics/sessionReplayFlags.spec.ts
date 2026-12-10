@@ -133,3 +133,87 @@ describe('flags answered by the same initialize (one combined read)', () => {
     await expect(readWithSessionReplayFlags('diagram-comments-enabled')).resolves.toBe(false)
   })
 })
+
+describe('the answer is kept for the UTC day (repeat views send no analytics, so no initialize)', () => {
+  function memoryStorage() {
+    const data = new Map<string, string>()
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
+  }
+  const DAY1 = Date.parse('2026-12-10T08:00:00Z')
+  const DAY1_LATER = Date.parse('2026-12-10T23:30:00Z')
+  const DAY2 = Date.parse('2026-12-11T00:10:00Z')
+
+  it('a repeat view the same day reads the first view\'s answer without an initialize of its own', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }),
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+
+    resetSessionReplayFlagsForTests() // a new iframe: this view sends no kept event, so it never initializes
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled', {
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1_LATER,
+    })).resolves.toBe(true)
+  })
+
+  it('is per site: another cloudId does not reuse the answer', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }),
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    resetSessionReplayFlagsForTests()
+    const other = readWithSessionReplayFlags('diagram-comments-enabled', {
+      getForgeContext: async () => ({ ...FORGE_CONTEXT, cloudId: 'other-site' }), storage, clock: () => DAY1,
+    })
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({}),
+      getForgeContext: async () => ({ ...FORGE_CONTEXT, cloudId: 'other-site' }), storage, clock: () => DAY1,
+    })
+    await expect(other).resolves.toBe(false)
+  })
+
+  it('a new UTC day ignores yesterday\'s answer and waits for the first view to refresh it', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }),
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+
+    resetSessionReplayFlagsForTests()
+    const firstViewNextDay = readWithSessionReplayFlags('diagram-comments-enabled', {
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
+    })
+    // The flag was turned off overnight; the first view of the day reads it.
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({}),
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
+    })
+    await expect(firstViewNextDay).resolves.toBe(false)
+
+    resetSessionReplayFlagsForTests() // a repeat view later that day keeps the refreshed answer
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled', {
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
+    })).resolves.toBe(false)
+  })
+
+  it('a failed evaluation does not overwrite the day\'s answer', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    await getSessionReplayConfig({
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }),
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    resetSessionReplayFlagsForTests()
+    const broken = fakeClient({})
+    broken.initialize.mockRejectedValue(new Error('bridge down'))
+    await getSessionReplayConfig({ createClient: async () => broken, getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1 })
+    resetSessionReplayFlagsForTests()
+    await expect(readWithSessionReplayFlags('diagram-comments-enabled', {
+      getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1_LATER,
+    })).resolves.toBe(true)
+  })
+})

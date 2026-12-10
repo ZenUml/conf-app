@@ -128,8 +128,9 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
  * exactly as it was. No request of its own (owner ruling 2026-12-10):
  * - Full reads it from the client its license notice initializes in every viewer;
  * - Lite and Diagramly read it from the session-replay initialize, which runs
- *   when the iframe sends its first kept analytics event. An iframe that sends
- *   none never answers, so it shows no comments.
+ *   when the iframe sends its first kept analytics event, or, on a repeat view
+ *   that sends none, from the answer an earlier view saved for the UTC day
+ *   (see readWithSessionReplayFlags).
  */
 export async function isDiagramCommentsEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false

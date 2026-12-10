@@ -27,7 +27,7 @@ function tree(commit) {
     const d = ${JSON.stringify(dir)};
     const c = await import(d + '/tests/e2e-tests/config/scenario-coverage.mjs');
     let catalog = null; try { catalog = (await import(d + '/scripts/test-selection/pr-decision.mjs')).catalog; } catch (e) { catalog = { error: e.message }; }
-    console.log(JSON.stringify({ catalog, preimage: { coverage: { browser: c.SCENARIO_COVERAGE, api: c.API_LANES }, impact_map: readFileSync(d + '/IMPACT-MAP.md', 'utf8') } }));`],
+    console.log(JSON.stringify({ catalog, preimage: { coverage: { browser: c.SCENARIO_COVERAGE, api: c.API_LANES }, impact_map: readFileSync(d + '/IMPACT-MAP.md', 'utf8'), pr_test_projects: c.PR_TEST_PROJECTS } }));`],
     { cwd: dir, encoding: 'utf8', maxBuffer: 256e6 }));
   trees.set(commit, out);
   return out;
@@ -50,7 +50,7 @@ for (const line of readFileSync(join(S, 'stale-catalog-jobs.jsonl'), 'utf8').spl
     const old = tree(d.base_sha);
     const { global } = { global: Object.fromEntries(['category_version', 'category_catalog_fingerprint', 'policy_version', 'selector_catalog_version', 'selector_catalog_fingerprint'].map(k => [k, tip.catalog[k]])) };
     row.old_catalog_verified = old.catalog.scenario_coverage_fingerprint === d.scenario_coverage_fingerprint && old.catalog.product_impact_fingerprint === d.product_impact_fingerprint;
-    const result = catalogCarries(d, tip.preimage, old.preimage, { globalFields: global });
+    const result = catalogCarries(d, tip.preimage, old.preimage, { globalFields: global, prPaths: paths });
     row.carry = result.carries && row.base_carries;
     row.reason = !row.base_carries ? 'base-does-not-carry' : result.carries ? 'carries' : result.reason;
     if (result.pairs) row.reason_pairs = result.pairs;

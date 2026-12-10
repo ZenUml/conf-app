@@ -62,7 +62,13 @@ export function githubApi(repo) {
   // (about 11 s, 59 MB on 2026-12-10), the same token header as lsRemote, and
   // the old catalog modules run in their own process. Any failure throws, and
   // the caller treats the decision as stale.
-  call.catalogAt = async commit => {
+  // Cached per commit: one run can look up the same decision several times.
+  const catalogs = new Map();
+  call.catalogAt = commit => {
+    if (!catalogs.has(commit)) catalogs.set(commit, loadCatalog(commit));
+    return catalogs.get(commit);
+  };
+  const loadCatalog = async commit => {
     if (!sha(commit)) throw new Error('Invalid commit');
     const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
     const token = process.env.GH_TOKEN;
@@ -97,7 +103,7 @@ const PERMISSION_ROUTE = /^\/collaborators\/([^/?]+)\/permission$/;
  */
 export function withOwnPermissionFallback(api, repo) {
   let self;
-  return async (path, ...rest) => {
+  const wrapped = async (path, ...rest) => {
     const match = PERMISSION_ROUTE.exec(path);
     if (!match) return api(path, ...rest);
     try {
@@ -111,6 +117,9 @@ export function withOwnPermissionFallback(api, repo) {
       return { permission };
     }
   };
+  // Local commands judge a catalog carry the same way CI does.
+  if (api.catalogAt) wrapped.catalogAt = api.catalogAt;
+  return wrapped;
 }
 
 async function paginate(api, path) {
@@ -301,7 +310,7 @@ export async function findDecision(api, context) {
     // Only on a base that carried over; any loader or rule failure keeps it stale.
     if (result.reason === 'stale-policy-or-catalog' && baseCarries && typeof api.catalogAt === 'function') {
       let carry;
-      try { carry = catalogCarries(decision, currentCatalogPreimage(), await api.catalogAt(decision.base_sha)); } catch { carry = { carries: false }; }
+      try { carry = catalogCarries(decision, currentCatalogPreimage(), await api.catalogAt(decision.base_sha), { prPaths: context.paths }); } catch { carry = { carries: false }; }
       if (carry.carries) {
         const again = validateDecision({ ...decision, ...catalog }, context, { baseCarries });
         if (again.valid) result = { ...again, catalog_carried: true };

@@ -933,14 +933,16 @@ test('githubApi().lsRemote sends one Authorization header inside a checkout, wit
 const { currentCatalogPreimage } = await import('../catalog-carry.mjs');
 const { createHash: hashOf } = await import('node:crypto');
 const P = { feature: 'rendering', interface: 'inline-viewer' };
-async function catalogMoved({ touch, scenarios = [], loader }) {
-  const f = await fixture();
+async function catalogMoved({ touch, scenarios = [], loader, files, editMap = text => text }) {
+  const f = await fixture(files);
   f.state.targetSha = TIP;
   f.state.compare = { [`${BASE}...${TIP}`]: ahead(BASE) };
   const old = structuredClone(currentCatalogPreimage());
   for (const entry of old.coverage.browser) entry.tests = entry.tests.map(t => t.scenarios.some(s => `${s.feature}:${s.interface}` === touch) ? { ...t, title: `${t.title} (older)` } : t);
+  old.impact_map = editMap(old.impact_map);
   const decision = { ...f.decision, scenarios, evidence: [{ ...f.decision.evidence[0], scenarios }],
-    scenario_coverage_fingerprint: hashOf('sha256').update(JSON.stringify(old.coverage)).digest('hex') };
+    scenario_coverage_fingerprint: hashOf('sha256').update(JSON.stringify(old.coverage)).digest('hex'),
+    product_impact_fingerprint: hashOf('sha256').update(old.impact_map).digest('hex') };
   f.state.comments = [comment(decision)];
   const api = (...a) => f.api(...a);
   if (loader !== null) api.catalogAt = loader ?? (async sha => { assert.equal(sha, BASE); f.state.loaded = (f.state.loaded ?? 0) + 1; return old; });
@@ -972,4 +974,23 @@ test('catalog carry fails closed: no loader, a loader error, or a base that did 
   f.state.targetSha = undefined; // same base as the decision: a catalog difference there is never carried
   assert.equal((await findDecision(api, await readContext(api, 42))).reason, 'stale-policy-or-catalog');
   assert.equal(f.state.loaded, undefined);
+});
+
+test('a map change on main that newly names a PR file is stale, under any feature', async () => {
+  const anchor = '[src/forgeIndex.ts:912](src/forgeIndex.ts#L912)；';
+  const files = [{ filename: 'src/forgeIndex.ts', status: 'modified', sha: 'blob' }];
+  const editMap = text => text.replace(anchor, '');
+  const named = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P], files, editMap });
+  assert.equal((await findDecision(named.api, await readContext(named.api, 42))).reason, 'stale-policy-or-catalog');
+  // The same map change carries for a PR whose files the map does not newly name.
+  const other = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P], editMap });
+  assert.equal((await findDecision(other.api, await readContext(other.api, 42))).catalog_carried, true);
+});
+
+test('a carried catalog never hides a later failure: the decision stays stale-policy-or-catalog', async () => {
+  const { f, api } = await catalogMoved({ touch: 'connect-mcp:connect-mcp-dialog', scenarios: [P] });
+  f.state.comments = [comment({ ...JSON.parse(f.state.comments[0].body.split('```json\n')[1].split('\n```')[0]), diff_fingerprint: 'another diff' })];
+  const found = await findDecision(api, await readContext(api, 42));
+  assert.equal(found.reason, 'stale-policy-or-catalog');
+  assert.equal('catalog_carried' in found, false);
 });

@@ -11,7 +11,11 @@
 //     pair counts for both; a renamed or deleted spec changes the pair);
 //   - no pair gained PR coverage (an uncovered pair could not be selected);
 //   - the impact map added no pair, feature or interface, and no selected
-//     pair's marks changed.
+//     pair's marks changed;
+//   - the impact map names none of the PR's files in a section where it did
+//     not name them before (a new code-evidence anchor or contract mention can
+//     tie the PR to a feature it did not select);
+//   - the list of PR test projects is unchanged.
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -33,9 +37,10 @@ const GLOBAL = {
   selector_catalog_fingerprint: EXECUTION_SELECTOR_CATALOG_FINGERPRINT,
 };
 
-// The exact preimages of scenario_coverage_fingerprint and product_impact_fingerprint.
+// The exact preimages of scenario_coverage_fingerprint and product_impact_fingerprint,
+// plus the PR test project list, which decides PR coverage but is in neither hash.
 export function currentCatalogPreimage() {
-  return { coverage: { browser: SCENARIO_COVERAGE, api: API_LANES }, impact_map: readFileSync(join(root, 'IMPACT-MAP.md'), 'utf8') };
+  return { coverage: { browser: SCENARIO_COVERAGE, api: API_LANES }, impact_map: readFileSync(join(root, 'IMPACT-MAP.md'), 'utf8'), pr_test_projects: PR_TEST_PROJECTS };
 }
 
 // Reads the same preimage from another tree (an extracted older main commit).
@@ -43,7 +48,7 @@ export function currentCatalogPreimage() {
 export async function catalogPreimageAt(tree) {
   const coverage = await import(pathToFileURL(join(tree, 'tests/e2e-tests/config/scenario-coverage.mjs')).href);
   if (!Array.isArray(coverage.SCENARIO_COVERAGE) || !Array.isArray(coverage.API_LANES)) throw new Error('old catalog has no scenario coverage');
-  return { coverage: { browser: coverage.SCENARIO_COVERAGE, api: coverage.API_LANES }, impact_map: readFileSync(join(tree, 'IMPACT-MAP.md'), 'utf8') };
+  return { coverage: { browser: coverage.SCENARIO_COVERAGE, api: coverage.API_LANES }, impact_map: readFileSync(join(tree, 'IMPACT-MAP.md'), 'utf8'), pr_test_projects: coverage.PR_TEST_PROJECTS };
 }
 
 // Everything in a coverage preimage that is about one pair.
@@ -58,15 +63,42 @@ export function pairCoverageView(coverage, key) {
   return JSON.stringify({ categories: categories.sort(), tests: [...tests.keys()].sort(), api });
 }
 
-// Same rule as hasPrCoverage, evaluated on a preimage so old and new are judged alike.
-function coveredPairs(coverage) {
+// Same rule as hasPrCoverage, evaluated on a preimage with that side's own project list.
+function coveredPairs(coverage, projects) {
   const keys = new Set(coverage.api.flatMap(lane => lane.scenarios.map(scenarioKey)));
   for (const entry of coverage.browser) for (const test of entry.tests) {
-    if (test.default_pr_collection && !test.statuses.includes('@status:retired') && test.variants.includes('lite') && PR_TEST_PROJECTS.includes(test.file.split('/')[0])) {
+    if (test.default_pr_collection && !test.statuses.includes('@status:retired') && test.variants.includes('lite') && projects.includes(test.file.split('/')[0])) {
       test.scenarios.forEach(pair => keys.add(scenarioKey(pair)));
     }
   }
   return keys;
+}
+
+// Every file or directory name the map mentions, counted per section (the nearest
+// heading above it), so that a mention moved to another feature counts as new.
+const PATH_TOKEN = /[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]*)*/g;
+const normalizePath = token => token.replace(/#L\d+.*$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/\/+$/, '');
+function mentions(text) {
+  const counts = new Map();
+  let section = '';
+  for (const line of text.split('\n')) {
+    if (/^#{1,6} /.test(line)) { section = line; continue; }
+    for (const token of line.match(PATH_TOKEN) ?? []) {
+      const name = normalizePath(token);
+      if (!name.includes('/') && !/\.[A-Za-z0-9]+$/.test(name)) continue;
+      const id = `${section}\n${name}`;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+const namesPath = (name, path) => name.includes('/') ? path === name || path.startsWith(`${name}/`) : path.split('/').pop() === name;
+
+// PR paths that today's map mentions in some section more often than the old map did.
+export function pathsNewlyInMap(oldMap, currentMap, prPaths) {
+  const before = mentions(oldMap);
+  const added = [...mentions(currentMap)].filter(([id, count]) => count > (before.get(id) ?? 0)).map(([id]) => id.split('\n')[1]);
+  return prPaths.filter(path => added.some(name => namesPath(name, path))).sort();
 }
 
 export function mapChange(before, after, selected) {
@@ -80,13 +112,15 @@ export function mapChange(before, after, selected) {
   return { carries: true };
 }
 
-// `globalFields` defaults to this tree's catalog; the replay passes the catalog of the main commit it judges.
-export function catalogCarries(decision, current, old, { globalFields = GLOBAL } = {}) {
+// `prPaths` are the PR's changed files. `globalFields` defaults to this tree's catalog;
+// the replay passes the catalog of the main commit it judges.
+export function catalogCarries(decision, current, old, { globalFields = GLOBAL, prPaths } = {}) {
   const stale = (reason, pairs) => ({ carries: false, reason, ...(pairs ? { pairs } : {}) });
   try {
     if (decision?.mode !== 'selected' || !Array.isArray(decision.scenarios)) return stale('not-a-selected-decision');
+    if (!Array.isArray(prPaths) || !prPaths.length || !prPaths.every(path => typeof path === 'string' && path)) return stale('pr-paths-unknown');
     if (Object.entries(globalFields).some(([field, value]) => decision[field] !== value)) return stale('global-catalog-changed');
-    if (!old?.coverage || !Array.isArray(old.coverage.browser) || !Array.isArray(old.coverage.api) || typeof old.impact_map !== 'string') return stale('old-catalog-unreadable');
+    if (!old?.coverage || !Array.isArray(old.coverage.browser) || !Array.isArray(old.coverage.api) || typeof old.impact_map !== 'string' || !Array.isArray(old.pr_test_projects)) return stale('old-catalog-unreadable');
     if (sha256(JSON.stringify(old.coverage)) !== decision.scenario_coverage_fingerprint || sha256(old.impact_map) !== decision.product_impact_fingerprint) return stale('old-catalog-unverified');
     const selected = decision.scenarios.map(scenarioKey);
     let before;
@@ -98,9 +132,12 @@ export function catalogCarries(decision, current, old, { globalFields = GLOBAL }
     }
     const touched = selected.filter(key => pairCoverageView(old.coverage, key) !== pairCoverageView(current.coverage, key));
     if (touched.length) return stale('selected-pair-coverage-changed', touched);
-    const wasCovered = coveredPairs(old.coverage);
-    const gained = [...coveredPairs(current.coverage)].filter(key => !wasCovered.has(key)).sort();
+    if (JSON.stringify(old.pr_test_projects) !== JSON.stringify(current.pr_test_projects)) return stale('pr-test-projects-changed');
+    const wasCovered = coveredPairs(old.coverage, old.pr_test_projects);
+    const gained = [...coveredPairs(current.coverage, current.pr_test_projects)].filter(key => !wasCovered.has(key)).sort();
     if (gained.length) return stale('pair-newly-covered', gained);
+    const named = pathsNewlyInMap(old.impact_map, current.impact_map, prPaths);
+    if (named.length) return { carries: false, reason: 'pr-path-newly-in-map', paths: named };
     return { carries: true };
   } catch { return stale('catalog-carry-error'); }
 }

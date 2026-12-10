@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EventBus from '@/EventBus';
-import { dismissSaveFailureNotice, showSaveFailureNotice } from './saveFailureNotice';
+import { dismissSaveFailureNotice, showLoadFailedNotice, showSaveFailureNotice } from './saveFailureNotice';
 
 // ADR-0013 release 3, owner decision 2026-12-06: the rare save failures use
 // the four states of Figma 03.09 (node 823-1181), not one generic line. Three
@@ -132,5 +132,30 @@ describe('one notice at a time', () => {
     showSaveFailureNotice('refused', { publish: vi.fn() });
     dismissSaveFailureNotice();
     expect(document.querySelector('[data-zenuml-save-failure-notice]')).toBeNull();
+  });
+});
+
+// Owner decision 2026-12-10: Figma Conf App 01.05 (node 854-1190). The editor
+// opened an existing macro whose saved diagram could not be loaded. One
+// message for every cause (404, 403, 5xx, network); the cause is not shown.
+describe('01.05 · the saved diagram could not be loaded', () => {
+  it('shows the 01.05 copy with Close editor and Try again, and no Publish', () => {
+    installFeedbackHost();
+    showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+    expect(notice().getAttribute('data-kind')).toBe('load-failed');
+    expect(part('title')).toBe("Couldn't open the saved diagram");
+    expect(part('body')).toBe('This diagram was saved before, but it could not be loaded now.');
+    expect(part('line')).toBe('Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later.');
+    expect(labels()).toEqual(['Close editor', 'Try again']);
+  });
+
+  it('Close editor and Try again call their handlers', () => {
+    const closeEditor = vi.fn();
+    const retry = vi.fn();
+    showLoadFailedNotice({ closeEditor, retry });
+    button('Close editor').click();
+    expect(closeEditor).toHaveBeenCalledTimes(1);
+    button('Try again').click();
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

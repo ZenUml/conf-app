@@ -758,7 +758,8 @@ describe('Attachment', () => {
         expect.objectContaining({
           pageId: 'page-123',
           attachmentName: 'zenuml-test-uuid.png',
-          pngBase64: expect.any(String),
+          dataBase64: expect.any(String),
+          contentType: 'image/png',
         }),
       );
       expect(mockCallRemote).toHaveBeenCalledWith(

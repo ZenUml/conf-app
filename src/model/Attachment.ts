@@ -95,7 +95,7 @@ interface AttachmentMeta {
  * attachment. `uri` is the v1 POST target. Shared by the user-side upload and
  * the app-side fallback so both agree on the destination.
  */
-interface UploadTarget {
+export interface UploadTarget {
   isUpdate: boolean;
   uri: string;
   attachmentId?: string;
@@ -549,18 +549,12 @@ async function renderAttachmentPng(
 }
 
 /**
- * POST the rendered PNG to Confluence as the *viewing user* (the
+ * POST a file to Confluence as the *viewing user* (the
  * `@forge/bridge.requestConfluence` path). Throws `AttachmentUploadHttpError`
  * on a non-2xx response — including the `viewer can't write` 401/403 that the
- * app-side fallback recovers (issue #166).
+ * PNG's app-side fallback recovers (issue #166).
  */
-async function postAttachmentAsUser(
-  attachmentName: string,
-  uri: string,
-  effectiveHash: string,
-  blob: Blob,
-): Promise<ApiResponse> {
-  const file = new File([blob], attachmentName, { type: 'image/png' });
+export async function postAttachmentAsUser(uri: string, effectiveHash: string, file: File): Promise<ApiResponse> {
   return await makeRequest(buildPostRequestToUploadAttachment(uri, effectiveHash, file));
 }
 
@@ -633,7 +627,7 @@ export function attachmentNameByIdentifier(id: string): string {
  * We surface this as a typed error so the outer catch can handle it without
  * re-throwing (draft pages are expected — not a bug).
  */
-class DraftPageError extends Error {
+export class DraftPageError extends Error {
   constructor(body: string) {
     super(`Attachment upload skipped — page is a draft: ${body}`);
     this.name = 'DraftPageError';
@@ -863,7 +857,7 @@ async function findAttachmentViaV2(
  * (previously only the new-attachment path looked, so wrapped-403s on updates
  * slipped through uncaught).
  */
-function parseUploadResult(
+export function parseUploadResult(
   response: ApiResponse,
   target: UploadTarget,
   effectiveHash: string,
@@ -918,23 +912,23 @@ function parseUploadResult(
 async function uploadAttachmentViaApp(
   pageId: string,
   target: UploadTarget,
-  attachmentName: string,
+  file: File,
   effectiveHash: string,
-  blob: Blob,
   opts?: { async?: boolean },
   attemptId?: string,
 ): Promise<AttachmentMeta> {
-  const pngBase64 = await blobToBase64(blob);
+  const dataBase64 = await blobToBase64(file);
   let raw: unknown;
   try {
     raw = await callRemote('/forge-upload-attachment', 'POST', {
       pageId,
       ...(target.attachmentId ? { attachmentId: target.attachmentId } : {}),
-      attachmentName,
+      attachmentName: file.name,
       hash: effectiveHash,
       versionNumber: target.versionNumber,
       ...(attemptId ? { pngAttemptId: attemptId } : {}),
-      pngBase64,
+      dataBase64,
+      contentType: file.type,
       // Async mode: the backend acks after validation and completes the write
       // in waitUntil (survives editor teardown). See createAttachmentIfContentChanged.
       ...(opts?.async ? { async: true } : {}),
@@ -964,8 +958,7 @@ async function uploadAttachmentViaApp(
 /**
  * Update attachment properties (metadata) after upload.
  */
-async function updateAttachmentProperties(attachmentMeta: AttachmentMeta): Promise<void> {
-  const pageId = await global.apWrapper._getCurrentPageId();
+async function updateAttachmentProperties(pageId: string, attachmentMeta: AttachmentMeta): Promise<void> {
   const result: any = await makeRequest(buildPutRequestToUpdateAttachmentProperties(
     pageId,
     attachmentMeta.attachmentId,
@@ -979,6 +972,124 @@ async function updateAttachmentProperties(attachmentMeta: AttachmentMeta): Promi
   if (typeof result?.statusCode === 'number' && result.statusCode >= 400) {
     throw new AttachmentUploadHttpError(result.statusCode, JSON.stringify(result));
   }
+}
+
+/** Filled in by writeAttachment as it goes, so a caller can read it after a throw. */
+export interface AttachmentWriteProgress {
+  /** Set when the viewer's POST was denied and the app wrote (or tried to). */
+  fallbackFromStatus?: number;
+}
+
+export interface AttachmentWriteResult {
+  meta: AttachmentMeta;
+  /** The target actually written; differs from the input after a same-name recovery. */
+  target: UploadTarget;
+  viaAppFallback: boolean;
+  /** Set when the create POST hit v1's "same file name" 400 and we recovered (#75). */
+  recoveredFrom?: 'same_name_400';
+  /** Which re-read resolved the name after a same-name 400. */
+  sameNameReadVia: 'v1' | 'v2';
+  /** Another writer already stored this exact comment: nothing more was written. */
+  skippedDuplicate: boolean;
+}
+
+/** A new version of `existing`, or a new attachment when there is none. */
+export function uploadTargetFor(
+  pageId: string,
+  existing?: { id: string; version?: { number?: number } },
+): UploadTarget {
+  const base = buildAttachmentBasePath(pageId);
+  return existing
+    ? { isUpdate: true, attachmentId: existing.id, versionNumber: (existing.version?.number ?? 0) + 1, uri: `${base}/${existing.id}/data` }
+    : { isUpdate: false, versionNumber: 1, uri: base };
+}
+
+/**
+ * Write one page attachment (the PNG backup and the JSON source snapshot):
+ * as the viewing user, recovering a "same file name" 400 on a create, and,
+ * when `appFallback` is set, rerunning a denied (401/403) data POST as the app.
+ * `effectiveHash` is the comment written and the key a same-name re-read
+ * compares. Throws the final error; `progress` says whether the app was tried.
+ */
+export async function writeAttachment(
+  w: {
+    pageId: string;
+    target: UploadTarget;
+    file: File;
+    effectiveHash: string;
+    appFallback: boolean;
+    attemptId?: string;
+    onAppFallbackStart?: (status: number) => void;
+  },
+  progress: AttachmentWriteProgress = {},
+): Promise<AttachmentWriteResult> {
+  const { pageId, file, effectiveHash } = w;
+  const attachmentName = file.name;
+  const base = buildAttachmentBasePath(pageId);
+  let target = w.target;
+  let meta: AttachmentMeta;
+  let recoveredFrom: 'same_name_400' | undefined;
+  let sameNameReadVia: 'v1' | 'v2' = 'v1';
+  let skippedDuplicate = false;
+  // Only a denied data POST can rerun the whole write as the app.
+  let stage: 'post' | 'put' = 'post';
+  const postAndParse = async (t: UploadTarget): Promise<AttachmentMeta> =>
+    parseUploadResult(await postAttachmentAsUser(t.uri, effectiveHash, file), t, effectiveHash);
+  try {
+    try {
+      meta = await postAndParse(target);
+    } catch (createError) {
+      // The existence gate read v2 (or failed) but this write is v1. If v1
+      // already holds the name, retry ONCE as a new version of it. Only the
+      // create path can produce this.
+      if (target.isUpdate || !isSameFileNameError(createError)) throw createError;
+      let existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
+      if (!existing) {
+        const viaV2 = await findAttachmentViaV2(pageId, attachmentName);
+        if (!viaV2) throw createError;
+        sameNameReadVia = 'v2';
+        // v2 carries the upload comment at the top level; v1 under metadata.
+        existing = { ...viaV2, metadata: { ...(viaV2 as any).metadata, comment: viaV2.comment } } as AttachmentWithLinks;
+      }
+      recoveredFrom = 'same_name_400';
+      if (existing.metadata?.comment === effectiveHash) {
+        // A racing writer (#75) stored this exact content first; uploading
+        // again would add a byte-identical version.
+        skippedDuplicate = true;
+        target = { isUpdate: true, attachmentId: existing.id, versionNumber: existing.version?.number ?? 0, uri: `${base}/${existing.id}/data` };
+        meta = { attachmentId: existing.id, versionNumber: target.versionNumber, hash: effectiveHash };
+      } else {
+        target = uploadTargetFor(pageId, existing);
+        meta = await postAndParse(target);
+      }
+    }
+    stage = 'put';
+    if (!skippedDuplicate) await updateAttachmentProperties(pageId, meta);
+  } catch (e) {
+    // Viewer-only users (issue #166) lack attachment-write permission on the
+    // page even though the app does. On 401/403 — whether a real HTTP status
+    // or a 200-wrapped statusCode — re-run the WHOLE write (data + the
+    // properties PUT) server-side as the app. Every other failure (network,
+    // 5xx, parse) re-throws so we don't burn the Forge remote on cases the
+    // app can't fix anyway.
+    // Only a denied POST qualifies. Once the POST succeeded the attachment
+    // (new) or its next version (update) already exists, so rerunning the
+    // write as the app would be rejected as a duplicate name (create) or add
+    // an extra version whose PUT conflicts (update). A 401/403 on the
+    // properties PUT therefore re-throws and is recorded as a labelled
+    // failure instead (#801).
+    if (!(w.appFallback && stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403))) {
+      throw e;
+    }
+    progress.fallbackFromStatus = e.status;
+    w.onAppFallbackStart?.(e.status);
+    meta = await uploadAttachmentViaApp(pageId, target, file, effectiveHash, undefined, w.attemptId);
+    return { meta, target, viaAppFallback: true, sameNameReadVia, skippedDuplicate: false };
+  }
+  return {
+    meta, target, viaAppFallback: false, sameNameReadVia, skippedDuplicate,
+    ...(recoveredFrom ? { recoveredFrom } : {}),
+  };
 }
 
 // ============================================================================
@@ -1140,7 +1251,7 @@ async function createAttachmentIfContentChanged(
   // `attachment_upload_failed` so the two populations are separable in
   // Mixpanel instead of only recoverable by count-matching against
   // `attachment_upload_app_fallback_started` at 10% sampling (#392).
-  let fallbackFromStatus: number | undefined;
+  const writeProgress: AttachmentWriteProgress = {};
   const pngAttemptId = crypto.randomUUID();
   const pngStartedAt = Date.now();
   let pngAttemptStarted = false;
@@ -1184,15 +1295,7 @@ async function createAttachmentIfContentChanged(
       const pageId = await global.apWrapper._getCurrentPageId();
       const identifier = identifierOverride ?? await getIdentifier();
       const attachmentName = attachmentNameByIdentifier(identifier!);
-      const base = buildAttachmentBasePath(pageId);
-      let target: UploadTarget = isUpdate
-        ? {
-            isUpdate: true,
-            attachmentId: (attachment as AttachmentWithLinks).id,
-            versionNumber: ((attachment as AttachmentWithLinks).version?.number ?? 0) + 1,
-            uri: base + '/' + (attachment as AttachmentWithLinks).id + '/data',
-          }
-        : { isUpdate: false, versionNumber: 1, uri: base };
+      let target = uploadTargetFor(pageId, attachment || undefined);
 
       trackEvent('version:' + target.versionNumber, 'upload_attachment', 'export', ctx);
 
@@ -1214,7 +1317,7 @@ async function createAttachmentIfContentChanged(
       // (~1.5–3.5s) instead of capture + the full upload (~3–8s). The user is
       // the page editor here, so the app-token read-check always passes.
       if (opts?.fromSave) {
-        await uploadAttachmentViaApp(pageId, target, attachmentName, effectiveHash, blob, { async: true }, pngAttemptId);
+        await uploadAttachmentViaApp(pageId, target, new File([blob], attachmentName, { type: 'image/png' }), effectiveHash, { async: true }, pngAttemptId);
         // Not "succeeded": the write completes server-side after we return, so
         // this is a queued signal. The view-time backfill + downstream
         // macro_export_* events measure the ultimate outcome.
@@ -1226,98 +1329,30 @@ async function createAttachmentIfContentChanged(
         return;
       }
 
-      let attachmentMeta: AttachmentMeta;
-      let viaAppFallback = false;
-      // Set when the create POST hit v1's "same file name" 400 and we recovered
-      // by uploading a new version of the attachment v2 had missed (#75).
-      let recoveredFrom: 'same_name_400' | undefined;
-      // Which re-read resolved the name after a same-name 400: v1 (the write's
-      // own API) or the v2 fallback.
-      let sameNameReadVia: 'v1' | 'v2' = 'v1';
-      // Set when the v1 re-read shows another writer already stored this exact
-      // metaKey: the upload is already done, so no second version is written.
-      let skippedDuplicate = false;
-      // Only a denied data POST can rerun the whole write as the app.
-      let stage: 'post' | 'put' = 'post';
-      const postAndParse = async (t: UploadTarget): Promise<AttachmentMeta> =>
-        parseUploadResult(await postAttachmentAsUser(attachmentName, t.uri, effectiveHash, blob), t, effectiveHash);
-      try {
-        try {
-          attachmentMeta = await postAndParse(target);
-        } catch (createError) {
-          // The existence gate read v2 but this write is v1. If v1 already
-          // holds the name, retry ONCE as a new version of it. Only the create
-          // path can produce this.
-          if (target.isUpdate || !isSameFileNameError(createError)) throw createError;
-          let existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
-          if (!existing) {
-            const viaV2 = await findAttachmentViaV2(pageId, attachmentName);
-            if (!viaV2) throw createError;
-            sameNameReadVia = 'v2';
-            // v2 carries the upload comment at the top level; v1 under metadata.
-            existing = { ...viaV2, metadata: { ...(viaV2 as any).metadata, comment: viaV2.comment } } as AttachmentWithLinks;
-          }
-          if (existing.metadata?.comment === metaKey) {
-            recoveredFrom = 'same_name_400';
-            // Racing iframe (#75) wrote this exact content first; uploading
-            // again would add a byte-identical version. Same gate as the
-            // normal path above (`metaKey !== attachment.comment`).
-            skippedDuplicate = true;
-            target = {
-              isUpdate: true,
-              attachmentId: existing.id,
-              versionNumber: existing.version?.number ?? 0,
-              uri: base + '/' + existing.id + '/data',
-            };
-            attachmentMeta = { attachmentId: existing.id, versionNumber: target.versionNumber, hash: effectiveHash };
-          } else {
-            recoveredFrom = 'same_name_400';
-            target = {
-              isUpdate: true,
-              attachmentId: existing.id,
-              versionNumber: (existing.version?.number ?? 0) + 1,
-              uri: base + '/' + existing.id + '/data',
-            };
-            attachmentMeta = await postAndParse(target);
-          }
-        }
-        stage = 'put';
-        if (!skippedDuplicate) await updateAttachmentProperties(attachmentMeta);
-      } catch (e) {
-        // Viewer-only users (issue #166) lack attachment-write permission on the
-        // page even though the app does. On 401/403 — whether a real HTTP status
-        // or a 200-wrapped statusCode — re-run the WHOLE write (data + the
-        // properties PUT) server-side as the app. Every other failure (network,
-        // 5xx, parse) re-throws so we don't burn the Forge remote on cases the
-        // app can't fix anyway.
-        // Only a denied POST qualifies. Once the POST succeeded the attachment
-        // (new) or its next version (update) already exists, so rerunning the
-        // write as the app would be rejected as a duplicate name (create) or add
-        // an extra version whose PUT conflicts (update). A 401/403 on the
-        // properties PUT — a real HTTP status (ForgeRequestError) or a
-        // 200-wrapped statusCode (AttachmentUploadHttpError) — therefore
-        // re-throws and is recorded as a labelled failure instead (#801).
+      const written = await writeAttachment({
+        pageId, target, effectiveHash, attemptId: pngAttemptId,
+        file: new File([blob], attachmentName, { type: 'image/png' }),
         // A legacy uuid-only backup is written only with the viewer's own
         // permission: the app never adds a new file name to a page on behalf
         // of a user who cannot write attachments there.
-        if (!legacyUuid && stage === 'post' && e instanceof AttachmentUploadHttpError && (e.status === 401 || e.status === 403)) {
-          fallbackFromStatus = e.status;
+        appFallback: !legacyUuid,
+        onAppFallbackStart: (status) => {
           // Emit BEFORE the fallback call so attempts are counted even when the
           // backend itself throws. `fallback_from_status` is the headline join.
-          trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_started', 'export', {
+          trackEvent(`http_${status}`, 'attachment_upload_app_fallback_started', 'export', {
             ...ctx,
-            fallback_from_status: e.status,
+            fallback_from_status: status,
           });
-          attachmentMeta = await uploadAttachmentViaApp(pageId, target, attachmentName, effectiveHash, blob, undefined, pngAttemptId);
-          viaAppFallback = true;
-          trackEvent(`http_${e.status}`, 'attachment_upload_app_fallback_succeeded', 'export', {
-            ...ctx,
-            fallback_from_status: e.status,
-            fallback_attachment_id: attachmentMeta.attachmentId,
-          });
-        } else {
-          throw e;
-        }
+        },
+      }, writeProgress);
+      const { meta: attachmentMeta, viaAppFallback, recoveredFrom, sameNameReadVia, skippedDuplicate } = written;
+      target = written.target;
+      if (viaAppFallback) {
+        trackEvent(`http_${writeProgress.fallbackFromStatus}`, 'attachment_upload_app_fallback_succeeded', 'export', {
+          ...ctx,
+          fallback_from_status: writeProgress.fallbackFromStatus,
+          fallback_attachment_id: attachmentMeta.attachmentId,
+        });
       }
 
       uploadAllowed = true;
@@ -1338,6 +1373,7 @@ async function createAttachmentIfContentChanged(
     }
   } catch (e: any) {
     const httpStatus = extractHttpStatus(e);
+    const fallbackFromStatus = writeProgress.fallbackFromStatus;
     const viaAppFallback = fallbackFromStatus !== undefined;
     // Only failures that say the write cannot work for anyone on this page:
     // no response, a 5xx, or the app also lacking access (401/403/404). A 413

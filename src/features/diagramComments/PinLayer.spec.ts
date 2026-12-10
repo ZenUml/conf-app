@@ -299,6 +299,21 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(left + 360).toBeLessThanOrEqual(1040 - 32)
   })
 
+  // Conf App division decision (2026-12-11): a pin near the top painted over
+  // the header title. Pins and the card belong to the drawing: the layer is
+  // clipped at the top of the drawing's window; the pin keeps its position.
+  it('pins near the top keep their position but do not paint over the header strip', async () => {
+    vi.stubGlobal('innerWidth', 1040)
+    vi.stubGlobal('innerHeight', 480)
+    box.size = { left: 0, top: 41, width: 1040, height: 439 }
+    const store = mountWith({ a: { x: 10, y: 1 } })
+    await runFrames(2)
+    const layer = document.querySelector<HTMLElement>('[data-testid="diagram-comments-layer"]')!
+    expect(layer.style.clipPath).toBe('inset(41px 0px 0px 0px)')
+    expect(document.querySelectorAll('[data-testid="diagram-comment-pin"]').length).toBe(1)
+    store.wrapper.unmount()
+  })
+
   it('with the list docked and less than a card of drawing beside it, the card still opens in the macro', async () => {
     vi.stubGlobal('innerWidth', 660)
     vi.stubGlobal('innerHeight', 480)

@@ -1,5 +1,5 @@
 <template>
-  <div class="dc-layer" data-testid="diagram-comments-layer">
+  <div class="dc-layer" data-testid="diagram-comments-layer" :style="layerClip">
     <!-- B: comment mode frames the diagram window; zoom and pan still work.
          The hint is in the viewer header, off the drawing (Figma 07.10). -->
     <div v-if="framing && clipBox" class="dc-frame" data-testid="diagram-comments-frame" :style="boxStyle(clipBox)"></div>
@@ -99,6 +99,13 @@ let mutation: MutationObserver | null = null;
 let resize: ResizeObserver | null = null;
 
 const framing = computed(() => store.state.placing || store.state.moving);
+// Pins and the card belong to the drawing: nothing paints above the top of the
+// drawing's window, so a pin near the top stays at its point but does not
+// cover the header strip (Conf App division, 2026-12-11).
+const layerClip = computed(() => {
+  const top = clipBox.value?.top ?? 0;
+  return top > 0 ? { clipPath: `inset(${Math.round(top)}px 0px 0px 0px)` } : undefined;
+});
 const small = computed(() => placeRoom.value.width < SMALL_MACRO.width || placeRoom.value.height < SMALL_MACRO.height);
 
 function measure() {

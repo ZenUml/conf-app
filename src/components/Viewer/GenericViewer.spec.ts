@@ -1783,6 +1783,75 @@ describe('GenericViewer (chrome-less)', () => {
         expect(hint.text()).toBe('Click the new spot for this pin · Esc to cancel')
       })
 
+      // Conf App division decision (2026-12-11): no clipped hint at any
+      // measured width. The visible hint picks the full sentence, a short
+      // form, or the icon plus "Esc" by the room the row leaves it; the live
+      // region keeps the full sentence for screen readers.
+      it('comment mode: the visible hint fits its room (full, short, icon + Esc); the announced text stays full', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 1000 })
+        let actionsWidth = 100
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          comments.state.placing = true
+          await flushPromises()
+          const visible = () => wrapper.get('[data-testid="diagram-comments-hint-visible"]')
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          actionsWidth = 700
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Click to comment · Esc')
+          actionsWidth = 900
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Esc')
+          expect(visible().find('svg').exists()).toBe(true)
+          expect(visible().attributes('aria-hidden')).toBe('true')
+          const live = wrapper.get('[data-testid="diagram-comments-hint"]')
+          expect(live.text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          expect(visible().attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Same decision: in comment mode the More item (stage 4) reads "Cancel
+      // comment" and choosing it ends comment mode, like Esc.
+      it('stage 4 in comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        vm.headerStage = 4
+        comments.state.placing = true
+        await flushPromises()
+        expect(vm.moreMenuItemLabel('comment')).toBe('Cancel comment')
+        vm.onMoreMenuSelect('comment', vi.fn())
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+        comments.state.placing = false
+        comments.state.moving = true
+        await flushPromises()
+        expect(vm.moreMenuItemLabel('comment')).toBe('Cancel move')
+        vm.onMoreMenuSelect('comment', vi.fn())
+        expect(comments.state.moving).toBe(false)
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+      })
+
       it('no header row (chrome-less): a 32px strip holds the button and the hint', async () => {
         headerComments.value = fakeComments()
         const wrapper = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })

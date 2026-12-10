@@ -16,3 +16,27 @@ export function commentModeHint(store: CommentsStore | null): string {
   if (store.state.placing) return 'Click a point on the diagram to comment · Esc to cancel';
   return '';
 }
+
+/**
+ * The short hint, for a header too narrow for the full sentence (Conf App
+ * division decision on PR #1575, 2026-12-11). The full sentence stays the
+ * announced text.
+ */
+export function commentModeHintShort(store: CommentsStore | null): string {
+  if (!store) return '';
+  if (store.state.moving) return 'Click the new spot · Esc';
+  if (store.state.placing) return 'Click to comment · Esc';
+  return '';
+}
+
+export type CommentHintForm = 'full' | 'short' | 'icon';
+
+/** Width of the narrowest form: 16px icon, 4px gap, "Esc". */
+export const HINT_ICON_WIDTH = (measure: (text: string) => number) => 16 + 4 + measure('Esc');
+
+/** The widest hint form that fits `space` px; the icon form is the floor. */
+export function pickCommentHintForm(space: number, full: string, short: string, measure: (text: string) => number): CommentHintForm {
+  if (measure(full) <= space) return 'full';
+  if (measure(short) <= space) return 'short';
+  return 'icon';
+}

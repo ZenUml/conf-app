@@ -15,6 +15,7 @@
            hint. Only once comments have started (flag on, reader may comment). -->
       <div v-if="commentEntry && isDisplayMode" class="viewer-comment-strip" :class="{ 'viewer-comment-strip--commenting': !!commentHint }" data-testid="viewer-comment-strip">
         <span class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+        <span v-if="commentHint" class="viewer-comment-hint-visible viewer-comment-hint-visible--strip" aria-hidden="true" :title="commentHint">{{ commentHint }}</span>
         <DiagramCommentEntry :store="commentEntry" class="viewer-act-comment" />
       </div>
       <div class="screen-capture-content" ref="captureNode" :class="{'w-full': isWide, 'screen-capture-content--uncapped': fullscreenUncappedDiagram}">
@@ -41,6 +42,10 @@
                    area is the hint bar. The live region exists from the start
                    so the hint is announced when comment mode starts. -->
               <span v-if="commentEntry" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+              <!-- What is seen: the full sentence, a short form, or the icon
+                   and "Esc", whichever fits (updateHeaderStage picks it). The
+                   live region above keeps the full sentence for screen readers. -->
+              <span v-if="commentEntry && commentHint" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"
@@ -541,7 +546,8 @@ import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
 import { viewerView } from '@/features/diagramComments/viewerView'
-import { headerComments, commentModeHint } from '@/features/diagramComments/headerEntry'
+import { headerComments, commentModeHint, commentModeHintShort, pickCommentHintForm } from '@/features/diagramComments/headerEntry'
+import CursorArrowRaysIcon from '@heroicons/vue/24/outline/CursorArrowRaysIcon'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";
@@ -687,6 +693,8 @@ export default {
     // fit-content frame an uncapped nowrap title is the header's min-content
     // and would widen the card past the page column.
     headerTitleSpace: null,
+    // Comment mode: which hint form fits the header (full, short, icon + Esc).
+    commentHintForm: 'full',
     headerFocusWithin: false,
     moreMenuOpen: false,
     showExportModal: false,
@@ -792,6 +800,7 @@ export default {
     };
   },
   components: {
+    CursorArrowRaysIcon,
     // Loaded only once diagram comments have started (headerComments set).
     DiagramCommentEntry: defineAsyncComponent(() => import('@/features/diagramComments/DiagramCommentEntry.vue')),
     SyncStatusIcon,
@@ -820,6 +829,9 @@ export default {
     },
     commentHint() {
       return commentModeHint(this.commentEntry);
+    },
+    commentHintShort() {
+      return commentModeHintShort(this.commentEntry);
     },
     commentCount() {
       return this.commentEntry ? this.commentEntry.open.value.length : 0;
@@ -2008,7 +2020,10 @@ export default {
       const chrome = (frame.offsetWidth - frame.clientWidth)
         + (parseFloat(edgeStyle.paddingLeft) || 0) + (parseFloat(edgeStyle.paddingRight) || 0)
         + (parseFloat(getComputedStyle(area).marginRight) || 0);
-      const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
+      // The hint is not a neighbour of the title: it takes the title's place.
+      const hintEl = area.querySelector('.viewer-comment-hint-visible');
+      const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width
+        - (hintEl ? hintEl.getBoundingClientRect().width + (parseFloat(getComputedStyle(area).columnGap) || 0) : 0));
       let model = this.headerModel;
       const pageLabel = model.comments && actions.querySelector('.viewer-page-nav-label');
       if (pageLabel) model = { ...model, comments: { ...model.comments, pageLabel: 12 + measureLabel(pageLabel.textContent.trim(), 12) } };
@@ -2022,11 +2037,16 @@ export default {
       // (the list docks, the first comment adds a count) the header moves up
       // to the first stage that fits, never down. Re-picked when it ends.
       if (this.commentHint) {
-        if (!(titleSpaceAt(this.headerStage) < 0)) return;
-        const later = [...Array(maxHeaderStage(model) + 1).keys(), ...overflowHeaderStages(model)]
-          .filter(s => s > this.headerStage);
-        if (!later.length) return;
-        this.headerStage = later.find(s => titleSpaceAt(s) >= 0) ?? later[later.length - 1];
+        if (titleSpaceAt(this.headerStage) < 0) {
+          const later = [...Array(maxHeaderStage(model) + 1).keys(), ...overflowHeaderStages(model)]
+            .filter(s => s > this.headerStage);
+          if (later.length) this.headerStage = later.find(s => titleSpaceAt(s) >= 0) ?? later[later.length - 1];
+        }
+        // The visible hint takes the widest form that fits; never clipped.
+        const space = Math.max(0, Math.floor(titleSpaceAt(this.headerStage)));
+        const measureHint = (text) => measureLabel(text, 13);
+        const form = pickCommentHintForm(space, this.commentHint, this.commentHintShort, measureHint);
+        if (form !== this.commentHintForm) this.commentHintForm = form;
         return;
       }
       const { stage, titleSpace } = pickHeaderStage({
@@ -2062,8 +2082,11 @@ export default {
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
     // "Comment (N)" when stage 4 moves the Comment entry into More.
+    // In comment mode it cancels, like Esc (Conf App division, 2026-12-11).
     moreMenuItemLabel(item) {
       if (item !== 'comment' || !this.commentEntry) return MORE_MENU_META[item].label;
+      if (this.commentEntry.state.moving) return 'Cancel move';
+      if (this.commentEntry.state.placing) return 'Cancel comment';
       const base = this.commentEntry.setup.pins ? 'Comment' : 'Comments';
       return this.commentCount > 0 ? `${base} (${this.commentCount})` : base;
     },
@@ -2073,7 +2096,8 @@ export default {
         case 'comment': {
           close();
           const store = this.commentEntry;
-          if (store?.setup.pins) store.togglePlacing();
+          if (store?.state.moving) store.state.moving = false;
+          else if (store?.setup.pins) store.togglePlacing();
           else if (store) store.state.listOpen = !store.state.listOpen;
           return;
         }
@@ -3242,10 +3266,12 @@ export default {
 }
 /* Diagram comments (Figma 07.10). Comment mode: the title area becomes the
    hint bar; the hint is empty (and takes no room) outside comment mode. */
-.viewer-comment-hint:empty { display: none; }
-.viewer-comment-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
+.viewer-comment-hint { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.viewer-comment-hint-visible { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
+.viewer-comment-hint-icon { width: 16px; height: 16px; flex: none; }
+.viewer-comment-hint-visible--strip { display: block; text-overflow: ellipsis; }
 .viewer-edge-top--commenting { background: #e9f2ff; }
-.viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint) { display: none; }
+.viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint):not(.viewer-comment-hint-visible) { display: none; }
 .viewer-comment-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; box-sizing: border-box; padding: 2px 8px; }
 .viewer-comment-strip--commenting { background: #e9f2ff; }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:

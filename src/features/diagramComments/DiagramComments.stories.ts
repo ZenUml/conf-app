@@ -261,6 +261,8 @@ export const D_List = {
     const canvas = within(canvasElement.ownerDocument.body)
     await expect(await canvas.findAllByTestId('diagram-comments-row')).toHaveLength(3)
     await expect(canvas.getByTestId('diagram-comments-tab-resolved')).toHaveTextContent('Resolved 2')
+    // The edge buttons stay narrow while the list is open beside them: widened on hover they covered the list.
+    await waitFor(() => expect(canvasElement.ownerDocument.documentElement.classList.contains('dc-list-open')).toBe(true))
   },
 }
 

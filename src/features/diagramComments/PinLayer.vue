@@ -242,6 +242,9 @@ function onKey(event: KeyboardEvent) {
 }
 
 watch(framing, on => document.documentElement.classList.toggle('dc-placing', on));
+// While the list is open beside the diagram, the edge buttons (Comment, Report
+// a bug) stay narrow: widened on hover they covered the list's right side.
+watch(() => !!sidebar.value && store.state.listOpen, on => document.documentElement.classList.toggle('dc-list-open', on), { immediate: true });
 
 onMounted(() => {
   mutation = new MutationObserver(schedule);
@@ -270,7 +273,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onPointerDown, true);
   window.removeEventListener('click', onClick, true);
   window.removeEventListener('keydown', onKey);
-  document.documentElement.classList.remove('dc-placing');
+  document.documentElement.classList.remove('dc-placing', 'dc-list-open');
 });
 
 // The list goes beside the diagram; in a macro narrower than 640 px (or a
@@ -311,6 +314,13 @@ function hintStyle(box: Box) {
 </style>
 
 <style>
+/* The list is open beside the diagram: the edge buttons keep their 32 px width (no label on hover). Not scoped: it styles the edge. */
+html.dc-list-open .comment-edge .comment-trigger,
+html.dc-list-open .feedback-edge:not(.round) .edge-trigger { width: 32px !important; }
+html.dc-list-open .comment-edge .comment-label,
+html.dc-list-open .feedback-edge:not(.round) .edge-trigger span { opacity: 0 !important; }
+html.dc-list-open .comment-edge .comment-count { left: -10px !important; }
+
 /* Comment mode: the pointer becomes a pin over the diagram (B). Not scoped: it styles the viewer. */
 html.dc-placing .diagram-viewport,
 html.dc-placing .transform-viewport,

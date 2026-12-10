@@ -1,7 +1,8 @@
 # CI GitHub API budget: measurements and plan (2026-12-09)
 
-Status: the owner approved phases 1, 2 and 4 on 2026-12-09; phase 3 (GitHub App) is on hold. Implementation PRs are listed in [2.4](#24-implementation-status). The probe branch `draft/ci-api-budget-probe` was deleted after the last probe (2026-12-10). Owner decision 2026-12-10: no read-only GitHub App for now; cut the remaining decision-sync repeats (B) and observe hourly use for a week (A).
+Status: Conf App division decision 2026-12-09 approved phases 1, 2 and 4; phase 3 (GitHub App) is on hold. Implementation PRs are listed in [2.4](#24-implementation-status). The probe branch `draft/ci-api-budget-probe` was deleted after the last probe (2026-12-10). Conf App division decision 2026-12-10: no read-only GitHub App for now; cut the remaining decision-sync repeats (B) and observe hourly use for a week (A).
 Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHUB_TOKEN`.
+Requirement (relayed by the Conf App division lead, 2026-12-09): do not solve it by queueing everything serially, and no more batch failures; with about 30 PRs moving at once, use at most half of the limit; only the E2E step that shares one Forge test environment keeps a queue. Target set by the Conf App division on 2026-12-09: ≤ 500 calls/hour; a measured use over 2,500/hour after phases 1–2 is reported to the division (Conf App division decision 2026-12-09).
 
 ## Summary
 
@@ -18,8 +19,8 @@ Scope: `ZenUml/conf-app` GitHub Actions calls to the GitHub REST API with `GITHU
   | 4 | PR E2E (parent wait + child) | ~840 | probe: 105–160 per E2E × 6/hour; same 5-second poll; every shard re-runs the 10-call check |
 
 - **An App token alone is not enough.** Moving all reads to a GitHub App token gives a separate bucket of 5,000/hour, but ~7,150 calls/hour does not fit in it either. Cut the waste first (phases 1–2), then move the remaining reads to the App token (phase 3).
-- **Projected result:** phases 1–2 alone: ~2,000/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the owner's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,800 reads/hour (36% of 5,000).
-- **Queueing:** phase 4 (only `Deploy: Lite` + `E2E validation` in `conf-app-pr-slot`) is **not done**: the owner chose C on 2026-12-09, because it would add ~500 calls/hour at peak. Re-raise it only with one week of measured queue time after phases 1–2 merge ([2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)).
+- **Projected result:** phases 1–2 alone: ~2,000/hour at 30 PRs, under half of the observed 5,000 limit (no App needed). For the Conf App division's target of ≤ 500 (half of the documented 1,000), add phase 3: `GITHUB_TOKEN` then carries only writes, about **220 calls/hour**; the App bucket carries about 1,800 reads/hour (36% of 5,000).
+- **Queueing:** phase 4 (only `Deploy: Lite` + `E2E validation` in `conf-app-pr-slot`) is **not done**: the Conf App division chose C on 2026-12-09, because it would add ~500 calls/hour at peak. Re-raise it only with one week of measured queue time after phases 1–2 merge ([2.5](#25-phase-4-not-done-conf-app-division-decision-c-2026-12-09)).
 
 ```
   today (per push)                                after phase 1-3 (per push)
@@ -54,7 +55,7 @@ Before, for comparison: 2,463 in a quiet hour (3 pushes, 6 PR E2E) and ~7,150/ho
 | Idle (no run) | — | 0 | **0** | 01:10–01:15, 01:35–01:40, 02:00 onwards |
 | One `main` run | ~600 | ~150 | not measured | the only run failed after 11 min (flaky unit test) |
 
-**Projected to 30 PRs at once (estimate)**, same inputs as [Budget estimate](#budget-estimate-30-prs-at-once): 40 pushes × 60 = 2,400; 6 E2E × 15 = 90; 2 `main` runs × 150 (not measured) = 300; Run recovery 30 × 2 = 60; other ~20. Total **~2,870/hour**, range about 2,400–3,300 (per push 50–70). That is 57% of the 5,000 limit, down from ~143%. ⚠ **It is over 2,500.**
+**Projected to 30 PRs at once (estimate)**, same inputs as [Budget estimate](#budget-estimate-30-prs-at-once): 40 pushes × 60 = 2,400; 6 E2E × 15 = 90; 2 `main` runs × 150 (not measured) = 300; Run recovery 30 × 2 = 60; other ~20. Total **~2,870/hour**, range about 2,400–3,300 (per push 50–70). That is 57% of the 5,000 limit, down from ~143%. ⚠ **It is over 2,500** (the reporting line set by the Conf App division, 2026-12-09).
 
 **What still uses the budget (by estimated share at 30 PRs):**
 
@@ -160,7 +161,7 @@ Findings:
 - **`main` cost, measured:** with no PR E2E and few pushes, a running `main` pipeline (root wait loops + `Staging validation` child) used **24–35 calls/minute**; a `main` run is active ~25 min, so **~600 per run**, above the code model's ~330. Tables below use **600**.
 - **Reconciliation, 04:01–05:01:** 6 PR E2E × 140 (840) + 16 syncs × 13.5 (216) + ~45 min of `main` activity × 24 (1,080) + PR checks/export/validation (~80) + Run recovery and render (~15) ≈ **2,230** vs measured **2,463** (−9%).
 - **Exhaustion timing:** by completion time (not creation time: decision runs wait in a per-PR queue), `PR test decision` failures cluster at 00:52–00:59 and 01:36–02:01, ending exactly at the 01:01 and 02:01 resets (`pr-test-decision-runs-by-completion.tsv`). In 01:01–01:36 the 5,000 window emptied in 35 minutes, a rate of ~8,500/hour.
-- Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,000/hour) meet that without an App. The owner's stated target (≤ 500/hour, half of 1,000) still needs phase 3.
+- Consequence for the target: half of the observed limit is 2,500/hour. Phases 1–2 alone (~2,000/hour) meet that without an App. The Conf App division's target (≤ 500/hour, half of 1,000; 2026-12-09) still needs phase 3.
 
 
 ### Git transport is not counted (phase 2c precondition)
@@ -181,7 +182,7 @@ Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` ans
 
 ### 2.1 Principles
 
-- Remove waste first. A change that weakens a deliberate control (decision re-checks, identity re-reads) needs the owner's yes and keeps an equivalent check.
+- Remove waste first. A change that weakens a deliberate control (decision re-checks, identity re-reads) needs a Conf App division decision and keeps an equivalent check.
 - Writes stay on `GITHUB_TOKEN`. Reads move to the App token only in phase 3.
 - Each phase is a separate small PR with its own measurement (probe numbers before and after).
 
@@ -196,19 +197,19 @@ Conditional requests: ten `If-None-Match` GETs of `commits/{sha}/check-runs` ans
 | **1e** | gate: on `pull_request`, take state/head/merge SHA from the payload | `pr-validation.yml` | −1 per gate | none (payload is the event's own snapshot; `pr-head-current` still checks freshness) |
 | **1f** | `api-plan.mjs`: read the 5 files from `git show <sha>:<path>` of the immutable candidate | `scripts/test-selection/api-plan.mjs`, `pr-agent-e2e-validation.yml` | −6 per E2E | none: content is addressed by the same commit SHA |
 | **1g** | Run recovery: skip when the failed run is `PR checks` and its failed jobs are authorization jobs (`if:` on `workflow_run.name` + a cheap check), or limit to `PR validation` + main | `.github/workflows/e2e-rerun.yml` | ~−60/hour at peak | none |
-| **2a** | `Authorize preview/export`: read the `PR test decision` check run for the head SHA (1 call) instead of a full `check` | `pr-checks.yml`, `export-modal-nightly.yml`, small reader in `scripts/test-selection/` | −9 × ~3.4 runs/push ≈ −30/push | **Owner decision.** These jobs hold no secrets; they only save runner time. A same-repo branch could forge a check run, but only collaborators can push branches (fork PRs are closed by `block-external-prs.yml`). |
-| **2b** | Child E2E: one full `check` in `parent`, then a 1-call "still current" probe per plan/shard job (head unchanged via `git ls-remote`, no decision comment newer than the dispatch) | `e2e-test.yml`, `pr-agent-e2e-validation.yml`, `pr-decision.mjs` (new `recheck-light`) | −9 per shard/plan ≈ −100 per E2E | **Owner decision.** Same failure condition (superseded decision or moved head) is still detected; the files/permission re-read is not repeated per shard. |
-| **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Owner decision.** Precondition verified: the probe shows git transport is not counted ([Git transport](#git-transport-is-not-counted-phase-2c-precondition)). |
+| **2a** | `Authorize preview/export`: read the `PR test decision` check run for the head SHA (1 call) instead of a full `check` | `pr-checks.yml`, `export-modal-nightly.yml`, small reader in `scripts/test-selection/` | −9 × ~3.4 runs/push ≈ −30/push | **Conf App division decision, 2026-12-09.** These jobs hold no secrets; they only save runner time. A same-repo branch could forge a check run, but only collaborators can push branches (fork PRs are closed by `block-external-prs.yml`). |
+| **2b** | Child E2E: one full `check` in `parent`, then a 1-call "still current" probe per plan/shard job (head unchanged via `git ls-remote`, no decision comment newer than the dispatch) | `e2e-test.yml`, `pr-agent-e2e-validation.yml`, `pr-decision.mjs` (new `recheck-light`) | −9 per shard/plan ≈ −100 per E2E | **Conf App division decision, 2026-12-09.** Same failure condition (superseded decision or moved head) is still detected; the files/permission re-read is not repeated per shard. |
+| **2c** | `readContext` / `readPull` identity re-reads via `git ls-remote origin refs/heads/<base> refs/pull/N/head` (git protocol) | `pr-decision.mjs` | check 10 → ~5, sync 13 → ~8 | **Conf App division decision, 2026-12-09** (probe first). Precondition verified: the probe shows git transport is not counted ([Git transport](#git-transport-is-not-counted-phase-2c-precondition)). |
 | **3** | GitHub App token for reads (section 3) | the workflows above + one composite action | moves all remaining reads off `GITHUB_TOKEN` | see section 3 risks |
-| **4** | Slot scope: move `gate` and `select` out of the locked run. **Not done** (owner decision C, [2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | `pr-validation.yml` split | **+500/hour at peak** (runs now cancelled in the queue would run `gate` and `select`); removes the queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
+| **4** | Slot scope: move `gate` and `select` out of the locked run. **Not done** (Conf App division decision C, [2.5](#25-phase-4-not-done-conf-app-division-decision-c-2026-12-09)) | `pr-validation.yml` split | **+500/hour at peak** (runs now cancelled in the queue would run `gate` and `select`); removes the queue for non-slot work | Only `Deploy: Lite` + `E2E validation` (and its child) hold `conf-app-pr-slot` |
 
-All phase-1 items are independent and can merge one by one. 2a/2b/2c each need an owner yes. Phase 3 needs the App first. Phase 4 is not done (owner decision C).
+All phase-1 items are independent and can merge one by one. 2a/2b/2c each needed a Conf App division decision (given 2026-12-09). Phase 3 needs the App first. Phase 4 is not done (Conf App division decision C, 2026-12-09).
 
 ### 2.4 Implementation status
 
-The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is the per-shard light recheck (row 2b above) and the owner's **2b** is the preview/export check-run read (row 2a above). The PRs use the owner's labels.
+The Conf App division's phase labels swap this document's 2a and 2b: the division's **2a** is the per-shard light recheck (row 2b above) and the division's **2b** is the preview/export check-run read (row 2a above). The PRs use the division's labels.
 
-| Owner label | PR | Before → after per unit | Kind |
+| Division label | PR | Before → after per unit | Kind |
 |---|---|---|---|
 | 1a | [#1549](https://github.com/ZenUml/conf-app/pull/1549) | parent wait for a 7-min child: ~85 → ≤ 17 | after locked by test |
 | 1b | [#1550](https://github.com/ZenUml/conf-app/pull/1550) | decision syncs per push: 4.8 → ~2.2 | derived from hour-00 event mix |
@@ -218,7 +219,7 @@ The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is t
 | 2a | [#1554](https://github.com/ZenUml/conf-app/pull/1554) | plan/shard recheck: 10–11 → ≤ 2 | after locked by test |
 | 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) (part 1: `gate` command); part 2 (workflow switch, `checks: read`, 10-min timeout) is pushed as branch `MrCoder/ci-budget-gate-switch` (885383fca, no PR) and opens after #1555 is on `main` | preview/export gate: 10–11 → 1 when the check run is there; ~3 expected | 1 measured on a runner; ~3 derived from the replay |
 | 2c | [#1556](https://github.com/ZenUml/conf-app/pull/1556) | `check` on PR #1549: 11 → 6; sync −4 | measured live |
-| 4 | not done: owner chose C ([2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | would add +500/h as specified, +125/h with the full check at slot entry | derived from hour-00 runs |
+| 4 | not done: Conf App division chose C, 2026-12-09 ([2.5](#25-phase-4-not-done-conf-app-division-decision-c-2026-12-09)) | would add +500/h as specified, +125/h with the full check at slot entry | derived from hour-00 runs |
 | B | [#1586](https://github.com/ZenUml/conf-app/pull/1586) | decision syncs per push: 3.0 (measured 2026-12-10) → ~2.0; a `test:run` request no longer syncs | before measured from run counts; after locked by test |
 | A | [#1587](https://github.com/ZenUml/conf-app/pull/1587) | observation: a `rate_limit` sample every 10 min, stored as an artifact name; `scripts/ci/api-budget-report.mjs` prints the peak per window and the rate-limited `PR validation` runs | tool, no saving |
 
@@ -234,9 +235,9 @@ Runner checks for 2a, 2b and 2c, probe run [48239695951](https://github.com/ZenU
 
 Hit rate of the 2b gate, replay of the last 60 `Authorize preview/export` jobs (2026-12-08 22:00Z – 12-09 05:40Z, 20 heads) against each head's check-run timeline: approving check run at job start 40%, within 90 s 60%, within 300 s 88% ([`replay-gate.mjs`](ci-api-budget-evidence/replay-gate.mjs), [`replay-gate.out.txt`](ci-api-budget-evidence/replay-gate.out.txt)). The gate therefore waits up to 300 s on a missing or failing check run. Open for part 2: the wait holds a runner (about 60% of jobs would wait), and runners were saturated on 2026-12-09; derive runner-minutes per hour from the replay before choosing 300 s over 90 s.
 
-### 2.5 Phase 4: not done (owner decision C, 2026-12-09)
+### 2.5 Phase 4: not done (Conf App division decision C, 2026-12-09)
 
-**Decision.** 阿朱 chose option C on 2026-12-09: phase 4 is not done. Option A (only `Deploy: Lite` and `E2E validation` in the slot) uses more of the rate limit, about +500 calls/hour at peak. Option B (gate and check-run read outside the slot, full check at slot entry, about +125/hour) is not worth its complexity: renamed checks, a reporting job, and a dedupe that reads jobs.
+**Decision.** The Conf App division chose option C on 2026-12-09: phase 4 is not done. Option A (only `Deploy: Lite` and `E2E validation` in the slot) uses more of the rate limit, about +500 calls/hour at peak. Option B (gate and check-run read outside the slot, full check at slot entry, about +125/hour) is not worth its complexity: renamed checks, a reporting job, and a dedupe that reads jobs.
 
 **When to raise it again.** After phases 1–2 are merged, measure the `conf-app-pr-slot` queue time for one week (time from a `PR validation` run's creation to its `Deploy: Lite` start). If the queue still clearly slows delivery, propose phase 4 again with those measured numbers.
 

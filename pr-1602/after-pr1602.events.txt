@@ -1,0 +1,4 @@
+track requests: 2 events: 3
+   1  ('$identify', None, None)
+   1  ('snapshot_created', 'pr-1602-0f06b31c8ebed75ceeee670ed4c686b0eb211e01', None)
+   1  ('macro_viewed', 'pr-1602-0f06b31c8ebed75ceeee670ed4c686b0eb211e01', None)

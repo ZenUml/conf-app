@@ -1,0 +1,5 @@
+track requests: 2 events: 5
+   2  ('report_macro_metrics', 'pr-1596-b446b358a933feed528a1a11192e0f7839fe7772', 'error')
+   1  ('$identify', None, None)
+   1  ('snapshot_created', 'pr-1596-b446b358a933feed528a1a11192e0f7839fe7772', None)
+   1  ('macro_viewed', 'pr-1596-b446b358a933feed528a1a11192e0f7839fe7772', None)

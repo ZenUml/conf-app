@@ -4,7 +4,7 @@
 // diagram; clicking it in Confluence opens the page and reveals the macro.
 import { readDiagramLink, type DiagramLinkData, type PinPosition } from '@/features/diagramLink/linkReveal';
 
-interface AdfNode {
+export interface AdfNode {
   type?: string;
   text?: string;
   attrs?: Record<string, unknown>;

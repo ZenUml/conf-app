@@ -4,7 +4,7 @@
 // the macro. Its last paragraph links back to the diagram; that link is how a
 // comment is tied to one diagram (see commentBody.ts).
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
-import { readComment, replyText, type CommentReply, type DiagramComment } from './commentBody';
+import { readComment, replyText, type AdfNode, type CommentReply, type DiagramComment } from './commentBody';
 
 /** The page or blog post that holds the macro. An Embed's comments go on its host page too. */
 export interface CommentHost {
@@ -12,9 +12,10 @@ export interface CommentHost {
   kind: 'page' | 'blogpost';
 }
 
-export function commentHostOf(context: { extension?: { content?: { id?: unknown; type?: unknown } } }): CommentHost {
+/** Null when the macro has no host content id: there is nothing to comment on. */
+export function commentHostOf(context: { extension?: { content?: { id?: unknown; type?: unknown } } }): CommentHost | null {
   const content = context.extension?.content;
-  if (!content?.id) throw new Error('diagram comments: the macro has no host content id');
+  if (!content?.id) return null;
   return { id: String(content.id), kind: content.type === 'blogpost' ? 'blogpost' : 'page' };
 }
 
@@ -89,16 +90,28 @@ export async function readPageThreads(
   host: CommentHost,
   withReplies: (root: DiagramComment) => boolean = () => false,
 ): Promise<DiagramThread[]> {
-  const adfOf = (raw: RawComment) => JSON.parse(raw.body.atlas_doc_format.value);
+  // One malformed body (written outside ZenUML) skips that comment, not the whole load.
+  const adfOf = (raw: RawComment): AdfNode | null => {
+    try {
+      return JSON.parse(raw.body.atlas_doc_format.value) as AdfNode;
+    } catch {
+      console.warn('[diagram comments] skipped a comment with an unreadable body', raw.id);
+      return null;
+    }
+  };
   const roots = await readAll(`/wiki/api/v2/${collection(host)}/${host.id}/footer-comments?body-format=atlas_doc_format&limit=100`);
   const threads: DiagramThread[] = [];
   for (const raw of roots) {
-    const root = readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf: adfOf(raw) });
+    const adf = adfOf(raw);
+    const root = adf && readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf });
     if (root) threads.push({ root, replies: [] });
   }
   await Promise.all(threads.filter(t => withReplies(t.root)).map(async thread => {
     const raws = await readAll(`/wiki/api/v2/footer-comments/${thread.root.id}/children?body-format=atlas_doc_format&limit=100`);
-    thread.replies = raws.map(raw => ({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, text: replyText(adfOf(raw)) }));
+    thread.replies = raws.flatMap(raw => {
+      const adf = adfOf(raw);
+      return adf ? [{ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, text: replyText(adf) }] : [];
+    });
   }));
   const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
   threads.sort((a, b) => byTime(a.root, b.root));
@@ -163,16 +176,17 @@ export async function postDiagramComment(
 
 /**
  * Post a reply to a thread. A reply has no link, so an uncertain answer is
- * read back by its author and exact text among the thread's replies that are
- * newer than `since`.
+ * read back: a reply by this author with the same text (both sides read
+ * through replyText, so paragraphs compare equal) whose id is not in `knownIds`,
+ * the thread's replies the reader already had. No clock is compared: the
+ * reader's clock and Confluence's need not agree.
  */
 export async function postReply(
   host: CommentHost,
   rootId: string,
   author: string,
-  text: string,
-  adf: unknown,
-  since: string,
+  adf: AdfNode,
+  knownIds: ReadonlySet<string>,
 ): Promise<PostOutcome> {
   let status: number | undefined;
   try {
@@ -187,6 +201,7 @@ export async function postReply(
     console.warn('[diagram comments] reply got no answer; reading back', error);
   }
   const thread = (await readPageThreads(host, root => root.id === rootId)).find(t => t.root.id === rootId);
-  const saved = thread?.replies.some(r => r.authorId === author && r.text === text.trim() && r.createdAt >= since);
+  const text = replyText(adf);
+  const saved = thread?.replies.some(r => r.authorId === author && r.text === text && !knownIds.has(r.id));
   return saved ? { kind: 'posted', readBack: true } : { kind: 'not_saved', ...(status ? { status } : {}) };
 }

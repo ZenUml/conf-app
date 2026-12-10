@@ -251,6 +251,17 @@ describe('resolve, reopen and move', () => {
     expect(store.view.value[0].stale).toBe(false)
   })
 
+  it('Resolve after Move keeps the moved pin', async () => {
+    const fake = confluence([thread('1', '9', '&px=10&py=10')])
+    const store = createCommentsStore(setup())
+    await store.load()
+    await store.movePin('1', { x: 40, y: 45 })
+    await store.resolve('1')
+    expect(fake.property()?.value.threads['1']).toEqual({ pin: { x: 40, y: 45 }, resolved: expect.objectContaining({ by: 'me' }) })
+    await store.reopen('1')
+    expect(store.pinned.value[0].pin).toEqual({ x: 40, y: 45 })
+  })
+
   it('a failed write keeps the thread and says so', async () => {
     confluence([thread('1', '9', '&px=10&py=10')])
     const store = createCommentsStore(setup())
@@ -259,6 +270,24 @@ describe('resolve, reopen and move', () => {
     await store.resolve('1')
     expect(store.state.notice?.text).toContain("Couldn't save")
     expect(store.pinned.value).toHaveLength(1)
+  })
+})
+
+describe('replying', () => {
+  it('after a 5xx, an identical reply the reader had already loaded is not taken as the new one', async () => {
+    const fake = confluence([thread('1', '9', '&px=10&py=10')])
+    const inner = request.getMockImplementation()!
+    const old = { id: '5', version: { number: 1, createdAt: '2026-12-10T09:00:00.000Z', authorId: 'me' }, body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({ text: 'thanks', mention: null, link: null })) } } }
+    request.mockImplementation(async (url: string, method: string, body?: any) => {
+      if (url.includes('/children?')) return res(200, { results: [old], _links: {} })
+      if (url === '/wiki/api/v2/footer-comments') return res(502)
+      return inner(url, method, body)
+    })
+    const store = createCommentsStore(setup())
+    await store.load()
+    expect(await store.reply('1', 'thanks')).toBe(false)
+    expect(store.state.notice?.text).toContain('not posted')
+    expect(fake.writes).toHaveLength(0)
   })
 })
 
@@ -281,5 +310,14 @@ describe('Copy link', () => {
     await store.load()
     const params = new URL(store.threadLink(store.view.value[0])).searchParams
     expect(Object.fromEntries(params)).toEqual({ zenumlDiagram: '9', zenumlLocal: 'L1', zn: 'n1', px: '10', py: '20', dv: '4' })
+  })
+
+  it('a hand-written link without a nonce copies without one (never the comment id)', async () => {
+    const raw = thread('1', '9', '&px=10&py=20')
+    raw.body.atlas_doc_format.value = raw.body.atlas_doc_format.value.replace('&zn=n1', '')
+    confluence([raw])
+    const store = createCommentsStore(setup())
+    await store.load()
+    expect(new URL(store.threadLink(store.view.value[0])).searchParams.has('zn')).toBe(false)
   })
 })

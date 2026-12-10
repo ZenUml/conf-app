@@ -55,10 +55,13 @@ export interface DiagramLinkData {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+const isPercent = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
 function readPercent(value: string | null): number | null {
   if (value === null || value.trim() === '') return null;
   const n = Number(value);
-  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+  return isPercent(n) ? n : null;
 }
 
 function readCount(value: string | null): number | undefined {
@@ -66,16 +69,33 @@ function readCount(value: string | null): number | undefined {
   return Number(value);
 }
 
+/**
+ * A pin stored as data (the page property's moved pins), checked with the
+ * same rules as a pin read from a link: x and y 0..100, dv and graphPage
+ * whole numbers from 0, refined only when true. Null when x or y fails.
+ */
+export function readPinPosition(value: unknown): PinPosition | null {
+  const pin = value as Partial<PinPosition> | null;
+  if (!pin || typeof pin !== 'object' || !isPercent(pin.x) || !isPercent(pin.y)) return null;
+  return {
+    x: pin.x,
+    y: pin.y,
+    ...(isCount(pin.dv) ? { dv: pin.dv } : {}),
+    ...(isCount(pin.graphPage) ? { graphPage: pin.graphPage } : {}),
+    ...(pin.refined === true ? { refined: true } : {}),
+  };
+}
+
 /** A link to one macro on a page: the page url without its query or hash, plus the link params. */
 export function diagramLink(
   pageUrl: string,
-  link: { diagramId: string; localId: string; nonce: string; pin?: PinPosition | null },
+  link: { diagramId: string; localId: string; nonce: string | null; pin?: PinPosition | null },
 ): string {
   const page = new URL(pageUrl);
   const out = new URL(page.origin + page.pathname);
   out.searchParams.set(P_DIAGRAM, link.diagramId);
   out.searchParams.set(P_LOCAL, link.localId);
-  out.searchParams.set(P_NONCE, link.nonce);
+  if (link.nonce) out.searchParams.set(P_NONCE, link.nonce);
   const pin = link.pin;
   if (pin) {
     out.searchParams.set(P_X, String(round2(pin.x)));

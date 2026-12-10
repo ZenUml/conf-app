@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildCommentAdf } from './commentBody'
+import { buildCommentAdf, buildReplyAdf } from './commentBody'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/byline/confluenceRequest', () => ({ requestConfluenceJson: request }))
@@ -50,6 +50,11 @@ describe('commentHostOf', () => {
     expect(commentHostOf({ extension: { content: { id: 123, type: 'page' } } })).toEqual({ id: '123', kind: 'page' })
     expect(commentHostOf({ extension: { content: { id: '456', type: 'blogpost' } } })).toEqual({ id: '456', kind: 'blogpost' })
   })
+
+  it('is null when the macro has no host content id (nothing to comment on)', () => {
+    expect(commentHostOf({ extension: {} })).toBeNull()
+    expect(commentHostOf({})).toBeNull()
+  })
 })
 
 describe('readPermissions', () => {
@@ -75,6 +80,16 @@ describe('readPermissions', () => {
     request.mockResolvedValue(res(200, { operations: [{ operation: 'update', targetType: 'blogpost' }, { operation: 'update', targetType: 'page' }] }))
     expect((await readPermissions(BLOG)).edit).toBe(true)
     expect(request).toHaveBeenCalledWith('/wiki/api/v2/blogposts/456/operations', 'GET', undefined)
+  })
+
+  it('counts an operation only on its own target type', async () => {
+    request.mockResolvedValue(res(200, { operations: [{ operation: 'create', targetType: 'page' }, { operation: 'update', targetType: 'comment' }] }))
+    expect(await readPermissions(PAGE)).toEqual({ comment: false, edit: false })
+  })
+
+  it('a blog post edit needs the blog post update, not the page update', async () => {
+    request.mockResolvedValue(res(200, { operations: [{ operation: 'update', targetType: 'page' }] }))
+    expect((await readPermissions(BLOG)).edit).toBe(false)
   })
 
   it('throws when Confluence refuses the lookup', async () => {
@@ -109,6 +124,14 @@ describe('readPageThreads', () => {
     serve([comment('1', '9', 'a')], { 1: [reply('3', 'x')] })
     expect((await readPageThreads(PAGE))[0].replies).toEqual([])
     expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips one comment with a malformed body and keeps the other threads', async () => {
+    const broken = { ...comment('2', '9', 'b'), body: { atlas_doc_format: { representation: 'atlas_doc_format', value: '{not json' } } }
+    serve([comment('1', '9', 'a'), broken, comment('3', '9', 'c')], { 1: [{ ...reply('5', 'ok'), body: { atlas_doc_format: { value: '{' } } }, reply('6', 'fine')] })
+    const threads = await readPageThreads(PAGE, () => true)
+    expect(threads.map(t => t.root.id)).toEqual(['1', '3'])
+    expect(threads[0].replies.map(r => r.id)).toEqual(['6'])
   })
 
   it('pages with more than 100 comments: follows every next link, so every pin shows', async () => {
@@ -195,11 +218,11 @@ describe('postDiagramComment', () => {
 
 describe('postReply', () => {
   const adf = textAdf('thanks')
-  const since = '2026-12-10T01:30:00.000Z'
+  const known = new Set<string>()
 
   it('posts a Confluence reply under the thread\'s comment', async () => {
     request.mockResolvedValue(res(201, { id: '9' }))
-    expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'posted', readBack: false })
+    expect(await postReply(PAGE, '1', 'me', adf, known)).toEqual({ kind: 'posted', readBack: false })
     expect(request).toHaveBeenCalledWith('/wiki/api/v2/footer-comments', 'POST', {
       parentCommentId: '1', body: { representation: 'atlas_doc_format', value: JSON.stringify(adf) },
     })
@@ -208,17 +231,31 @@ describe('postReply', () => {
   it('after a 5xx, finds the reply by author and text among newer replies', async () => {
     serve([comment('1', '9', 'a')], { 1: [reply('5', 'thanks', '2026-12-10T02:00:00.000Z', 'me')] })
     request.mockResolvedValueOnce(res(502))
-    expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'posted', readBack: true })
+    expect(await postReply(PAGE, '1', 'me', adf, known)).toEqual({ kind: 'posted', readBack: true })
   })
 
-  it('after a 5xx, an older identical reply does not count', async () => {
+  it('after a 5xx, an identical reply the reader already had loaded does not count', async () => {
     serve([comment('1', '9', 'a')], { 1: [reply('5', 'thanks', '2026-12-10T01:00:00.000Z', 'me')] })
     request.mockResolvedValueOnce(res(502))
-    expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'not_saved', status: 502 })
+    expect(await postReply(PAGE, '1', 'me', adf, new Set(['5']))).toEqual({ kind: 'not_saved', status: 502 })
+  })
+
+  it('after a 5xx, finds a reply of several paragraphs (read back as one text per paragraph line)', async () => {
+    const text = 'para 1\n\npara 2'
+    const multi = buildReplyAdf(text)
+    serve([comment('1', '9', 'a')], { 1: [{ ...reply('5', '', '2026-12-10T02:00:00.000Z', 'me'), body: { atlas_doc_format: { value: JSON.stringify(multi) } } }] })
+    request.mockResolvedValueOnce(res(502))
+    expect(await postReply(PAGE, '1', 'me', multi, known)).toEqual({ kind: 'posted', readBack: true })
+  })
+
+  it('does not depend on the reader\'s clock: a reply Confluence dates earlier still counts when it is new', async () => {
+    serve([comment('1', '9', 'a')], { 1: [reply('5', 'thanks', '2020-01-01T00:00:00.000Z', 'me')] })
+    request.mockResolvedValueOnce(res(502))
+    expect(await postReply(PAGE, '1', 'me', adf, known)).toEqual({ kind: 'posted', readBack: true })
   })
 
   it('reports a 4xx as rejected', async () => {
     request.mockResolvedValue(res(403))
-    expect(await postReply(PAGE, '1', 'me', 'thanks', adf, since)).toEqual({ kind: 'rejected', status: 403 })
+    expect(await postReply(PAGE, '1', 'me', adf, known)).toEqual({ kind: 'rejected', status: 403 })
   })
 })

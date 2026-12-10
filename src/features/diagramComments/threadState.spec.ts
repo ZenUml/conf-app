@@ -49,6 +49,27 @@ describe('readThreadState', () => {
     expect(request.mock.calls[0][0]).toContain('/wiki/api/v2/blogposts/456/properties')
   })
 
+  it('drops entries a pin could not come from, with the back-link\'s rules', async () => {
+    request.mockResolvedValue(stored(1, { threads: {
+      ok: { pin: { x: 10, y: 90, dv: 3, graphPage: 1, refined: true } },
+      off: { pin: { x: 150, y: 10 } },
+      neg: { pin: { x: -1, y: 10 } },
+      text: { pin: { x: '10', y: 10 } } as any,
+      dvNeg: { pin: { x: 10, y: 10, dv: -2 } },
+      gpFrac: { pin: { x: 10, y: 10, graphPage: 1.5 } },
+      res: { resolved: { by: 'u', at: 't' } },
+      junk: 'x' as any,
+      badResolved: { resolved: 'yes' } as any,
+    } } as ThreadState))
+    const state = await readThreadState(PAGE)
+    expect(state.threads).toEqual({
+      ok: { pin: { x: 10, y: 90, dv: 3, graphPage: 1, refined: true } },
+      dvNeg: { pin: { x: 10, y: 10 } },
+      gpFrac: { pin: { x: 10, y: 10 } },
+      res: { resolved: { by: 'u', at: 't' } },
+    })
+  })
+
   it('treats a malformed value as empty', async () => {
     request.mockResolvedValueOnce(res(200, { results: [{ id: 'p1', version: { number: 1 }, value: 'junk' }] }))
     expect(await readThreadState(PAGE)).toEqual({ threads: {} })
@@ -125,6 +146,26 @@ describe('updateThreadEntry', () => {
   it('throws on a refusal that is not a conflict', async () => {
     request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(res(403))
     await expect(updateThreadEntry(PAGE, 'c1', resolve('me'), null)).rejects.toThrow('Confluence answered 403')
+  })
+
+  it('prunes with comment ids read after the property, so a thread posted meanwhile keeps its entry', async () => {
+    const store = fakeStore({ threads: { old: { resolved: { by: 'u', at: 't' } } } })
+    const live = new Set(['old', 'c1'])
+    let raced = false
+    const inner = request.getMockImplementation()!
+    request.mockImplementation(async (url: string, method: string, body?: any) => {
+      // Another reader posts thread c3 and resolves it between our reads and our write.
+      if (method === 'PUT' && !raced) {
+        raced = true
+        live.add('c3')
+        store.set({ threads: { ...store.get()!.value.threads, c3: { resolved: { by: 'other', at: 't' } } } })
+      }
+      return inner(url, method, body)
+    })
+    const readLive = vi.fn(async () => new Set(live))
+    const result = await updateThreadEntry(PAGE, 'c1', resolve('me'), readLive)
+    expect(Object.keys(result.threads).sort()).toEqual(['c1', 'c3', 'old'])
+    expect(readLive).toHaveBeenCalledTimes(2)
   })
 
   it('gives up after repeated conflicts', async () => {

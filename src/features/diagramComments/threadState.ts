@@ -13,7 +13,7 @@
 // conflict it starts again from a fresh read. It never writes a whole map built
 // from an older read.
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
-import type { PinPosition } from '@/features/diagramLink/linkReveal';
+import { readPinPosition, type PinPosition } from '@/features/diagramLink/linkReveal';
 import { ConfluenceStatusError, type CommentHost } from './confluenceComments';
 
 export const THREAD_STATE_KEY = 'zenuml-diagram-comments';
@@ -38,9 +38,28 @@ const MAX_ATTEMPTS = 5;
 const collection = (host: CommentHost) => (host.kind === 'blogpost' ? 'blogposts' : 'pages');
 const propertiesUrl = (host: CommentHost) => `/wiki/api/v2/${collection(host)}/${host.id}/properties`;
 
+function readEntry(value: unknown): ThreadEntry | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { resolved?: { by?: unknown; at?: unknown }; pin?: unknown };
+  const resolved = raw.resolved && typeof raw.resolved.by === 'string' && typeof raw.resolved.at === 'string'
+    ? { by: raw.resolved.by, at: raw.resolved.at }
+    : undefined;
+  const pin = raw.pin === undefined ? null : readPinPosition(raw.pin);
+  if (!resolved && !pin) return null;
+  return { ...(resolved ? { resolved } : {}), ...(pin ? { pin } : {}) };
+}
+
+/** The stored value, keeping only well-formed entries: any page editor can write this property. */
 function normalise(value: unknown): ThreadState {
   const threads = (value as ThreadState | undefined)?.threads;
-  return { threads: threads && typeof threads === 'object' ? { ...threads } : {} };
+  const out: Record<string, ThreadEntry> = {};
+  if (threads && typeof threads === 'object') {
+    for (const [id, raw] of Object.entries(threads)) {
+      const entry = readEntry(raw);
+      if (entry) out[id] = entry;
+    }
+  }
+  return { threads: out };
 }
 
 async function readStored(host: CommentHost): Promise<StoredProperty | null> {
@@ -79,15 +98,23 @@ export function nextThreadState(
   return { threads };
 }
 
-/** Change one thread's entry, retrying from a fresh read when another reader wrote first. */
+/**
+ * Change one thread's entry, retrying from a fresh read when another reader wrote first.
+ *
+ * `readLiveIds` (null: no pruning) is called in every attempt AFTER the
+ * property read. An entry is written only after its comment exists, so every
+ * entry in the property just read has its comment in the ids read next, and a
+ * thread posted by another reader meanwhile is never pruned.
+ */
 export async function updateThreadEntry(
   host: CommentHost,
   commentId: string,
   change: (entry: ThreadEntry) => ThreadEntry,
-  liveIds: ReadonlySet<string> | null,
+  readLiveIds: (() => Promise<ReadonlySet<string> | null>) | null,
 ): Promise<ThreadState> {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const stored = await readStored(host);
+    const liveIds = readLiveIds ? await readLiveIds() : null;
     const value = nextThreadState(stored?.value ?? { threads: {} }, commentId, change, liveIds);
     const res = stored
       ? await requestConfluenceJson(`${propertiesUrl(host)}/${stored.id}`, 'PUT', {

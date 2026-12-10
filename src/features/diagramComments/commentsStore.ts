@@ -264,9 +264,9 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     if (!body || state.busy) return false;
     state.busy = true;
     state.notice = null;
-    const since = new Date(Date.now() - 60_000).toISOString();
+    const known = new Set(state.threads.find(t => t.root.id === threadId)?.replies.map(r => r.id) ?? []);
     try {
-      const outcome = await postReply(setup.host, threadId, setup.me, body, buildReplyAdf(body), since);
+      const outcome = await postReply(setup.host, threadId, setup.me, buildReplyAdf(body), known);
       if (outcome.kind !== 'posted') {
         failed(outcome, 'reply');
         state.notice = noticeFor(outcome, threadId);
@@ -288,11 +288,13 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     state.busy = true;
     state.notice = null;
     try {
-      // Prune with the comments that exist now, not at load time: a thread posted
-      // since then (by anyone, on any diagram of the page) must keep its entry.
-      const live = await readPageThreads(setup.host).then(all => new Set(all.map(t => t.root.id)), () => null);
-      if (live) state.liveIds = live;
-      state.threadState = await updateThreadEntry(setup.host, threadId, apply, live);
+      // Prune with the comments that exist now, read after the property in each
+      // attempt: a thread posted since (by anyone, on any diagram) keeps its entry.
+      const readLive = () => readPageThreads(setup.host).then(all => {
+        state.liveIds = new Set(all.map(t => t.root.id));
+        return state.liveIds;
+      }, () => null);
+      state.threadState = await updateThreadEntry(setup.host, threadId, apply, readLive);
       trackAnalyticsEvent('diagram_comment_state_changed', { ...base(), state_change: change });
     } catch (error) {
       console.error('[diagram comments] could not save', change, error);
@@ -321,7 +323,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     return diagramLink(setup.pageUrl, {
       diagramId: setup.diagramId,
       localId: setup.localId,
-      nonce: thread.root.nonce ?? thread.root.id,
+      nonce: thread.root.nonce,
       pin: thread.pin,
     });
   }

@@ -149,8 +149,54 @@ describe('viewerHeaderLayout', () => {
     it('its stage 3 frees Connect MCP and the page label', () => {
       const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
       expect(at(2) - at(3)).toBe(28 + 6 + 48)
-      expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
+      expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, comments: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
         .toEqual(['connect-mcp', 'separator'])
+    })
+
+    // Decision msg_31051e55c319: below the width where even stage 3 fits, the
+    // Comment entry moves into More ("Comment (N)"); zoom and every other
+    // control stay. Stage 4 is used only when the row would overflow, never
+    // to win title characters.
+    it('stage 4 drops the Comment entry from the row', () => {
+      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
+      expect(at(4)).toBe(controlsWidth({ ...GRAPH_COMMENTS, comments: undefined }, 4, measureLabel))
+      expect(at(3) - at(4)).toBe(28 + 28 + 6)
+    })
+
+    it('picks stage 4 only when the last stage still overflows', () => {
+      const pick = (space: Record<number, number>) => pickHeaderStage({
+        title: 'Payments topology', maxStage: 3, overflowStage: 4, measureTitle, titleSpaceAt: s => space[s],
+      }).stage
+      expect(pick({ 0: -200, 1: -150, 2: -90, 3: 5, 4: 70 })).toBe(3)
+      expect(pick({ 0: -200, 1: -150, 2: -90, 3: -10, 4: 52 })).toBe(4)
+      expect(pickHeaderStage({ title: 'x', maxStage: 3, measureTitle, titleSpaceAt: () => -10 }).stage).toBe(3)
+    })
+
+    it('More lists "Comment" first at stage 4 only', () => {
+      const base = { hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, comments: true }
+      expect(moreMenuItems({ ...base, stage: 4 }).slice(0, 3)).toEqual(['comment', 'connect-mcp', 'separator'])
+      expect(moreMenuItems({ ...base, stage: 3 })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, comments: false, stage: 3 })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, connectMcp: false, stage: 4 }).slice(0, 2)).toEqual(['comment', 'separator'])
+    })
+
+    // Every staging macro type at the widths the decision names: with comments
+    // on, the picked stage never leaves the controls past the row's edge.
+    // Extras are the measured non-modelled widths (zoom group, page arrows,
+    // badges) from staging 789f0dd92; graph with pages is the widest.
+    it.each([359, 340, 320, 300])('nothing overflows at %ipx', (frame) => {
+      const fixtures: { model: HeaderModel; extras: number }[] = [
+        { model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 7 } }, extras: 0 },
+        { model: { hasSource: true, magic: true, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 4 } }, extras: 0 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 3 } }, extras: 64 + 6 },
+        { model: { ...GRAPH_COMMENTS, comments: { count: 4, pageLabel: 48 } }, extras: 64 + 6 + 28 + 2 + 2 + 28 + 6 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: false, connectMcp: false, comments: { count: 12 } }, extras: 0 },
+      ]
+      for (const { model, extras } of fixtures) {
+        const space = (s: HeaderStage) => frame - CHROME - extras - controlsWidth(model, s, measureLabel)
+        const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStage: 4, measureTitle, titleSpaceAt: space })
+        expect(space(stage)).toBeGreaterThanOrEqual(0)
+      }
     })
 
     it('a model without comments measures as before (flag off)', () => {

@@ -1625,6 +1625,27 @@ describe('GenericViewer (chrome-less)', () => {
         }
       })
 
+      // Decision msg_31051e55c319: where even stage 3 overflows (graph with
+      // pages below ~330px) the Comment entry moves into More.
+      it('stage 4: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        expect(vm.moreMenuEntries).not.toContain('comment')
+        vm.headerStage = 4
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(vm.moreMenuEntries[0]).toBe('comment')
+        expect(vm.moreMenuItemLabel('comment')).toBe('Comment (3)')
+        const close = vi.fn()
+        vm.onMoreMenuSelect('comment', close)
+        expect(close).toHaveBeenCalled()
+        expect(headerComments.value!.togglePlacing).toHaveBeenCalled()
+      })
+
       it('a reader who may not comment gets nothing in the header', async () => {
         headerComments.value = fakeComments({ canComment: false })
         const wrapper = mountViewer()

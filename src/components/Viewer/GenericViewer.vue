@@ -257,7 +257,7 @@
                           <path :d="moreMenuMeta[item].icon" />
                         </svg>
                       </span>
-                      <span>{{ moreMenuMeta[item].label }}</span>
+                      <span>{{ moreMenuItemLabel(item) }}</span>
                     </button>
                   </template>
                 </template>
@@ -287,7 +287,7 @@
               </button>
               <!-- Diagram comments (Figma 07.10): last in the row, visible at
                    rest, fixed width; the title truncates first. -->
-              <DiagramCommentEntry v-if="commentEntry" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" />
+              <DiagramCommentEntry v-if="commentEntry && headerStage < 4" :store="commentEntry" :compact="headerStage >= 2" class="viewer-act-comment" />
             </div>
           </div>
 
@@ -649,9 +649,12 @@ const ICON_PATHS = {
   // Official Model Context Protocol mark, as its three stroke centerlines
   // scaled to this 24px grid so it takes the same stroke weight as the rest.
   mcp: 'M2.05 11.25L11.49 1.81C12.79 0.51 14.91 0.51 16.21 1.81C17.51 3.11 17.51 5.23 16.21 6.53L9.08 13.66M9.18 13.56L16.21 6.53C17.51 5.23 19.63 5.23 20.93 6.53L20.98 6.58C22.28 7.88 22.28 10 20.98 11.3L12.44 19.84C12.01 20.27 12.01 20.98 12.44 21.41L14.19 23.17M13.85 4.17L6.87 11.15C5.56 12.46 5.56 14.57 6.87 15.87C8.17 17.18 10.28 17.18 11.59 15.87L18.57 8.89',
+  // heroicons 24/outline chat-bubble-left-right, as in DiagramCommentEntry.
+  comment: 'M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 0 1-.825-.242m9.345-8.334a2.126 2.126 0 0 0-.476-.095 48.64 48.64 0 0 0-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0 0 11.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155',
   bug: 'M9 4.5a3 3 0 0 1 6 0M5 8h14M7 8v6a5 5 0 0 0 10 0V8M4 11h3M17 11h3M5 17l-1.5 2M19 17l1.5 2M12 14v6m0 0-2.25-2.25M12 20l2.25-2.25',
 };
 const MORE_MENU_META = {
+  'comment': { label: 'Comment', icon: ICON_PATHS.comment },
   'source': { label: 'Source', icon: ICON_PATHS.code },
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
@@ -875,6 +878,7 @@ export default {
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
         developer: this.developerMode,
+        comments: !!this.commentEntry,
       });
     },
     moreMenuMeta() {
@@ -2017,6 +2021,9 @@ export default {
       const { stage, titleSpace } = pickHeaderStage({
         title: this.title,
         maxStage: maxHeaderStage(model),
+        // Comments on: if even the last stage overflows, the Comment entry
+        // moves into More (stage 4) instead of running past the edge.
+        overflowStage: model.comments ? 4 : undefined,
         measureTitle,
         titleSpaceAt: (s) => column - chrome - titleNeighbours
           - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel)),
@@ -2043,9 +2050,22 @@ export default {
     },
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
+    // "Comment (N)" when stage 4 moves the Comment entry into More.
+    moreMenuItemLabel(item) {
+      if (item !== 'comment' || !this.commentEntry) return MORE_MENU_META[item].label;
+      const base = this.commentEntry.setup.pins ? 'Comment' : 'Comments';
+      return this.commentCount > 0 ? `${base} (${this.commentCount})` : base;
+    },
     onMoreMenuSelect(item, close) {
       const where = 'header_more_menu';
       switch (item) {
+        case 'comment': {
+          close();
+          const store = this.commentEntry;
+          if (store?.setup.pins) store.togglePlacing();
+          else if (store) store.state.listOpen = !store.state.listOpen;
+          return;
+        }
         case 'source': close(); this.openViewSource(where); return;
         case 'connect-mcp': close(); this.openConnectMcpDialog(where); return;
         case 'copy-diagram-link': this.copyDeeplink(where); close(); return;
@@ -3398,25 +3418,35 @@ export default {
 .viewer-frame[data-stage="1"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="3"] .viewer-act-edit .viewer-btn-label,
+.viewer-frame[data-stage="4"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="1"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="3"] .viewer-refined-toggle .viewer-btn-label,
+.viewer-frame[data-stage="4"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-act-fullscreen .viewer-btn-label,
-.viewer-frame[data-stage="3"] .viewer-act-fullscreen .viewer-btn-label { display: none; }
+.viewer-frame[data-stage="3"] .viewer-act-fullscreen .viewer-btn-label,
+.viewer-frame[data-stage="4"] .viewer-act-fullscreen .viewer-btn-label { display: none; }
 .viewer-frame[data-stage="1"] .viewer-act-edit,
 .viewer-frame[data-stage="2"] .viewer-act-edit,
 .viewer-frame[data-stage="3"] .viewer-act-edit,
+.viewer-frame[data-stage="4"] .viewer-act-edit,
 .viewer-frame[data-stage="2"] .viewer-act-fullscreen,
-.viewer-frame[data-stage="3"] .viewer-act-fullscreen { width: 28px; padding: 0; }
+.viewer-frame[data-stage="3"] .viewer-act-fullscreen,
+.viewer-frame[data-stage="4"] .viewer-act-fullscreen { width: 28px; padding: 0; }
 .viewer-frame[data-stage="1"] .viewer-refined-toggle,
 .viewer-frame[data-stage="2"] .viewer-refined-toggle,
-.viewer-frame[data-stage="3"] .viewer-refined-toggle { padding: 0; }
+.viewer-frame[data-stage="3"] .viewer-refined-toggle,
+.viewer-frame[data-stage="4"] .viewer-refined-toggle { padding: 0; }
 .viewer-frame[data-stage="3"] .viewer-act-source,
+.viewer-frame[data-stage="4"] .viewer-act-source,
 .viewer-frame[data-stage="3"] .viewer-act-connect-mcp,
-.viewer-frame[data-stage="3"] .viewer-act-sep { display: none; }
+.viewer-frame[data-stage="4"] .viewer-act-connect-mcp,
+.viewer-frame[data-stage="3"] .viewer-act-sep,
+.viewer-frame[data-stage="4"] .viewer-act-sep { display: none; }
 /* Stage 3 without Source exists only with diagram comments (graph pages):
    the "1 of N" label leaves the row but stays for screen readers. */
-.viewer-frame[data-stage="3"] .viewer-header-nav :deep(.viewer-page-nav-label) {
+.viewer-frame[data-stage="3"] .viewer-header-nav :deep(.viewer-page-nav-label),
+.viewer-frame[data-stage="4"] .viewer-header-nav :deep(.viewer-page-nav-label) {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 

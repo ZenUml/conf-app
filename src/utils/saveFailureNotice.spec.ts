@@ -160,31 +160,71 @@ describe('01.05 · the saved diagram could not be loaded', () => {
   });
 
   // Review F5/F6 (PR #1595): nothing in the failed editor can be kept, so the
-  // editor surface (#app: code pane, title, type switch, Templates, AI Chat,
-  // AI Repair, DrawIO) is inert while the warning is up, and keyboard focus
-  // starts on its first action.
+  // page behind the warning (the editor root with its code pane, title, type
+  // switch, Templates, AI Chat, AI Repair or DrawIO, and hosts mounted beside
+  // it) is inert while the warning is up, and keyboard focus starts on its
+  // first action.
   describe('read-only editor and keyboard focus', () => {
     let app: HTMLElement;
+    let promo: HTMLElement;
+    let alreadyInert: HTMLElement;
     beforeEach(() => {
       app = document.createElement('div');
       app.id = 'app';
       app.innerHTML = '<input id="title" /><button id="publish">Publish</button>';
-      document.body.appendChild(app);
+      promo = document.createElement('div');
+      alreadyInert = document.createElement('div');
+      alreadyInert.setAttribute('inert', '');
+      document.body.append(app, promo, alreadyInert);
       (app.querySelector('#title') as HTMLInputElement).focus();
     });
-    afterEach(() => app.remove());
+    afterEach(() => { app.remove(); promo.remove(); alreadyInert.remove(); });
 
-    it('makes the editor inert and focuses Close editor', () => {
+    it('makes everything behind the warning inert and focuses Close editor', () => {
       showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
       expect(app.hasAttribute('inert')).toBe(true);
+      expect(promo.hasAttribute('inert')).toBe(true);
       expect(notice().closest('[inert]')).toBeNull();
       expect(document.activeElement).toBe(button('Close editor'));
     });
 
-    it('gives the editor back when the warning is removed (Try again reloads into a working editor)', () => {
+    // Measured in Storybook (headless Chrome): DrawIO focuses its own iframe
+    // after it loads, even inside an inert subtree, and Tab then stays in it.
+    // Keyboard focus stays in the frame until this window is focused again
+    // (headless Chrome: Tab did nothing without window.focus()).
+    it('takes focus back when a frame behind the warning grabs it', () => {
+      const focusWindow = vi.spyOn(window, 'focus').mockImplementation(() => {});
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      const frame = document.createElement('iframe');
+      app.appendChild(frame);
+      frame.focus();
+      vi.useFakeTimers();
+      window.dispatchEvent(new Event('blur'));
+      vi.runAllTimers();
+      vi.useRealTimers();
+      expect(focusWindow).toHaveBeenCalled();
+      expect(document.activeElement).toBe(button('Close editor'));
+    });
+
+    it('control: after the warning is removed, a frame keeps the focus it takes', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      dismissSaveFailureNotice();
+      const frame = document.createElement('iframe');
+      app.appendChild(frame);
+      frame.focus();
+      vi.useFakeTimers();
+      window.dispatchEvent(new Event('blur'));
+      vi.runAllTimers();
+      vi.useRealTimers();
+      expect(document.activeElement).toBe(frame);
+    });
+
+    it('gives the page back when the warning is removed, leaving inert it did not set', () => {
       showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
       dismissSaveFailureNotice();
       expect(app.hasAttribute('inert')).toBe(false);
+      expect(promo.hasAttribute('inert')).toBe(false);
+      expect(alreadyInert.hasAttribute('inert')).toBe(true);
     });
 
     it('control: a save-failure notice leaves the editor usable and focus where it was', () => {

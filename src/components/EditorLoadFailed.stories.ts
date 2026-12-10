@@ -30,6 +30,9 @@ async function expectNotice() {
   const canvas = within(document.body)
   await waitFor(() => expect(canvas.getByText("Couldn't open the saved diagram")).toBeInTheDocument())
   for (const name of ['Close editor', 'Try again']) await expect(canvas.getByRole('button', { name })).toBeInTheDocument()
+  // Review F5/F6: focus starts on Close editor; the editor behind is inert.
+  await expect(document.activeElement?.textContent).toBe('Close editor')
+  await expect(document.getElementById('storybook-root')?.hasAttribute('inert')).toBe(true)
 }
 
 const meta: Meta = {
@@ -60,7 +63,8 @@ export const CodeEditor: Story = {
   }),
   play: async () => {
     await expectNotice()
-    const publish = within(document.body).getByRole('button', { name: /publish/i })
+    // Inert content is hidden from the accessibility tree; query it directly.
+    const publish = document.querySelector<HTMLButtonElement>('#storybook-root button[aria-label="Publish"]')!
     await expect(publish).toBeDisabled()
     await expect(within(document.body).queryByText('Start from your code')).toBeNull()
   },

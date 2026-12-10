@@ -106,16 +106,31 @@ const BUTTON_STYLE: Record<Appearance, string> = {
 };
 
 let currentRoot: HTMLElement | null = null;
-// Figma 01.05: while the load-failed warning is up, the editor surface is
-// inert (review F6: nothing typed there can be kept) and the warning's first
-// action holds keyboard focus (review F5).
-let inertEditor: HTMLElement | null = null;
+// Figma 01.05: while the load-failed warning is up, the page behind it (the
+// editor and anything mounted beside it) is inert (review F6: nothing typed
+// there can be kept), and the warning's first action holds keyboard focus
+// (review F5).
+let inertBehind: Element[] = [];
+
+// DrawIO focuses its own iframe once it loads, even inside an inert subtree;
+// the parent window then blurs. Focus goes back to the warning's first action.
+// The window must be focused first or keys keep going to the frame, and
+// Chrome ignores window.focus() inside the blur handler, so it runs a task
+// later.
+function reclaimFocus(): void {
+  setTimeout(() => {
+    if (!document.activeElement?.closest('[inert]')) return;
+    window.focus();
+    currentRoot?.querySelector('button')?.focus();
+  });
+}
 
 export function dismissSaveFailureNotice(): void {
   if (currentRoot?.parentNode) currentRoot.parentNode.removeChild(currentRoot);
   currentRoot = null;
-  inertEditor?.removeAttribute('inert');
-  inertEditor = null;
+  for (const el of inertBehind) el.removeAttribute('inert');
+  inertBehind = [];
+  window.removeEventListener('blur', reclaimFocus);
 }
 
 function appearanceOf(index: number, isSubtle: boolean): Appearance {
@@ -214,8 +229,9 @@ function render(kind: NoticeKind, handlers: Partial<SaveFailureNoticeHandlers & 
   document.body.appendChild(root);
   currentRoot = root;
   if (kind === 'load-failed') {
-    inertEditor = document.getElementById('app');
-    inertEditor?.setAttribute('inert', '');
+    inertBehind = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'));
+    for (const el of inertBehind) el.setAttribute('inert', '');
     root.querySelector('button')?.focus();
+    window.addEventListener('blur', reclaimFocus);
   }
 }

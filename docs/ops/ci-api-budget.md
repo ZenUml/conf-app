@@ -219,6 +219,8 @@ The owner's phase labels swap this document's 2a and 2b: the owner's **2a** is t
 | 2b | [#1555](https://github.com/ZenUml/conf-app/pull/1555) (part 1: `gate` command); part 2 (workflow switch, `checks: read`, 10-min timeout) is pushed as branch `MrCoder/ci-budget-gate-switch` (885383fca, no PR) and opens after #1555 is on `main` | preview/export gate: 10–11 → 1 when the check run is there; ~3 expected | 1 measured on a runner; ~3 derived from the replay |
 | 2c | [#1556](https://github.com/ZenUml/conf-app/pull/1556) | `check` on PR #1549: 11 → 6; sync −4 | measured live |
 | 4 | not done: owner chose C ([2.5](#25-phase-4-not-done-owner-decision-c-2026-12-09)) | would add +500/h as specified, +125/h with the full check at slot entry | derived from hour-00 runs |
+| B | [#1586](https://github.com/ZenUml/conf-app/pull/1586) | decision syncs per push: 3.0 (measured 2026-12-10) → ~2.0; a `test:run` request no longer syncs | before measured from run counts; after locked by test |
+| A | [#1587](https://github.com/ZenUml/conf-app/pull/1587) | observation: a `rate_limit` sample every 10 min, stored as an artifact name; `scripts/ci/api-budget-report.mjs` prints the peak per window and the rate-limited `PR validation` runs | tool, no saving |
 
 Most of these workflows run default-branch code (`pull_request_target`, `workflow_dispatch` children, controller checkouts), so a PR's own CI does not run its change. Hourly figures after merge come from a new probe run at the 30-PR level.
 

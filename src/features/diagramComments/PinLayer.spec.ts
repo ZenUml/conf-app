@@ -9,6 +9,12 @@ vi.mock('./pinGeometry', async importOriginal => {
   return { ...real, boxOf: vi.fn(() => ({ ...box.size })) }
 })
 import { boxOf } from './pinGeometry'
+// F9: what the layer asks to bring into view; the page viewport is faked per test.
+const view = vi.hoisted(() => ({ fullyVisible: true, brought: [] as unknown[] }))
+vi.mock('./bringIntoView', () => ({
+  bringIntoView: (box: unknown) => { view.brought.push(box) },
+  unlessFullyVisible: (_el: Element, then: () => void) => { if (!view.fullyVisible) then(); return () => {} },
+}))
 import PinLayer from './PinLayer.vue'
 import { createCommentsStore } from './commentsStore'
 
@@ -162,6 +168,25 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     const el = document.querySelector<HTMLElement>('.dc-card-place')
     return el && { left: el.style.left, top: el.style.top }
   }
+
+  // F9 (PR #1575 user test): after a back-link, and for the composer near the
+  // viewport bottom, the card opened below the fold.
+  it('a card that opens partly outside the page viewport is brought into view with its pin; one in view is left alone', async () => {
+    view.brought = []
+    view.fullyVisible = false
+    const store = mountWith({ a: { x: 20, y: 20 }, b: { x: 30, y: 30 } })
+    await runFrames(2)
+    store.select('a')
+    await runFrames(2)
+    await new Promise(resolve => setTimeout(resolve, 450))
+    expect(view.brought).toHaveLength(1)
+    expect(view.brought[0]).toMatchObject({ width: expect.any(Number), height: expect.any(Number) })
+    view.fullyVisible = true
+    store.select('b')
+    await runFrames(2)
+    await new Promise(resolve => setTimeout(resolve, 450))
+    expect(view.brought).toHaveLength(1)
+  })
 
   it('a pin with no room beside or above/below: the macro grows while the card is open and shrinks back on close', async () => {
     const store = mountWith({ mid: { x: 50, y: 80 } })

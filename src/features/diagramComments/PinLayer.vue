@@ -79,6 +79,7 @@ import type { CommentsStore, ViewThread } from './commentsStore';
 import { CARD_SIZE, COMMENTS_SIDEBAR_ID, LIST_MIN_MACRO_WIDTH, SMALL_MACRO } from './constants';
 import { boxOf, contains, findDiagramSurface, placeCard, toClient, toPercent, type Box, type DiagramSurface } from './pinGeometry';
 import { avatarColour, initials } from './ui';
+import { bringIntoView, unlessFullyVisible } from './bringIntoView';
 import type { ModalView } from './commentsModal';
 
 const props = defineProps<{
@@ -184,7 +185,9 @@ const cardPlace = computed(() => {
   const others = visiblePins.value
     .filter(pin => pin.thread.root.id !== openId)
     .map(pin => ({ x: pin.x + half, y: pin.y - half }));
-  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8, others, half);
+  // Never over the macro's title bar and toolbar, above the drawing's window (F17).
+  const minTop = Math.max(0, clipBox.value?.top ?? 0);
+  return placeCard(centre, card, placeRoom.value, PIN_HALF + 8, others, half, minTop);
 });
 
 // Owner's rule (2026-12-10): a macro too short for the card grows while the
@@ -201,6 +204,36 @@ watch(() => cardPlace.value?.height ?? null, need => {
     document.body.style.minHeight = '';
   }
 });
+
+// F9: a card that opens partly outside the page viewport (after a back-link,
+// or the composer near the bottom of the screen) is brought into view with its
+// pin. Wait for a grown macro: the Forge frame takes its new height a moment
+// later, and before that the browser would scroll inside the frame instead.
+const BRING_DELAY_MS = 350;
+const openKey = computed(() => {
+  if (!cardPlace.value) return null;
+  return store.state.draftPin ? `draft:${store.state.draftPin.x},${store.state.draftPin.y}` : cardThread.value?.root.id ?? null;
+});
+let bringTimer: number | undefined;
+let stopWatching = () => {};
+watch(openKey, key => {
+  window.clearTimeout(bringTimer);
+  stopWatching();
+  if (!key) return;
+  bringTimer = window.setTimeout(() => {
+    const el = cardEl.value;
+    const at = anchor.value;
+    if (!el || !at || openKey.value !== key) return;
+    stopWatching = unlessFullyVisible(el, () => {
+      const card = boxOf(el);
+      const top = Math.min(card.top, at.y - PIN_HALF * 2);
+      const bottom = Math.max(card.top + card.height, at.y);
+      const left = Math.min(card.left, at.x);
+      const right = Math.max(card.left + card.width, at.x + PIN_HALF * 2);
+      bringIntoView({ left, top, width: right - left, height: bottom - top });
+    });
+  }, BRING_DELAY_MS);
+}, { flush: 'post' });
 
 // Panel F: the macro is narrower than the card, so the thread or the composer opens in the modal.
 watch(
@@ -316,6 +349,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.clearTimeout(bringTimer);
+  stopWatching();
   mutation?.disconnect();
   resize?.disconnect();
   cardResize.disconnect();

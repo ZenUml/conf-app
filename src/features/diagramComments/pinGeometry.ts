@@ -92,8 +92,12 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n,
  *   4. null (the Forge modal) only when the macro is narrower than the card.
  * Conf App division, 2026-12-10: a card covering another pin makes that pin
  * unclickable, so the first of these places that covers none of `pins`
- * (centres, `pinRadius` around them) wins; when every one covers a pin, the
- * rule above stands.
+ * (centres, `pinRadius` around them) and needs no growth wins; then the first
+ * that covers none and grows the macro; when every one covers a pin, the rule
+ * above stands.
+ * `minTop`: where the drawing starts. A card never opens above it, over the
+ * macro's title bar and toolbar (F17); in a macro shorter than the card it
+ * starts there and the macro grows under it.
  */
 export function placeCard(
   anchor: { x: number; y: number },
@@ -102,10 +106,11 @@ export function placeCard(
   gap = 16,
   pins: ReadonlyArray<{ x: number; y: number }> = [],
   pinRadius = 0,
+  minTop = 0,
 ): CardPlace | null {
   if (card.width > room.width) return null;
   const fit = (left: number, top: number, side: Side): CardPlace => ({ left, top, side, height: Math.max(room.height, top + card.height) });
-  const besideTop = clamp(anchor.y - 20, 0, Math.max(0, room.height - card.height));
+  const besideTop = clamp(anchor.y - 20, minTop, Math.max(minTop, room.height - card.height));
   const left = clamp(anchor.x - card.width / 2, 0, room.width - card.width);
   const below = anchor.y + gap;
   const above = anchor.y - gap - card.height;
@@ -114,10 +119,13 @@ export function placeCard(
   if (anchor.x + gap + card.width <= room.width) places.push(fit(anchor.x + gap, besideTop, 'right'));
   if (anchor.x - gap - card.width >= 0) places.push(fit(anchor.x - gap - card.width, besideTop, 'left'));
   if (below + card.height <= room.height) places.push(fit(left, below, 'below'));
-  if (above >= 0) places.push(fit(left, above, 'above'));
+  if (above >= minTop) places.push(fit(left, above, 'above'));
   places.push(fit(left, below, 'below'));
   const covers = (place: CardPlace) => pins.some(pin =>
     pin.x >= place.left - pinRadius && pin.x <= place.left + card.width + pinRadius
     && pin.y >= place.top - pinRadius && pin.y <= place.top + card.height + pinRadius);
-  return places.find(place => !covers(place)) ?? places[0];
+  const grows = (place: CardPlace) => place.height > room.height;
+  return places.find(place => !covers(place) && !grows(place))
+    ?? places.find(place => !covers(place))
+    ?? places[0];
 }

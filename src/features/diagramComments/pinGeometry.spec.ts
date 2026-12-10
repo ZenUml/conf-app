@@ -141,6 +141,30 @@ describe('placeCard', () => {
     })
   })
 
+  describe('the macro title bar (F17, PR #1575 user test)', () => {
+    // A 164 px Mermaid macro: the card covered the title bar and toolbar while
+    // the space the macro grew into stayed empty.
+    it('a macro shorter than the card: the card starts below the title bar and the macro grows under it', () => {
+      expect(placeCard({ x: 100, y: 90 }, card, { width: 900, height: 164 }, gap, [], 0, 40)).toEqual({ left: 122, top: 40, side: 'right', height: 280 })
+    })
+
+    it('never opens above the pin into the title bar', () => {
+      // Room above the pin in the iframe (top 38), but not below the 40 px title bar.
+      expect(placeCard({ x: 380, y: 300 }, card, { width: 760, height: 320 }, gap, [], 0, 0)?.side).toBe('above')
+      expect(placeCard({ x: 380, y: 300 }, card, { width: 760, height: 320 }, gap, [], 0, 40)?.side).toBe('below')
+    })
+  })
+
+  // Coordinator, 2026-12-10: a place that covers no pin and needs no growth wins
+  // over one that covers no pin but grows the macro; grow only when no such place exists.
+  it('order: free and in the macro, then free with growth, then the usual rule', () => {
+    const room = { width: 760, height: 420 }
+    // Right and left do not fit; below would grow; above fits but covers a pin: the free grown place wins.
+    expect(placeCard({ x: 380, y: 380 }, card, room, gap, [{ x: 380, y: 200 }], 14)?.side).toBe('below')
+    // Above is free and fits: it wins over the free grown place below.
+    expect(placeCard({ x: 380, y: 380 }, card, room, gap, [], 14)).toEqual({ left: 200, top: 118, side: 'above', height: 420 })
+  })
+
   it('is null (open the modal) only when the macro is narrower than the card', () => {
     expect(placeCard({ x: 100, y: 50 }, card, { width: 359, height: 900 })).toBeNull()
     expect(placeCard({ x: 100, y: 50 }, card, { width: 360, height: 100 })).not.toBeNull()

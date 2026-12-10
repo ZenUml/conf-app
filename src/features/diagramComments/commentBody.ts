@@ -99,13 +99,13 @@ export function readComment(raw: { id: string; authorId: string; createdAt: stri
     .filter(block => !linkOf(block))
     .map(block => plainText(block).trim())
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
   return { id: raw.id, authorId: raw.authorId, createdAt: raw.createdAt, text, ...link };
 }
 
 /** The plain text of a reply's body. */
 export function replyText(adf: AdfNode): string {
-  return (adf.content ?? []).map(block => plainText(block).trim()).filter(Boolean).join('\n');
+  return (adf.content ?? []).map(block => plainText(block).trim()).filter(Boolean).join('\n\n');
 }
 
 /** A reply body: the reader's text only. */

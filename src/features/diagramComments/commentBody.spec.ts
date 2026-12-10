@@ -32,7 +32,8 @@ describe('readComment', () => {
     const adf = buildCommentAdf({ text: 'Is step 3 right?\n\nThanks', mention: { accountId: 'a1', displayName: 'Ada' }, link })
     expect(readComment(raw(adf))).toEqual({
       id: 'c1', authorId: 'u1', createdAt: '2026-12-10T01:00:00.000Z',
-      text: '@Ada Is step 3 right?\nThanks', diagramId: '9', nonce: 'abc', pin: null,
+      // F4: a blank line between paragraphs, as Confluence shows them.
+      text: '@Ada Is step 3 right?\n\nThanks', diagramId: '9', nonce: 'abc', pin: null,
     })
   })
 
@@ -63,5 +64,11 @@ describe('pins and replies (#1047, pins)', () => {
     const adf = buildReplyAdf('Thanks, fixed.')
     expect(JSON.stringify(adf)).not.toContain('zenumlDiagram')
     expect(replyText(adf)).toBe('Thanks, fixed.')
+  })
+})
+
+describe('paragraphs (F4)', () => {
+  it('a reply keeps the blank line between paragraphs and the line break inside one', () => {
+    expect(replyText(buildReplyAdf('One\ntwo\n\nThree'))).toBe('One\ntwo\n\nThree')
   })
 })

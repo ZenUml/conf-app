@@ -108,7 +108,7 @@
 <script setup lang="ts">
 // A thread beside its pin (panel C), the composer for a new pin (panel B), or
 // the same content in the Forge modal (panel F, `flat`).
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import CheckIcon from '@heroicons/vue/24/outline/CheckIcon';
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon';
 import type { CommentsStore, ViewThread } from './commentsStore';
@@ -128,6 +128,18 @@ const focused = ref(false);
 const mentionRemoved = ref(false);
 const copied = ref(false);
 const input = ref<HTMLTextAreaElement | null>(null);
+
+/** The composer grows with the text up to this height, then scrolls (F3). */
+const MAX_INPUT_PX = 200;
+function fitInput() {
+  const box = input.value;
+  if (!box) return;
+  box.style.height = 'auto';
+  const wanted = box.scrollHeight;
+  box.style.height = `${Math.min(wanted, MAX_INPUT_PX)}px`;
+  box.style.overflowY = wanted > MAX_INPUT_PX ? 'auto' : 'hidden';
+}
+watch(draft, () => { void nextTick(fitInput); }, { flush: 'post' });
 
 const title = computed(() =>
   props.thread ? plural(1 + props.thread.replies.length, 'comment', 'comments') : 'New comment',

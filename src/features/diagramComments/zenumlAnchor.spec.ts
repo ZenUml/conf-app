@@ -169,6 +169,16 @@ describe('ZenUML statement anchors', () => {
     expect(anchors.anchorAt(unkeyed.querySelector('.message') ?? unkeyed)?.element).toBe(partOf(statements[0]));
   });
 
+  it('a click on a fragment header anchors to the fragment, measured on its header', async () => {
+    const { el, anchors, statements } = await render(D1)
+    const header = el.querySelector('.fragment > .header')!
+    const hit = anchors.anchorAt(header.firstElementChild ?? header)!
+    expect(hit.element).toBe(header)
+    expect(JSON.parse(hit.key).p.at(-1)).toEqual([-1, 'fragment', '', '', 'if(x > 0)', 0])
+    expect(anchors.find(hit)).toEqual({ element: header, certain: true })
+    expect(statements[2].contains(header)).toBe(true)
+  });
+
   it('a click on empty space anchors nothing', async () => {
     const { el, anchors } = await render(D1);
     expect(anchors.anchorAt(el)).toBeNull();

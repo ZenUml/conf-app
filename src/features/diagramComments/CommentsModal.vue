@@ -33,7 +33,7 @@
           :store="store"
           :thread="null"
           flat
-          @close="composing = false; store.stopPlacing()"
+          @close="cancelCompose"
           @posted="composing = false"
         />
         <ThreadCard
@@ -55,7 +55,7 @@
 // Panel F: a thread, the composer or the list in a Forge modal, for a macro too
 // small to show them beside the diagram. Left: the picture the macro sent, with
 // the pins. Right: the thread.
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon';
 import { getView } from '@/model/globals/forgeGlobal';
 import CommentsList from './CommentsList.vue';
@@ -121,6 +121,24 @@ async function openThreadInConfluence(commentId: string | null) {
 async function close() {
   await (await getView()).close();
 }
+
+// The modal opened to write one comment: Cancel ends that, back to the diagram
+// (N14). An empty list here was a dead end.
+function cancelCompose() {
+  composing.value = false;
+  store.stopPlacing();
+  void close();
+}
+
+// Forge closes the modal on Esc only while focus is in the host page; focus is
+// in here after any click (N10). A pin move in progress is cancelled first.
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (store.state.moving) { store.state.moving = false; return; }
+  void close();
+}
+window.addEventListener('keydown', onKey);
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
 onMounted(async () => {
   if (store.setup.pins) {

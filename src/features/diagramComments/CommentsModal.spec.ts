@@ -2,9 +2,10 @@ import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const request = vi.hoisted(() => vi.fn())
+const closeView = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/byline/confluenceRequest', () => ({ requestConfluenceJson: request }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
-vi.mock('@/model/globals/forgeGlobal', async importOriginal => ({ ...(await importOriginal<object>()), getView: vi.fn(async () => ({ close: vi.fn() })) }))
+vi.mock('@/model/globals/forgeGlobal', async importOriginal => ({ ...(await importOriginal<object>()), getView: vi.fn(async () => ({ close: closeView })) }))
 
 import CommentsModal from './CommentsModal.vue'
 import type { CommentsModalContext } from './commentsModal'
@@ -53,5 +54,32 @@ describe('CommentsModal', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="diagram-comment-composer"] textarea[aria-label="Comment"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="diagram-comment-thread"]').text()).toContain('Is this idempotent?')
+  })
+
+  // N14 (round-2 user test): Cancel in the composer left an empty list in the
+  // modal, a dead end. The modal was opened to write one comment; Cancel ends it.
+  it('Cancel in the composer closes the modal', async () => {
+    confluence()
+    closeView.mockClear()
+    const context: CommentsModalContext = { setup, view: { kind: 'compose', pin: { x: 40, y: 40 } }, token: 't' }
+    const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) } })
+    await flushPromises()
+    const cancel = wrapper.findAll('button').find(b => b.text() === 'Cancel')!
+    await cancel.trigger('click')
+    await flushPromises()
+    expect(closeView).toHaveBeenCalledTimes(1)
+  })
+
+  // N10: Esc did not close the modal while focus was in it (Forge closes on Esc
+  // only when focus is in the host page).
+  it('Esc closes the modal', async () => {
+    confluence()
+    closeView.mockClear()
+    const context: CommentsModalContext = { setup, view: { kind: 'thread', threadId: 'x' }, token: 't' }
+    mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) }, attachTo: document.body })
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(closeView).toHaveBeenCalledTimes(1)
   })
 })

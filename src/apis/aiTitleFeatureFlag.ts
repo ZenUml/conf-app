@@ -125,7 +125,7 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
 /**
  * Diagram comments (#1047, src/features/diagramComments). Fail-closed: a
  * missing flag or a lookup error means no comments, and the viewer stays
- * exactly as it was. No request of its own (owner ruling 2026-12-10):
+ * exactly as it was. No request of its own (Division decision 2026-12-10):
  * - Full reads it from the client its license notice initializes in every viewer;
  * - Lite and Diagramly read it from the session-replay initialize, which runs
  *   when the iframe sends its first kept analytics event, or, on a repeat view

@@ -66,7 +66,7 @@ const OFF: SessionReplayConfig = { percent: 0, source: 'off' };
 /**
  * Flags answered by the session-replay initialize, so they cost no request of
  * their own: the viewer already downloads the flag configuration here once per
- * iframe (#1575, owner ruling 2026-12-10: one combined read). An iframe that
+ * iframe (#1575, Division decision 2026-12-10: one combined read). An iframe that
  * never initializes analytics never gets an answer; callers treat that as off.
  */
 const PIGGYBACK_FLAGS = ['diagram-comments-enabled'] as const;
@@ -81,7 +81,7 @@ let answers = new Promise<Partial<Record<PiggybackFlag, boolean>>>((resolve) => 
  * the answer an earlier view saved today instead of making a request of its
  * own. A new UTC day ignores the saved answer, so the first view of the day
  * reads the flag again: turning the flag on or off reaches readers by the next
- * UTC day at the latest (owner ruling 2026-12-10). Only a successful
+ * UTC day at the latest (Division decision 2026-12-10). Only a successful
  * evaluation is saved.
  */
 const FLAGS_OF_DAY_PREFIX = 'zenuml.flagsOfDay';

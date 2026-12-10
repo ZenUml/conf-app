@@ -56,7 +56,7 @@ const props = withDefaults(defineProps<{
   /**
    * Diagram comments (#1047, pins), viewer surface only. When the reader may
    * comment, the Comment button sits above this one and this one is called
-   * "Report a bug" (owner, 2026-11-14).
+   * "Report a bug".
    */
   comments?: CommentsStore | null
 }>(), {

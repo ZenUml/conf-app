@@ -74,8 +74,9 @@ function coveredPairs(coverage, projects) {
   return keys;
 }
 
-// Every file or directory name the map mentions, counted per section (the nearest
-// heading above it), so that a mention moved to another feature counts as new.
+// Every file or directory name the map mentions, counted per section: the nearest
+// heading above it, plus the first cell for a table row. A mention moved to another
+// feature, or to another row of one table (one interface or feature per row), counts as new.
 const PATH_TOKEN = /[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]*)*/g;
 const normalizePath = token => token.replace(/#L\d+.*$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/\/+$/, '');
 function mentions(text) {
@@ -86,7 +87,8 @@ function mentions(text) {
     for (const token of line.match(PATH_TOKEN) ?? []) {
       const name = normalizePath(token);
       if (!name.includes('/') && !/\.[A-Za-z0-9]+$/.test(name)) continue;
-      const id = `${section}\n${name}`;
+      const row = line.startsWith('|') ? line.split('|')[1].trim() : '';
+      const id = `${section}\n${row}\n${name}`;
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
@@ -97,7 +99,7 @@ const namesPath = (name, path) => name.includes('/') ? path === name || path.sta
 // PR paths that today's map mentions in some section more often than the old map did.
 export function pathsNewlyInMap(oldMap, currentMap, prPaths) {
   const before = mentions(oldMap);
-  const added = [...mentions(currentMap)].filter(([id, count]) => count > (before.get(id) ?? 0)).map(([id]) => id.split('\n')[1]);
+  const added = [...mentions(currentMap)].filter(([id, count]) => count > (before.get(id) ?? 0)).map(([id]) => id.split('\n')[2]);
   return prPaths.filter(path => added.some(name => namesPath(name, path))).sort();
 }
 

@@ -1190,7 +1190,7 @@
 
 **契约与边界**：
 - 开关：Forge feature flag `diagram-comments-enabled`（Lite、Full、Diagramly 各一个），fail-closed。先判断查看器面和 `accountId`，再读开关；开关关闭时不加载评论代码、不发权限请求、不改按钮文案和 CSS、不加事件属性。 读开关不发自己的请求（Division decision 2026-12-10）：Full 用 license notice 在每个查看器里已初始化的同一客户端；Lite、Diagramly 用 session replay 的那一次 `initialize`（iframe 发出第一个被保留的分析事件时）。答案按站点（cloudId）存进应用源的 localStorage，只在当天（UTC）有效：同一天的重复浏览不发分析事件、不初始化，直接读当天已存的答案；新的一天第一次浏览重新读开关并覆盖。开关打开或关闭最晚在下一个 UTC 日生效（Division decision 2026-12-10 接受）。当天没有存过答案、本 iframe 也没初始化时按关闭处理。只保存成功的读取结果。
-- 权限：读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`。有 `create comment` 才有 Comment 按钮、回复框和 Resolve／Reopen（与 Confluence 自己的规则一致，Division decision msg_a31afda7d459）；有 `update page|blogpost` 才有 Move pin。没有评论权限的读者仍看到钉和线程；匿名读者什么都看不到。
+- 权限：读 `GET /wiki/api/v2/{pages|blogposts}/{id}/operations`。有 `create comment` 才有 Comment 按钮、回复框和 Resolve／Reopen（与 Confluence 自己的规则一致，Division decision msg_a31afda7d459）；有 `update page|blogpost` 才有 Move pin。没有评论权限的读者（只读、访客）和匿名读者什么都看不到：只发一次 `operations` 请求，不读评论、不画钉、没有 Comment 按钮（`commentGate.ts`，owner 的决定）。
 - 钉的数据（URL 参数，按名读取，未知参数忽略）：`px`、`py` 是钉在绘图框内的百分比（0–100，两位小数），绘图框按渲染器取：sequence 用 `.frame`，Mermaid／PlantUML 用 svg-pan-zoom 的 `.svg-pan-zoom_viewport`，Graph 用 `.graph-viewer-canvas svg > g`；`dv` 是发评论时图的版本；可选 `gp`（Graph 页）、`ml=r`（Mermaid 精排布局）。`px`／`py` 缺失或越界时评论不是钉，只在列表里。
 - 类型：sequence、Mermaid、PlantUML、Graph 有钉；OpenAPI、AsyncAPI 只有列表（列表里有新评论框）。Embed 的评论挂在宿主页。
 - Resolve：用 Confluence 自己的解决状态。`PUT /wiki/api/v2/footer-comments/{id}` 带 `{resolved}`；读取时看 `resolutionStatus`、`resolutionLastModifierId`、`resolutionLastModifiedAt`。在 Confluence 里解决的线程，查看器重载后钉也消失；在查看器里解决的，Confluence 里同样显示已解决。

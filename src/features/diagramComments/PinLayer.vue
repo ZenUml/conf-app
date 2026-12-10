@@ -103,11 +103,15 @@ const small = computed(() => room.value.width < SMALL_MACRO.width || room.value.
 
 function measure() {
   frame = 0;
+  // findDiagramSurface returns a new object each call: compare its elements.
+  // Re-observing every frame made the observer call back every frame, so the
+  // layer measured forever with no input.
   const found = findDiagramSurface();
-  if (found !== surface) {
+  if (found?.content !== surface?.content || found?.clip !== surface?.clip) {
+    if (surface && surface.clip !== found?.clip) resize?.unobserve(surface.clip);
+    const clipChanged = found?.clip !== surface?.clip;
     surface = found;
-    resize?.disconnect();
-    if (surface) {
+    if (surface && clipChanged) {
       resize?.observe(surface.clip);
       mutation?.observe(surface.clip, { attributes: true, childList: true, subtree: true, attributeFilter: ['transform', 'style', 'width', 'height', 'viewBox'] });
     }
@@ -120,6 +124,11 @@ function measure() {
 
 function schedule() {
   if (!frame) frame = requestAnimationFrame(measure);
+}
+
+/** A pointer move moves the drawing only while a button is held (a pan or a drag). */
+function onPointerMove(event: PointerEvent) {
+  if (event.buttons) schedule();
 }
 
 const visiblePins = computed(() => {
@@ -254,7 +263,7 @@ onMounted(() => {
   window.addEventListener('resize', schedule);
   window.addEventListener('scroll', schedule, true);
   window.addEventListener('wheel', schedule, { passive: true, capture: true });
-  window.addEventListener('pointermove', schedule, { passive: true });
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, true);
   window.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onKey);
@@ -269,7 +278,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', schedule);
   window.removeEventListener('scroll', schedule, true);
   window.removeEventListener('wheel', schedule, true);
-  window.removeEventListener('pointermove', schedule);
+  window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerdown', onPointerDown, true);
   window.removeEventListener('click', onClick, true);
   window.removeEventListener('keydown', onKey);

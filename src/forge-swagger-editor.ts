@@ -16,7 +16,7 @@ import './utils/IgnoreEsc'
 import { Diagram, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
 import { openDocument } from '@/utils/documentOpening/openDocument';
 import { buildOpenApiEditorTarget } from '@/utils/documentOpening/targets/openApiTarget';
-import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
+import { saveToPlatform, LoadFailedSaveError } from "@/model/ContentProvider/Persistence";
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import globals from "@/model/globals";
 import { trackEvent } from '@/utils/window';
@@ -76,10 +76,8 @@ let capturedOrigin: { originalCustomContentId?: string; recoveryPageId?: string;
 // false-positives isCopy=true, so the save must pin the id + clear isCopy to
 // update in place. Mirrors the AsyncAPI editor's isDashboardEdit/pinToId guard.
 let isDashboardEdit = false;
-// Only pin the save when the target doc genuinely loaded with content. If the
-// load failed (transient API error), leave this false so the save takes the
-// normal copy-aware path and forks a new doc, rather than pinning + overwriting
-// the real document with a blank OpenApiExample template.
+// Only pin the save when the target doc genuinely loaded with content. A failed
+// load cannot be saved at all (doc.loadError, Figma 01.05).
 let dashboardEditDocLoaded = false;
 
 const debouncedValidateOpenApi = debounce(async (spec: string) => {
@@ -193,18 +191,9 @@ async function saveOpenApiAndExit() {
     // @ts-ignore
     id = await saveToPlatform(window.diagram);
   } catch (error) {
-    // Persistence layer refused save because the direct fetch came back
-    // indeterminate (forbidden/5xx/malformed) rather than a confirmed
-    // absence — content may still exist, unverified. Retry won't help until
-    // that's resolved — direct the user to refresh / contact support instead
-    // (mirrors forge-graph-editor.ts's own LegacyLoadBlockedSaveError handling,
-    // with wording accurate to OpenAPI, which never used legacy content
-    // properties — see openApiTarget.ts).
-    if (error instanceof LegacyLoadBlockedSaveError) {
-      toast({
-        message: "This diagram's content couldn't be verified — saving is disabled to prevent data loss. Please refresh the page or contact support.",
-        duration: 8000,
-      });
+    // Figma 01.05: the saved document did not load; its warning is already on
+    // screen. Release the Publish spinner and stop.
+    if (error instanceof LoadFailedSaveError) {
       EventBus.$emit('save-error', error);
       return;
     }

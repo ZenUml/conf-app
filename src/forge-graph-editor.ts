@@ -1,7 +1,7 @@
 import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
-import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
+import { saveToPlatform, LegacyLoadBlockedSaveError, LoadFailedSaveError } from "@/model/ContentProvider/Persistence";
 import { mapCustomContentLoadError } from "@/utils/viewerLoadOutcome";
 import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from "@/model/saveFailureDiagnosis";
 import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
@@ -141,6 +141,9 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
   } catch (error) {
+    // Figma 01.05: the saved diagram did not load; its warning is already on
+    // screen. Nothing to retry, keep, or submit.
+    if (error instanceof LoadFailedSaveError) return false;
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
     // content-property load failed. Retry won't help — direct the user to
     // refresh / contact support instead.

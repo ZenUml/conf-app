@@ -58,7 +58,7 @@ import {
   reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
-import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
+import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError, LoadFailedSaveError } from '@/model/ContentProvider/Persistence';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
 import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/legacyDiagramType';
@@ -920,10 +920,6 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   }
   if (isSequence && !doc && customContentId && !legacyLoadBlocked) {
     doc = { ...NULL_DIAGRAM };
-    // Figma 01.05: the editor must know the saved diagram did not load, so it
-    // shows the warning and Publish stays off (saveToPlatform refuses too).
-    // The viewer keeps its own load-outcome path (applyViewerLoadOutcome).
-    if (ccLoadError && await isEditorMode()) doc.loadError = ccLoadError;
   }
   if (isSequence && !doc) {
     if (legacyLoadBlocked) {
@@ -948,6 +944,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       };
     }
   }
+  // Figma 01.05: the id load failed and nothing recovered the diagram (the
+  // empty placeholder, or the legacy-blocked doc when the legacy read was
+  // indeterminate too). The editor must know, so it shows the warning and
+  // Publish stays off; saveToPlatform refuses it. The viewer keeps its own
+  // load-outcome path (applyViewerLoadOutcome).
+  if (isSequence && doc && ccLoadError && await isEditorMode()) doc.loadError = ccLoadError;
 
   // Capture the active field for wipe-precursor telemetry BEFORE any
   // default-value backfill (e.g. plantUmlCode default below). Whether we
@@ -1952,8 +1954,8 @@ EventBus.$on('updateContent', (diagram: Diagram) => {
   // silent when refused — the user sees the toast surfaced by the explicit
   // 'save' handler if they try to save manually.
   saveToPlatform(diagram).catch((error) => {
-    if (error instanceof LegacyLoadBlockedSaveError) {
-      console.debug('updateContent save refused: legacy load blocked');
+    if (error instanceof LegacyLoadBlockedSaveError || error instanceof LoadFailedSaveError) {
+      console.debug('updateContent save refused: the saved diagram did not load');
       return;
     }
     // conf-app#320: the persistence layer now throws when a save returns no

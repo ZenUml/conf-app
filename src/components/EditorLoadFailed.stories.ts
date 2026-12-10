@@ -33,7 +33,7 @@ async function expectNotice() {
 }
 
 const meta: Meta = {
-  title: 'Editor/LoadFailed',
+  title: 'Editor/Diagram/EditorLoadFailed',
   parameters: {
     layout: 'fullscreen',
     docs: {

@@ -54,6 +54,7 @@ describe("React Header — the saved OpenAPI document could not be loaded (01.05
     root = createRoot(container);
     window.specListeners = [];
     (window as any).specContent = "";
+    store.state.diagram = { ...NULL_DIAGRAM } as any;
   });
 
   afterEach(() => {

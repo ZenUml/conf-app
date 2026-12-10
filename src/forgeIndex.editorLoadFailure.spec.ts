@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   context: {} as any,
   loadCustomContentWithOrphanRecovery: vi.fn(),
+  getContentPropertyV2: vi.fn(),
   mountRoot: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock('@/model/globals', () => ({
       isDisplayMode: vi.fn(() => false),
       loadCustomContentWithOrphanRecovery: h.loadCustomContentWithOrphanRecovery,
       findLegacyCustomContentByUuid: vi.fn(async () => undefined),
+      getContentPropertyV2: h.getContentPropertyV2,
     },
   },
 }));
@@ -101,6 +103,7 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
     vi.clearAllMocks();
     vi.resetModules();
     localStorage.clear();
+    h.getContentPropertyV2.mockResolvedValue({ status: 'not_found' });
     h.context = {
       moduleKey: 'zenuml-sequence-macro-lite',
       extension: {
@@ -129,6 +132,25 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
     expect(result).not.toBe('saved');
     expect(apWrapper.createCustomContentV2).not.toHaveBeenCalled();
     expect(apWrapper.saveCustomContentV2).not.toHaveBeenCalled();
+  });
+
+  it('also when the legacy content-property read fails too (macro with a uuid)', async () => {
+    h.context.extension.config = { customContentId: 'cc-on-another-page', uuid: 'u-1' };
+    h.getContentPropertyV2.mockResolvedValue({ status: 'forbidden' });
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
+      customContent: undefined,
+      probeResult: undefined,
+      directFetchStatus: 'other_error',
+      directFetchHttpStatus: 403,
+      directFetchErrorClass: 'structured',
+    });
+
+    const doc = await openEditor();
+
+    expect(doc.loadError).toBeTruthy();
+    const { result, apWrapper } = await publish(doc);
+    expect(result).not.toBe('saved');
+    expect(apWrapper.createCustomContentV2).not.toHaveBeenCalled();
   });
 
   it('control: a new macro (no saved diagram) still creates its diagram on publish', async () => {

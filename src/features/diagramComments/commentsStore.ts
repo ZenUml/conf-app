@@ -168,13 +168,18 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     if (state.placing) state.draftPin = pin;
   }
 
-  function select(id: string | null) {
+  /**
+   * Show a thread (or none). `counted`: the reader's action was already counted
+   * elsewhere, e.g. the small-macro modal showing the thread whose pin the
+   * viewer just counted, so one click is one diagram_comment_thread_opened.
+   */
+  function select(id: string | null, options: { counted?: boolean } = {}) {
     state.selectedId = id;
     state.moving = false;
     state.notice = null;
     if (id) {
       stopPlacing();
-      trackAnalyticsEvent('diagram_comment_thread_opened', base());
+      if (!options.counted) trackAnalyticsEvent('diagram_comment_thread_opened', base());
     }
   }
 

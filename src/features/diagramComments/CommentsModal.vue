@@ -132,7 +132,8 @@ onMounted(async () => {
   }
   await store.load();
   const view = props.context.view;
-  if (view.kind === 'thread') store.select(view.threadId);
+  // The viewer counted the click that opened this modal.
+  if (view.kind === 'thread') store.select(view.threadId, { counted: true });
   if (view.kind === 'compose') {
     store.startPlacing();
     if (view.pin) store.placeAt(view.pin);

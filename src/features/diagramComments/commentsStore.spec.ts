@@ -248,6 +248,18 @@ describe('resolve, reopen and move', () => {
   })
 })
 
+describe('thread_opened is counted once per reader action', () => {
+  it('a pin click counts; the modal showing that same thread again does not', async () => {
+    confluence([thread('1', '9', '&px=10&py=10')])
+    const store = createCommentsStore(setup())
+    await store.load()
+    track.mockClear()
+    store.select('1')
+    store.select('1', { counted: true })
+    expect(track.mock.calls.filter(c => c[0] === 'diagram_comment_thread_opened')).toHaveLength(1)
+  })
+})
+
 describe('Copy link', () => {
   it('is the thread\'s own back-link: page url plus the diagram, macro, nonce and pin', async () => {
     confluence([thread('1', '9', '&px=10&py=20&dv=4')])

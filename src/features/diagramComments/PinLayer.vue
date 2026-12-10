@@ -136,6 +136,7 @@ function schedule() {
 
 /** A pointer move moves the drawing only while a button is held (a pan or a drag). */
 function onPointerMove(event: PointerEvent) {
+  stillAfterCard = false;
   if (event.buttons) schedule();
 }
 
@@ -302,8 +303,16 @@ function inDiagram(target: EventTarget | null) {
  * hover and showed its toast over the new pin (F16).
  */
 function holdFromDiagram(event: Event) {
-  if (framing.value && inDiagram(event.target)) event.stopPropagation();
+  if ((framing.value || stillAfterCard) && inDiagram(event.target)) event.stopPropagation();
 }
+/**
+ * A card that closes (Resolve, ×, Post) leaves the pointer over the diagram;
+ * the browser then re-runs hover there with no pointer move, and a Mermaid node
+ * under Resolve started "Highlighting connections" (N3). Until the pointer
+ * moves, that hover is the card's, not the reader's.
+ */
+let stillAfterCard = false;
+watch(() => !!cardPlace.value, (open, was) => { if (was && !open) stillAfterCard = true; });
 const HELD_EVENTS = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter'] as const;
 
 function onPointerDown(event: PointerEvent) {

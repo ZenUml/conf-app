@@ -341,6 +341,32 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     }
   })
 
+  // N3 (PR #1575 user test round 2, reproduced on staging eabf32b60 with a
+  // real mouse): Resolve sat over a Mermaid node. No click reached the
+  // diagram, but once the card closed the browser re-ran hover under the still
+  // pointer (one pointerover, no pointermove) and the node started
+  // "Highlighting connections". After a card closes, hover reaches the diagram
+  // again only once the pointer moves.
+  it('a card closing under a still pointer does not hover the diagram; the next pointer move does', async () => {
+    const store = mountWith({ a: { x: 10, y: 20 } })
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+    document.querySelector('.svg-pan-zoom_viewport')!.appendChild(node)
+    const seen: string[] = []
+    for (const type of ['pointerover', 'mouseover']) node.addEventListener(type, () => seen.push(type))
+    await runFrames(2)
+    store.select('a')
+    await runFrames(2)
+    expect(document.querySelector('.dc-card-place')).not.toBeNull()
+    store.select(null)
+    await runFrames(2)
+    node.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    expect(seen).toEqual([])
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: 5 }))
+    node.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(seen).toEqual(['pointerover'])
+  })
+
   it('with the list docked and less than a card of drawing beside it, the card still opens in the macro', async () => {
     vi.stubGlobal('innerWidth', 660)
     vi.stubGlobal('innerHeight', 480)

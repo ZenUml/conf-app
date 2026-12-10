@@ -42,6 +42,24 @@ function confluence() {
 }
 
 describe('CommentsModal', () => {
+  // N10 (round-3 user test): the modal stayed plain white. The macro that serves
+  // the picture shares this frame's thread (same origin), so asking for it at
+  // mount ran the capture before the modal's first paint. Paint first, then ask.
+  it('asks for the diagram picture only after its first paint, and shows the loading state before that', async () => {
+    confluence()
+    const frames: FrameRequestCallback[] = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { frames.push(cb); return frames.length })
+    const picture = vi.fn(() => new Promise<never>(() => {}))
+    const context: CommentsModalContext = { setup, view: { kind: 'list' }, token: 't' }
+    const wrapper = mount(CommentsModal, { props: { context, requestPicture: picture } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="diagram-comments-modal-picture"]').text()).toContain('Loading the diagram')
+    expect(picture).not.toHaveBeenCalled()
+    while (frames.length) { frames.shift()!(0); await flushPromises() }
+    expect(picture).toHaveBeenCalledTimes(1)
+    raf.mockRestore()
+  })
+
   // F25 (PR #1575 user test): after Post the modal showed an empty "New comment"
   // box, so the reader could not see the comment and might post it again.
   it('after Post shows the posted thread, not an empty composer', async () => {

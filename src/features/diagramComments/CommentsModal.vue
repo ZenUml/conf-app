@@ -140,9 +140,15 @@ function onKey(event: KeyboardEvent) {
 window.addEventListener('keydown', onKey);
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
+// The macro that takes the picture shares this frame's thread (same origin):
+// asked at mount, its capture ran before this modal's first paint, and the
+// modal stayed plain white (N10). Ask after the frame with the loading state.
+const afterFirstPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
 onMounted(async () => {
   if (store.setup.pins) {
-    (props.requestPicture ?? requestSnapshot)(props.context.token)
+    afterFirstPaint()
+      .then(() => (props.requestPicture ?? requestSnapshot)(props.context.token))
       .then(shot => { snapshot.value = shot; })
       .catch(error => {
         console.warn('[diagram comments] no diagram picture for the modal', error);

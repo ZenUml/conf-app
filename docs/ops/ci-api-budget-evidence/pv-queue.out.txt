@@ -1,0 +1,2 @@
+PR validation runs created in hour 00: 122 {"pull_request/cancelled":62,"pull_request/success":6,"pull_request/failure":52,"pull_request/skipped":2}
+cancelled before any job ran: 62

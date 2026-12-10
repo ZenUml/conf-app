@@ -200,3 +200,19 @@ test('a PR test project list change is stale; a missing list is unreadable', () 
   assert.equal(carries(decisionOn(old, [P]), currentCatalogPreimage(), missing).reason, 'old-catalog-unreadable');
   assert.equal(carries(decisionOn(old, [P]), currentCatalogPreimage(), old).carries, true);
 });
+
+test('a PR path anchor moved between rows of one table is stale', () => {
+  // The Interface 目录 table is one heading section; each row is one interface.
+  const anchor = '[src/forgeIndex.ts:1075](src/forgeIndex.ts#L1075)';
+  const edRow = /^(\| ED \| .*\| )(\[src\/model\/globals\/forgeGlobal\.ts:227\][^|]*\|)$/m;
+  const ivRow = /^(\| IV \| .*\| )\[src\/forgeIndex\.ts:1075\]\(src\/forgeIndex\.ts#L1075\)( \|)$/m;
+  const current = currentCatalogPreimage().impact_map;
+  assert.match(current, ivRow);
+  assert.match(current, edRow);
+  // Old map: the anchor sat in the ED row, not the IV row.
+  const moved = text => text.replace(ivRow, (_, head, tail) => `${head}[src/other.ts:1](src/other.ts#L1)${tail}`).replace(edRow, (_, head, tail) => `${head}${anchor}；${tail}`);
+  assert.equal(check(() => {}, [P], moved, ['src/forgeIndex.ts']).reason, 'pr-path-newly-in-map');
+  // The same row with other text changed: carries.
+  const sameRow = text => text.replace(ivRow, (_, head, tail) => `${head.replace('各格式有独立查看器', '各格式各有查看器')}${anchor}${tail}`);
+  assert.equal(check(() => {}, [P], sameRow, ['src/forgeIndex.ts']).carries, true);
+});

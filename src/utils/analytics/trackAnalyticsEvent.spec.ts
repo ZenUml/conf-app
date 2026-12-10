@@ -297,6 +297,32 @@ describe("trackAnalyticsEvent", () => {
     }));
   });
 
+  describe("PR preview builds (app version pr-N-<sha>)", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("does not send the preview-stopped events from a pr- build", async () => {
+      vi.stubEnv("VITE_APP_VERSION", "pr-1575-abc123");
+      await _awaitableTrackAnalyticsEvent("magic_layout_feedback_prompt_shown", {});
+      await _awaitableTrackAnalyticsEvent("diagram_comment_thread_opened" as never, {});
+      expect(mixpanel.track).not.toHaveBeenCalled();
+    });
+
+    it("still sends macro_viewed, snapshot_created and failures from a pr- build", async () => {
+      vi.stubEnv("VITE_APP_VERSION", "pr-1575-abc123");
+      await _awaitableTrackAnalyticsEvent("macro_viewed", {});
+      await _awaitableTrackAnalyticsEvent("snapshot_created", {});
+      await _awaitableTrackAnalyticsEvent("save_failed", {});
+      const sent = vi.mocked(mixpanel.track).mock.calls.map((c) => c[0]);
+      expect(sent).toEqual(["macro_viewed", "snapshot_created", "save_failed"]);
+    });
+
+    it("still sends magic_layout_feedback_prompt_shown from a release build", async () => {
+      vi.stubEnv("VITE_APP_VERSION", "v2026.12.101450-lite");
+      await _awaitableTrackAnalyticsEvent("magic_layout_feedback_prompt_shown", {});
+      expect(mixpanel.track).toHaveBeenCalledWith("magic_layout_feedback_prompt_shown", expect.any(Object));
+    });
+  });
+
   describe("October 2026 Replay budget", () => {
     beforeEach(() => {
       vi.mocked(Date.now).mockReturnValue(Date.parse("2026-10-12T00:00:00Z"));

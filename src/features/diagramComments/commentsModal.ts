@@ -9,7 +9,7 @@ import { openModal } from '@/model/globals/forgeGlobal';
 import { captureFeedbackElement } from '@/features/feedback/feedbackCapture';
 import type { CommentsSetup } from './commentsStore';
 import { DIAGRAM_COMMENTS_MACRO_MODE } from './constants';
-import { boxOf, type Box } from './pinGeometry';
+import { boxOf, drawingBox, type Box, type DiagramSurface } from './pinGeometry';
 
 export type ModalView =
   | { kind: 'thread'; threadId: string }
@@ -37,9 +37,10 @@ type Response = { kind: 'snapshot-response'; requestId: string; snapshot?: Diagr
 
 const channelName = (token: string) => `zenuml-diagram-comments-${token}`;
 
-export async function snapshotSurface(content: Element, clip: Element): Promise<DiagramSnapshot> {
+export async function snapshotSurface({ clip, ...surface }: DiagramSurface): Promise<DiagramSnapshot> {
   const clipBox = boxOf(clip);
-  const contentBox = boxOf(content);
+  // The same box the pins are stored against (draw.io: its shapes, N5).
+  const contentBox = drawingBox({ clip, ...surface });
   const shot = await captureFeedbackElement(clip as HTMLElement);
   return {
     dataUrl: shot.dataUrl,

@@ -58,7 +58,7 @@ export async function startDiagramComments(forgeContext: Record<string, any>, ga
     void openCommentsModal(
       setup,
       view,
-      surface && setup.pins ? () => snapshotSurface(surface.content, surface.clip) : null,
+      surface && setup.pins ? () => snapshotSurface(surface) : null,
       () => { void comments.load(); },
     );
   };

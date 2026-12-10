@@ -73,7 +73,7 @@ import CommentsList from './CommentsList.vue';
 import ThreadCard from './ThreadCard.vue';
 import type { CommentsStore, ViewThread } from './commentsStore';
 import { CARD_SIZE, COMMENTS_SIDEBAR_ID, LIST_MIN_MACRO_WIDTH, SMALL_MACRO } from './constants';
-import { boxOf, contains, findDiagramSurface, placeCard, toClient, toPercent, type Box, type DiagramSurface } from './pinGeometry';
+import { boxOf, contains, drawingBox, findDiagramSurface, placeCard, toClient, toPercent, type Box, type DiagramSurface } from './pinGeometry';
 import { avatarColour, initials } from './ui';
 import { bringIntoView, unlessFullyVisible } from './bringIntoView';
 import type { ModalView } from './commentsModal';
@@ -123,7 +123,7 @@ function measure() {
       mutation?.observe(surface.clip, { attributes: true, childList: true, subtree: true, attributeFilter: ['transform', 'style', 'width', 'height', 'viewBox'] });
     }
   }
-  contentBox.value = surface ? boxOf(surface.content) : null;
+  contentBox.value = surface ? (surface.byShapes ? drawingBox(surface) : boxOf(surface.content)) : null;
   clipBox.value = surface ? boxOf(surface.clip) : null;
   room.value = { width: window.innerWidth, height: window.innerHeight };
   sidebar.value = room.value.width >= LIST_MIN_MACRO_WIDTH ? document.getElementById(COMMENTS_SIDEBAR_ID) : null;

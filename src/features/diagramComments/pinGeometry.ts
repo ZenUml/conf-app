@@ -11,7 +11,7 @@
 //
 //   Mermaid, PlantUML   svg-pan-zoom moves `.svg-pan-zoom_viewport` inside the <svg>
 //   Sequence (ZenUML)   the `.frame` that DiagramTransformViewport scales with a CSS transform
-//   draw.io / Graph     mxGraph redraws its <svg>; the first <g> holds the drawing
+//   draw.io / Graph     mxGraph redraws its <svg>; the first <g> holds the drawing (measured by its shapes)
 
 export interface Box {
   left: number;
@@ -28,12 +28,14 @@ export interface Percent {
 export interface DiagramSurface {
   content: Element;
   clip: Element;
+  /** Measure the drawing by its shapes, not by `content`'s box (draw.io, see drawingBox). */
+  byShapes?: boolean;
 }
 
-const SURFACES: Array<{ content: string; clip: string }> = [
+const SURFACES: Array<{ content: string; clip: string; byShapes?: boolean }> = [
   { content: '.svg-pan-zoom_viewport', clip: '.diagram-viewport' },
   { content: '.transform-viewport-content .zenuml .frame', clip: '.transform-viewport' },
-  { content: '.graph-viewer-canvas svg > g', clip: '.graph-viewport' },
+  { content: '.graph-viewer-canvas svg > g', clip: '.graph-viewport', byShapes: true },
 ];
 
 /** The drawing and its window in this macro, or null before it has rendered (or for a type without pins). */
@@ -41,7 +43,7 @@ export function findDiagramSurface(root: Element | Document = document): Diagram
   for (const surface of SURFACES) {
     const content = root.querySelector(surface.content);
     const clip = content?.closest(surface.clip);
-    if (content && clip) return { content, clip };
+    if (content && clip) return { content, clip, ...(surface.byShapes ? { byShapes: true } : {}) };
   }
   return null;
 }
@@ -49,6 +51,27 @@ export function findDiagramSurface(root: Element | Document = document): Diagram
 export function boxOf(element: Element): Box {
   const r = element.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+const SHAPES = 'rect, path, ellipse, circle, polygon, polyline, line, image, text';
+
+/**
+ * The drawing's box. draw.io HTML labels are <foreignObject width="100%">, as
+ * wide as the whole <svg>: in the box they made it follow the container, so a
+ * docked list (a narrower container) moved every pin (N5). There the box is
+ * the union of the shapes outside those labels.
+ */
+export function drawingBox(surface: DiagramSurface): Box {
+  if (!surface.byShapes) return boxOf(surface.content);
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const shape of surface.content.querySelectorAll(SHAPES)) {
+    if (shape.closest('foreignObject')) continue;
+    const r = shape.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    left = Math.min(left, r.left); top = Math.min(top, r.top);
+    right = Math.max(right, r.left + r.width); bottom = Math.max(bottom, r.top + r.height);
+  }
+  return left === Infinity ? boxOf(surface.content) : { left, top, width: right - left, height: bottom - top };
 }
 
 /** The point's share of the box, in percent; null when the box has no size or the point is outside it. */

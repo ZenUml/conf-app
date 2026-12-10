@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findDiagramSurface, placeCard, toClient, toPercent, type Box } from './pinGeometry'
+import { drawingBox, findDiagramSurface, placeCard, toClient, toPercent, type Box } from './pinGeometry'
 
 describe('toPercent / toClient', () => {
   const fitted: Box = { left: 40, top: 100, width: 400, height: 200 }
@@ -27,6 +27,30 @@ describe('toPercent / toClient', () => {
     expect(toPercent(fitted, 20, 150)).toBeNull()
     expect(toPercent(fitted, 140, 301)).toBeNull()
     expect(toPercent({ left: 0, top: 0, width: 0, height: 10 }, 0, 0)).toBeNull()
+  })
+})
+
+// N5 (round-2 user test): draw.io HTML labels are <foreignObject width="100%">,
+// as wide as the whole <svg>. In the drawing's box they made it follow the
+// container: docking the list narrowed the container, the box changed shape,
+// and a pin on "Store" drew 166 px to its left.
+describe('drawingBox (draw.io)', () => {
+  const at = (el: Element, b: Box) => { el.getBoundingClientRect = () => ({ ...b, right: b.left + b.width, bottom: b.top + b.height, x: b.left, y: b.top, toJSON: () => b }) as DOMRect }
+  function graph(container: Box) {
+    const root = document.createElement('div')
+    root.innerHTML = `<div class="graph-viewport"><div class="graph-viewer-canvas"><svg><g><g></g><g>
+      <g><rect class="a"></rect></g><g><foreignObject class="la" width="100%" height="100%"><div>Queue</div></foreignObject></g>
+      <g><path class="b"></path></g><g><foreignObject class="lb" width="100%" height="100%"><div>Store</div></foreignObject></g>
+    </g></g></svg></div></div>`
+    at(root.querySelector('.a')!, { left: 10, top: 20, width: 100, height: 40 })
+    at(root.querySelector('.b')!, { left: 200, top: 150, width: 120, height: 50 })
+    for (const el of root.querySelectorAll('foreignObject, foreignObject *, svg > g, svg > g > g, svg > g > g > g')) at(el, container)
+    return findDiagramSurface(root)!
+  }
+
+  it('is the box of the shapes, not of the labels that span the whole svg', () => {
+    expect(drawingBox(graph({ left: 0, top: 0, width: 758, height: 401 }))).toEqual({ left: 10, top: 20, width: 310, height: 180 })
+    expect(drawingBox(graph({ left: 0, top: 0, width: 434, height: 318 }))).toEqual({ left: 10, top: 20, width: 310, height: 180 })
   })
 })
 

@@ -1984,10 +1984,6 @@ export default {
     // so chips, Connect and slot actions are accounted for exactly.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
-      // Comment mode: the hint replaces the title and truncates on its own;
-      // the controls keep the stage they had so nothing moves under the
-      // pointer (Figma 07.10). The stage is picked again when it ends.
-      if (this.commentHint) return;
       const root = this.$refs.viewerRoot;
       const edge = root?.querySelector?.('.viewer-edge-top');
       const area = edge?.querySelector('.viewer-title-area');
@@ -2010,7 +2006,7 @@ export default {
       const measureTitle = (text) => { ctx.font = titleFont; return ctx.measureText(text).width; };
       const measureLabel = (text, size) => { ctx.font = `500 ${size}px ${edgeStyle.fontFamily}`; return ctx.measureText(text).width; };
       const chrome = (frame.offsetWidth - frame.clientWidth)
-        + parseFloat(edgeStyle.paddingLeft) + parseFloat(edgeStyle.paddingRight)
+        + (parseFloat(edgeStyle.paddingLeft) || 0) + (parseFloat(edgeStyle.paddingRight) || 0)
         + (parseFloat(getComputedStyle(area).marginRight) || 0);
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
       let model = this.headerModel;
@@ -2018,6 +2014,21 @@ export default {
       if (pageLabel) model = { ...model, comments: { ...model.comments, pageLabel: 12 + measureLabel(pageLabel.textContent.trim(), 12) } };
       const measuredActions = actions.getBoundingClientRect().width;
       const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
+      const titleSpaceAt = (s) => column - chrome - titleNeighbours
+        - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel));
+      // Comment mode: the hint replaces the title and truncates on its own;
+      // the controls keep the stage they had so nothing moves under the
+      // pointer (Figma 07.10), as long as the row fits. If it stops fitting
+      // (the list docks, the first comment adds a count) the header moves up
+      // to the first stage that fits, never down. Re-picked when it ends.
+      if (this.commentHint) {
+        if (!(titleSpaceAt(this.headerStage) < 0)) return;
+        const later = [...Array(maxHeaderStage(model) + 1).keys(), ...overflowHeaderStages(model)]
+          .filter(s => s > this.headerStage);
+        if (!later.length) return;
+        this.headerStage = later.find(s => titleSpaceAt(s) >= 0) ?? later[later.length - 1];
+        return;
+      }
       const { stage, titleSpace } = pickHeaderStage({
         title: this.title,
         maxStage: maxHeaderStage(model),
@@ -2026,8 +2037,7 @@ export default {
         // (stage 4) move into More instead of running past the edge.
         overflowStages: overflowHeaderStages(model),
         measureTitle,
-        titleSpaceAt: (s) => column - chrome - titleNeighbours
-          - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel)),
+        titleSpaceAt,
       });
       if (stage !== this.headerStage) this.headerStage = stage;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;

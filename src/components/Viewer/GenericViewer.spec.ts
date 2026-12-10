@@ -1609,6 +1609,9 @@ describe('GenericViewer (chrome-less)', () => {
         const vm = wrapper.vm as any
         const root = vm.$refs.viewerRoot as HTMLElement
         Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
+        // The row fits at stage 0 but leaves the title too few characters.
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockReturnValue({ width: 270 } as DOMRect)
         const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
         try {
           vm.headerStage = 0
@@ -1622,6 +1625,44 @@ describe('GenericViewer (chrome-less)', () => {
           expect(vm.headerStage).toBeGreaterThan(0)
         } finally {
           ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // The hold must not leave the row overflowing: while placing, the list
+      // can dock beside the diagram and the first comment adds a count, both
+      // narrowing the row. Then the header moves up (never down) to a stage
+      // that fits.
+      it('comment mode holds its stage only while the row fits', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
+        const actions = root.querySelector('.viewer-top-actions') as HTMLElement
+        let actionsWidth = 0
+        const rect = vi.spyOn(actions, 'getBoundingClientRect').mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 1
+          headerComments.value!.state.placing = true
+          await flushPromises()
+          actionsWidth = 120
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(1)
+          actionsWidth = 400
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBeGreaterThan(1)
+          const raised = vm.headerStage
+          actionsWidth = 60
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(raised)
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
         }
       })
 

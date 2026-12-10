@@ -123,7 +123,7 @@
 | [F39 Confluence PDF / Word 导出](#f39) | · | A | A | A | · | · | · | · | · | · | · | · | · |
 | [F40 源文快照与附件后备](#f40) | · | A | A | A | · | · | · | · | · | · | · | · | · |
 | [F41 加载与内容恢复](#f41) | · | G | G | G | · | · | · | · | · | · | · | · | · |
-| [F42 加载失败与重试](#f42) | · | G | · | · | · | · | ● | · | · | · | · | · | · |
+| [F42 加载失败与重试](#f42) | · | G | ● | ● | ● | ● | ● | · | · | · | · | · | · |
 | [F43 页面编辑态过时提示](#f43) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F44 作者与可选浏览信息](#f44) | · | G | · | · | · | · | · | · | · | · | · | · | · |
 | [F47 宏内容清单、搜索与打开](#f47) | · | · | · | · | · | · | · | ● | ● | · | · | · | · |
@@ -309,7 +309,7 @@
 
 **契约与边界**：原生配置可创建独立内容并回写 ID；查看器 Edit 模态框不能持久化重绑，因此同页复制等危险状态会拒绝该路径。跨页副本、孤儿和快照恢复态另有只读限制。 编辑器被 publishBlock 拦住时（同页副本、跨页副本），打开编辑器即在工具栏下显示一行安静说明：拦截原因 + "Your changes are kept in this browser."；本地草稿照常写入（`edit:<id>`）。悬停 Publish 的提示保留。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过（1440、1728）；实站未复现（未找到能在编辑器里触发 publishBlock 的普通路径）。
 
-**代码证据**：[src/forgeIndex.ts:912](src/forgeIndex.ts#L912)；[src/forgeIndex.ts:1283](src/forgeIndex.ts#L1283)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/components/Header/Header.vue:56](src/components/Header/Header.vue#L56)。
+**代码证据**：[src/forgeIndex.ts:912](src/forgeIndex.ts#L912)；[src/forgeIndex.ts:1289](src/forgeIndex.ts#L1289)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/components/Header/Header.vue:56](src/components/Header/Header.vue#L56)。
 
 <a id="f05"></a>
 ### F05 · 文字图表类型切换 — `diagram-type-switching`
@@ -320,7 +320,7 @@
 
 **契约与边界**：保留每种类型的源缓冲及类型偏好；显式请求类型优先。Graph、OpenAPI 和 AsyncAPI 使用独立编辑壳，不是这组标签的同义项。
 
-**代码证据**：[src/model/Diagram/DiagramTypeConfig.ts:115](src/model/Diagram/DiagramTypeConfig.ts#L115)；[src/components/Header/Header.vue:143](src/components/Header/Header.vue#L143)；[src/components/Header/Header.vue:346](src/components/Header/Header.vue#L346)。
+**代码证据**：[src/model/Diagram/DiagramTypeConfig.ts:115](src/model/Diagram/DiagramTypeConfig.ts#L115)；[src/components/Header/Header.vue:144](src/components/Header/Header.vue#L144)；[src/components/Header/Header.vue:349](src/components/Header/Header.vue#L349)。
 
 <a id="f06"></a>
 ### F06 · 源码编辑体验 — `code-authoring`
@@ -353,7 +353,7 @@
 
 **契约与边界**：ZenUML/Mermaid/PlantUML 有模板；Markdown 不显示模板入口。新建、空白或未修改样例可按 cloud+type 自动展示一次；模板替换可由编辑器撤销。
 
-**代码证据**：[src/components/Header/Header.vue:29](src/components/Header/Header.vue#L29)；[src/components/Header/Header.vue:265](src/components/Header/Header.vue#L265)；[src/components/Header/Header.vue:377](src/components/Header/Header.vue#L377)；[src/components/TemplateGallery/TemplateGallery.vue:18](src/components/TemplateGallery/TemplateGallery.vue#L18)；[src/model/Diagram/EditorTemplates.ts:3](src/model/Diagram/EditorTemplates.ts#L3)。
+**代码证据**：[src/components/Header/Header.vue:29](src/components/Header/Header.vue#L29)；[src/components/Header/Header.vue:268](src/components/Header/Header.vue#L268)；[src/components/Header/Header.vue:380](src/components/Header/Header.vue#L380)；[src/components/TemplateGallery/TemplateGallery.vue:18](src/components/TemplateGallery/TemplateGallery.vue#L18)；[src/model/Diagram/EditorTemplates.ts:3](src/model/Diagram/EditorTemplates.ts#L3)。
 
 <a id="f09"></a>
 ### F09 · 标题与自动标题 — `titles`
@@ -364,7 +364,7 @@
 
 **契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。并非所有格式都使用同一标题输入组件。
 
-**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:181](src/components/Header/Header.vue#L181)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/react/Header.tsx:196](src/components/react/Header.tsx#L196)；[src/components/react/OpenApiTitleInput.tsx:49](src/components/react/OpenApiTitleInput.tsx#L49)。
+**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:182](src/components/Header/Header.vue#L182)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/react/Header.tsx:218](src/components/react/Header.tsx#L218)；[src/components/react/OpenApiTitleInput.tsx:49](src/components/react/OpenApiTitleInput.tsx#L49)。
 
 <a id="f10"></a>
 ### F10 · 查看器内重命名 — `inline-rename`
@@ -386,7 +386,7 @@
 
 **契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定的 draftStore；发布成功后清除；不再按 30 天过期删除（ADR-0013 P5：草稿可能是唯一副本，被付费墙挡住的作者到不了 Publish）。键盘输入时草稿写不进去，编辑器提示一次（P3；开关打开时为 ADR-0013 5.9 P3b 的持续提示 "This browser isn't keeping a backup"，Publish / Copy code / Dismiss；开关关闭时不提示）。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
 
-**代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:417](src/components/Header/Header.vue#L417)；[src/components/react/Header.tsx:77](src/components/react/Header.tsx#L77)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:113](src/components/DrawIoExtension/ForgeGraphEditor.vue#L113)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
+**代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:420](src/components/Header/Header.vue#L420)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:115](src/components/DrawIoExtension/ForgeGraphEditor.vue#L115)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
 
 <a id="f12"></a>
 ### F12 · 恢复未发布草稿 — `draft-recovery`
@@ -397,7 +397,7 @@
 
 **契约与边界**：恢复提示保留 Not now 的草稿；Graph 要将模式对应草稿恢复到 iframe。冲突草稿（`local-first-sync-enabled` 打开时）用 ADR-0013 5.9 C2 的提示：按钮 Use my changes（= Restore）/ Keep published（= Discard）/ Not now，事件同普通横幅（带 `is_conflict`）；普通草稿仍是 Restore / Discard / Not now。不能把 Embed 的一次本地保存或 Studio 的共享缓冲记为完整重开恢复。
 
-**代码证据**：[src/utils/restoreDraftBanner.ts:76](src/utils/restoreDraftBanner.ts#L76)；[src/components/Header/Header.vue:430](src/components/Header/Header.vue#L430)；[src/components/react/Header.tsx:77](src/components/react/Header.tsx#L77)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:373](src/components/DrawIoExtension/ForgeGraphEditor.vue#L373)。
+**代码证据**：[src/utils/restoreDraftBanner.ts:76](src/utils/restoreDraftBanner.ts#L76)；[src/components/Header/Header.vue:444](src/components/Header/Header.vue#L444)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:379](src/components/DrawIoExtension/ForgeGraphEditor.vue#L379)。
 
 <a id="f13"></a>
 ### F13 · 关闭保护与刷盘 — `close-protection`
@@ -408,7 +408,7 @@
 
 **契约与边界**：文字/Swagger 在宿主关闭链路刷盘并记录结果。文字 Header 没有可见 Exit 按钮；没有调用方的 "All changes will be lost!" / "Discard Changes" 对话框（原 `src/utils/modalService.ts`）已删除，`tests/unit/noDiscardChangesDialog.spec.ts` 防止它回来（ADR-0013 P3：关闭只保留草稿，不让作者丢弃工作）。Graph/Embed 的关闭保护按各自 bridge 流程判断。
 
-**代码证据**：[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1)；[src/components/Header/Header.vue:439](src/components/Header/Header.vue#L439)；[src/forgeIndex.ts:1576](src/forgeIndex.ts#L1576)；[src/components/react/Header.tsx:77](src/components/react/Header.tsx#L77)；[src/components/DocumentList/DocumentList.vue:205](src/components/DocumentList/DocumentList.vue#L205)。
+**代码证据**：[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1)；[src/components/Header/Header.vue:453](src/components/Header/Header.vue#L453)；[src/forgeIndex.ts:1585](src/forgeIndex.ts#L1585)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DocumentList/DocumentList.vue:205](src/components/DocumentList/DocumentList.vue#L205)。
 
 <a id="f14"></a>
 ### F14 · 语法诊断 — `syntax-validation`
@@ -452,7 +452,7 @@
 
 **契约与边界**：Vue 文字编辑器和 React OpenAPI 编辑器分别接线；支持 ZenUML/Mermaid/PlantUML/OpenAPI。绑定远端 Diagramly 文档、轮询、取消、超时和错误处理，与普通 Publish 分开；开关代码存在不代表某租户已开启。 应用失败时显示固定文案 "AI Chat couldn't make this change. Try again."，不显示原始报错；遥测只记分类后的 failure_phase / failure_reason（原有测试禁止把原始报错写进事件）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要 AI Chat 失败）。
 
-**代码证据**：[src/components/Header/Header.vue:206](src/components/Header/Header.vue#L206)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/react/SwaggerEditor.tsx:21](src/components/react/SwaggerEditor.tsx#L21)；[src/services/GenerateService.ts:103](src/services/GenerateService.ts#L103)；[src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/AIChat/aiChatPrototype.ts:47](src/components/AIChat/aiChatPrototype.ts#L47)。
+**代码证据**：[src/components/Header/Header.vue:207](src/components/Header/Header.vue#L207)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/react/SwaggerEditor.tsx:21](src/components/react/SwaggerEditor.tsx#L21)；[src/services/GenerateService.ts:103](src/services/GenerateService.ts#L103)；[src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/AIChat/aiChatPrototype.ts:47](src/components/AIChat/aiChatPrototype.ts#L47)。
 
 <a id="f18"></a>
 ### F18 · AI 变更审阅与撤销 — `ai-change-history`
@@ -485,7 +485,7 @@
 
 **契约与边界**：切换模式前刷盘并恢复目标草稿；Board 使用 sketch UI。普通 Graph 查看器按发布 mode 选择 XML，空/损坏 Board 不借用 Diagram 内容。嵌入路径先传 effectiveDoc.graphXml，renderer 又优先取 graphXml prop；它可以绕过 published-mode resolver，所以不能把普通查看器的模式隔离保证直接沿用到 Embed。此源码不一致需要专门覆盖。
 
-**代码证据**：[src/components/DrawIoExtension/ForgeGraphEditor.vue:167](src/components/DrawIoExtension/ForgeGraphEditor.vue#L167)；[src/forge-graph-editor.ts:65](src/forge-graph-editor.ts#L65)；[src/utils/graph/graphEditorMode.ts:34](src/utils/graph/graphEditorMode.ts#L34)；[src/utils/graph/boardDocument.ts:68](src/utils/graph/boardDocument.ts#L68)；[src/components/Viewer/ForgeGraphViewer.vue:97](src/components/Viewer/ForgeGraphViewer.vue#L97)；[src/components/Viewer/ForgeEmbedViewer.vue:15](src/components/Viewer/ForgeEmbedViewer.vue#L15)；[src/components/Viewer/ForgeGraphViewerEmbed.vue:73](src/components/Viewer/ForgeGraphViewerEmbed.vue#L73)。
+**代码证据**：[src/components/DrawIoExtension/ForgeGraphEditor.vue:173](src/components/DrawIoExtension/ForgeGraphEditor.vue#L173)；[src/forge-graph-editor.ts:66](src/forge-graph-editor.ts#L66)；[src/utils/graph/graphEditorMode.ts:38](src/utils/graph/graphEditorMode.ts#L38)；[src/utils/graph/boardDocument.ts:68](src/utils/graph/boardDocument.ts#L68)；[src/components/Viewer/ForgeGraphViewer.vue:97](src/components/Viewer/ForgeGraphViewer.vue#L97)；[src/components/Viewer/ForgeEmbedViewer.vue:15](src/components/Viewer/ForgeEmbedViewer.vue#L15)；[src/components/Viewer/ForgeGraphViewerEmbed.vue:73](src/components/Viewer/ForgeGraphViewerEmbed.vue#L73)。
 
 <a id="f21"></a>
 ### F21 · Graph 多页文档 — `graph-multipage`
@@ -496,7 +496,7 @@
 
 **契约与边界**：多页保存保留全部 pages；pageCount>1 时展示图页导航，通用 Graph 和 embedded Graph 各有独立渲染路径。
 
-**代码证据**：[src/components/DrawIoExtension/ForgeGraphEditor.vue:322](src/components/DrawIoExtension/ForgeGraphEditor.vue#L322)；[src/components/Viewer/ForgeGraphViewer.vue:25](src/components/Viewer/ForgeGraphViewer.vue#L25)；[src/components/Viewer/ForgeGraphViewerEmbed.vue:11](src/components/Viewer/ForgeGraphViewerEmbed.vue#L11)。
+**代码证据**：[src/components/DrawIoExtension/ForgeGraphEditor.vue:328](src/components/DrawIoExtension/ForgeGraphEditor.vue#L328)；[src/components/Viewer/ForgeGraphViewer.vue:25](src/components/Viewer/ForgeGraphViewer.vue#L25)；[src/components/Viewer/ForgeGraphViewerEmbed.vue:11](src/components/Viewer/ForgeGraphViewerEmbed.vue#L11)。
 
 <a id="f22"></a>
 ### F22 · 宏内容渲染 — `rendering`
@@ -697,7 +697,7 @@
 
 **契约与边界**：ZenUML/Mermaid/PlantUML/Markdown 的 zenuml-ID.json 与 PNG 附件有不同用途。快照失败软降级；Graph/OpenAPI/AsyncAPI 不属于这条文字快照管线。D1/Cloudflare 镜像不是用户图表正文的必需存储。PEP 的上述 display 模式会单独进入 forgeIndex 的 maybeBackfillSnapshot；该函数检查源版本、适用格式与已知拒绝状态，非 display 分支仅补跨页引用。EV 的 PNG 路径没有对应 JSON 快照调用，故不新增 EV 快照关系。MCP 写入后的 JSON 更新依赖适用读取／保存路径再触发，并非任意一次渲染都保证补齐。 FRA 复用附件 API 的 JSON 上传分支；格式、命名、版本和恢复用途与 PNG 分开。正文快照写入的权限／内嵌失败要单独验证，不能因 PNG 导出通过就声称 JSON 快照后备通过。 **写入身份**：`uploadSnapshot` 与 PNG 备份共用 `Attachment.ts` 的 `writeAttachment`：先以当前用户身份经 `requestConfluence` POST 附件；同名 400 转为新版本（或发现同版本已写入即停止）；用户 POST 得到 401/403 时由应用身份经 `/forge-upload-attachment` 重写一次。事件的 `snapshot_writer`（`user`/`app`）记录写入者。页面编辑限制未包含应用时，应用写入得到 403 PermissionException，而页面编辑者仍可附加（lite-stg 2026-12-10，同一次查看：用户 PNG POST 200，应用快照 POST 403）。保存路径（`editor`、`fullscreen-editor`）与查看补写（`inline-viewer`、`fullscreen-viewer`、`page-editor-preview`）共用这一规则。用户写入遇到草稿页面的 200 包装 404 记为 `page_not_published`。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
-**代码证据**：[src/model/SnapshotAttachment.ts:32](src/model/SnapshotAttachment.ts#L32)；[src/model/SnapshotAttachment.ts:115](src/model/SnapshotAttachment.ts#L115)；[src/model/ContentProvider/Persistence.ts:151](src/model/ContentProvider/Persistence.ts#L151)；[src/forgeIndex.ts:517](src/forgeIndex.ts#L517)；[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)。[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)；[src/model/SnapshotAttachment.ts:299](src/model/SnapshotAttachment.ts#L299)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)。
+**代码证据**：[src/model/SnapshotAttachment.ts:32](src/model/SnapshotAttachment.ts#L32)；[src/model/SnapshotAttachment.ts:115](src/model/SnapshotAttachment.ts#L115)；[src/model/ContentProvider/Persistence.ts:165](src/model/ContentProvider/Persistence.ts#L165)；[src/forgeIndex.ts:517](src/forgeIndex.ts#L517)；[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)。[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)；[src/model/SnapshotAttachment.ts:299](src/model/SnapshotAttachment.ts#L299)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)。
 
 <a id="f41"></a>
 ### F41 · 加载与内容恢复 — `content-recovery`
@@ -708,18 +708,20 @@
 
 **契约与边界**：缓存/恢复所得内容与可编辑实时正文不同；复制、孤儿和未验证旧源状态会限制编辑。原生页面编辑器负责部分重绑定修复；Persistence 拒绝把未验证的 legacy-loaded 源直接保存。 孤儿恢复的标记改为只有图标，tooltip / aria-label 为 "Recovered copy. Save it from the page editor."（原为大写 READ-ONLY 文字）；快照后备的 Edit 提示改为 "Recovered copy from {date}. Save it from the page editor."，不再写 "may have been deleted"。Edit 拒绝本身保留（ADR-0013 E2）；"Recovered from backup." 状态行未改。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过（1440、1728）；实站未验证（需要孤儿恢复的宏）。
 
-**代码证据**：[src/forgeIndex.ts:458](src/forgeIndex.ts#L458)；[src/forgeIndex.ts:678](src/forgeIndex.ts#L678)；[src/components/Viewer/GenericViewer.vue:46](src/components/Viewer/GenericViewer.vue#L46)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/model/ContentProvider/Persistence.ts:40](src/model/ContentProvider/Persistence.ts#L40)；[src/forge-embed-viewer.ts:87](src/forge-embed-viewer.ts#L87)；[src/components/Viewer/GenericViewer.vue:47](src/components/Viewer/GenericViewer.vue#L47)；[src/components/Viewer/GenericViewer.vue:975](src/components/Viewer/GenericViewer.vue#L975)；[src/components/Viewer/GenericViewer.vue:994](src/components/Viewer/GenericViewer.vue#L994)。
+**代码证据**：[src/forgeIndex.ts:458](src/forgeIndex.ts#L458)；[src/forgeIndex.ts:678](src/forgeIndex.ts#L678)；[src/components/Viewer/GenericViewer.vue:46](src/components/Viewer/GenericViewer.vue#L46)；[src/components/Viewer/GenericViewer.vue:979](src/components/Viewer/GenericViewer.vue#L979)；[src/model/ContentProvider/Persistence.ts:51](src/model/ContentProvider/Persistence.ts#L51)；[src/forge-embed-viewer.ts:87](src/forge-embed-viewer.ts#L87)；[src/components/Viewer/GenericViewer.vue:47](src/components/Viewer/GenericViewer.vue#L47)；[src/components/Viewer/GenericViewer.vue:975](src/components/Viewer/GenericViewer.vue#L975)；[src/components/Viewer/GenericViewer.vue:994](src/components/Viewer/GenericViewer.vue#L994)。
 
 <a id="f42"></a>
 ### F42 · 加载失败与重试 — `load-retry`
 
 **能力**：结束加载状态、显示原因并在安全情况下重新读取。
 
-**交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` ●；`asyncapi-editor` ●；`api-dashboard` ●；`diagram-locations` ●；`byline-diagrams` ●；`page-editor-preview` G。
+**交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` ●；`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-dashboard` ●；`diagram-locations` ●；`byline-diagrams` ●；`page-editor-preview` G。
 
-**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要数据已不存在的宏）。
+**契约与边界**：有源失败可 Retry；无源显示解释。Embed 缺失/不支持进入终态；其 Retry 仅适用于已挂载 GenericViewer 且满足 hasRetryableFailure 的分支，并非所有失败都有重试按钮；Studio 有自己的准备/加载错误和 Retry，失败的旧文档不能用占位内容覆盖保存。各列表也有独立 retry/resume。PEP 复用 GenericViewer 的加载错误／Retry 区块；G 表示源码条件关系，**待 UI 验证**其在 Confluence 编辑态中的可见性和可操作性。 无源失败的说明不再建议 "remove and recreate this macro"，只留 Contact support（其邮件正文自带诊断字段）。 **验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要数据已不存在的宏）。
 
-**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
+编辑器打不开已保存的图（Figma 01.05，owner decision 2026-12-10）：宏有 customContentId，按 id 读取失败（404、403、5xx、网络失败）且孤儿、旧内容属性、按 uuid 查找、本地副本都没找到时，`editor`、`fullscreen-editor`（文字图种，forgeIndex）、`graph-editor`（forge-graph-editor）、`openapi-editor`（forge-swagger-editor）都把编辑器文档标成 `loadError`，并显示同一条警告 "Couldn't open the saved diagram"（Close editor / Try again，不显示原因）。Publish 关闭：文字编辑器按钮禁用，Graph 的 DrawIO 不显示 Publish（`saveAndExit=0&publishClose=0`），OpenAPI 按钮禁用；`saveToPlatform` 遇到 `loadError` 抛 `LoadFailedSaveError`，任何保存路径都不能用空图替换已保存的图。不写草稿、不提供草稿恢复、不弹 starter 模板、OpenAPI 不填示例规范。Try again 重新加载 iframe；Close editor 关闭编辑器不保存。警告出现时警告后面的整个页面（编辑区：代码区、标题、类型切换、Templates、AI Chat、AI Repair、DrawIO，以及旁边挂载的宿主）设为 `inert`，只读，键盘焦点移到 Close editor；Graph 在 DrawIO 里按 Cmd+S / Ctrl+S 发出的 save 消息被忽略。已有内容的未同步本地副本（update，作者发布失败后留下的）在加载失败时不套用、不提供，仍保留，Try again 成功后照常打开；上文说的“本地副本”是带 draftKey 的新宏留下的 create 副本，它仍可作为恢复来源。新宏（还没有 customContentId）不受影响。Graph 与 OpenAPI 原来的 404 自愈（保存新内容并把宏改指过去）已删除（Conf App division decision）。`embed-picker` 与 `asyncapi-editor` 未改。查看器不变。 **验证状态（本 PR）**：单元测试与 Storybook（代码、Graph）覆盖；实站证据见 PR。
+
+**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/utils/saveFailureNotice.ts:1](src/utils/saveFailureNotice.ts#L1)；[src/model/ContentProvider/Persistence.ts:36](src/model/ContentProvider/Persistence.ts#L36)；[src/components/Header/Header.vue:429](src/components/Header/Header.vue#L429)；[src/forge-graph-editor.ts:531](src/forge-graph-editor.ts#L531)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:121](src/components/DrawIoExtension/ForgeGraphEditor.vue#L121)；[src/model/OpenApi/OpenApiEditorState.ts:31](src/model/OpenApi/OpenApiEditorState.ts#L31)；[src/components/react/Header.tsx:46](src/components/react/Header.tsx#L46)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
 
 <a id="f43"></a>
 ### F43 · 页面编辑态过时提示 — `staleness-hint`

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EventBus from '@/EventBus';
-import { dismissSaveFailureNotice, showSaveFailureNotice } from './saveFailureNotice';
+import { dismissSaveFailureNotice, showLoadFailedNotice, showSaveFailureNotice } from './saveFailureNotice';
 
 // ADR-0013 release 3, owner decision 2026-12-06: the rare save failures use
 // the four states of Figma 03.09 (node 823-1181), not one generic line. Three
@@ -132,5 +132,105 @@ describe('one notice at a time', () => {
     showSaveFailureNotice('refused', { publish: vi.fn() });
     dismissSaveFailureNotice();
     expect(document.querySelector('[data-zenuml-save-failure-notice]')).toBeNull();
+  });
+});
+
+// Owner decision 2026-12-10: Figma Conf App 01.05 (node 854-1190). The editor
+// opened an existing macro whose saved diagram could not be loaded. One
+// message for every cause (404, 403, 5xx, network); the cause is not shown.
+describe('01.05 · the saved diagram could not be loaded', () => {
+  it('shows the 01.05 copy with Close editor and Try again, and no Publish', () => {
+    installFeedbackHost();
+    showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+    expect(notice().getAttribute('data-kind')).toBe('load-failed');
+    expect(part('title')).toBe("Couldn't open the saved diagram");
+    expect(part('body')).toBe('This diagram was saved before, but it could not be loaded now.');
+    expect(part('line')).toBe('Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later.');
+    expect(labels()).toEqual(['Close editor', 'Try again']);
+  });
+
+  it('Close editor and Try again call their handlers', () => {
+    const closeEditor = vi.fn();
+    const retry = vi.fn();
+    showLoadFailedNotice({ closeEditor, retry });
+    button('Close editor').click();
+    expect(closeEditor).toHaveBeenCalledTimes(1);
+    button('Try again').click();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  // Review F5/F6 (PR #1595): nothing in the failed editor can be kept, so the
+  // page behind the warning (the editor root with its code pane, title, type
+  // switch, Templates, AI Chat, AI Repair or DrawIO, and hosts mounted beside
+  // it) is inert while the warning is up, and keyboard focus starts on its
+  // first action.
+  describe('read-only editor and keyboard focus', () => {
+    let app: HTMLElement;
+    let promo: HTMLElement;
+    let alreadyInert: HTMLElement;
+    beforeEach(() => {
+      app = document.createElement('div');
+      app.id = 'app';
+      app.innerHTML = '<input id="title" /><button id="publish">Publish</button>';
+      promo = document.createElement('div');
+      alreadyInert = document.createElement('div');
+      alreadyInert.setAttribute('inert', '');
+      for (const el of [app, promo, alreadyInert]) document.body.appendChild(el);
+      (app.querySelector('#title') as HTMLInputElement).focus();
+    });
+    afterEach(() => { app.remove(); promo.remove(); alreadyInert.remove(); });
+
+    it('makes everything behind the warning inert and focuses Close editor', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      expect(app.hasAttribute('inert')).toBe(true);
+      expect(promo.hasAttribute('inert')).toBe(true);
+      expect(notice().closest('[inert]')).toBeNull();
+      expect(document.activeElement).toBe(button('Close editor'));
+    });
+
+    // Measured in Storybook (headless Chrome): DrawIO focuses its own iframe
+    // after it loads, even inside an inert subtree, and Tab then stays in it.
+    // Keyboard focus stays in the frame until this window is focused again
+    // (headless Chrome: Tab did nothing without window.focus()).
+    it('takes focus back when a frame behind the warning grabs it', () => {
+      const focusWindow = vi.spyOn(window, 'focus').mockImplementation(() => {});
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      const frame = document.createElement('iframe');
+      app.appendChild(frame);
+      frame.focus();
+      vi.useFakeTimers();
+      window.dispatchEvent(new Event('blur'));
+      vi.runAllTimers();
+      vi.useRealTimers();
+      expect(focusWindow).toHaveBeenCalled();
+      expect(document.activeElement).toBe(button('Close editor'));
+    });
+
+    it('control: after the warning is removed, a frame keeps the focus it takes', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      dismissSaveFailureNotice();
+      const frame = document.createElement('iframe');
+      app.appendChild(frame);
+      frame.focus();
+      vi.useFakeTimers();
+      window.dispatchEvent(new Event('blur'));
+      vi.runAllTimers();
+      vi.useRealTimers();
+      expect(document.activeElement).toBe(frame);
+    });
+
+    it('gives the page back when the warning is removed, leaving inert it did not set', () => {
+      showLoadFailedNotice({ closeEditor: vi.fn(), retry: vi.fn() });
+      dismissSaveFailureNotice();
+      expect(app.hasAttribute('inert')).toBe(false);
+      expect(promo.hasAttribute('inert')).toBe(false);
+      expect(alreadyInert.hasAttribute('inert')).toBe(true);
+    });
+
+    it('control: a save-failure notice leaves the editor usable and focus where it was', () => {
+      showSaveFailureNotice('refused', { publish: vi.fn() });
+      expect(app.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement?.id).toBe('title');
+    });
   });
 });

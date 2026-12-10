@@ -58,7 +58,7 @@ import {
   reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
-import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
+import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError, LoadFailedSaveError } from '@/model/ContentProvider/Persistence';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
 import { holdBackupForCachedRender, isBackupSourceConfirmed } from '@/utils/renderCache/backupSourceGate';
@@ -959,6 +959,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       };
     }
   }
+  // Figma 01.05: the id load failed and nothing recovered the diagram (the
+  // empty placeholder, or the legacy-blocked doc when the legacy read was
+  // indeterminate too). The editor must know, so it shows the warning and
+  // Publish stays off; saveToPlatform refuses it. The viewer keeps its own
+  // load-outcome path (applyViewerLoadOutcome).
+  if (isSequence && doc && ccLoadError && await isEditorMode()) doc.loadError = ccLoadError;
 
   // Capture the active field for wipe-precursor telemetry BEFORE any
   // default-value backfill (e.g. plantUmlCode default below). Whether we
@@ -1160,7 +1166,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       })) return;
     }
 
-    if (editable && doc) {
+    if (editable && doc && !doc.loadError) {
       // ADR-0013 5.2: a macro with no content yet carries its draftKey into
       // the body of the create.
       if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
@@ -1523,6 +1529,9 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedS
 }
 
 EventBus.$on('save', async () => {
+  // Figma 01.05: the saved diagram did not load; Publish is off and the
+  // notice is on screen. A shortcut or racy emit must not reach the save.
+  if (store.state.diagram.loadError) return;
   // Belt for the publishBlock backstop (model/editDupGate.ts): Publish is
   // disabled in Header.vue when set, but keyboard shortcuts / racy emits can
   // still reach here. Refuse outright rather than forking an unreferenced CC.
@@ -1966,8 +1975,8 @@ EventBus.$on('updateContent', (diagram: Diagram) => {
   // silent when refused — the user sees the toast surfaced by the explicit
   // 'save' handler if they try to save manually.
   saveToPlatform(diagram).catch((error) => {
-    if (error instanceof LegacyLoadBlockedSaveError) {
-      console.debug('updateContent save refused: legacy load blocked');
+    if (error instanceof LegacyLoadBlockedSaveError || error instanceof LoadFailedSaveError) {
+      console.debug('updateContent save refused: the saved diagram did not load');
       return;
     }
     // conf-app#320: the persistence layer now throws when a save returns no

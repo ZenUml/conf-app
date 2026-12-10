@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { DataSource, DiagramType } from '@/model/Diagram/Diagram';
+import { describe, expect, it, vi } from 'vitest';
+import { DataSource, DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import { getCodeFromDiagram } from '@/model/Diagram/DiagramTypeConfig';
 import OpenApiExample from '@/model/OpenApi/OpenApiExample';
 import {
@@ -10,6 +10,7 @@ import {
   extractOpenApiTitle,
   getOpenApiTitleField,
   hasOpenApiEditorChanges,
+  openApiEditorDoc,
 } from './OpenApiEditorState';
 
 describe('buildOpenApiAiTitleContent', () => {
@@ -181,5 +182,35 @@ describe('getOpenApiTitleField', () => {
 
   it('keeps an explicit empty string distinguishable from a missing title', () => {
     expect(getOpenApiTitleField({ info: { title: '' } })).toBe('');
+  });
+});
+
+// Owner decision 2026-12-10, Figma Conf App 01.05: an existing OpenAPI macro
+// whose saved document could not be loaded opens as "not loaded" — no example
+// spec, and nothing the editor holds can be published over the saved one.
+describe('openApiEditorDoc — the saved document could not be loaded (01.05)', () => {
+  it.each([
+    { kind: 'confirmed not found (404)', indeterminate: false },
+    { kind: 'forbidden / 5xx / network', indeterminate: true },
+  ])('marks the editor doc as not loaded after $kind, and save refuses it', async ({ indeterminate }) => {
+    const doc = openApiEditorDoc({ kind: 'failed', error: { kind: 'not_found', customContentId: 'cc-1', indeterminate } });
+    expect(doc.loadError).toBeTruthy();
+    expect(doc.legacyLoadBlocked).toBeFalsy();
+
+    const state = createOpenApiEditorState(doc);
+    expect(state.code).toBe('');
+    expect(state.loadError).toBe(doc.loadError);
+
+    const { saveToPlatform } = await import('@/model/ContentProvider/Persistence');
+    const apWrapper = { createCustomContentV2: vi.fn(), saveCustomContentV2: vi.fn() };
+    await expect(saveToPlatform(state, apWrapper as any)).rejects.toThrow();
+    expect(apWrapper.createCustomContentV2).not.toHaveBeenCalled();
+  });
+
+  it('control: an opened document (or a new macro default doc) is unchanged', () => {
+    const opened = { ...NULL_DIAGRAM, id: 'cc-1', code: 'openapi: 3.0.0' };
+    const doc = openApiEditorDoc({ kind: 'opened', document: { doc: opened, origin: { recoveredFromOrphan: false } } });
+    expect(doc).toBe(opened);
+    expect(createOpenApiEditorState({ ...NULL_DIAGRAM }).code).toBe(OpenApiExample);
   });
 });

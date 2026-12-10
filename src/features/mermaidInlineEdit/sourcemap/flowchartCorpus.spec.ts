@@ -27,7 +27,12 @@ async function officialMustMap(code: string): Promise<boolean> {
   const { loadMermaid } = await import('@/utils/mermaid/loadMermaid');
   await loadMermaid();
   try {
-    // getDiagramFromText runs the same parse as mermaid.parse and throws on the same errors.
+    // parse() first, as getFlowchartSourceMap and render() do: it resets the config
+    // to the site config plus this source's directives. getDiagramFromText alone
+    // keeps the config an earlier diagram left behind; the Mermaid module is shared
+    // by every spec file in a worker, so a directive such as `htmlLabels: false`
+    // from another file would make this oracle wrongly expect null.
+    await mermaid.parse(code);
     const diagram: any = await mermaid.mermaidAPI.getDiagramFromText(code);
     const config: any = mermaid.mermaidAPI.getConfig();
     if (!['flowchart-v2', 'flowchart'].includes(diagram.type)) return false;

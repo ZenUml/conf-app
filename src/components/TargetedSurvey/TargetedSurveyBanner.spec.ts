@@ -17,6 +17,11 @@ const survey = {
 const terminalKey = 'targetedSurvey:example-cloud:example-account:71861d63-dc0b-4a75-8a04-724711577d70:1';
 const wrappers: ReturnType<typeof mount>[] = [];
 const tick = async () => { await new Promise((resolve) => setTimeout(resolve, 15)); await flushPromises(); };
+// Display is confirmed after a frame and a macrotask; wait for that call instead
+// of a fixed sleep, which loses the race when the event loop stalls (CI load).
+const confirmRequested = () => vi.waitFor(() => expect(remote).toHaveBeenCalledWith(
+  '/api/targeted-survey', 'PATCH', expect.objectContaining({ action: 'shown' }),
+));
 
 function show() {
   const wrapper = mount(TargetedSurveyBanner, { props: { survey, terminalKey }, attachTo: document.body });
@@ -48,9 +53,7 @@ describe('targeted survey page banner', () => {
     await tick();
     expect(wrapper.text()).toContain('Help us improve ZenUML');
     expect((wrapper.get('button.primary').element as HTMLButtonElement).disabled).toBe(true);
-    await vi.waitFor(() => expect(remote).toHaveBeenCalledWith(
-      '/api/targeted-survey', 'PATCH', expect.objectContaining({ action: 'shown' }),
-    ));
+    await confirmRequested();
     confirm({ ok: true }); await flushPromises();
     expect((wrapper.get('button.primary').element as HTMLButtonElement).disabled).toBe(false);
     await wrapper.get('button.quiet').trigger('click');
@@ -65,7 +68,7 @@ describe('targeted survey page banner', () => {
     remote.mockImplementation((_path, method) => method === 'PUT'
       ? Promise.resolve({ claimed: true, claimToken: '8cf98cab-47a4-44cf-afce-b8f969a29b10', leaseMs: 15000 })
       : new Promise((resolve) => { confirm = resolve; }));
-    const wrapper = show(); await tick();
+    const wrapper = show(); await confirmRequested();
     wrapper.unmount(); confirm({ ok: true }); await flushPromises();
     expect(track).not.toHaveBeenCalledWith('targeted_survey_shown', expect.anything());
   });
@@ -99,7 +102,7 @@ describe('targeted survey page banner', () => {
       if (++attempts === 1) throw new Error('offline');
       return { ok: true };
     });
-    const wrapper = show(); await tick();
+    const wrapper = show(); await confirmRequested(); await flushPromises();
     await wrapper.get('button.primary').trigger('click');
     await wrapper.get('input[value="editing"]').setValue(true);
     await wrapper.get('textarea').setValue('The editor lost my position.');

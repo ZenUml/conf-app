@@ -25,18 +25,14 @@ import global from '@/model/globals';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
-import { callRemote } from '@/utils/requestUtil';
 import {
-  buildAttachmentBasePath,
   DraftPageError,
   extractConfluenceMessage,
   parseConfluenceErrorClass,
-  parseUploadResult,
-  postAttachmentAsUser,
-  type UploadTarget,
+  uploadTargetFor,
+  writeAttachment,
+  type AttachmentWriteProgress,
 } from '@/model/Attachment';
-import forgeGlobal from '@/model/globals/forgeGlobal';
-import { canEditPage } from '@/features/titleDraft/canEdit';
 import { isSnapshotWriteDenied, markSnapshotWriteDenied } from '@/utils/snapshot/denialMemo';
 
 const SNAPSHOT_TYPES: ReadonlyArray<DiagramType> = [
@@ -86,111 +82,50 @@ export function buildSnapshot(diagram: Diagram, ccId: string, ccVersion?: number
 }
 
 /**
- * Base64-encode the JSON snapshot body for the `dataBase64` wire field. Uses
- * Blob+FileReader (not a bare `btoa`) so multi-byte diagram content (UTF-8
- * titles/labels) round-trips correctly — the same problem Attachment.ts's
- * `blobToBase64` solves for the PNG payload; kept local here rather than
- * imported to avoid statically pulling Attachment.ts's html-to-image/md5
- * dependencies into every bundle that touches snapshots.
- */
-function jsonToBase64(snapshot: DiagramSnapshotV1): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const blob = new Blob([JSON.stringify(snapshot)], { type: 'application/json' });
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result ?? '');
-      const comma = dataUrl.indexOf(',');
-      resolve(comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-/**
- * Upload (create-or-replace) the snapshot as a page attachment.
- *
- * A viewer who can edit the page writes as themselves, through the same
- * `requestConfluence` POST the PNG backup uses (Attachment.ts). Anyone else
- * writes through the app-authenticated `/forge-upload-attachment` backend. A
+ * Upload (create-or-replace) the snapshot as a page attachment, through the
+ * same write as the PNG backup (Attachment.ts `writeAttachment`): as the
+ * viewing user first, a same-name 400 turned into a new version, and a denied
+ * (401/403) user POST rerun as the app through `/forge-upload-attachment`. A
  * page whose edit restriction leaves out the app denies the app's write with
  * 403 PermissionException while its editors can still attach (lite-stg
  * 2026-12-10: same view, user PNG POST 200, app snapshot POST 403), so writing
  * as the app alone left those pages, and copies of them, without a snapshot.
  *
  * Throws on any failure — every caller wraps this so a snapshot write never
- * fails the surrounding save/render.
+ * fails the surrounding save/render. `progress` tells the caller, also after a
+ * throw, whether the app wrote (see `snapshotWriter`).
  */
-export async function uploadSnapshot(pageId: string, snapshot: DiagramSnapshotV1): Promise<void> {
+export async function uploadSnapshot(
+  pageId: string,
+  snapshot: DiagramSnapshotV1,
+  progress: AttachmentWriteProgress = {},
+): Promise<void> {
   const name = snapshotAttachmentName(snapshot.ccId);
   if (!name) throw new Error('invalid ccId for snapshot');
 
-  // Resolve whether a same-named attachment already exists, mirroring how
-  // createAttachmentIfContentChanged builds its UploadTarget: existing ->
-  // its id + version+1; none -> no id, version 1.
-  let attachmentId: string | undefined;
-  let versionNumber = 1;
-  try {
-    const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name });
-    const found = existing?.[0] as any;
-    if (found?.id) {
-      attachmentId = String(found.id);
-      versionNumber = (found.version?.number ?? 0) + 1;
-    }
-  } catch {
-    // Existence lookup failed — fall through to a create (version 1). Worst
-    // case the create is rejected for a duplicate name and the caller records
-    // snapshot_create_failed; never block the save.
-  }
+  // Existing snapshot -> a new version of it; none, or the lookup failed -> a
+  // create. A create that meets an existing name is recovered in writeAttachment.
+  const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name })
+    .then((found) => found?.[0] as { id: string; version?: { number?: number } } | undefined)
+    .catch(() => undefined);
 
-  // The backend stores this as the attachment comment for change detection —
+  // The attachment comment, for change detection and the same-name re-read:
   // deterministic from ccVersion (never Date.now()/random) so re-uploads of
   // the same version are idempotent and inspectable.
   const hash = `snapshot-v1-cc${snapshot.ccVersion ?? 0}`;
 
-  const accountId = forgeGlobal.forgeContext?.accountId;
-  if (accountId && await canEditPage(pageId, accountId)) {
-    const base = buildAttachmentBasePath(pageId);
-    const target: UploadTarget = attachmentId
-      ? { isUpdate: true, attachmentId, versionNumber, uri: `${base}/${attachmentId}/data` }
-      : { isUpdate: false, versionNumber, uri: base };
-    const file = new File([JSON.stringify(snapshot)], name, { type: 'application/json' });
-    parseUploadResult(await postAttachmentAsUser(target.uri, hash, file), target, hash);
-    return;
-  }
+  await writeAttachment({
+    pageId,
+    target: uploadTargetFor(pageId, existing?.id ? { ...existing, id: String(existing.id) } : undefined),
+    file: new File([JSON.stringify(snapshot)], name, { type: 'application/json' }),
+    effectiveHash: hash,
+    appFallback: true,
+  }, progress);
+}
 
-  const dataBase64 = await jsonToBase64(snapshot);
-
-  let raw: unknown;
-  try {
-    raw = await callRemote('/forge-upload-attachment', 'POST', {
-      pageId,
-      ...(attachmentId ? { attachmentId } : {}),
-      attachmentName: name,
-      hash,
-      versionNumber,
-      dataBase64,
-      contentType: 'application/json',
-    });
-  } catch (e) {
-    // callRemote throws a RemoteCallError on a non-2xx transport response
-    // (e.g. the function itself 500'd); normalise so the failure is labelled
-    // consistently, same as Attachment.ts's uploadAttachmentViaApp. The cause
-    // keeps its status for snapshotSkipReason.
-    throw new Error(`snapshot upload transport error: ${(e as Error)?.message ?? e}`, { cause: e });
-  }
-  const result: any = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  if (!result?.ok) {
-    const status = typeof result?.status === 'number' ? result.status : 0;
-    // Attach the HTTP status so callers can classify an expected best-effort
-    // skip (401/403 no write permission, 404 draft page) apart from a genuine
-    // failure (5xx / transport) without re-parsing the message string.
-    const err = new Error(
-      `snapshot upload HTTP ${status}: ${String(result?.body ?? 'backend upload failed')}`,
-    ) as Error & { status?: number };
-    err.status = status;
-    throw err;
-  }
+/** Who wrote (or last tried to write) the snapshot: the viewer, or the app after the viewer was denied. */
+export function snapshotWriter(progress: AttachmentWriteProgress): 'user' | 'app' {
+  return progress.fallbackFromStatus === undefined ? 'user' : 'app';
 }
 
 /**
@@ -302,10 +237,9 @@ export async function fetchSnapshot(pageId: string, ccId: string): Promise<Diagr
  *   (see Attachment.ts's "A 404 on the attachment POST means the parent page
  *   is not (yet)" — the same benign condition the PNG backup already
  *   recovers from). The page IS published by the time it's viewed, and
- *   uploadSnapshot's write goes through the app-authenticated backend
- *   (`/forge-upload-attachment`, PR #353) rather than the user's own
- *   Confluence permissions, so a plain viewer (no edit permission) can still
- *   trigger this safely.
+ *   uploadSnapshot reruns a plain viewer's denied write as the app
+ *   (`/forge-upload-attachment`, PR #353), so a viewer with no edit
+ *   permission can still trigger this safely.
  *
  * Either branch skips entirely when a snapshot already exists at least as
  * fresh as the current CC version.
@@ -327,6 +261,7 @@ export async function maybeBackfillSnapshot(opts: {
   const surface = opts.isDisplayMode ? 'viewer' : 'editor';
   const snapshotTrigger = opts.isDisplayMode ? 'viewer_backfill' : 'editor_backfill';
   const macroType = toMacroType(opts.diagram?.diagramType ?? '') as MacroTypeValue;
+  const progress: AttachmentWriteProgress = {};
   try {
     if (!opts.isDisplayMode) {
       // Editor surface: cross-page aliases only (see doc comment above).
@@ -342,7 +277,7 @@ export async function maybeBackfillSnapshot(opts: {
     if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
     const snapshot = buildSnapshot(opts.diagram, opts.ccId, opts.ccVersion);
     if (!snapshot) return;
-    await uploadSnapshot(opts.hostPageId, snapshot);
+    await uploadSnapshot(opts.hostPageId, snapshot, progress);
     trackAnalyticsEvent('snapshot_created', {
       feature_area: 'macro',
       surface,
@@ -350,6 +285,7 @@ export async function maybeBackfillSnapshot(opts: {
       macro_type: macroType,
       custom_content_id: opts.ccId,
       attachment_name: snapshotAttachmentName(opts.ccId),
+      snapshot_writer: snapshotWriter(progress),
     });
   } catch (e) {
     const { failure_reason, confluence_error_class } = snapshotFailureDetail(e);
@@ -375,6 +311,7 @@ export async function maybeBackfillSnapshot(opts: {
         snapshot_skip_reason: skipReason,
         failure_reason,
         confluence_error_class,
+        snapshot_writer: snapshotWriter(progress),
       });
       return;
     }
@@ -386,6 +323,7 @@ export async function maybeBackfillSnapshot(opts: {
       custom_content_id: opts.ccId,
       failure_reason,
       confluence_error_class,
+      snapshot_writer: snapshotWriter(progress),
     });
   }
 }

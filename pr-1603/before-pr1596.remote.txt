@@ -1,0 +1,9 @@
+remote OK:
+  7 https://conf-stg-lite.zenuml.com/api/targeted-survey
+  1 https://conf-stg-lite.zenuml.com/api/space-status
+  1 https://conf-stg-lite.zenuml.com/api/diagram-impact
+  1 https://conf-stg-lite.zenuml.com/api/diagram-impact/view
+remote FAILED:
+  2 ('https://conf-stg-lite.zenuml.com/metrics-cache/query', '403')
+  2 ('https://conf-stg-lite.zenuml.com/metrics-cache/update', '403')
+metrics-cache calls: 4

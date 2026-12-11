@@ -21,6 +21,8 @@ import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFa
 import globals from "@/model/globals";
 import { trackEvent } from '@/utils/window';
 import { toast } from '@/utils/toast';
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice';
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/publishTiming";
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
@@ -195,6 +197,12 @@ async function saveOpenApiAndExit() {
     // screen. Release the Publish spinner and stop.
     if (error instanceof LoadFailedSaveError) {
       EventBus.$emit('save-error', error);
+      return;
+    }
+    // The person cannot edit the page: nothing was written.
+    if (isNoPageEditPermissionError(error)) {
+      EventBus.$emit('save-error', error);
+      showNoPageEditPermissionNotice();
       return;
     }
     console.error('saveOpenApiAndExit failed', error);

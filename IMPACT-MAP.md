@@ -280,6 +280,12 @@
 
 **契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
+**页面编辑权限（#1604）**：编辑已有宏内容只对能编辑宿主页面的人开放。概念只有一个：`src/features/titleDraft/canEdit.ts` 的页面编辑权限，三态 yes／no／unknown，问的是宿主页面（或博客文章）的 id，不是宏内容自己的 id。
+- `inline-viewer`：Edit（行内与 More 里的）和内联改名只在 yes、unknown、检查未返回时显示；no 和无 accountId（匿名）时不显示。答案按页面 + 账号缓存（`zenuml.canEditPage:` 前缀；yes 保留一天，no 只在本浏览器会话内有效，unknown 不缓存），同一页面的多个宏和 Connect MCP 按钮测试共用一次请求。
+- 保存：所有已有内容的写入都经过 `ApWrapper2.updateCustomContentV2`（编辑器 Publish、内联改名、Agent Link 写入），写之前总是重新问一次；no 或无 accountId 时抛 `NoPageEditPermissionError`，不发任何写请求，不回落到新建；unknown 照常保存。编辑器（`editor`／`fullscreen-editor`／`graph-editor`／`openapi-editor`）显示一行 toast "You don't have permission to edit this page, so this diagram can't be saved."，保持打开，不重试、不写本地副本、不进入 "Not synced" 状态；`asyncapi-editor` 与 `api-document-viewer` 的 in-place Edit 用 Studio 自己的错误行显示同一句话。
+- 新建宏（没有 id）不在此检查范围：新建发生在页面编辑器或 byline，未发布的草稿页的检查结果未验证。
+- **验证状态（本 PR）**：单元测试覆盖三态、缓存、查看器入口和保存拒绝；Storybook 与 PR 环境的结果见 PR。
+
 **代码证据**：[src/forgeIndex.ts:1271](src/forgeIndex.ts#L1271)；[src/components/Viewer/GenericViewer.vue:339](src/components/Viewer/GenericViewer.vue#L339)；[src/forge-asyncapi-viewer.ts:117](src/forge-asyncapi-viewer.ts#L117)；[src/components/AsyncApiDashboard/AsyncApiDashboard.vue:621](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L621)；[functions/agent-link/oauth/headlessTools.ts:226](functions/agent-link/oauth/headlessTools.ts#L226)。
 
 <a id="f03"></a>
@@ -1183,7 +1189,7 @@
 | 边界 | 对矩阵判断的影响 | 代码证据 |
 | --- | --- | --- |
 | 正文与存储 | Confluence custom content 是宏内容文档的系统记录；Cloudflare/D1、统计和 AI 副本是可选支撑，不作为正常渲染/编辑的必需正文存储。 | [src/model/ContentProvider/Persistence.ts:42](src/model/ContentProvider/Persistence.ts#L42) |
-| 身份与权限 | UI 的 canUserEdit 当前恒 true，不能当作已执行 ACL；以实际 Confluence/后端授权为准。Guest/anonymous 的普通渲染与需要 user token 的远端能力分开。 | [src/model/ApWrapper2.ts:1575](src/model/ApWrapper2.ts#L1575)；[functions/utils/forgeUserToken.ts:1](functions/utils/forgeUserToken.ts#L1) |
+| 身份与权限 | 查看器的 Edit 与已有内容的保存都看页面编辑权限（三态，见 F02）；检查失败时保持旧行为（显示 Edit、允许保存）。它不替代 Confluence 自身的授权。Guest/anonymous 的普通渲染与需要 user token 的远端能力分开。 | [src/features/titleDraft/canEdit.ts:1](src/features/titleDraft/canEdit.ts#L1)；[src/model/ApWrapper2.ts:650](src/model/ApWrapper2.ts#L650)；[functions/utils/forgeUserToken.ts:1](functions/utils/forgeUserToken.ts#L1) |
 | 配置与正文回写 | Native insert/config 与 viewer/byline 启动的 modal 不具备相同 rebind 能力；复制宏和嵌入重定向必须单独判断。 | [src/forgeIndex.ts:1283](src/forgeIndex.ts#L1283)；[src/forgeIndex.ts:1475](src/forgeIndex.ts#L1475) |
 | 异步结果与源版本 | AI 取消、最新语法诊断、Refined source hash、内容缓存、附件采集各自有版本/状态边界，不能因共享 renderer 就统一为一个成功状态。 | [src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[functions/magic-writeback.ts:70](functions/magic-writeback.ts#L70) |
 | 宏与应用可用性 | 模块注册、构建裁剪、编辑入口和实际图种支持共同决定可达性；基于泛化模板或旧文档列出的变体不能覆盖实际判断。 | [manifest.yml:309](manifest.yml#L309)；[scripts/forge-wizard.mjs:40](scripts/forge-wizard.mjs#L40)；[src/forgeIndex.ts:1090](src/forgeIndex.ts#L1090) |

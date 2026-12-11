@@ -75,7 +75,10 @@ vi.mock('@/composables/agentLink/connectInstructions', async (importOriginal) =>
   return { ...actual, get RELAY_SESSIONS_ENABLED() { return relaySwitch.on } }
 })
 
-vi.mock('@/features/titleDraft/canEdit', () => ({ canEditPage: vi.fn(() => Promise.resolve(false)) }))
+vi.mock('@/features/titleDraft/canEdit', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/features/titleDraft/canEdit')>(),
+  canEditPage: vi.fn(() => Promise.resolve('unknown')),
+}))
 
 vi.mock('@/model/globals', () => ({
   default: {
@@ -1467,6 +1470,76 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // Edit follows the page edit permission (three states, canEdit.ts):
+  // yes/unknown/pending show it, no and an anonymous viewer do not.
+  describe('page edit permission', () => {
+    let previousContext: typeof forgeRuntime.forgeContext
+    let previousWindowGlobal: any
+    const signIn = (accountId: string | undefined) => {
+      forgeRuntime.forgeContext = { cloudId: 'cloud-1', accountId, extension: { content: { id: '42' } } } as any
+      ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId, extension: { content: { id: '42' } } } }
+    }
+    beforeEach(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+      previousContext = forgeRuntime.forgeContext
+      previousWindowGlobal = (window as any).forgeGlobal
+      vi.mocked(canEditPage).mockReset()
+      store.commit('updateDiagramType', DiagramType.Sequence)
+    })
+    afterEach(() => {
+      forgeRuntime.forgeContext = previousContext
+      ;(window as any).forgeGlobal = previousWindowGlobal
+    })
+
+    it('shows Edit when Confluence says the person can edit the page, asking about the page', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('yes')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+    })
+
+    it('hides Edit, in the row and in More, when Confluence says the person cannot edit the page', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('no')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="viewer-title-rename"]').exists()).toBe(false)
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper)).not.toContain('Edit')
+    })
+
+    it('keeps Edit when the check fails', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('unknown')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+    })
+
+    it('keeps Edit while the check is still pending', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockReturnValue(new Promise(() => {}))
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+    })
+
+    it('hides Edit for a viewer without an account, without asking', async () => {
+      signIn(undefined)
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(canEditPage).not.toHaveBeenCalled()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+    })
+  })
+
   // Staged header (Claude Design prototype, 2026-10): labels collapse in a
   // fixed order driven by how much of the title is visible
   // (src/utils/viewerHeaderLayout.ts, unit-tested there). jsdom has no layout,
@@ -1475,8 +1548,20 @@ describe('GenericViewer (chrome-less)', () => {
   describe('staged header', () => {
 
     // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
+    // Edit needs a signed-in viewer (an anonymous one gets no Edit); the
+    // button test's control arm keeps the Connect MCP label these cases list.
+    let previousContext: typeof forgeRuntime.forgeContext
+    beforeEach(() => {
+      localStorage.setItem('zenumlDebug', 'true')
+      localStorage.setItem('zenuml.mcpButtonVariant', 'control')
+      previousContext = forgeRuntime.forgeContext
+      forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'staged-user' }
+    })
+    afterEach(() => {
+      localStorage.removeItem('zenumlDebug')
+      localStorage.removeItem('zenuml.mcpButtonVariant')
+      forgeRuntime.forgeContext = previousContext
+    })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
     const mounted: ReturnType<typeof mountViewer>[] = []
 
@@ -1582,7 +1667,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(surface.classes()).toContain('viewer-surface--revealed')
 
       // Focus moving between controls inside the macro keeps it revealed.
-      await surface.trigger('focusout', { relatedTarget: wrapper.find('.viewer-act-edit').element })
+      await surface.trigger('focusout', { relatedTarget: wrapper.find('.viewer-act-fullscreen').element })
       expect(surface.classes()).toContain('viewer-surface--revealed')
 
       await surface.trigger('focusout', { relatedTarget: document.body })
@@ -2661,13 +2746,15 @@ describe('GenericViewer (chrome-less)', () => {
         forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'acct-1' }
         ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId: 'acct-1', extension: { content: { id: '42' } } } }
         vi.mocked(canEditPage).mockReset()
-        vi.mocked(canEditPage).mockResolvedValue(false)
+        vi.mocked(canEditPage).mockResolvedValue('no')
+        sessionStorage.clear()
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
       })
       afterEach(() => {
         forgeRuntime.forgeContext = previousContext
       })
 
-      it('keeps the control arm as it was, reports it, and never asks about permissions', async () => {
+      it('keeps the control arm as it was and reports it', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'control')
         const wrapper = mountViewer()
         await settleLayout()
@@ -2676,7 +2763,6 @@ describe('GenericViewer (chrome-less)', () => {
         expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
         expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
         expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'control', mcp_button_reveal: 'hover' })
-        expect(canEditPage).not.toHaveBeenCalled()
         await btn.trigger('click')
         expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
           'agent_link_mcp_dialog_opened', expect.objectContaining({ mcp_button_variant: 'control' }))
@@ -2684,7 +2770,7 @@ describe('GenericViewer (chrome-less)', () => {
 
       it('labels the outcome and keeps the button visible at rest for someone Confluence says can edit the page', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(true)
+        vi.mocked(canEditPage).mockResolvedValue('yes')
         const wrapper = mountViewer()
         await settleLayout()
         expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
@@ -2707,7 +2793,7 @@ describe('GenericViewer (chrome-less)', () => {
 
       it('does not pin the button for a reader in the treatment arm', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(false)
+        vi.mocked(canEditPage).mockResolvedValue('no')
         const wrapper = mountViewer()
         await settleLayout()
         const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
@@ -2721,12 +2807,12 @@ describe('GenericViewer (chrome-less)', () => {
 
       it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        let answer!: (v: boolean) => void
+        let answer!: (v: 'yes' | 'no' | 'unknown') => void
         vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
         mountViewer()
         await settleLayout()
         expect(shownCalls()).toHaveLength(0)
-        answer(true)
+        answer('yes')
         await settleLayout()
         expect(shownCalls()).toHaveLength(1)
         expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })

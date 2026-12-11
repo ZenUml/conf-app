@@ -28,6 +28,12 @@ vi.mock('@forge/bridge', () => ({
   requestConfluence: vi.fn(),
 }));
 
+const assertCanEditPageForSave = vi.hoisted(() => vi.fn());
+vi.mock('@/features/titleDraft/canEdit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/titleDraft/canEdit')>()),
+  assertCanEditPageForSave,
+}));
+
 vi.mock('@/model/page/AtlasPage', () => ({
   AtlasPage: vi.fn().mockImplementation(() => ({
     getPageId: vi.fn().mockResolvedValue('456'),
@@ -158,6 +164,37 @@ describe('ApWrapper2', () => {
       } finally {
         (forgeGlobalMod.default as any).isLite = false;
       }
+    });
+  });
+
+  describe('updateCustomContentV2 — page edit permission', () => {
+    it('asks about the page that holds the diagram, before the write', async () => {
+      const forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+      (forgeGlobalMod.default as any).forgeContext = { accountId: 'acct-1' };
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123', version: { number: 6 } });
+      await wrapper.updateCustomContentV2(buildContent(5), buildDiagram());
+      expect(assertCanEditPageForSave).toHaveBeenCalledWith('456', 'acct-1');
+      expect(assertCanEditPageForSave.mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(forgeRequest).mock.invocationCallOrder[0]);
+      (forgeGlobalMod.default as any).forgeContext = null;
+    });
+
+    it('writes nothing when the user cannot edit the page', async () => {
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForSave.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.updateCustomContentV2(buildContent(5), buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(forgeRequest).not.toHaveBeenCalled();
+    });
+
+    it('does not fall back to creating a new diagram when the update is refused', async () => {
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      vi.mocked(forgeRequest).mockResolvedValueOnce(buildContent(5)); // existence check
+      assertCanEditPageForSave.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.saveCustomContentV2('123', buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      const writes = vi.mocked(forgeRequest).mock.calls.filter(([, method]) => method === 'PUT' || method === 'POST');
+      expect(writes).toEqual([]);
     });
   });
 

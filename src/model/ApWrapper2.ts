@@ -27,6 +27,7 @@ import {forgeRequest} from '@/utils/requestUtil';
 import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
+import { assertCanEditPageForSave } from '@/features/titleDraft/canEdit';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
@@ -647,6 +648,10 @@ export default class ApWrapper2 {
   }
 
   async updateCustomContentV2(content: ICustomContentV2, newBody: Diagram): Promise<ICustomContentResponseBodyV2> {
+    // Every edit of an existing diagram writes here (editor Publish, inline
+    // rename, Agent Link). Ask about the page that holds the diagram before
+    // the write; a "no" throws NoPageEditPermissionError and nothing is sent.
+    await assertCanEditPageForSave(customContentContainerId(content), forgeGlobal.forgeContext?.accountId);
     let newVersionNumber = 1;
     const sanitizedBody = this.sanitizeCustomContentBody(newBody);
 

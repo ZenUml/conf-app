@@ -537,8 +537,8 @@ import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
-import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
-import { canEditPage } from '@/features/titleDraft/canEdit'
+import { mcpButtonVariant, MCP_BUTTON_LABEL } from '@/composables/agentLink/mcpButtonExperiment'
+import { canEditPage, canEditPageCached } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
 import LiveBadge from '@/components/AgentLink/LiveBadge.vue'
@@ -691,7 +691,8 @@ export default {
     connectMcpShownRecord: null,
     // Button test, treatment arm: can this person edit the page? null until
     // Confluence answers (or for the control arm, which never asks).
-    connectMcpCanEditPage: null,
+    // Page edit permission (canEdit.ts): null while pending, then 'yes' | 'no' | 'unknown'.
+    pageEditPermission: null,
     connectMcpShownTracked: false,
     // Set on unmount so a shown event still waiting for the header layout
     // is dropped instead of reporting a viewer that no longer exists.
@@ -716,6 +717,9 @@ export default {
     // its own. null until resolved / on any resolve failure — the prompt
     // fails closed (no accountId, no match, no render).
     currentAccountId: null,
+    // True once the Forge context answered, so a missing accountId means an
+    // anonymous viewer rather than "not known yet".
+    accountResolved: false,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -927,6 +931,7 @@ export default {
       // Embeds are references to content owned elsewhere — no inline Edit; the
       // source is edited at its origin and re-targeting stays in the page editor.
       if (this.hideEdit) return false;
+      if (this.editBlockedByPermission) return false;
       if (import.meta.env.DEV) return true;
       const isCustomContent = this.diagram.source === DataSource.CustomContent;
       // ZEN-1170 Defect 1: legacy-content-property recoveries set
@@ -937,6 +942,17 @@ export default {
       // Snapshot fallback: same surface — Edit is shown disabled with a
       // "cached copy" tooltip (see editDisabledReason).
       return isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback;
+    },
+    // Confluence said this person cannot edit the page, or the viewer is
+    // anonymous. A failed or pending check does not take Edit away.
+    editBlockedByPermission() {
+      return this.pageEditPermission === 'no' || (this.accountResolved && !this.currentAccountId);
+    },
+    // What the page edit permission check needs: a known account and page,
+    // on a surface that can offer Edit. Null otherwise (nothing to ask).
+    pageEditPermissionQuery() {
+      if (this.hideEdit || this.isFullscreenMode || !this.currentAccountId || !this.currentPageId) return null;
+      return { pageId: String(this.currentPageId), accountId: this.currentAccountId };
     },
     recoveredFromOrphanMessage() {
       // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
@@ -988,6 +1004,7 @@ export default {
     // account resolves asynchronously, so the control appears once it has.
     canRename() {
       if (this.hideEdit || this.isFullscreenMode || this.isEmbedded || this.isLoadFailed) return false;
+      if (this.editBlockedByPermission) return false;
       if (this.diagramType !== DiagramType.Sequence && this.diagramType !== DiagramType.Mermaid) return false;
       if (!this.magicIdentityReady || !this.currentAccountId) return false;
       if (!this.isCustomContent || !this.diagram?.id) return false;
@@ -1024,17 +1041,11 @@ export default {
         && !this.isLoadFailed
         && this.connectMcpPinResolved;
     },
-    // What the treatment arm's permission check needs, once the account is
-    // known; null for control, Fullscreen, or before the account resolves.
-    connectMcpPinQuery() {
-      if (this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId) return null;
-      return { pageId: this.currentPageId ? String(this.currentPageId) : '', accountId: this.currentAccountId };
-    },
     // The impression waits for the treatment arm's permission answer, so its
     // mcp_button_reveal says what the person actually saw.
     connectMcpPinResolved() {
-      return this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId
-        || this.connectMcpCanEditPage !== null;
+      return this.connectMcpVariant !== 'outcome_label' || !this.pageEditPermissionQuery
+        || this.pageEditPermission !== null;
     },
     // Where the button sits and how it shows, for the analytics properties.
     connectMcpPlacement() {
@@ -1069,7 +1080,7 @@ export default {
     // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
-      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
+      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.pageEditPermission === 'yes'
         && this.headerStage < 3;
     },
     viewSourceCode() {
@@ -1208,15 +1219,15 @@ export default {
     },
   },
   watch: {
-    // Button test, treatment arm: ask Confluence once whether this person can
-    // edit the page (see connectMcpPinned). Control never asks.
-    connectMcpPinQuery: {
+    // Ask once whether this person can edit the page: it decides Edit (see
+    // editBlockedByPermission) and the button test's pin (connectMcpPinned).
+    // Cached per page and account, so the macros on a page share one answer.
+    pageEditPermissionQuery: {
       immediate: true,
       async handler(query) {
-        if (!query || this.connectMcpCanEditPage !== null) return;
-        if (!query.pageId) { this.connectMcpCanEditPage = false; return; }
-        const editable = await canEditPageCached(query.pageId, query.accountId, canEditPage);
-        if (!this.connectMcpUnmounted) this.connectMcpCanEditPage = editable;
+        if (!query || this.pageEditPermission !== null) return;
+        const answer = await canEditPageCached(query.pageId, query.accountId, { ask: canEditPage });
+        if (!this.connectMcpUnmounted) this.pageEditPermission = answer;
       },
     },
     showExportModal: {
@@ -1398,6 +1409,7 @@ export default {
       const ctx = await getContext();
       this.currentAccountId = ctx?.accountId ?? null;
       this.magicCloudId = ctx?.cloudId ?? null;
+      this.accountResolved = true;
     } catch (e) {
       console.error('Failed to resolve current accountId:', e);
     } finally {

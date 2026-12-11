@@ -20,6 +20,7 @@
 // performs the single probe request and feeds its body through
 // parseContentOperations.
 
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
 import type { CreateNotFoundShape, MacroTypeValue, SaveFailureProbeStatus, SpaceProbeStatus, Surface } from '@/utils/analytics/catalog';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 
@@ -407,6 +408,8 @@ export type PublishFailureClass = 'commit' | 'commit-failed-permission' | 'refus
  *   timeout, unknown). Commit and close; the author's browser syncs later.
  */
 export function classifyPublishFailure(error: unknown): PublishFailureClass {
+  // Refused before any write; a later sync could never land it.
+  if (isNoPageEditPermissionError(error)) return 'refused';
   if (provesNoCreatePermission(error)) return 'commit-failed-permission';
   const e: any = error;
   const raw = e?.status ?? e?.statusCode ?? e?.responseHttpStatus;

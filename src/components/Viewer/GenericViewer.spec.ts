@@ -164,17 +164,18 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
 enableAutoUnmount(afterEach)
 
 const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
+type ViewerWrapper = ReturnType<typeof mountViewer>
 
 // The bottom pill is gone (staged header, 2026-10): its actions live in the
 // header More (⋯) menu. Opens it and returns the menu item with that label.
-async function openMoreMenu(wrapper: ReturnType<typeof mount>) {
+async function openMoreMenu(wrapper: ViewerWrapper) {
   await wrapper.find('.viewer-act-more .overflow-menu-trigger').trigger('click')
   await wrapper.vm.$nextTick()
 }
-function moreMenuLabels(wrapper: ReturnType<typeof mount>) {
+function moreMenuLabels(wrapper: ViewerWrapper) {
   return wrapper.findAll('.viewer-act-more [role="menuitem"]').map(item => item.text())
 }
-async function clickMoreItem(wrapper: ReturnType<typeof mount>, label: string, { clearAnalytics = false } = {}) {
+async function clickMoreItem(wrapper: ViewerWrapper, label: string, { clearAnalytics = false } = {}) {
   await openMoreMenu(wrapper)
   if (clearAnalytics) vi.mocked(trackAnalyticsEvent).mockClear()
   const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === label)
@@ -1099,6 +1100,38 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // #1608 F2: Graph, OpenAPI and Embed viewers mount before their content
+  // arrives (bootstrapForgeViewer sets 'loading', then fetches). The row
+  // painted then lacks page nav, zoom and Edit, and is laid out again when
+  // they arrive, so a More menu opened on it ends up past the frame edge.
+  describe('header actions before the content arrives (#1608 F2)', () => {
+    afterEach(() => { store.state.diagramLoadComplete = false })
+
+    it('holds the actions while the viewer content is loading, and shows them when it arrives', async () => {
+      store.state.viewerLoadState = 'loading'
+      store.state.diagramLoadComplete = false
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).toContain('viewer-frame--content-pending')
+      store.state.diagramLoadComplete = true
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+
+    it.each([
+      ['a content load that failed', 'failed_with_source', false],
+      ['content from the cache, before the state is set', 'loading', true],
+      ['a ready viewer', 'ready', false],
+      ['a surface that never loads through the viewer bootstrap', null, false],
+    ] as const)('shows the actions for %s', async (_name, state, complete) => {
+      store.state.viewerLoadState = state
+      store.state.diagramLoadComplete = complete
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+  })
+
   // viewer_source_opened must say where the panel was opened. The surface
   // property stays 'viewer' in both places (existing reports filter on it),
   // so the split lives in is_fullscreen.
@@ -1523,6 +1556,21 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/const root = this\.\$refs\.viewerRoot;[\s\S]*?headerResizeObserver\.observe\(root\)/)
     })
 
+    // #1600 redo: on an embed page the fit-content frame grew past the column
+    // with a wide diagram; the row's right edge then always read as past the
+    // column and Edit, Fullscreen and zoom left for More, so E2E could not find
+    // Edit. A focused control can also scroll the clipped row. The decision
+    // reads widths only, in one pass, with no per-frame loop state.
+    it('decides the header row from widths, never from where the rendered row ends', () => {
+      const body = source.slice(source.indexOf('    updateHeaderStage() {'), source.indexOf('    moreMenuZoom(label) {'))
+      expect(body).toContain('pickHeaderRow(')
+      // #1608 F1: overflow only where the frame clips the row.
+      expect(body).toContain('clipsRow: this.isWide')
+      expect(body).not.toMatch(/getBoundingClientRect\(\)\.(right|left)/)
+      expect(body).not.toMatch(/scheduleHeaderLayout\(false\)/)
+      expect(source).not.toMatch(/headerOverflow\b|stepOverflow/)
+    })
+
     // F13 (PR #1575 user test): docking the comments list narrows the surface
     // but not the viewer, so the stage was not measured again and the title
     // was cut to "Checkout sequ…" while the actions kept their labels.
@@ -1617,7 +1665,7 @@ describe('GenericViewer (chrome-less)', () => {
         expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
       })
 
-      it('read-only reader at stage 4: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
+      it('read-only reader with Comment in More: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
         const entry = fakeComments({ canComment: false })
         headerComments.value = entry
         const wrapper = mountViewer()
@@ -1740,7 +1788,8 @@ describe('GenericViewer (chrome-less)', () => {
       it('the header measures again once the Comment button is in the row', async () => {
         headerComments.value = fakeComments()
         const frames = manualFrames()
-        const wrapper = mountViewer()
+        // A wide frame clips the row at the column, so it can overflow (#1608).
+        const wrapper = mount(GenericViewer, { props: { wide: true }, global: { plugins: [store] } })
         mounted.push(wrapper)
         await vi.dynamicImportSettled()
         await flushPromises()
@@ -1758,7 +1807,8 @@ describe('GenericViewer (chrome-less)', () => {
           wrapper.findComponent({ name: 'DiagramCommentEntry' }).vm.$emit('ready')
           await flushPromises()
           frames.run()
-          expect(vm.headerStage).toBe(4)
+          // The overflow: the first control that moves into More is Comment.
+          expect(vm.headerSpilled[0]).toBe('comment')
         } finally {
           frames.restore()
           ctx.mockRestore()
@@ -1768,7 +1818,7 @@ describe('GenericViewer (chrome-less)', () => {
 
       // Decision msg_31051e55c319: where even stage 3 overflows (graph with
       // pages below ~330px) the Comment entry moves into More.
-      it('stage 4: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
+      it('overflow: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
         headerComments.value = fakeComments()
         const wrapper = mountViewer()
         mounted.push(wrapper)
@@ -1776,7 +1826,9 @@ describe('GenericViewer (chrome-less)', () => {
         await flushPromises()
         const vm = wrapper.vm as any
         expect(vm.moreMenuEntries).not.toContain('comment')
-        vm.headerStage = 4
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
         await flushPromises()
         expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
         expect(vm.moreMenuEntries[0]).toBe('comment')
@@ -1953,9 +2005,9 @@ describe('GenericViewer (chrome-less)', () => {
         }
       })
 
-      // Same decision: in comment mode the More item (stage 4) reads "Cancel
+      // Same decision: in comment mode the More item (Comment moved into More) reads "Cancel
       // comment" and choosing it ends comment mode, like Esc.
-      it('stage 4 in comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
+      it('Comment in More, comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
         const comments = fakeComments()
         headerComments.value = comments
         const wrapper = mountViewer()
@@ -1963,7 +2015,9 @@ describe('GenericViewer (chrome-less)', () => {
         await vi.dynamicImportSettled()
         await flushPromises()
         const vm = wrapper.vm as any
-        vm.headerStage = 4
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
         comments.state.placing = true
         await flushPromises()
         expect(vm.moreMenuItemLabel('comment')).toBe('Cancel comment')
@@ -1978,11 +2032,11 @@ describe('GenericViewer (chrome-less)', () => {
         expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
       })
 
-      // N7 (round-2 user test, Graph at 320px): at stage 4 the Comment entry is
+      // N7 (round-2 user test, Graph at 320px): once the overflow moved the Comment entry into More it is
       // in More, so in comment mode no Leave button showed; only the hint's
       // "Esc" told the way out. In comment mode the active Comment button takes
       // More's 28px slot (More only cancels then); the count stays in the list.
-      it('stage 4 in comment mode: the Leave button replaces More in the row, at the same width', async () => {
+      it('Comment in More, comment mode: the Leave button replaces More in the row, at the same width', async () => {
         const comments = fakeComments()
         headerComments.value = comments
         const wrapper = mountViewer()
@@ -1990,7 +2044,9 @@ describe('GenericViewer (chrome-less)', () => {
         await vi.dynamicImportSettled()
         await flushPromises()
         const vm = wrapper.vm as any
-        vm.headerStage = 4
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
         await flushPromises()
         expect(wrapper.find('.viewer-top-actions [data-testid="comment-trigger"]').exists()).toBe(false)
         expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(true)
@@ -2037,6 +2093,12 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/\.viewer-top-actions \{[^}]*flex-shrink: 0;/)
     })
 
+    // #1600: in a 221 px Mermaid macro the inline layout survey's three
+    // buttons (Refined, Original, No preference) held the frame at 258 px.
+    it('wraps the inline layout survey buttons instead of widening the frame', () => {
+      expect(source).toMatch(/\.magic-inline-survey-options \{[^}]*flex-wrap: wrap;/)
+    })
+
     it('gives every action the hooks the stage rules target, and a visible name once icon-only', async () => {
       store.commit('updateDiagramType', DiagramType.Sequence)
       const wrapper = mountViewer()
@@ -2077,6 +2139,104 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       expect(wrapper.find('[data-testid="view-source-panel"]').exists()).toBe(true)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith('viewer_source_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
+    })
+
+    // #1600: at 221 px the row still overflowed at stage 3 and the frame cut
+    // off More's neighbours. Spill moves Edit, then Refined, then Fullscreen.
+    // #1608: from the right end of the row, so Edit stays while main keeps it reachable.
+    it('moves Fullscreen and then Edit out of the row and into the top of More when the row overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 1
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBe('1')
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Fullscreen', 'Source'])
+
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(moreMenuLabels(wrapper).slice(0, 3)).toEqual(['Edit', 'Fullscreen', 'Source'])
+    })
+
+    it('runs Edit and Fullscreen from More once they have moved there', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      const emit = vi.spyOn(EventBus, '$emit')
+      await clickMoreItem(wrapper, 'Edit')
+      expect(emit).toHaveBeenCalledWith('edit')
+      emit.mockRestore()
+      await clickMoreItem(wrapper, 'Fullscreen', { clearAnalytics: true })
+      expect(trackAnalyticsEvent).toHaveBeenCalledWith('fullscreen_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
+    })
+
+    it('keeps every control in the row when nothing overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBeUndefined()
+    })
+
+    // Round 4 (A4): moved controls come first, then the diagram type's own
+    // items (the relationship-highlights switch), then the existing items.
+    it('lists moved controls above the diagram type\'s own More items', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(GenericViewer, {
+        attachTo: document.body,
+        global: { plugins: [store] },
+        slots: {
+          default: '<div class="diagram-stub">diagram</div>',
+          'viewer-more-menu-start': '<template #viewer-more-menu-start><button type="button" role="menuitemcheckbox" class="overflow-menu-item lead-item">Relationship highlights</button></template>',
+        },
+      }) as unknown as ViewerWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 1
+      await wrapper.vm.$nextTick()
+      await openMoreMenu(wrapper)
+      const items = wrapper.findAll('.viewer-act-more .overflow-menu-item').map(i => i.text())
+      expect(items.slice(0, 3)).toEqual(['Fullscreen', 'Relationship highlights', 'Source'])
+    })
+
+    // Round 4 (A1): the zoom buttons are the last controls to move; More stays.
+    it('moves the zoom buttons into More last and runs them from there', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(GenericViewer, { attachTo: document.body, global: { plugins: [store] } }) as unknown as ViewerWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      const target = wrapper.find('.viewer-header-zoom').element as HTMLElement
+      const zoomIn = document.createElement('button')
+      zoomIn.setAttribute('aria-label', 'Zoom in')
+      const onZoomIn = vi.fn()
+      zoomIn.addEventListener('click', onZoomIn)
+      target.appendChild(zoomIn)
+      ;(wrapper.vm as any).headerZoomWidth = 64
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-header-zoom').classes()).toContain('viewer-header-zoom--spilled')
+      expect(wrapper.find('.viewer-act-more').exists()).toBe(true)
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper).slice(0, 5)).toEqual(['Edit', 'Fullscreen', 'Zoom in', 'Zoom out', 'Source'])
+      const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === 'Zoom in')
+      await item!.trigger('click')
+      expect(onZoomIn).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -3214,19 +3374,45 @@ describe('GenericViewer (chrome-less)', () => {
           'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
       })
 
-      it('does not pin the button for a reader in the treatment arm', async () => {
+      it('does not pin the button for a reader in the treatment arm; a cached answer puts it before More from the start', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(false)
+        localStorage.setItem('zenuml.mcpCanEditPage:42:acct-1', JSON.stringify({ v: false, at: Date.now() }))
         const wrapper = mountViewer()
+        const row = () => [...wrapper.find('.viewer-top-actions').element.children]
+        const btn = () => wrapper.find('[data-testid="connect-mcp-btn"]')
+        // Before any layout or request: already in its usual place.
+        await wrapper.vm.$nextTick()
+        expect(row().indexOf(btn().element)).toBeLessThan(row().indexOf(wrapper.find('.viewer-act-more').element))
         await settleLayout()
-        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
-        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
-        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        // In its usual place, before More.
-        const row = [...wrapper.find('.viewer-top-actions').element.children]
-        expect(row.indexOf(btn.element)).toBeLessThan(row.indexOf(wrapper.find('.viewer-act-more').element))
+        expect(canEditPage).not.toHaveBeenCalled()
+        expect(btn().find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn().classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        expect(row().indexOf(btn().element)).toBeLessThan(row().indexOf(wrapper.find('.viewer-act-more').element))
         expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
       })
+
+      // #1608 F3: the button used to render mid-row, then move to the end
+      // when the answer came (150-600 ms after load), so an Edit click aimed
+      // at Edit landed on Fullscreen. The end is now taken from the first
+      // render; only the pin waits for the answer.
+      for (const editable of [true, false]) {
+        it(`takes the end place before the edit answer, so nothing moves when it is ${editable}`, async () => {
+          localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+          let answer!: (v: boolean) => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+          const wrapper = mountViewer()
+          await wrapper.vm.$nextTick()
+          const order = () => [...wrapper.find('.viewer-top-actions').element.children].map((e) => e.className).join('|')
+          const before = order()
+          const row = [...wrapper.find('.viewer-top-actions').element.children]
+          const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+          expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
+          answer(editable)
+          await settleLayout()
+          expect(order().replace(/ viewer-act-connect-mcp--pinned/, '')).toBe(before)
+          expect(wrapper.find('[data-testid="connect-mcp-btn"]').classes().includes('viewer-act-connect-mcp--pinned')).toBe(editable)
+        })
+      }
 
       it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')

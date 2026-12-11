@@ -25,7 +25,7 @@
     </template>
 
     <template v-else>
-      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage">
+      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--content-pending': contentPending, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage" :data-spill="!isFullscreenMode && headerSpill ? headerSpill : null">
         <!-- viewer-body is a plain wrapper (no layout of its own) unless the
              Fullscreen Connect rail is showing, in which case it becomes a
              two-column flex row — see .viewer-body--with-agent-rail below. -->
@@ -144,7 +144,7 @@
               <!-- Inline Refined toggle (staged header): one pressed/unpressed
                    button instead of Fullscreen's two-segment switch. Same
                    availability gate. Stays visible at rest while pressed. -->
-              <button v-if="showInlineRefined" type="button" class="viewer-refined-toggle"
+              <button v-if="showInlineRefined && !headerSpilled.includes('refined')" type="button" class="viewer-refined-toggle"
                 :class="{ 'viewer-refined-toggle--pressed': magicActive }"
                 data-testid="magic-toggle" aria-label="Refined layout"
                 :disabled="!magicActive && (!diagram?.magic || magicPending)"
@@ -181,7 +181,7 @@
                   @click="magicActive && toggleMagic('manual')">Original<span class="viewer-version-long"> layout</span></button>
               </div>
               <span v-if="isFullscreenMode && diagramType === 'mermaid' && (magicAvailable || magicActive)" class="viewer-header-sep" aria-hidden="true"></span>
-              <span :ref="setZoomHeaderTarget" class="viewer-header-zoom"></span>
+              <span :ref="setZoomHeaderTarget" class="viewer-header-zoom" :class="{ 'viewer-header-zoom--spilled': headerSpilled.includes('zoom') }"></span>
               <!-- View Source (#333): visible to ALL viewers, including users without
                    edit permission. Text types only (sequence / mermaid / plantuml / markdown / openapi). -->
               <button
@@ -219,13 +219,16 @@
                    reveals on hover like the rest of the header. Fullscreen
                    always labels it. Tooltip and accessible name say
                    "Connect MCP". -->
-              <!-- The button test's pinned button (connectMcpPinned) renders at the
-                   right end of the row instead: visible at rest
+              <!-- The button test's treatment arm renders it at the right end of
+                   the row instead (connectMcpAtEnd): pinned, visible at rest
                    while its neighbours are hidden, it would otherwise float
-                   mid-row. Moved in the DOM, not with CSS order, so Tab still
-                   follows what is seen. -->
+                   mid-row. The arm is known at first paint, the edit answer
+                   is not, so the place is taken from the start and only the
+                   pin waits for the answer: nothing moves under a click
+                   (#1608 F3). Moved in the DOM, not with CSS order, so Tab
+                   still follows what is seen. -->
               <button
-                v-if="showAgentLinkConnect && !connectMcpPinned"
+                v-if="showAgentLinkConnect && !connectMcpAtEnd"
                 v-bind="connectMcpButtonAttrs"
                 @click="openConnectMcpDialog('toolbar')"
               >
@@ -242,20 +245,29 @@
                        relationship-highlights switch, design "Viewer Header
                        Highlight Analysis" 1e), then the standard entries. The
                        slot receives close() so an item can shut the menu. -->
-                  <template v-if="$slots['viewer-more-menu-start']">
+                  <!-- When controls moved into More they lead, and the slot sits
+                       at the 'type-items' entry after them (#1600 round 4, A4). -->
+                  <template v-if="$slots['viewer-more-menu-start'] && !moreMenuEntries.includes('type-items')">
                     <slot name="viewer-more-menu-start" :close="close"></slot>
                     <div role="separator" class="overflow-menu-separator"></div>
                   </template>
                   <template v-for="(item, index) in moreMenuEntries" :key="`${item}-${index}`">
                     <div v-if="item === 'separator'" role="separator" class="overflow-menu-separator"></div>
+                    <template v-else-if="item === 'type-items'">
+                      <template v-if="$slots['viewer-more-menu-start']">
+                        <slot name="viewer-more-menu-start" :close="close"></slot>
+                        <div role="separator" class="overflow-menu-separator"></div>
+                      </template>
+                    </template>
                     <button
                       v-else
                       type="button"
-                      role="menuitem"
+                      :role="item === 'refined' ? 'menuitemcheckbox' : 'menuitem'"
+                      :aria-checked="item === 'refined' ? (magicActive ? 'true' : 'false') : null"
                       tabindex="-1"
                       class="overflow-menu-item"
                       :data-testid="`more-menu-${item}`"
-                      :disabled="item === 'debug' && isDownloadingDebug"
+                      :disabled="moreMenuItemDisabled(item)"
                       @click="onMoreMenuSelect(item, close)"
                     >
                       <span class="overflow-menu-item-icon">
@@ -264,25 +276,29 @@
                         </svg>
                       </span>
                       <span>{{ moreMenuItemLabel(item) }}</span>
+                      <!-- Refined keeps its pressed state as a check mark (#1600). -->
+                      <svg v-if="item === 'refined' && magicActive" class="overflow-menu-item-check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m4.5 12.75 6 6 9-13.5" />
+                      </svg>
                     </button>
                   </template>
                 </template>
               </OverflowMenu>
               <!-- Also disabled while a title rename PUT is in flight: the modal would boot on the pre-rename body and its later save would reinstate the old title. -->
-              <button v-if="showEdit && !isFullscreenMode" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
+              <button v-if="showEdit && !isFullscreenMode && !headerSpilled.includes('edit')" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                 </svg>
                 <span class="viewer-btn-label">Edit</span>
               </button>
-              <button v-if="!isFullscreenMode" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
+              <button v-if="!isFullscreenMode && !headerSpilled.includes('fullscreen')" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
                 </svg>
                 <span class="viewer-btn-label">Fullscreen</span>
               </button>
               <button
-                v-if="showAgentLinkConnect && connectMcpPinned"
+                v-if="showAgentLinkConnect && connectMcpAtEnd"
                 v-bind="connectMcpButtonAttrs"
                 @click="openConnectMcpDialog('toolbar')"
               >
@@ -293,7 +309,7 @@
               </button>
               <!-- Diagram comments (Figma 07.10): last in the row, visible at
                    rest, fixed width; the title truncates first. -->
-              <DiagramCommentEntry v-if="commentEntry && (headerStage < 4 || leaveInMoreSlot)" :store="commentEntry" :compact="headerStage >= 2" :hide-count="leaveInMoreSlot" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
+              <DiagramCommentEntry v-if="commentEntry && (!headerSpilled.includes('comment') || leaveInMoreSlot)" :store="commentEntry" :compact="headerStage >= 2" :hide-count="leaveInMoreSlot" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
             </div>
           </div>
 
@@ -563,7 +579,7 @@ import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
-import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
+import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached, cachedCanEditPage } from '@/composables/agentLink/mcpButtonExperiment'
 import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
@@ -602,7 +618,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, overflowHeaderStages, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, moreMenuItems, overflowSteps, pickHeaderRow, resolveOverflow, spillOrder } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -662,6 +678,12 @@ const ICON_PATHS = {
 };
 const MORE_MENU_META = {
   'comment': { label: 'Comment', icon: ICON_PATHS.comment },
+  // Spilled from an overflowing row (#1600); same icons as their buttons.
+  'refined': { label: 'Refined', icon: 'm4.5 19.5 11-11 2 2-11 11a1.4 1.4 0 0 1-2-2Z M18 2l.55 1.75L20.3 4.3l-1.75.55L18 6.6l-.55-1.75-1.75-.55 1.75-.55L18 2ZM21 10l.35 1.15L22.5 11.5l-1.15.35L21 13l-.35-1.15-1.15-.35 1.15-.35L21 10Z' },
+  'edit': { label: 'Edit', icon: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10' },
+  'fullscreen': { label: 'Fullscreen', icon: 'M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15' },
+  'zoom-in': { label: 'Zoom in', icon: 'M5 12h14M12 5v14' },
+  'zoom-out': { label: 'Zoom out', icon: 'M5 12h14' },
   'source': { label: 'Source', icon: ICON_PATHS.code },
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
@@ -690,6 +712,11 @@ export default {
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
     // header, and what besides hover keeps its actions revealed.
     headerStage: 0,
+    // Controls (spillOrder) moved into More because the row overflows the
+    // frame even at the last stage (#1600).
+    headerSpill: 0,
+    // Measured width of the inline zoom buttons; 0 when the type has none.
+    headerZoomWidth: 0,
     // Width the title gets at that stage. It caps the title, because on a
     // fit-content frame an uncapped nowrap title is the header's min-content
     // and would widen the card past the page column.
@@ -723,6 +750,8 @@ export default {
     // Button test, treatment arm: can this person edit the page? null until
     // Confluence answers (or for the control arm, which never asks).
     connectMcpCanEditPage: null,
+    // The end place taken before the edit answer (connectMcpAtEnd).
+    connectMcpEndReserved: false,
     connectMcpShownTracked: false,
     // Set on unmount so a shown event still waiting for the header layout
     // is dropped instead of reporting a viewer that no longer exists.
@@ -746,7 +775,7 @@ export default {
     // the prompt's author-match check needs no extra context round-trip of
     // its own. null until resolved / on any resolve failure — the prompt
     // fails closed (no accountId, no match, no render).
-    currentAccountId: null,
+    currentAccountId: window.forgeGlobal?.forgeContext?.accountId ?? null,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -795,7 +824,7 @@ export default {
         fitControls: computed(() => this.isFullscreenMode),
         changed: async () => {
           await this.$nextTick();
-          this.scheduleHeaderLayout();
+          this.updateHeaderStage();
         },
       },
     };
@@ -834,11 +863,11 @@ export default {
     commentHint() {
       return commentModeHint(this.commentEntry);
     },
-    // N7: at stage 4 the Comment entry lives in More, so comment mode had no
+    // N7: once the overflowing row moves the Comment entry into More, comment mode had no
     // Leave button. While placing, the active button takes More's 28px slot
     // (More then only cancels); the row keeps its width.
     leaveInMoreSlot() {
-      return !!this.commentEntry?.state.placing && this.headerStage >= 4;
+      return !!this.commentEntry?.state.placing && this.headerSpilled.includes('comment');
     },
     commentHintShort() {
       return commentModeHintShort(this.commentEntry);
@@ -883,11 +912,14 @@ export default {
         connectMcpLabel: this.connectMcpLabel,
         // Flag off: no key at all, so the model and its stages stay as before.
         ...(this.commentEntry ? { comments: { count: this.commentCount, ...(this.commentEntry.canComment ? {} : { readOnly: true }) } } : {}),
+        zoom: this.headerZoomWidth > 0 && !this.isFullscreenMode,
+        zoomWidth: this.headerZoomWidth,
       };
     },
     // Anything that changes the header's content without resizing the viewer.
     headerLayoutSignature() {
-      return JSON.stringify([this.title, this.headerModel, this.showAgentLinkConnect,
+      const { zoomWidth: _zoomWidth, ...model } = this.headerModel;
+      return JSON.stringify([this.title, model, this.showAgentLinkConnect,
         this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed,
         ...(this.commentEntry ? [this.commentCount, !!this.commentHint] : [])]);
     },
@@ -900,8 +932,11 @@ export default {
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
         developer: this.developerMode,
-        comments: !!this.commentEntry,
+        spilled: this.headerSpilled,
       });
+    },
+    headerSpilled() {
+      return this.isFullscreenMode ? [] : spillOrder(this.headerModel).slice(0, this.headerSpill);
     },
     moreMenuMeta() {
       return MORE_MENU_META;
@@ -984,6 +1019,15 @@ export default {
       // A title saved before PR #1053 can be model refusal text: show the default.
       const t = visibleDiagramTitle(this.diagram?.title).trim()
       return t || DEFAULT_TITLE
+    },
+    contentPending() {
+      // #1608 F2: Graph, OpenAPI and Embed viewers mount before their content
+      // arrives (bootstrapForgeViewer: 'loading', then fetch). Page nav, zoom
+      // and Edit come with the content, so the row painted before it is laid
+      // out again on arrival, under a More menu the user may have opened.
+      // Hold the actions until the content (or its failure) is published, as
+      // the sequence-family viewers do by mounting after their load.
+      return this.viewerLoadState === 'loading' && !this.$store.state.diagramLoadComplete;
     },
     showEdit() {
       // Embeds are references to content owned elsewhere — no inline Edit; the
@@ -1131,8 +1175,16 @@ export default {
     // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
-      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
-        && this.headerStage < 3;
+      return this.connectMcpAtEnd && this.connectMcpCanEditPage === true;
+    },
+    // Where the treatment arm's button sits: the right end of the row, from
+    // the first paint, whatever the edit answer turns out to be.
+    // A cached answer (no request) is known before the first paint; without
+    // one the end is reserved until the answer comes, and kept for this
+    // load whatever it is, so nothing moves. The next load reads the cache.
+    connectMcpAtEnd() {
+      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && !!this.currentAccountId
+        && this.headerStage < 3 && (this.connectMcpCanEditPage === true || this.connectMcpEndReserved);
     },
     viewSourceCode() {
       return getCodeFromDiagram(this.diagram, this.diagramType) || '';
@@ -1281,6 +1333,9 @@ export default {
       async handler(query) {
         if (!query || this.connectMcpCanEditPage !== null) return;
         if (!query.pageId) { this.connectMcpCanEditPage = false; return; }
+        const cached = cachedCanEditPage(query.pageId, query.accountId);
+        if (cached !== null) { this.connectMcpCanEditPage = cached; return; }
+        this.connectMcpEndReserved = true;
         const editable = await canEditPageCached(query.pageId, query.accountId, canEditPage);
         if (!this.connectMcpUnmounted) this.connectMcpCanEditPage = editable;
       },
@@ -1297,7 +1352,10 @@ export default {
       this.clearMagicHighlights();
       if (this.magicActive) this.$nextTick(this.installMagicHighlights);
     },
-    headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
+    headerLayoutSignature() { this.$nextTick(this.updateHeaderStage); },
+    // The pinned Connect MCP button changes the row's width without a
+    // trigger main reacts to.
+    connectMcpPinned() { this.$nextTick(this.updateHeaderStage); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     diagramType() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     'diagram.magic'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1984,7 +2042,10 @@ export default {
       if (sidebar) this.headerResizeObserver.observe(sidebar);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
-      this.$nextTick(this.scheduleHeaderLayout);
+      // Decide before the first paint (#1608 F2): the row a reader can see
+      // or click is the decided row from its first frame. The resize
+      // observer and fonts still schedule a frame for later changes.
+      this.$nextTick(this.updateHeaderStage);
     },
     scheduleHeaderLayout() {
       if (this.headerLayoutFrame) return;
@@ -2000,10 +2061,16 @@ export default {
       }
       return this.headerCanvasContext;
     },
-    // Picks the smallest collapse stage at which the title shows enough of
-    // itself (viewerHeaderLayout.ts). Only the stage-dependent controls are
-    // modelled; everything else in the row is read off the DOM as it stands,
-    // so chips, Connect and slot actions are accounted for exactly.
+    // Main's title rule picks the stage (viewerHeaderLayout.ts). Only the
+    // stage-dependent controls are modelled; everything else in the row is
+    // read off the DOM as it stands, so chips, Connect and slot actions are
+    // accounted for exactly. Then, in the same pass, the overflow level
+    // (#1600): if the row's widths do not fit the column at main's stage,
+    // the stages left, then Edit, Refined, Fullscreen and zoom move into
+    // More, as few as make them fit. The decision reads widths only, never
+    // where the rendered row ends (an embed frame with a wide diagram ends
+    // past the column; a focused control scrolls the clipped row), so it is
+    // the same from the first frame on, whatever the row shows now.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
       const root = this.$refs.viewerRoot;
@@ -2022,6 +2089,12 @@ export default {
       if (!column) return; // detached, or a layout-less test DOM
       const ctx = this.headerTextContext();
       if (!ctx) return;
+      // The zoom buttons' width, read while they are in the row.
+      const zoomEl = this.zoomHeaderTarget;
+      if (zoomEl && !this.headerSpilled.includes('zoom')) {
+        const zoomWidth = zoomEl.childElementCount ? Math.round(zoomEl.getBoundingClientRect().width) : 0;
+        if (zoomWidth !== this.headerZoomWidth) this.headerZoomWidth = zoomWidth;
+      }
       const edgeStyle = getComputedStyle(edge);
       const titleStyle = getComputedStyle(titleEl);
       const titleFont = `${titleStyle.fontWeight} ${titleStyle.fontSize} ${titleStyle.fontFamily}`;
@@ -2035,42 +2108,60 @@ export default {
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width
         - (hintEl ? hintEl.getBoundingClientRect().width + (parseFloat(getComputedStyle(area).columnGap) || 0) : 0));
       const model = this.headerModel;
-      const measuredActions = actions.getBoundingClientRect().width;
-      const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
-      const titleSpaceAt = (s) => column - chrome - titleNeighbours
-        - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel));
-      // Comment mode: the hint replaces the title and truncates on its own;
-      // the controls keep the stage they had so nothing moves under the
-      // pointer (Figma 07.10), as long as the row fits. If it stops fitting
-      // (the list docks, the first comment adds a count) the header moves up
-      // to the first stage that fits, never down. Re-picked when it ends.
+      // The width of everything in the row that is not modelled: the same
+      // at every stage and spill, so the passes agree whatever row is shown.
+      const unmodelled = actions.getBoundingClientRect().width
+        - controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
+      const rowInputs = {
+        title: this.title,
+        model,
+        measureTitle,
+        measureLabel,
+        column,
+        fixed: chrome + titleNeighbours + unmodelled,
+        edgePaddingRight: parseFloat(edgeStyle.paddingRight) || 0,
+        clipsRow: this.isWide,
+      };
+      // Comment mode (#1575, Figma 07.10): the hint replaces the title and
+      // truncates on its own; the controls keep the row they had so nothing
+      // moves under the pointer, as long as the narrowest hint form (icon +
+      // "Esc") fits. If it stops fitting (the list docks, the first comment
+      // adds a count) the row goes up overflow levels until it fits, never
+      // down. Re-picked when comment mode ends (the hint is in the layout
+      // signature).
       if (this.commentHint) {
-        // "Fits" includes room for the narrowest hint form (icon + "Esc").
         const measureHint = (text) => measureLabel(text, 13);
         const hintFloor = HINT_ICON_WIDTH(measureHint);
-        if (titleSpaceAt(this.headerStage) < hintFloor) {
-          const later = [...Array(maxHeaderStage(model) + 1).keys(), ...overflowHeaderStages(model)]
-            .filter(s => s > this.headerStage);
-          if (later.length) this.headerStage = later.find(s => titleSpaceAt(s) >= hintFloor) ?? later[later.length - 1];
+        const spaceAt = (s, n) => column - rowInputs.fixed - controlsWidth(model, s, measureLabel, n);
+        if (spaceAt(this.headerStage, this.headerSpill) < hintFloor) {
+          const mainStage = pickHeaderRow({ ...rowInputs, clipsRow: false }).stage;
+          const max = overflowSteps(model, mainStage);
+          const levels = [...Array(max + 1).keys()].map(level => resolveOverflow(model, mainStage, level));
+          const current = levels.findIndex(r => r.stage === this.headerStage && r.spill === this.headerSpill);
+          const later = levels.slice(current + 1);
+          const up = later.find(r => spaceAt(r.stage, r.spill) >= hintFloor) ?? later[later.length - 1];
+          if (up) {
+            this.headerStage = up.stage;
+            this.headerSpill = up.spill;
+          }
         }
         // The visible hint takes the widest form that fits, or none; never clipped.
-        const space = Math.max(0, Math.floor(titleSpaceAt(this.headerStage)));
+        const space = Math.max(0, Math.floor(spaceAt(this.headerStage, this.headerSpill)));
         const form = pickCommentHintForm(space, this.commentHint, this.commentHintShort, measureHint);
         if (form !== this.commentHintForm) this.commentHintForm = form;
         return;
       }
-      const { stage, titleSpace } = pickHeaderStage({
-        title: this.title,
-        maxStage: maxHeaderStage(model),
-        // Comments on: while even the last stage overflows, Connect MCP
-        // (no-Source types, stage 3), then the Comment entry
-        // (stage 4) move into More instead of running past the edge.
-        overflowStages: overflowHeaderStages(model),
-        measureTitle,
-        titleSpaceAt,
-      });
+      // Main's stage, then, where the frame clips the row, the overflow level
+      // (pickHeaderRow). A wide (100%) frame clips at the column; an auto
+      // frame is fit-content and grows with the row while the page scrolls
+      // sideways, so main's row is reachable there and stays.
+      const { stage, spill, titleSpace } = pickHeaderRow(rowInputs);
       if (stage !== this.headerStage) this.headerStage = stage;
+      if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;
+    },
+    moreMenuZoom(label) {
+      this.zoomHeaderTarget?.querySelector(`button[aria-label="${label}"]`)?.click();
     },
     onHeaderFocusIn() {
       this.headerFocusWithin = true;
@@ -2091,7 +2182,7 @@ export default {
     },
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
-    // "Comment (N)" when stage 4 moves the Comment entry into More.
+    // "Comment (N)" when the overflowing row moves the Comment entry into More.
     // In comment mode it cancels, like Esc (Conf App division, 2026-12-11).
     moreMenuItemLabel(item) {
       if (item !== 'comment' || !this.commentEntry) return MORE_MENU_META[item].label;
@@ -2099,6 +2190,16 @@ export default {
       if (this.commentEntry.state.placing) return 'Cancel comment';
       const base = this.commentEntry.setup.pins && this.commentEntry.canComment ? 'Comment' : 'Comments';
       return this.commentCount > 0 ? `${base} (${this.commentCount})` : base;
+    },
+    moreMenuItemDisabled(item) {
+      if (item === 'debug') return this.isDownloadingDebug;
+      if (item === 'edit') return !!this.editDisabledReason || this.isSavingRename;
+      if (item === 'refined') return !this.magicActive && (!this.diagram?.magic || this.magicPending);
+      if (item === 'zoom-in' || item === 'zoom-out') {
+        const button = this.zoomHeaderTarget?.querySelector(`button[aria-label="${MORE_MENU_META[item].label}"]`);
+        return !!button?.disabled;
+      }
+      return false;
     },
     onMoreMenuSelect(item, close) {
       const where = 'header_more_menu';
@@ -2111,8 +2212,14 @@ export default {
           else if (store) store.state.listOpen = !store.state.listOpen;
           return;
         }
+        case 'edit': close(); this.edit(); return;
+        case 'refined': close(); this.toggleMagic('manual'); return;
+        case 'fullscreen': close(); this.fullscreen({ actionLocation: where }); return;
         case 'source': close(); this.openViewSource(where); return;
         case 'connect-mcp': close(); this.openConnectMcpDialog(where); return;
+        // The menu stays open so the reader can zoom again.
+        case 'zoom-in': this.moreMenuZoom('Zoom in'); return;
+        case 'zoom-out': this.moreMenuZoom('Zoom out'); return;
         case 'copy-diagram-link': this.copyDeeplink(where); close(); return;
         case 'export-png': close(); this.openExport(where); return;
         case 'versions': close(); this.showContentVersions(where); return;
@@ -2830,6 +2937,7 @@ export default {
    open the frame stops clipping so the menu shows whole; the header keeps the
    frame's top corners (its own radius below). */
 .viewer-frame--menu-open { overflow: visible; }
+.viewer-frame--content-pending .viewer-top-actions { visibility: hidden; }
 .viewer-frame--wide { width: 100%; }
 /* Connect MCP dialog open (inline): the dialog overlays .viewer-frame, so give
    the frame room for it. Inline autoResize then grows the Forge iframe; the
@@ -3373,7 +3481,7 @@ export default {
   color: var(--magic-text);
   font-size: 12px;
 }
-.magic-inline-survey-options { display: flex; align-items: center; gap: 6px; }
+.magic-inline-survey-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .magic-inline-survey button { font-family: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .magic-inline-survey-thanks { color: var(--magic-text-soft); }
 
@@ -3465,31 +3573,22 @@ export default {
 .viewer-frame[data-stage="1"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="3"] .viewer-act-edit .viewer-btn-label,
-.viewer-frame[data-stage="4"] .viewer-act-edit .viewer-btn-label,
 .viewer-frame[data-stage="1"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="3"] .viewer-refined-toggle .viewer-btn-label,
-.viewer-frame[data-stage="4"] .viewer-refined-toggle .viewer-btn-label,
 .viewer-frame[data-stage="2"] .viewer-act-fullscreen .viewer-btn-label,
-.viewer-frame[data-stage="3"] .viewer-act-fullscreen .viewer-btn-label,
-.viewer-frame[data-stage="4"] .viewer-act-fullscreen .viewer-btn-label { display: none; }
+.viewer-frame[data-stage="3"] .viewer-act-fullscreen .viewer-btn-label { display: none; }
 .viewer-frame[data-stage="1"] .viewer-act-edit,
 .viewer-frame[data-stage="2"] .viewer-act-edit,
 .viewer-frame[data-stage="3"] .viewer-act-edit,
-.viewer-frame[data-stage="4"] .viewer-act-edit,
 .viewer-frame[data-stage="2"] .viewer-act-fullscreen,
-.viewer-frame[data-stage="3"] .viewer-act-fullscreen,
-.viewer-frame[data-stage="4"] .viewer-act-fullscreen { width: 28px; padding: 0; }
+.viewer-frame[data-stage="3"] .viewer-act-fullscreen { width: 28px; padding: 0; }
 .viewer-frame[data-stage="1"] .viewer-refined-toggle,
 .viewer-frame[data-stage="2"] .viewer-refined-toggle,
-.viewer-frame[data-stage="3"] .viewer-refined-toggle,
-.viewer-frame[data-stage="4"] .viewer-refined-toggle { padding: 0; }
+.viewer-frame[data-stage="3"] .viewer-refined-toggle { padding: 0; }
 .viewer-frame[data-stage="3"] .viewer-act-source,
-.viewer-frame[data-stage="4"] .viewer-act-source,
 .viewer-frame[data-stage="3"] .viewer-act-connect-mcp,
-.viewer-frame[data-stage="4"] .viewer-act-connect-mcp,
-.viewer-frame[data-stage="3"] .viewer-act-sep,
-.viewer-frame[data-stage="4"] .viewer-act-sep { display: none; }
+.viewer-frame[data-stage="3"] .viewer-act-sep { display: none; }
 
 /* ----- Fullscreen header actions -----------------------------------------
    Labels by viewport (the modal is the viewport): >= 1280px every action is
@@ -3679,6 +3778,9 @@ export default {
 <style scoped>
 .viewer-header-zoom { display: inline-flex; flex: 0 0 auto; }
 .viewer-header-zoom:empty { display: none; }
+/* The row overflowed even without Edit, Refined and Fullscreen: the zoom
+   buttons run from More (#1600 round 4). */
+.viewer-header-zoom--spilled { display: none; }
 .viewer-frame--fullscreen .viewer-title-area { flex: 1 1 auto; }
 .viewer-frame--fullscreen .viewer-top-actions { gap: 6px; }
 .viewer-frame--fullscreen .viewer-header-zoom,

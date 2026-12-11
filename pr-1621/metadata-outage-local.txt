@@ -1,0 +1,36 @@
+Before
+timeout / mapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+429 / unmapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+503 / mapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+timeout / unmapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+503 / unmapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+429 / mapped: HTTP 500, facts=0, archive=none, mapping writes=0, deadline=false
+      Tests  6 failed | 3 passed (9)
+
+After
+429 / unmapped: HTTP 200, facts=1, archive=unknown_atlassian_domain, mapping writes=0, deadline=true
+timeout / mapped: HTTP 200, facts=1, archive=current-test-site, mapping writes=0, deadline=true
+503 / unmapped: HTTP 200, facts=1, archive=unknown_atlassian_domain, mapping writes=0, deadline=true
+timeout / unmapped: HTTP 200, facts=1, archive=unknown_atlassian_domain, mapping writes=0, deadline=true
+503 / mapped: HTTP 200, facts=1, archive=current-test-site, mapping writes=0, deadline=true
+429 / mapped: HTTP 200, facts=1, archive=current-test-site, mapping writes=0, deadline=true
+correct row: archive=current-test-site, instance refreshed=true
+stale row: archive=current-test-site, instance refreshed=true
+no row: archive=current-test-site, instance refreshed=true
+      Tests  9 passed (9)
+
+Real local Workers runtime at the deployed compatibility date
+slow-headers { aborted: true, name: 'TimeoutError', ms: 754 }
+slow-body { aborted: true, name: 'TimeoutError', ms: 754 }
+
+Signed Forge relay and real in-memory SQLite with repository migrations
+{"label":"stale","metadataRequests":1,"actualFactDomain":"current-test-site","storedMapping":"current-test-site","archiveTitle":false,"relayTitle":false,"factTitle":false}
+{"condition":429,"mapping":"present","response":200,"facts":1,"archive":1,"domain":"last-known","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":1}
+{"label":"cold","metadataRequests":1,"actualFactDomain":"current-test-site","storedMapping":"current-test-site","archiveTitle":false,"relayTitle":false,"factTitle":false}
+{"condition":"timeout","mapping":"missing","response":200,"facts":1,"archive":1,"domain":"unknown_atlassian_domain","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":753}
+{"condition":429,"mapping":"missing","response":200,"facts":1,"archive":1,"domain":"unknown_atlassian_domain","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":6}
+{"condition":503,"mapping":"present","response":200,"facts":1,"archive":1,"domain":"last-known","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":2}
+{"condition":"timeout","mapping":"present","response":200,"facts":1,"archive":1,"domain":"last-known","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":755}
+{"condition":503,"mapping":"missing","response":200,"facts":1,"archive":1,"domain":"unknown_atlassian_domain","signedCloudId":true,"title":false,"mappingUnchanged":true,"elapsedMs":4}
+{"label":"stored current","metadataRequests":1,"actualFactDomain":"current-test-site","storedMapping":"current-test-site","archiveTitle":false,"relayTitle":false,"factTitle":false}
+      Tests  10 passed (10)

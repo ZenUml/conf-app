@@ -1,0 +1,31 @@
+load 1 frame 1 iframe 199
+      0ms W=199 stage=0 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=46,80 past=[] title=Untitled diagram
+      5ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    224ms W=199 stage=3 spill=None edit=True hit=True btns=['Zoom out', 'Zoom in', 'More', 'Edit', 'Fullscreen'] pos=25,57,95,129,163 past=[] title=Untitled diagram
+load 1 frame 2 iframe 199
+      0ms W=199 stage=0 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=46,80 past=[] title=Untitled diagram
+      5ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    210ms W=199 stage=2 spill=None edit=True hit=False btns=['Previous page', 'Next page', 'Zoom out', 'Zoom in', 'More', 'Edit', 'Fullscreen', 'Connect MCP'] pos=25,103,137,169,207,241,275,309 past=['Zoom in', 'More', 'Edit', 'Fullscreen', 'Connect MCP'] title=Untitled diagram
+    215ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram
+load 1 frame 3 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    199ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram
+load 2 frame 1 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    203ms W=199 stage=3 spill=None edit=True hit=True btns=['Zoom out', 'Zoom in', 'More', 'Edit', 'Fullscreen'] pos=25,57,95,129,163 past=[] title=Untitled diagram
+load 2 frame 2 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    263ms W=199 stage=2 spill=None edit=True hit=False btns=['Previous page', 'Next page', 'Zoom out', 'Zoom in', 'Connect MCP', 'More', 'Edit', 'Fullscreen'] pos=25,103,137,169,207,241,275,309 past=['Zoom in', 'Connect MCP', 'More', 'Edit', 'Fullscreen'] title=Untitled diagram
+    275ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram
+load 2 frame 3 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    203ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram
+load 3 frame 1 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    170ms W=199 stage=3 spill=None edit=True hit=True btns=['Zoom out', 'Zoom in', 'More', 'Edit', 'Fullscreen'] pos=25,57,95,129,163 past=[] title=Untitled diagram
+load 3 frame 2 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    216ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram
+load 3 frame 3 iframe 199
+      0ms W=199 stage=2 spill=None edit=False hit=False btns=['More', 'Fullscreen'] pos=124,158 past=[] title=Untitled diagram
+    159ms W=199 stage=3 spill=3 edit=False hit=False btns=['Previous page', 'Next page', 'More'] pos=46,124,158 past=[] title=Untitled diagram

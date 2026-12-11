@@ -225,7 +225,7 @@ function installSite(opts: SiteOptions = {}) {
     const ops = /^\/wiki\/api\/v2\/spaces\/(\d+)\/operations$/.exec(url);
     if (method === 'GET' && ops) {
       const canWrite = (opts.writableSpaces ?? Object.keys(spaces)).includes(ops[1]);
-      return res({ results: canWrite ? [{ operation: 'create', targetType: 'page' }] : [] });
+      return res({ operations: canWrite ? [{ operation: 'create', targetType: 'page' }] : [] });
     }
     if (method === 'GET' && url.startsWith('/wiki/api/v2/spaces?')) {
       const results = Object.entries(spaces)

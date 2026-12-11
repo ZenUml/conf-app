@@ -163,8 +163,8 @@ export async function chooseFallbackSpace() {
     .filter((s) => s.id && s.key && s.status === 'current' && TEAM_SPACE_TYPES.has(s.type))
     .slice(0, MAX_FALLBACK_CHECKS);
   for (const s of candidates) {
-    const operations = await getJson(route`/wiki/api/v2/spaces/${s.id}/operations`, 'space operations');
-    const canCreate = ((operations && operations.results) || [])
+    const capabilities = await getJson(route`/wiki/api/v2/spaces/${s.id}/operations`, 'space operations');
+    const canCreate = ((capabilities && capabilities.operations) || [])
       .some((op) => op?.operation === 'create' && op.targetType === 'page');
     if (canCreate && (await groupCanRead(s.id))) return { id: String(s.id), key: s.key };
   }

@@ -23,13 +23,13 @@ These are upper bounds, not the number of pages: Mixpanel covers 12 months only;
 ```
 scheduledTrigger sample-page-backfill-daily (Lite, Diagramly; Full and AsyncAPI strip it)
   -> samplePageBackfillFn -> sample-page.backfillHandler (handleBackfill)
-       1. kvs.get(sample-page:site)      any marker done/skipped/failed -> stop (1 KVS read)
+       1. kvs.get(sample-page:site)      done/skipped/failed -> stop (except legacy no_space below)
                                          fresh claimed/retry_pending  -> stop
        2. flag sample-page-enabled with attributes { installContext, trigger: 'backfill' }
           on only if the matched rule name contains "backfill"      -> else stop, no event
        3. runSamplePage({ trigger: 'backfill' })  (same code as the install trigger)
           claim (FAIL_IF_EXISTS) -> listing -> existing sample page -> existing usage
-          -> holdout -> create -> marker done -> sample_page_created
+          -> space fallback if needed -> holdout -> create -> marker done -> sample_page_created
 ```
 
 Forge docs (scheduled trigger, fetched 2026-12-09): invocations are "distributed in batches evenly across the interval" and "Distribution is done by installations"; the handler gets `context.installContext` and `request.context.cloudId`; there is no event payload; a thrown error is not retried; the first run is about 5 minutes after deploy. The repo already relies on per-installation runs (`lite-macro-count-daily` reads `getAppContext().installationAri`). Apps may declare five scheduled triggers; the base manifest now has five, and each variant ships at most three.
@@ -38,7 +38,8 @@ Differences from the install trigger, all inside `runSamplePage`:
 
 | Case | Install trigger | Backfill |
 |---|---|---|
-| App user sees no pages | Forge retry (up to 4), then `no_space` | `no_space` at once (an existing site has nothing to wait for) |
+| App user sees no pages | Forge retry (up to 4), then `no_space` | Run the existing-sample and existing-usage guards, then look for a usable team space |
+| No active space qualifies | `no_space` | Check up to five current team spaces by key from the first 50 current spaces. Choose the first with broad read access and permission for the app to create pages. Otherwise write terminal `no_space`. |
 | Step fails | `InvocationError`, Forge retries | marker `retry_pending` with `attempts`; the next daily tick takes over; after `MAX_RETRIES` the marker is `failed` and `sample_page_skipped reason=failed` is sent |
 | Marker `failed` | taken over by a later delivery | terminal |
 | Flag off | `sample_page_skipped reason=flag_off` | nothing sent (it would be one event per site per day) |
@@ -58,6 +59,10 @@ Events: `sample_page_created` and `sample_page_skipped` carry `trigger` = `insta
 
 No new flag. Lite has no `sample-page-enabled` flag yet and is at the 10-flag limit, so turning on Lite (new installs or backfill) first needs one Lite flag freed; that is the owner's call and is not part of this change.
 
+### Recover Diagramly batch 1
+
+After the fixed version ships, the existing `Backfill batch 1` rule lets Diagramly's scheduled trigger reopen unversioned `no_space` markers once. The old markers do not record their trigger, so the rule limits recovery to that batch. The existing sample, usage, and holdout checks still apply. If a site still has no usable space, it receives a versioned terminal marker and a new `no_space` event. No flag edits, customer IDs in code, or manual KVS writes are needed.
+
 ## Cost
 
-A site with a terminal marker: one KVS read per day. A site with no marker outside a backfill rule: one KVS read and one flag evaluation per day, no Confluence call, no event. A site in a batch runs the guards once and then has a terminal marker.
+A site with a terminal marker: one KVS read per day, except for Diagramly's unversioned `no_space` markers, which also evaluate the flag. A site with no marker outside a backfill rule: one KVS read and one flag evaluation per day, no Confluence call, no event. A site in a batch runs the guards and space selection before writing a terminal marker.

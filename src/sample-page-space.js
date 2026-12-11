@@ -31,6 +31,8 @@ const MAX_LOOKUP = 25;
 // Permission checks made, at most, after type/status filtering.
 const MAX_PERMISSION_CHECKS = 3;
 const MAX_PERMISSION_BATCHES = 4;
+const FALLBACK_LIST_LIMIT = 50;
+const MAX_FALLBACK_CHECKS = 5;
 
 class ConfluenceError extends Error {
   constructor(what, status) {
@@ -148,4 +150,23 @@ export async function chooseMostActiveSpace(now = Date.now()) {
     return { space: { id: String(s.id), key: s.key }, editors: c.editors, pagesSeen: seen };
   }
   return none;
+}
+
+// Backfill only. A quiet site's space can be useful even when no page was
+// edited recently. Key order is stable and does not depend on activity.
+export async function chooseFallbackSpace() {
+  const body = await getJson(
+    route`/wiki/api/v2/spaces?status=current&sort=key&limit=${FALLBACK_LIST_LIMIT}`,
+    'fallback spaces',
+  );
+  const candidates = ((body && body.results) || [])
+    .filter((s) => s.id && s.key && s.status === 'current' && TEAM_SPACE_TYPES.has(s.type))
+    .slice(0, MAX_FALLBACK_CHECKS);
+  for (const s of candidates) {
+    const operations = await getJson(route`/wiki/api/v2/spaces/${s.id}/operations`, 'space operations');
+    const canCreate = ((operations && operations.results) || [])
+      .some((op) => op?.operation === 'create' && op.targetType === 'page');
+    if (canCreate && (await groupCanRead(s.id))) return { id: String(s.id), key: s.key };
+  }
+  return null;
 }

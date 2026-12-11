@@ -297,29 +297,51 @@ describe("trackAnalyticsEvent", () => {
     }));
   });
 
-  describe("PR preview builds (app version pr-N-<sha>)", () => {
+  describe("preview and CI builds (app version pr-N-<sha> or ci-<sha>-<variant>)", () => {
+    // Every name a pr- or ci- build must not send through this path.
+    const STOPPED = [
+      "magic_layout_feedback_prompt_shown",
+      "diagram_comment_thread_opened",
+      "macro_authoring_ended",
+      "macro_edit_started",
+      "ai_chat_button_shown",
+      "agent_link_mcp_button_shown",
+      "viewer_more_menu_opened",
+      "magic_view_requested",
+      "magic_view_succeeded",
+      "magic_default_resolved",
+      "magic_availability_checked",
+      "diagram_comment_state_changed",
+      "diagram_comment_posted",
+      "viewport_control_used",
+    ];
+    const PREVIEW_VERSIONS = ["pr-1575-abc123", "ci-8b20dc0ca00679d15dc56a328bfeab219ebe15da-lite"];
+
+    // rng 0 keeps every sampled name, so a name that is not sent was stopped.
+    beforeEach(() => vi.spyOn(Math, "random").mockReturnValue(0));
     afterEach(() => vi.unstubAllEnvs());
 
-    it("does not send the preview-stopped events from a pr- build", async () => {
-      vi.stubEnv("VITE_APP_VERSION", "pr-1575-abc123");
-      await _awaitableTrackAnalyticsEvent("magic_layout_feedback_prompt_shown", {});
-      await _awaitableTrackAnalyticsEvent("diagram_comment_thread_opened" as never, {});
-      expect(mixpanel.track).not.toHaveBeenCalled();
-    });
+    for (const version of PREVIEW_VERSIONS) {
+      it.each(STOPPED)(`does not send %s from ${version}`, async (name) => {
+        vi.stubEnv("VITE_APP_VERSION", version);
+        await _awaitableTrackAnalyticsEvent(name as never, {});
+        expect(mixpanel.track).not.toHaveBeenCalled();
+      });
 
-    it("still sends macro_viewed, snapshot_created and failures from a pr- build", async () => {
-      vi.stubEnv("VITE_APP_VERSION", "pr-1575-abc123");
-      await _awaitableTrackAnalyticsEvent("macro_viewed", {});
-      await _awaitableTrackAnalyticsEvent("snapshot_created", {});
-      await _awaitableTrackAnalyticsEvent("save_failed", {});
-      const sent = vi.mocked(mixpanel.track).mock.calls.map((c) => c[0]);
-      expect(sent).toEqual(["macro_viewed", "snapshot_created", "save_failed"]);
-    });
+      it(`still sends macro_viewed, snapshot_created and failures from ${version}`, async () => {
+        vi.stubEnv("VITE_APP_VERSION", version);
+        await _awaitableTrackAnalyticsEvent("macro_viewed", {});
+        await _awaitableTrackAnalyticsEvent("snapshot_created", {});
+        await _awaitableTrackAnalyticsEvent("save_failed", {});
+        const sent = vi.mocked(mixpanel.track).mock.calls.map((c) => c[0]);
+        expect(sent).toEqual(["macro_viewed", "snapshot_created", "save_failed"]);
+      });
+    }
 
-    it("still sends magic_layout_feedback_prompt_shown from a release build", async () => {
+    it.each(STOPPED)("still sends %s from a release build", async (name) => {
       vi.stubEnv("VITE_APP_VERSION", "v2026.12.101450-lite");
-      await _awaitableTrackAnalyticsEvent("magic_layout_feedback_prompt_shown", {});
-      expect(mixpanel.track).toHaveBeenCalledWith("magic_layout_feedback_prompt_shown", expect.any(Object));
+      await _awaitableTrackAnalyticsEvent(name as never, {});
+      expect(mixpanel.track).toHaveBeenCalledWith(name, expect.any(Object));
     });
   });
 

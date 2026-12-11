@@ -163,18 +163,19 @@ describe('window utils', async () => {
     })
   })
 
-  describe('PR preview builds (app version pr-N-<sha>)', () => {
+  describe('preview and CI builds (app version pr-N-<sha> or ci-<sha>-<variant>)', () => {
     afterEach(() => vi.unstubAllEnvs())
 
-    it('does not send report_macro_metrics from a pr- build, not even as an error', async () => {
-      vi.stubEnv('VITE_APP_VERSION', 'pr-1575-abc123')
-      await _awaitableTrackEvent('RemoteCallError: HTTP 403', 'report_macro_metrics', 'error')
-      await _awaitableTrackEvent('{}', 'report_macro_metrics', 'info')
-      expect(mixpanel.track).not.toHaveBeenCalled()
-    })
+    it.each(['pr-1575-abc123', 'ci-8b20dc0ca00679d15dc56a328bfeab219ebe15da-lite'])(
+      'does not send report_macro_metrics from %s, not even as an error', async (version) => {
+        vi.stubEnv('VITE_APP_VERSION', version)
+        await _awaitableTrackEvent('RemoteCallError: HTTP 403', 'report_macro_metrics', 'error')
+        await _awaitableTrackEvent('{}', 'report_macro_metrics', 'info')
+        expect(mixpanel.track).not.toHaveBeenCalled()
+      })
 
-    it('still sends other error events from a pr- build', async () => {
-      vi.stubEnv('VITE_APP_VERSION', 'pr-1575-abc123')
+    it.each(['pr-1575-abc123', 'ci-8b20dc0ca00679d15dc56a328bfeab219ebe15da-lite'])('still sends other error events from %s', async (version) => {
+      vi.stubEnv('VITE_APP_VERSION', version)
       await _awaitableTrackEvent('boom', 'sync_custom_content', 'error')
       expect(mixpanel.track).toHaveBeenCalledWith('sync_custom_content', expect.objectContaining({ event_category: 'error' }))
     })

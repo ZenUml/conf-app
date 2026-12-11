@@ -400,6 +400,15 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // openapi/graph/embed. The load block below is therefore gated on isSequence.
   // See src/utils/macroEntryRouting.ts.
   const isSequence = isSequenceFamilyEntry(context.moduleKey, context.extension.modal?.diagramType);
+  if (isSequence) {
+    // Dedicated viewers own their backup lifecycle. Only the inline
+    // sequence family still uses the legacy render event.
+    EventBus.$on('diagramLoaded', (code: string, diagramType: DiagramType) => {
+      setTimeout(async () => {
+        await createAttachment(code, diagramType);
+      }, 1500);
+    });
+  }
   // The `modal?.diagramType` arms exist for modals opened from a NON-macro
   // surface — the Lite byline modal opens a diagram with
   // `moduleKey: 'zenuml-byline-diagrams'`, so every moduleKey test here misses
@@ -1400,12 +1409,6 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     trackEvent(JSON.stringify(errorDetails), 'create_attachment' + diagramType, 'error');
   }
 }
-
-EventBus.$on('diagramLoaded', async (code: string, diagramType: DiagramType) => {
-  setTimeout(async () => {
-    await createAttachment(code, diagramType);
-  }, 1500);
-});
 
 EventBus.$on('edit', async () => {
   const context = await initForgeContext();

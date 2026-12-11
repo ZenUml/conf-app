@@ -1,0 +1,19 @@
+test
+Building v2026.12.111852-full (ad3de78c1) on MrCoder/csat-low-score-followup
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v2.1.9 /Users/pengxiao/orca/workspaces/conf-app/afanc
+      Running tests with seed "1797033042252"
+
+(node:18181) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ functions/api/csat-followup.spec.ts (8 tests) 33ms
+ ✓ src/routes/pageBanner.spec.ts (37 tests) 18ms
+ ✓ src/routes/pageBannerHost.spec.ts (5 tests) 8ms
+ ✓ tests/unit/CsatBanner.spec.ts (20 tests) 106ms
+
+ Test Files  4 passed (4)
+      Tests  70 passed (70)
+   Start at  10:50:42
+   Duration  1.49s (transform 450ms, setup 127ms, collect 534ms, tests 164ms, environment 449ms, prepare 59ms)
+

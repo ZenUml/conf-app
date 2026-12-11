@@ -1,0 +1,11 @@
+ FAIL  functions/api/csat-followup.spec.ts > CSAT conversations > deduplicates a retry of one operator attempt and accepts identical text on a new send
+ FAIL  functions/api/csat-followup.spec.ts > CSAT conversations > leaves the reminder budget intact when a reservation never renders
+ FAIL  functions/api/csat-followup.spec.ts > CSAT conversations > returns only the newest 50 messages, ordered oldest to newest within that window
+ FAIL  tests/unit/CsatBanner.spec.ts > CsatBanner analytics > completes score 3 with a comment when the conversation cannot be saved
+ FAIL  tests/unit/CsatBanner.spec.ts > CsatBanner analytics > completes score 4 with a comment when the conversation cannot be saved
+ FAIL  tests/unit/CsatBanner.spec.ts > CsatBanner analytics > completes score 5 with a comment when the conversation cannot be saved
+ FAIL  src/routes/pageBanner.spec.ts > return CSAT banner > mounts the reply ahead of the rating and counts only after mount
+ FAIL  src/routes/pageBanner.spec.ts > return CSAT banner > leaves the slot available at the deadline when the reservation request hangs
+ FAIL  src/routes/pageBanner.spec.ts > return CSAT banner > lets the server reject a reply resolved while the banner initializes
+ Test Files  3 failed (3)
+      Tests  9 failed | 56 passed (65)

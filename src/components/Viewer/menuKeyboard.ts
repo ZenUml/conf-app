@@ -92,6 +92,13 @@ export interface MenuFit { shift: number; maxWidth: number | null; maxHeight: nu
  * can scroll sideways inside the macro iframe, so the frame alone is not the
  * clipping boundary (#1614).
  */
+export function measureMenuHeight(popover: HTMLElement, willWrap = false): number | null {
+  const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
+  const bottom = Math.min(frame && frame.width > 0 && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
+  const rect = popover.getBoundingClientRect()
+  return Number.isFinite(bottom) ? fitMenuHeight(willWrap ? { top: rect.top } : rect, { bottom }) : null
+}
+
 export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit {
   if (!popover) return { shift: 0, maxWidth: null, maxHeight: null }
   const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
@@ -100,9 +107,5 @@ export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit
     left: Math.max(0, hasFrame ? frame.left : 0),
     right: Math.min(document.documentElement.clientWidth || window.innerWidth, hasFrame ? frame.right : Infinity),
   }
-  const rect = popover.getBoundingClientRect()
-  const bottom = Math.min(hasFrame && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
-  const horizontal = fitMenuInFrame(rect, bounds)
-  const vertical = horizontal.maxWidth == null ? rect : { top: rect.top }
-  return { ...horizontal, maxHeight: Number.isFinite(bottom) ? fitMenuHeight(vertical, { bottom }) : null }
+  return { ...fitMenuInFrame(popover.getBoundingClientRect(), bounds), maxHeight: measureMenuHeight(popover) }
 }

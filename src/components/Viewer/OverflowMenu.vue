@@ -34,7 +34,7 @@
       role="menu"
       :aria-label="menuLabel || triggerLabel"
       class="overflow-menu-popover"
-      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--constrained': fit.maxWidth != null }]"
+      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--constrained': compact }]"
       :style="popoverStyle"
       @keydown="onMenuKeydown"
     >
@@ -71,7 +71,7 @@ export default {
       if (!shift && maxWidth == null && maxHeight == null) return null
       return {
         ...(shift ? { transform: `translateX(${shift}px)` } : {}),
-        ...(maxWidth != null ? { width: `${maxWidth}px` } : {}),
+        ...(maxWidth != null ? { maxWidth: `${maxWidth}px`, minWidth: '0', ...(this.compact ? { width: `${maxWidth}px` } : {}) } : {}),
         // A short frame: the menu scrolls inside (#1600 round 4, A3).
         ...(maxHeight != null ? { maxHeight: `${maxHeight}px`, overflowY: 'auto' } : {}),
       }

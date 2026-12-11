@@ -1,0 +1,66 @@
+[
+  {
+    "renderer": "graph",
+    "layout": "wide",
+    "method": "POST",
+    "endpoint": "https://api-js.mixpanel.com/track/",
+    "payload": {
+      "event": "macro_viewed",
+      "properties": {
+        "macro_type": "graph",
+        "surface": "viewer",
+        "product_type": "lite",
+        "app_version": "ci-66fb1ce3dc3e5572e12436bdbee8522a896d7122-lite",
+        "initial_scale_ratio": 0.3184768498485504
+      }
+    }
+  },
+  {
+    "renderer": "graph",
+    "layout": "small",
+    "method": "POST",
+    "endpoint": "https://api-js.mixpanel.com/track/",
+    "payload": {
+      "event": "macro_viewed",
+      "properties": {
+        "macro_type": "graph",
+        "surface": "viewer",
+        "product_type": "lite",
+        "app_version": "ci-66fb1ce3dc3e5572e12436bdbee8522a896d7122-lite",
+        "initial_scale_ratio": 1
+      }
+    }
+  },
+  {
+    "renderer": "mermaid",
+    "layout": "wide",
+    "method": "POST",
+    "endpoint": "https://api-js.mixpanel.com/track/",
+    "payload": {
+      "event": "macro_viewed",
+      "properties": {
+        "macro_type": "mermaid",
+        "surface": "viewer",
+        "product_type": "lite",
+        "app_version": "ci-66fb1ce3dc3e5572e12436bdbee8522a896d7122-lite",
+        "initial_scale_ratio": 0.3
+      }
+    }
+  },
+  {
+    "renderer": "mermaid",
+    "layout": "small",
+    "method": "POST",
+    "endpoint": "https://api-js.mixpanel.com/track/",
+    "payload": {
+      "event": "macro_viewed",
+      "properties": {
+        "macro_type": "mermaid",
+        "surface": "viewer",
+        "product_type": "lite",
+        "app_version": "ci-66fb1ce3dc3e5572e12436bdbee8522a896d7122-lite",
+        "initial_scale_ratio": 1
+      }
+    }
+  }
+]

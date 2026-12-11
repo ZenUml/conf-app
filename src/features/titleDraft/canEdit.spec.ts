@@ -57,18 +57,24 @@ describe('canEditPageCached', () => {
     resetPageEditPermissionForTest()
   })
 
-  it('asks once per page and account within a day, then asks again', async () => {
-    const ask = vi.fn(() => Promise.resolve('yes' as const))
-    let t = 1_000_000
-    expect(await canEditPageCached('42', 'acct', { ask, now: () => t })).toBe('yes')
-    t += 60 * 60 * 1000
-    expect(await canEditPageCached('42', 'acct', { ask, now: () => t })).toBe('yes')
+  // Each macro iframe of one page view shares the page load (its start time).
+  const LOAD0 = 9_000_000
+
+  it('asks once per page load, also when a "yes" is cached from an earlier load (F2)', async () => {
+    const ask = vi.fn<() => Promise<'yes' | 'no' | 'unknown'>>().mockResolvedValueOnce('yes').mockResolvedValueOnce('no')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD0 })).toBe('yes')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD0 + 1_000 })).toBe('yes') // another macro, same view
     expect(ask).toHaveBeenCalledTimes(1)
-    await canEditPageCached('43', 'acct', { ask, now: () => t })
+    // A reload a minute later: the cached "yes" is not the answer for this load.
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD0 + 60_000 })).toBe('no')
     expect(ask).toHaveBeenCalledTimes(2)
-    t += 25 * 60 * 60 * 1000
-    await canEditPageCached('42', 'acct', { ask, now: () => t })
-    expect(ask).toHaveBeenCalledTimes(3)
+  })
+
+  it('a fresh "no" replaces the cached "yes": the next load shows nothing before it asks', async () => {
+    await canEditPageCached('42', 'acct', { ask: async () => 'yes', load: LOAD0 })
+    expect(cachedPageEditPermission('42', 'acct', Date.now(), LOAD0 + 60_000)).toBe('yes')
+    await canEditPageCached('42', 'acct', { ask: async () => 'no', load: LOAD0 + 60_000 })
+    expect(cachedPageEditPermission('42', 'acct', Date.now(), LOAD0 + 120_000)).toBeNull()
   })
 
   // Each macro iframe of one page view shares the page load (its start time);

@@ -34,10 +34,10 @@ export async function canEditPage(pageId: string, accountId: string): Promise<Pa
 
 // The answer is kept per page and account, shared by every macro on the page
 // and by the Connect MCP button test.
-// - "yes" is kept for a day, across page loads.
-// - "no" and "unknown" are kept only for the page load that asked: every
-//   macro iframe of one page view shares them, and a reload asks again, so
-//   someone who was just given edit rights sees Edit on the next load.
+// - Every page load asks once; every macro iframe of that view shares the
+//   answer. Edit, rename and the sync status all follow it.
+// - A "yes" from an earlier load (kept a day) is only shown until this load's
+//   answer arrives, so an editor sees Edit at once. A "no" replaces it.
 // A page load is identified by the iframe's start time (performance.timeOrigin):
 // the macro iframes of one view start within a few seconds of each other.
 export const CAN_EDIT_PAGE_CACHE_PREFIX = 'zenuml.canEditPage:'
@@ -67,23 +67,22 @@ function thisLoad(): number {
 
 const cacheKey = (pageId: string, accountId: string) => `${CAN_EDIT_PAGE_CACHE_PREFIX}${pageId}:${accountId}`
 
-function readCache(pageId: string, accountId: string, now: number, load: number): PageEditPermission | null {
+function readEntry(pageId: string, accountId: string): CacheEntry | null {
   try {
-    const entry = JSON.parse(localStorage.getItem(cacheKey(pageId, accountId)) || 'null') as CacheEntry | null
-    if (!entry) return null
-    if (entry.v === 'yes' && now - entry.at < YES_TTL_MS) return 'yes'
-    if ((entry.v === 'no' || entry.v === 'unknown') && typeof entry.load === 'number' && Math.abs(entry.load - load) < SAME_LOAD_MS) {
-      return entry.v
-    }
+    return JSON.parse(localStorage.getItem(cacheKey(pageId, accountId)) || 'null') as CacheEntry | null
   } catch {
-    // Unreadable or blocked storage: ask instead.
+    return null // Unreadable or blocked storage: ask instead.
   }
-  return null
+}
+
+/** The answer this page load already got (any macro of the view), or null. */
+function thisLoadAnswer(entry: CacheEntry | null, load: number): PageEditPermission | null {
+  return entry && typeof entry.load === 'number' && Math.abs(entry.load - load) < SAME_LOAD_MS ? entry.v : null
 }
 
 function writeCache(pageId: string, accountId: string, value: PageEditPermission, now: number, load: number): void {
   try {
-    const entry: CacheEntry = value === 'yes' ? { v: 'yes', at: now } : { v: value, at: now, load }
+    const entry: CacheEntry = { v: value, at: now, load }
     localStorage.setItem(cacheKey(pageId, accountId), JSON.stringify(entry))
   } catch {
     // Best effort.
@@ -105,19 +104,22 @@ async function withPageLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The viewer's answer: from the cache when it has one, else one request shared by the page's macros. */
+/**
+ * This page load's answer: one request per page load, shared by the page's
+ * macros. A "yes" from an earlier load is not an answer for this one.
+ */
 export async function canEditPageCached(
   pageId: string,
   accountId: string,
   { ask = canEditPage, now = Date.now, load = thisLoad() }: CacheOptions = {},
 ): Promise<PageEditPermission> {
-  const cached = readCache(pageId, accountId, now(), load)
-  if (cached) return cached
+  const answered = thisLoadAnswer(readEntry(pageId, accountId), load)
+  if (answered) return answered
   const key = `${pageId}:${accountId}:${load}`
   const pending = inFlight.get(key)
   if (pending) return pending
   const run = withPageLock(`zenuml-canEditPage:${pageId}:${accountId}`, async () => {
-    const again = readCache(pageId, accountId, now(), load)
+    const again = thisLoadAnswer(readEntry(pageId, accountId), load)
     if (again) return again
     const value = await ask(pageId, accountId)
     writeCache(pageId, accountId, value, now(), load)
@@ -141,7 +143,11 @@ export function isNoPageEditPermissionError(error: unknown): error is NoPageEdit
   return error instanceof NoPageEditPermissionError || (error as any)?.name === 'NoPageEditPermissionError'
 }
 
-/** The cached answer for a page and account, or null. Never sends a request. */
+/**
+ * What to show before this load's answer arrives, without a request: this
+ * load's answer if a macro already got it, else a "yes" from an earlier load
+ * (so an editor sees Edit at once), else null.
+ */
 export function cachedPageEditPermission(
   pageId: string | number | undefined | null,
   accountId: string | undefined | null,
@@ -149,7 +155,10 @@ export function cachedPageEditPermission(
   load: number = thisLoad(),
 ): PageEditPermission | null {
   if (!accountId || pageId === undefined || pageId === null || pageId === '') return null
-  return readCache(String(pageId), accountId, now, load)
+  const entry = readEntry(String(pageId), accountId)
+  const answered = thisLoadAnswer(entry, load)
+  if (answered) return answered
+  return entry?.v === 'yes' && now - entry.at < YES_TTL_MS ? 'yes' : null
 }
 
 // Every request that writes diagram content: create (POST), update (PUT) and

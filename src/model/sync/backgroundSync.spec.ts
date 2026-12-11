@@ -313,6 +313,29 @@ describe('background sync: no page edit permission (#1604)', () => {
     expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')).toBeNull();
   });
 
+  // One answer per page load, awaited: the sync follows the same answer as Edit.
+  const NOW = T0 + SYNC_INTERVAL_MS;
+  const insideInterval = NOW - 60_000;
+
+  it('a fresh "no" inside the sync interval shows the plain status, never "will retry" (F3)', async () => {
+    const copy = editCopy({ lastAttemptAt: insideInterval });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: async () => 'no' });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'blocked', state: 'no_edit_permission' });
+    expect(states(d)).toEqual(['no_edit_permission']);
+    expect(d.updateContent).not.toHaveBeenCalled();
+  });
+
+  it('a fresh "yes" for a blocked copy syncs in that view, not at the next interval (F4)', async () => {
+    const copy = editCopy({ state: 'no_edit_permission' as any, lastAttemptAt: insideInterval });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: async () => 'yes' });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'updated', state: 'synced' });
+    expect(d.updateContent).toHaveBeenCalledTimes(1);
+  });
+
   it('a cached "no" blocks a not-yet-synced copy before any request', async () => {
     const copy = createCopy();
     writeLocalCopySync(CLOUD, copy);

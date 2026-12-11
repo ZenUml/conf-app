@@ -1560,15 +1560,60 @@ describe('GenericViewer (chrome-less)', () => {
       }
     })
 
-    it('a cached "yes" shows Edit at once, with no request', async () => {
+    it('a cached "yes" shows Edit at once, then follows the fresh answer of this load (F2)', async () => {
       signIn('acct-1')
       localStorage.setItem('zenuml.canEditPage:42:acct-1', JSON.stringify({ v: 'yes', at: Date.now() }))
+      let answer!: (v: 'no') => void
+      vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
       const wrapper = mountViewer()
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
       expect(isHeldBack(wrapper)).toBe(false)
-      expect(canEditPage).not.toHaveBeenCalled()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(canEditPage).toHaveBeenCalledTimes(1)
+      answer('no')
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="viewer-title-rename"]').exists()).toBe(false)
     })
+
+    // F1: after the 1.5 s hold Edit is shown, but a click while the answer is
+    // still pending waits for it instead of opening the editor.
+    const clickEditAfterHold = async (wrapper: any) => {
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(isHeldBack(wrapper)).toBe(false)
+      await wrapper.find('.viewer-act-edit').trigger('click')
+      await flushPromises()
+    }
+    const editEmitted = (spy: any) => spy.mock.calls.some((c: any[]) => c[0] === 'edit')
+
+    for (const [answerValue, opens] of [['no', false], ['yes', true], ['unknown', true]] as const) {
+      it(`a click on Edit while the check is pending waits for it: "${answerValue}" ${opens ? 'opens the editor' : 'removes Edit and says why'}`, async () => {
+        vi.useFakeTimers()
+        try {
+          signIn('acct-1')
+          let answer!: (v: 'yes' | 'no' | 'unknown') => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
+          vi.mocked(toast).mockClear()
+          const spy = vi.spyOn(EventBus, '$emit')
+          const wrapper = mountViewer()
+          await flushPromises()
+          await clickEditAfterHold(wrapper)
+          expect(editEmitted(spy)).toBe(false)
+          answer(answerValue)
+          await flushPromises()
+          expect(editEmitted(spy)).toBe(opens)
+          if (!opens) {
+            expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+            expect(vi.mocked(toast).mock.calls.some((c: any[]) => /permission to edit this page/.test(c[0]?.message))).toBe(true)
+          }
+          spy.mockRestore()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    }
 
     it('hides Edit for a viewer without an account, without asking', async () => {
       signIn(undefined)

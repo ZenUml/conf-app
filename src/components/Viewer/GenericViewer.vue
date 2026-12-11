@@ -538,7 +538,7 @@ import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
 import { mcpButtonVariant, MCP_BUTTON_LABEL } from '@/composables/agentLink/mcpButtonExperiment'
-import { cachedPageEditPermission, canEditPage, canEditPageCached } from '@/features/titleDraft/canEdit'
+import { cachedPageEditPermission, canEditPage, canEditPageCached, NO_PAGE_EDIT_PERMISSION_MESSAGE } from '@/features/titleDraft/canEdit'
 const EDIT_HOLD_MS = 1_500
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
@@ -723,6 +723,8 @@ export default {
     accountResolved: false,
     // M3: Edit waits for the page edit answer at most this long, then shows.
     editHoldExpired: false,
+    // This load's permission request while it is pending (see answeredCanEdit).
+    pageEditAnswer: null,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -1227,23 +1229,22 @@ export default {
     },
   },
   watch: {
-    // Ask once whether this person can edit the page: it decides Edit (see
+    // This page load's answer decides Edit, rename (see
     // editBlockedByPermission) and the button test's pin (connectMcpPinned).
-    // Cached per page and account, so the macros on a page share one answer.
+    // One request per page load, shared by the page's macros.
     pageEditPermissionQuery: {
       immediate: true,
       async handler(query) {
-        if (!query || this.pageEditPermission !== null) return;
-        // A cached answer applies at once; otherwise Edit is held back until
+        if (!query) return;
+        // A cached "yes" shows Edit at once; otherwise Edit is held back until
         // the answer arrives or 1.5 s pass (then it shows: fail open).
         const cached = cachedPageEditPermission(query.pageId, query.accountId);
-        if (cached) {
-          this.pageEditPermission = cached;
-          return;
-        }
-        setTimeout(() => { this.editHoldExpired = true; }, EDIT_HOLD_MS);
-        const answer = await canEditPageCached(query.pageId, query.accountId, { ask: canEditPage });
+        if (cached) this.pageEditPermission = cached;
+        else setTimeout(() => { this.editHoldExpired = true; }, EDIT_HOLD_MS);
+        this.pageEditAnswer = canEditPageCached(query.pageId, query.accountId, { ask: canEditPage });
+        const answer = await this.pageEditAnswer;
         if (!this.connectMcpUnmounted) this.pageEditPermission = answer;
+        this.pageEditAnswer = null;
       },
     },
     showExportModal: {
@@ -2126,8 +2127,23 @@ export default {
     },
     edit() {
       if (this.editPending) return;
+      if (this.pageEditAnswer) {
+        this.afterPageEditAnswer().then((allowed) => allowed && this.edit());
+        return;
+      }
       trackEvent('edit', 'click', 'editing');
       EventBus.$emit('edit');
+    },
+    // A click on Edit or rename while this load's answer is still pending
+    // waits for it: "no" removes the control and says why; "yes" or a failed
+    // check goes ahead.
+    async afterPageEditAnswer() {
+      const answer = await this.pageEditAnswer;
+      this.pageEditAnswer = null;
+      this.pageEditPermission = answer;
+      if (answer !== 'no') return true;
+      toast({ message: NO_PAGE_EDIT_PERMISSION_MESSAGE, duration: 5000 });
+      return false;
     },
     // ---- Inline title rename ------------------------------------------------
     // State machine: idle -> (click) renaming -> (Enter/blur) saving -> idle.
@@ -2137,6 +2153,10 @@ export default {
     // landed write; every other exit leaves it exactly as it was.
     startRename(event) {
       if (!this.canRename || this.isRenaming) return;
+      if (this.pageEditAnswer) {
+        this.afterPageEditAnswer().then((allowed) => allowed && this.startRename(event));
+        return;
+      }
       this.renameTrigger = renameTriggerFromClick(event);
       this.renameHadInput = false;
       this.renameHadCopy = false;

@@ -9,7 +9,7 @@ import { runBackgroundSync, type SyncResult } from './backgroundSync';
 import { findContentByDraftKey } from './draftKeyLookup';
 import { readLocalCopy, type LocalCopy, type LocalCopyTarget } from './localCopy';
 import { localCopySource, setSyncStatus } from './syncStatus';
-import { cachedPageEditPermission } from '@/features/titleDraft/canEdit';
+import { canEditPageCached } from '@/features/titleDraft/canEdit';
 import { classifyCreateNotFound } from '@/model/saveFailureDiagnosis';
 import { isLocked, withSyncLock } from './syncLock';
 import { localCopyStorageKey } from './localCopy';
@@ -89,8 +89,10 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
         const d: any = await api.diagnoseCreateNotFound();
         return d?.probe_status === 'ok' && d?.can_create_cc_type === false;
       },
-      // #1604: the viewer's cached page edit answer; never a request of its own.
-      pageEditPermission: () => cachedPageEditPermission(latest.pageId, input.context?.accountId),
+      // #1604: this page load's answer, the same one request Edit follows.
+      pageEditPermission: () => (latest.pageId && input.context?.accountId
+        ? canEditPageCached(String(latest.pageId), input.context.accountId)
+        : null),
       onState: (state, c) => setSyncStatus(state, c.operation, localCopySource(c.body)),
       track: input.track,
       surface: 'viewer',

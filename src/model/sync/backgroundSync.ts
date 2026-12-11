@@ -16,8 +16,8 @@
 //
 // - no page edit permission (#1604): the write gate answered "cannot update".
 //   The copy is kept, marked no_edit_permission, and not tried again until
-//   the viewer's cached answer for the page changes to "yes". A cached "no"
-//   blocks a not-yet-synced copy before any request.
+//   this page load's answer is "yes"; then it syncs in that view. A "no"
+//   blocks a not-yet-synced copy before any write.
 //
 // Every state transition is reported through `track` (P6).
 
@@ -50,10 +50,10 @@ export interface SyncDeps {
   /** After a failed create: does the probe PROVE the create permission is missing? */
   provesNoCreatePermission?: (error: unknown) => Promise<boolean>;
   /**
-   * The viewer's cached page edit answer for this page and account, or null
-   * when none is cached. Read only: never sends a request.
+   * This page load's page edit answer for this page and account: the one
+   * request per load that Edit also follows (canEditPageCached).
    */
-  pageEditPermission?: () => PageEditPermission | null;
+  pageEditPermission?: () => PageEditPermission | null | Promise<PageEditPermission | null>;
   onState?: (state: SyncState, copy: LocalCopy) => void;
   /** trackAnalyticsEvent in the app; injected for tests. */
   track?: (event: any, props: any) => void;
@@ -118,16 +118,17 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
   if (input.state === 'refused') {
     return { outcome: 'refused', state: 'refused', copy: input };
   }
-  const cachedPermission = deps.pageEditPermission?.() ?? null;
-  if (input.state === 'no_edit_permission' && cachedPermission !== 'yes') {
+  const permission = (await deps.pageEditPermission?.()) ?? null;
+  if (input.state === 'no_edit_permission' && permission !== 'yes') {
     return { outcome: 'blocked', state: 'no_edit_permission', copy: input };
   }
-  if (cachedPermission === 'no') {
+  if (permission === 'no') {
     const blocked = updateLocalCopy(deps.cloudId, input, { state: 'no_edit_permission', failure: undefined });
     deps.onState?.('no_edit_permission', blocked);
     return { outcome: 'blocked', state: 'no_edit_permission', copy: blocked };
   }
-  if (!isSyncDue(input, now())) {
+  // A blocked copy was never tried for want of permission: on "yes" it syncs now.
+  if (input.state !== 'no_edit_permission' && !isSyncDue(input, now())) {
     return { outcome: 'throttled', state: input.state, copy: input };
   }
 

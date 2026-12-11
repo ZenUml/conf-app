@@ -1,0 +1,162 @@
+[
+  {
+    "build": "base",
+    "tokenRedacted": true,
+    "endpoint": "/track",
+    "requests": [
+      {
+        "status": null,
+        "rows": []
+      },
+      {
+        "status": 200,
+        "rows": [
+          {
+            "event": "convert_to_png",
+            "fixture": "unavailable",
+            "app_commit": "6a8f501",
+            "app_version": "ci-6a8f5016d6ff594e2245175a6805ea72bd5b47ee-lite",
+            "capture_failure_stage": "external_icons",
+            "capture_error": "TypeError: Cannot read properties of undefined (reading 'matches')",
+            "category": "error",
+            "label": "toPng_failed",
+            "macro_type": "none"
+          }
+        ]
+      },
+      {
+        "status": 200,
+        "rows": [
+          {
+            "event": "plantuml_png_produced",
+            "fixture": "healthy",
+            "app_commit": "6a8f501",
+            "app_version": "ci-6a8f5016d6ff594e2245175a6805ea72bd5b47ee-lite",
+            "macro_type": "plantuml"
+          },
+          {
+            "event": "macro_viewed",
+            "fixture": "healthy",
+            "app_commit": "6a8f501",
+            "app_version": "ci-6a8f5016d6ff594e2245175a6805ea72bd5b47ee-lite",
+            "macro_type": "plantuml"
+          }
+        ]
+      }
+    ],
+    "probes": {
+      "unavailable": {
+        "scripts": [
+          "index-jfOZ7tRt.js"
+        ],
+        "commit": null,
+        "panel": "This embedded diagram couldn't be loaded. It may have been deleted or moved, or it's a draft or in a space you can't access. Edit the macro to pick a different diagram.",
+        "captureTargetCount": 0,
+        "attachmentCount": 0,
+        "pngStatePropertyCount": 1
+      },
+      "healthy": {
+        "scripts": [
+          "index-jfOZ7tRt.js"
+        ],
+        "commit": null,
+        "diagramText": "AliceBobAliceBobAliceBobPNG fixture",
+        "pngs": 1,
+        "persisted": true,
+        "mediaType": "image/png",
+        "bytes": 96792
+      }
+    },
+    "cleanup": [
+      {
+        "kind": "content",
+        "deleteStatus": 404,
+        "readAfter": 200
+      },
+      {
+        "kind": "page",
+        "deleteStatus": 204,
+        "purgeStatus": 404,
+        "readAfter": 403
+      },
+      {
+        "kind": "page",
+        "deleteStatus": 204,
+        "purgeStatus": 404,
+        "readAfter": 403
+      }
+    ]
+  },
+  {
+    "build": "candidate",
+    "tokenRedacted": true,
+    "endpoint": "/track",
+    "requests": [
+      {
+        "status": 200,
+        "rows": []
+      },
+      {
+        "status": 200,
+        "rows": [
+          {
+            "event": "plantuml_png_produced",
+            "fixture": "healthy",
+            "app_commit": "a957b97",
+            "app_version": "pr-1622-62cae4f1f0528d3b46e01a7a0b336958581895e3",
+            "macro_type": "plantuml"
+          },
+          {
+            "event": "macro_viewed",
+            "fixture": "healthy",
+            "app_commit": "a957b97",
+            "app_version": "pr-1622-62cae4f1f0528d3b46e01a7a0b336958581895e3",
+            "macro_type": "plantuml"
+          }
+        ]
+      }
+    ],
+    "probes": {
+      "unavailable": {
+        "scripts": [
+          "index-DkOERC2B.js"
+        ],
+        "commit": null,
+        "panel": "This embedded diagram couldn't be loaded. It may have been deleted or moved, or it's a draft or in a space you can't access. Edit the macro to pick a different diagram.",
+        "captureTargetCount": 0,
+        "attachmentCount": 0,
+        "pngStatePropertyCount": 0
+      },
+      "healthy": {
+        "scripts": [
+          "index-DkOERC2B.js"
+        ],
+        "commit": null,
+        "diagramText": "AliceBobAliceBobAliceBobPNG fixture",
+        "pngs": 1,
+        "persisted": true,
+        "mediaType": "image/png",
+        "bytes": 96792
+      }
+    },
+    "cleanup": [
+      {
+        "kind": "content",
+        "deleteStatus": 404,
+        "readAfter": 200
+      },
+      {
+        "kind": "page",
+        "deleteStatus": 204,
+        "purgeStatus": 404,
+        "readAfter": 403
+      },
+      {
+        "kind": "page",
+        "deleteStatus": 204,
+        "purgeStatus": 404,
+        "readAfter": 403
+      }
+    ]
+  }
+]

@@ -787,6 +787,41 @@ describe('write analytics', () => {
     expect(toolCalls[0].properties.macro_type).toBe('sequence');
   }, GUARD_TIMEOUT_MS);
 
+  // The pairs editing:external-agent and create-diagram:external-agent,
+  // through the MCP endpoint an agent calls (IMPACT-MAP F02).
+  describe('page edit permission through the MCP endpoint (#1604)', () => {
+    const update = { name: 'update_diagram', arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.x()` } };
+    const create = { name: 'create_diagram', arguments: { cloudId: CLOUD, pageId: 'page-1', type: 'Sequence', dsl: 'A.b()' } };
+    const under = { confluence_plugin_features: { get: async () => ({ spaces: { DESIGN: { total: 3 } } }) } };
+
+    it.each([['update_diagram', update], ['create_diagram', create]] as const)(
+      '%s answers a reader with an error and writes nothing',
+      async (_name, call) => {
+        const site = emptyPage();
+        site.pageOperations = ['read'];
+        const { res } = await rpcCreate(site, under, call);
+        const body = await res.json() as any;
+        expect(body.error).toMatchObject({ code: -32003, data: { code: 'forbidden' } });
+        expect(body.error.message).toMatch(/permission to edit the page/);
+        expect(site.contentVersion.get('cc-1')).toBe(3);
+        expect(site.content.has('new-1')).toBe(false);
+      },
+      GUARD_TIMEOUT_MS,
+    );
+
+    it.each([['update_diagram', update, 'updated'], ['create_diagram', create, 'added']] as const)(
+      '%s writes for an editor',
+      async (_name, call, result) => {
+        const site = emptyPage();
+        const { res } = await rpcCreate(site, under, call);
+        const body = await res.json() as any;
+        expect(body.error).toBeUndefined();
+        expect(JSON.parse(body.result.content[0].text).result).toBe(result);
+      },
+      GUARD_TIMEOUT_MS,
+    );
+  });
+
   it('says a refusal was suspected data loss, on both events', async () => {
     const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {
       name: 'update_diagram',

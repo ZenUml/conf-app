@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent } from 'vue';
 import { bootstrapForgeViewer, publishLoadedDiagram } from '@/utils/viewerBootstrap';
 import { DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
@@ -7,6 +7,7 @@ import globals from '@/model/globals';
 import { mountRoot } from '@/mount-root';
 import { tryFullscreenViewerPaywall } from '@/utils/paywall/mountPaywallGate';
 import { getTimings, _resetForTesting } from '@/utils/analytics/renderPerf';
+import { reportDiagramReady } from '@/utils/fullscreenReady';
 import {
   getCachedContent,
   putCachedContent,
@@ -72,6 +73,19 @@ vi.mock('@/utils/renderCache/contentCacheStore', async () => {
 
 const Component = defineComponent({ template: '<div />' });
 
+function reportOpenApiRender(source: string) {
+  const target = document.createElement('div');
+  target.className = 'screen-capture-content';
+  target.dataset.testCapture = '';
+  document.body.appendChild(target);
+  reportDiagramReady(target, 'openapi', source);
+}
+
+afterEach(() => {
+  window.dispatchEvent(new Event('pagehide'));
+  document.querySelectorAll('[data-test-capture]').forEach(node => node.remove());
+});
+
 /** Flush pending microtasks (a background `void revalidateViewer(...)` call). */
 async function flushMicrotasks(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -102,6 +116,47 @@ describe('viewerBootstrap', () => {
     vi.mocked(globals.apWrapper.isDisplayMode).mockReturnValue(true);
   });
 
+  it.each(['embed', 'graph', 'openapi'] as const)('does not start a %s backup when configured content is missing', async (macroKind) => {
+    mockForgeGlobal.forgeContext = { extension: { config: { customContentId: '123' } } };
+    const backupAfterRender = vi.fn();
+    await bootstrapForgeViewer({
+      macroKind, content: Component, backupAfterRender,
+      loadDiagram: async () => ({ doc: undefined, loadError: { httpStatus: 404 } }),
+    });
+    expect(store.state.viewerLoadState).toBe('failed_with_source');
+    expect(backupAfterRender).not.toHaveBeenCalled();
+  });
+
+  it('waits for a slow successful PlantUML embed mount and backs up the raster source once', async () => {
+    const doc = { ...NULL_DIAGRAM, diagramType: DiagramType.PlantUml, plantUmlCode: '@startuml\nA -> B\n@enduml' };
+    const backupAfterRender = vi.fn();
+    await bootstrapForgeViewer({ macroKind: 'embed', content: Component, backupAfterRender, loadDiagram: async () => doc });
+    expect(backupAfterRender).not.toHaveBeenCalled();
+    const container = document.createElement('div');
+    container.className = 'screen-capture-content';
+    document.body.appendChild(container);
+    try {
+      const node = container.appendChild(document.createElement('div'));
+      reportDiagramReady(node, 'plantuml', doc.plantUmlCode);
+      reportDiagramReady(node, 'plantuml', doc.plantUmlCode);
+      await flushMicrotasks();
+      expect(backupAfterRender).toHaveBeenCalledTimes(1);
+      expect(backupAfterRender).toHaveBeenCalledWith(doc);
+    } finally {
+      container.remove();
+    }
+  });
+
+  it('does not start backup for a terminal Graph load even if the result retains a document', async () => {
+    const doc = { ...NULL_DIAGRAM, diagramType: DiagramType.Graph, graphXml: '<mxGraphModel/>' };
+    const backupAfterRender = vi.fn();
+    await bootstrapForgeViewer({
+      macroKind: 'graph', content: Component, backupAfterRender,
+      loadDiagram: async () => ({ doc, loadError: { terminal: true } }),
+    });
+    expect(backupAfterRender).not.toHaveBeenCalled();
+  });
+
   it('mounts a stable NULL_DIAGRAM shell before loading and then publishes the loaded diagram', async () => {
     const events: string[] = [];
     vi.mocked(mountRoot).mockImplementation(() => {
@@ -112,15 +167,15 @@ describe('viewerBootstrap', () => {
       events.push('load');
       return loaded;
     });
-    const afterLoad = vi.fn(() => {
-      events.push('afterLoad');
+    const backupAfterRender = vi.fn(() => {
+      events.push('backupAfterRender');
     });
 
     await bootstrapForgeViewer({
       macroKind: 'openapi',
       content: Component,
       loadDiagram,
-      afterLoad,
+      backupAfterRender,
     });
 
     expect(globals.apWrapper.initializeContext).toHaveBeenCalled();
@@ -131,7 +186,9 @@ describe('viewerBootstrap', () => {
       macroKind: 'openapi',
     });
     expect(mountRoot).toHaveBeenCalledWith(NULL_DIAGRAM, Component, undefined);
-    expect(events).toEqual(['mount', 'load', 'afterLoad']);
+    expect(events).toEqual(['mount', 'load']);
+    reportOpenApiRender(loaded.code);
+    expect(events).toEqual(['mount', 'load', 'backupAfterRender']);
     expect(store.state.diagram).toStrictEqual(loaded);
     expect(store.state.viewerLoadState).toBe('ready');
     expect(window.diagram).toStrictEqual(loaded);
@@ -411,36 +468,39 @@ describe('viewerBootstrap content SWR', () => {
     const freshDiagram = { ...cachedDiagram, code: 'openapi: 3.0.0\nCHANGED' };
     const fetch = deferred<typeof freshDiagram>();
     const loadDiagram = vi.fn(() => fetch.promise);
-    const afterLoad = vi.fn();
+    const backupAfterRender = vi.fn();
 
     await bootstrapForgeViewer({
       macroKind: 'openapi',
       content: Component,
       loadDiagram,
-      afterLoad,
+      backupAfterRender,
       resolveContentId: () => CC_ID,
     });
     expect(store.state.diagram).toEqual(cachedDiagram); // still the cached render — fetch hasn't landed
 
+    reportOpenApiRender(cachedDiagram.code);
     fetch.resolve(freshDiagram);
     await flushMicrotasks();
 
     expect(store.state.diagram).toEqual(freshDiagram); // republished after the hash changed
     expect(window.diagram).toEqual(freshDiagram);
-    expect(afterLoad).toHaveBeenCalledWith(freshDiagram);
+    expect(backupAfterRender).not.toHaveBeenCalled(); // stale cached pixels are not the fresh source
+    reportOpenApiRender(freshDiagram.code);
+    expect(backupAfterRender).toHaveBeenCalledWith(freshDiagram);
     expect(putCachedContent).toHaveBeenCalledWith(CC_ID, JSON.stringify(freshDiagram));
   });
 
   it('background revalidate does not republish when the content is unchanged', async () => {
     putCachedContent(CC_ID, JSON.stringify(cachedDiagram));
     const loadDiagram = vi.fn(async () => ({ ...cachedDiagram })); // same content, new object identity
-    const afterLoad = vi.fn();
+    const backupAfterRender = vi.fn();
 
     await bootstrapForgeViewer({
       macroKind: 'openapi',
       content: Component,
       loadDiagram,
-      afterLoad,
+      backupAfterRender,
       resolveContentId: () => CC_ID,
     });
     await flushMicrotasks();
@@ -449,15 +509,16 @@ describe('viewerBootstrap content SWR', () => {
     expect(mountRoot).toHaveBeenCalledTimes(1);
     expect(store.state.diagram).toEqual(cachedDiagram);
     // Still ran the fetch and re-primed the cache (recency + self-heal), and
-    // still fires afterLoad with the real fetch result once it lands.
-    expect(afterLoad).toHaveBeenCalledWith({ ...cachedDiagram });
+    // waits for the actual matching render before starting backup.
+    reportOpenApiRender(cachedDiagram.code);
+    expect(backupAfterRender).toHaveBeenCalledWith({ ...cachedDiagram });
   });
 
   it('a revalidate failure leaves the cached render standing and does not throw', async () => {
     putCachedContent(CC_ID, JSON.stringify(cachedDiagram));
     const boom = new Error('custom content 500');
     const loadDiagram = vi.fn(async () => { throw boom; });
-    const afterLoad = vi.fn();
+    const backupAfterRender = vi.fn();
     const onError = vi.fn();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -465,14 +526,14 @@ describe('viewerBootstrap content SWR', () => {
       macroKind: 'openapi',
       content: Component,
       loadDiagram,
-      afterLoad,
+      backupAfterRender,
       onError,
       resolveContentId: () => CC_ID,
     });
     await flushMicrotasks();
 
     expect(store.state.diagram).toEqual(cachedDiagram); // unchanged
-    expect(afterLoad).not.toHaveBeenCalled(); // no real result to report from
+    expect(backupAfterRender).not.toHaveBeenCalled(); // no real result to report from
     expect(onError).not.toHaveBeenCalled(); // background failure, not the bootstrap's own error path
     expect(warnSpy).toHaveBeenCalledWith(
       '[content-swr] background revalidate failed; cached render stands',
@@ -517,27 +578,28 @@ describe('viewerBootstrap content SWR', () => {
     expect(store.state.diagram).toStrictEqual(loaded);
   });
 
-  it('afterLoad is not called on the cache-hit render — only once revalidate resolves', async () => {
+  it('backupAfterRender is not called on the cache-hit render — only once revalidate resolves', async () => {
     putCachedContent(CC_ID, JSON.stringify(cachedDiagram));
     const fetch = deferred<typeof cachedDiagram>();
     const loadDiagram = vi.fn(() => fetch.promise);
-    const afterLoad = vi.fn();
+    const backupAfterRender = vi.fn();
 
     await bootstrapForgeViewer({
       macroKind: 'openapi',
       content: Component,
       loadDiagram,
-      afterLoad,
+      backupAfterRender,
       resolveContentId: () => CC_ID,
     });
 
-    expect(afterLoad).not.toHaveBeenCalled(); // cache-hit render has no fresh `loaded` result yet
+    reportOpenApiRender(cachedDiagram.code);
+    expect(backupAfterRender).not.toHaveBeenCalled(); // cache-hit render has no fresh `loaded` result yet
 
     fetch.resolve(cachedDiagram);
     await flushMicrotasks();
 
-    expect(afterLoad).toHaveBeenCalledTimes(1);
-    expect(afterLoad).toHaveBeenCalledWith(cachedDiagram);
+    expect(backupAfterRender).toHaveBeenCalledTimes(1);
+    expect(backupAfterRender).toHaveBeenCalledWith(cachedDiagram);
   });
 
   it('marks content_source swr_cache on a hit, then fetch once revalidate finds changed content', async () => {
@@ -554,6 +616,7 @@ describe('viewerBootstrap content SWR', () => {
     });
     expect(getTimings().content_source).toBe('swr_cache');
 
+    reportOpenApiRender(cachedDiagram.code);
     fetch.resolve(freshDiagram);
     await flushMicrotasks();
     expect(getTimings().content_source).toBe('fetch'); // last-wins: overridden once the change is confirmed

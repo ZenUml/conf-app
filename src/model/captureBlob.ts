@@ -203,9 +203,10 @@ export async function captureBlob(
   // Each step is tagged with its stage (#1061), so a rejection, including a raw
   // DOM `Event`, reaches the caller as a CaptureStageError that says where it
   // stopped. It is still an Error rejection, with the original reason on `cause`.
-  await withCaptureStage('external_icons', () => awaitExternalIcons(
+  const iconRoot = await withCaptureStage('capture_target', () =>
     node.matches?.('[data-diagram-capture-root]') ? node : node.querySelector('[data-diagram-capture-root]'),
-  ));
+  );
+  await withCaptureStage('external_icons', () => awaitExternalIcons(iconRoot));
   // Every export path funnels through here. `fontEmbedCSS` takes priority over
   // `skipFonts` in html-to-image, so other web fonts stay un-embedded as before
   // while the hosted diagram font (the one layout was measured with) is kept.

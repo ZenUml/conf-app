@@ -177,7 +177,7 @@ export default {
           const diagram = this.$refs.zenuml?.querySelector('.sequence-diagram');
           if (!diagram?.querySelector('.participant')) return;
           this._readyObserver?.disconnect();
-          reportDiagramReady(diagram, 'sequence');
+          reportDiagramReady(diagram, 'sequence', renderedCode);
         };
         this._readyObserver = new MutationObserver(report);
         this._readyObserver.observe(this.$refs.zenuml, { childList: true, subtree: true });

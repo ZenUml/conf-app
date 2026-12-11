@@ -130,6 +130,12 @@ describe('captureBlob failure stages (#1061)', () => {
     expect((await rejection(captureBlob(node))).stage).toBe('canvas');
   });
 
+  it('distinguishes a missing capture node from an icon proxy failure', async () => {
+    const err = await rejection(captureBlob(undefined as unknown as HTMLElement));
+    expect(err.stage).toBe('capture_target');
+    expect(err.cause).toBeInstanceOf(TypeError);
+  });
+
   it('tags a failed icon proxy as external_icons', async () => {
     stubImage('ok');
     const root = document.createElement('div');

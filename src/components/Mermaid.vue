@@ -266,7 +266,7 @@ export default {
       if (this.inlineEditAllowed) {
         this.reportInlineIntroRender?.(code, this.$el.querySelector('.mermaid-diagram svg[aria-roledescription]'));
       }
-      reportDiagramReady(this.$el, 'mermaid');
+      reportDiagramReady(this.$el, 'mermaid', code);
       return true;
     },
     /**

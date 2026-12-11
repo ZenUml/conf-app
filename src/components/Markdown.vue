@@ -80,7 +80,7 @@ watch(source, (code: string) => {
       );
       EventBus.$emit('diagramLoaded', code, DiagramType.Markdown);
       if (code.trim() && result.failedBlocks === 0) {
-        reportDiagramReady(documentRoot.value, 'markdown');
+        reportDiagramReady(documentRoot.value, 'markdown', code);
       }
     } catch {
       if (current !== revision) return;

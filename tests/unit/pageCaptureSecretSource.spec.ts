@@ -65,6 +65,8 @@ describe('PAGE_CAPTURE_SECRET comes from GitHub Secrets, never Variables', () =>
     expect(setAt).toBeGreaterThan(-1);
     expect(deployAt).toBeGreaterThan(-1);
     expect(setAt).toBeLessThan(deployAt);
+    // As the first Forge CLI call in the job, it turns analytics off itself.
+    expect(step(text, forgeStep)).toContain('pnpm forge:deploy:disable-analytics');
   });
 
   it('staging uses only the staging secret and release only the production secret', () => {

@@ -185,6 +185,9 @@ jobs:
             echo "PAGE_CAPTURE_SECRET_PROD is not set; skipping the Forge variable."
             exit 0
           fi
+          # The deploy steps below also run this; the set step is now the
+          # first Forge CLI call in the job, so turn analytics off here too.
+          pnpm forge:deploy:disable-analytics
           case "${{ steps.properties.outputs.license }}" in
             lite)
               pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production

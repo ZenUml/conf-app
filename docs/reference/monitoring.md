@@ -27,6 +27,7 @@ the dashboard ones:
 | `conf-lite`, `conf-full` (production) | `wrangler-prod.toml` `[env.production]` | `atlassian-events` |
 | `conf-stg-lite`, `conf-stg-full` (production branch = staging) | `wrangler-stg.toml` `[env.production]` | `atlassian-events-stg` |
 | `conf-stg-lite` PR preview (branch `pr`) | `wrangler-stg.toml` `[env.preview]` | `atlassian-events-stg` |
+| Local `wrangler pages dev` (`pnpm wrangler:link`) | `wrangler-dev.toml` top level and `[env.production]` | `atlassian-events-dev` |
 
 `tests/unit/eventBucketConfig.spec.ts` checks this table. A binding change takes
 effect when the next deploy of that project finishes.

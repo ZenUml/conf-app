@@ -1,0 +1,2184 @@
+{
+  "prHead": "c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+  "previewMergeCommit": "a5a31cb6699a03c9240e1c817f9db3a906eb9fa7",
+  "oldEmbed": {
+    "observedAppCommits": [
+      "e09a7a1"
+    ],
+    "records": [
+      {
+        "phase": "warm",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": {
+              "bytes": 4885,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "pre-fault",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": null,
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "fetch-fails",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": {
+              "bytes": 4885,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 4
+          }
+        ]
+      }
+    ],
+    "downloadedPng": [
+      {
+        "phase": "fetch-fails",
+        "png": {
+          "bytes": 4885,
+          "hash": "e75c9d0b36007b578928e20c047a580d13a6ac47c4c9d2881ff1a6162f06f906",
+          "version": 1
+        }
+      }
+    ],
+    "signals": [
+      {
+        "phase": "warm",
+        "ms": 3774,
+        "what": "mounted",
+        "text": "#mermaid-842e9405-57aa-499a-adee-fce2d1de23e9{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "warm",
+        "ms": 3778,
+        "what": "backup-entered",
+        "text": "CachedMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "warm",
+        "ms": 5279,
+        "what": "backup-entered",
+        "text": "CachedMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "warm",
+        "ms": 5824,
+        "what": "cached-doc-observed",
+        "cached": true
+      },
+      {
+        "phase": "warm",
+        "ms": 6035,
+        "what": "deleted-own-fixture-png",
+        "status": 204
+      },
+      {
+        "phase": "fetch-fails",
+        "ms": 2274,
+        "what": "forced-custom-content-503"
+      },
+      {
+        "phase": "fetch-fails",
+        "ms": 2442,
+        "what": "mounted",
+        "text": "#mermaid-c895694a-cdd3-4a0b-8699-28bf4750ca02{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "fetch-fails",
+        "ms": 3955,
+        "what": "backup-entered",
+        "text": "CachedMermaid\n\nDone",
+        "target": true
+      }
+    ],
+    "interceptedAnalytics": [
+      {
+        "event": "macro_viewed",
+        "phase": "fetch-fails",
+        "app_commit": "e09a7a1",
+        "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+        "fixture": "CachedMermaid",
+        "intercepted_status": null
+      },
+      {
+        "event": "customcontent_fetch_unavailable",
+        "phase": "fetch-fails",
+        "app_commit": "e09a7a1",
+        "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+        "fixture": "CachedMermaid",
+        "category": "warning",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "fetch-fails",
+        "app_commit": "e09a7a1",
+        "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+        "fixture": "CachedMermaid",
+        "intercepted_status": 200
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "CachedMermaid",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ]
+  },
+  "candidateEmbed": {
+    "observedAppCommits": [
+      "a5a31cb"
+    ],
+    "records": [
+      {
+        "phase": "warm",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": {
+              "bytes": 4885,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "pre-fault",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": null,
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "fetch-fails",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": null,
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "fetch-recovers",
+        "items": [
+          {
+            "label": "CachedMermaid",
+            "attachment": {
+              "bytes": 4885,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 4
+          }
+        ]
+      }
+    ],
+    "downloadedPng": [
+      {
+        "phase": "fetch-fails",
+        "png": null
+      },
+      {
+        "phase": "fetch-recovers",
+        "png": {
+          "bytes": 4885,
+          "hash": "e75c9d0b36007b578928e20c047a580d13a6ac47c4c9d2881ff1a6162f06f906",
+          "version": 1
+        }
+      }
+    ],
+    "signals": [
+      {
+        "phase": "warm",
+        "ms": 13553,
+        "what": "mounted",
+        "text": "#mermaid-3755cbd3-50a5-4e2f-b503-128dea6fefd6{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "warm",
+        "ms": 13559,
+        "what": "backup-entered",
+        "text": "CachedMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "warm",
+        "ms": 15454,
+        "what": "cached-doc-observed",
+        "cached": true
+      },
+      {
+        "phase": "warm",
+        "ms": 15639,
+        "what": "deleted-own-fixture-png",
+        "status": 204
+      },
+      {
+        "phase": "fetch-fails",
+        "ms": 2803,
+        "what": "forced-custom-content-503"
+      },
+      {
+        "phase": "fetch-fails",
+        "ms": 3050,
+        "what": "mounted",
+        "text": "#mermaid-78f66d68-7a05-4811-8132-702eab7b429c{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "fetch-recovers",
+        "ms": 2438,
+        "what": "authoritative-content-response",
+        "http": 200
+      },
+      {
+        "phase": "fetch-recovers",
+        "ms": 2512,
+        "what": "mounted",
+        "text": "#mermaid-b9456f39-11a3-4ecc-8cd9-ff20b5907cd4{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "fetch-recovers",
+        "ms": 2539,
+        "what": "backup-entered",
+        "text": "CachedMermaid\n\nDone",
+        "target": true
+      }
+    ],
+    "interceptedAnalytics": [
+      {
+        "event": "macro_viewed",
+        "phase": "fetch-fails",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "CachedMermaid",
+        "intercepted_status": null
+      },
+      {
+        "event": "customcontent_fetch_unavailable",
+        "phase": "fetch-fails",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "CachedMermaid",
+        "category": "warning",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "fetch-recovers",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "CachedMermaid",
+        "intercepted_status": null
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "CachedMermaid",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ]
+  },
+  "candidateInline": {
+    "observedAppCommits": [
+      "a5a31cb"
+    ],
+    "records": [
+      {
+        "phase": "inline-1",
+        "items": [
+          {
+            "label": "inlineSequence",
+            "attachment": {
+              "bytes": 8624,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "generating",
+            "propertyVersion": 1
+          },
+          {
+            "label": "inlinePlantUML",
+            "attachment": {
+              "bytes": 84388,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "inline-2",
+        "items": [
+          {
+            "label": "inlineSequence",
+            "attachment": {
+              "bytes": 8624,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "inlinePlantUML",
+            "attachment": {
+              "bytes": 84388,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      }
+    ],
+    "downloadedPng": [],
+    "signals": [
+      {
+        "phase": "inline-1",
+        "ms": 9087,
+        "what": "mounted",
+        "text": "Alice",
+        "kind": "DIV"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 9579,
+        "what": "mounted",
+        "text": "AliceBobAliceBobAliceBobinlinePlantUML",
+        "kind": "svg"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 10568,
+        "what": "backup-entered",
+        "text": "Alice\nBob\nAlice\nBob\ninlinePlantUML",
+        "target": true
+      },
+      {
+        "phase": "inline-1",
+        "ms": 10590,
+        "what": "backup-entered",
+        "text": "Click to add title\ninlineSequence\n1\nAlice\nBob",
+        "target": true
+      },
+      {
+        "phase": "inline-1",
+        "ms": 13227,
+        "what": "mounted",
+        "text": "#mermaid-99d257de-70d2-40a7-ad2d-6ef6cd525cc7{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 14732,
+        "what": "backup-entered",
+        "text": "inlineMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "inline-2",
+        "ms": 3094,
+        "what": "mounted",
+        "text": "Alice",
+        "kind": "DIV"
+      },
+      {
+        "phase": "inline-2",
+        "ms": 3253,
+        "what": "mounted",
+        "text": "#mermaid-9858a4d7-266d-44da-bd3e-56842cd9ae76{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "inline-2",
+        "ms": 3757,
+        "what": "mounted",
+        "text": "AliceBobAliceBobAliceBobinlinePlantUML",
+        "kind": "svg"
+      },
+      {
+        "phase": "inline-2",
+        "ms": 4613,
+        "what": "backup-entered",
+        "text": "Click to add title\ninlineSequence\n1\nAlice\nBob",
+        "target": true
+      },
+      {
+        "phase": "inline-2",
+        "ms": 4744,
+        "what": "backup-entered",
+        "text": "Alice\nBob\nAlice\nBob\ninlinePlantUML",
+        "target": true
+      },
+      {
+        "phase": "inline-2",
+        "ms": 4757,
+        "what": "backup-entered",
+        "text": "inlineMermaid\n\nDone",
+        "target": true
+      }
+    ],
+    "interceptedAnalytics": [
+      {
+        "event": "macro_viewed",
+        "phase": "inline-1",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "inlineSequence",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "inline-2",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "inlinePlantUML",
+        "intercepted_status": 200
+      },
+      {
+        "event": "plantuml_png_produced",
+        "phase": "inline-2",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "inlinePlantUML",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "inline-2",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "inlineMermaid",
+        "intercepted_status": null
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "inlineSequence",
+        "customContent": 404
+      },
+      {
+        "fixture": "inlineMermaid",
+        "customContent": 404
+      },
+      {
+        "fixture": "inlinePlantUML",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ]
+  },
+  "oldDelayedEmbed": {
+    "observedAppCommits": [
+      "e09a7a1"
+    ],
+    "records": [
+      {
+        "phase": "before",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": null,
+            "state": null,
+            "propertyVersion": null
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": null,
+            "state": null,
+            "propertyVersion": null
+          }
+        ]
+      },
+      {
+        "phase": "first",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": {
+              "bytes": 4760,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": {
+              "bytes": 18647,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "second",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": {
+              "bytes": 4760,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": {
+              "bytes": 18647,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      }
+    ],
+    "downloadedPng": [
+      {
+        "phase": "first",
+        "label": "SlowMermaid",
+        "png": {
+          "bytes": 4760,
+          "hash": "f1714eb29bf2efd71a95336dfb89ad2d1759f0ff0882f06f5f77a6e64dcd3a13",
+          "version": 1
+        }
+      },
+      {
+        "phase": "first",
+        "label": "SlowAPI",
+        "png": {
+          "bytes": 18647,
+          "hash": "c0cd4d4c1fb2c021f3fa7e607b5c31aa6c009fd2aaffda412add97f673b54478",
+          "version": 1
+        }
+      },
+      {
+        "phase": "second",
+        "label": "SlowMermaid",
+        "png": {
+          "bytes": 4760,
+          "hash": "f1714eb29bf2efd71a95336dfb89ad2d1759f0ff0882f06f5f77a6e64dcd3a13",
+          "version": 1
+        }
+      },
+      {
+        "phase": "second",
+        "label": "SlowAPI",
+        "png": {
+          "bytes": 18647,
+          "hash": "c0cd4d4c1fb2c021f3fa7e607b5c31aa6c009fd2aaffda412add97f673b54478",
+          "version": 1
+        }
+      }
+    ],
+    "signals": [
+      {
+        "phase": "first",
+        "ms": 2919,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-C3MECZ12.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2920,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2920,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2926,
+        "what": "renderer-asset-hold",
+        "asset": "DiagramPortal-C2A5O1qG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2929,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2929,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5174,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5186,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5247,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5272,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5290,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5298,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5309,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5719,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-C3MECZ12.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5719,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5719,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5726,
+        "what": "renderer-asset-release",
+        "asset": "DiagramPortal-C2A5O1qG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5728,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5728,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5807,
+        "what": "mounted",
+        "text": "GET/SlowAPI",
+        "kind": "DIV"
+      },
+      {
+        "phase": "first",
+        "ms": 5811,
+        "what": "backup-entered",
+        "text": "SlowAPI\n 1.0.0 \nOAS 3.0\ndefault\nGET\n/SlowAPI",
+        "target": true
+      },
+      {
+        "phase": "first",
+        "ms": 5830,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 5943,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 7974,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7984,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8004,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-DJukek7C.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8006,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-DiW9A0mz.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8007,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8007,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-DcdYoKFO.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8047,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8071,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8086,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-ByPNfzax.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8089,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-CyM0dlxF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8090,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8090,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8091,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-DRiYKQ73.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8097,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8108,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8138,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-yW85hXsr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8145,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-n-SeJsWm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8156,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8158,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-D80Ub2vh.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8177,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-BdumnylW.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8184,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-BT_77n79.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8187,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8189,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BADN8p5s.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8197,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-D8X6XCsm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8202,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-BE4GWyNH.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8203,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8204,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CzAaxmxY.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8210,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-DwAkKG3J.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8213,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-CeJiAg9M.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8216,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8219,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CPIS7N8o.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8631,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 8746,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 9121,
+        "what": "mounted",
+        "text": "#mermaid-3e62a4e0-3764-4504-a4e8-dba682a6b9a1{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "first",
+        "ms": 9126,
+        "what": "backup-entered",
+        "text": "SlowMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "first",
+        "ms": 10627,
+        "what": "backup-entered",
+        "text": "SlowMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "first",
+        "ms": 10806,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-DJukek7C.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10806,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-DiW9A0mz.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10806,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10807,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-DcdYoKFO.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10825,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10885,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-ByPNfzax.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10888,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-CyM0dlxF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10889,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10890,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-DRiYKQ73.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10903,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10940,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-yW85hXsr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10944,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-n-SeJsWm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10956,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10957,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-D80Ub2vh.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10969,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10978,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-BdumnylW.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10983,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-BT_77n79.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10986,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10989,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-BADN8p5s.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10998,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-D8X6XCsm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11001,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-BE4GWyNH.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11003,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11003,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CzAaxmxY.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11003,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 11009,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-DwAkKG3J.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11014,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-CeJiAg9M.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11016,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11018,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CPIS7N8o.js"
+      },
+      {
+        "phase": "first",
+        "ms": 11023,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 11031,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1685,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1795,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1829,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1866,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1884,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1891,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2985,
+        "what": "renderer-asset-hold",
+        "asset": "DiagramPortal-C2A5O1qG.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2990,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2990,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3052,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-C3MECZ12.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3058,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CA-m0zsj.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3058,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-T6jpkbuT.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3208,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3220,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3237,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3250,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3251,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "second",
+        "ms": 3255,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      }
+    ],
+    "interceptedAnalytics": [
+      {
+        "event": "macro_viewed",
+        "phase": "first",
+        "app_commit": "e09a7a1",
+        "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+        "fixture": "SlowAPI",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "second",
+        "app_commit": "e09a7a1",
+        "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+        "fixture": "SlowMermaid",
+        "intercepted_status": null
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "SlowMermaid",
+        "customContent": 404
+      },
+      {
+        "fixture": "SlowAPI",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ]
+  },
+  "candidateDelayedEmbed": {
+    "observedAppCommits": [
+      "a5a31cb"
+    ],
+    "records": [
+      {
+        "phase": "before",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": null,
+            "state": null,
+            "propertyVersion": null
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": null,
+            "state": null,
+            "propertyVersion": null
+          }
+        ]
+      },
+      {
+        "phase": "first",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": {
+              "bytes": 4760,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": {
+              "bytes": 18647,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "second",
+        "items": [
+          {
+            "label": "SlowMermaid",
+            "attachment": {
+              "bytes": 4760,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          },
+          {
+            "label": "SlowAPI",
+            "attachment": {
+              "bytes": 18647,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      }
+    ],
+    "downloadedPng": [
+      {
+        "phase": "first",
+        "label": "SlowMermaid",
+        "png": {
+          "bytes": 4760,
+          "hash": "f1714eb29bf2efd71a95336dfb89ad2d1759f0ff0882f06f5f77a6e64dcd3a13",
+          "version": 1
+        }
+      },
+      {
+        "phase": "first",
+        "label": "SlowAPI",
+        "png": {
+          "bytes": 18647,
+          "hash": "c0cd4d4c1fb2c021f3fa7e607b5c31aa6c009fd2aaffda412add97f673b54478",
+          "version": 1
+        }
+      },
+      {
+        "phase": "second",
+        "label": "SlowMermaid",
+        "png": {
+          "bytes": 4760,
+          "hash": "f1714eb29bf2efd71a95336dfb89ad2d1759f0ff0882f06f5f77a6e64dcd3a13",
+          "version": 1
+        }
+      },
+      {
+        "phase": "second",
+        "label": "SlowAPI",
+        "png": {
+          "bytes": 18647,
+          "hash": "c0cd4d4c1fb2c021f3fa7e607b5c31aa6c009fd2aaffda412add97f673b54478",
+          "version": 1
+        }
+      }
+    ],
+    "signals": [
+      {
+        "phase": "first",
+        "ms": 2929,
+        "what": "renderer-asset-hold",
+        "asset": "DiagramPortal-DqzsN5z-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2930,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2930,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2956,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-nyx0XvDD.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2957,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "first",
+        "ms": 2957,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 4827,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 4937,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 4965,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5017,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-P7HZEEsZ.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5017,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5083,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5103,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5284,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5731,
+        "what": "renderer-asset-release",
+        "asset": "DiagramPortal-DqzsN5z-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5732,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5732,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5756,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-nyx0XvDD.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5756,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5757,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 5788,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 5852,
+        "what": "mounted",
+        "text": "GET/SlowAPI",
+        "kind": "DIV"
+      },
+      {
+        "phase": "first",
+        "ms": 5856,
+        "what": "backup-entered",
+        "text": "SlowAPI\n 1.0.0 \nOAS 3.0\ndefault\nGET\n/SlowAPI",
+        "target": true
+      },
+      {
+        "phase": "first",
+        "ms": 5974,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 7629,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7661,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-yW85hXsr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7663,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-n-SeJsWm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7664,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7665,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-D80Ub2vh.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7736,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7766,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7793,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-ByPNfzax.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7796,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-CyM0dlxF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7797,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7798,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-DRiYKQ73.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7817,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-P7HZEEsZ.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7818,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7855,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-BdumnylW.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7857,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-BT_77n79.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7857,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7859,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BADN8p5s.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7869,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-DMUURB8K.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7871,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-Q9ZSc6Vr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7871,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-P7HZEEsZ.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7873,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-DynI4jtX.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7882,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7903,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7957,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-DJukek7C.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7960,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-DiW9A0mz.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7961,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7962,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-DcdYoKFO.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7967,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-DwAkKG3J.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7970,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-CeJiAg9M.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7970,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 7971,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CPIS7N8o.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8085,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8130,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-D8X6XCsm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8136,
+        "what": "renderer-asset-hold",
+        "asset": "forge-swagger-ui-BE4GWyNH.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8136,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8138,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-CzAaxmxY.js"
+      },
+      {
+        "phase": "first",
+        "ms": 8590,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 8741,
+        "what": "mounted",
+        "text": "#mermaid-a2cd3558-70ea-4b03-80ce-afc2ff5672ba{font-family:\"trebuchet ms\",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes ed",
+        "kind": "svg"
+      },
+      {
+        "phase": "first",
+        "ms": 8745,
+        "what": "backup-entered",
+        "text": "SlowMermaid\n\nDone",
+        "target": true
+      },
+      {
+        "phase": "first",
+        "ms": 8776,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10463,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-yW85hXsr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10464,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-n-SeJsWm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10465,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10465,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-D80Ub2vh.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10492,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10594,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-ByPNfzax.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10596,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-CyM0dlxF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10597,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10599,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-DRiYKQ73.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10619,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10656,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-BdumnylW.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10657,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-BT_77n79.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10657,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10658,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-BADN8p5s.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10669,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-DMUURB8K.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10671,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-Q9ZSc6Vr.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10672,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-P7HZEEsZ.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10672,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-DynI4jtX.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10684,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10758,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-DJukek7C.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10759,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-DiW9A0mz.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10760,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10762,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-DcdYoKFO.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10767,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-DwAkKG3J.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10769,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-CeJiAg9M.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10770,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10771,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CPIS7N8o.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10777,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10791,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "first",
+        "ms": 10930,
+        "what": "renderer-asset-release",
+        "asset": "OpenApiViewer-D8X6XCsm.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10937,
+        "what": "renderer-asset-release",
+        "asset": "forge-swagger-ui-BE4GWyNH.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10937,
+        "what": "renderer-asset-release",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10938,
+        "what": "renderer-asset-release",
+        "asset": "renderMermaid-CzAaxmxY.js"
+      },
+      {
+        "phase": "first",
+        "ms": 10953,
+        "what": "renderer-asset-hold",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1838,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 1965,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2030,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2124,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2136,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2158,
+        "what": "renderer-asset-hold",
+        "asset": "DiagramPortal-DqzsN5z-.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2161,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2161,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2211,
+        "what": "renderer-asset-hold",
+        "asset": "OpenApiViewer-nyx0XvDD.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2212,
+        "what": "renderer-asset-hold",
+        "asset": "renderMermaid-BFyfWmBK.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2212,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BY2d9NY1.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2299,
+        "what": "renderer-asset-release",
+        "asset": "mermaid.esm.min.mjs"
+      },
+      {
+        "phase": "second",
+        "ms": 2420,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CYiVAmvI.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2436,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-P7HZEEsZ.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2481,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-a80vbIwG.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2482,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-CANUncyf.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2492,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-BjK6ndPF.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2507,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-wstdXU1A.js"
+      },
+      {
+        "phase": "second",
+        "ms": 2719,
+        "what": "renderer-asset-hold",
+        "asset": "loadMermaid-DOEMNdr-.js"
+      }
+    ],
+    "interceptedAnalytics": [
+      {
+        "event": "macro_viewed",
+        "phase": "first",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "SlowAPI",
+        "intercepted_status": 200
+      },
+      {
+        "event": "macro_viewed",
+        "phase": "second",
+        "app_commit": "a5a31cb",
+        "app_version": "pr-1622-c8d8e4644ac8f0cfd97bf3d2966fe106a500f1a2",
+        "fixture": "SlowMermaid",
+        "intercepted_status": null
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "SlowMermaid",
+        "customContent": 404
+      },
+      {
+        "fixture": "SlowAPI",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ]
+  }
+}

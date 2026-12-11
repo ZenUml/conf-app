@@ -24,7 +24,7 @@ async function getPageUpdateDomain(cloudId: string, systemToken: string | null):
   if (!systemToken) throw new Error("Missing Forge app-system token for page update");
   const result = await fetch(
     `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/rest/api/settings/systemInfo`,
-    { headers: { Authorization: `Bearer ${systemToken}` }, redirect: "error" },
+    { headers: { Authorization: `Bearer ${systemToken}` }, redirect: "manual" },
   );
   if (!result.ok) throw new Error(`Confluence system info returned ${result.status}`);
 

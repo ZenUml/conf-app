@@ -28,7 +28,11 @@ describe('page-update attribution', () => {
       apiBaseUrl,
       payload: { context: { cloudId }, app: { id: 'app' } },
     });
-    const fetch = vi.fn(async () => Response.json({ cloudId, baseUrl: `https://${domain}/wiki` }));
+    // The deployed Workers compatibility date does not support redirect: 'error'.
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      if (init.redirect === 'error') throw new TypeError('Unsupported redirect mode');
+      return Response.json({ cloudId, baseUrl: `https://${domain}/wiki` });
+    });
     vi.stubGlobal('fetch', fetch);
     const refreshes: unknown[][] = [];
     const facts: unknown[][] = [];
@@ -77,7 +81,7 @@ describe('page-update attribution', () => {
     expect(refreshes).toEqual([[cloudId, domain]]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith(`${apiBaseUrl}/wiki/rest/api/settings/systemInfo`, {
-      headers: { Authorization: 'Bearer synthetic-app-token' }, redirect: 'error',
+      headers: { Authorization: 'Bearer synthetic-app-token' }, redirect: 'manual',
     });
   });
 });

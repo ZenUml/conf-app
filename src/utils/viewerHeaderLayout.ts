@@ -207,6 +207,59 @@ export function pickHeaderStage(options: {
   return result
 }
 
+/**
+ * The inline header row, decided in one pass from widths (#1600, #1608).
+ *
+ * Main's stage first: main picks it from its row as rendered, once from
+ * stage 0 and once more from the row that pick produced, and its model
+ * counts Connect MCP only beside Source. For a type without source that
+ * button's width is part of main's measured row, so the two passes can
+ * disagree (Graph at 560 px: 0 gives 1, 1 gives 0) and main keeps the
+ * second. Both passes run here on the widths.
+ *
+ * Then the overflow level, but only where the frame clips the row
+ * (`clipsRow`): an inline macro's frame is 100% wide with overflow hidden,
+ * so a control past the column is lost and moving it into More makes it
+ * reachable. An embed of a text diagram has a fit-content frame that grows
+ * with the row while the page scrolls sideways, so every control main
+ * shows there is reachable and the row stays main's (Conf App rule: a
+ * control a reader can see and click on main stays where it is).
+ */
+export function pickHeaderRow(options: {
+  title: string
+  model: HeaderModel
+  measureTitle: MeasureTitle
+  measureLabel: MeasureLabel
+  /** The viewer's column width. */
+  column: number
+  /** Row width that is neither the title nor a modelled control. */
+  fixed: number
+  /** The header's right padding: the last control may end inside it. */
+  edgePaddingRight: number
+  /** True when the frame clips the row at the column. */
+  clipsRow: boolean
+}): { level: number; stage: HeaderStage; spill: number; titleSpace: number } {
+  const { title, model, measureTitle, measureLabel, column, fixed, edgePaddingRight, clipsRow } = options
+  const mainModel = { ...model, connectMcp: model.hasSource && !!model.connectMcp }
+  const mainPick = (from: HeaderStage) => pickHeaderStage({
+    title,
+    maxStage: maxHeaderStage(model),
+    measureTitle,
+    titleSpaceAt: (s) => column - fixed
+      - (controlsWidth(model, from, measureLabel, 0) - controlsWidth(mainModel, from, measureLabel, 0))
+      - controlsWidth(mainModel, s, measureLabel, 0),
+  })
+  const main = mainPick(mainPick(0).stage)
+  if (!clipsRow) return { level: 0, stage: main.stage, spill: 0, titleSpace: main.titleSpace }
+  const spaceAt = (s: HeaderStage, spill: number) => column - fixed - controlsWidth(model, s, measureLabel, spill)
+  const { level, stage, spill } = pickOverflowLevel(model, main.stage, (s, n) => spaceAt(s, n) + edgePaddingRight >= -0.5)
+  // The title never gets more than the row leaves it: main's second pass
+  // can promise more (it counted Connect MCP icon-only), and an uncapped
+  // title then pushes the row past the edge.
+  const rowSpace = Math.max(0, Math.floor(spaceAt(stage, spill)))
+  return { level, stage, spill, titleSpace: level === 0 ? Math.min(main.titleSpace, rowSpace) : rowSpace }
+}
+
 export type MoreMenuItemId =
   | Exclude<SpillItem, 'zoom'>
   | 'zoom-in'

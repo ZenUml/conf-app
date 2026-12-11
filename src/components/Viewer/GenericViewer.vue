@@ -202,13 +202,16 @@
                    reveals on hover like the rest of the header. Fullscreen
                    always labels it. Tooltip and accessible name say
                    "Connect MCP". -->
-              <!-- The button test's pinned button (connectMcpPinned) renders at the
-                   right end of the row instead: visible at rest
+              <!-- The button test's treatment arm renders it at the right end of
+                   the row instead (connectMcpAtEnd): pinned, visible at rest
                    while its neighbours are hidden, it would otherwise float
-                   mid-row. Moved in the DOM, not with CSS order, so Tab still
-                   follows what is seen. -->
+                   mid-row. The arm is known at first paint, the edit answer
+                   is not, so the place is taken from the start and only the
+                   pin waits for the answer: nothing moves under a click
+                   (#1608 F3). Moved in the DOM, not with CSS order, so Tab
+                   still follows what is seen. -->
               <button
-                v-if="showAgentLinkConnect && !connectMcpPinned"
+                v-if="showAgentLinkConnect && !connectMcpAtEnd"
                 v-bind="connectMcpButtonAttrs"
                 @click="openConnectMcpDialog('toolbar')"
               >
@@ -278,7 +281,7 @@
                 <span class="viewer-btn-label">Fullscreen</span>
               </button>
               <button
-                v-if="showAgentLinkConnect && connectMcpPinned"
+                v-if="showAgentLinkConnect && connectMcpAtEnd"
                 v-bind="connectMcpButtonAttrs"
                 @click="openConnectMcpDialog('toolbar')"
               >
@@ -550,7 +553,7 @@ import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
-import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached } from '@/composables/agentLink/mcpButtonExperiment'
+import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached, cachedCanEditPage } from '@/composables/agentLink/mcpButtonExperiment'
 import { canEditPage } from '@/features/titleDraft/canEdit'
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
@@ -589,7 +592,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage, pickOverflowLevel, spillOrder } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, moreMenuItems, pickHeaderRow, spillOrder } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -716,6 +719,8 @@ export default {
     // Button test, treatment arm: can this person edit the page? null until
     // Confluence answers (or for the control arm, which never asks).
     connectMcpCanEditPage: null,
+    // The end place taken before the edit answer (connectMcpAtEnd).
+    connectMcpEndReserved: false,
     connectMcpShownTracked: false,
     // Set on unmount so a shown event still waiting for the header layout
     // is dropped instead of reporting a viewer that no longer exists.
@@ -739,7 +744,7 @@ export default {
     // the prompt's author-match check needs no extra context round-trip of
     // its own. null until resolved / on any resolve failure — the prompt
     // fails closed (no accountId, no match, no render).
-    currentAccountId: null,
+    currentAccountId: window.forgeGlobal?.forgeContext?.accountId ?? null,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -788,7 +793,7 @@ export default {
         fitControls: computed(() => this.isFullscreenMode),
         changed: async () => {
           await this.$nextTick();
-          this.scheduleHeaderLayout();
+          this.updateHeaderStage();
         },
       },
     };
@@ -1100,8 +1105,16 @@ export default {
     // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
-      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && this.connectMcpCanEditPage === true
-        && this.headerStage < 3;
+      return this.connectMcpAtEnd && this.connectMcpCanEditPage === true;
+    },
+    // Where the treatment arm's button sits: the right end of the row, from
+    // the first paint, whatever the edit answer turns out to be.
+    // A cached answer (no request) is known before the first paint; without
+    // one the end is reserved until the answer comes, and kept for this
+    // load whatever it is, so nothing moves. The next load reads the cache.
+    connectMcpAtEnd() {
+      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && !!this.currentAccountId
+        && this.headerStage < 3 && (this.connectMcpCanEditPage === true || this.connectMcpEndReserved);
     },
     viewSourceCode() {
       return getCodeFromDiagram(this.diagram, this.diagramType) || '';
@@ -1246,6 +1259,9 @@ export default {
       async handler(query) {
         if (!query || this.connectMcpCanEditPage !== null) return;
         if (!query.pageId) { this.connectMcpCanEditPage = false; return; }
+        const cached = cachedCanEditPage(query.pageId, query.accountId);
+        if (cached !== null) { this.connectMcpCanEditPage = cached; return; }
+        this.connectMcpEndReserved = true;
         const editable = await canEditPageCached(query.pageId, query.accountId, canEditPage);
         if (!this.connectMcpUnmounted) this.connectMcpCanEditPage = editable;
       },
@@ -1262,10 +1278,10 @@ export default {
       this.clearMagicHighlights();
       if (this.magicActive) this.$nextTick(this.installMagicHighlights);
     },
-    headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
+    headerLayoutSignature() { this.$nextTick(this.updateHeaderStage); },
     // The pinned Connect MCP button changes the row's width without a
     // trigger main reacts to.
-    connectMcpPinned() { this.$nextTick(this.scheduleHeaderLayout); },
+    connectMcpPinned() { this.$nextTick(this.updateHeaderStage); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     diagramType() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     'diagram.magic'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1948,7 +1964,10 @@ export default {
       this.headerResizeObserver.observe(root);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
-      this.$nextTick(this.scheduleHeaderLayout);
+      // Decide before the first paint (#1608 F2): the row a reader can see
+      // or click is the decided row from its first frame. The resize
+      // observer and fonts still schedule a frame for later changes.
+      this.$nextTick(this.updateHeaderStage);
     },
     scheduleHeaderLayout() {
       if (this.headerLayoutFrame) return;
@@ -2012,36 +2031,20 @@ export default {
       // at every stage and spill, so the passes agree whatever row is shown.
       const unmodelled = actions.getBoundingClientRect().width
         - controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
-      // Raw title space (negative when the row overflows) at a stage and spill.
-      const spaceAt = (s, spill) => column - chrome - titleNeighbours - unmodelled
-        - controlsWidth(model, s, measureLabel, spill);
-      // Main's stage and title space. Main picks its stage from its row as
-      // rendered: once from stage 0, where every row starts, and once more
-      // from the row that pick produced, when its own change re-measures.
-      // Its model counts Connect MCP only beside Source, so for a type
-      // without source that button's width is part of main's measured row,
-      // and the two passes can disagree (Graph at 560 px: 0 gives 1, 1 gives
-      // 0); main keeps the second. Run both passes here on the widths
-      // instead of rendering them, so the row is main's from the first frame.
-      const mainModel = { ...model, connectMcp: model.hasSource && model.connectMcp };
-      const mainPick = (from) => pickHeaderStage({
+      // Main's stage, then, where the frame clips the row, the overflow level
+      // (pickHeaderRow). A wide (100%) frame clips at the column; an auto
+      // frame is fit-content and grows with the row while the page scrolls
+      // sideways, so main's row is reachable there and stays.
+      const { stage, spill, titleSpace } = pickHeaderRow({
         title: this.title,
-        maxStage: maxHeaderStage(model),
+        model,
         measureTitle,
-        titleSpaceAt: (s) => column - chrome - titleNeighbours - unmodelled
-          - (controlsWidth(model, from, measureLabel, 0) - controlsWidth(mainModel, from, measureLabel, 0))
-          - controlsWidth(mainModel, s, measureLabel, 0),
+        measureLabel,
+        column,
+        fixed: chrome + titleNeighbours + unmodelled,
+        edgePaddingRight: parseFloat(edgeStyle.paddingRight) || 0,
+        clipsRow: this.isWide,
       });
-      const main = mainPick(mainPick(0).stage);
-      // The row fits when its last control ends inside the column: the
-      // edge's own right padding may run past, as on main.
-      const edgePaddingRight = parseFloat(edgeStyle.paddingRight) || 0;
-      const { level, stage, spill } = pickOverflowLevel(model, main.stage, (s, n) => spaceAt(s, n) + edgePaddingRight >= -0.5);
-      // The title never gets more than the row leaves it. Main's second pass
-      // can promise it more (it counted Connect MCP icon-only), and an
-      // uncapped title then pushes the row past the edge.
-      const rowSpace = Math.max(0, Math.floor(spaceAt(stage, spill)));
-      const titleSpace = level === 0 && main.titleSpace != null ? Math.min(main.titleSpace, rowSpace) : rowSpace;
       if (stage !== this.headerStage) this.headerStage = stage;
       if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;

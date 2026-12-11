@@ -58,6 +58,17 @@ export function mcpButtonVariant(accountId: string | null | undefined): McpButto
 // reload, does not ask again; any failure counts as "cannot edit" (no pin).
 const CAN_EDIT_TTL_MS = 24 * 60 * 60 * 1000
 
+/** The cached answer for this page and account, or null when there is none (no request). */
+export function cachedCanEditPage(pageId: string, accountId: string, now: () => number = Date.now): boolean | null {
+  try {
+    const cached = JSON.parse(localStorage.getItem(`zenuml.mcpCanEditPage:${pageId}:${accountId}`) || 'null')
+    if (cached && typeof cached.v === 'boolean' && now() - cached.at < CAN_EDIT_TTL_MS) return cached.v
+  } catch {
+    // Unreadable or blocked storage: no answer.
+  }
+  return null
+}
+
 export async function canEditPageCached(
   pageId: string,
   accountId: string,
@@ -65,12 +76,8 @@ export async function canEditPageCached(
   now: () => number = Date.now,
 ): Promise<boolean> {
   const key = `zenuml.mcpCanEditPage:${pageId}:${accountId}`
-  try {
-    const cached = JSON.parse(localStorage.getItem(key) || 'null')
-    if (cached && typeof cached.v === 'boolean' && now() - cached.at < CAN_EDIT_TTL_MS) return cached.v
-  } catch {
-    // Unreadable or blocked storage: ask instead.
-  }
+  const cached = cachedCanEditPage(pageId, accountId, now)
+  if (cached !== null) return cached
   let value = false
   try {
     value = await ask(pageId, accountId)

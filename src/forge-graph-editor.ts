@@ -18,6 +18,8 @@ import { decompress } from "@/utils/compress";
 import { EMPTY_GRAPH } from "@/utils/graph/emptyGraph";
 import { trackEvent } from "@/utils/window";
 import { toast } from '@/utils/toast';
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice';
 import { trackAnalyticsEvent, trackBeforeCommit } from "@/utils/analytics/trackAnalyticsEvent";
 import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/publishTiming";
 import { markEditorAuthoringStarted } from "@/utils/analytics/editorCloseOutcome";
@@ -144,6 +146,11 @@ async function saveGraphAndExit(payload: GraphEditorSavePayload): Promise<boolea
     // Figma 01.05: the saved diagram did not load; its warning is already on
     // screen. Nothing to retry, keep, or submit.
     if (error instanceof LoadFailedSaveError) return false;
+    // The person cannot edit the page: nothing was written, nothing to keep.
+    if (isNoPageEditPermissionError(error)) {
+      showNoPageEditPermissionNotice();
+      return false;
+    }
     // ZEN-1170 Defect 1: persistence layer refused save because the legacy
     // content-property load failed. Retry won't help — direct the user to
     // refresh / contact support instead.

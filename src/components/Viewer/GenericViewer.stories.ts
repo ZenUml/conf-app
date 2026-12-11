@@ -1089,7 +1089,7 @@ function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: 
         try {
           localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, variant)
           // The pin's permission answer is cached per page and account; start fresh.
-          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
         } catch { /* storage blocked */ }
         // The treatment arm asks Confluence whether this person can edit the page.
         stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
@@ -1111,6 +1111,107 @@ function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: 
 export const ConnectMcpTestControl = connectMcpTestStory('control', true, 'Connect MCP test — control, at rest')
 export const ConnectMcpTestOutcomeEditor = connectMcpTestStory('outcome_label', true, 'Connect MCP test — "Use with AI", editor at rest')
 export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', false, 'Connect MCP test — "Use with AI", reader at rest')
+
+// ---------------------------------------------------------------------------
+// Page edit permission — Edit follows Confluence's answer for the page
+// ---------------------------------------------------------------------------
+
+/**
+ * Edit is offered only to someone who can edit the page (canEdit.ts). A "no"
+ * removes it from the row and from More; a failed check keeps it, so a real
+ * editor never loses Edit to a network error. Each story uses its own
+ * account, because the answer is cached per page and account.
+ */
+function pageEditPermissionStory(name: string, accountId: string, answer: { status?: number; body: any }, editShown: boolean): Story {
+  return {
+    name,
+    decorators: [
+      () => {
+        configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
+        try {
+          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+        } catch { /* storage blocked */ }
+        stubResponses.confluence.push({ match: '/permission/check', ...answer })
+        return { template: '<story />' }
+      },
+    ],
+    render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+    play: async () => {
+      await revealHeader()
+      const canvas = within(document.body)
+      await canvas.findByRole('button', { name: 'Fullscreen' })
+      // Give the permission answer time to land before asserting either way.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      if (editShown) await expect(canvas.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+      else await expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    },
+  }
+}
+
+export const PageEditPermissionEditor = pageEditPermissionStory(
+  'Page edit permission — can edit the page: Edit shown', 'storybook-page-editor', { body: { hasPermission: true } }, true)
+export const PageEditPermissionReader = pageEditPermissionStory(
+  'Page edit permission — cannot edit the page: no Edit', 'storybook-page-reader', { body: { hasPermission: false } }, false)
+export const PageEditPermissionCheckFailed = pageEditPermissionStory(
+  'Page edit permission — check failed: Edit shown', 'storybook-page-check-failed', { status: 503, body: {} }, true)
+
+/**
+ * Every page load asks once, also with a "yes" cached from an earlier load:
+ * the cached "yes" shows Edit at once, then this load's "no" removes it.
+ */
+export const PageEditPermissionCachedYesThenNo: Story = {
+  name: 'Page edit permission — cached "yes", fresh "no": Edit shown, then removed',
+  decorators: [
+    () => {
+      const accountId = 'storybook-page-revoked'
+      configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
+      try {
+        localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+        // A "yes" cached by an earlier page load (load: 0 is not this load).
+        localStorage.setItem(`zenuml.canEditPage:storybook-page:${accountId}`, JSON.stringify({ v: 'yes', at: Date.now() - 60_000, load: 0 }))
+      } catch { /* storage blocked */ }
+      stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false }, delayMs: 1_200 })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+  play: async () => {
+    await revealHeader()
+    const canvas = within(document.body)
+    await expect(await canvas.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(), { timeout: 4_000 })
+  },
+}
+
+/**
+ * A slow check and nothing cached: after the 1.5 s hold Edit is shown, but a
+ * click while the answer is pending waits for it. Here the answer is "no", so
+ * the editor does not open and Edit is removed.
+ */
+export const PageEditPermissionPendingClickReader: Story = {
+  name: 'Page edit permission — slow check, click waits: "no" removes Edit',
+  decorators: [
+    () => {
+      configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId: 'storybook-page-slow-reader' })
+      try {
+        localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+      } catch { /* storage blocked */ }
+      stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false }, delayMs: 4_000 })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+  play: async () => {
+    await revealHeader()
+    const canvas = within(document.body)
+    const edit = await canvas.findByRole('button', { name: 'Edit' }, { timeout: 3_000 })
+    await userEvent.click(edit)
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(), { timeout: 6_000 })
+  },
+}
 
 // ---------------------------------------------------------------------------
 // 5. RecoveredReadOnly — orphan-recovered diagram

@@ -268,7 +268,7 @@
                 </template>
               </OverflowMenu>
               <!-- Also disabled while a title rename PUT is in flight: the modal would boot on the pre-rename body and its later save would reinstate the old title. -->
-              <button v-if="showEdit && !isFullscreenMode && !headerSpilled.includes('edit')" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
+              <button v-if="showEdit && !isFullscreenMode && !headerSpilled.includes('edit')" :disabled="editPending || !!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" :aria-hidden="editPending ? 'true' : undefined" :tabindex="editPending ? -1 : undefined" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine, 'viewer-act-edit--pending': editPending }">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                 </svg>
@@ -553,8 +553,9 @@ import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
-import { mcpButtonVariant, MCP_BUTTON_LABEL, canEditPageCached, cachedCanEditPage } from '@/composables/agentLink/mcpButtonExperiment'
-import { canEditPage } from '@/features/titleDraft/canEdit'
+import { mcpButtonVariant, MCP_BUTTON_LABEL } from '@/composables/agentLink/mcpButtonExperiment'
+import { cachedPageEditPermission, canEditPage, canEditPageCached, NO_PAGE_EDIT_PERMISSION_MESSAGE } from '@/features/titleDraft/canEdit'
+const EDIT_HOLD_MS = 1_500
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
 import LiveBadge from '@/components/AgentLink/LiveBadge.vue'
@@ -718,7 +719,8 @@ export default {
     connectMcpShownRecord: null,
     // Button test, treatment arm: can this person edit the page? null until
     // Confluence answers (or for the control arm, which never asks).
-    connectMcpCanEditPage: null,
+    // Page edit permission (canEdit.ts): null while pending, then 'yes' | 'no' | 'unknown'.
+    pageEditPermission: null,
     // The end place taken before the edit answer (connectMcpAtEnd).
     connectMcpEndReserved: false,
     connectMcpShownTracked: false,
@@ -745,6 +747,13 @@ export default {
     // its own. null until resolved / on any resolve failure — the prompt
     // fails closed (no accountId, no match, no render).
     currentAccountId: window.forgeGlobal?.forgeContext?.accountId ?? null,
+    // True once the Forge context answered, so a missing accountId means an
+    // anonymous viewer rather than "not known yet".
+    accountResolved: false,
+    // M3: Edit waits for the page edit answer at most this long, then shows.
+    editHoldExpired: false,
+    // This load's permission request while it is pending (see afterPageEditAnswer).
+    pageEditAnswer: null,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -972,6 +981,7 @@ export default {
       // Embeds are references to content owned elsewhere — no inline Edit; the
       // source is edited at its origin and re-targeting stays in the page editor.
       if (this.hideEdit) return false;
+      if (this.editBlockedByPermission) return false;
       if (import.meta.env.DEV) return true;
       const isCustomContent = this.diagram.source === DataSource.CustomContent;
       // ZEN-1170 Defect 1: legacy-content-property recoveries set
@@ -982,6 +992,22 @@ export default {
       // Snapshot fallback: same surface — Edit is shown disabled with a
       // "cached copy" tooltip (see editDisabledReason).
       return isCustomContent || this.diagram.recoveredFromOrphan || this.diagram.snapshotFallback;
+    },
+    // Confluence said this person cannot edit the page, or the viewer is
+    // anonymous. A failed or pending check does not take Edit away.
+    editBlockedByPermission() {
+      return this.pageEditPermission === 'no' || (this.accountResolved && !this.currentAccountId);
+    },
+    // No answer yet and the 1.5 s hold has not run out: Edit keeps its place
+    // (so nothing moves when it appears) but is hidden and cannot be clicked.
+    editPending() {
+      return !!this.pageEditPermissionQuery && this.pageEditPermission === null && !this.editHoldExpired;
+    },
+    // What the page edit permission check needs: a known account and page,
+    // on a surface that can offer Edit. Null otherwise (nothing to ask).
+    pageEditPermissionQuery() {
+      if (this.hideEdit || this.isFullscreenMode || !this.currentAccountId || !this.currentPageId) return null;
+      return { pageId: String(this.currentPageId), accountId: this.currentAccountId };
     },
     recoveredFromOrphanMessage() {
       // Quiet status, no cause (ADR-0013 P1); the Edit refusal itself stays (E2).
@@ -1033,6 +1059,7 @@ export default {
     // account resolves asynchronously, so the control appears once it has.
     canRename() {
       if (this.hideEdit || this.isFullscreenMode || this.isEmbedded || this.isLoadFailed) return false;
+      if (this.editBlockedByPermission || this.editPending) return false;
       if (this.diagramType !== DiagramType.Sequence && this.diagramType !== DiagramType.Mermaid) return false;
       if (!this.magicIdentityReady || !this.currentAccountId) return false;
       if (!this.isCustomContent || !this.diagram?.id) return false;
@@ -1069,17 +1096,11 @@ export default {
         && !this.isLoadFailed
         && this.connectMcpPinResolved;
     },
-    // What the treatment arm's permission check needs, once the account is
-    // known; null for control, Fullscreen, or before the account resolves.
-    connectMcpPinQuery() {
-      if (this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId) return null;
-      return { pageId: this.currentPageId ? String(this.currentPageId) : '', accountId: this.currentAccountId };
-    },
     // The impression waits for the treatment arm's permission answer, so its
     // mcp_button_reveal says what the person actually saw.
     connectMcpPinResolved() {
-      return this.connectMcpVariant !== 'outcome_label' || this.isFullscreenMode || !this.currentAccountId
-        || this.connectMcpCanEditPage !== null;
+      return this.connectMcpVariant !== 'outcome_label' || !this.pageEditPermissionQuery
+        || this.pageEditPermission !== null;
     },
     // Where the button sits and how it shows, for the analytics properties.
     connectMcpPlacement() {
@@ -1114,16 +1135,16 @@ export default {
     // answer): visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
-      return this.connectMcpAtEnd && this.connectMcpCanEditPage === true;
+      return this.connectMcpAtEnd && this.pageEditPermission === 'yes';
     },
     // Where the treatment arm's button sits: the right end of the row, from
     // the first paint, whatever the edit answer turns out to be.
-    // A cached answer (no request) is known before the first paint; without
-    // one the end is reserved until the answer comes, and kept for this
-    // load whatever it is, so nothing moves. The next load reads the cache.
+    // A cached "yes" is known before the first paint; without one the end is
+    // reserved until the answer comes, and kept for this load whatever it
+    // is, so nothing moves.
     connectMcpAtEnd() {
       return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && !!this.currentAccountId
-        && this.headerStage < 3 && (this.connectMcpCanEditPage === true || this.connectMcpEndReserved);
+        && this.headerStage < 3 && (this.pageEditPermission === 'yes' || this.connectMcpEndReserved);
     },
     viewSourceCode() {
       return getCodeFromDiagram(this.diagram, this.diagramType) || '';
@@ -1261,18 +1282,25 @@ export default {
     },
   },
   watch: {
-    // Button test, treatment arm: ask Confluence once whether this person can
-    // edit the page (see connectMcpPinned). Control never asks.
-    connectMcpPinQuery: {
+    // This page load's answer decides Edit, rename (see
+    // editBlockedByPermission) and the button test's pin (connectMcpPinned).
+    // One request per page load, shared by the page's macros.
+    pageEditPermissionQuery: {
       immediate: true,
       async handler(query) {
-        if (!query || this.connectMcpCanEditPage !== null) return;
-        if (!query.pageId) { this.connectMcpCanEditPage = false; return; }
-        const cached = cachedCanEditPage(query.pageId, query.accountId);
-        if (cached !== null) { this.connectMcpCanEditPage = cached; return; }
-        this.connectMcpEndReserved = true;
-        const editable = await canEditPageCached(query.pageId, query.accountId, canEditPage);
-        if (!this.connectMcpUnmounted) this.connectMcpCanEditPage = editable;
+        if (!query) return;
+        // A cached "yes" shows Edit at once; otherwise Edit is held back until
+        // the answer arrives or 1.5 s pass (then it shows: fail open).
+        const cached = cachedPageEditPermission(query.pageId, query.accountId);
+        if (cached) this.pageEditPermission = cached;
+        else {
+          this.connectMcpEndReserved = true;
+          setTimeout(() => { this.editHoldExpired = true; }, EDIT_HOLD_MS);
+        }
+        this.pageEditAnswer = canEditPageCached(query.pageId, query.accountId, { ask: canEditPage });
+        const answer = await this.pageEditAnswer;
+        if (!this.connectMcpUnmounted) this.pageEditPermission = answer;
+        this.pageEditAnswer = null;
       },
     },
     showExportModal: {
@@ -1457,6 +1485,7 @@ export default {
       const ctx = await getContext();
       this.currentAccountId = ctx?.accountId ?? null;
       this.magicCloudId = ctx?.cloudId ?? null;
+      this.accountResolved = true;
     } catch (e) {
       console.error('Failed to resolve current accountId:', e);
     } finally {
@@ -2082,7 +2111,7 @@ export default {
     // activation); closing returns focus to the More trigger.
     moreMenuItemDisabled(item) {
       if (item === 'debug') return this.isDownloadingDebug;
-      if (item === 'edit') return !!this.editDisabledReason || this.isSavingRename;
+      if (item === 'edit') return this.editPending || !!this.editDisabledReason || this.isSavingRename;
       if (item === 'refined') return !this.magicActive && (!this.diagram?.magic || this.magicPending);
       if (item === 'zoom-in' || item === 'zoom-out') {
         const button = this.zoomHeaderTarget?.querySelector(`button[aria-label="${MORE_MENU_META[item].label}"]`);
@@ -2200,8 +2229,24 @@ export default {
       openUrl(SUPPORT_PORTAL_URL);
     },
     edit() {
+      if (this.editPending) return;
+      if (this.pageEditAnswer) {
+        this.afterPageEditAnswer().then((allowed) => allowed && this.edit());
+        return;
+      }
       trackEvent('edit', 'click', 'editing');
       EventBus.$emit('edit');
+    },
+    // A click on Edit or rename while this load's answer is still pending
+    // waits for it: "no" removes the control and says why; "yes" or a failed
+    // check goes ahead.
+    async afterPageEditAnswer() {
+      const answer = await this.pageEditAnswer;
+      this.pageEditAnswer = null;
+      this.pageEditPermission = answer;
+      if (answer !== 'no') return true;
+      toast({ message: NO_PAGE_EDIT_PERMISSION_MESSAGE, duration: 5000 });
+      return false;
     },
     // ---- Inline title rename ------------------------------------------------
     // State machine: idle -> (click) renaming -> (Enter/blur) saving -> idle.
@@ -2211,6 +2256,10 @@ export default {
     // landed write; every other exit leaves it exactly as it was.
     startRename(event) {
       if (!this.canRename || this.isRenaming) return;
+      if (this.pageEditAnswer) {
+        this.afterPageEditAnswer().then((allowed) => allowed && this.startRename(event));
+        return;
+      }
       this.renameTrigger = renameTriggerFromClick(event);
       this.renameHadInput = false;
       this.renameHadCopy = false;
@@ -3668,4 +3717,5 @@ export default {
 }
 .generic--source-panel-open .viewer-frame--fullscreen .viewer-btn-label,
 .generic--source-panel-open .viewer-frame--fullscreen .viewer-version-long { display: none; }
+.viewer-act-edit--pending { visibility: hidden; }
 </style>

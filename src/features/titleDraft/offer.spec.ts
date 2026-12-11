@@ -74,7 +74,7 @@ beforeEach(() => {
     json: async () => (url.includes('/spaces/') ? { name: 'Sales' } : { title: TITLE, spaceId: 's1', body: { atlas_doc_format: { value: adf() } } }),
   }))
   m.readTitleDraftRecord.mockResolvedValue(null)
-  m.canEditPage.mockResolvedValue(true)
+  m.canEditPage.mockResolvedValue('yes')
   m.callRemote.mockResolvedValue({ status: 'ready', mermaid: MERMAID, kind: 'sequence', confidence: 0.9 })
   m.showFlag.mockImplementation(() => ({ close: vi.fn() }))
   m.openModal.mockResolvedValue(undefined)
@@ -101,7 +101,8 @@ describe('maybeOfferTitleDraft gates', () => {
     },
     { name: 'title-draft record present', arrange: () => m.readTitleDraftRecord.mockResolvedValue({ contentId: 'c9' }) },
     { name: 'title-draft read unknown', arrange: () => m.readTitleDraftRecord.mockResolvedValue({ unknown: true }) },
-    { name: 'cannot edit', arrange: () => m.canEditPage.mockResolvedValue(false) },
+    { name: 'cannot edit', arrange: () => m.canEditPage.mockResolvedValue('no') },
+    { name: 'edit check failed', arrange: () => m.canEditPage.mockResolvedValue('unknown') },
   ]
 
   it.each(cases)('$name: no offer, no backend call', async ({ product, arrange, expectFlagLookup }) => {

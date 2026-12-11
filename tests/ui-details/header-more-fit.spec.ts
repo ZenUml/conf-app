@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { evidence } from './story'
 
 // The Storybook column alone is not the clipping boundary. In Forge a
@@ -46,3 +46,78 @@ for (const width of [99, 197]) {
     expect(lastActionFits).toBe(true)
   })
 }
+
+const mermaidStory = '/iframe.html?id=viewer-mermaidhighlightintegration--more-frame&viewMode=story'
+
+async function openMermaidFrame(page: Page, width: number, height: number, embed = false) {
+  // Use a real browsing context, so standalone-only Debug chrome consumes none
+  // of the 146 pixels that Forge gives to the viewer.
+  await page.route('**/more-fixture', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><iframe title="Macro" style="border:0" width="${width}" height="${height}"
+      src="${mermaidStory}${embed ? '&args=autoResize:!false' : ''}"></iframe>`,
+  }))
+  await page.goto('/more-fixture')
+  return page.frameLocator('iframe[title="Macro"]')
+}
+
+test('686 × 146 Mermaid More retains its natural width and shows every label without wrapping', async ({ page }) => {
+  const frame = await openMermaidFrame(page, 686, 146)
+  const menu = frame.getByRole('menu', { name: 'More actions' })
+  await frame.getByRole('button', { name: 'More', exact: true }).click()
+  const highlight = menu.getByRole('menuitemcheckbox', { name: 'Relationship highlights' })
+  await expect(highlight).toBeVisible()
+  await expect(menu.locator('..')).toHaveCSS('opacity', '1')
+  await evidence(page, 'mermaid-more-686x146')
+  const geometry = await menu.evaluate(el => {
+    const bounds = el.getBoundingClientRect()
+    const labels = [...el.querySelectorAll('button > span:not(.overflow-menu-item-icon)')]
+    return {
+      width: bounds.width,
+      lines: labels.map(label => {
+        const text = document.createRange()
+        text.selectNodeContents(label)
+        return [...text.getClientRects()].map(rect => rect.bottom)
+      }),
+      bottom: bounds.top + el.clientTop + el.clientHeight,
+    }
+  })
+  expect((await menu.getByRole('menuitem').allTextContents()).map(label => label.trim())).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
+  expect(geometry.width).toBeGreaterThan(210)
+  expect(geometry.lines.map(lines => lines.length)).toEqual([1, 1, 1, 1])
+  expect(Math.max(...geometry.lines.flat())).toBeLessThanOrEqual(geometry.bottom)
+})
+
+test('99 px Mermaid More keeps whole words reachable above the Feedback dock', async ({ page }) => {
+  const frame = await openMermaidFrame(page, 99, 260, true)
+  const feedback = frame.getByRole('button', { name: 'Send feedback' })
+  await expect(feedback).toBeVisible()
+  await frame.getByRole('button', { name: 'More', exact: true }).click()
+  const menu = frame.getByRole('menu', { name: 'More actions' })
+  const debug = menu.getByRole('menuitem', { name: 'Download debug info' })
+  await expect(menu.locator('..')).toHaveCSS('opacity', '1')
+  await menu.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await evidence(page, 'mermaid-more-99px')
+  const words = await debug.locator('span').last().evaluate(label => {
+    const node = label.firstChild!
+    return [...node.textContent!.matchAll(/\S+/g)].map(match => {
+      const range = document.createRange()
+      range.setStart(node, match.index!)
+      range.setEnd(node, match.index! + match[0].length)
+      const rects = [...range.getClientRects()]
+      return {
+        word: match[0],
+        lines: rects.length,
+        unobstructed: rects.every(rect => {
+          const item = label.closest('button')!
+          return item.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+        }),
+      }
+    })
+  })
+  expect.soft(words.map(word => word.lines)).toEqual([1, 1, 1])
+  expect(words.filter(word => !word.unobstructed)).toEqual([])
+  await expect(feedback).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(feedback).toBeVisible()
+})

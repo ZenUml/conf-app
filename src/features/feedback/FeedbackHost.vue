@@ -142,6 +142,9 @@ function closeDialog() { dialogOpen.value = false }
 .feedback-edge:hover .edge-trigger span, .feedback-edge.revealed .edge-trigger span, .feedback-edge.nudging .edge-trigger span, .edge-trigger:focus-visible span { opacity: 1; }
 .edge-trigger:focus-visible { outline: 0; box-shadow: 0 2px 8px rgba(0,0,0,.20), inset 0 0 0 2px #fff, inset 0 0 0 4px #2563eb; }
 /* Editor: 32px round button in the bottom-right corner; the editor publishes the offsets (feedbackDock.ts). */
+/* More owns the viewer chrome while open. The floating feedback edge
+   otherwise sits over the same pixels in narrow or short macro frames. */
+:global(body:has(.viewer-frame--menu-open) .feedback-edge:not(.round)) { visibility: hidden; }
 .feedback-edge.round { top: auto; right: var(--zenuml-feedback-right, 16px); bottom: max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px)); height: 32px; transform: none; align-items: center; }
 .feedback-edge.round .edge-trigger { width: 32px; height: 32px; padding: 0; justify-content: center; border: 1px solid #dfe1e6; border-radius: 50%; background: #fff; color: #44546f; box-shadow: 0 1px 4px rgba(9,30,66,.18); box-sizing: border-box; transition: background-color 150ms ease; }
 .feedback-edge.round .edge-trigger svg { width: 18px; height: 18px; }

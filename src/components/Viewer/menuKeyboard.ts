@@ -73,14 +73,16 @@ export const MIN_MENU_HEIGHT = 36
  * A menu that opens downward in a short frame (#1600 round 4, A3: 199 px
  * and short Mermaid macros) ran past the bottom, and the iframe cut its last
  * items off. Returns a height cap that ends the menu `inset` px above the
- * bottom, so it scrolls inside even if its labels wrap after width fitting.
+ * bottom. If width fitting will reflow the menu, its unwrapped bottom is unknown.
  */
 export function fitMenuHeight(
-  menu: { top: number },
+  menu: { top: number; bottom?: number },
   frame: { bottom: number },
   inset = 4,
-): number {
-  return Math.max(MIN_MENU_HEIGHT, Math.floor(frame.bottom - inset - menu.top))
+): number | null {
+  const hi = frame.bottom - inset
+  if (menu.bottom != null && menu.bottom <= hi) return null
+  return Math.max(MIN_MENU_HEIGHT, Math.floor(hi - menu.top))
 }
 
 export interface MenuFit { shift: number; maxWidth: number | null; maxHeight: number | null }
@@ -100,5 +102,7 @@ export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit
   }
   const rect = popover.getBoundingClientRect()
   const bottom = Math.min(hasFrame && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
-  return { ...fitMenuInFrame(rect, bounds), maxHeight: Number.isFinite(bottom) ? fitMenuHeight(rect, { bottom }) : null }
+  const horizontal = fitMenuInFrame(rect, bounds)
+  const vertical = horizontal.maxWidth == null ? rect : { top: rect.top }
+  return { ...horizontal, maxHeight: Number.isFinite(bottom) ? fitMenuHeight(vertical, { bottom }) : null }
 }

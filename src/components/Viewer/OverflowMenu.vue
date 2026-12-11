@@ -34,7 +34,7 @@
       role="menu"
       :aria-label="menuLabel || triggerLabel"
       class="overflow-menu-popover"
-      :class="`overflow-menu-popover--${placement}`"
+      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--constrained': fit.maxWidth != null }]"
       :style="popoverStyle"
       @keydown="onMenuKeydown"
     >
@@ -71,7 +71,7 @@ export default {
       if (!shift && maxWidth == null && maxHeight == null) return null
       return {
         ...(shift ? { transform: `translateX(${shift}px)` } : {}),
-        ...(maxWidth != null ? { maxWidth: `${maxWidth}px`, minWidth: '0' } : {}),
+        ...(maxWidth != null ? { width: `${maxWidth}px` } : {}),
         // A short frame: the menu scrolls inside (#1600 round 4, A3).
         ...(maxHeight != null ? { maxHeight: `${maxHeight}px`, overflowY: 'auto' } : {}),
       }
@@ -123,10 +123,8 @@ export default {
 .overflow-menu-popover {
   position: absolute;
   right: 0;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: max-content;
   min-width: 210px;
   padding: 4px;
   background: #fff;
@@ -134,6 +132,12 @@ export default {
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10);
   z-index: 20;
+}
+/* Apply compact layout only after measuring the unwrapped menu. */
+.overflow-menu-popover--constrained {
+  box-sizing: border-box;
+  min-width: 0;
+  container-type: inline-size;
 }
 .overflow-menu-popover--bottom { top: calc(100% + 4px); }
 .overflow-menu-popover--top { bottom: calc(100% + 4px); }
@@ -143,11 +147,10 @@ export default {
 .overflow-menu-item {
   display: flex;
   align-items: center;
-  gap: min(8px, 6%);
+  gap: 8px;
   width: 100%;
-  min-height: 32px;
-  flex-shrink: 0;
-  padding: 4px min(10px, 6%);
+  height: 32px;
+  padding: 0 10px;
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -155,11 +158,25 @@ export default {
   font-size: 13px;
   color: #374151;
   text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
+.overflow-menu-popover--constrained .overflow-menu-item {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  white-space: normal;
+}
+/* Keep whole words readable when a 99 px frame leaves no room for
+   a leading icon beside the text. Checked state stays visible. */
+@container (width < 110px) {
+  .overflow-menu-popover--constrained .overflow-menu-item { padding-inline: 2px; }
+  .overflow-menu-popover--constrained .overflow-menu-item-icon { display: none; }
+}
+.overflow-menu-popover--constrained .overflow-menu-separator { flex-shrink: 0; }
 .overflow-menu-item:hover {
   background: #F3F4F6;
   color: #111827;
@@ -191,7 +208,6 @@ export default {
 }
 .overflow-menu-separator {
   height: 1px;
-  flex-shrink: 0;
   margin: 4px 0;
   background: #E5E7EB;
 }

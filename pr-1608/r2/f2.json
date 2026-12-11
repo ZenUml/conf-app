@@ -1,0 +1,572 @@
+[
+ {
+  "L": 0,
+  "act": "painted=3/3 W201 t1823 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 1,
+  "act": "painted=3/3 W201 t1854 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 2,
+  "act": "painted=3/3 W201 t1540 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 3,
+  "act": "painted=3/3 W201 t1554 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 4,
+  "act": "painted=3/3 W201 t1840 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 0,
+  "act": "painted=3/3 W201 t1802 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 1,
+  "act": "painted=3/3 W201 t1796 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 2,
+  "act": "",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 3,
+  "act": "painted=3/3 W201 t1656 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 4,
+  "act": "painted=3/3 W201 t1716 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 0,
+  "act": "painted=3/3 W201 t1385 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 1,
+  "act": "painted=3/3 W201 t1482 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 2,
+  "act": "painted=3/3 W201 t1327 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 3,
+  "act": "painted=3/3 W201 t1766 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ },
+ {
+  "L": 4,
+  "act": "painted=3/3 W201 t1637 Previous@48-76 Next pag@126-154 More@160-188 vis=visible pending=false click@3/3 realHit=true",
+  "mrect": {
+   "l": 15,
+   "r": 197,
+   "t": 39,
+   "b": 210,
+   "W": 201,
+   "H": 232,
+   "moreL": 160,
+   "moreR": 188,
+   "focusIn": "menu"
+  },
+  "menuSeen": [
+   "Edit",
+   "Fullscreen",
+   "Connect MCP",
+   "Zoom in",
+   "Zoom out",
+   "Copy diagram link",
+   "Export PNG",
+   "Download debug inf"
+  ],
+  "fin": {
+   "W": 201,
+   "stage": "3",
+   "spill": "3",
+   "past": [],
+   "btns": [
+    "Previous page",
+    "Next page",
+    "More"
+   ],
+   "scrollX": 0
+  },
+  "bundle": "index-ixealFR3.js"
+ }
+]

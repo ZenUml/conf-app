@@ -1,0 +1,22 @@
+{
+ "mode": "normal",
+ "macros": [
+  {
+   "bundle": "index-B4Wqwhv-.js 3baa5ef2f74eb1a0496dca2e75c5b7790057bc4f",
+   "pins": 7,
+   "forced": 0,
+   "trigger": "Comment (C), 7 open",
+   "card": "2 comments",
+   "composer": true,
+   "resolve": true,
+   "escInsideCloses": true,
+   "tabs": [
+    "Comment by robot1 yanhui: seq keeper",
+    "Comment by robot1 yanhui: seq: does this step need a retry?",
+    "Comment by robot1 yanhui: seq: second thread",
+    "Comment by robot1 yanhui: Should this call be async?"
+   ],
+   "escAfterTabsCloses": true
+  }
+ ]
+}

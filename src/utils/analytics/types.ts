@@ -1254,6 +1254,9 @@ export type AnalyticsProperties = {
   // subtract it (or exclude present values) in percentile work. `waited_ms` (on
   // viewer_render_deferred / viewer_render_abandoned): the wait so far / in total.
   layout_wait_ms?: number;
+  // macro_viewed: first fitted display scale of a non-empty inline Mermaid or
+  // Draw.io diagram, before user zoom. 1 is natural size.
+  initial_scale_ratio?: number;
   waited_ms?: number;
   // Strict (no-margin) top-level-viewport intersection at first observation.
   // The direct client-side measure of "was this macro on screen at boot".

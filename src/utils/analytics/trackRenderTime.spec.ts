@@ -139,6 +139,25 @@ describe("trackRenderTime", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    { macroType: "mermaid", isDisplay: false, contentState: "authored", context: undefined, scale: 0.3 },
+    { macroType: "mermaid", isDisplay: true, contentState: "authored", context: { extension: { modal: { macroMode: "fullscreen" } } }, scale: 0.3 },
+    { macroType: "mermaid", isDisplay: true, contentState: "authored", context: { moduleKey: "zenuml-embed-macro-lite" }, scale: 0.3 },
+    { macroType: "graph", isDisplay: true, contentState: "empty", context: undefined, scale: 1 },
+    { macroType: "sequence", isDisplay: true, contentState: "authored", context: undefined, scale: 1 },
+    { macroType: "graph", isDisplay: true, contentState: "authored", context: undefined, scale: Number.NaN },
+  ] as const)("does not add an ineligible opening scale to macro_viewed (%#)", ({ macroType, isDisplay, contentState, context, scale }) => {
+    const originalContext = forgeGlobal.forgeContext;
+    try {
+      forgeGlobal.forgeContext = context;
+      trackRenderTime(macroType, isDisplay, "live_render", "none", contentState, undefined, scale);
+      expect(trackAnalyticsEvent).toHaveBeenCalledOnce();
+      expect(vi.mocked(trackAnalyticsEvent).mock.calls[0][1]).not.toHaveProperty("initial_scale_ratio");
+    } finally {
+      forgeGlobal.forgeContext = originalContext;
+    }
+  });
+
   describe("license_active", () => {
     const originalContext = forgeGlobal.forgeContext;
 

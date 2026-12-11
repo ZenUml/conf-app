@@ -5,7 +5,7 @@ import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
-import type { CsatFollowupCandidate } from '@/components/CSAT/csatFollowupTransport';
+import { claimCsatReply, confirmCsatImpression } from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
@@ -97,7 +97,6 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
 export async function handlePageBannerRoute(
   choice: Exclude<PageBannerChoice, 'none'>,
   now: number = Date.now(),
-  replyNotice?: CsatFollowupCandidate,
 ): Promise<PageBannerChoice> {
   const effective = choice;
 
@@ -121,7 +120,6 @@ export async function handlePageBannerRoute(
     'team-share': async () => ({ component: (await import('@/components/TeamShare/TeamShareBanner.vue')).default }),
     csat: async () => ({
       component: (await import('@/components/CSAT/CsatBanner.vue')).default,
-      props: replyNotice ? { replyNotice } : undefined,
     }),
     unplaced: async () => ({
       component: (await import('@/components/Byline/UnplacedDiagramsBanner.vue')).default,
@@ -158,11 +156,16 @@ export async function handlePageBannerRoute(
 /** A previous answer uses the shared CSAT slot ahead of a new rating. */
 export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<boolean> {
   if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return false;
-  if (!document.getElementById('app')) return false;
-  const { claimCsatReply } = await import('@/components/CSAT/csatFollowupTransport');
-  const candidate = await claimCsatReply();
-  if (!candidate) return false;
-  return await handlePageBannerRoute('csat', Date.now(), candidate) === 'csat';
+  const container = document.getElementById('app');
+  if (!container) return false;
+  const claim = await claimCsatReply(async () => {
+    await globals.apWrapper.initializeContext();
+    return (await import('@/components/CSAT/CsatBanner.vue')).default;
+  });
+  if (!claim || !container.isConnected) return false;
+  createApp(claim.prepared, { replyNotice: claim.followup }).mount(container);
+  void confirmCsatImpression(claim.followup, claim.reservationId);
+  return true;
 }
 
 /** Async Lite/Full fallback after every existing synchronous banner gate. */

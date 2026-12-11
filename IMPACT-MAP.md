@@ -933,7 +933,7 @@
 
 **交互面**：`page-banner` G。
 
-**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。团队回复在同一站点、同一账号的共享横幅中优先于新评分，每条最多展示三次。回复或解决即停止提醒。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
+**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，即使对话保存失败，仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找与预留共用 1.5 秒时限，横幅挂载后才计入每条回复最多三次的展示额度。回复或解决即停止提醒。对话最多读取最新 50 条消息。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
 
 **代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。
 

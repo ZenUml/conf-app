@@ -280,3 +280,12 @@ export const Sent: Story = {
     await expect(await canvas.findByText("Sent. We'll reply here.")).toBeVisible()
   },
 }
+
+export const CommentConversationUnavailable: Story = {
+  args: {
+    followup: {
+      ...followup,
+      start: async () => { throw new Error('D1 unavailable') },
+    },
+  },
+}

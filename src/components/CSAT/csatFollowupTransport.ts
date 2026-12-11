@@ -55,18 +55,33 @@ export const csatFollowupTransport: CsatFollowupTransport = {
   resolve: (reference, replyId) => patch({ reference, action: 'resolve', replyId }),
 };
 
-export async function claimCsatReply(): Promise<CsatFollowupCandidate | null> {
+export async function claimCsatReply<T>(prepare: () => Promise<T>) {
   const { accountId, cloudId } = forgeGlobal.forgeContext ?? {};
   if (!accountId || !cloudId) return null;
+  const deadline = Date.now() + LOOKUP_TIMEOUT_MS;
+  const claim = async () => {
+    const lookup = parseBody(await callRemote(ENDPOINT, 'GET'));
+    if (lookup?.pending !== true || Date.now() >= deadline) return null;
+    // Finish all asynchronous mount preparation before checking reply status again.
+    const prepared = await prepare();
+    if (Date.now() >= deadline) return null;
+    const { followup, reservationId } = parseBody(await callRemote(ENDPOINT, 'PUT', {})) ?? {};
+    if (typeof followup?.reference === 'string' && CSAT_REFERENCE_PATTERN.test(followup.reference)
+      && typeof followup.product === 'string' && typeof followup.preview === 'string'
+      && Number.isSafeInteger(followup.replyId) && typeof reservationId === 'string') {
+      return { followup: followup as CsatFollowupCandidate, reservationId, prepared };
+    }
+    return null;
+  };
   try {
-    const lookup = await withDeadline(callRemote(ENDPOINT, 'GET'), LOOKUP_TIMEOUT_MS, null);
-    if (parseBody(lookup)?.pending !== true) return null;
-    const candidate = parseBody(await callRemote(ENDPOINT, 'PUT', {}))?.followup;
-    if (typeof candidate?.reference === 'string' && CSAT_REFERENCE_PATTERN.test(candidate.reference)
-      && typeof candidate.product === 'string' && typeof candidate.preview === 'string'
-      && Number.isSafeInteger(candidate.replyId)) return candidate;
+    return await withDeadline(claim(), LOOKUP_TIMEOUT_MS, null);
   } catch {
     // A failed lookup leaves the slot available to the other banners.
+    return null;
   }
-  return null;
+}
+
+export function confirmCsatImpression({ reference, replyId }: CsatFollowupCandidate, reservationId: string) {
+  // A failed acknowledgment leaves the reservation to expire.
+  return patch({ action: 'impression', reference, replyId, reservationId }).catch(() => {});
 }

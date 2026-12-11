@@ -15,6 +15,7 @@ type BindValue = string | number | null;
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
   db.exec(readFileSync('functions/migrations/0046_csat_conversation.sql', 'utf8'));
+  db.exec(readFileSync('functions/migrations/0047_csat_reply_reservation.sql', 'utf8'));
 });
 afterEach(() => db.close());
 
@@ -68,8 +69,8 @@ function supportFetch(token = 'test-write-token') {
   });
 }
 
-function teamReply(reference: string, body = 'We fixed this', token = 'test-write-token', fetch = supportFetch()) {
-  return postTeamReply({ reference, body, target: 'staging', accountId: 'a'.repeat(32), token, fetch });
+function teamReply(reference: string, body = 'We fixed this', token = 'test-write-token', fetch = supportFetch(), attemptId?: string) {
+  return postTeamReply({ reference, body, target: 'staging', accountId: 'a'.repeat(32), token, fetch, attemptId });
 }
 
 describe('CSAT conversations', () => {
@@ -86,6 +87,49 @@ describe('CSAT conversations', () => {
     expect(await (await call('GET')).json()).toEqual({ pending: false });
   });
 
+  it('deduplicates a retry of one operator attempt and accepts identical text on a new send', async () => {
+    const reference = await start();
+    const body = 'Please reload and try again.';
+    const fetch = supportFetch();
+    const first = 'a5530dba-30ec-43eb-b346-3066312234fe';
+    const second = 'b5530dba-30ec-43eb-b346-3066312234fe';
+    await teamReply(reference, body, undefined, fetch, first);
+    const { followup } = await (await call('PUT')).json<{ followup: { replyId: number } }>();
+    await call('PATCH', { reference, action: 'reply', replyId: followup.replyId, ...userMessage });
+
+    await teamReply(reference, body, undefined, fetch, first);
+    expect(db.prepare('SELECT status FROM CsatConversation').get()).toEqual({ status: 'open' });
+    await teamReply(reference, body, undefined, fetch, second);
+    expect(db.prepare('SELECT status FROM CsatConversation').get()).toEqual({ status: 'replied' });
+    expect(db.prepare("SELECT body FROM CsatMessage WHERE author = 'team' ORDER BY id").all()).toEqual([{ body }, { body }]);
+  });
+
+  it('leaves the reminder budget intact when a reservation never renders', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    const { followup, reservationId } = await (await call('PUT')).json<{
+      followup: { replyId: number };
+      reservationId: string;
+    }>();
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 0 });
+    expect(await (await call('PUT')).json()).toEqual({ followup: null });
+    db.exec("UPDATE CsatConversation SET reservationExpiresAt = datetime('now', '-1 second')");
+    const replacement = await (await call('PUT')).json<{ reservationId: string }>();
+    const impression = { reference, replyId: followup.replyId, action: 'impression' };
+    expect((await call('PATCH', { ...impression, reservationId })).status).toBe(409);
+    expect((await call('PATCH', { ...impression, reservationId: replacement.reservationId })).status).toBe(200);
+    expect((await call('PATCH', { ...impression, reservationId: replacement.reservationId })).status).toBe(409);
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
+  });
+
+  it('returns only the newest 50 messages, ordered oldest to newest within that window', async () => {
+    const reference = await start();
+    const insert = db.prepare("INSERT INTO CsatMessage (conversationId, submissionId, author, body) VALUES (1, ?, 'team', ?)");
+    for (let i = 2; i <= 55; i++) insert.run('test-' + i, 'Message ' + i);
+    const { messages } = await (await call('GET', {}, viewer, `?reference=${reference}`)).json<{ messages: { id: number }[] }>();
+    expect(messages.map(message => message.id)).toEqual(Array.from({ length: 50 }, (_, i) => i + 6));
+  });
+
   it('validates optional email and keeps the conversation open', async () => {
     const reference = await start();
     const action = { reference, action: 'email' };
@@ -99,13 +143,16 @@ describe('CSAT conversations', () => {
   it('claims three impressions per team reply and preserves the thread for a new reply', async () => {
     const reference = await start();
     await teamReply(reference);
-    await teamReply(reference); // repeat after a lost operator response
     const other = { ...viewer, accountId: 'different-viewer' };
     expect(await (await call('GET', {}, other)).json()).toEqual({ pending: false });
     expect((await call('GET', {}, other, `?reference=${reference}`)).status).toBe(404);
     for (let i = 0; i < 3; i++) {
       expect(await (await call('GET')).json()).toEqual({ pending: true });
-      expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
+      const claim = await (await call('PUT')).json<{ followup: { replyId: number }; reservationId: string }>();
+      expect(claim).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
+      const impression = { reference, replyId: claim.followup.replyId, action: 'impression', reservationId: claim.reservationId };
+      expect((await call('PATCH', impression, other)).status).toBe(409);
+      expect((await call('PATCH', impression)).status).toBe(200);
     }
     expect(await (await call('GET')).json()).toEqual({ pending: false });
     expect(await (await call('PUT')).json()).toEqual({ followup: null });
@@ -132,6 +179,7 @@ describe('CSAT conversations', () => {
     expect((await call('PATCH', { action: 'resolve', reference, replyId: followup.replyId })).status).toBe(409);
     expect((await call('PATCH', { action: 'resolve', reference, replyId: next.followup.replyId })).status).toBe(200);
     expect(await (await call('GET')).json()).toEqual({ pending: false });
+    expect(await (await call('PUT')).json()).toEqual({ followup: null });
     await expect(teamReply(reference, 'Cannot reopen')).rejects.toThrow(/resolved/);
     expect(db.prepare('SELECT status FROM CsatConversation').get()).toEqual({ status: 'resolved' });
   });

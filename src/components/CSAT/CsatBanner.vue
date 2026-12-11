@@ -270,8 +270,10 @@ async function submit() {
     try {
       reference.value = await transport.start(pendingSubmission);
     } catch {
-      error.value = SAVE_ERROR;
-      return;
+      if (rating <= 2) {
+        error.value = SAVE_ERROR;
+        return;
+      }
     } finally {
       saving.value = false;
     }

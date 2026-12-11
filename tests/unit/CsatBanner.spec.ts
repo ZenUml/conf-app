@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 // --- Mocks: isolate the banner from Forge, storage, and the suppression hook ---
 const track = vi.fn();
 const closeView = vi.fn();
+const markSuppressed = vi.fn();
 const followup = {
   start: vi.fn(),
   saveEmail: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('@/utils/csat', () => ({
 vi.mock('@/hooks/useCSATState', () => ({
   default: () => ({
     checkStateOfCSAT: vi.fn(async () => suppressed),
-    markSuppressed: vi.fn(),
+    markSuppressed: () => markSuppressed(),
     clearSuppressed: vi.fn(),
   }),
 }));
@@ -43,6 +44,7 @@ describe('CsatBanner analytics', () => {
   beforeEach(() => {
     track.mockClear();
     closeView.mockClear();
+    markSuppressed.mockClear();
     pendingFresh = true;
     suppressed = false;
     followup.start.mockReset().mockResolvedValue('CSF-EXAMPLE');
@@ -72,6 +74,40 @@ describe('CsatBanner analytics', () => {
     expect(banner.text().includes('This helps us improve')).toBe(!expected);
     expect(evt('csat_submitted')?.[1]).not.toHaveProperty('feedback_text');
     expect(followup.start).toHaveBeenCalledTimes(expected ? 1 : 0);
+    banner.unmount();
+  });
+
+  it.each([3, 4, 5])('completes score %i with a comment when the conversation cannot be saved', async score => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
+    await banner.get('input').setValue('A comment');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+
+    expect(followup.start).toHaveBeenCalledOnce();
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score });
+    expect(markSuppressed).toHaveBeenCalledOnce();
+    expect(banner.text()).toContain('Thanks!');
+    expect(banner.find('[role="alert"]').exists()).toBe(false);
+    banner.unmount();
+  });
+
+  it('keeps a low score retryable when opening the conversation fails', async () => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="2 of 5"]').trigger('click');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    expect(markSuppressed).not.toHaveBeenCalled();
+    expect(evt('csat_submitted')).toBeUndefined();
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(followup.start.mock.calls[0]).toEqual(followup.start.mock.calls[1]);
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 2 });
     banner.unmount();
   });
 

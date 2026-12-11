@@ -78,7 +78,7 @@ To reply, use an operator Cloudflare API token with D1 Write permission in `CLOU
 node scripts/csat-support-reply.mjs production CSF-0123456789AB /path/to/reply.txt
 ```
 
-Use `staging` for synthetic verification. A team message updates the conversation and starts a new three-impression reminder. If the user supplied an email, the command prints a draft for the owner. The command does not send mail.
+Use `staging` for synthetic verification. The command prints a send-attempt ID before writing. If the result is uncertain, append that same ID to the command to retry. Omit the ID for a new send, including when the text is identical. A team message updates the conversation and starts a new three-impression reminder. If the user supplied an email, the command prints a draft for the owner. The command does not send mail.
 
 ## Gather and reconcile
 

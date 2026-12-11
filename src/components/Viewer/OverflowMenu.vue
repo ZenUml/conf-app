@@ -34,8 +34,7 @@
       role="menu"
       :aria-label="menuLabel || triggerLabel"
       class="overflow-menu-popover"
-      :class="`overflow-menu-popover--${placement}`"
-      :style="popoverStyle"
+      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--start': alignStart }]"
       @keydown="onMenuKeydown"
     >
       <slot :close="close" />
@@ -63,19 +62,6 @@ export default {
   emits: ['opened', 'closed'],
   setup(_props, { emit }) {
     return useMenuPopover(emit)
-  },
-  computed: {
-    // Keeps the popover inside the viewer frame (#1600).
-    popoverStyle() {
-      const { shift, maxWidth, maxHeight } = this.fit
-      if (!shift && maxWidth == null && maxHeight == null) return null
-      return {
-        ...(shift ? { transform: `translateX(${shift}px)` } : {}),
-        ...(maxWidth != null ? { maxWidth: `${maxWidth}px`, minWidth: '0' } : {}),
-        // A short frame: the menu scrolls inside (#1600 round 4, A3).
-        ...(maxHeight != null ? { maxHeight: `${maxHeight}px`, overflowY: 'auto' } : {}),
-      }
-    },
   },
 }
 </script>
@@ -135,6 +121,7 @@ export default {
 }
 .overflow-menu-popover--bottom { top: calc(100% + 4px); }
 .overflow-menu-popover--top { bottom: calc(100% + 4px); }
+.overflow-menu-popover--start { right: auto; left: 0; }
 </style>
 
 <style>
@@ -168,13 +155,6 @@ export default {
 .overflow-menu-item:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-.overflow-menu-item-check {
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-  color: #0C66E4;
-  flex-shrink: 0;
 }
 .overflow-menu-item-icon {
   display: inline-flex;

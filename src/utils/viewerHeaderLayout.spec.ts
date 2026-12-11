@@ -4,12 +4,7 @@ import {
   controlsWidth,
   maxHeaderStage,
   moreMenuItems,
-  overflowStageCap,
-  overflowSteps,
   pickHeaderStage,
-  resolveOverflow,
-  spillOrder,
-  stepOverflow,
   visibleTitleChars,
   type HeaderModel,
   type HeaderStage,
@@ -69,93 +64,6 @@ describe('viewerHeaderLayout', () => {
     it('allows stage 3 (Source + Connect MCP into More) only when the diagram has source', () => {
       expect(maxHeaderStage(MERMAID_LONG.model)).toBe(3)
       expect(maxHeaderStage(GRAPH_PAGES.model)).toBe(2)
-    })
-
-    // Round 4 (A2): the title rule is main's; a diagram without source never
-    // moves Connect MCP for the title, only when the row overflows.
-    it('keeps main\'s title rule: stage 3 only for a diagram with source, Connect MCP or not', () => {
-      expect(maxHeaderStage({ hasSource: false, connectMcp: true })).toBe(2)
-      expect(maxHeaderStage({ hasSource: false, connectMcp: false })).toBe(2)
-    })
-  })
-
-  describe('overflow: controls move into More only when the real row overflows (#1600)', () => {
-    const MERMAID = MERMAID_LONG.model
-    const GRAPH_MCP: HeaderModel = { ...GRAPH_PAGES.model, connectMcp: true, zoom: true }
-
-    it('lets an overflowing row reach stage 3 when Connect MCP can move, whatever the title', () => {
-      expect(overflowStageCap(GRAPH_MCP)).toBe(3)
-      expect(overflowStageCap({ hasSource: false, connectMcp: false })).toBe(2)
-      expect(overflowStageCap(MERMAID)).toBe(3)
-    })
-
-    it('moves Edit, then Refined, then Fullscreen, then the zoom buttons; More never moves', () => {
-      expect(spillOrder(MERMAID)).toEqual(['edit', 'refined', 'fullscreen'])
-      expect(spillOrder({ ...MERMAID, zoom: true })).toEqual(['edit', 'refined', 'fullscreen', 'zoom'])
-      expect(spillOrder(GRAPH_MCP)).toEqual(['edit', 'fullscreen', 'zoom'])
-      expect(spillOrder({ ...GRAPH_MCP, hasEdit: false })).toEqual(['fullscreen', 'zoom'])
-    })
-
-    it('climbs the stages left above main\'s stage first, then moves controls', () => {
-      // Graph at main's stage 2: one stage step (Connect MCP into More), then Edit, Fullscreen, zoom.
-      expect(overflowSteps(GRAPH_MCP, 2)).toBe(1 + 3)
-      expect(resolveOverflow(GRAPH_MCP, 2, 0)).toEqual({ stage: 2, spill: 0 })
-      expect(resolveOverflow(GRAPH_MCP, 2, 1)).toEqual({ stage: 3, spill: 0 })
-      expect(resolveOverflow(GRAPH_MCP, 2, 2)).toEqual({ stage: 3, spill: 1 })
-      expect(resolveOverflow(GRAPH_MCP, 2, 4)).toEqual({ stage: 3, spill: 3 })
-      expect(resolveOverflow(GRAPH_MCP, 2, 9)).toEqual({ stage: 3, spill: 3 })
-      // Source diagram already at stage 3 by its title: straight to Edit.
-      expect(resolveOverflow(MERMAID, 3, 1)).toEqual({ stage: 3, spill: 1 })
-      // Short title at stage 0: labels go before anything moves.
-      expect(resolveOverflow(MERMAID, 0, 2)).toEqual({ stage: 2, spill: 0 })
-    })
-
-    it('steps one level up while the measured row overflows, and records the column it failed at', () => {
-      expect(stepOverflow({ level: 0, max: 4, fits: false, column: 199, failedAt: {} })).toEqual({ level: 1, failedAt: { 0: 199 } })
-      expect(stepOverflow({ level: 4, max: 4, fits: false, column: 150, failedAt: {} })).toEqual({ level: 4, failedAt: {} })
-    })
-
-    it('leaves a row that fits at level 0 exactly as main has it', () => {
-      expect(stepOverflow({ level: 0, max: 4, fits: true, column: 199, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
-    })
-
-    it('tries one level down only when the column is wider than where that level overflowed', () => {
-      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 221, failedAt: { 1: 221 } })).toEqual({ level: 2, failedAt: { 1: 221 } })
-      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 260, failedAt: { 1: 221 } })).toEqual({ level: 1, failedAt: { 1: 221 } })
-      // Never tried below (first layout came in at a level): try it.
-      expect(stepOverflow({ level: 1, max: 4, fits: true, column: 300, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
-    })
-
-    it('settles: down-step that overflows goes back up and is not retried at the same column', () => {
-      let s = { level: 1, failedAt: {} as Record<number, number> }
-      s = stepOverflow({ ...s, max: 4, fits: true, column: 260 }) // try level 0
-      s = stepOverflow({ ...s, max: 4, fits: false, column: 260 }) // it overflows
-      expect(s).toEqual({ level: 1, failedAt: { 0: 260 } })
-      expect(stepOverflow({ ...s, max: 4, fits: true, column: 260 })).toEqual(s)
-    })
-
-    it('takes each moved control out of the row width, the zoom group by its measured width', () => {
-      const z: HeaderModel = { ...MERMAID, zoom: true, zoomWidth: 64 }
-      const at = (spill: number) => controlsWidth(z, 3, measureLabel, spill)
-      expect(at(0) - at(1)).toBe(28 + 6) // Edit
-      expect(at(1) - at(2)).toBe(28 + 6) // Refined
-      expect(at(2) - at(3)).toBe(28 + 6) // Fullscreen
-      expect(at(3) - at(4)).toBe(64 + 6) // zoom
-    })
-
-    // Round 4 (A4): moved controls first, Edit, Refined, Fullscreen, Connect
-    // MCP, then the zoom buttons; the diagram type's own items and the
-    // existing items follow.
-    it('lists moved controls first in a fixed order, then the type items, then the existing items', () => {
-      const mermaid = moreMenuItems({ stage: 3, hasSource: true, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['refined', 'edit'] })
-      expect(mermaid.slice(0, 7)).toEqual(['edit', 'refined', 'separator', 'type-items', 'source', 'connect-mcp', 'separator'])
-      const graph = moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['zoom', 'fullscreen', 'edit'] })
-      expect(graph.slice(0, 8)).toEqual(['edit', 'fullscreen', 'connect-mcp', 'zoom-in', 'zoom-out', 'separator', 'type-items', 'copy-diagram-link'])
-    })
-
-    it('keeps main\'s menu when nothing moved', () => {
-      expect(moreMenuItems({ stage: 2, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: [] }))
-        .toEqual(['copy-diagram-link', 'export-png', 'separator', 'debug'])
     })
   })
 

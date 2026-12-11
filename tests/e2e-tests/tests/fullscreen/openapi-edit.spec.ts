@@ -21,7 +21,7 @@ import {
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('OpenAPI / Swagger — Edit flow', { tag: ['@test:openapi-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@variant:asyncapi', '@fullscreen', '@openapi', '@feature:editing', '@interface:openapi-editor', '@scenario:editing:openapi-editor', '@feature:publishing', '@scenario:publishing:openapi-editor'] }, () => {
+test.describe('OpenAPI / Swagger — Edit flow', { tag: ['@test:openapi-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@variant:asyncapi', '@fullscreen', '@openapi', '@feature:editing', '@interface:openapi-editor', '@scenario:editing:openapi-editor', '@feature:publishing', '@scenario:publishing:openapi-editor', '@interface:inline-viewer', '@scenario:editing:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('openapi'), 'openapi not in profile');
 

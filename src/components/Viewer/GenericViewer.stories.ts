@@ -7,6 +7,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import mixpanel from '@/utils/analytics/mixpanelClient'
 import GenericViewer from './GenericViewer.vue'
 import GraphPageNav from './GraphPageNav.vue'
+import DiagramViewportToolbar from './DiagramViewportToolbar.vue'
 import DiagramPortal from '@/components/DiagramPortal.vue'
 import Sequence from '@/components/Sequence.vue'
 import Mermaid from '@/components/Mermaid.vue'
@@ -1562,7 +1563,7 @@ export const MermaidFullscreenMagicWritebackMiss: Story = {
 // shows the stage picked. The Graph fixture has no source, so stops at S2.
 
 const STAGED_COLUMN_ARG_TYPES = {
-  columnWidth: { control: 'select', options: [560, 680, 760, 1000] },
+  columnWidth: { control: 'select', options: [199, 210, 221, 240, 260, 280, 300, 315, 323, 340, 355, 380, 414, 440, 474, 508, 560, 680, 760, 1000] },
 }
 
 /** GenericViewer inside a fixed-width page column, the way Confluence lays out a macro. */
@@ -1589,7 +1590,7 @@ const STAGED_PLACEHOLDER = (label: string) =>
 /** Long Mermaid title, source, and a valid refined layout (shown by default). */
 export const StagedHeaderMermaidLongTitle: Story = {
   name: 'Staged header — Mermaid, long title, Refined',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   loaders: MermaidFullscreenPanZoom.loaders,
   decorators: [
@@ -1615,7 +1616,7 @@ export const StagedHeaderMermaidLongTitle: Story = {
 /** Short PlantUML title: every label fits at every column width. */
 export const StagedHeaderPlantUmlShortTitle: Story = {
   name: 'Staged header — PlantUML, short title',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   decorators: [
     () => {
@@ -1633,7 +1634,7 @@ export const StagedHeaderPlantUmlShortTitle: Story = {
 /** 3-page Graph, long title, no source: page navigation in the header, max stage 2. */
 export const StagedHeaderGraphPages: Story = {
   name: 'Staged header — Graph, 3 pages, long title',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   decorators: [
     () => {
@@ -1653,6 +1654,114 @@ export const StagedHeaderGraphPages: Story = {
     await expect(await canvas.findByText('2 of 3')).toBeVisible()
   },
 }
+
+/**
+ * The rows the Round 4 user test measured on Lite staging (#1600, PR #1601):
+ * zoom in the header, Connect MCP pinned at the right end ("Use with AI",
+ * someone who can edit), no Refined. Used by the width sweep that compares
+ * this branch with main.
+ */
+function stagingRowDecorator(options: Parameters<typeof configureStory>[0]) {
+  return () => {
+    configureStory(options)
+    try {
+      localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'outcome_label')
+      for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+    } catch { /* storage blocked */ }
+    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: true } })
+    return { template: '<story />' }
+  }
+}
+
+// The column width is a story arg, not a GenericViewer prop.
+// Inline macros mount with :wide="true" (DiagramPortal autoResize, the Graph
+// and OpenAPI viewers): a 100% frame that clips the row at the column.
+const STAGING_ROW_ARGS = { args: { columnWidth: 760, wide: true }, argTypes: STAGED_COLUMN_ARG_TYPES } as unknown as Pick<Story, 'args' | 'argTypes'>
+
+const STAGED_GRAPH_ZOOM = `<DiagramViewportToolbar macro-type="graph" label="Graph" />`
+
+/** Sequence-like row: Mermaid with source and zoom, no Refined, a mid-length title. */
+export const StagedHeaderSourceZoom: Story = {
+  name: 'Staged header — source + zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Mermaid, title: 'Order service flow', mermaidCode: SAMPLE_MERMAID })],
+  render: (args: Args) => renderStagedColumn(args, '<Mermaid />'),
+}
+
+/** Single-page Graph with zoom: no source, Connect MCP. */
+export const StagedHeaderGraphZoom: Story = {
+  name: 'Staged header — Graph, one page, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: 'Graph (edited copy)' })],
+  render: (args: Args) => renderStagedColumn(args, `${STAGED_PLACEHOLDER('Graph (DrawIO) preview')}${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
+/** Two-page Graph with zoom and no title: page navigation, zoom, Connect MCP. */
+export const StagedHeaderGraphPagesZoom: Story = {
+  name: 'Staged header — Graph, 2 pages, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: '' })],
+  render: (args: Args) => renderStagedColumn(args, `
+    ${STAGED_PLACEHOLDER('Graph (DrawIO) preview — page {{ page + 1 }}')}${STAGED_GRAPH_ZOOM}
+    <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+  `, { DiagramViewportToolbar }),
+}
+
+/**
+ * Embed macro whose diagram is wider than the page column (#1600 redo): the
+ * fit-content frame grows past the column, as the Lite staging embed page
+ * "Order Service (Demonstration only)" does. The header fits the column, so
+ * no control may leave the row.
+ */
+export const StagedHeaderEmbedWideContent: Story = {
+  name: 'Staged header — embed, diagram wider than the column',
+  ...STAGING_ROW_ARGS,
+  args: { columnWidth: 760, wide: false } as Story['args'],
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE, moduleKey: 'zenuml-embed-macro' })],
+  render: (args: Args) => renderStagedColumn(args, `<div style="width: 1100px; height: 160px; background: repeating-linear-gradient(90deg, #F9FAFB 0 40px, #F3F4F6 40px 80px);"></div>${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
+/**
+ * Embed macros in 2- and 3-column page layouts, one per diagram type (#1608
+ * F1). The embed viewer mounts text diagrams (Sequence, Mermaid, PlantUML)
+ * through DiagramPortal without autoResize: a fit-content frame that grows
+ * with its diagram and its header row while the page scrolls sideways, so
+ * every control main shows is reachable. Graph, OpenAPI and Markdown mount
+ * wide: a 100% frame that clips the row at the column, as inline macros do.
+ */
+const EMBED_COLUMN_ARG_TYPES = {
+  columnWidth: { control: 'select', options: [195, 221, 300, 355, 760] },
+}
+const EMBED_DIAGRAM = (width: number) =>
+  `<div style="width: ${width}px; height: 160px; background: repeating-linear-gradient(90deg, #F9FAFB 0 40px, #F3F4F6 40px 80px);"></div>`
+const EMBED_ZOOM = (type: string, label: string) => `<DiagramViewportToolbar macro-type="${type}" label="${label}" />`
+function embedStory(name: string, options: Parameters<typeof configureStory>[0], wide: boolean, slot: string): Story {
+  return {
+    name,
+    args: { columnWidth: 195, wide },
+    argTypes: EMBED_COLUMN_ARG_TYPES,
+    decorators: [stagingRowDecorator({ ...options, moduleKey: 'zenuml-embed-macro' })],
+    render: (args: Args) => renderStagedColumn(args, slot, { DiagramViewportToolbar }),
+  } as unknown as Story
+}
+export const StagedHeaderEmbedSequence = embedStory('Staged header — embed, Sequence (fit-content frame)',
+  { diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE }, false,
+  `${EMBED_DIAGRAM(464)}${EMBED_ZOOM('sequence', 'Sequence')}`)
+export const StagedHeaderEmbedMermaid = embedStory('Staged header — embed, Mermaid (fit-content frame)',
+  { diagramType: DiagramType.Mermaid, title: 'Order service flow', mermaidCode: SAMPLE_MERMAID }, false,
+  `${EMBED_DIAGRAM(300)}${EMBED_ZOOM('mermaid', 'Mermaid')}`)
+export const StagedHeaderEmbedPlantUml = embedStory('Staged header — embed, PlantUML (fit-content frame)',
+  { diagramType: DiagramType.PlantUml, title: 'Auth token refresh', plantUmlCode: '@startuml\nA -> B\n@enduml' }, false,
+  `${EMBED_DIAGRAM(420)}${EMBED_ZOOM('plantuml', 'PlantUML')}`)
+export const StagedHeaderEmbedGraphPages = embedStory('Staged header — embed, Graph, 2 pages (100% frame)',
+  { diagramType: DiagramType.Graph, title: '' }, true, `
+    ${EMBED_DIAGRAM(160)}${EMBED_ZOOM('graph', 'Graph')}
+    <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+  `)
+export const StagedHeaderEmbedOpenApi = embedStory('Staged header — embed, OpenAPI (100% frame)',
+  { diagramType: DiagramType.OpenApi, title: 'Sample API', code: SAMPLE_OPENAPI }, true, EMBED_DIAGRAM(160))
+export const StagedHeaderEmbedMarkdown = embedStory('Staged header — embed, Markdown (100% frame)',
+  { diagramType: DiagramType.Markdown, title: 'Release notes', code: '# Release notes' }, true, EMBED_DIAGRAM(160))
 
 /** The More (⋯) menu open: the former bottom-pill actions, then debug info.
  *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */

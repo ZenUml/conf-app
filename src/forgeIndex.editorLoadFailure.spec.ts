@@ -164,6 +164,12 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
       title: 'Mine', body: { code: 'A->B: mine', diagramType: 'sequence' }, keptAt: 1, attemptCount: 0, state: 'not_synced',
     } as any);
     const storedBefore = Object.keys(localStorage).sort();
+    // The local copy itself, by value: the key list alone would not notice a
+    // rewrite that dropped the author's text.
+    const copyEntries = () => Object.keys(localStorage).filter(k => localStorage.getItem(k)?.includes('A->B: mine'))
+      .sort().map(k => [k, localStorage.getItem(k)]);
+    const copyBefore = copyEntries();
+    expect(copyBefore).toHaveLength(1);
 
     h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
       customContent: undefined,
@@ -175,6 +181,7 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
     expect(failed.code).not.toBe('A->B: mine');
     // Not offered either: no restore-banner draft was written beside the copy.
     expect(Object.keys(localStorage).sort()).toEqual(storedBefore);
+    expect(copyEntries()).toEqual(copyBefore);
 
     // Try again reloads the editor; this time Confluence answers.
     vi.resetModules();

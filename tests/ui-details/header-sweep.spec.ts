@@ -10,14 +10,22 @@ import { evidence } from './story';
 // - A2: wherever main's row fits, this branch's row is main's row, control
 //   for control, to the pixel (±1 px).
 //
-// The golden (header-sweep.main.json) was measured on `main` (6b63028b5)
+// - A3 (#1608 F1): a control a reader can reach on main stays where it is.
+//   Inline macros and Graph, OpenAPI and Markdown embeds have a 100% frame
+//   that clips the row at the column (`clips`): what runs past it is lost,
+//   so there controls may move into More. Sequence, Mermaid and PlantUML
+//   embeds have a fit-content frame that grows with the row while the page
+//   scrolls sideways (2- and 3-column layouts): every control main shows is
+//   reachable, so the row is main's at every width.
+//
+// The golden (header-sweep.main.json) was measured on `main` (7e87fb385)
 // with the same stories. Positions depend on the fonts, so the golden holds
 // for Chromium on macOS, where it was recorded; on another platform measure
 // a main Storybook again first. `fits` is false where main's own row ran
-// past the edge; there only the edge rule applies.
+// past the frame's edge; there only the edge rule applies.
 
 interface Control { l: string; x: [number, number] }
-interface Row { story: string; w: number; fits: boolean; title: [number, number] | null; btns: Control[] }
+interface Row { story: string; w: number; clips: boolean; frameW: number; fits: boolean; title: [number, number] | null; btns: Control[] }
 
 const golden: Row[] = JSON.parse(readFileSync(resolve(__dirname, 'header-sweep.main.json'), 'utf8'));
 
@@ -28,7 +36,7 @@ async function measure(page: Page, story: string, w: number) {
   // samples 100 ms apart agree.
   let last = '';
   let same = 0;
-  let row: Omit<Row, 'story' | 'w' | 'fits'> & { stage?: string; spill?: string } = { title: null, btns: [] };
+  let row: Omit<Row, 'story' | 'w' | 'fits' | 'clips'> & { stage?: string; spill?: string } = { frameW: 0, title: null, btns: [] };
   for (let i = 0; i < 60 && same < 3; i++) {
     await page.waitForTimeout(100);
     row = await page.evaluate(() => {
@@ -43,6 +51,7 @@ async function measure(page: Page, story: string, w: number) {
       const t = edge.querySelector('.viewer-title');
       const tr = t && vis(t) ? t.getBoundingClientRect() : null;
       return {
+        frameW: Math.round(fr.width),
         stage: frame.dataset.stage, spill: frame.dataset.spill ?? '0',
         title: tr ? [Math.round(tr.left - fr.left), Math.round(tr.right - fr.left)] as [number, number] : null,
         btns,
@@ -62,8 +71,10 @@ for (const want of golden) {
   test(`${want.story} at ${want.w} px: nothing past the edge${want.fits ? ', same as main' : ''}`, async ({ page }) => {
     const got = await measure(page, want.story, want.w);
     await evidence(page, `header-${want.story}-${want.w}`);
-    const past = got.btns.filter((c) => c.x[1] > want.w + 0.5 || c.x[0] < -0.5).map((c) => c.l);
-    expect(past, 'controls past the macro edge').toEqual([]);
+    // A clipping frame ends at the column; a fit-content frame where it grew to.
+    const edge = want.clips ? want.w : got.frameW;
+    const past = got.btns.filter((c) => c.x[1] > edge + 0.5 || c.x[0] < -0.5).map((c) => c.l);
+    expect(past, 'controls past the frame edge').toEqual([]);
     expect(got.btns.map((c) => c.l)).toContain('More');
     if (!want.fits) return;
     expect(got.btns.map((c) => c.l), 'controls, left to right').toEqual(want.btns.map((c) => c.l));

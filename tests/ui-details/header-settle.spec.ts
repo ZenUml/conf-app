@@ -12,16 +12,17 @@ import { evidence } from './story';
 // - Where the row must move controls into More, the result does not depend on
 //   a scrolled row or on a click in the first frames (#1605).
 
-interface Sample { t: number; stage?: string; spill?: string; edit: boolean; btns: string[]; past: string[] }
+interface Sample { t: number; stage?: string; spill?: string; edit: boolean; btns: string[]; past: string[]; menu: string[] }
 
 /** Records the header row on every animation frame from the first one. */
-async function recordFrames(page: Page, options: { focusLastEarly?: boolean } = {}) {
-  await page.addInitScript(({ focusLastEarly }) => {
+async function recordFrames(page: Page, options: { focusLastEarly?: boolean; clickMoreEarly?: boolean } = {}) {
+  await page.addInitScript(({ focusLastEarly, clickMoreEarly }) => {
     const w = window as unknown as { __rows: unknown[] };
     w.__rows = [];
     // The clock starts at the first frame with a header in it.
     let start = -1;
     let focused = 0;
+    let clicked = false;
     // Read after the frame has painted: a message posted from inside a
     // requestAnimationFrame callback runs once that frame's rendering is done,
     // so what it reads is what the reader saw, not a state Vue is about to
@@ -45,12 +46,21 @@ async function recordFrames(page: Page, options: { focusLastEarly?: boolean } = 
         const label = (e: Element) => (e.getAttribute('aria-label') || e.textContent?.trim() || '').slice(0, 24);
         // A control off the column's right edge (or scrolled off its left).
         const past = all.filter((e) => { const r = e.getBoundingClientRect(); return r.right > cr.right + 0.5 || r.left < cr.left - 0.5; }).map(label);
+        // An open More menu that runs past the column.
+        const menu = [...document.querySelectorAll('[role="menu"]')].filter(vis)
+          .filter((e) => { const r = e.getBoundingClientRect(); return r.right > cr.right + 0.5 || r.left < cr.left - 0.5; })
+          .map((e) => { const r = e.getBoundingClientRect(); return `menu ${Math.round(r.left - cr.left)}..${Math.round(r.right - cr.left)}`; });
         w.__rows.push({
           t: Math.round(performance.now() - start),
           stage: frame.dataset.stage, spill: frame.dataset.spill,
           edit: !!edge.querySelector('.viewer-act-edit'),
-          btns: all.map(label), past,
+          btns: all.map(label), past, menu,
         });
+        // #1608 F2: a reader clicks More in the first painted frame.
+        if (clickMoreEarly && !clicked) {
+          const more = edge.querySelector('button[aria-label="More"]') as HTMLElement | null;
+          if (more) { clicked = true; more.click(); }
+        }
         // #1605: a reader clicks (focuses) a control past the edge in the
         // first frames, which scrolls the clipped frame sideways. Focus the
         // last control and scroll the frame as far as it goes, as that
@@ -63,7 +73,7 @@ async function recordFrames(page: Page, options: { focusLastEarly?: boolean } = 
       }
     };
     requestAnimationFrame(tick);
-  }, { focusLastEarly: !!options.focusLastEarly });
+  }, { focusLastEarly: !!options.focusLastEarly, clickMoreEarly: !!options.clickMoreEarly });
 }
 
 async function frames(page: Page): Promise<Sample[]> {
@@ -74,10 +84,10 @@ async function frames(page: Page): Promise<Sample[]> {
   return page.evaluate(() => (window as unknown as { __rows: Sample[] }).__rows);
 }
 
-// Connect MCP ("Use with AI") moves to the right end once the stubbed
-// page-permission check answers. That is a content change main makes too, not
-// the header layout, so the row is compared without it.
-const key = (s: Sample) => JSON.stringify([s.stage, s.spill, s.btns.filter((b) => b !== 'Connect MCP')]);
+// The whole row, Connect MCP included: its treatment-arm place at the right
+// end is taken from the first frame, before the stubbed page-permission
+// check answers (#1608 F3), so it no longer moves.
+const key = (s: Sample) => JSON.stringify([s.stage, s.spill, s.btns]);
 
 test('embed with a diagram wider than the column: Edit stays in the row from the first frame', async ({ page }) => {
   await recordFrames(page);
@@ -123,5 +133,32 @@ for (const [story, w] of [['staged-header-graph-pages-zoom', 199], ['staged-head
       await page.close();
     }
     expect(settled[1], 'row after an early focus').toBe(settled[0]);
+  });
+}
+
+// #1608 F2: the row is decided before the first paint, so there is no
+// unsettled frame to click into. Every painted frame shows the settled row.
+for (const [story, w] of [['staged-header-graph-pages-zoom', 199], ['staged-header-graph-pages-zoom', 221], ['staged-header-graph-zoom', 199], ['staged-header-source-zoom', 260], ['staged-header-embed-sequence', 195], ['staged-header-embed-graph-pages', 221]] as const) {
+  test(`${story} at ${w} px: the first painted frame is the settled row`, async ({ page }) => {
+    await recordFrames(page);
+    await page.goto(`/iframe.html?id=viewer-genericviewer--${story}&viewMode=story&args=columnWidth:${w}`);
+    const rows = (await frames(page)).filter((r) => r.btns.length > 0);
+    const distinct = [...new Set(rows.map((r) => `${r.t}ms ${key(r)}`).map((k) => k.replace(/^\d+ms /, '')))];
+    expect(distinct, `rows seen, first at ${rows[0]?.t} ms`).toHaveLength(1);
+  });
+}
+
+// #1608 F2: a More menu opened in the first painted frame opens from the
+// settled row, so it lies inside the column (it stayed 108 px past the edge
+// when the row settled after the click).
+for (const [story, w] of [['staged-header-graph-pages-zoom', 199], ['staged-header-graph-pages-zoom', 221], ['staged-header-source-zoom', 260]] as const) {
+  test(`${story} at ${w} px: More opened in the first frame stays inside the column`, async ({ page }) => {
+    await page.setViewportSize({ width: w + 32, height: 600 });
+    await recordFrames(page, { clickMoreEarly: true });
+    await page.goto(`/iframe.html?id=viewer-genericviewer--${story}&viewMode=story&args=columnWidth:${w}`);
+    const rows = (await frames(page)).filter((r) => r.btns.length > 0);
+    await evidence(page, `header-settle-${story}-${w}-early-more`);
+    await expect(page.getByRole('menu')).toBeVisible();
+    expect(rows.flatMap((r) => r.menu.map((m) => `${r.t}ms ${m}`)), 'menu past the column').toEqual([]);
   });
 }

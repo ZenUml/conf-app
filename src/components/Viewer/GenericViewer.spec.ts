@@ -1530,7 +1530,9 @@ describe('GenericViewer (chrome-less)', () => {
     // reads widths only, in one pass, with no per-frame loop state.
     it('decides the header row from widths, never from where the rendered row ends', () => {
       const body = source.slice(source.indexOf('    updateHeaderStage() {'), source.indexOf('    moreMenuZoom(label) {'))
-      expect(body).toContain('pickOverflowLevel(')
+      expect(body).toContain('pickHeaderRow(')
+      // #1608 F1: overflow only where the frame clips the row.
+      expect(body).toContain('clipsRow: this.isWide')
       expect(body).not.toMatch(/getBoundingClientRect\(\)\.(right|left)/)
       expect(body).not.toMatch(/scheduleHeaderLayout\(false\)/)
       expect(source).not.toMatch(/headerOverflow\b|stepOverflow/)
@@ -2822,19 +2824,45 @@ describe('GenericViewer (chrome-less)', () => {
           'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
       })
 
-      it('does not pin the button for a reader in the treatment arm', async () => {
+      it('does not pin the button for a reader in the treatment arm; a cached answer puts it before More from the start', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(false)
+        localStorage.setItem('zenuml.mcpCanEditPage:42:acct-1', JSON.stringify({ v: false, at: Date.now() }))
         const wrapper = mountViewer()
+        const row = () => [...wrapper.find('.viewer-top-actions').element.children]
+        const btn = () => wrapper.find('[data-testid="connect-mcp-btn"]')
+        // Before any layout or request: already in its usual place.
+        await wrapper.vm.$nextTick()
+        expect(row().indexOf(btn().element)).toBeLessThan(row().indexOf(wrapper.find('.viewer-act-more').element))
         await settleLayout()
-        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
-        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
-        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        // In its usual place, before More.
-        const row = [...wrapper.find('.viewer-top-actions').element.children]
-        expect(row.indexOf(btn.element)).toBeLessThan(row.indexOf(wrapper.find('.viewer-act-more').element))
+        expect(canEditPage).not.toHaveBeenCalled()
+        expect(btn().find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn().classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        expect(row().indexOf(btn().element)).toBeLessThan(row().indexOf(wrapper.find('.viewer-act-more').element))
         expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
       })
+
+      // #1608 F3: the button used to render mid-row, then move to the end
+      // when the answer came (150-600 ms after load), so an Edit click aimed
+      // at Edit landed on Fullscreen. The end is now taken from the first
+      // render; only the pin waits for the answer.
+      for (const editable of [true, false]) {
+        it(`takes the end place before the edit answer, so nothing moves when it is ${editable}`, async () => {
+          localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+          let answer!: (v: boolean) => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+          const wrapper = mountViewer()
+          await wrapper.vm.$nextTick()
+          const order = () => [...wrapper.find('.viewer-top-actions').element.children].map((e) => e.className).join('|')
+          const before = order()
+          const row = [...wrapper.find('.viewer-top-actions').element.children]
+          const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+          expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
+          answer(editable)
+          await settleLayout()
+          expect(order().replace(/ viewer-act-connect-mcp--pinned/, '')).toBe(before)
+          expect(wrapper.find('[data-testid="connect-mcp-btn"]').classes().includes('viewer-act-connect-mcp--pinned')).toBe(editable)
+        })
+      }
 
       it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
         localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')

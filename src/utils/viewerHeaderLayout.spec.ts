@@ -6,6 +6,7 @@ import {
   moreMenuItems,
   overflowStageCap,
   overflowSteps,
+  pickHeaderRow,
   pickOverflowLevel,
   pickHeaderStage,
   resolveOverflow,
@@ -157,6 +158,53 @@ describe('viewerHeaderLayout', () => {
     it('keeps main\'s menu when nothing moved', () => {
       expect(moreMenuItems({ stage: 2, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: [] }))
         .toEqual(['copy-diagram-link', 'export-png', 'separator', 'debug'])
+    })
+  })
+
+  // F1 of the PR #1608 test: a control a reader can reach on main stays in the
+  // row. An inline macro's frame is 100% wide and clips the row at the
+  // column, so what runs past it is lost; there the overflow levels apply.
+  // An embed of a text diagram has a fit-content frame: it grows with the
+  // row and the page scrolls sideways to it, so every control main shows is
+  // reachable and the row stays main's.
+  describe('pickHeaderRow: overflow only where the frame clips the row (#1608 F1)', () => {
+    const SEQUENCE_EMBED = {
+      title: 'Order Service (Demonstration only)',
+      model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, zoom: true, zoomWidth: 64 } satisfies HeaderModel,
+    }
+    const GRAPH_EMBED = {
+      title: '',
+      model: { hasSource: false, magic: false, pages: 2, hasEdit: true, connectMcp: true, zoom: true, zoomWidth: 64 } satisfies HeaderModel,
+    }
+    const row = (fixture: { title: string; model: HeaderModel }, column: number, clipsRow: boolean) =>
+      pickHeaderRow({ ...fixture, measureTitle, measureLabel, column, fixed: CHROME + 50, edgePaddingRight: 12, clipsRow })
+    // Two- and three-column page layouts, and the default column.
+    const columns = [195, 221, 300, 355, 760]
+
+    for (const column of columns) {
+      it(`a fit-content frame keeps main's row at ${column} px: no control moves into More`, () => {
+        for (const fixture of [SEQUENCE_EMBED, GRAPH_EMBED]) {
+          const got = row(fixture, column, false)
+          const clipped = row(fixture, column, true)
+          expect(got.spill).toBe(0)
+          expect(got.level).toBe(0)
+          // Main's own stage pick, whatever the clipped frame would need.
+          expect(got.stage).toBe(clipped.level === 0 ? clipped.stage : got.stage)
+        }
+      })
+    }
+
+    it('the 3-column Sequence embed (195 px) stays at main\'s stage 3 with Edit and Fullscreen in the row', () => {
+      expect(row(SEQUENCE_EMBED, 195, false)).toMatchObject({ stage: 3, spill: 0 })
+    })
+
+    it('a clipping frame at the same width moves controls into More', () => {
+      expect(row(SEQUENCE_EMBED, 195, true).spill).toBeGreaterThan(0)
+      expect(row(GRAPH_EMBED, 195, true).spill).toBeGreaterThan(0)
+    })
+
+    it('where main\'s row fits, both frame kinds give main\'s row', () => {
+      expect(row(SEQUENCE_EMBED, 760, true)).toEqual(row(SEQUENCE_EMBED, 760, false))
     })
   })
 

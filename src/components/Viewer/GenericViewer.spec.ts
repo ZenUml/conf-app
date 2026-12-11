@@ -3867,6 +3867,13 @@ describe('GenericViewer (chrome-less)', () => {
     let originalForgeContext: any
 
     beforeEach(() => {
+      // The store's `isDisplayMode` getter reads the non-reactive
+      // `globals.apWrapper` and Vuex caches its first value for the whole file.
+      // When one of these tests ran first in the shuffled order, that first
+      // read happened with apWrapper removed, threw, and ~200 later tests failed
+      // (seeds 1796971421522, 1796972013233). Read it here, while the product's
+      // apWrapper is present, so the cache never depends on test order.
+      void store.getters.isDisplayMode
       originalApWrapper = (globals as any).apWrapper
       originalGetCurrentPageId = originalApWrapper?._getCurrentPageId
       originalIsForge = (forgeRuntime as any).isForge

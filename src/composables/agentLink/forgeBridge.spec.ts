@@ -22,7 +22,8 @@ vi.mock('@/utils/requestUtil', () => ({
 vi.mock('@/model/globals/forgeGlobal', () => ({
   default: {
     isForge: true,
-    forgeContext: null,
+    // A signed-in user: a write needs an account (page edit permission).
+    forgeContext: { accountId: 'acct-agent' },
     zenumlRemoteBaseUrl: 'https://example.com',
   },
 }))

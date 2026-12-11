@@ -327,6 +327,8 @@ export async function maybeBackfillSnapshot(opts: {
       snapshot_trigger: snapshotTrigger,
       macro_type: macroType,
       custom_content_id: opts.ccId,
+      attachment_name: snapshotAttachmentName(opts.ccId),
+      snapshot_recovery_outcome: progress.sameNameRecoveryOutcome,
       failure_reason,
       confluence_error_class,
       snapshot_writer: snapshotWriter(progress),

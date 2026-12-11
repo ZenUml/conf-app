@@ -589,7 +589,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, overflowSteps, pickHeaderStage, resolveOverflow, spillOrder, stepOverflow } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage, pickOverflowLevel, spillOrder } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -683,11 +683,6 @@ export default {
     // Controls (spillOrder) moved into More because the row overflows the
     // frame even at the last stage (#1600).
     headerSpill: 0,
-    // Overflow loop state (#1600 round 4): main's stage and title space as
-    // computed at the last outside trigger, the level above it the row
-    // stands at (resolveOverflow) and, per level, the column width at which
-    // it overflowed (stepOverflow).
-    headerOverflow: { level: 0, failedAt: {}, signature: '', mainStage: null, mainTitleSpace: null },
     // Measured width of the inline zoom buttons; 0 when the type has none.
     headerZoomWidth: 0,
     // Width the title gets at that stage. It caps the title, because on a
@@ -1269,8 +1264,8 @@ export default {
     },
     headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
     // The pinned Connect MCP button changes the row's width without a
-    // trigger main reacts to: check the row fits, keep main's stage.
-    connectMcpPinned() { this.$nextTick(() => this.scheduleHeaderLayout(false)); },
+    // trigger main reacts to.
+    connectMcpPinned() { this.$nextTick(this.scheduleHeaderLayout); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     diagramType() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     'diagram.magic'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1949,24 +1944,13 @@ export default {
       // $refs, not $el: the template opens with a comment, so $el is not the root element.
       const root = this.$refs.viewerRoot;
       if (this.isFullscreenMode || typeof ResizeObserver === 'undefined' || !(root instanceof Element)) return;
-      // Only a change of the column's width restarts the overflow loop; a
-      // height change (or one the loop caused) just measures again.
-      this.headerResizeObserver = new ResizeObserver((entries) => {
-        const width = Math.round(entries?.[0]?.contentRect?.width ?? 0);
-        const restart = width !== this.headerObservedWidth;
-        this.headerObservedWidth = width;
-        this.scheduleHeaderLayout(restart);
-      });
+      this.headerResizeObserver = new ResizeObserver(() => this.scheduleHeaderLayout());
       this.headerResizeObserver.observe(root);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
       this.$nextTick(this.scheduleHeaderLayout);
     },
-    // restart: something outside the overflow loop changed (width, fonts,
-    // content), so start again from main's row; the loop's own re-measure
-    // passes false and keeps where it stands.
-    scheduleHeaderLayout(restart = true) {
-      if (restart !== false) this.headerOverflowRestart = true;
+    scheduleHeaderLayout() {
       if (this.headerLayoutFrame) return;
       const raf = window.requestAnimationFrame?.bind(window) ?? (cb => setTimeout(cb, 16));
       this.headerLayoutFrame = raf(() => {
@@ -1983,10 +1967,13 @@ export default {
     // Main's title rule picks the stage (viewerHeaderLayout.ts). Only the
     // stage-dependent controls are modelled; everything else in the row is
     // read off the DOM as it stands, so chips, Connect and slot actions are
-    // accounted for exactly. Then the overflow loop (#1600 round 4): if the
-    // row as rendered does not fit the column, go one level up (the stages
-    // left, then Edit, Refined, Fullscreen, zoom into More) and measure
-    // again on the next frame. A row that fits at main's stage stays main's.
+    // accounted for exactly. Then, in the same pass, the overflow level
+    // (#1600): if the row's widths do not fit the column at main's stage,
+    // the stages left, then Edit, Refined, Fullscreen and zoom move into
+    // More, as few as make them fit. The decision reads widths only, never
+    // where the rendered row ends (an embed frame with a wide diagram ends
+    // past the column; a focused control scrolls the clipped row), so it is
+    // the same from the first frame on, whatever the row shows now.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
       const root = this.$refs.viewerRoot;
@@ -2021,59 +2008,43 @@ export default {
         + (parseFloat(getComputedStyle(area).marginRight) || 0);
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
       const model = this.headerModel;
-      const measuredActions = actions.getBoundingClientRect().width;
-      const modelledNow = controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
+      // The width of everything in the row that is not modelled: the same
+      // at every stage and spill, so the passes agree whatever row is shown.
+      const unmodelled = actions.getBoundingClientRect().width
+        - controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
       // Raw title space (negative when the row overflows) at a stage and spill.
-      const spaceAt = (s, spill) => column - chrome - titleNeighbours
-        - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel, spill));
-      // Main computes its stage once per outside trigger (resize, fonts,
-      // content) from its own row as it stands, and never measures again
-      // after its own change. Do the same: on a restart, first put main's
-      // last row back (its stage, no spill, its title space), measure that,
-      // and hold main's new stage while the overflow loop below runs. So a
-      // row that fits is main's row. Main's model counts Connect MCP only
-      // beside Source; for a type without source it is measured as-is.
-      let state = this.headerOverflow;
-      if (this.headerOverflowRestart || state.signature !== this.headerLayoutSignature || state.mainStage == null) {
-        this.headerOverflowRestart = false;
-        const mainRow = { stage: state.mainStage ?? 0, titleSpace: state.mainTitleSpace ?? null };
-        if (this.headerStage !== mainRow.stage || this.headerSpill !== 0 || this.headerTitleSpace !== mainRow.titleSpace) {
-          this.headerStage = mainRow.stage;
-          this.headerSpill = 0;
-          this.headerTitleSpace = mainRow.titleSpace;
-          this.headerOverflowRestart = true;
-          this.$nextTick(() => this.scheduleHeaderLayout(false));
-          return;
-        }
-        const mainModel = { ...model, connectMcp: model.hasSource && model.connectMcp };
-        const mainModelledNow = controlsWidth(mainModel, this.headerStage, measureLabel, 0);
-        const main = pickHeaderStage({
-          title: this.title,
-          maxStage: maxHeaderStage(model),
-          measureTitle,
-          titleSpaceAt: (s) => column - chrome - titleNeighbours
-            - (measuredActions - mainModelledNow + controlsWidth(mainModel, s, measureLabel, 0)),
-        });
-        state = { level: 0, failedAt: {}, signature: this.headerLayoutSignature, mainStage: main.stage, mainTitleSpace: main.titleSpace };
-      }
-      const { mainStage, mainTitleSpace } = state;
-      // The row as rendered: does its last control end inside the column?
-      // The frame's own right padding may run past, as on main.
-      const fits = actions.getBoundingClientRect().right - root.getBoundingClientRect().left <= column + 0.5;
-      const rendered = resolveOverflow(model, mainStage, state.level);
-      const settled = rendered.stage === this.headerStage && rendered.spill === this.headerSpill;
-      const next = settled
-        ? stepOverflow({ level: state.level, max: overflowSteps(model, mainStage), fits, column: Math.round(column), failedAt: state.failedAt })
-        : { level: state.level, failedAt: state.failedAt };
-      this.headerOverflow = { ...state, level: next.level, failedAt: next.failedAt };
-      const { stage, spill } = resolveOverflow(model, mainStage, next.level);
-      const titleSpace = next.level === 0 ? mainTitleSpace : Math.max(0, Math.round(spaceAt(stage, spill)));
-      const changed = stage !== this.headerStage || spill !== this.headerSpill;
+      const spaceAt = (s, spill) => column - chrome - titleNeighbours - unmodelled
+        - controlsWidth(model, s, measureLabel, spill);
+      // Main's stage and title space. Main picks its stage from its row as
+      // rendered: once from stage 0, where every row starts, and once more
+      // from the row that pick produced, when its own change re-measures.
+      // Its model counts Connect MCP only beside Source, so for a type
+      // without source that button's width is part of main's measured row,
+      // and the two passes can disagree (Graph at 560 px: 0 gives 1, 1 gives
+      // 0); main keeps the second. Run both passes here on the widths
+      // instead of rendering them, so the row is main's from the first frame.
+      const mainModel = { ...model, connectMcp: model.hasSource && model.connectMcp };
+      const mainPick = (from) => pickHeaderStage({
+        title: this.title,
+        maxStage: maxHeaderStage(model),
+        measureTitle,
+        titleSpaceAt: (s) => column - chrome - titleNeighbours - unmodelled
+          - (controlsWidth(model, from, measureLabel, 0) - controlsWidth(mainModel, from, measureLabel, 0))
+          - controlsWidth(mainModel, s, measureLabel, 0),
+      });
+      const main = mainPick(mainPick(0).stage);
+      // The row fits when its last control ends inside the column: the
+      // edge's own right padding may run past, as on main.
+      const edgePaddingRight = parseFloat(edgeStyle.paddingRight) || 0;
+      const { level, stage, spill } = pickOverflowLevel(model, main.stage, (s, n) => spaceAt(s, n) + edgePaddingRight >= -0.5);
+      // The title never gets more than the row leaves it. Main's second pass
+      // can promise it more (it counted Connect MCP icon-only), and an
+      // uncapped title then pushes the row past the edge.
+      const rowSpace = Math.max(0, Math.floor(spaceAt(stage, spill)));
+      const titleSpace = level === 0 && main.titleSpace != null ? Math.min(main.titleSpace, rowSpace) : rowSpace;
       if (stage !== this.headerStage) this.headerStage = stage;
       if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;
-      // The new row is measured again once it has rendered.
-      if (changed) this.$nextTick(() => this.scheduleHeaderLayout(false));
     },
     moreMenuZoom(label) {
       this.zoomHeaderTarget?.querySelector(`button[aria-label="${label}"]`)?.click();

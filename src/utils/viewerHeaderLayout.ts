@@ -17,9 +17,9 @@
  * the space the title gets at each stage.
  *
  * Overflow (#1600, round 4 decision 2026-12-11): the stage above is main's
- * title rule and stays as it is. Only when the real row still overflows the
- * frame at that stage does the header take further steps, one level per
- * measured frame (stepOverflow): first the stages left up to
+ * title rule and stays as it is. Only when the row's widths still overflow
+ * the column at that stage does the header take further steps, all picked in
+ * the same pass (pickOverflowLevel): first the stages left up to
  * overflowStageCap (stage 3 moves Connect MCP into More, also for a diagram
  * without source), then Edit, Refined, Fullscreen and the zoom buttons move
  * into More, in that order. More itself never moves. A row that fits at
@@ -106,26 +106,26 @@ export function resolveOverflow(model: OverflowModel, mainStage: HeaderStage, le
 }
 
 /**
- * One step of the overflow loop, run after each layout with the row as it
- * really rendered. An overflowing row goes one level up and records the
- * column width at which that level overflowed. A row that fits tries one
- * level down only when the column is now wider than where the level below
- * overflowed, so the loop settles and never alternates.
+ * The overflow level, picked in one pass (#1600). fitsAt answers from widths
+ * alone: the column, the title's neighbours and the controls at a stage and
+ * spill. It never looks at where the rendered row ends, which moves with
+ * things that are not the header: an embed's fit-content frame grows past the
+ * column with a wide diagram, and a focused control scrolls the clipped row.
+ * The lowest level that fits wins; level 0 is main's row, so a row that fits
+ * there is main's row. When none fits, the last level (everything that can
+ * move is in More).
  */
-export function stepOverflow(options: {
-  level: number
-  max: number
-  fits: boolean
-  column: number
-  failedAt: Record<number, number>
-}): { level: number; failedAt: Record<number, number> } {
-  const { level, max, fits, column, failedAt } = options
-  if (!fits) {
-    if (level >= max) return { level, failedAt }
-    return { level: level + 1, failedAt: { ...failedAt, [level]: column } }
+export function pickOverflowLevel(
+  model: OverflowModel,
+  mainStage: HeaderStage,
+  fitsAt: (stage: HeaderStage, spill: number) => boolean,
+): { level: number; stage: HeaderStage; spill: number } {
+  const max = overflowSteps(model, mainStage)
+  for (let level = 0; level < max; level++) {
+    const at = resolveOverflow(model, mainStage, level)
+    if (fitsAt(at.stage, at.spill)) return { level, ...at }
   }
-  if (level > 0 && column > (failedAt[level - 1] ?? -Infinity)) return { level: level - 1, failedAt }
-  return { level, failedAt }
+  return { level: max, ...resolveOverflow(model, mainStage, max) }
 }
 
 /**

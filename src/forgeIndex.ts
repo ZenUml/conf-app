@@ -9,6 +9,8 @@ import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, ope
 import EventBus from '@/EventBus'
 import {trackEvent, serializeError} from "@/utils/window";
 import { toast } from '@/utils/toast';
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice';
 import {Diagram, DiagramType} from "@/model/Diagram/Diagram";
 import { decideWriteback, deriveWritebackSignals } from "@/model/writebackGate";
 import { decidePublishBlock, PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
@@ -1597,7 +1599,9 @@ EventBus.$on('save', async () => {
     );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
-    const failureReason = error instanceof LegacyLoadBlockedSaveError
+    const failureReason = isNoPageEditPermissionError(error)
+      ? 'no_page_edit_permission'
+      : error instanceof LegacyLoadBlockedSaveError
       ? 'legacy_load_blocked'
       : error instanceof InvalidSavedContentIdError
         ? 'invalid_saved_content_id'
@@ -1608,6 +1612,13 @@ EventBus.$on('save', async () => {
             : 'unknown_error';
     // Sent now; awaited (bounded) before a release-3 commit closes the editor.
     const saveFailedSent = trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // The person cannot edit the page: nothing was written. Say so and keep
+    // the editor open; no retry, no local copy for a later sync.
+    if (isNoPageEditPermissionError(error)) {
+      EventBus.$emit('save-error', error);
+      showNoPageEditPermissionNotice();
+      return;
+    }
     // local-first-sync-enabled OFF = release 2, verbatim (division decision
     // 2026-12-05): no probe before the transient check, the byline editor
     // gets the same toast as every other editor.
@@ -1975,6 +1986,10 @@ EventBus.$on('updateContent', (diagram: Diagram) => {
   // silent when refused — the user sees the toast surfaced by the explicit
   // 'save' handler if they try to save manually.
   saveToPlatform(diagram).catch((error) => {
+    if (isNoPageEditPermissionError(error)) {
+      console.debug('updateContent save refused: no page edit permission');
+      return;
+    }
     if (error instanceof LegacyLoadBlockedSaveError || error instanceof LoadFailedSaveError) {
       console.debug('updateContent save refused: the saved diagram did not load');
       return;

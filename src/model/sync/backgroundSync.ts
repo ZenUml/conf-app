@@ -14,6 +14,11 @@
 //   the create permission (E1): Failed.
 // - success: the local copy is cleared.
 //
+// - no page edit permission (#1604): the write gate answered "cannot update".
+//   The copy is kept, marked no_edit_permission, and not tried again until
+//   this page load's answer is "yes"; then it syncs in that view. A "no"
+//   blocks a not-yet-synced copy before any write.
+//
 // Every state transition is reported through `track` (P6).
 
 import {
@@ -27,9 +32,10 @@ import {
 } from './localCopy';
 import type { DraftKeyLookupResult } from './draftKeyLookup';
 import { classifyPublishFailure } from '@/model/saveFailureDiagnosis';
+import { isNoPageEditPermissionError, type PageEditPermission } from '@/features/titleDraft/canEdit';
 
-export type SyncState = 'syncing' | 'synced' | 'not_synced' | 'failed' | 'conflict' | 'refused';
-export type SyncOutcome = 'throttled' | 'locked' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed' | 'superseded' | 'refused';
+export type SyncState = 'syncing' | 'synced' | 'not_synced' | 'failed' | 'conflict' | 'refused' | 'no_edit_permission';
+export type SyncOutcome = 'throttled' | 'locked' | 'created' | 'updated' | 'found_existing' | 'conflict' | 'failed' | 'superseded' | 'refused' | 'blocked';
 
 export interface SyncDeps {
   cloudId: string;
@@ -43,6 +49,11 @@ export interface SyncDeps {
   updateContent: (copy: LocalCopy, nextVersion: number) => Promise<void>;
   /** After a failed create: does the probe PROVE the create permission is missing? */
   provesNoCreatePermission?: (error: unknown) => Promise<boolean>;
+  /**
+   * This page load's page edit answer for this page and account: the one
+   * request per load that Edit also follows (canEditPageCached).
+   */
+  pageEditPermission?: () => PageEditPermission | null | Promise<PageEditPermission | null>;
   onState?: (state: SyncState, copy: LocalCopy) => void;
   /** trackAnalyticsEvent in the app; injected for tests. */
   track?: (event: any, props: any) => void;
@@ -107,7 +118,17 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
   if (input.state === 'refused') {
     return { outcome: 'refused', state: 'refused', copy: input };
   }
-  if (!isSyncDue(input, now())) {
+  const permission = (await deps.pageEditPermission?.()) ?? null;
+  if (input.state === 'no_edit_permission' && permission !== 'yes') {
+    return { outcome: 'blocked', state: 'no_edit_permission', copy: input };
+  }
+  if (permission === 'no') {
+    const blocked = updateLocalCopy(deps.cloudId, input, { state: 'no_edit_permission', failure: undefined });
+    deps.onState?.('no_edit_permission', blocked);
+    return { outcome: 'blocked', state: 'no_edit_permission', copy: blocked };
+  }
+  // A blocked copy was never tried for want of permission: on "yes" it syncs now.
+  if (input.state !== 'no_edit_permission' && !isSyncDue(input, now())) {
     return { outcome: 'throttled', state: input.state, copy: input };
   }
 
@@ -213,6 +234,18 @@ export async function runBackgroundSync(input: LocalCopy, deps: SyncDeps): Promi
     if (error?.isVersionConflict === true) return conflict('version_conflict', copy.contentId);
     const newer = supersededBy();
     if (newer) return superseded(newer);
+    if (isNoPageEditPermissionError(error)) {
+      copy = updateLocalCopy(deps.cloudId, copy, { state: 'no_edit_permission', failure: undefined });
+      deps.onState?.('no_edit_permission', copy);
+      track('diagram_sync_failed', {
+        ...base,
+        sync_state: 'no_edit_permission',
+        failure_reason: 'no_page_edit_permission',
+        error_message: String(error?.message ?? error).slice(0, 300),
+        sync_attempt_count: copy.attemptCount,
+      });
+      return { outcome: 'blocked', state: 'no_edit_permission', copy };
+    }
     if (!failure && classifyPublishFailure(error) === 'refused') failure = 'permanent_4xx';
     const state: SyncState = failure === 'permanent_4xx' ? 'refused' : failure ? 'failed' : 'not_synced';
     copy = updateLocalCopy(deps.cloudId, copy, { state, failure });

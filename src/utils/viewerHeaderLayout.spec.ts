@@ -90,10 +90,13 @@ describe('viewerHeaderLayout', () => {
       expect(overflowStageCap(MERMAID)).toBe(3)
     })
 
-    it('moves Edit, then Refined, then Fullscreen, then the zoom buttons; More never moves', () => {
-      expect(spillOrder(MERMAID)).toEqual(['edit', 'refined', 'fullscreen'])
-      expect(spillOrder({ ...MERMAID, zoom: true })).toEqual(['edit', 'refined', 'fullscreen', 'zoom'])
-      expect(spillOrder(GRAPH_MCP)).toEqual(['edit', 'fullscreen', 'zoom'])
+    // #1608: a control that main keeps reachable stays in the row. Main's row
+    // runs Refined, page nav, zoom, More, Edit, Fullscreen and is cut off from
+    // the right, so controls move into More from the right end first.
+    it('moves Fullscreen, then Edit, then the zoom buttons, then Refined; More never moves', () => {
+      expect(spillOrder(MERMAID)).toEqual(['fullscreen', 'edit', 'refined'])
+      expect(spillOrder({ ...MERMAID, zoom: true })).toEqual(['fullscreen', 'edit', 'zoom', 'refined'])
+      expect(spillOrder(GRAPH_MCP)).toEqual(['fullscreen', 'edit', 'zoom'])
       expect(spillOrder({ ...GRAPH_MCP, hasEdit: false })).toEqual(['fullscreen', 'zoom'])
     })
 
@@ -139,10 +142,10 @@ describe('viewerHeaderLayout', () => {
     it('takes each moved control out of the row width, the zoom group by its measured width', () => {
       const z: HeaderModel = { ...MERMAID, zoom: true, zoomWidth: 64 }
       const at = (spill: number) => controlsWidth(z, 3, measureLabel, spill)
-      expect(at(0) - at(1)).toBe(28 + 6) // Edit
-      expect(at(1) - at(2)).toBe(28 + 6) // Refined
-      expect(at(2) - at(3)).toBe(28 + 6) // Fullscreen
-      expect(at(3) - at(4)).toBe(64 + 6) // zoom
+      expect(at(0) - at(1)).toBe(28 + 6) // Fullscreen
+      expect(at(1) - at(2)).toBe(28 + 6) // Edit
+      expect(at(2) - at(3)).toBe(64 + 6) // zoom
+      expect(at(3) - at(4)).toBe(28 + 6) // Refined
     })
 
     // Round 4 (A4): moved controls first, Edit, Refined, Fullscreen, Connect
@@ -201,6 +204,20 @@ describe('viewerHeaderLayout', () => {
     it('a clipping frame at the same width moves controls into More', () => {
       expect(row(SEQUENCE_EMBED, 195, true).spill).toBeGreaterThan(0)
       expect(row(GRAPH_EMBED, 195, true).spill).toBeGreaterThan(0)
+    })
+
+    // Live on main (lite-stg, 3-column embed of a 2-page Graph, 195 px):
+    // Edit at x 171-199 is clickable, Fullscreen 205-233 is cut off.
+    it('on a clipping frame, the first control to move is Fullscreen and Edit stays', () => {
+      const oneMoved = []
+      for (let column = 120; column <= 500; column++) {
+        for (const fixture of [SEQUENCE_EMBED, GRAPH_EMBED, { title: '', model: { ...GRAPH_EMBED.model, zoom: false } }]) {
+          const got = row(fixture, column, true)
+          if (got.spill === 1) oneMoved.push(spillOrder(fixture.model).slice(0, 1)[0])
+        }
+      }
+      expect(oneMoved.length).toBeGreaterThan(0)
+      expect(new Set(oneMoved)).toEqual(new Set(['fullscreen']))
     })
 
     it('where main\'s row fits, both frame kinds give main\'s row', () => {

@@ -1099,6 +1099,38 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // #1608 F2: Graph, OpenAPI and Embed viewers mount before their content
+  // arrives (bootstrapForgeViewer sets 'loading', then fetches). The row
+  // painted then lacks page nav, zoom and Edit, and is laid out again when
+  // they arrive, so a More menu opened on it ends up past the frame edge.
+  describe('header actions before the content arrives (#1608 F2)', () => {
+    afterEach(() => { store.state.diagramLoadComplete = false })
+
+    it('holds the actions while the viewer content is loading, and shows them when it arrives', async () => {
+      store.state.viewerLoadState = 'loading'
+      store.state.diagramLoadComplete = false
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).toContain('viewer-frame--content-pending')
+      store.state.diagramLoadComplete = true
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+
+    it.each([
+      ['a content load that failed', 'failed_with_source', false],
+      ['content from the cache, before the state is set', 'loading', true],
+      ['a ready viewer', 'ready', false],
+      ['a surface that never loads through the viewer bootstrap', null, false],
+    ] as const)('shows the actions for %s', async (_name, state, complete) => {
+      store.state.viewerLoadState = state
+      store.state.diagramLoadComplete = complete
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+  })
+
   // viewer_source_opened must say where the panel was opened. The surface
   // property stays 'viewer' in both places (existing reports filter on it),
   // so the split lives in is_fullscreen.
@@ -1594,7 +1626,8 @@ describe('GenericViewer (chrome-less)', () => {
 
     // #1600: at 221 px the row still overflowed at stage 3 and the frame cut
     // off More's neighbours. Spill moves Edit, then Refined, then Fullscreen.
-    it('moves Edit and then Fullscreen out of the row and into the top of More when the row overflows', async () => {
+    // #1608: from the right end of the row, so Edit stays while main keeps it reachable.
+    it('moves Fullscreen and then Edit out of the row and into the top of More when the row overflows', async () => {
       store.commit('updateDiagramType', DiagramType.Sequence)
       const wrapper = mountViewer()
       mounted.push(wrapper)
@@ -1602,15 +1635,15 @@ describe('GenericViewer (chrome-less)', () => {
       ;(wrapper.vm as any).headerStage = 3
       ;(wrapper.vm as any).headerSpill = 1
       await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
-      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
       expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBe('1')
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Edit', 'Source'])
+      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Fullscreen', 'Source'])
 
       ;(wrapper.vm as any).headerSpill = 2
       await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
       expect(moreMenuLabels(wrapper).slice(0, 3)).toEqual(['Edit', 'Fullscreen', 'Source'])
     })
 
@@ -1661,7 +1694,7 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       await openMoreMenu(wrapper)
       const items = wrapper.findAll('.viewer-act-more .overflow-menu-item').map(i => i.text())
-      expect(items.slice(0, 3)).toEqual(['Edit', 'Relationship highlights', 'Source'])
+      expect(items.slice(0, 3)).toEqual(['Fullscreen', 'Relationship highlights', 'Source'])
     })
 
     // Round 4 (A1): the zoom buttons are the last controls to move; More stays.

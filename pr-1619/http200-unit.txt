@@ -1,0 +1,10 @@
+HTTP 202 with positive JSON
+
+Before (2d6ae06d6)
+   × page capture trigger > does not read or post the page after HTTP 202 with approval 4ms
+      Tests  1 failed | 8 passed (9)
+
+After (1b4a359c1)
+      Tests  16 passed (16)
+page-capture: eligibility check returned 202
+      Tests  9 passed (9)

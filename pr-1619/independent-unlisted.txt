@@ -1,0 +1,9 @@
+PR candidate 9e0e4f401 | independent staging probe
+
+2026-12-11T12:27:28+00:00 synthetic page update: HTTP 200, version 2
+2026-12-11T12:27:30.820+00:00 site-only eligibility request: HTTP 200
+Body field in matching trace: false
+Capture requests observed after update: 0
+Exact-version staging snapshot not found: true
+
+Listed-site staging end to end: NOT VERIFIED

@@ -389,7 +389,7 @@ jobs:
           vite-app-version: ${{ inputs.ref != '' && format('ci-{0}-{1}', inputs.ref, inputs.variant) || '' }}
           vite-mixpanel-token: ${{ vars.VITE_MIXPANEL_TOKEN }}
           sentry-dsn: ${{ vars.SENTRY_DSN }}
-          page-capture-secret: ${{ vars.PAGE_CAPTURE_SECRET }}
+          page-capture-secret: ${{ secrets.PAGE_CAPTURE_SECRET_STG }}
           page-capture-allowed-domains: ${{ vars.PAGE_CAPTURE_ALLOWED_DOMAINS_STG }}
           # The Pages publish runs below, in parallel with the Forge deploy
           # (ADR-0007 §3, staging only — production keeps backend-before-
@@ -527,9 +527,14 @@ jobs:
           echo "--- wrangler pages deploy (ran in parallel) ---"; cat pages-publish.log
           [ "$(cat pages-publish.exit)" = "0" ] || { echo "::error::Cloudflare Pages publish failed (see log above)"; exit 1; }
           [ "$FORGE_EXIT" = "0" ] || { echo "::error::Forge deploy failed after retry"; exit "$FORGE_EXIT"; }
+      # The secrets context is not allowed in a step `if:`, so the empty
+      # check runs in the shell: no secret configured means skip, as before.
       - name: Set PAGE_CAPTURE_SECRET in Forge Staging
-        if: ${{ vars.PAGE_CAPTURE_SECRET != '' }}
         run: |
+          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
+            echo "PAGE_CAPTURE_SECRET_STG is not set; skipping the Forge variable."
+            exit 0
+          fi
           case "${{ needs.resolve.outputs.variant }}" in
             lite)
               pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
@@ -545,7 +550,7 @@ jobs:
               ;;
           esac
         env:
-          PAGE_CAPTURE_SECRET: ${{ vars.PAGE_CAPTURE_SECRET }}
+          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_STG }}
           FORGE_ENVIRONMENT: ${{ needs.resolve.outputs.forge-environment }}
       - name: Install Lite to lite-stg.atlassian.net
         if: needs.resolve.outputs.variant == 'lite'

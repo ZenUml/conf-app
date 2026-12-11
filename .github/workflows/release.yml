@@ -161,7 +161,7 @@ jobs:
           vite-mixpanel-token: ${{ vars.VITE_MIXPANEL_TOKEN }}
           vite-app-version: ${{ github.event.release.tag_name }}
           sentry-dsn: ${{ vars.SENTRY_DSN }}
-          page-capture-secret: ${{ vars.PAGE_CAPTURE_SECRET }}
+          page-capture-secret: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}
           page-capture-allowed-domains: ${{ vars.PAGE_CAPTURE_ALLOWED_DOMAINS_PROD }}
       # Variant manifest edits come from scripts/forge-wizard.mjs, the same
       # list the wizard applies for development, so staging and production
@@ -219,9 +219,14 @@ jobs:
           APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set MIXPANEL_TOKEN "$MIXPANEL_TOKEN" -e production
           APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set BACKEND_API_BASE_URL "https://conf-full.zenuml.com" -e production
           pnpm forge:deploy:full:prod
+      # The secrets context is not allowed in a step `if:`, so the empty
+      # check runs in the shell: no secret configured means skip, as before.
       - name: Set PAGE_CAPTURE_SECRET in Forge Production
-        if: ${{ vars.PAGE_CAPTURE_SECRET != '' }}
         run: |
+          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
+            echo "PAGE_CAPTURE_SECRET_PROD is not set; skipping the Forge variable."
+            exit 0
+          fi
           case "${{ steps.properties.outputs.license }}" in
             lite)
               pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
@@ -237,7 +242,7 @@ jobs:
               ;;
           esac
         env:
-          PAGE_CAPTURE_SECRET: ${{ vars.PAGE_CAPTURE_SECRET }}
+          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}
 
   deploy-cron-worker:
     name: Deploy Cron Worker to Production

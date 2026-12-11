@@ -125,10 +125,18 @@ node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tena
   `atlassian-events` expire within 7 days of the first staging deploy with the new
   binding, so a health check in that window can still show staging tenants under
   `bucketEnv: production`.
-- **`PAGE_CAPTURE_SECRET` is stored as a GitHub Actions *Variable*, not a *Secret*** —
-  readable in plaintext via `gh variable list`. It authenticates the public
-  `/forge-page-capture` Worker endpoint (`X-Page-Capture-Token` header); without it,
-  anyone could POST forged payloads into the bucket or overwrite real snapshot
-  records. Rotating it (and migrating it to a real Secret) touches 4 Forge apps and
-  the GitHub Actions variable together and is a one-time fix, not a routine
-  operation — do it by hand, not through this skill.
+- **`PAGE_CAPTURE_SECRET` is a GitHub Actions *Secret* (since 2026-12).** It
+  authenticates the public `/forge-page-capture` Worker endpoint
+  (`X-Page-Capture-Token` header); without it, anyone could POST forged payloads into
+  the bucket or overwrite real snapshot records. It used to be an Actions *Variable*,
+  printed in plain text in public deploy logs; that value was revoked and rotated.
+  There are now two Secrets with different values: `PAGE_CAPTURE_SECRET_STG`
+  (`staging-deploy.yml`, so main staging, PR preview and benchmarks) and
+  `PAGE_CAPTURE_SECRET_PROD` (`release.yml`). `tests/unit/pageCaptureSecretSource.spec.ts`
+  fails if a workflow reads `vars.PAGE_CAPTURE_SECRET` again. **Rotate as a set:** a
+  new value must reach the GitHub Secret, the Cloudflare Pages project secret
+  (`wrangler pages secret put`, value on stdin) and the Forge variable
+  (`forge variables set --encrypt`) of every variant in that environment together, or
+  the endpoint rejects captures with 401. CI rewrites Pages and Forge from the Secret on
+  the next deploy, so a Secret-only change takes effect only after a deploy of each
+  variant. Do it by hand, not through this skill, and never `echo` the value.

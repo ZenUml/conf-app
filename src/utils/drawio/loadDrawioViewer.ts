@@ -29,7 +29,19 @@ let loaded = false;
 
 const MATHJAX_PLACEHOLDER = Object.freeze({});
 const MATH_SETTLE_TIMEOUT_MS = 30_000;
-let mathSettled: Promise<void> = Promise.resolve();
+let mathSettled: Promise<void> | undefined;
+let finishMath: (() => void) | undefined;
+
+interface MathEditor {
+  initMath: () => void;
+  onMathJaxDone?: () => void;
+  mathJaxQueue?: unknown[];
+  mathJaxRendering?: boolean;
+}
+
+function markMathPending(): void {
+  mathSettled ??= new Promise<void>(resolve => { finishMath = resolve; });
+}
 
 /**
  * Where `drawio/` lives. Unset in the Confluence app, whose document base is
@@ -237,30 +249,36 @@ function documentMayUseMath(root: Element): boolean {
 export function ensureDrawioMathForDocument(root: Element | null | undefined): void {
   const w = window as typeof window & {
     MathJax?: unknown;
-    Editor?: { initMath: () => void; onMathJaxDone?: () => void };
+    Editor?: MathEditor;
   };
   const editor = w.Editor;
   if (!root || !editor || w.MathJax !== MATHJAX_PLACEHOLDER || !documentMayUseMath(root)) return;
   delete w.MathJax;
   editor.initMath();
-  mathSettled = new Promise((resolve) => {
-    const viewerDone = editor.onMathJaxDone;
-    editor.onMathJaxDone = function (this: unknown, ...args: []) {
-      viewerDone?.apply(this, args);
-      resolve();
-    };
-  });
+  markMathPending();
+  const viewerDone = editor.onMathJaxDone;
+  editor.onMathJaxDone = function (this: unknown, ...args: []) {
+    viewerDone?.apply(this, args);
+    finishMath?.();
+    finishMath = undefined;
+    mathSettled = undefined;
+  };
 }
 
 /**
- * True when MathJax is finished or was never needed; false after the timeout.
+ * True when Draw.io's typeset queue drains or math was never needed.
  * The canvas is hidden until MathJax finishes, so a capture before that has
  * blank labels. MathJax took 4.6 s on a cold staging load, 2026-11-05.
  */
 export function whenDrawioMathSettled(): Promise<boolean> {
+  const { Editor: editor } = window as typeof window & { Editor?: MathEditor };
+  // A replacement graph can queue more typesetting after startup has finished.
+  if (editor?.mathJaxRendering || editor?.mathJaxQueue?.length) markMathPending();
+  if (!mathSettled) return Promise.resolve(true);
+  const pending = mathSettled;
   return new Promise((resolve) => {
     const timeout = setTimeout(() => resolve(false), MATH_SETTLE_TIMEOUT_MS);
-    void mathSettled.then(() => {
+    void pending.then(() => {
       clearTimeout(timeout);
       resolve(true);
     });

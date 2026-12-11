@@ -20,7 +20,7 @@ import GenericViewer from "@/components/Viewer/GenericViewer.vue";
 import GraphPageNav from "@/components/Viewer/GraphPageNav.vue";
 import { decompress } from '@/utils/compress';
 import { trackEvent } from '@/utils/window';
-import { ensureDrawioMathForDocument, ensureDrawioViewerLoaded } from '@/utils/drawio/loadDrawioViewer';
+import { ensureDrawioMathForDocument, ensureDrawioViewerLoaded, whenDrawioMathSettled } from '@/utils/drawio/loadDrawioViewer';
 import { reportDiagramReady } from '@/utils/fullscreenReady';
 import { resolveGraphXml } from '@/utils/graph/boardDocument';
 
@@ -57,7 +57,7 @@ export default {
     async initializeGraph() {
       try {
         await ensureDrawioViewerLoaded();
-        this.initGraph();
+        await this.initGraph();
       } catch (error) {
         console.error('Failed to load DrawIO scripts:', error);
         this.error = 'Failed to load graph viewer';
@@ -65,7 +65,7 @@ export default {
       }
     },
     
-    initGraph() {
+    async initGraph() {
       // The embed host has no macro config, so the mode comes off the body
       // (forge-graph-editor.ts writes it on every publish). Without this the
       // embed rendered a Board macro's stale Diagram document, or reported
@@ -82,7 +82,8 @@ export default {
         }
       }
 
-      if (!this.$refs.graphContainer || !graphXml || !window.GraphViewer) {
+      const container = this.$refs.graphContainer;
+      if (!container || !graphXml || !window.GraphViewer) {
         this.error = !window.GraphViewer ? 'Graph viewer not loaded' : 'Missing graph data';
         this.loading = false;
         return;
@@ -95,14 +96,19 @@ export default {
         // header via the #header-nav slot above.
         const xmlNode = mxUtils.parseXml(graphXml).documentElement;
         ensureDrawioMathForDocument(xmlNode);
-        this.graphViewer = new window.GraphViewer(this.$refs.graphContainer, xmlNode, {
+        this.graphViewer = new window.GraphViewer(container, xmlNode, {
           'auto-fit': true,
           'border': 10,
         });
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
         this.loading = false;
-        reportDiagramReady(this.$refs.graphContainer, 'graph', graphXml);
+        const rendered = this.graphViewer;
+        // Draw.io hides its entire canvas while it typesets. A receipt for
+        // that canvas would let the backup persist a box with blank labels.
+        if (rendered.graph?.mathEnabled && !(await whenDrawioMathSettled())) return;
+        if (this.graphViewer !== rendered || !container.isConnected) return;
+        reportDiagramReady(container, 'graph', graphXml);
       } catch (error) {
         console.error('Failed to initialize graph viewer:', error);
         this.error = 'Failed to initialize graph';
@@ -119,7 +125,7 @@ export default {
     doc: {
       handler(newDoc) {
         if (newDoc && !this.loading && window.Graph) {
-          this.initGraph();
+          return this.initGraph();
         }
       },
       deep: true
@@ -127,7 +133,7 @@ export default {
     graphXml: {
       handler(newXml) {
         if (newXml && !this.loading && window.Graph) {
-          this.initGraph();
+          return this.initGraph();
         }
       }
     }

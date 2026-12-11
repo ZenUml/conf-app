@@ -1,0 +1,13 @@
+STAGING  |  Page capture eligibility  |  Build 0b4275c9f
+
+2026-12-11T12:15:25.798+00:00 non-listed: Confluence page update HTTP 200, version 3
+2026-12-11T12:15:27.862+00:00 staging log: site eligibility check, HTTP 200
+non-listed: 1 site-only checks, 0 capture requests in 35s
+
+2026-12-11T12:17:38.958+00:00 listed: Confluence page update HTTP 200, version 2
+2026-12-11T12:17:42.681+00:00 staging log: site eligibility check, HTTP 200
+2026-12-11T12:17:43.538+00:00 staging log: capture request, HTTP 200
+listed: 1 site-only checks, 1 capture requests in 26s
+
+non-listed: exact-version snapshot absent
+listed: exact-version snapshot exists; synthetic body matches: true

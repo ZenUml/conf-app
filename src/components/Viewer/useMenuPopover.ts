@@ -27,7 +27,8 @@ export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
     fit.value = { shift: 0, maxWidth: null, maxHeight: null }
     nextTick(() => {
       fit.value = measureMenuFit(menuRef.value)
-      containerRef.value?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus()
+      // Focusing an item must not scroll the iframe out from under the fit.
+      containerRef.value?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus({ preventScroll: true })
     })
   }
 

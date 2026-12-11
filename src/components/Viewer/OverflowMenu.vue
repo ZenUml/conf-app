@@ -123,8 +123,10 @@ export default {
 .overflow-menu-popover {
   position: absolute;
   right: 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  width: max-content;
   min-width: 210px;
   padding: 4px;
   background: #fff;
@@ -141,10 +143,11 @@ export default {
 .overflow-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: min(8px, 6%);
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  min-height: 32px;
+  flex-shrink: 0;
+  padding: 4px min(10px, 6%);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -152,7 +155,8 @@ export default {
   font-size: 13px;
   color: #374151;
   text-align: left;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -187,6 +191,7 @@ export default {
 }
 .overflow-menu-separator {
   height: 1px;
+  flex-shrink: 0;
   margin: 4px 0;
   background: #E5E7EB;
 }

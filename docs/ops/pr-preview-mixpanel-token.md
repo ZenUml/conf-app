@@ -56,6 +56,9 @@ Any decision for previews should cover staging at the same time.
 Keep A for now, and bring B to the exclusion owner as the proposed next step,
 for `pr-` and staging builds together.
 
+Update 2026-12-11: D was applied for the named interaction events only (see
+Current state); `macro_viewed` is unchanged. B stays the proposed next step.
+
 - A is safe today: the internal-domain filter already excludes whimet6, and
   after #1602 and the metrics-cache fix the remaining volume is real usage
   events from two internal users.

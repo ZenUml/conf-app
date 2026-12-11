@@ -88,7 +88,8 @@ function readAnchor(params: URLSearchParams): ElementAnchor | null {
 /**
  * A pin stored as data (the page property's moved pins), checked with the
  * same rules as a pin read from a link: x and y 0..100, dv and graphPage
- * whole numbers from 0, refined only when true. Null when x or y fails.
+ * whole numbers from 0, refined only when true, an element anchor only when
+ * complete. Null when x or y fails.
  */
 export function readPinPosition(value: unknown): PinPosition | null {
   const pin = value as Partial<PinPosition> | null;
@@ -99,7 +100,14 @@ export function readPinPosition(value: unknown): PinPosition | null {
     ...(isCount(pin.dv) ? { dv: pin.dv } : {}),
     ...(isCount(pin.graphPage) ? { graphPage: pin.graphPage } : {}),
     ...(pin.refined === true ? { refined: true } : {}),
+    ...(isAnchor(pin.anchor) ? { anchor: { kind: pin.anchor.kind, key: pin.anchor.key, ox: pin.anchor.ox, oy: pin.anchor.oy } } : {}),
   };
+}
+
+function isAnchor(value: unknown): value is ElementAnchor {
+  const a = value as Partial<ElementAnchor> | null;
+  return !!a && typeof a === 'object' && typeof a.kind === 'string' && !!a.kind
+    && typeof a.key === 'string' && !!a.key && isPercent(a.ox) && isPercent(a.oy);
 }
 
 /** A link to one macro on a page: the page url without its query or hash, plus the link params. */

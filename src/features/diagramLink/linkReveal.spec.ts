@@ -20,7 +20,7 @@ vi.mock('@/utils/byline/revealDiagram', () => {
   };
 });
 
-import { diagramLink, linkedThreadNonce, linkRevealKey, readDiagramLink, revealFromDiagramLink } from './linkReveal';
+import { diagramLink, linkedThreadNonce, linkRevealKey, readDiagramLink, readPinPosition, revealFromDiagramLink } from './linkReveal';
 
 const PAGE = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title';
 const LOCAL = '084ea729-4599-4c7f-bc8e-3886998274b3';
@@ -217,5 +217,22 @@ describe('linkedThreadNonce', () => {
     expect(linkedThreadNonce(url, 'other')).toBeNull();
     expect(linkedThreadNonce(PAGE, LOCAL)).toBeNull();
     expect(linkedThreadNonce(undefined, LOCAL)).toBeNull();
+  });
+});
+
+// A moved pin is stored in the page property and read back through
+// readPinPosition; an element pin must keep its anchor there, or it stops
+// following its element after the first Move pin.
+describe('readPinPosition: element anchor', () => {
+  const anchor = { kind: 'zs', key: '{"p":[[0,"sync","A","B","",0]],"c":1,"g":0,"gc":1}', ox: 40, oy: 55 };
+
+  it('keeps a valid anchor', () => {
+    expect(readPinPosition({ x: 10, y: 20, dv: 3, anchor })).toEqual({ x: 10, y: 20, dv: 3, anchor });
+  });
+
+  it('drops an anchor that is incomplete or out of range', () => {
+    expect(readPinPosition({ x: 10, y: 20, anchor: { kind: 'zs', key: 'k', ox: 140, oy: 5 } })).toEqual({ x: 10, y: 20 });
+    expect(readPinPosition({ x: 10, y: 20, anchor: { kind: 'zs', ox: 1, oy: 5 } })).toEqual({ x: 10, y: 20 });
+    expect(readPinPosition({ x: 10, y: 20, anchor: 'zs' })).toEqual({ x: 10, y: 20 });
   });
 });

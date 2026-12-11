@@ -39,7 +39,7 @@ import ChatBubbleLeftRightIcon from '@heroicons/vue/24/outline/ChatBubbleLeftRig
 import type { CommentsStore } from './commentsStore';
 
 // compact: icon-only, from header stage 2 on narrow macros (like Fullscreen).
-// hideCount: the entry stands in for More (stage 4, comment mode) at one icon's width.
+// hideCount: the entry stands in for More (Comment moved into More, comment mode) at one icon's width.
 const props = defineProps<{ store: CommentsStore; compact?: boolean; hideCount?: boolean }>();
 // This component is loaded on demand. The header measures its row before the
 // button exists; `ready` tells it the button is in the row now.

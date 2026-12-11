@@ -3,9 +3,13 @@ import {
   MIN_TITLE_CHARS,
   controlsWidth,
   maxHeaderStage,
-  overflowHeaderStages,
   moreMenuItems,
+  overflowStageCap,
+  overflowSteps,
   pickHeaderStage,
+  resolveOverflow,
+  spillOrder,
+  stepOverflow,
   visibleTitleChars,
   type HeaderModel,
   type HeaderStage,
@@ -65,6 +69,93 @@ describe('viewerHeaderLayout', () => {
     it('allows stage 3 (Source + Connect MCP into More) only when the diagram has source', () => {
       expect(maxHeaderStage(MERMAID_LONG.model)).toBe(3)
       expect(maxHeaderStage(GRAPH_PAGES.model)).toBe(2)
+    })
+
+    // Round 4 (A2): the title rule is main's; a diagram without source never
+    // moves Connect MCP for the title, only when the row overflows.
+    it('keeps main\'s title rule: stage 3 only for a diagram with source, Connect MCP or not', () => {
+      expect(maxHeaderStage({ hasSource: false, connectMcp: true })).toBe(2)
+      expect(maxHeaderStage({ hasSource: false, connectMcp: false })).toBe(2)
+    })
+  })
+
+  describe('overflow: controls move into More only when the real row overflows (#1600)', () => {
+    const MERMAID = MERMAID_LONG.model
+    const GRAPH_MCP: HeaderModel = { ...GRAPH_PAGES.model, connectMcp: true, zoom: true }
+
+    it('lets an overflowing row reach stage 3 when Connect MCP can move, whatever the title', () => {
+      expect(overflowStageCap(GRAPH_MCP)).toBe(3)
+      expect(overflowStageCap({ hasSource: false, connectMcp: false })).toBe(2)
+      expect(overflowStageCap(MERMAID)).toBe(3)
+    })
+
+    it('moves Edit, then Refined, then Fullscreen, then the zoom buttons; More never moves', () => {
+      expect(spillOrder(MERMAID)).toEqual(['edit', 'refined', 'fullscreen'])
+      expect(spillOrder({ ...MERMAID, zoom: true })).toEqual(['edit', 'refined', 'fullscreen', 'zoom'])
+      expect(spillOrder(GRAPH_MCP)).toEqual(['edit', 'fullscreen', 'zoom'])
+      expect(spillOrder({ ...GRAPH_MCP, hasEdit: false })).toEqual(['fullscreen', 'zoom'])
+    })
+
+    it('climbs the stages left above main\'s stage first, then moves controls', () => {
+      // Graph at main's stage 2: one stage step (Connect MCP into More), then Edit, Fullscreen, zoom.
+      expect(overflowSteps(GRAPH_MCP, 2)).toBe(1 + 3)
+      expect(resolveOverflow(GRAPH_MCP, 2, 0)).toEqual({ stage: 2, spill: 0 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 1)).toEqual({ stage: 3, spill: 0 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 2)).toEqual({ stage: 3, spill: 1 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 4)).toEqual({ stage: 3, spill: 3 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 9)).toEqual({ stage: 3, spill: 3 })
+      // Source diagram already at stage 3 by its title: straight to Edit.
+      expect(resolveOverflow(MERMAID, 3, 1)).toEqual({ stage: 3, spill: 1 })
+      // Short title at stage 0: labels go before anything moves.
+      expect(resolveOverflow(MERMAID, 0, 2)).toEqual({ stage: 2, spill: 0 })
+    })
+
+    it('steps one level up while the measured row overflows, and records the column it failed at', () => {
+      expect(stepOverflow({ level: 0, max: 4, fits: false, column: 199, failedAt: {} })).toEqual({ level: 1, failedAt: { 0: 199 } })
+      expect(stepOverflow({ level: 4, max: 4, fits: false, column: 150, failedAt: {} })).toEqual({ level: 4, failedAt: {} })
+    })
+
+    it('leaves a row that fits at level 0 exactly as main has it', () => {
+      expect(stepOverflow({ level: 0, max: 4, fits: true, column: 199, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
+    })
+
+    it('tries one level down only when the column is wider than where that level overflowed', () => {
+      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 221, failedAt: { 1: 221 } })).toEqual({ level: 2, failedAt: { 1: 221 } })
+      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 260, failedAt: { 1: 221 } })).toEqual({ level: 1, failedAt: { 1: 221 } })
+      // Never tried below (first layout came in at a level): try it.
+      expect(stepOverflow({ level: 1, max: 4, fits: true, column: 300, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
+    })
+
+    it('settles: down-step that overflows goes back up and is not retried at the same column', () => {
+      let s = { level: 1, failedAt: {} as Record<number, number> }
+      s = stepOverflow({ ...s, max: 4, fits: true, column: 260 }) // try level 0
+      s = stepOverflow({ ...s, max: 4, fits: false, column: 260 }) // it overflows
+      expect(s).toEqual({ level: 1, failedAt: { 0: 260 } })
+      expect(stepOverflow({ ...s, max: 4, fits: true, column: 260 })).toEqual(s)
+    })
+
+    it('takes each moved control out of the row width, the zoom group by its measured width', () => {
+      const z: HeaderModel = { ...MERMAID, zoom: true, zoomWidth: 64 }
+      const at = (spill: number) => controlsWidth(z, 3, measureLabel, spill)
+      expect(at(0) - at(1)).toBe(28 + 6) // Edit
+      expect(at(1) - at(2)).toBe(28 + 6) // Refined
+      expect(at(2) - at(3)).toBe(28 + 6) // Fullscreen
+      expect(at(3) - at(4)).toBe(64 + 6) // zoom
+    })
+
+    // Round 4 (A4): moved controls first, Edit, Refined, Fullscreen, Connect
+    // MCP, then the zoom buttons; the diagram type's own items and the
+    // existing items follow.
+    it('lists moved controls first in a fixed order, then the type items, then the existing items', () => {
+      const mermaid = moreMenuItems({ stage: 3, hasSource: true, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['refined', 'edit'] })
+      expect(mermaid.slice(0, 7)).toEqual(['edit', 'refined', 'separator', 'type-items', 'source', 'connect-mcp', 'separator'])
+      const graph = moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['zoom', 'fullscreen', 'edit'] })
+      expect(graph.slice(0, 8)).toEqual(['edit', 'fullscreen', 'connect-mcp', 'zoom-in', 'zoom-out', 'separator', 'type-items', 'copy-diagram-link'])
+    })
+
+    it('keeps main\'s menu when nothing moved', () => {
+      expect(moreMenuItems({ stage: 2, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: [] }))
+        .toEqual(['copy-diagram-link', 'export-png', 'separator', 'debug'])
     })
   })
 
@@ -144,92 +235,76 @@ describe('viewerHeaderLayout', () => {
     })
 
     // Graph with pages at 340px (staging, 8324b0c92): stage 2 is its last
-    // stage, and the row still ran 59px past the frame with the Comment
-    // button. With comments on, a type without Source gets a stage 3 that
-    // moves Connect MCP into More. Flag off keeps stage 2 as the last stage.
+    // title stage, and the row still ran 59px past the frame with the Comment
+    // button. Since #1601 every overflow step is measured: stage 3 moves
+    // Connect MCP into More for a type without Source, then the spill order.
     const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2 } }
 
-    // Staging d070d4710: a single-page graph at 359px moved to stage 3 (Connect
-    // MCP into More) to win title characters, where 8324b0c92 kept it at
-    // stage 2. The comments-only stages are for overflow, never for the title.
-    it('a type without Source keeps stage 2 as its last title stage; 3 and 4 are overflow-only', () => {
+    // Staging d070d4710: the comments never change the title stages.
+    it('comments do not change the title stages or the stage cap', () => {
       expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(2)
       expect(maxHeaderStage({ ...GRAPH_COMMENTS, hasSource: true })).toBe(3)
-      expect(overflowHeaderStages(GRAPH_COMMENTS)).toEqual([3, 4])
-      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false, comments: { count: 2 } })).toEqual([4])
-      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, hasSource: true })).toEqual([4])
-      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, comments: undefined })).toEqual([])
+      expect(overflowStageCap(GRAPH_COMMENTS)).toBe(overflowStageCap({ ...GRAPH_COMMENTS, comments: undefined }))
     })
 
-    it('a type without Source does not leave stage 2 while the row fits', () => {
-      const pick = (space: Record<number, number>) => pickHeaderStage({
-        title: 'Payments platform regional topology', maxStage: 2, overflowStages: [3, 4], measureTitle, titleSpaceAt: s => space[s],
-      }).stage
-      expect(pick({ 0: -60, 1: -40, 2: 4, 3: 86, 4: 148 })).toBe(2)
-      expect(pick({ 0: -90, 1: -70, 2: -26, 3: 56, 4: 118 })).toBe(3)
-      expect(pick({ 0: -200, 1: -180, 2: -140, 3: -58, 4: 4 })).toBe(4)
+    // #1575 x #1601: the Comment entry is the first control to move into More,
+    // and only when the measured row still overflows after the stages.
+    it('Comment leads the spill order; without comments the order is main\'s', () => {
+      const model = { hasEdit: true, magic: true, zoom: true }
+      expect(spillOrder({ ...model, comments: { count: 2 } })).toEqual(['comment', 'edit', 'refined', 'fullscreen', 'zoom'])
+      expect(spillOrder(model)).toEqual(['edit', 'refined', 'fullscreen', 'zoom'])
     })
 
-    // N6 (round-2 user test): stage 3 hid the "1 of 2" label at 320-359px with
-    // the flag on; flag off kept it. An existing control never gives way to
-    // the Comment entry: stage 3 frees Connect MCP only, then stage 4 moves
-    // Comment into More.
-    it('its stage 3 frees Connect MCP only; the page label stays at every stage', () => {
-      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
+    it('a type without Source: level 1 moves Connect MCP (stage 3), level 2 moves Comment', () => {
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 0)).toEqual({ stage: 2, spill: 0 })
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 1)).toEqual({ stage: 3, spill: 0 })
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 2)).toEqual({ stage: 3, spill: 1 })
+      expect(spillOrder(GRAPH_COMMENTS)[0]).toBe('comment')
+      expect(overflowSteps(GRAPH_COMMENTS, 2)).toBe(overflowSteps({ ...GRAPH_COMMENTS, comments: undefined }, 2) + 1)
+    })
+
+    // N6 (round-2 user test): an existing control never gives way to the
+    // Comment entry; stage 3 frees Connect MCP only, the page label stays.
+    it('stage 3 frees Connect MCP only; spilling Comment removes exactly its entry', () => {
+      const at = (s: HeaderStage, spill = 0) => controlsWidth(GRAPH_COMMENTS, s, measureLabel, spill)
       expect(at(2) - at(3)).toBe(28 + 6)
-      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false })).toEqual([4])
-      expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, comments: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
-        .toEqual(['connect-mcp', 'separator'])
+      expect(at(3, 1)).toBe(controlsWidth({ ...GRAPH_COMMENTS, comments: undefined }, 3, measureLabel, 0))
+      expect(at(3) - at(3, 1)).toBe(28 + 28 + 6)
     })
 
-    // Decision msg_31051e55c319: below the width where even stage 3 fits, the
-    // Comment entry moves into More ("Comment (N)"); zoom and every other
-    // control stay. Stage 4 is used only when the row would overflow, never
-    // to win title characters.
-    it('stage 4 drops the Comment entry from the row', () => {
-      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
-      expect(at(4)).toBe(controlsWidth({ ...GRAPH_COMMENTS, comments: undefined }, 4, measureLabel))
-      expect(at(3) - at(4)).toBe(28 + 28 + 6)
-    })
-
-    it('picks stage 4 only when the last stage still overflows', () => {
-      const pick = (space: Record<number, number>) => pickHeaderStage({
-        title: 'Payments topology', maxStage: 3, overflowStages: [4], measureTitle, titleSpaceAt: s => space[s],
-      }).stage
-      expect(pick({ 0: -200, 1: -150, 2: -90, 3: 5, 4: 70 })).toBe(3)
-      expect(pick({ 0: -200, 1: -150, 2: -90, 3: -10, 4: 52 })).toBe(4)
-      expect(pickHeaderStage({ title: 'x', maxStage: 3, measureTitle, titleSpaceAt: () => -10 }).stage).toBe(3)
-    })
-
-    it('More lists "Comment" first at stage 4 only', () => {
-      const base = { hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, comments: true }
-      expect(moreMenuItems({ ...base, stage: 4 }).slice(0, 3)).toEqual(['comment', 'connect-mcp', 'separator'])
-      expect(moreMenuItems({ ...base, stage: 3 })).not.toContain('comment')
-      expect(moreMenuItems({ ...base, comments: false, stage: 3 })).not.toContain('comment')
-      expect(moreMenuItems({ ...base, connectMcp: false, stage: 4 }).slice(0, 2)).toEqual(['comment', 'separator'])
+    it('More lists "Comment" first once it moved, ahead of the other moved controls', () => {
+      const base = { hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, stage: 3 as HeaderStage }
+      expect(moreMenuItems({ ...base, spilled: ['comment'] }).slice(0, 3)).toEqual(['comment', 'connect-mcp', 'separator'])
+      expect(moreMenuItems({ ...base, spilled: ['comment', 'edit'] }).slice(0, 3)).toEqual(['comment', 'edit', 'connect-mcp'])
+      expect(moreMenuItems({ ...base })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, connectMcp: false, spilled: ['comment'] }).slice(0, 2)).toEqual(['comment', 'separator'])
     })
 
     // Every staging macro type at the widths the decision names: with comments
-    // on, the picked stage never leaves the controls past the row's edge.
+    // on, the last overflow level leaves the row no wider than with the flag off.
     // Extras are the measured non-modelled widths (zoom group, page arrows,
     // badges) from staging 789f0dd92; graph with pages is the widest.
-    it.each([359, 340, 320, 300])('nothing overflows at %ipx', (frame) => {
+    it.each([359, 340, 320, 300])('the flag never makes the row overflow more at %ipx', (frame) => {
       const fixtures: { model: HeaderModel; extras: number }[] = [
         { model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 7 } }, extras: 0 },
         { model: { hasSource: true, magic: true, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 4 } }, extras: 0 },
         { model: { hasSource: false, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 3 } }, extras: 64 + 6 },
-        // The page nav (arrows and the 48px "1 of 2" label) is measured, never modelled.
         { model: { ...GRAPH_COMMENTS, comments: { count: 4 } }, extras: 64 + 6 + 28 + 2 + 48 + 2 + 28 + 6 },
         { model: { hasSource: false, magic: false, pages: 0, hasEdit: false, connectMcp: false, comments: { count: 12 } }, extras: 0 },
       ]
       for (const { model, extras } of fixtures) {
-        const space = (s: HeaderStage) => frame - CHROME - extras - controlsWidth(model, s, measureLabel)
-        const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStages: overflowHeaderStages(model), measureTitle, titleSpaceAt: space })
-        // Graph with pages at 300px overflows with the flag off too (its last
-        // stage keeps Connect MCP, 28 + 6, in the row). The flag never makes it
-        // worse, and no existing control gives way (N6).
-        const flagOff = frame - CHROME - extras - controlsWidth({ ...model, comments: undefined }, maxHeaderStage(model), measureLabel) - (model.connectMcp && !model.hasSource ? 28 + 6 : 0)
-        expect(space(stage)).toBeGreaterThanOrEqual(Math.min(0, flagOff))
+        const space = (m: HeaderModel, level: number) => {
+          const mainStage = maxHeaderStage(m)
+          const { stage, spill } = resolveOverflow(m, mainStage, level)
+          return frame - CHROME - extras - controlsWidth(m, stage, measureLabel, spill)
+        }
+        const off = { ...model, comments: undefined }
+        const firstFit = (m: HeaderModel) => {
+          const max = overflowSteps(m, maxHeaderStage(m))
+          for (let level = 0; level <= max; level++) if (space(m, level) >= 0) return space(m, level)
+          return space(m, max)
+        }
+        expect(firstFit(model)).toBeGreaterThanOrEqual(Math.min(0, firstFit(off)))
       }
     })
 

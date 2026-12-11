@@ -1,0 +1,4745 @@
+{
+ "pr-d0": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 249,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "More",
+       607
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 204,
+     "btns": [
+      [
+       "Previous page",
+       240
+      ],
+      [
+       "Next page",
+       317
+      ],
+      [
+       "Zoom out",
+       351
+      ],
+      [
+       "Zoom in",
+       383
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 327,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 9,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 129,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 6,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 279,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 4,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1248,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 28,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 397,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 12,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "pr-d100": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 462,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 8,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 530,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 7,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 299,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 3,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1238,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 18,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 523,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 8,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 513,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 13,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "pr-d200": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 707,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1638,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1833,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 4,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 528,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 4,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 704,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 3,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 581,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 11,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "pr-d300": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 520,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 689,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 11,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 651,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 27,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1153,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 701,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 6,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1583,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "More",
+       607
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 395,
+     "btns": [
+      [
+       "Previous page",
+       240
+      ],
+      [
+       "Next page",
+       317
+      ],
+      [
+       "Zoom out",
+       351
+      ],
+      [
+       "Zoom in",
+       383
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "pr-d400": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 768,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 669,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 5,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 677,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 4,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 484,
+    "r": 549,
+    "y": 21
+   },
+   "clicks": [],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Zoom out",
+       339
+      ],
+      [
+       "Zoom in",
+       371
+      ],
+      [
+       "Source",
+       409
+      ],
+      [
+       "More",
+       450
+      ],
+      [
+       "Edit",
+       484
+      ],
+      [
+       "Fullscreen",
+       555
+      ],
+      [
+       "Connect MCP",
+       666
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1891,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 9,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 688,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    },
+    {
+     "t": 3,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "mn-d0": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 571,
+    "r": 635,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 298,
+     "x": 603,
+     "y": 21,
+     "hit": "Fullscreen",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 4,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 225,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1053,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 20,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 268,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 571,
+    "r": 635,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 297,
+     "x": 603,
+     "y": 21,
+     "hit": "Fullscreen",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 6,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 249,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "mn-d100": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 571,
+    "r": 635,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 413,
+     "x": 603,
+     "y": 21,
+     "hit": "Fullscreen",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 9,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 315,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 443,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 8,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 253,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 571,
+    "r": 635,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 205,
+     "x": 603,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 17,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 219,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "mn-d200": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 752,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 7,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 219,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 571,
+    "r": 635,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 481,
+     "x": 603,
+     "y": 21,
+     "hit": "Fullscreen",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 7,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 227,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 11,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 192,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "mn-d300": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 618,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 10,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 189,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1061,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 10,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 336,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 2242,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 8,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 323,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "mn-d400": [
+  {
+   "load": 1,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 2563,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 9,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 475,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 2,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1408,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 12,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 328,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "load": 3,
+   "planned": {
+    "n": "Edit",
+    "l": 455,
+    "r": 519,
+    "y": 21
+   },
+   "clicks": [
+    {
+     "t": 1649,
+     "x": 487,
+     "y": 21,
+     "hit": "Edit",
+     "trusted": true,
+     "stage": "0"
+    }
+   ],
+   "rows": [
+    {
+     "t": 0,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 6,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "Connect MCP",
+       414
+      ],
+      [
+       "More",
+       537
+      ],
+      [
+       "Edit",
+       571
+      ],
+      [
+       "Fullscreen",
+       641
+      ]
+     ]
+    },
+    {
+     "t": 403,
+     "btns": [
+      [
+       "Rename diagram: Sequence",
+       7
+      ],
+      [
+       "Zoom out",
+       310
+      ],
+      [
+       "Zoom in",
+       342
+      ],
+      [
+       "Source",
+       380
+      ],
+      [
+       "More",
+       421
+      ],
+      [
+       "Edit",
+       455
+      ],
+      [
+       "Fullscreen",
+       525
+      ],
+      [
+       "Connect MCP",
+       637
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

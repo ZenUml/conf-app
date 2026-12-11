@@ -1,0 +1,22 @@
+Production flag responses, POST /services/forge-outbound-proxy/client/feature-flags/v2, captured 2026-12-11 on the internal site zenuml.atlassian.net (production installs), viewing only.
+Key = djb2(flag name), as in @forge/bridge. Named keys: diagram-comments-enabled=3065889669, session-replay-full=1292958979, ai-title-enabled=3505209974
+
+Lite env=production status=200 entries=8
+   308527060                            value=True reason=rule_match disabled=False
+   620931015                            value=True reason=rule_match disabled=False
+   745192509                            value=True reason=rule_match disabled=False
+  1292958979 session-replay-full        value=False reason=default disabled=False
+  1592207346                            value=False reason=default disabled=False
+  1607263587                            value=True reason=rule_match disabled=False
+  3065889669 diagram-comments-enabled   value=True reason=rule_match disabled=False
+  3968686231                            value=True reason=rule_match disabled=False
+
+Diagramly env=production status=200 entries=8
+   308527060                            value=True reason=rule_match disabled=False
+   620931015                            value=True reason=rule_match disabled=False
+  1592207346                            value=False reason=default disabled=False
+  1714255497                            value=True reason=rule_match disabled=False
+  3065889669 diagram-comments-enabled   value=True reason=rule_match disabled=False
+  3505209974 ai-title-enabled           value=True reason=rule_match disabled=False
+  3968686231                            value=True reason=rule_match disabled=False
+  4238220772                            value=False reason=default disabled=False

@@ -29,6 +29,7 @@ function prepare(diagramType: DiagramType) {
 async function expectNotice() {
   const canvas = within(document.body)
   await waitFor(() => expect(canvas.getByText("Couldn't open the saved diagram")).toBeInTheDocument())
+  await expect(canvas.getByText(/If the diagram was deleted, remove this macro from the page and insert a new one\.$/)).toBeInTheDocument()
   for (const name of ['Close editor', 'Try again']) await expect(canvas.getByRole('button', { name })).toBeInTheDocument()
   // Review F5/F6: focus starts on Close editor; the editor behind is inert.
   await expect(document.activeElement?.textContent).toBe('Close editor')
@@ -42,7 +43,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          'Figma 01.05: an existing macro whose saved diagram could not be loaded. One warning for every cause; Publish is off.',
+          'Figma 01.05: one warning for any load failure. Publish is off. The warning explains how to replace the macro if the diagram was deleted.',
       },
     },
   },

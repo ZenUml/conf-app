@@ -5,7 +5,7 @@ import { json } from './OkResponse';
 interface Env {
   EVENT_BUCKET?: R2Bucket;
   PAGE_CAPTURE_SECRET?: string;
-  /** Comma-separated Atlassian subdomain prefixes to capture (e.g. "example-one,example-two"). Empty = capture all. */
+  /** Comma-separated Atlassian subdomain prefixes to capture. Empty allows no sites. */
   PAGE_CAPTURE_ALLOWED_DOMAINS?: string;
   DB?: D1Database;
 }
@@ -32,8 +32,23 @@ export function buildPageSnapshotKey(
   return `page-snapshots/${cloudId}/${contentId}/v${versionNumber}.json`;
 }
 
+async function isSiteAllowed(env: Env, cloudId: string): Promise<boolean> {
+  try {
+    const allowedDomains = env.PAGE_CAPTURE_ALLOWED_DOMAINS?.split(",").map((d) => d.trim()).filter(Boolean);
+    if (!allowedDomains?.length || !env.DB) return false;
+
+    const row = await env.DB.prepare(
+      "SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ? LIMIT 1",
+    ).bind(cloudId).first<{ clientDomain: string }>();
+    return allowedDomains.includes(row?.clientDomain?.split(".")[0] ?? "");
+  } catch {
+    console.error("forge-page-capture: site eligibility lookup failed");
+    return false;
+  }
+}
+
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
-  if (request.method !== "POST") {
+  if (request.method !== "GET" && request.method !== "POST") {
     return response(405, "Method Not Allowed");
   }
 
@@ -46,6 +61,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const tokenHeader = request.headers.get("X-Page-Capture-Token");
   if (!tokenHeader || tokenHeader !== secret) {
     return response(401, "Unauthorized");
+  }
+
+  if (request.method === "GET") {
+    const cloudId = new URL(request.url).searchParams.get("cloudId");
+    if (!cloudId) return response(400, "Missing required field: cloudId");
+    return json({ allowed: await isSiteAllowed(env, cloudId) }, {
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 
   const bucket = env.EVENT_BUCKET;
@@ -72,24 +95,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return response(400, "Missing required field: cloudId");
   }
 
-  // Domain allowlist check: if PAGE_CAPTURE_ALLOWED_DOMAINS is configured, only
-  // capture pages from those Atlassian subdomains (e.g. "example-one,example-two").
-  const allowedDomains = env.PAGE_CAPTURE_ALLOWED_DOMAINS
-    ? env.PAGE_CAPTURE_ALLOWED_DOMAINS.split(",").map((d) => d.trim()).filter(Boolean)
-    : [];
-
-  if (allowedDomains.length > 0) {
-    const row = await env.DB?.prepare(
-      "SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ? LIMIT 1",
-    ).bind(cloudId).first<{ clientDomain: string }>();
-
-    const subdomain = row?.clientDomain ? row.clientDomain.split(".")[0] : null;
-    if (!subdomain || !allowedDomains.includes(subdomain)) {
-      return json({ stored: false, reason: "domain_not_allowed" }, {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+  if (!(await isSiteAllowed(env, cloudId))) {
+    return json({ stored: false, reason: "domain_not_allowed" });
   }
 
   const key = buildPageSnapshotKey(cloudId, contentId, versionNumber);

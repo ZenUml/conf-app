@@ -33,8 +33,12 @@ function makeRequest(payload: unknown, token: string | null = VALID_SECRET): Req
 }
 
 function makeEnv(bucketData: Record<string, unknown> = {}, secretOverride?: string) {
+  const first = vi.fn(async () => ({ clientDomain: 'listed.atlassian.net' }));
+  const bind = vi.fn(() => ({ first }));
   return {
     PAGE_CAPTURE_SECRET: secretOverride ?? VALID_SECRET,
+    PAGE_CAPTURE_ALLOWED_DOMAINS: 'other, listed ',
+    DB: { prepare: vi.fn(() => ({ bind })) },
     EVENT_BUCKET: {
       head: vi.fn(async (key: string) => (key in bucketData ? { key } : null)),
       put: vi.fn(async () => undefined),
@@ -51,10 +55,43 @@ describe('buildPageSnapshotKey', () => {
 });
 
 describe('forge-page-capture onRequest', () => {
-  it('returns 405 for non-POST requests', async () => {
-    const req = new Request('https://example.com/forge-page-capture', { method: 'GET' });
+  it('returns 405 for methods other than GET and POST', async () => {
+    const req = new Request('https://example.com/forge-page-capture', { method: 'PUT' });
     const res = await onRequest({ request: req, env: makeEnv() } as any);
     expect(res.status).toBe(405);
+  });
+
+  const makeCheck = () => new Request('https://example.com/forge-page-capture?cloudId=cloud-abc', {
+    headers: { 'X-Page-Capture-Token': VALID_SECRET },
+  });
+
+  it('answers the eligibility check for a listed site without accessing the bucket', async () => {
+    const { EVENT_BUCKET, ...env } = makeEnv();
+    const res = await onRequest({ request: makeCheck(), env } as any);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    await expect(res.json()).resolves.toEqual({ allowed: true });
+    expect(env.DB.prepare.mock.results[0].value.bind).toHaveBeenCalledWith('cloud-abc');
+  });
+
+  it.each([undefined, '', ' , ', 'different-site'])('denies check and storage when the list is %j', async (allowlist) => {
+    const env = { ...makeEnv(), PAGE_CAPTURE_ALLOWED_DOMAINS: allowlist };
+    const check = await onRequest({ request: makeCheck(), env } as any);
+    const store = await onRequest({ request: makeRequest(makePayload()), env } as any);
+    await expect(store.json()).resolves.toEqual({ stored: false, reason: 'domain_not_allowed' });
+    expect(env.EVENT_BUCKET.head).not.toHaveBeenCalled();
+    expect(env.EVENT_BUCKET.put).not.toHaveBeenCalled();
+    await expect(check.json()).resolves.toEqual({ allowed: false });
+  });
+
+  it('denies check and storage when the site lookup fails', async () => {
+    const env = makeEnv();
+    env.DB.prepare.mockImplementation(() => { throw new Error('lookup unavailable'); });
+    const check = await onRequest({ request: makeCheck(), env } as any);
+    const store = await onRequest({ request: makeRequest(makePayload()), env } as any);
+    await expect(check.json()).resolves.toEqual({ allowed: false });
+    await expect(store.json()).resolves.toEqual({ stored: false, reason: 'domain_not_allowed' });
+    expect(env.EVENT_BUCKET.put).not.toHaveBeenCalled();
   });
 
   it('returns 401 when token is missing', async () => {

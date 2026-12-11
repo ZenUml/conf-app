@@ -2,12 +2,12 @@ import api, { route } from '@forge/api';
 
 const BACKEND_URL = process.env.BACKEND_API_BASE_URL;
 const PAGE_CAPTURE_SECRET = process.env.PAGE_CAPTURE_SECRET;
+const ELIGIBILITY_TIMEOUT_MS = 3_000;
 
 /**
  * Forge function trigger handler for avi:confluence:updated:page.
  *
- * Fetches the full page body (body.storage) via requestConfluence and forwards
- * the enriched snapshot to the Cloudflare Worker endpoint /forge-page-capture.
+ * Checks site eligibility before fetching or forwarding the page snapshot.
  *
  * Auth: X-Page-Capture-Token shared secret (invokeRemote does not work in
  * trigger function context — api.fetch() is the correct pattern here).
@@ -50,6 +50,33 @@ export const handler = async (event, context) => {
     return;
   }
 
+  if (!cloudId) {
+    return;
+  }
+
+  const endpoint = `${BACKEND_URL}/forge-page-capture`;
+  const authHeaders = { 'X-Page-Capture-Token': PAGE_CAPTURE_SECRET };
+  try {
+    const signal = AbortSignal.timeout(ELIGIBILITY_TIMEOUT_MS);
+    const eligibility = await api.fetch(`${endpoint}?cloudId=${encodeURIComponent(cloudId)}`, {
+      method: 'GET',
+      headers: authHeaders,
+      signal,
+    });
+    if (!eligibility.ok) {
+      console.warn(`page-capture: eligibility check returned ${eligibility.status}`);
+      return;
+    }
+    const decision = await eligibility.json();
+    signal.throwIfAborted();
+    if (decision?.allowed !== true) {
+      return;
+    }
+  } catch {
+    console.warn('page-capture: eligibility check failed');
+    return;
+  }
+
   let pageBody = null;
   try {
     const response = await api.asApp().requestConfluence(
@@ -83,11 +110,11 @@ export const handler = async (event, context) => {
   };
 
   try {
-    const res = await api.fetch(`${BACKEND_URL}/forge-page-capture`, {
+    const res = await api.fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Page-Capture-Token': PAGE_CAPTURE_SECRET,
+        ...authHeaders,
       },
       body: JSON.stringify(capturePayload),
     });

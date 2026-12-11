@@ -165,7 +165,7 @@ export function mapForgeUserBehaviorEvent(
     update_trigger: event.updateTrigger,
     user_account_id: distinctId,
     atlassian_user_id: distinctId,
-    client_domain: getClientDomain(tokenContext?.siteUrl, options.clientDomain),
+    client_domain: options.clientDomain ?? "unknown_atlassian_domain",
     confluence_space: event.content.space?.key || "unknown_space",
     isForge: true,
     forge_app_id: app?.id,

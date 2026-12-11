@@ -19,6 +19,22 @@ interface Env {
   FIRST_SEEN_DISABLED?: string;
 }
 
+// A function-to-remote FIT identifies the tenant by cloud ID, not by URL.
+async function getPageUpdateDomain(cloudId: string, systemToken: string | null): Promise<string> {
+  if (!systemToken) throw new Error("Missing Forge app-system token for page update");
+  const result = await fetch(
+    `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/rest/api/settings/systemInfo`,
+    { headers: { Authorization: `Bearer ${systemToken}` }, redirect: "error" },
+  );
+  if (!result.ok) throw new Error(`Confluence system info returned ${result.status}`);
+
+  const site = await result.json() as { cloudId?: string; baseUrl?: string };
+  if (site.cloudId !== cloudId || !site.baseUrl) {
+    throw new Error("Confluence system info did not identify the page-update tenant");
+  }
+  return new URL(site.baseUrl).hostname;
+}
+
 export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
   if (request.method !== "POST") {
     return response(405, "Method Not Allowed");
@@ -46,23 +62,28 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
       return OkResponse({ disabled: true });
     }
 
-    const cloudId = forgeContext.payload?.context?.cloudId;
-    const siteUrl = forgeContext.payload?.context?.siteUrl;
-
-    // Populate AtlassianInstance from siteUrl when available
-    if (cloudId && siteUrl) {
-      try {
-        const domain = new URL(siteUrl).hostname;
-        if (domain) {
-          waitUntil(upsertAtlassianInstance(env.DB, cloudId, domain));
+    let clientDomain: string | null;
+    if (body.eventType === "avi:confluence:updated:page") {
+      const cloudId = forgeContext.cloudId;
+      clientDomain = await getPageUpdateDomain(cloudId, request.headers.get("x-forge-oauth-system"));
+      waitUntil(upsertAtlassianInstance(env.DB, cloudId, clientDomain));
+    } else {
+      const cloudId = forgeContext.payload?.context?.cloudId as string | undefined;
+      const siteUrl = forgeContext.payload?.context?.siteUrl;
+      if (cloudId && typeof siteUrl === "string" && siteUrl) {
+        try {
+          const domain = new URL(siteUrl).hostname;
+          if (domain) {
+            waitUntil(upsertAtlassianInstance(env.DB, cloudId, domain));
+          }
+        } catch (e) {
+          console.log('Could not parse siteUrl for AtlassianInstance upsert:', e);
         }
-      } catch (e) {
-        console.log('Could not parse siteUrl for AtlassianInstance upsert:', e);
       }
-    }
 
-    const clientDomain = await getAtlassianInstanceClientDomain(env.DB, cloudId)
-      || await getForgeInstallationClientDomain(env.DB, forgeContext.payload?.app?.id, cloudId);
+      clientDomain = await getAtlassianInstanceClientDomain(env.DB, cloudId)
+        || await getForgeInstallationClientDomain(env.DB, forgeContext.forgeAppAri, cloudId);
+    }
     const analyticsEvent = mapForgeUserBehaviorEvent(body, forgeContext, { clientDomain });
 
     if (!analyticsEvent) {

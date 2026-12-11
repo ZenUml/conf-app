@@ -78,7 +78,7 @@ describe("mapForgeUserBehaviorEvent", () => {
     });
   });
 
-  it("falls back to the stored installation client domain when siteUrl is missing", () => {
+  it("uses the resolved site domain for page updates", () => {
     const result = mapForgeUserBehaviorEvent(
       {
         eventType: "avi:confluence:updated:page",
@@ -95,6 +95,7 @@ describe("mapForgeUserBehaviorEvent", () => {
           principal: "user-789",
           context: {
             cloudId: "cloud-2",
+            siteUrl: "https://old.invalid",
           },
         },
       },

@@ -12,6 +12,7 @@ import { reportSaveRefusedLegacyLoadBlocked } from '@/utils/legacyContentPropert
 import { markRecentMacroActivity } from '@/utils/paywall/warningBanner';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter } from '@/model/SnapshotAttachment';
+import type { AttachmentWriteProgress } from '@/model/Attachment';
 import { getEditorMutationSummary } from '@/utils/analytics/editorMutationTelemetry';
 import { markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
@@ -177,7 +178,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
     // Publish timing (snapshot_ms): the page-id lookup plus the upload. Set only
     // once the upload is reached, so a save that took no snapshot reports none.
     let snapshotStartedAt: number | undefined;
-    const snapshotProgress = {};
+    const snapshotProgress: AttachmentWriteProgress = {};
     try {
       const snapshot = buildSnapshot(diagram, savedId, customContent.version?.number);
       if (snapshot) {
@@ -242,6 +243,8 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           macro_type: macroType,
           snapshot_trigger: 'save',
           custom_content_id: savedId,
+          attachment_name: snapshotAttachmentName(savedId),
+          snapshot_recovery_outcome: snapshotProgress.sameNameRecoveryOutcome,
           failure_reason,
           confluence_error_class,
           snapshot_writer: snapshotWriter(snapshotProgress),

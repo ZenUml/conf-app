@@ -234,13 +234,12 @@ describe('uploadSnapshot', () => {
   // and Confluence refused the name. The backend used to turn this into a new
   // version; the user path must too, or the snapshot stays stale.
   it('turns a same-name 400 after a failed lookup into a new version', async () => {
-    mockGetAttachmentsV2.mockRejectedValue(new Error('lookup boom'));
+    mockGetAttachmentsV2.mockRejectedValueOnce(new Error('lookup boom')).mockResolvedValueOnce([
+      { id: 'att-5', version: { number: 2 }, comment: 'snapshot-v1-cc3' },
+    ]);
     mockRequestConfluence
       .mockResolvedValueOnce(sameName)
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{}' });
-    mockForgeRequest.mockImplementation(async (url: string, method: string) => (method === 'GET'
-      ? { results: [{ id: 'att-5', version: { number: 2 }, metadata: { comment: 'snapshot-v1-cc3' } }] }
-      : {}));
 
     await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
 
@@ -249,16 +248,16 @@ describe('uploadSnapshot', () => {
   });
 
   it('writes nothing more when a same-name 400 finds this version already written', async () => {
-    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockGetAttachmentsV2.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: 'att-5', version: { number: 2 }, comment: 'snapshot-v1-cc7' },
+    ]);
     mockRequestConfluence.mockResolvedValueOnce(sameName);
-    mockForgeRequest.mockImplementation(async (url: string, method: string) => (method === 'GET'
-      ? { results: [{ id: 'att-5', version: { number: 2 }, metadata: { comment: 'snapshot-v1-cc7' } }] }
-      : {}));
 
     await uploadSnapshot('page-1', { ...snapshot, ccVersion: 7 });
 
     expect(mockRequestConfluence).toHaveBeenCalledTimes(1);
-    expect(mockForgeRequest).not.toHaveBeenCalledWith(expect.anything(), 'PUT', expect.anything(), expect.anything());
+    expect(mockGetAttachmentsV2).toHaveBeenCalledTimes(2);
+    expect(mockForgeRequest).not.toHaveBeenCalled();
   });
 
   it('derives a deterministic hash from ccVersion — never Date.now()/random', async () => {
@@ -478,7 +477,39 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     mockCallRemote.mockRejectedValue(envelope(500, 'InternalServerException', 'boom'));
     await maybeBackfillSnapshot({ hostPageId: 'page-macro-1', ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed');
-    expect(call![1]).toMatchObject({ macro_type: 'mermaid' });
+    expect(call![1]).toMatchObject({ macro_type: 'mermaid', attachment_name: 'zenuml-12345.json' });
+    expect(call![1].snapshot_recovery_outcome).toBeUndefined();
+  });
+
+  it.each([
+    [false, false, 'no_match'],
+    [false, true, 'lookup_failed'],
+    [true, false, 'lookup_failed'],
+    [true, true, 'lookup_failed'],
+  ])('classifies an unresolved same-name 400 (lookup failures: %s, %s)', async (firstFails, secondFails, outcome) => {
+    vi.useFakeTimers();
+    try {
+      mockGetAttachmentsV2.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      for (const fails of [firstFails, secondFails]) {
+        if (fails) mockGetAttachmentsV2.mockRejectedValueOnce(new Error('lookup failed'));
+        else mockGetAttachmentsV2.mockResolvedValueOnce([]);
+      }
+      mockRequestConfluence.mockResolvedValueOnce({
+        ok: false, status: 400,
+        text: async () => '{"statusCode":400,"message":"BadRequestException: Cannot add a new attachment with same file name"}',
+      });
+
+      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true });
+      await vi.runAllTimersAsync();
+      await run;
+
+      expect(mockTrack).toHaveBeenCalledWith('snapshot_create_failed', expect.objectContaining({
+        confluence_error_class: 'BadRequestException',
+        snapshot_recovery_outcome: outcome,
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stamps macro_type on snapshot_backfill_skipped (#398)', async () => {

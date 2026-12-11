@@ -23,7 +23,7 @@ import { keepLiveParentPageContent } from '@/utils/orphanFilter';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { trackSamplePageViewed } from '@/utils/analytics/samplePageViewed';
 import { resolveForgeSpace } from '@/utils/ContextParameters/ContextParameters';
-import {forgeRequest} from '@/utils/requestUtil';
+import {forgeRequest, type ForgeRequestOptions} from '@/utils/requestUtil';
 import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
@@ -1707,7 +1707,7 @@ export default class ApWrapper2 {
     return !ext?.macro?.isConfiguring && !ext?.macro?.isInserting;
   }
 
-  async getAttachmentsV2(pageId?: string, queryParameters?: any): Promise<Array<Attachment>> {
+  async getAttachmentsV2(pageId?: string, queryParameters?: any, options?: ForgeRequestOptions): Promise<Array<Attachment>> {
     const hostId = await this._getCurrentPageId();
     pageId = pageId || hostId;
     queryParameters = queryParameters || {};
@@ -1717,7 +1717,7 @@ export default class ApWrapper2 {
     // re-POSTed it into a "same file name" 400 (zenuml prod, 2026-12-04).
     const collection = this._isBlogPostHost() && String(pageId) === String(hostId) ? 'blogposts' : 'pages';
     const url = `/api/v2/${collection}/${pageId}/attachments${param ? `?${param}` : ''}`;
-    const response = await this.request(url);
+    const response = await forgeRequest(`/wiki${url}`, 'GET', undefined, options);
     const base = await this._getBaseUrl();
     return response?.results && response?.results.map((a: any) => Object.assign(a, {
       _links: {

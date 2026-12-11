@@ -42,3 +42,48 @@ describe('ThreadCard composer', () => {
     expect(box.style.overflowY).toBe('auto')
   })
 })
+
+// F26 (Figma 07.08 panel H): no comment permission, no reply box; the thread stays readable.
+describe('ThreadCard for a reader who cannot comment', () => {
+  const readOnly = { ...setup, permissions: { comment: false, edit: true } }
+  const viewThread = (resolved = false) => ({
+    root: { id: '1', authorId: 'me', createdAt: '2026-12-10T00:00:00.000Z', text: 'Why two calls?', diagramId: '9', nonce: 'n1', pin: { x: 10, y: 10 } },
+    replies: [{ id: '2', authorId: 'me', createdAt: '2026-12-10T01:00:00.000Z', text: 'Retry.' }],
+    resolved: resolved ? { by: 'me', at: '2026-12-10T02:00:00.000Z' } : null,
+    pin: { x: 10, y: 10 },
+    resolution: resolved ? { by: 'me', at: '2026-12-10T02:00:00.000Z' } : null,
+    stale: false,
+    staleReason: null,
+    elsewhere: false,
+  })
+
+  it('shows the comments and replies; no reply box, Resolve or Move pin', () => {
+    const store = markRaw(createCommentsStore(readOnly))
+    const wrapper = mount(ThreadCard, { props: { store, thread: viewThread() as any } })
+    expect(wrapper.get('[data-testid="diagram-comment-thread"]').text()).toContain('Why two calls?')
+    expect(wrapper.get('[data-testid="diagram-comment-thread"]').text()).toContain('Retry.')
+    expect(wrapper.find('[data-testid="diagram-comment-composer"]').exists()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="diagram-comment-resolve"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="diagram-comment-move"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="diagram-comment-open-confluence"]').exists()).toBe(true)
+  })
+
+  it('a resolved thread has no Reopen', () => {
+    const store = markRaw(createCommentsStore(readOnly))
+    const wrapper = mount(ThreadCard, { props: { store, thread: viewThread(true) as any } })
+    expect(wrapper.find('[data-testid="diagram-comment-reopen"]').exists()).toBe(false)
+  })
+
+  it('its accessible name says the thread is read-only', () => {
+    const store = markRaw(createCommentsStore(readOnly))
+    const wrapper = mount(ThreadCard, { props: { store, thread: viewThread() as any } })
+    expect(wrapper.get('[data-testid="diagram-comment-card"]').attributes('aria-label')).toBe('2 comments, read only')
+  })
+
+  it('never shows a new-comment composer', () => {
+    const store = markRaw(createCommentsStore(readOnly))
+    const wrapper = mount(ThreadCard, { props: { store, thread: null } })
+    expect(wrapper.find('[data-testid="diagram-comment-composer"]').exists()).toBe(false)
+  })
+})

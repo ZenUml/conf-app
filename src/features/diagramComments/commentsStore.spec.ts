@@ -379,3 +379,51 @@ describe('reveal (list row, F22)', () => {
     viewerView.requestedGraphPage = null
   })
 })
+
+// F26 (owner, 2026-12-11; Figma 07.08 panel H): a reader who can view the page
+// but not comment reads the pins and threads; every write is closed to them.
+describe('read-only reader (no comment permission)', () => {
+  it('can read and open threads, cannot comment, reply, resolve or move (even as a page editor)', async () => {
+    confluence([thread('1', '9', '&px=10&py=10&dv=4')])
+    const store = createCommentsStore(setup({ permissions: { comment: false, edit: true } }))
+    await store.load()
+    expect(store.pinned.value.map(t => t.root.id)).toEqual(['1'])
+    expect(store.canComment).toBe(false)
+    expect(store.canReply).toBe(false)
+    expect(store.canResolve).toBe(false)
+    expect(store.canMove(store.view.value[0])).toBe(false)
+    store.select('1')
+    expect(store.state.selectedId).toBe('1')
+    expect(track).toHaveBeenCalledWith('diagram_comment_thread_opened', expect.anything())
+  })
+
+  it('no way into comment mode, and every write is a no-op that sends nothing', async () => {
+    const fake = confluence([thread('1', '9', '&px=10&py=10&dv=4')])
+    const store = createCommentsStore(setup({ permissions: { comment: false, edit: true } }))
+    await store.load()
+    store.startPlacing()
+    expect(store.state.placing).toBe(false)
+    store.togglePlacing()
+    expect(store.state.placing).toBe(false)
+    store.placeAt({ x: 5, y: 5 })
+    expect(store.state.draftPin).toBeNull()
+    store.state.selectedId = '1'
+    store.state.moving = true
+    store.placeAt({ x: 5, y: 5 })
+    expect(await store.postThread('hi', null)).toBe(false)
+    expect(await store.reply('1', 'hi')).toBe(false)
+    await store.resolve('1')
+    await store.reopen('1')
+    await store.movePin('1', { x: 1, y: 1 })
+    await Promise.resolve()
+    expect(fake.writes).toEqual([])
+    expect(request.mock.calls.filter(c => c[1] !== 'GET' && !String(c[0]).includes('users-bulk'))).toEqual([])
+  })
+
+  it('a setup without permissions (an old modal context) is read-only, never writable', () => {
+    const { permissions: _drop, ...rest } = setup()
+    const store = createCommentsStore(rest as CommentsSetup)
+    expect(store.canComment).toBe(false)
+    expect(store.canReply).toBe(false)
+  })
+})

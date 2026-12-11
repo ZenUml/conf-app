@@ -1,6 +1,7 @@
 <template>
   <div class="comment-entry" :class="{ 'comment-entry--on': active, 'comment-entry--compact': compact }" data-testid="comment-entry">
     <button
+      v-if="store.canComment"
       data-testid="comment-trigger"
       class="comment-trigger"
       type="button"
@@ -31,6 +32,8 @@
 // F15 group). It never covers the diagram, never grows on hover and stays
 // visible at rest. Pinned types: it starts and leaves comment mode (or press
 // C); the count beside it opens the list. OpenAPI and AsyncAPI: it opens the list.
+// F26 (Figma 07.08 panel H): a reader who cannot comment gets no Comment
+// button; only the count, which opens the list.
 import { computed, onMounted } from 'vue';
 import ChatBubbleLeftRightIcon from '@heroicons/vue/24/outline/ChatBubbleLeftRightIcon';
 import type { CommentsStore } from './commentsStore';
@@ -65,6 +68,8 @@ function onComment() {
 .comment-trigger svg { width: 16px; height: 16px; flex: none; }
 .comment-count { min-width: 28px; padding: 0 8px; border-left: 0; border-radius: 0 6px 6px 0; font-weight: 700; font-size: 12px; }
 .comment-entry:has(.comment-count) .comment-trigger { border-radius: 6px 0 0 6px; }
+/* F26: read-only, the count stands alone. */
+.comment-count:first-child { border-left: 1px solid #dcdfe4; border-radius: 6px; }
 .comment-trigger:hover, .comment-count:hover { background: #f1f2f4; }
 .comment-entry--on .comment-trigger[aria-pressed="true"], .comment-count[aria-pressed="true"] { background: #0c66e4; border-color: #0c66e4; color: #fff; }
 .comment-trigger:focus-visible, .comment-count:focus-visible { outline: 2px solid #0c66e4; outline-offset: 1px; }

@@ -30,8 +30,9 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
     void offerDiagramComments(forgeContext).then(
       started => {
         comments.value = started
-        // The viewer header shows the Comment button (Figma 07.10).
-        if (started?.canComment) headerComments.value = started
+        // The viewer header shows the Comment button (Figma 07.10); for a
+        // read-only reader only the open count, which opens the list (F26).
+        if (started) headerComments.value = started
       },
       error => console.error('[diagram comments] not started', error),
     )
@@ -39,10 +40,11 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
 }
 
 /**
- * Diagram comments (#1047, pins) start for a signed-in viewer who may comment.
- * The flag is read first: with it off, no comments code loads and no Confluence
- * request is made. Then the small gate chunk reads the reader's permissions;
- * a reader who cannot comment gets nothing more (no comments read, no pins).
+ * Diagram comments (#1047, pins) start for a signed-in viewer. The flag is read
+ * first: with it off, no comments code loads and no Confluence request is made.
+ * Then the small gate chunk reads the reader's permissions; a reader who cannot
+ * comment, or whose permission read failed, reads only (F26): pins, cards and
+ * the list, no Comment button, reply box, Resolve or Move pin.
  * Not in the Confluence page editor (`extension.isEditing`): the page there is
  * an unsaved edit, and a back-link would point at the editor.
  */

@@ -158,7 +158,7 @@ function macroStory(args: MacroArgs): StoryObj {
           <div data-testid="story-header" :style="{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', height: '40px', boxSizing: 'border-box', padding: '6px 12px', borderBottom: '1px solid #E5E7EB', background: hint() ? '#e9f2ff' : '#fff' }">
             <span role="status" aria-live="polite" data-testid="diagram-comments-hint" style="font-size:13px;font-weight:500;color:#0055cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ hint() }}</span>
             <span v-if="!hint()" style="font-weight:600;color:#172b4d;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">Checkout — order flow</span>
-            <DiagramCommentEntry v-if="store.canComment" :store="store" />
+            <DiagramCommentEntry v-if="store.canComment || store.open.value.length" :store="store" />
           </div>
           <div class="viewer-body" style="flex:1;min-height:0;display:flex">
             <div class="viewer-surface" style="flex:1;min-width:0;position:relative">
@@ -198,40 +198,37 @@ export const A_AtRest = {
 }
 
 /**
- * A · A reader who cannot comment: the macro asks Confluence one thing (the
- * operations read, through the real comment gate) and then nothing more. No
- * comments read, no pins, no Comment button; the edge button stays "Feedback".
+ * A · A reader who cannot comment (F26, owner 2026-12-11; Figma 07.08 panel H):
+ * the real comment gate reads the operations, finds no "create comment", and
+ * starts comments read-only. Pins and threads are readable; no Comment button,
+ * no reply box, no Resolve or Move pin. The edge button stays "Feedback".
  */
+const readOnlyMacro = macroStory({ setup: baseSetup(), width: 900, height: 420 })
 export const A_ReaderWithoutCommentPermission: StoryObj = {
+  ...readOnlyMacro,
   loaders: [async () => {
+    modalCalls.length = 0
     stub()
-    stubResponses.confluence.unshift({ match: '/operations', body: { operations: [{ operation: 'read', targetType: 'page' }] } })
+    stubResponses.confluence.unshift({ match: '/operations', body: { operations: [{ operation: 'read', targetType: 'page' }, { operation: 'update', targetType: 'page' }] } })
     appStore.commit('setDiagramAttribution', { customContentId: '9', createdByAccountId: 'robert' })
     const gate = await passCommentGate({ accountId: 'peng', extension: { content: { id: '123', type: 'page' }, location: PAGE_URL } })
-    return { gate, seen: [...stubResponses.seen] }
+    const store = createCommentsStore(baseSetup({ permissions: gate!.permissions }))
+    await store.load()
+    store.select('1')
+    return { gate, store: markRaw(store) }
   }],
-  render: (_a, { loaded }) => ({
-    components: { FeedbackHost },
-    setup: () => ({ context: storyFeedbackContext('viewer'), comments: loaded.gate }),
-    template: `
-      <div style="width:100vw;height:100vh;box-sizing:border-box;border:1px solid #dcdfe4;background:#fff;display:flex;flex-direction:column;font-family:-apple-system,Segoe UI,sans-serif">
-        <div style="padding:10px 14px;font-weight:600;color:#172b4d;font-size:14px">Checkout — order flow</div>
-        <div class="diagram-viewport" style="flex:1;position:relative"><div class="diagram-viewport-content" style="width:100%;height:100%">${DIAGRAM_SVG}</div></div>
-        <FeedbackHost :context="context" :comments="comments" :suppress-during-export="false" />
-      </div>`,
-  }),
-  parameters: {
-    layout: 'fullscreen',
-    viewport: { options: { macro: { name: 'Macro 900 × 420', styles: { width: '900px', height: '420px' } } } },
-  },
-  globals: { viewport: { value: 'macro', isRotated: false } },
   play: async ({ canvasElement, loaded }) => {
     const canvas = within(canvasElement.ownerDocument.body)
-    await expect(loaded.gate).toBeNull()
-    await expect(loaded.seen).toEqual(['/wiki/api/v2/pages/123/operations'])
-    await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Send feedback')
+    await expect(loaded.gate.permissions).toEqual({ comment: false, edit: true })
+    await waitFor(() => expect(canvas.getAllByTestId('diagram-comment-pin')).toHaveLength(3))
     await expect(canvas.queryByTestId('comment-trigger')).toBeNull()
-    await expect(canvas.queryAllByTestId('diagram-comment-pin')).toHaveLength(0)
+    await expect(await canvas.findByTestId('comment-count')).toHaveTextContent('3')
+    const card = await canvas.findByTestId('diagram-comment-card')
+    await expect(card.getAttribute('aria-label')).toMatch(/read only$/)
+    await expect(canvas.queryByTestId('diagram-comment-composer')).toBeNull()
+    await expect(canvas.queryByTestId('diagram-comment-resolve')).toBeNull()
+    await expect(canvas.queryByTestId('diagram-comment-move')).toBeNull()
+    await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Send feedback')
   },
 }
 

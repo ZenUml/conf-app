@@ -12,6 +12,7 @@ const source = readFileSync(resolve(__dirname, './DiagramCommentEntry.vue'), 'ut
 function entry(open: number, pins = true, compact = false) {
   const store = markRaw({
     setup: { pins },
+    canComment: true,
     state: reactive({ placing: false, listOpen: false }),
     open: computed(() => Array(open).fill({})),
     togglePlacing: vi.fn(),
@@ -75,5 +76,37 @@ describe('DiagramCommentEntry (header Comment button)', () => {
     await wrapper.get('[data-testid="comment-trigger"]').trigger('click')
     expect(store.state.listOpen).toBe(true)
     expect(store.togglePlacing).not.toHaveBeenCalled()
+  })
+})
+
+// F26 (Figma 07.08 panel H): no Comment button for a reader who cannot
+// comment. The smallest entry that keeps the threads reachable: the open count,
+// which opens the list; nothing when there is nothing open.
+describe('DiagramCommentEntry for a reader who cannot comment', () => {
+  function readOnly(open: number, pins = true) {
+    const store = markRaw({
+      setup: { pins },
+      canComment: false,
+      state: reactive({ placing: false, listOpen: false }),
+      open: computed(() => Array(open).fill({})),
+      togglePlacing: vi.fn(),
+      startPlacing: vi.fn(),
+    }) as any
+    return { store, wrapper: mount(DiagramCommentEntry, { props: { store } }) }
+  }
+
+  it('no Comment button; the count opens the list and never starts comment mode', async () => {
+    const { store, wrapper } = readOnly(3)
+    expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+    const count = wrapper.get('[data-testid="comment-count"]')
+    expect(count.attributes('aria-label')).toBe('3 open comments: show all')
+    await count.trigger('click')
+    expect(store.state.listOpen).toBe(true)
+    expect(store.togglePlacing).not.toHaveBeenCalled()
+  })
+
+  it('the C key is not offered (no shortcut in the title)', () => {
+    const { wrapper } = readOnly(1)
+    expect(wrapper.html()).not.toContain('(C)')
   })
 })

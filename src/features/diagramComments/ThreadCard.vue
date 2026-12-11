@@ -1,5 +1,5 @@
 <template>
-  <section class="dc-card" :class="{ 'dc-card--flat': flat }" data-testid="diagram-comment-card" :aria-label="title" @click.stop>
+  <section class="dc-card" :class="{ 'dc-card--flat': flat }" data-testid="diagram-comment-card" :aria-label="cardLabel" @click.stop>
     <header class="dc-card-head">
       <h3>{{ title }}</h3>
       <template v-if="thread">
@@ -147,6 +147,8 @@ watch(draft, () => { void nextTick(fitInput); }, { flush: 'post' });
 const title = computed(() =>
   props.thread ? plural(1 + props.thread.replies.length, 'comment', 'comments') : 'New comment',
 );
+// F26: a reader who cannot comment hears that the thread is read-only.
+const cardLabel = computed(() => (props.thread && !props.store.canReply ? `${title.value}, read only` : title.value));
 const mention = computed(() => (mentionRemoved.value ? null : props.store.suggestedMention.value));
 const showComposer = computed(() => props.store.canReply && (!props.thread || !props.thread.resolved));
 const notice = computed(() => {

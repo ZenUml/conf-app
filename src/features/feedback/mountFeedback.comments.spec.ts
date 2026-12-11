@@ -113,19 +113,22 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Report a bug')
   })
 
-  it('flag on but the reader may not comment: one operations read, then nothing (no comments code, no pins, no Comment)', async () => {
+  // F26 (owner, 2026-12-11): a reader who can view the page but not comment
+  // reads the pins and threads, read-only. Feedback keeps its own name: the
+  // header has no Comment button for this reader (Figma 07.08 panel H).
+  it('flag on but the reader may not comment: comments start read-only; the header gets the list entry; "Feedback" stays', async () => {
     flag.on = true
     confluence.operations = [{ operation: 'read', targetType: 'page' }]
     installFeedbackHost(viewer())
     await settle()
-    expect(confluence.request.mock.calls).toEqual([['/wiki/api/v2/pages/123/operations', 'GET']])
-    expect(comments.loaded).toBe(0)
-    expect(comments.start).not.toHaveBeenCalled()
+    expect(comments.start).toHaveBeenCalledTimes(1)
+    expect(comments.start.mock.calls[0][1].permissions).toEqual({ comment: false, edit: false })
+    expect(headerComments.value?.canComment).toBe(false)
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
   })
 
-  it('the permission read fails: one load_failed event with the reason, no comments code, no unhandled rejection', async () => {
+  it('the permission read fails: one load_failed event with the reason, then read-only (not hidden, not writable)', async () => {
     flag.on = true
     confluence.status = 500
     installFeedbackHost(viewer())
@@ -134,7 +137,9 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
       'diagram_comment_load_failed',
       expect.objectContaining({ feature_area: 'diagram_comments', surface: 'viewer', failure_reason: 'permissions', http_status: 500 }),
     ]])
-    expect(comments.loaded).toBe(0)
+    expect(comments.start).toHaveBeenCalledTimes(1)
+    expect(comments.start.mock.calls[0][1].permissions).toEqual({ comment: false, edit: false })
+    expect(headerComments.value?.canComment).toBe(false)
   })
 
   it('reads permissions only once the diagram is known (an unsynced macro asks Confluence nothing)', async () => {

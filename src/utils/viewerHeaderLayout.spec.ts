@@ -127,6 +127,15 @@ describe('viewerHeaderLayout', () => {
       }
     })
 
+    // F26 (Figma 07.08): a reader who cannot comment has no Comment button,
+    // only the open count, so the row reserves only the count.
+    it('read-only: only the count segment, the same at every stage', () => {
+      const ro = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count, readOnly: true } })
+      const extra = (s: HeaderStage) => controlsWidth(ro(3), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(0)).toBe(28 + 6)
+      expect(extra(2)).toBe(extra(0))
+    })
+
     it('drops its label from stage 2, and the count adds the same width at every stage', () => {
       const extra = (s: HeaderStage, count: number) => controlsWidth(withComments(count), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
       expect(extra(1, 0) - extra(2, 0)).toBeGreaterThanOrEqual(measureLabel('Comment', 13))

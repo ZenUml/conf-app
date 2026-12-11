@@ -70,7 +70,7 @@ const props = defineProps<{ context: CommentsModalContext; requestPicture?: type
 const store = createCommentsStore(props.context.setup, 'modal');
 const snapshot = ref<DiagramSnapshot | null>(null);
 const snapshotFailed = ref(false);
-const composing = ref(props.context.view.kind === 'compose');
+const composing = ref(props.context.view.kind === 'compose' && store.canComment);
 
 const placing = computed(() => store.state.placing || store.state.moving);
 const selectedAtPin = computed(() => {
@@ -159,7 +159,7 @@ onMounted(async () => {
   const view = props.context.view;
   // The viewer counted the click that opened this modal.
   if (view.kind === 'thread') store.select(view.threadId, { counted: true });
-  if (view.kind === 'compose') {
+  if (view.kind === 'compose' && store.canComment) {
     store.startPlacing();
     if (view.pin) store.placeAt(view.pin);
   }

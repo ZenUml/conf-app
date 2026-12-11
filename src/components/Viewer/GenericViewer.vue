@@ -12,9 +12,10 @@
     <template v-if="!isDisplayMode || hideHeader">
       <!-- Diagram comments (Figma 07.10): with no header row, a 32px strip
            above the drawing holds the Comment button and the comment-mode
-           hint. Only once comments have started (flag on, reader may comment). -->
+           hint. Only once comments have started (flag on, signed-in reader); a
+           read-only reader (F26) gets only the open count, no hint. -->
       <div v-if="commentEntry && isDisplayMode" class="viewer-comment-strip" :class="{ 'viewer-comment-strip--commenting': !!commentHint }" data-testid="viewer-comment-strip">
-        <span class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+        <span v-if="commentEntry.canComment" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
         <span v-if="commentHint" class="viewer-comment-hint-visible viewer-comment-hint-visible--strip" aria-hidden="true" :title="commentHint">{{ commentHint }}</span>
         <DiagramCommentEntry :store="commentEntry" class="viewer-act-comment" />
       </div>
@@ -41,7 +42,7 @@
               <!-- Diagram comments (Figma 07.10): in comment mode the title
                    area is the hint bar. The live region exists from the start
                    so the hint is announced when comment mode starts. -->
-              <span v-if="commentEntry" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+              <span v-if="commentEntry && commentEntry.canComment" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
               <!-- What is seen: the full sentence, a short form, or the icon
                    and "Esc", whichever fits (updateHeaderStage picks it). The
                    live region above keeps the full sentence for screen readers. -->
@@ -822,10 +823,13 @@ export default {
   },
   computed: {
     // Diagram comments in the header (Figma 07.10): null unless comments
-    // started for a reader who may comment; never in Fullscreen.
+    // started; never in Fullscreen. A read-only reader (F26, Figma 07.08) gets
+    // the entry only while there are open threads: the count opens the list.
     commentEntry() {
       const entry = headerComments.value;
-      return entry && entry.canComment && !this.isFullscreenMode ? entry : null;
+      if (!entry || this.isFullscreenMode) return null;
+      if (!entry.canComment && entry.open.value.length === 0) return null;
+      return entry;
     },
     commentHint() {
       return commentModeHint(this.commentEntry);
@@ -878,7 +882,7 @@ export default {
         connectMcp: this.showAgentLinkConnect && !this.isFullscreenMode,
         connectMcpLabel: this.connectMcpLabel,
         // Flag off: no key at all, so the model and its stages stay as before.
-        ...(this.commentEntry ? { comments: { count: this.commentCount } } : {}),
+        ...(this.commentEntry ? { comments: { count: this.commentCount, ...(this.commentEntry.canComment ? {} : { readOnly: true }) } } : {}),
       };
     },
     // Anything that changes the header's content without resizing the viewer.
@@ -2093,7 +2097,7 @@ export default {
       if (item !== 'comment' || !this.commentEntry) return MORE_MENU_META[item].label;
       if (this.commentEntry.state.moving) return 'Cancel move';
       if (this.commentEntry.state.placing) return 'Cancel comment';
-      const base = this.commentEntry.setup.pins ? 'Comment' : 'Comments';
+      const base = this.commentEntry.setup.pins && this.commentEntry.canComment ? 'Comment' : 'Comments';
       return this.commentCount > 0 ? `${base} (${this.commentCount})` : base;
     },
     onMoreMenuSelect(item, close) {
@@ -2103,7 +2107,7 @@ export default {
           close();
           const store = this.commentEntry;
           if (store?.state.moving) store.state.moving = false;
-          else if (store?.setup.pins) store.togglePlacing();
+          else if (store?.setup.pins && store.canComment) store.togglePlacing();
           else if (store) store.state.listOpen = !store.state.listOpen;
           return;
         }

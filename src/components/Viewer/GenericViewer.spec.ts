@@ -1565,6 +1565,50 @@ describe('GenericViewer (chrome-less)', () => {
         expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
       })
 
+      // F26 (Figma 07.08 panel H): a reader who cannot comment gets no Comment
+      // button. The open count stays (it opens the list); with nothing open there
+      // is no entry and no room is reserved for one.
+      it('read-only reader: only the count, which opens the list; the model reserves only the count', async () => {
+        const entry = fakeComments({ canComment: false })
+        headerComments.value = entry
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect((wrapper.vm as any).headerModel.comments).toEqual({ count: 3, readOnly: true })
+        await wrapper.get('[data-testid="comment-count"]').trigger('click')
+        expect(entry.state.listOpen).toBe(true)
+        expect(entry.togglePlacing).not.toHaveBeenCalled()
+      })
+
+      it('read-only reader with no open threads: no entry, no comments in the header model, no strip', async () => {
+        headerComments.value = fakeComments({ canComment: false, open: computed(() => []) })
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-entry"]').exists()).toBe(false)
+        expect((wrapper.vm as any).headerModel).not.toHaveProperty('comments')
+        const chromeless = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(chromeless)
+        expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
+      })
+
+      it('read-only reader at stage 4: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
+        const entry = fakeComments({ canComment: false })
+        headerComments.value = entry
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        expect(vm.moreMenuItemLabel('comment')).toBe('Comments (3)')
+        vm.onMoreMenuSelect('comment', () => {})
+        expect(entry.state.listOpen).toBe(true)
+        expect(entry.togglePlacing).not.toHaveBeenCalled()
+      })
+
       it('comments started: the Comment button ends the actions row, named with the count', async () => {
         headerComments.value = fakeComments()
         const wrapper = mountViewer()
@@ -1757,12 +1801,15 @@ describe('GenericViewer (chrome-less)', () => {
         expect(source).not.toContain('.viewer-act-more :deep(.overflow-menu-popover)')
       })
 
-      it('a reader who may not comment gets nothing in the header', async () => {
+      // Superseded by F26 (owner, 2026-12-11): the reader keeps the open count;
+      // still no Comment button and no comment-mode hint.
+      it('a reader who may not comment gets no Comment button and no hint', async () => {
         headerComments.value = fakeComments({ canComment: false })
         const wrapper = mountViewer()
         mounted.push(wrapper)
+        await vi.dynamicImportSettled()
         await flushPromises()
-        expect(wrapper.find('.viewer-act-comment').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
         expect(wrapper.find('[data-testid="diagram-comments-hint"]').exists()).toBe(false)
       })
 

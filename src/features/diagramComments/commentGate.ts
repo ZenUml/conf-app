@@ -3,11 +3,13 @@
 //
 //   host page id?  no  -> nothing
 //   diagram known (attribution)?  waits; an unsynced macro never asks Confluence
-//   GET operations  fails -> one diagram_comment_load_failed (failure_reason "permissions"), nothing
-//   may comment?  no  -> nothing: no comments read, no pins, no Comment button
+//   GET operations  fails -> one diagram_comment_load_failed (failure_reason "permissions"), read-only
+//   may comment?  no  -> read-only: pins, cards and the list, no way to write
 //
-// Readers who cannot comment get no entry (owner's ruling; the Conf App
-// division chose not to show them a read-only view).
+// F26 (owner, 2026-12-11; Figma 07.08 panel H): a reader who can view the page
+// but not comment reads the pins and threads. A failed permission read fails
+// closed to read-only: not hidden, and never writable. Confluence refuses the
+// writes for such a reader too; the read-only UI only keeps them from trying.
 import { watch } from 'vue';
 import store from '@/model/store2';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
@@ -22,6 +24,8 @@ export interface CommentGate {
   permissions: CommentPermissions;
   attribution: DiagramAttribution;
 }
+
+const READ_ONLY: CommentPermissions = { comment: false, edit: false };
 
 /** Resolves when the viewer knows which custom content it shows. */
 function whenAttributed(): Promise<DiagramAttribution> {
@@ -38,7 +42,7 @@ function whenAttributed(): Promise<DiagramAttribution> {
   });
 }
 
-/** The host, permissions and diagram for a reader who may comment; null for everyone else. */
+/** The host, permissions and diagram for a signed-in reader; null when the macro has no host page. */
 export async function passCommentGate(forgeContext: Record<string, any>): Promise<CommentGate | null> {
   const host = commentHostOf(forgeContext);
   if (!host) return null;
@@ -55,7 +59,7 @@ export async function passCommentGate(forgeContext: Record<string, any>): Promis
       failure_reason: 'permissions',
       ...(error instanceof ConfluenceStatusError ? { http_status: error.status } : {}),
     });
-    return null;
+    permissions = READ_ONLY;
   }
-  return permissions.comment ? { host, permissions, attribution } : null;
+  return { host, permissions, attribution };
 }

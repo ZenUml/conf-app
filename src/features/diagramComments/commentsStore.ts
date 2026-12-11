@@ -115,12 +115,15 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     if (!user || user.accountType === 'app' || user.accountId === setup.me) return null;
     return user;
   });
-  const canReply = setup.permissions.comment;
+  // F26: a reader without comment permission reads only. A setup without
+  // permissions (an older modal context) is read-only too, never writable.
+  const mayComment = setup.permissions?.comment === true;
+  const canReply = mayComment;
   // Conf App division, 2026-12-10: Confluence lets anyone who can comment resolve
   // and reopen a footer comment, so the diagram does too (one rule, one state).
-  const canResolve = setup.permissions.comment;
-  /** Move a pin: page editors (the thread author too, when they can edit the page). */
-  const canMove = (thread: ViewThread) => setup.pins && setup.permissions.edit && !!thread.pin;
+  const canResolve = mayComment;
+  /** Move a pin: page editors who may also comment (the thread author too, when they can edit the page). */
+  const canMove = (thread: ViewThread) => setup.pins && mayComment && setup.permissions?.edit === true && !!thread.pin;
 
   // Bumped by every write: a read that started before a write must not overwrite
   // what the write stored (a refresh on select racing a Move pin, for example).
@@ -165,6 +168,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
   }
 
   function startPlacing() {
+    if (!mayComment) return;
     state.placing = true;
     state.draftPin = null;
     state.selectedId = null;
@@ -184,6 +188,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
 
   /** A click in comment mode (or with Move pin armed) at this share of the diagram. */
   function placeAt(at: { x: number; y: number }) {
+    if (!mayComment) return;
     const pin: PinPosition = {
       x: at.x,
       y: at.y,
@@ -248,7 +253,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
   /** Post a new thread at the draft pin (or without a pin: list only). True when posted. */
   async function postThread(text: string, mention: ConfluenceUser | null): Promise<boolean> {
     const body = text.trim();
-    if (!body || state.busy) return false;
+    if (!mayComment || !body || state.busy) return false;
     state.busy = true;
     state.notice = null;
     const nonce = newNonce();
@@ -291,7 +296,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
 
   async function reply(threadId: string, text: string): Promise<boolean> {
     const body = text.trim();
-    if (!body || state.busy) return false;
+    if (!mayComment || !body || state.busy) return false;
     state.busy = true;
     state.notice = null;
     const known = new Set(state.threads.find(t => t.root.id === threadId)?.replies.map(r => r.id) ?? []);
@@ -342,7 +347,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
    * them and wait for the next click instead of resolving unseen (F11).
    */
   async function setThreadResolved(threadId: string, resolved: boolean) {
-    if (state.busy) return;
+    if (!mayComment || state.busy) return;
     state.busy = true;
     state.notice = null;
     const change = resolved ? 'resolved' : 'reopened';
@@ -380,6 +385,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
 
   async function movePin(threadId: string, pin: PinPosition) {
     state.moving = false;
+    if (!mayComment) return;
     await changeEntry(threadId, 'pin_moved', entry => ({ ...entry, pin }));
   }
 
@@ -401,7 +407,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     pinned,
     selected,
     suggestedMention,
-    canComment: setup.permissions.comment,
+    canComment: mayComment,
     canReply,
     canResolve,
     canMove,

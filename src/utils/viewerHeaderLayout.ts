@@ -45,6 +45,8 @@ export interface HeaderModel {
   /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
   comments?: {
     count: number
+    /** F26: no Comment button (the reader cannot comment); only the count, which opens the list. */
+    readOnly?: boolean
   }
 }
 
@@ -116,9 +118,9 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     // Same geometry as Fullscreen: labelled below stage 2, icon-only after
     // (28: 16px icon, 5px padding and 1px border each side). The count is its own segment,
     // 8px padding each side, never narrower than an icon button.
-    let entry = stage < 2 ? 42 + measureLabel('Comment', 13) : ICON
+    let entry = model.comments.readOnly ? 0 : stage < 2 ? 42 + measureLabel('Comment', 13) : ICON
     if (model.comments.count > 0) entry += Math.max(ICON, 16 + measureLabel(String(model.comments.count), 12))
-    toolbar.push(entry)
+    if (entry > 0) toolbar.push(entry)
   }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
   return sum(parts) + GAP * (parts.length - 1)

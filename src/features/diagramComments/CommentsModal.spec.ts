@@ -100,4 +100,15 @@ describe('CommentsModal', () => {
     await flushPromises()
     expect(closeView).toHaveBeenCalledTimes(1)
   })
+
+  // F26: a read-only reader never gets a composer in the modal, even if a
+  // compose view reaches it.
+  it('a read-only reader opening the modal on a compose view gets the list, no composer', async () => {
+    confluence()
+    const context: CommentsModalContext = { setup: { ...setup, permissions: { comment: false, edit: false } }, view: { kind: 'compose', pin: { x: 40, y: 40 } }, token: 't' }
+    const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="diagram-comment-composer"]').exists()).toBe(false)
+    expect(wrapper.find('.dcm-frame--placing').exists()).toBe(false)
+  })
 })

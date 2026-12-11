@@ -283,6 +283,25 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(document.body.style.minHeight).toBe('')
   })
 
+  // F26: a reader who cannot comment sees the pins and opens them; C and a
+  // click on the drawing never start comment mode.
+  it('read-only reader: pins show and open, C does nothing, no comment mode', async () => {
+    const store = markRaw(createCommentsStore({ ...setup, permissions: { comment: false, edit: true } }))
+    store.state.threads = [{
+      root: { id: 'a', authorId: 'me', createdAt: '2026-12-10T00:00:00.000Z', text: 't', diagramId: '9', nonce: 'na', pin: { x: 20, y: 20 } },
+      replies: [],
+      resolved: null,
+    }]
+    store.state.status = 'ready'
+    mount(PinLayer, { attachTo: '#zenuml-diagram-comments', props: { store, openModal: vi.fn(), openInConfluence: () => {} } })
+    await runFrames(2)
+    expect(document.querySelectorAll('[data-testid="diagram-comment-pin"]').length).toBe(1)
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+    expect(store.state.placing).toBe(false)
+    document.querySelector<HTMLElement>('[data-testid="diagram-comment-pin"]')!.click()
+    expect(store.state.selectedId).toBe('a')
+  })
+
   it('opening and closing the list leaves no extra height', async () => {
     const store = mountWith({ mid: { x: 50, y: 80 } })
     await runFrames(2)

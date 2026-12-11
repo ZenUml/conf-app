@@ -231,6 +231,7 @@ function installSite(opts: SiteOptions = {}) {
       const results = Object.entries(spaces)
         .filter(([, space]) => space.status === 'current')
         .sort(([, a], [, b]) => a.key.localeCompare(b.key))
+        .slice(0, Number(new URLSearchParams(url.split('?')[1]).get('limit')) || undefined)
         .map(([id, space]) => ({ id, ...space }));
       return res({ results, _links: {} });
     }
@@ -786,10 +787,10 @@ describe('sample page for an existing installation (scheduled backfill)', () => 
     expect(sentEvents()).toEqual([expect.objectContaining({ event: 'sample_page_skipped', reason: 'holdout', group: 'holdout', trigger: 'backfill' })]);
   });
 
-  it('backfills a quiet site in the first broadly readable team space where the app can create pages', async () => {
+  it('uses key order when no pages are listed, skipping spaces that are not readable and writable team spaces', async () => {
     flagState.rule = BACKFILL_RULE;
     installSite({
-      pages: [{ spaceId: '40', authorId: 'a', at: daysAgo(31) }],
+      pages: [],
       spaces: {
         '10': { key: 'A-READONLY', type: 'global', status: 'current' },
         '20': { key: 'B-RESTRICTED', type: 'global', status: 'current' },
@@ -803,6 +804,66 @@ describe('sample page for an existing installation (scheduled backfill)', () => 
     expect(await tick()).toMatchObject({ outcome: 'created', spaceKey: 'D-TEAM' });
     expect(drafts()).toHaveLength(1);
     expect(JSON.parse(drafts()[0][1].body).spaceId).toBe('40');
+  });
+
+  it('prefers a space with one recent editor over an earlier key with none', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite({
+      pages: [
+        { spaceId: '10', authorId: 'a', at: daysAgo(1) },
+        { spaceId: '20', authorId: 'b', at: daysAgo(31) },
+      ],
+    });
+    expect(await tick()).toMatchObject({ outcome: 'created', spaceKey: 'TEAM' });
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({ event: 'sample_page_created', space_key: 'TEAM', editors_30d: 1 }),
+    ]);
+  });
+
+  it('prefers the most recently edited space over key order when all pages are older than 30 days', async () => {
+    flagState.rule = BACKFILL_RULE;
+    installSite({
+      pages: [
+        { spaceId: '10', authorId: 'a', at: daysAgo(31) },
+        { spaceId: '20', authorId: 'b', at: daysAgo(60) },
+      ],
+    });
+    expect(await tick()).toMatchObject({ outcome: 'created', spaceKey: 'TEAM' });
+    expect(sentEvents()).toEqual([
+      expect.objectContaining({ event: 'sample_page_created', space_key: 'TEAM', editors_30d: 0 }),
+    ]);
+  });
+
+  it('can choose known activity outside the first 50 keys without listing more pages', async () => {
+    flagState.rule = BACKFILL_RULE;
+    const spaces = Object.fromEntries(Array.from({ length: 51 }, (_, i) => [
+      String(i + 1), { key: `TEAM-${String(i + 1).padStart(2, '0')}`, type: 'global', status: 'current' },
+    ]));
+    installSite({
+      pages: [{ spaceId: '51', authorId: 'a', at: daysAgo(1) }],
+      spaces,
+      permissions: { '51': groupRead },
+    });
+    expect(await tick()).toMatchObject({ outcome: 'created', spaceKey: 'TEAM-51' });
+    expect(asAppRequest.mock.calls.filter(([url]) => url.startsWith('/wiki/api/v2/pages?sort='))).toHaveLength(1);
+  });
+
+  it('shares the five-space check budget between the activity and key lists without rechecking a space', async () => {
+    flagState.rule = BACKFILL_RULE;
+    const spaces = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [
+      String(i + 1), { key: `TEAM-${i + 1}`, type: 'global', status: 'current' },
+    ]));
+    installSite({
+      pages: [{ spaceId: '1', authorId: 'a', at: daysAgo(1) }],
+      spaces,
+      permissions: { '6': groupRead },
+      writableSpaces: ['6'],
+    });
+    expect(await tick()).toMatchObject({ outcome: 'skipped', reason: 'no_space' });
+    const checked = asAppRequest.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/operations'));
+    expect(checked).toHaveLength(5);
+    expect(new Set(checked).size).toBe(5);
+    expect(drafts()).toHaveLength(0);
   });
 
   it('recovers a legacy batch 1 no_space marker and still publishes at most once on duplicate ticks', async () => {

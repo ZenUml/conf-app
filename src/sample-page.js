@@ -430,10 +430,10 @@ async function runSamplePage({ trigger, event, context, retryCount, variant, app
         });
       }
       const fallback = backfill && !choice.space;
-      const space = fallback ? await chooseFallbackSpace() : choice.space;
-      if (fallback) log('backfill_fallback', { pagesSeen: choice.pagesSeen, foundSpace: Boolean(space) });
-      if (!space) return skip('no_space', true);
-      guards = { space, editors: choice.editors };
+      const target = fallback ? await chooseFallbackSpace(choice.activity) : choice;
+      if (fallback) log('backfill_fallback', { pagesSeen: choice.pagesSeen, foundSpace: Boolean(target?.space) });
+      if (!target?.space) return skip('no_space', true);
+      guards = { space: target.space, editors: target.editors };
     } catch (e) {
       return fail(e, null);
     }

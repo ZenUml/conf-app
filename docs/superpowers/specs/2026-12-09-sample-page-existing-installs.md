@@ -29,7 +29,8 @@ scheduledTrigger sample-page-backfill-daily (Lite, Diagramly; Full and AsyncAPI 
           on only if the matched rule name contains "backfill"      -> else stop, no event
        3. runSamplePage({ trigger: 'backfill' })  (same code as the install trigger)
           claim (FAIL_IF_EXISTS) -> listing -> existing sample page -> existing usage
-          -> space fallback if needed -> holdout -> create -> marker done -> sample_page_created
+          -> fallback if needed (recent editors -> latest page edit -> key)
+          -> holdout -> create -> marker done -> sample_page_created
 ```
 
 Forge docs (scheduled trigger, fetched 2026-12-09): invocations are "distributed in batches evenly across the interval" and "Distribution is done by installations"; the handler gets `context.installContext` and `request.context.cloudId`; there is no event payload; a thrown error is not retried; the first run is about 5 minutes after deploy. The repo already relies on per-installation runs (`lite-macro-count-daily` reads `getAppContext().installationAri`). Apps may declare five scheduled triggers; the base manifest now has five, and each variant ships at most three.
@@ -39,7 +40,7 @@ Differences from the install trigger, all inside `runSamplePage`:
 | Case | Install trigger | Backfill |
 |---|---|---|
 | App user sees no pages | Forge retry (up to 4), then `no_space` | Run the existing-sample and existing-usage guards, then look for a usable team space |
-| No active space qualifies | `no_space` | Check up to five current team spaces by key from the first 50 current spaces. Choose the first with broad read access and permission for the app to create pages. Otherwise write terminal `no_space`. |
+| No active space qualifies | `no_space` | Among current team spaces with broad read access and permission for the app to create pages, prefer the most distinct editors in the past 30 days (one qualifies). Then prefer the latest edit among pages already listed, regardless of age. Use space key order when no eligible space has a known edit, and to break exact ties. Write terminal `no_space` if no checked candidate qualifies. |
 | Step fails | `InvocationError`, Forge retries | marker `retry_pending` with `attempts`; the next daily tick takes over; after `MAX_RETRIES` the marker is `failed` and `sample_page_skipped reason=failed` is sent |
 | Marker `failed` | taken over by a later delivery | terminal |
 | Flag off | `sample_page_skipped reason=flag_off` | nothing sent (it would be one event per site per day) |
@@ -66,3 +67,5 @@ After the fixed version ships, the existing `Backfill batch 1` rule lets Diagram
 ## Cost
 
 A site with a terminal marker: one KVS read per day, except for Diagramly's unversioned `no_space` markers, which also evaluate the flag. A site with no marker outside a backfill rule: one KVS read and one flag evaluation per day, no Confluence call, no event. A site in a batch runs the guards and space selection before writing a terminal marker.
+
+Fallback reuses the existing page listing, including older pages in the last returned batch, without requesting more pages. It looks up at most 25 spaces from that activity by ID, then only if needed lists up to 50 current spaces by key. Across both lookups it checks permissions for at most five distinct team spaces.

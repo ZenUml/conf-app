@@ -1,0 +1,5 @@
+Pages SHA ff01f86eac16e28d0a8ec12d5038b8532607250f
+5/5 and comment reached Thanks after synthetic HTTP 503.
+2/5 preserved the comment after HTTP 503, then opened a conversation on retry.
+Delayed PUT yielded to rating and kept all three impressions after expiration.
+Three mounts each counted once, a distinct identical reply reset the count, and resolution cleared eligibility.

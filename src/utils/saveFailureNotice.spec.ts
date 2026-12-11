@@ -145,7 +145,7 @@ describe('01.05 · the saved diagram could not be loaded', () => {
     expect(notice().getAttribute('data-kind')).toBe('load-failed');
     expect(part('title')).toBe("Couldn't open the saved diagram");
     expect(part('body')).toBe('This diagram was saved before, but it could not be loaded now.');
-    expect(part('line')).toBe('Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later.');
+    expect(part('line')).toBe('Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later. If the diagram was deleted, remove this macro from the page and insert a new one.');
     expect(labels()).toEqual(['Close editor', 'Try again']);
   });
 

@@ -1,0 +1,2620 @@
+[
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-99.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-112.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-197.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-316.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-686.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-99.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-112.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-197.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-316.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 154.3125,
+      "right": 364.3125,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-686.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-99.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-112.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 14.1875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-197.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-316.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-686.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-99.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-112.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 13.71875,
+      "right": 192.53125,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-197.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 24.765625,
+      "right": 234.765625,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-316.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 151.328125,
+      "right": 361.328125,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-686.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-99.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-112.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-197.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-316.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-686.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-99.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-112.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.203125,
+      "right": 192.53125,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-197.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 24.765625,
+      "right": 234.765625,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-316.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 151.109375,
+      "right": 361.109375,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-686.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-99.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-112.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-197.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-316.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-686.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-99.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-112.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-197.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-316.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 0
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-686.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-99.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-112.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-197.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-316.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-686.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-99.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-112.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-197.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-316.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-686.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-99.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-112.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-197.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-316.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-686.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-99.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-112.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-197.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-316.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-686.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-99.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-112.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 38.671875,
+      "right": 193,
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-197.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 214,
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-316.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-Byk4UCa5.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-686.png"
+  }
+]

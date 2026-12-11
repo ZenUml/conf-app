@@ -1,0 +1,1862 @@
+{
+ "f1_pr": [
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "PlantUML",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph (edited)",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "More@52-80",
+    "Edit@86-114",
+    "Fullscreen@120-148",
+    "Connect MCP@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "3",
+   "spill": "2",
+   "btns": [
+    "Previous page@42-70",
+    "Next page@120-148",
+    "More@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Edit",
+    "Fullscreen",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Wide Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "3",
+   "spill": "2",
+   "btns": [
+    "Previous page@42-70",
+    "Next page@120-148",
+    "More@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Edit",
+    "Fullscreen",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "PlantUML",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph (edited)",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "Previous page@61-89",
+    "Next page@139-167",
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Wide Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "PlantUML",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph (edited)",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "More@52-80",
+    "Edit@86-114",
+    "Fullscreen@120-148",
+    "Connect MCP@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "3",
+   "spill": "2",
+   "btns": [
+    "Previous page@42-70",
+    "Next page@120-148",
+    "More@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Edit",
+    "Fullscreen",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Wide Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "3",
+   "spill": "2",
+   "btns": [
+    "Previous page@42-70",
+    "Next page@120-148",
+    "More@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Edit",
+    "Fullscreen",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "PlantUML",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph (edited)",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "Previous page@61-89",
+    "Next page@139-167",
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Wide Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-ixealFR3.js"
+  }
+ ],
+ "f1_main": [
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "PlantUML",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph (edited)",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "More@52-80",
+    "Edit@86-114",
+    "Fullscreen@120-148",
+    "Connect MCP@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "Previous page@25-53",
+    "Next page@103-131",
+    "More@137-165",
+    "Edit@171-199",
+    "Fullscreen@205-233",
+    "Connect MCP@239-267"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [
+     "Fullscreen",
+     "Connect MCP"
+    ],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Wide Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "Previous page@25-53",
+    "Next page@103-131",
+    "More@137-165",
+    "Edit@171-199",
+    "Fullscreen@205-233",
+    "Connect MCP@239-267"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [
+     "Fullscreen",
+     "Connect MCP"
+    ],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "PlantUML",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph (edited)",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Graph multi-page",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "Previous page@61-89",
+    "Next page@139-167",
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Wide Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 0,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "PlantUML",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph (edited)",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "More@52-80",
+    "Edit@86-114",
+    "Fullscreen@120-148",
+    "Connect MCP@154-182"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "Previous page@25-53",
+    "Next page@103-131",
+    "More@137-165",
+    "Edit@171-199",
+    "Fullscreen@205-233",
+    "Connect MCP@239-267"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [
+     "Fullscreen",
+     "Connect MCP"
+    ],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Wide Mermaid",
+   "W": 195,
+   "fw": 265,
+   "stage": "3",
+   "btns": [
+    "Zoom out@86-118",
+    "Zoom in@118-150",
+    "More@156-184",
+    "Edit@190-218",
+    "Fullscreen@224-252"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     70
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 195,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     269
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom out",
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 195,
+   "fw": 195,
+   "stage": "2",
+   "btns": [
+    "Previous page@25-53",
+    "Next page@103-131",
+    "More@137-165",
+    "Edit@171-199",
+    "Fullscreen@205-233",
+    "Connect MCP@239-267"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [
+     "Fullscreen",
+     "Connect MCP"
+    ],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "PlantUML",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph (edited)",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Graph multi-page",
+   "W": 316,
+   "fw": 316,
+   "stage": "2",
+   "btns": [
+    "Previous page@61-89",
+    "Next page@139-167",
+    "More@173-201",
+    "Edit@207-235",
+    "Fullscreen@241-269",
+    "Connect MCP@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Wide Mermaid",
+   "W": 316,
+   "fw": 316,
+   "stage": "3",
+   "btns": [
+    "Zoom out@137-169",
+    "Zoom in@169-201",
+    "More@207-235",
+    "Edit@241-269",
+    "Fullscreen@275-303"
+   ],
+   "reach": {
+    "scrollers": 0,
+    "scrolled": [],
+    "unreachable": [],
+    "needScroll": []
+   },
+   "menu": [
+    "Relationship h",
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  },
+  {
+   "L": 1,
+   "title": "Sequence",
+   "W": 316,
+   "fw": 464,
+   "stage": "3",
+   "btns": [
+    "Zoom out@285-317",
+    "Zoom in@317-349",
+    "More@355-383",
+    "Edit@389-417",
+    "Fullscreen@423-451"
+   ],
+   "reach": {
+    "scrollers": 1,
+    "scrolled": [
+     148
+    ],
+    "unreachable": [],
+    "needScroll": [
+     "Zoom in",
+     "More",
+     "Edit",
+     "Fullscreen"
+    ]
+   },
+   "menu": [
+    "Source",
+    "Connect MCP",
+    "Copy diagram l",
+    "Export PNG",
+    "Download debug"
+   ],
+   "bundle": "index-D2-OUMMD.js"
+  }
+ ]
+}

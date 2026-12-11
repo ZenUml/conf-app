@@ -34,7 +34,40 @@ function customContentWriters(): string[] {
     .sort();
 }
 
+// Backend (Cloudflare Pages Functions). The headless Agent Link tools write a
+// user's diagram with the user's token and must check the page first.
+// magic-writeback stores a derived render artifact as the app, only when the
+// stored source is unchanged; it never changes diagram source.
+const BACKEND_APP_ARTIFACT = new Set(['functions/magic-writeback.ts']);
+
+function backendCustomContentWriters(): string[] {
+  return walk(join(root, 'functions'))
+    .map((p) => relative(root, p))
+    .filter((p) => {
+      const src = readFileSync(join(root, p), 'utf8');
+      return /api\/v2\/custom-content/.test(src) && /method:\s*['"](PUT|POST|DELETE)['"]/.test(src);
+    })
+    .sort();
+}
+
 describe('diagram content writes check page edit permission (#1604)', () => {
+  it('the backend writers are exactly the known set', () => {
+    expect(backendCustomContentWriters()).toEqual([
+      'functions/agent-link/oauth/headlessTools.ts',
+      'functions/magic-writeback.ts',
+    ]);
+  });
+
+  it('every backend writer of user content checks the page before writing', () => {
+    for (const p of backendCustomContentWriters().filter((f) => !BACKEND_APP_ARTIFACT.has(f))) {
+      const src = readFileSync(join(root, p), 'utf8');
+      const writes = src.match(/request\([^)]*custom-content[^)]*\{\s*method:\s*'(PUT|POST)'/g) ?? [];
+      const checks = src.match(/await assertCanEditContainer\(/g) ?? [];
+      expect(writes.length, p).toBeGreaterThan(0);
+      expect(checks.length, p).toBeGreaterThanOrEqual(writes.length);
+    }
+  });
+
   it('the writers are exactly the known set', () => {
     expect(customContentWriters()).toEqual([
       'src/components/AsyncApiDashboard/AsyncApiDashboard.vue',

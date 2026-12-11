@@ -61,6 +61,8 @@ interface FakeSite {
   contentTypes?: Map<string, string>;
   /** Statuses to force, by "METHOD path-fragment". */
   force?: Record<string, number>;
+  /** What the caller may do on page-1 (GET /pages/page-1/operations); defaults to read + update. */
+  pageOperations?: string[];
 }
 
 function fakeAtlassian(site: FakeSite) {
@@ -99,6 +101,9 @@ function fakeAtlassian(site: FakeSite) {
           },
         ],
       });
+    }
+    if (url.includes('/pages/page-1/operations')) {
+      return json(200, { operations: (site.pageOperations ?? ['read', 'update']).map((operation) => ({ operation, targetType: 'page' })) });
     }
     if (url.includes('/pages/page-1/custom-content')) {
       return json(200, { results: [] });
@@ -506,6 +511,42 @@ describe('source field per diagram type', () => {
     expect(sourceFieldFor('OpenAPI')).toBe('code');
     expect(sourceFieldFor(undefined)).toBe('code');
   });
+});
+
+describe('page edit permission (#1604)', () => {
+  it('update_diagram refuses a user who cannot edit the page, writing nothing', async () => {
+    const site = emptyPage();
+    site.pageOperations = ['read'];
+    const { ctx, writes } = await contextFor(site);
+    await expect(
+      callHeadlessTool('update_diagram', { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.x()` }, ctx),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(writes).toHaveLength(0);
+    expect(site.contentVersion.get('cc-1')).toBe(3);
+  }, GUARD_TIMEOUT_MS);
+
+  it('create_diagram refuses a user who cannot edit the page, creating nothing', async () => {
+    const site = emptyPage();
+    site.pageOperations = ['read'];
+    const { ctx, writes } = await contextFor(site);
+    await expect(
+      callHeadlessTool('create_diagram', { cloudId: CLOUD, pageId: 'page-1', type: 'Sequence', dsl: 'A.b()', title: 'Login' }, ctx),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(writes).toHaveLength(0);
+    expect(site.content.has('new-1')).toBe(false);
+  });
+
+  it('writes as before when the permission read fails (unknown is not a refusal)', async () => {
+    const site = emptyPage();
+    site.force = { 'GET /pages/page-1/operations': 500 };
+    const { ctx } = await contextFor(site);
+    const out = (await callHeadlessTool(
+      'update_diagram',
+      { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.extra()` },
+      ctx,
+    )) as { result: string };
+    expect(out.result).toBe('updated');
+  }, GUARD_TIMEOUT_MS);
 });
 
 describe('create_diagram', () => {

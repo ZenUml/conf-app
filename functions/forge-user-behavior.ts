@@ -19,20 +19,24 @@ interface Env {
   FIRST_SEEN_DISABLED?: string;
 }
 
+const PAGE_SITE_LOOKUP_TIMEOUT_MS = 750;
+
 // A function-to-remote FIT identifies the tenant by cloud ID, not by URL.
-async function getPageUpdateDomain(cloudId: string, systemToken: string | null): Promise<string> {
-  if (!systemToken) throw new Error("Missing Forge app-system token for page update");
+async function getPageUpdateDomain(cloudId: string, systemToken: string | null): Promise<string | null> {
+  if (!systemToken) return null;
   const result = await fetch(
     `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/rest/api/settings/systemInfo`,
-    { headers: { Authorization: `Bearer ${systemToken}` }, redirect: "manual" },
+    {
+      headers: { Authorization: `Bearer ${systemToken}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(PAGE_SITE_LOOKUP_TIMEOUT_MS),
+    },
   );
-  if (!result.ok) throw new Error(`Confluence system info returned ${result.status}`);
+  if (!result.ok) return null;
 
   const site = await result.json() as { cloudId?: string; baseUrl?: string };
-  if (site.cloudId !== cloudId || !site.baseUrl) {
-    throw new Error("Confluence system info did not identify the page-update tenant");
-  }
-  return new URL(site.baseUrl).hostname;
+  if (site.cloudId !== cloudId || !site.baseUrl) return null;
+  return new URL(site.baseUrl).hostname || null;
 }
 
 export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
@@ -65,8 +69,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     let clientDomain: string | null;
     if (body.eventType === "avi:confluence:updated:page") {
       const cloudId = forgeContext.cloudId;
-      clientDomain = await getPageUpdateDomain(cloudId, request.headers.get("x-forge-oauth-system"));
-      waitUntil(upsertAtlassianInstance(env.DB, cloudId, clientDomain));
+      const currentDomain = await getPageUpdateDomain(cloudId, request.headers.get("x-forge-oauth-system"))
+        .catch(() => null);
+      clientDomain = currentDomain ?? await getAtlassianInstanceClientDomain(env.DB, cloudId);
+      if (currentDomain) waitUntil(upsertAtlassianInstance(env.DB, cloudId, currentDomain));
     } else {
       const cloudId = forgeContext.payload?.context?.cloudId as string | undefined;
       const siteUrl = forgeContext.payload?.context?.siteUrl;

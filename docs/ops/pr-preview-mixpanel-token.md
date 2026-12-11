@@ -18,6 +18,13 @@ asked that `macro_viewed` stays as it is.
   `magic_layout_feedback_prompt_shown`, `diagram_comment_thread_opened`) from
   `pr-` builds. The PR that adds this file stops the metrics-cache 403 at its
   source (the preview build no longer calls the metrics cache).
+- 2026-12-11 (Conf App division decision, option D below for named events):
+  the same stop set, `PREVIEW_BUILD_STOP_EVENTS` in
+  `src/utils/analytics/eventSampling.ts`, now also holds 12 interaction events
+  and applies to `ci-` (staging) builds as well as `pr-` builds. `macro_viewed`,
+  other error events and every release-build event still send. `ci-` builds no
+  longer send `report_macro_metrics` (about 21 error events per 30 days); test
+  failures there are read from CI output.
 
 ## Measured volume (Raw Export, deduped by `$insert_id`)
 

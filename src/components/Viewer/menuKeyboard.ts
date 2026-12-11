@@ -73,31 +73,39 @@ export const MIN_MENU_HEIGHT = 36
  * A menu that opens downward in a short frame (#1600 round 4, A3: 199 px
  * and short Mermaid macros) ran past the bottom, and the iframe cut its last
  * items off. Returns a height cap that ends the menu `inset` px above the
- * bottom, so it scrolls inside; null when it already fits.
+ * bottom. If width fitting will reflow the menu, its unwrapped bottom is unknown.
  */
 export function fitMenuHeight(
-  menu: { top: number; bottom: number },
+  menu: { top: number; bottom?: number },
   frame: { bottom: number },
   inset = 4,
 ): number | null {
   const hi = frame.bottom - inset
-  if (menu.bottom <= hi) return null
+  if (menu.bottom != null && menu.bottom <= hi) return null
   return Math.max(MIN_MENU_HEIGHT, Math.floor(hi - menu.top))
 }
 
 export interface MenuFit { shift: number; maxWidth: number | null; maxHeight: number | null }
 
 /**
- * The popover's fit inside its nearest .viewer-frame, else the viewport.
- * Vertically the bound is also the viewport: an open menu lets the frame
- * overflow, but the macro iframe still ends at the viewport bottom.
+ * The popover fits the visible part of its viewer frame. A fit-content embed
+ * can scroll sideways inside the macro iframe, so the frame alone is not the
+ * clipping boundary (#1614).
  */
+export function measureMenuHeight(popover: HTMLElement, willWrap = false): number | null {
+  const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
+  const bottom = Math.min(frame && frame.width > 0 && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
+  const rect = popover.getBoundingClientRect()
+  return Number.isFinite(bottom) ? fitMenuHeight(willWrap ? { top: rect.top } : rect, { bottom }) : null
+}
+
 export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit {
   if (!popover) return { shift: 0, maxWidth: null, maxHeight: null }
   const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
   const hasFrame = !!frame && frame.width > 0
-  const bounds = hasFrame ? frame : { left: 0, right: window.innerWidth }
-  const rect = popover.getBoundingClientRect()
-  const bottom = Math.min(hasFrame && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
-  return { ...fitMenuInFrame(rect, bounds), maxHeight: Number.isFinite(bottom) ? fitMenuHeight(rect, { bottom }) : null }
+  const bounds = {
+    left: Math.max(0, hasFrame ? frame.left : 0),
+    right: Math.min(document.documentElement.clientWidth || window.innerWidth, hasFrame ? frame.right : Infinity),
+  }
+  return { ...fitMenuInFrame(popover.getBoundingClientRect(), bounds), maxHeight: measureMenuHeight(popover) }
 }

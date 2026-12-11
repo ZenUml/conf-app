@@ -16,7 +16,7 @@
     </template>
 
     <template v-else>
-      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage">
+      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage" :data-spill="!isFullscreenMode && headerSpill ? headerSpill : null">
         <!-- viewer-body is a plain wrapper (no layout of its own) unless the
              Fullscreen Connect rail is showing, in which case it becomes a
              two-column flex row — see .viewer-body--with-agent-rail below. -->
@@ -127,7 +127,7 @@
               <!-- Inline Refined toggle (staged header): one pressed/unpressed
                    button instead of Fullscreen's two-segment switch. Same
                    availability gate. Stays visible at rest while pressed. -->
-              <button v-if="showInlineRefined" type="button" class="viewer-refined-toggle"
+              <button v-if="showInlineRefined && !headerSpilled.includes('refined')" type="button" class="viewer-refined-toggle"
                 :class="{ 'viewer-refined-toggle--pressed': magicActive }"
                 data-testid="magic-toggle" aria-label="Refined layout"
                 :disabled="!magicActive && (!diagram?.magic || magicPending)"
@@ -164,7 +164,7 @@
                   @click="magicActive && toggleMagic('manual')">Original<span class="viewer-version-long"> layout</span></button>
               </div>
               <span v-if="isFullscreenMode && diagramType === 'mermaid' && (magicAvailable || magicActive)" class="viewer-header-sep" aria-hidden="true"></span>
-              <span :ref="setZoomHeaderTarget" class="viewer-header-zoom"></span>
+              <span :ref="setZoomHeaderTarget" class="viewer-header-zoom" :class="{ 'viewer-header-zoom--spilled': headerSpilled.includes('zoom') }"></span>
               <!-- View Source (#333): visible to ALL viewers, including users without
                    edit permission. Text types only (sequence / mermaid / plantuml / markdown / openapi). -->
               <button
@@ -225,20 +225,29 @@
                        relationship-highlights switch, design "Viewer Header
                        Highlight Analysis" 1e), then the standard entries. The
                        slot receives close() so an item can shut the menu. -->
-                  <template v-if="$slots['viewer-more-menu-start']">
+                  <!-- When controls moved into More they lead, and the slot sits
+                       at the 'type-items' entry after them (#1600 round 4, A4). -->
+                  <template v-if="$slots['viewer-more-menu-start'] && !moreMenuEntries.includes('type-items')">
                     <slot name="viewer-more-menu-start" :close="close"></slot>
                     <div role="separator" class="overflow-menu-separator"></div>
                   </template>
                   <template v-for="(item, index) in moreMenuEntries" :key="`${item}-${index}`">
                     <div v-if="item === 'separator'" role="separator" class="overflow-menu-separator"></div>
+                    <template v-else-if="item === 'type-items'">
+                      <template v-if="$slots['viewer-more-menu-start']">
+                        <slot name="viewer-more-menu-start" :close="close"></slot>
+                        <div role="separator" class="overflow-menu-separator"></div>
+                      </template>
+                    </template>
                     <button
                       v-else
                       type="button"
-                      role="menuitem"
+                      :role="item === 'refined' ? 'menuitemcheckbox' : 'menuitem'"
+                      :aria-checked="item === 'refined' ? (magicActive ? 'true' : 'false') : null"
                       tabindex="-1"
                       class="overflow-menu-item"
                       :data-testid="`more-menu-${item}`"
-                      :disabled="item === 'debug' && isDownloadingDebug"
+                      :disabled="moreMenuItemDisabled(item)"
                       @click="onMoreMenuSelect(item, close)"
                     >
                       <span class="overflow-menu-item-icon">
@@ -247,18 +256,22 @@
                         </svg>
                       </span>
                       <span>{{ moreMenuMeta[item].label }}</span>
+                      <!-- Refined keeps its pressed state as a check mark (#1600). -->
+                      <svg v-if="item === 'refined' && magicActive" class="overflow-menu-item-check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m4.5 12.75 6 6 9-13.5" />
+                      </svg>
                     </button>
                   </template>
                 </template>
               </OverflowMenu>
               <!-- Also disabled while a title rename PUT is in flight: the modal would boot on the pre-rename body and its later save would reinstate the old title. -->
-              <button v-if="showEdit && !isFullscreenMode" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
+              <button v-if="showEdit && !isFullscreenMode && !headerSpilled.includes('edit')" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                 </svg>
                 <span class="viewer-btn-label">Edit</span>
               </button>
-              <button v-if="!isFullscreenMode" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
+              <button v-if="!isFullscreenMode && !headerSpilled.includes('fullscreen')" @click="fullscreen" aria-label="Fullscreen" title="Fullscreen" class="viewer-btn-primary viewer-act-fullscreen">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
                 </svg>
@@ -576,7 +589,7 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, maxHeaderStage, moreMenuItems, pickHeaderStage } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, maxHeaderStage, moreMenuItems, overflowSteps, pickHeaderStage, resolveOverflow, spillOrder, stepOverflow } from '@/utils/viewerHeaderLayout'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
@@ -633,6 +646,12 @@ const ICON_PATHS = {
   bug: 'M9 4.5a3 3 0 0 1 6 0M5 8h14M7 8v6a5 5 0 0 0 10 0V8M4 11h3M17 11h3M5 17l-1.5 2M19 17l1.5 2M12 14v6m0 0-2.25-2.25M12 20l2.25-2.25',
 };
 const MORE_MENU_META = {
+  // Spilled from an overflowing row (#1600); same icons as their buttons.
+  'refined': { label: 'Refined', icon: 'm4.5 19.5 11-11 2 2-11 11a1.4 1.4 0 0 1-2-2Z M18 2l.55 1.75L20.3 4.3l-1.75.55L18 6.6l-.55-1.75-1.75-.55 1.75-.55L18 2ZM21 10l.35 1.15L22.5 11.5l-1.15.35L21 13l-.35-1.15-1.15-.35 1.15-.35L21 10Z' },
+  'edit': { label: 'Edit', icon: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10' },
+  'fullscreen': { label: 'Fullscreen', icon: 'M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15' },
+  'zoom-in': { label: 'Zoom in', icon: 'M5 12h14M12 5v14' },
+  'zoom-out': { label: 'Zoom out', icon: 'M5 12h14' },
   'source': { label: 'Source', icon: ICON_PATHS.code },
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
@@ -661,6 +680,16 @@ export default {
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
     // header, and what besides hover keeps its actions revealed.
     headerStage: 0,
+    // Controls (spillOrder) moved into More because the row overflows the
+    // frame even at the last stage (#1600).
+    headerSpill: 0,
+    // Overflow loop state (#1600 round 4): main's stage and title space as
+    // computed at the last outside trigger, the level above it the row
+    // stands at (resolveOverflow) and, per level, the column width at which
+    // it overflowed (stepOverflow).
+    headerOverflow: { level: 0, failedAt: {}, signature: '', mainStage: null, mainTitleSpace: null },
+    // Measured width of the inline zoom buttons; 0 when the type has none.
+    headerZoomWidth: 0,
     // Width the title gets at that stage. It caps the title, because on a
     // fit-content frame an uncapped nowrap title is the header's min-content
     // and would widen the card past the page column.
@@ -823,11 +852,14 @@ export default {
         hasEdit: this.showEdit && !this.isFullscreenMode,
         connectMcp: this.showAgentLinkConnect && !this.isFullscreenMode,
         connectMcpLabel: this.connectMcpLabel,
+        zoom: this.headerZoomWidth > 0 && !this.isFullscreenMode,
+        zoomWidth: this.headerZoomWidth,
       };
     },
     // Anything that changes the header's content without resizing the viewer.
     headerLayoutSignature() {
-      return JSON.stringify([this.title, this.headerModel, this.showAgentLinkConnect,
+      const { zoomWidth: _zoomWidth, ...model } = this.headerModel;
+      return JSON.stringify([this.title, model, this.showAgentLinkConnect,
         this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed]);
     },
     moreMenuEntries() {
@@ -839,7 +871,11 @@ export default {
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
         developer: this.developerMode,
+        spilled: this.headerSpilled,
       });
+    },
+    headerSpilled() {
+      return this.isFullscreenMode ? [] : spillOrder(this.headerModel).slice(0, this.headerSpill);
     },
     moreMenuMeta() {
       return MORE_MENU_META;
@@ -1232,6 +1268,9 @@ export default {
       if (this.magicActive) this.$nextTick(this.installMagicHighlights);
     },
     headerLayoutSignature() { this.$nextTick(this.scheduleHeaderLayout); },
+    // The pinned Connect MCP button changes the row's width without a
+    // trigger main reacts to: check the row fits, keep main's stage.
+    connectMcpPinned() { this.$nextTick(() => this.scheduleHeaderLayout(false)); },
     'diagram.mermaidCode'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     diagramType() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
     'diagram.magic'() { this.resetMagic(); this.$nextTick(this.initializeMagic); },
@@ -1910,13 +1949,24 @@ export default {
       // $refs, not $el: the template opens with a comment, so $el is not the root element.
       const root = this.$refs.viewerRoot;
       if (this.isFullscreenMode || typeof ResizeObserver === 'undefined' || !(root instanceof Element)) return;
-      this.headerResizeObserver = new ResizeObserver(() => this.scheduleHeaderLayout());
+      // Only a change of the column's width restarts the overflow loop; a
+      // height change (or one the loop caused) just measures again.
+      this.headerResizeObserver = new ResizeObserver((entries) => {
+        const width = Math.round(entries?.[0]?.contentRect?.width ?? 0);
+        const restart = width !== this.headerObservedWidth;
+        this.headerObservedWidth = width;
+        this.scheduleHeaderLayout(restart);
+      });
       this.headerResizeObserver.observe(root);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
       this.$nextTick(this.scheduleHeaderLayout);
     },
-    scheduleHeaderLayout() {
+    // restart: something outside the overflow loop changed (width, fonts,
+    // content), so start again from main's row; the loop's own re-measure
+    // passes false and keeps where it stands.
+    scheduleHeaderLayout(restart = true) {
+      if (restart !== false) this.headerOverflowRestart = true;
       if (this.headerLayoutFrame) return;
       const raf = window.requestAnimationFrame?.bind(window) ?? (cb => setTimeout(cb, 16));
       this.headerLayoutFrame = raf(() => {
@@ -1930,10 +1980,13 @@ export default {
       }
       return this.headerCanvasContext;
     },
-    // Picks the smallest collapse stage at which the title shows enough of
-    // itself (viewerHeaderLayout.ts). Only the stage-dependent controls are
-    // modelled; everything else in the row is read off the DOM as it stands,
-    // so chips, Connect and slot actions are accounted for exactly.
+    // Main's title rule picks the stage (viewerHeaderLayout.ts). Only the
+    // stage-dependent controls are modelled; everything else in the row is
+    // read off the DOM as it stands, so chips, Connect and slot actions are
+    // accounted for exactly. Then the overflow loop (#1600 round 4): if the
+    // row as rendered does not fit the column, go one level up (the stages
+    // left, then Edit, Refined, Fullscreen, zoom into More) and measure
+    // again on the next frame. A row that fits at main's stage stays main's.
     updateHeaderStage() {
       if (this.isFullscreenMode || !this.isDisplayMode || this.hideHeader || this.isLoadFailed) return;
       const root = this.$refs.viewerRoot;
@@ -1952,6 +2005,12 @@ export default {
       if (!column) return; // detached, or a layout-less test DOM
       const ctx = this.headerTextContext();
       if (!ctx) return;
+      // The zoom buttons' width, read while they are in the row.
+      const zoomEl = this.zoomHeaderTarget;
+      if (zoomEl && !this.headerSpilled.includes('zoom')) {
+        const zoomWidth = zoomEl.childElementCount ? Math.round(zoomEl.getBoundingClientRect().width) : 0;
+        if (zoomWidth !== this.headerZoomWidth) this.headerZoomWidth = zoomWidth;
+      }
       const edgeStyle = getComputedStyle(edge);
       const titleStyle = getComputedStyle(titleEl);
       const titleFont = `${titleStyle.fontWeight} ${titleStyle.fontSize} ${titleStyle.fontFamily}`;
@@ -1963,16 +2022,61 @@ export default {
       const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
       const model = this.headerModel;
       const measuredActions = actions.getBoundingClientRect().width;
-      const modelledNow = controlsWidth(model, this.headerStage, measureLabel);
-      const { stage, titleSpace } = pickHeaderStage({
-        title: this.title,
-        maxStage: maxHeaderStage(model),
-        measureTitle,
-        titleSpaceAt: (s) => column - chrome - titleNeighbours
-          - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel)),
-      });
+      const modelledNow = controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
+      // Raw title space (negative when the row overflows) at a stage and spill.
+      const spaceAt = (s, spill) => column - chrome - titleNeighbours
+        - (measuredActions - modelledNow + controlsWidth(model, s, measureLabel, spill));
+      // Main computes its stage once per outside trigger (resize, fonts,
+      // content) from its own row as it stands, and never measures again
+      // after its own change. Do the same: on a restart, first put main's
+      // last row back (its stage, no spill, its title space), measure that,
+      // and hold main's new stage while the overflow loop below runs. So a
+      // row that fits is main's row. Main's model counts Connect MCP only
+      // beside Source; for a type without source it is measured as-is.
+      let state = this.headerOverflow;
+      if (this.headerOverflowRestart || state.signature !== this.headerLayoutSignature || state.mainStage == null) {
+        this.headerOverflowRestart = false;
+        const mainRow = { stage: state.mainStage ?? 0, titleSpace: state.mainTitleSpace ?? null };
+        if (this.headerStage !== mainRow.stage || this.headerSpill !== 0 || this.headerTitleSpace !== mainRow.titleSpace) {
+          this.headerStage = mainRow.stage;
+          this.headerSpill = 0;
+          this.headerTitleSpace = mainRow.titleSpace;
+          this.headerOverflowRestart = true;
+          this.$nextTick(() => this.scheduleHeaderLayout(false));
+          return;
+        }
+        const mainModel = { ...model, connectMcp: model.hasSource && model.connectMcp };
+        const mainModelledNow = controlsWidth(mainModel, this.headerStage, measureLabel, 0);
+        const main = pickHeaderStage({
+          title: this.title,
+          maxStage: maxHeaderStage(model),
+          measureTitle,
+          titleSpaceAt: (s) => column - chrome - titleNeighbours
+            - (measuredActions - mainModelledNow + controlsWidth(mainModel, s, measureLabel, 0)),
+        });
+        state = { level: 0, failedAt: {}, signature: this.headerLayoutSignature, mainStage: main.stage, mainTitleSpace: main.titleSpace };
+      }
+      const { mainStage, mainTitleSpace } = state;
+      // The row as rendered: does its last control end inside the column?
+      // The frame's own right padding may run past, as on main.
+      const fits = actions.getBoundingClientRect().right - root.getBoundingClientRect().left <= column + 0.5;
+      const rendered = resolveOverflow(model, mainStage, state.level);
+      const settled = rendered.stage === this.headerStage && rendered.spill === this.headerSpill;
+      const next = settled
+        ? stepOverflow({ level: state.level, max: overflowSteps(model, mainStage), fits, column: Math.round(column), failedAt: state.failedAt })
+        : { level: state.level, failedAt: state.failedAt };
+      this.headerOverflow = { ...state, level: next.level, failedAt: next.failedAt };
+      const { stage, spill } = resolveOverflow(model, mainStage, next.level);
+      const titleSpace = next.level === 0 ? mainTitleSpace : Math.max(0, Math.round(spaceAt(stage, spill)));
+      const changed = stage !== this.headerStage || spill !== this.headerSpill;
       if (stage !== this.headerStage) this.headerStage = stage;
+      if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;
+      // The new row is measured again once it has rendered.
+      if (changed) this.$nextTick(() => this.scheduleHeaderLayout(false));
+    },
+    moreMenuZoom(label) {
+      this.zoomHeaderTarget?.querySelector(`button[aria-label="${label}"]`)?.click();
     },
     onHeaderFocusIn() {
       this.headerFocusWithin = true;
@@ -1993,11 +2097,27 @@ export default {
     },
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
+    moreMenuItemDisabled(item) {
+      if (item === 'debug') return this.isDownloadingDebug;
+      if (item === 'edit') return !!this.editDisabledReason || this.isSavingRename;
+      if (item === 'refined') return !this.magicActive && (!this.diagram?.magic || this.magicPending);
+      if (item === 'zoom-in' || item === 'zoom-out') {
+        const button = this.zoomHeaderTarget?.querySelector(`button[aria-label="${MORE_MENU_META[item].label}"]`);
+        return !!button?.disabled;
+      }
+      return false;
+    },
     onMoreMenuSelect(item, close) {
       const where = 'header_more_menu';
       switch (item) {
+        case 'edit': close(); this.edit(); return;
+        case 'refined': close(); this.toggleMagic('manual'); return;
+        case 'fullscreen': close(); this.fullscreen({ actionLocation: where }); return;
         case 'source': close(); this.openViewSource(where); return;
         case 'connect-mcp': close(); this.openConnectMcpDialog(where); return;
+        // The menu stays open so the reader can zoom again.
+        case 'zoom-in': this.moreMenuZoom('Zoom in'); return;
+        case 'zoom-out': this.moreMenuZoom('Zoom out'); return;
         case 'copy-diagram-link': this.copyDeeplink(where); close(); return;
         case 'export-png': close(); this.openExport(where); return;
         case 'versions': close(); this.showContentVersions(where); return;
@@ -3248,7 +3368,7 @@ export default {
   color: var(--magic-text);
   font-size: 12px;
 }
-.magic-inline-survey-options { display: flex; align-items: center; gap: 6px; }
+.magic-inline-survey-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .magic-inline-survey button { font-family: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .magic-inline-survey-thanks { color: var(--magic-text-soft); }
 
@@ -3541,6 +3661,9 @@ export default {
 <style scoped>
 .viewer-header-zoom { display: inline-flex; flex: 0 0 auto; }
 .viewer-header-zoom:empty { display: none; }
+/* The row overflowed even without Edit, Refined and Fullscreen: the zoom
+   buttons run from More (#1600 round 4). */
+.viewer-header-zoom--spilled { display: none; }
 .viewer-frame--fullscreen .viewer-title-area { flex: 1 1 auto; }
 .viewer-frame--fullscreen .viewer-top-actions { gap: 6px; }
 .viewer-frame--fullscreen .viewer-header-zoom,

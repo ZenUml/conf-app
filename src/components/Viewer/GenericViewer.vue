@@ -16,7 +16,7 @@
     </template>
 
     <template v-else>
-      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage" :data-spill="!isFullscreenMode && headerSpill ? headerSpill : null">
+      <div class="viewer-frame" :class="{'viewer-frame--wide': isWide, 'viewer-frame--auto': !isWide, 'viewer-frame--fullscreen': isFullscreenMode, 'viewer-frame--export-entry': isExportEntryModal, 'viewer-frame--menu-open': moreMenuOpen, 'viewer-frame--content-pending': contentPending, 'viewer-frame--connect-mcp': showConnectMcpDialog}" :data-stage="isFullscreenMode ? null : headerStage" :data-spill="!isFullscreenMode && headerSpill ? headerSpill : null">
         <!-- viewer-body is a plain wrapper (no layout of its own) unless the
              Fullscreen Connect rail is showing, in which case it becomes a
              two-column flex row — see .viewer-body--with-agent-rail below. -->
@@ -958,6 +958,15 @@ export default {
       // A title saved before PR #1053 can be model refusal text: show the default.
       const t = visibleDiagramTitle(this.diagram?.title).trim()
       return t || DEFAULT_TITLE
+    },
+    contentPending() {
+      // #1608 F2: Graph, OpenAPI and Embed viewers mount before their content
+      // arrives (bootstrapForgeViewer: 'loading', then fetch). Page nav, zoom
+      // and Edit come with the content, so the row painted before it is laid
+      // out again on arrival, under a More menu the user may have opened.
+      // Hold the actions until the content (or its failure) is published, as
+      // the sequence-family viewers do by mounting after their load.
+      return this.viewerLoadState === 'loading' && !this.$store.state.diagramLoadComplete;
     },
     showEdit() {
       // Embeds are references to content owned elsewhere — no inline Edit; the
@@ -2809,6 +2818,7 @@ export default {
    open the frame stops clipping so the menu shows whole; the header keeps the
    frame's top corners (its own radius below). */
 .viewer-frame--menu-open { overflow: visible; }
+.viewer-frame--content-pending .viewer-top-actions { visibility: hidden; }
 .viewer-frame--wide { width: 100%; }
 /* Connect MCP dialog open (inline): the dialog overlays .viewer-frame, so give
    the frame room for it. Inline autoResize then grows the Forge iframe; the

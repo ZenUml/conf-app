@@ -83,11 +83,13 @@ export type SpillItem = 'edit' | 'refined' | 'fullscreen' | 'zoom'
 
 /** The order controls spill into More, limited to the ones present. */
 export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic' | 'zoom'>): SpillItem[] {
-  const order: SpillItem[] = []
+  // From the right end of main's row (Refined, page nav, zoom, More, Edit,
+  // Fullscreen), which is where a clipping frame cuts it off first: a control
+  // main keeps reachable stays in the row (#1608).
+  const order: SpillItem[] = ['fullscreen']
   if (model.hasEdit) order.push('edit')
-  if (model.magic) order.push('refined')
-  order.push('fullscreen')
   if (model.zoom) order.push('zoom')
+  if (model.magic) order.push('refined')
   return order
 }
 

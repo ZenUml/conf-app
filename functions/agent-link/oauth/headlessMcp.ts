@@ -81,7 +81,6 @@ const CORS = {
 };
 const JSON_HEADERS = { ...CORS, 'Content-Type': 'application/json' };
 
-const RPC_INVALID_REQUEST = -32600;
 const RPC_METHOD_NOT_FOUND = -32601;
 const RPC_INVALID_PARAMS = -32602;
 const RPC_AUTH_ERROR = -32001;
@@ -1063,7 +1062,15 @@ export async function handleHeadlessRpc(
       }
     }
 
+    // MCP's keepalive. Receivers must answer it; GitHub Copilot CLI sends one
+    // every 30s and, on an error, backs off as if the connection were broken.
+    case 'ping':
+      return result(id, {});
+
+    // A method we do not implement (newer protocol revisions add some, e.g.
+    // `server/discover`) is an ordinary JSON-RPC error, not a bad HTTP request:
+    // clients probe with these and fall back on -32601.
     default:
-      return error(400, id, RPC_INVALID_REQUEST, `Unknown method: ${body.method ?? '(none)'}`);
+      return error(200, id, RPC_METHOD_NOT_FOUND, `Method not found: ${body.method ?? '(none)'}`);
   }
 }

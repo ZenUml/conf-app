@@ -5,11 +5,13 @@ import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import type { CsatFollowupCandidate } from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
  * iframe per page; this host decides existing priority synchronously from
- * localStorage, then tries an authenticated targeted survey as a fallback.
+ * localStorage. At CSAT priority it checks for a return prompt, with a
+ * targeted survey as the fallback after the existing banners.
  * Because the priority is
  * resolved in one place, the banners never need to coordinate across iframes
  * (this replaces the old two-module + CSAT-defer arrangement, which is why no
@@ -95,6 +97,7 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
 export async function handlePageBannerRoute(
   choice: Exclude<PageBannerChoice, 'none'>,
   now: number = Date.now(),
+  returnAsk?: CsatFollowupCandidate,
 ): Promise<PageBannerChoice> {
   const effective = choice;
 
@@ -116,7 +119,10 @@ export async function handlePageBannerRoute(
       props: { isSpaceAdmin: true },
     }),
     'team-share': async () => ({ component: (await import('@/components/TeamShare/TeamShareBanner.vue')).default }),
-    csat: async () => ({ component: (await import('@/components/CSAT/CsatBanner.vue')).default }),
+    csat: async () => ({
+      component: (await import('@/components/CSAT/CsatBanner.vue')).default,
+      props: returnAsk ? { returnAsk } : undefined,
+    }),
     unplaced: async () => ({
       component: (await import('@/components/Byline/UnplacedDiagramsBanner.vue')).default,
       props: { source: 'marker' },
@@ -147,6 +153,16 @@ export async function handlePageBannerRoute(
   }
   createApp(component as any, props).mount(container);
   return effective;
+}
+
+/** A previous answer uses the shared CSAT slot ahead of a new rating. */
+export async function maybeHandleCsatReturn(choice: PageBannerChoice): Promise<boolean> {
+  if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return false;
+  if (!document.getElementById('app')) return false;
+  const { claimCsatReturn } = await import('@/components/CSAT/csatFollowupTransport');
+  const candidate = await claimCsatReturn();
+  if (!candidate) return false;
+  return await handlePageBannerRoute('csat', Date.now(), candidate) === 'csat';
 }
 
 /** Async Lite/Full fallback after every existing synchronous banner gate. */

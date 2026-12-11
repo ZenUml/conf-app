@@ -4,6 +4,10 @@ import { mount, flushPromises } from '@vue/test-utils';
 // --- Mocks: isolate the banner from Forge, storage, and the suppression hook ---
 const track = vi.fn();
 const closeView = vi.fn();
+const followup = {
+  start: vi.fn(),
+  answer: vi.fn(),
+};
 let pendingFresh = true;
 let suppressed = false;
 
@@ -33,6 +37,68 @@ describe('CsatBanner analytics', () => {
     closeView.mockClear();
     pendingFresh = true;
     suppressed = false;
+    followup.start.mockReset().mockResolvedValue('CSF-EXAMPLE');
+    followup.answer.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each([
+    [1, '', true],
+    [2, '   ', true],
+    [3, '', false],
+    [4, '   ', false],
+    [5, '', false],
+    [5, 'It took several tries', true],
+  ])('score %i with comment "%s" asks for email: %s', async (score, comment, expected) => {
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
+    await banner.get('input').setValue(comment);
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+
+    expect(banner.find('[placeholder="Work email"]').exists()).toBe(expected);
+    expect(banner.text().includes('This helps us improve')).toBe(!expected);
+    expect(evt('csat_submitted')?.[1]).not.toHaveProperty('feedback_text');
+    expect(followup.start).toHaveBeenCalledTimes(expected ? 1 : 0);
+    banner.unmount();
+  });
+
+  it('keeps the initial prompt open and preserves the address on a failed save', async () => {
+    followup.answer.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="1 of 5"]').trigger('click');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    const input = banner.get('[placeholder="Work email"]');
+
+    await input.setValue('invalid');
+    await banner.get('form').trigger('submit');
+    expect(followup.answer).not.toHaveBeenCalled();
+    expect(banner.get('[role="alert"]').text()).toBe('Enter a valid email address.');
+
+    await input.setValue('name@example.com');
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    expect((input.element as HTMLInputElement).value).toBe('name@example.com');
+    expect(closeView).not.toHaveBeenCalled();
+
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(banner.get('[role="status"]').text()).toBe("Got it. We'll reply to name@example.com.");
+    banner.unmount();
+  });
+
+  it('expires the unanswered return ask when leaving', async () => {
+    const banner = mount(CsatBanner, {
+      props: { followup, returnAsk: { reference: 'CSF-EXAMPLE', product: 'diagramly' } },
+    });
+    expect(banner.text()).toContain("Last time you said Diagramly wasn't working well.");
+    expect(banner.find('[role="radio"]').exists()).toBe(false);
+    banner.unmount();
+    expect(followup.answer).toHaveBeenCalledWith('CSF-EXAMPLE', 'return', { action: 'expire' });
+    expect(evt('csat_displayed')).toBeUndefined();
   });
 
   it('emits csat_displayed once when the banner is shown', async () => {

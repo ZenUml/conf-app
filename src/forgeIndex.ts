@@ -27,7 +27,7 @@ import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReturn, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
@@ -224,10 +224,8 @@ async function initializeCriticalPath() {
   // Lite hard limit, effective paywall policy is on, and the user recently
   // authored a macro or administers the space. When existing banners decline,
   // Lite and Full check one bounded targeted-survey lookup before closing.
-  // Diagramly and AsyncAPI still close without that lookup. One module +
-  // central priority means the banners never coordinate across iframes (no
-  // defer). decidePageBanner() touches only cheap local predicates; the survey
-  // lookup runs after they decline.
+  // Diagramly and AsyncAPI close without the targeted lookup. All variants
+  // check for a pending CSAT return when the shared CSAT slot is available.
   // (Routed by moduleKey, not extension.type, because the pageBanner extension
   // carries no macro config to discriminate on.)
   // The unplaced-diagram banner. A SEPARATE pageBanner module from the host
@@ -279,6 +277,7 @@ async function initializeCriticalPath() {
     await maybeSendPageEditorOpened();
 
     const choice = decidePageBanner();
+    if (await maybeHandleCsatReturn(choice)) return { macroData: null };
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the

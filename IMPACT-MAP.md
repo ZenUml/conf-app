@@ -929,13 +929,13 @@
 <a id="f60"></a>
 ### F60 · 满意度调查 — `csat`
 
-**能力**：Page banner 中的五档评分、可选评论、发送、关闭和撤销。
+**能力**：Page banner 中的五档评分、可选评论、发送、关闭和撤销。评分不超过 2 或填写评论时，可直接留下邮箱让支持团队回复。未回答时，30 天内同一站点、同一账号下次获得 CSAT 横幅位置时再问一次。
 
 **交互面**：`page-banner` G。
 
-**契约与边界**：需新鲜 pending-save marker 与用户状态符合条件，并遵循独立 suppression。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
+**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。回访询问与新评分共用同一个位置，并且只展示一次。评论和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
 
-**代码证据**：[src/components/CSAT/CsatBanner.vue:22](src/components/CSAT/CsatBanner.vue#L22)；[src/components/CSAT/CsatBanner.vue:100](src/components/CSAT/CsatBanner.vue#L100)；[src/components/CSAT/CsatBanner.vue:161](src/components/CSAT/CsatBanner.vue#L161)；[src/utils/csat.ts:1](src/utils/csat.ts#L1)。
+**代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。
 
 <a id="f61"></a>
 ### F61 · 定向调查 — `targeted-survey`

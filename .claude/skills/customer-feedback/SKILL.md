@@ -39,7 +39,7 @@ The script sends a source `live` when its latest run is not `ok`/`empty` and com
 | JSM ZEN | Read each candidate key from Jira (`support-queue` skill) for summary, reporter and comments. Keep it if it was created in the window or has activity in the window | A key listed only because of a later update may have no activity in the window: drop it after reading |
 | Gmail support | Read each candidate thread by id (Gmail `get_thread`). Keep it if a message falls in the window | Candidates include threads with only a label change; drop those after reading. Thread ids belong to the mailbox the Worker reads: if the reader's Gmail is another mailbox and an id is not found, query Gmail live and say why |
 
-Mixpanel CSAT, D1 `FeedbackReport` and Fullscreen recovery are not in the snapshot: always query them live.
+Mixpanel CSAT, D1 `FeedbackReport`, D1 `CsatFollowup` and Fullscreen recovery are not in the snapshot: always query them live.
 
 **Gmail MCP paging.** `search_threads` may return exactly `pageSize` threads with no next-page token although more match (2026-12-07: 10 of 25, 50 of 78). A live Gmail search counts as complete only when every date slice returns fewer threads than `pageSize`; split the window by day until it does, and de-duplicate thread ids.
 
@@ -56,6 +56,16 @@ Mixpanel CSAT, D1 `FeedbackReport` and Fullscreen recovery are not in the snapsh
 ## D1 capability check
 
 Inspect current schema/migrations and deployed query access first. `FeedbackReport` work existing only in another checkout is not proof of production support. Use the configured read-only D1 query route and inspect table columns before selecting; do not invent column names or treat a missing table/failed query as no feedback. Record screenshot retention separately from report retention, and do not download or expose attachments unless needed for the investigation. Existing CSAT and feature feedback are distinct entry points.
+
+For CSAT requests that gave the team permission to reply by email, use this bounded query with the same read-only D1 query route. The `CSF-…` reference identifies the original rating and comment. Handle email and comments as private support data.
+
+```sql
+SELECT reference, cloudId, accountId, product, score, comment, email, updatedAt
+FROM CsatFollowup
+WHERE status = 'email_given' AND updatedAt >= datetime('now', '-30 days')
+ORDER BY updatedAt DESC
+LIMIT 100;
+```
 
 ## Gather and reconcile
 

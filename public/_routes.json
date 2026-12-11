@@ -16,6 +16,7 @@
     "/api/space-status",
     "/api/license-notice",
     "/api/feedback-report",
+    "/api/csat-followup",
     "/api/targeted-survey",
     "/api/plan-usage",
     "/api/space-license",

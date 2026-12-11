@@ -4,6 +4,7 @@ import CsatBanner from './CsatBanner.vue'
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { CSAT_PENDING_KEY } from '@/utils/csat'
 import { getLocalStorageKey } from '@/utils/window'
+import type { CsatFollowupTransport } from './csatFollowupTransport'
 
 type Story = StoryObj<typeof CsatBanner>
 
@@ -150,5 +151,71 @@ export const DismissedThenUndo: Story = {
       await canvas.findByText(/How's .+ working for you\?/)
     ).toBeVisible()
     await expect(await canvas.findAllByRole('radio')).toHaveLength(5)
+  },
+}
+
+const followup: CsatFollowupTransport = {
+  start: async () => 'CSF-123456789ABC',
+  answer: async () => {},
+}
+
+async function openInitialAsk() {
+  const canvas = within(document.body)
+  await userEvent.click(await canvas.findByRole('radio', { name: /^2 of 5/ }))
+  await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+  await expect(await canvas.findByLabelText('Work email')).toBeVisible()
+  await expect(canvas.getByText("We'll only use it to reply about this feedback.")).toBeVisible()
+  return canvas
+}
+
+export const InitialAsk: Story = {
+  name: '1a · Ask for email',
+  args: { followup },
+  play: async () => { await openInitialAsk() },
+}
+
+export const EmailSaved: Story = {
+  name: '1b · Email saved',
+  args: { followup },
+  play: async () => {
+    const canvas = await openInitialAsk()
+    await userEvent.type(canvas.getByLabelText('Work email'), 'name@example.com{Enter}')
+    await expect(await canvas.findByText("Got it. We'll reply to name@example.com.")).toBeVisible()
+  },
+}
+
+export const ReturnAsk: Story = {
+  name: '2a · Ask once on return',
+  args: { followup, returnAsk: { reference: 'CSF-123456789ABC', product: import.meta.env.PRODUCT_TYPE } },
+  play: async () => {
+    const canvas = within(document.body)
+    const product = import.meta.env.PRODUCT_TYPE === 'diagramly' ? 'Diagramly' : 'ZenUML'
+    await expect(await canvas.findByText(`Last time you said ${product} wasn't working well. Can we email you about it?`)).toBeVisible()
+    await expect(canvas.getByText("We'll only use it to reply about your feedback.")).toBeVisible()
+  },
+}
+
+export const InvalidEmail: Story = {
+  args: { followup },
+  play: async () => {
+    const canvas = await openInitialAsk()
+    await userEvent.type(canvas.getByLabelText('Work email'), 'invalid{Enter}')
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Enter a valid email address.')
+  },
+}
+
+export const SaveError: Story = {
+  args: {
+    followup: {
+      ...followup,
+      answer: async () => { throw new Error('D1 unavailable') },
+    },
+  },
+  play: async () => {
+    const canvas = await openInitialAsk()
+    await userEvent.type(canvas.getByLabelText('Work email'), 'name@example.com')
+    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Could not save. Please try again.')
+    await expect(canvas.getByLabelText('Work email')).toHaveValue('name@example.com')
   },
 }

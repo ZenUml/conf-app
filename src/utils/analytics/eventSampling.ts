@@ -76,33 +76,54 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   searchDiagramsForge: 0,
 };
 
-// --- PR preview builds ------------------------------------------------------
-// pr-dev-environment.yml builds each PR's Forge environment `pr-N` with
-// VITE_APP_VERSION "pr-N-<sha>" and the production Mixpanel token. On
-// 2026-12-10 00:00-21:00 UTC those builds sent 5,520 of the project's 5,568
-// report_macro_metrics events, all category `error`: the PR environment is a
-// Forge DEVELOPMENT environment calling the staging backend, whose
-// metrics-cache answers 403 "Forge environment does not match this backend".
-// The same builds sent 317 magic_layout_feedback_prompt_shown and 278
-// diagram_comment_thread_opened. These names are not sent from a pr- build in
-// any category, errors included. Every other event, and every event from a
-// release build, is unchanged.
-export const PR_PREVIEW_STOP_EVENTS = new Set<string>([
+// --- Preview and CI builds -------------------------------------------------
+// Two build kinds carry the production Mixpanel token but never serve a
+// customer:
+// - pr-dev-environment.yml builds each PR's Forge environment `pr-N` with
+//   VITE_APP_VERSION "pr-N-<sha>"; it is installed on one internal site.
+// - staging-deploy.yml, called by CI with a source ref (PR validation, main
+//   staging validation, benchmarks), builds "ci-<sha>-<variant>" for the
+//   internal staging sites, where E2E tests run.
+// Release builds are "v<version>-<variant>" or the release tag.
+//
+// These names are not sent from a pr- or ci- build in any category, errors
+// included. On 2026-12-10 pr- builds sent 5,520 of the project's 5,568
+// report_macro_metrics (403 errors: a DEVELOPMENT environment calling the
+// staging metrics-cache). In the 24 h to 2026-12-11 04:00 UTC pr- and ci-
+// builds still sent about 1,624 of the interaction events below. ci- builds
+// also stop sending report_macro_metrics, including its ~21 error events per
+// 30 days; test failures there are read from CI output. Every other event
+// (macro_viewed, other errors), and every event from a release build, is
+// unchanged.
+export const PREVIEW_BUILD_STOP_EVENTS = new Set<string>([
   "report_macro_metrics",
   "magic_layout_feedback_prompt_shown",
   "diagram_comment_thread_opened",
+  "macro_authoring_ended",
+  "macro_edit_started",
+  "ai_chat_button_shown",
+  "agent_link_mcp_button_shown",
+  "viewer_more_menu_opened",
+  "magic_view_requested",
+  "magic_view_succeeded",
+  "magic_default_resolved",
+  "magic_availability_checked",
+  "diagram_comment_state_changed",
+  "diagram_comment_posted",
+  "viewport_control_used",
 ]);
 
 /**
- * True when this build is a PR preview build and `name` is one it must not
- * send. Checked first on both browser send paths (trackEvent and
- * trackAnalyticsEvent), before sampling and before the error bypass.
+ * True when this build is a preview or CI build (app version pr- or ci-) and
+ * `name` is one it must not send. Checked first on both browser send paths
+ * (trackEvent and trackAnalyticsEvent), before sampling and before the error
+ * bypass.
  */
 export function isStoppedInPreviewBuild(
   name: string,
   appVersion: string | undefined = import.meta.env.VITE_APP_VERSION,
 ): boolean {
-  return typeof appVersion === "string" && appVersion.startsWith("pr-") && PR_PREVIEW_STOP_EVENTS.has(name);
+  return /^(pr|ci)-/.test(appVersion ?? "") && PREVIEW_BUILD_STOP_EVENTS.has(name);
 }
 
 // macro_viewed stays at rate 1 in the tables above and below: its sampling is

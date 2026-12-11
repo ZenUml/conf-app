@@ -585,6 +585,8 @@ export type AnalyticsEventName =
   // create/edit/publish lifecycle events track persistence outcomes.
   | "markdown_seeded_from_mermaid"
   // macro_viewed: sequence renders also carry diagram_font=plex|fallback (hosted IBM Plex Sans loaded before first render).
+  // Non-empty inline Mermaid and Draw.io also carry initial_scale_ratio,
+  // measured at first layout (1 = natural size), before user zoom.
   | "macro_viewed"
   // Both authoring-start events apply the same iframe-level replay sample before
   // the event is sent. Editor entries must emit the event from the iframe that owns the

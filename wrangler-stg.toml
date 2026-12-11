@@ -62,9 +62,11 @@ migrations_dir = "functions/migrations"
 binding = "CLIENT_INSTALLATION_KV"
 id = "a1252fa9b51f4b87a462413bd4fd2f27"
 
+# Staging bucket, separate from the production `atlassian-events` (same 7-day
+# expiry rule). Staging and PR preview must not write production objects.
 [[ env.production.r2_buckets ]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-stg"
 
 # Dedicated snapshot bucket: the shared EVENT_BUCKET expires every object after
 # 7 days, which cannot satisfy the 90-day macro-count diagnostic history.
@@ -156,7 +158,7 @@ id = "a1252fa9b51f4b87a462413bd4fd2f27"
 
 [[ env.preview.r2_buckets ]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-stg"
 
 [[ env.preview.r2_buckets ]]
 binding = "MACRO_COUNT_SNAPSHOT_BUCKET"

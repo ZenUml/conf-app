@@ -53,6 +53,20 @@ describe('PAGE_CAPTURE_SECRET comes from GitHub Secrets, never Variables', () =>
     expect(run.match(/forge variables set PAGE_CAPTURE_SECRET "\$PAGE_CAPTURE_SECRET" --encrypt/g)).toHaveLength(4);
   });
 
+  // `forge variables set` takes effect only on the next `forge deploy`. Set
+  // after the deploy, the function keeps the old secret until the following
+  // release while Pages already has the new one, and page capture answers 401.
+  it.each([
+    { file: 'staging-deploy.yml', text: staging, forgeStep: 'Set PAGE_CAPTURE_SECRET in Forge Staging', firstDeploy: /- name: Deploy to Forge Staging/ },
+    { file: 'release.yml', text: release, forgeStep: 'Set PAGE_CAPTURE_SECRET in Forge Production', firstDeploy: /- name: Deploy ".*" to Forge Production/ },
+  ])('$file sets PAGE_CAPTURE_SECRET before the first Forge deploy', ({ text, forgeStep, firstDeploy }) => {
+    const setAt = text.indexOf(`- name: ${forgeStep}`);
+    const deployAt = text.search(firstDeploy);
+    expect(setAt).toBeGreaterThan(-1);
+    expect(deployAt).toBeGreaterThan(-1);
+    expect(setAt).toBeLessThan(deployAt);
+  });
+
   it('staging uses only the staging secret and release only the production secret', () => {
     expect(staging).not.toContain('PAGE_CAPTURE_SECRET_PROD');
     expect(release).not.toContain('PAGE_CAPTURE_SECRET_STG');

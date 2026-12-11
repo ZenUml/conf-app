@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  bootstrapForgeViewer: vi.fn(async (_options: { afterLoad: (doc: unknown) => void }) => undefined),
+  bootstrapForgeViewer: vi.fn(async (_options: { backupAfterRender: (doc: unknown) => void }) => undefined),
   ensureDrawioViewerLoaded: vi.fn(async () => undefined),
   whenDrawioMathSettled: vi.fn(async () => true),
   createAttachment: vi.fn(async () => undefined),
@@ -28,11 +28,11 @@ vi.mock('@/utils/guardEditClick', () => ({ guardEditClick: vi.fn(async () => tru
 
 const GRAPH_DOC = { graphXml: '<mxGraphModel math="1"><root/></mxGraphModel>' }
 
-async function viewAfterCaptureDelay(): Promise<void> {
+async function onViewerReady(): Promise<void> {
   await import('./forge-graph-viewer')
   await vi.waitFor(() => expect(h.bootstrapForgeViewer).toHaveBeenCalled())
-  h.bootstrapForgeViewer.mock.calls[0][0].afterLoad(GRAPH_DOC)
-  await vi.advanceTimersByTimeAsync(1500)
+  h.bootstrapForgeViewer.mock.calls[0][0].backupAfterRender(GRAPH_DOC)
+  await Promise.resolve()
 }
 
 describe('Graph viewer backup PNG', () => {
@@ -50,7 +50,7 @@ describe('Graph viewer backup PNG', () => {
     let settle!: (settled: boolean) => void
     h.whenDrawioMathSettled.mockReturnValueOnce(new Promise<boolean>((resolve) => { settle = resolve }))
 
-    await viewAfterCaptureDelay()
+    await onViewerReady()
     expect(h.createAttachment).not.toHaveBeenCalled()
 
     settle(true)
@@ -60,7 +60,7 @@ describe('Graph viewer backup PNG', () => {
   it('skips the PNG and reports it when MathJax never finishes, so a later view can retry', async () => {
     h.whenDrawioMathSettled.mockResolvedValueOnce(false)
 
-    await viewAfterCaptureDelay()
+    await onViewerReady()
 
     await vi.waitFor(() => expect(h.trackEvent).toHaveBeenCalledWith('graph_math_not_ready', 'create_attachment', 'warning'))
     expect(h.createAttachment).not.toHaveBeenCalled()

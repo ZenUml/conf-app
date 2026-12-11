@@ -21,6 +21,7 @@ import GraphPageNav from "@/components/Viewer/GraphPageNav.vue";
 import { decompress } from '@/utils/compress';
 import { trackEvent } from '@/utils/window';
 import { ensureDrawioMathForDocument, ensureDrawioViewerLoaded } from '@/utils/drawio/loadDrawioViewer';
+import { reportDiagramReady } from '@/utils/fullscreenReady';
 import { resolveGraphXml } from '@/utils/graph/boardDocument';
 
 export default {
@@ -101,6 +102,7 @@ export default {
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
         this.loading = false;
+        reportDiagramReady(this.$refs.graphContainer, 'graph', graphXml);
       } catch (error) {
         console.error('Failed to initialize graph viewer:', error);
         this.error = 'Failed to initialize graph';

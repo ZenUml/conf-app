@@ -260,8 +260,8 @@ export default {
         // opens the export dialog, so the dialog's first capture is of a
         // painted diagram rather than an empty container.
         EventBus.$emit('viewerRenderSettled', 'graph');
-        if (!emptyBody && !diagram?.loadError) reportDiagramReady(container, 'graph');
         this.loadExternalIcons(container);
+        if (!emptyBody && !diagram?.loadError) reportDiagramReady(container, 'graph', this.effectiveGraphXml);
       } catch (e) {
         this.graphRendered = false;
         console.error('ForgeGraphViewer: GraphViewer init failed:', e);

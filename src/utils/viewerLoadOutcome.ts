@@ -21,7 +21,7 @@ import type { DiagramAttribution } from '@/model/DiagramAttribution';
  * so the store always holds plain <mxGraphModel> XML regardless of load path.
  *
  * Returns a NEW object when it decompresses, leaving the caller's `doc`
- * reference compressed so afterLoad's compressed_* telemetry still fires on it.
+ * reference compressed so backupAfterRender's compressed_* telemetry still fires on it.
  * No-op for plain XML and for non-graph docs (`compressed` is undefined).
  */
 export function normalizeCompressedGraphDoc(doc: Diagram | undefined): Diagram | undefined {

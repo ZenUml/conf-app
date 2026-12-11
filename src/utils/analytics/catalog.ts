@@ -88,6 +88,7 @@ export type MagicFailureReason =
  * `event_label` `toPng_failed` and `toPng_timeout`. Both keep their name and
  * label, so existing dashboards still count them.
  *
+ *   capture_target  the capture element was missing or could not be inspected
  *   external_icons  the Graph icon proxy did not finish or failed
  *   dom_to_svg      html-to-image could not serialise the node
  *   inline_images   an `<image>` in the capture SVG could not be embedded
@@ -106,6 +107,7 @@ export type MagicFailureReason =
  * `unknown` and the other fields are still sent.
  */
 export type CaptureFailureStage =
+  | "capture_target"
   | "external_icons"
   | "dom_to_svg"
   | "inline_images"

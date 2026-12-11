@@ -1,0 +1,7 @@
+bundle index-6jgysNeG.js 7b62c479736fd2172010685eb86b3aef09f64081
+0 comment in row, skip
+1 {"rest":{"stage":"3","edge":262,"frameR":1040,"kids":[{"c":"BUTTON","l":62,"r":90},{"c":"SPAN","l":96,"r":160},{"c":"viewer-act-more","l":166,"r":194},{"c":"viewer-act-edit","l":200,"r":228},{"c":"viewer-act-fullscreen","l":234,"r":262}]},"placing":{"stage":"3","edge":262,"frameR":1040,"kids":[{"c":"BUTTON","l":96,"r":124},{"c":"SPAN","l":130,"r":194},{"c":"viewer-act-edit","l":200,"r":228},{"c":"viewer-act-comment","l":234,"r":262}]}}
+2 comment in row, skip
+3 comment in row, skip
+4 {"rest":{"stage":"3","edge":262,"frameR":1040,"kids":[{"c":"DIV","l":25,"r":131},{"c":"SPAN","l":137,"r":201},{"c":"viewer-act-more","l":207,"r":235},{"c":"viewer-act-edit","l":241,"r":269}]},"placing":{"stage":"3","edge":262,"frameR":1040,"kids":[{"c":"DIV","l":122,"r":228},{"c":"viewer-act-comment","l":234,"r":262}]}}
+5 comment in row, skip

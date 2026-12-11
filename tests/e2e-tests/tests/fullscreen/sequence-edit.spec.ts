@@ -28,7 +28,7 @@ import {
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor', '@feature:publishing', '@scenario:publishing:fullscreen-editor'] }, () => {
+test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor', '@feature:publishing', '@scenario:publishing:fullscreen-editor', '@interface:inline-viewer', '@scenario:editing:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
 

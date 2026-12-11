@@ -27,6 +27,21 @@
 - UI 的物理位置和来源都重要：原生宏配置与独立全屏编辑器可能都铺满屏幕，但回写权限不同；源码面板、AI 侧栏和嵌套编辑器拥有各自接口 ID。
 - `external-agent` 是机器交互面，`document-export` 是交付输出面；运维三列单独显示。产品变体、图种、用户身份和临时状态是适用条件，不增加矩阵轴。
 
+### 查看器标题栏改动的 E2E 选择
+
+查看器标题栏（`src/components/Viewer/GenericViewer.vue` 的 `.viewer-edge-top` 一行、`src/utils/viewerHeaderLayout.ts`、`OverflowMenu.vue`、`menuKeyboard.ts`、`useMenuPopover.ts`）是 `inline-viewer`、`embedded-viewer` 以及经 GenericViewer 外壳的 AsyncAPI 内联查看器共用的入口行。改动它的 PR 选择下列全部对；点击标题栏 Edit、Fullscreen 或 More 的 spec 都带其中对应的 `@scenario` 标签，因此会被选中：
+
+| 标题栏控件 | 必选的对 | 带该标签的 spec（2026-12-11） |
+|---|---|---|
+| Edit | `editing × inline-viewer` | `fullscreen/{sequence,graph,openapi}-edit`、`fullscreen/draft-only-binding-fork`、`fullscreen/writeback-gate-non-submittable`、`fullscreen/csat-banner`、`insert/edit-graph`、`render/sequence`、`asyncapi/macro-create-edit` |
+| Embed 的 Edit（转到选择器） | `embedding × embedded-viewer` | `render/embed-edit-document-list` |
+| Fullscreen | `fullscreen-navigation × inline-viewer` | `fullscreen/viewer-actions`、`feedback/feedback-report`、`render/openapi` |
+| More → Export PNG | `export-image × inline-viewer` | `fullscreen/viewer-actions` |
+| More → Download debug info | `diagnostic-download × inline-viewer` | `viewer-preview-overflow-menu` |
+| 标题栏缩放 | `viewport-controls × inline-viewer` | 见 F23 |
+
+原因（#1600）：PR #1601 只选了 `inline-viewer` 上的 fullscreen-navigation、export-image、viewport-controls。经 Edit 进入编辑器或选择器的 spec 当时只带目的地的对（如 `diagram-discovery × embed-picker`），所以没有被选中；嵌入宏的 Edit 在合并后的 main 上才失败。新增点击标题栏控件的 spec 时，同样加上表中对应的对。
+
 ## Interface 目录
 
 两个轴允许使用相同 slug：`document-export`、`diagram-locations`、`request-full`、`space-license-admin`。身份由 `feature:`／`interface:` 命名空间决定，不能丢弃前缀后混用；全局唯一要求适用于 Interface 短码。
@@ -1018,7 +1033,7 @@
 
 **交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` G；`page-editor-preview` G。
 
-**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600）**：内联 More 弹层打开时移入 viewer frame 内侧 4 px，frame 比菜单窄时限宽，frame 下方空间不够时限高并在菜单内滚动。stage 仍按 main 的标题规则选；只有实际渲染的标题栏超出宏宽时才逐级处理（每帧测量一次）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`。
+**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600）**：内联 More 弹层打开时移入 viewer frame 内侧 4 px，frame 比菜单窄时限宽，frame 下方空间不够时限高并在菜单内滚动。stage 仍按 main 的标题规则选；只有标题栏各控件的宽度之和超出栏宽时才逐级处理，且在同一次计算里选定（不按帧逐级试探，不读渲染后标题栏的右端位置，所以与 frame 是否比栏宽、标题栏是否被横向滚动、何时点击都无关，#1600 重做）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`；首帧起不再变化、嵌入宏里图比栏宽时 Edit 仍在行内，见 `tests/ui-details/header-settle.spec.ts`。
 
 **代码证据**：[src/utils/viewerHeaderLayout.ts:163](src/utils/viewerHeaderLayout.ts#L163)；[src/components/Viewer/GenericViewer.vue:2029](src/components/Viewer/GenericViewer.vue#L2029)；[src/components/Viewer/GenericViewer.vue:2454](src/components/Viewer/GenericViewer.vue#L2454)；[src/components/Viewer/ForgeEmbedViewer.vue:12](src/components/Viewer/ForgeEmbedViewer.vue#L12)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12)。[src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92)；[src/forge-asyncapi-viewer.ts:155](src/forge-asyncapi-viewer.ts#L155)；[src/forge-asyncapi-viewer.ts:171](src/forge-asyncapi-viewer.ts#L171)；[src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630)；[src/utils/viewerHeaderLayout.ts:165](src/utils/viewerHeaderLayout.ts#L165)；[src/components/Viewer/GenericViewer.vue:607](src/components/Viewer/GenericViewer.vue#L607)。
 

@@ -104,7 +104,7 @@ async function prepareCsatBannerFlow(page: Page): Promise<void> {
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '@variant:full', '@variant:diagramly', '@page-banner', '@fullscreen', '@csat', '@feature:csat', '@interface:page-banner', '@scenario:csat:page-banner'] }, () => {
+test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '@variant:full', '@variant:diagramly', '@page-banner', '@fullscreen', '@csat', '@feature:csat', '@interface:page-banner', '@scenario:csat:page-banner', '@feature:editing', '@interface:inline-viewer', '@scenario:editing:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge, 'pageBanner is Forge-only');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence macro required');
 

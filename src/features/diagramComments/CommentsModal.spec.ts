@@ -109,6 +109,7 @@ describe('CommentsModal', () => {
     const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) } })
     await flushPromises()
     expect(wrapper.find('[data-testid="diagram-comment-composer"]').exists()).toBe(false)
-    expect(wrapper.find('.dcm-frame--placing').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="diagram-comment-card"][aria-label="New comment"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="diagram-comments-list"]').exists()).toBe(true)
   })
 })

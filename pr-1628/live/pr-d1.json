@@ -1,0 +1,114 @@
+[
+  {
+    "lane": "pr",
+    "state": "initial-pending",
+    "rows": [
+      {
+        "reference": "CSF-3BFADFE74B40",
+        "product": "lite",
+        "score": 2,
+        "comment": "CSAT PR 1628 pr 1797030319273 initial",
+        "email": null,
+        "status": "pending_return",
+        "createdAt": "2026-12-11 23:05:31",
+        "updatedAt": "2026-12-11 23:05:31"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "invalid-email-no-write",
+    "rows": [
+      {
+        "reference": "CSF-3BFADFE74B40",
+        "product": "lite",
+        "score": 2,
+        "comment": "CSAT PR 1628 pr 1797030319273 initial",
+        "email": null,
+        "status": "pending_return",
+        "createdAt": "2026-12-11 23:05:31",
+        "updatedAt": "2026-12-11 23:05:31"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "initial-email-given",
+    "rows": [
+      {
+        "reference": "CSF-3BFADFE74B40",
+        "product": "lite",
+        "score": 2,
+        "comment": "CSAT PR 1628 pr 1797030319273 initial",
+        "email": "csat-pr-initial@example.com",
+        "status": "email_given",
+        "createdAt": "2026-12-11 23:05:31",
+        "updatedAt": "2026-12-11 23:05:32"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "return-pending",
+    "rows": [
+      {
+        "reference": "CSF-61A1C0F2398D",
+        "product": "lite",
+        "score": 5,
+        "comment": "CSAT PR 1628 pr 1797030319273 return",
+        "email": null,
+        "status": "pending_return",
+        "createdAt": "2026-12-11 23:05:40",
+        "updatedAt": "2026-12-11 23:05:40"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "return-shown",
+    "rows": [
+      {
+        "reference": "CSF-61A1C0F2398D",
+        "product": "lite",
+        "score": 5,
+        "comment": "CSAT PR 1628 pr 1797030319273 return",
+        "email": null,
+        "status": "return_shown",
+        "createdAt": "2026-12-11 23:05:40",
+        "updatedAt": "2026-12-11 23:05:43"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "forced-failure-no-write",
+    "rows": [
+      {
+        "reference": "CSF-61A1C0F2398D",
+        "product": "lite",
+        "score": 5,
+        "comment": "CSAT PR 1628 pr 1797030319273 return",
+        "email": null,
+        "status": "return_shown",
+        "createdAt": "2026-12-11 23:05:40",
+        "updatedAt": "2026-12-11 23:05:43"
+      }
+    ]
+  },
+  {
+    "lane": "pr",
+    "state": "return-email-given",
+    "rows": [
+      {
+        "reference": "CSF-61A1C0F2398D",
+        "product": "lite",
+        "score": 5,
+        "comment": "CSAT PR 1628 pr 1797030319273 return",
+        "email": "csat-pr-return@example.com",
+        "status": "email_given",
+        "createdAt": "2026-12-11 23:05:40",
+        "updatedAt": "2026-12-11 23:05:44"
+      }
+    ]
+  }
+]

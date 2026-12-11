@@ -415,17 +415,16 @@ describe('isDiagramCommentsEnabled (no request of its own)', () => {
     vi.unstubAllEnvs()
   })
 
-  it('Lite and Diagramly: starts no flag client; the session-replay initialize answers it', async () => {
+  // Defect F (PR #1575): the read no longer waits for the session-replay
+  // initialize, which a repeat view (sampled analytics) may never run. It
+  // starts the iframe's one flag read itself; session replay reuses it.
+  it('Lite and Diagramly: one flag client shared with session replay, without waiting for analytics', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite')
-    let answer: boolean | undefined
-    void isDiagramCommentsEnabled().then(v => { answer = v })
-    await new Promise(r => setTimeout(r, 0))
-    expect(featureFlagsState.instances).toHaveLength(0)
-    expect(answer).toBeUndefined()
-    await getSessionReplayConfig()
-    await new Promise(r => setTimeout(r, 0))
-    expect(answer).toBe(true)
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
     expect(featureFlagsState.instances).toHaveLength(1)
+    await getSessionReplayConfig()
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
   })
 
   it('Full: reads it from the client the license notice already initialized', async () => {

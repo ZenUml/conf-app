@@ -127,10 +127,9 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
  * missing flag or a lookup error means no comments, and the viewer stays
  * exactly as it was. No request of its own (Division decision 2026-12-10):
  * - Full reads it from the client its license notice initializes in every viewer;
- * - Lite and Diagramly read it from the session-replay initialize, which runs
- *   when the iframe sends its first kept analytics event, or, on a repeat view
- *   that sends none, from the answer an earlier view saved for the UTC day
- *   (see readWithSessionReplayFlags).
+ * - Lite and Diagramly use the answer an earlier view saved for the UTC day;
+ *   without one, the iframe's single flag read, shared with session replay
+ *   (see readWithSessionReplayFlags). It never waits for an analytics event.
  */
 export async function isDiagramCommentsEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return false

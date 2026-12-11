@@ -15,8 +15,8 @@
  *
  * Fail-closed: any init/context error, the standalone (non-Forge) dev
  * environment, and a flag that does not exist all evaluate to 0% (`checkFlag`
- * default false). No memoization: the caller (`_initMixpanel`) runs once per
- * iframe load, so Console changes apply on the next iframe mount.
+ * default false). One read per iframe load, shared with the flags below, so
+ * Console changes apply on the next iframe mount.
  */
 
 import { getContext } from '@/model/globals/forgeGlobal';
@@ -64,25 +64,29 @@ async function defaultCreateClient(): Promise<FlagClient> {
 const OFF: SessionReplayConfig = { percent: 0, source: 'off' };
 
 /**
- * Flags answered by the session-replay initialize, so they cost no request of
- * their own: the viewer already downloads the flag configuration here once per
- * iframe (#1575, Division decision 2026-12-10: one combined read). An iframe that
- * never initializes analytics never gets an answer; callers treat that as off.
+ * Flags answered by the same flag-configuration download as session replay, so
+ * an iframe makes at most one read (#1575, Division decision 2026-12-10: one
+ * combined read). Whichever asks first (the session-replay initialize on the
+ * first kept analytics event, or a flag reader) starts the read; the other
+ * waits for the same one.
  */
 const PIGGYBACK_FLAGS = ['diagram-comments-enabled'] as const;
 type PiggybackFlag = (typeof PIGGYBACK_FLAGS)[number];
-let publishAnswers: (answers: Partial<Record<PiggybackFlag, boolean>>) => void = () => {};
-let answers = new Promise<Partial<Record<PiggybackFlag, boolean>>>((resolve) => { publishAnswers = resolve; });
+type Answers = Partial<Record<PiggybackFlag, boolean>>;
 
 /**
  * The answers are also kept for the UTC day, per site, in the app origin's
- * localStorage. A repeat view of a macro sends no kept analytics event
- * (macro_viewed repeats are sampled at 1%), so it never initializes; it reads
- * the answer an earlier view saved today instead of making a request of its
- * own. A new UTC day ignores the saved answer, so the first view of the day
- * reads the flag again: turning the flag on or off reaches readers by the next
- * UTC day at the latest (Division decision 2026-12-10). Only a successful
- * evaluation is saved.
+ * localStorage. A repeat view of a macro uses the answer an earlier view saved
+ * today and makes no read at all. A new UTC day ignores the saved answer, so
+ * the first view of the day reads the flag again: turning the flag on or off
+ * reaches readers by the next UTC day at the latest (Division decision
+ * 2026-12-10). Only a successful evaluation is saved.
+ *
+ * Defect F (PR #1575): a view without a saved answer used to wait for its own
+ * session-replay initialize, which a repeat view (macro_viewed repeats are
+ * sampled at 1%) usually never runs, so comments stayed off until the next
+ * UTC day. Such a view now reads the flag itself; the read never depends on
+ * an analytics event.
  */
 const FLAGS_OF_DAY_PREFIX = 'zenuml.flagsOfDay';
 type DayStorage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
@@ -103,19 +107,19 @@ function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
-function readDayAnswers(cloudId: string, deps?: DayDeps): Partial<Record<PiggybackFlag, boolean>> | null {
+function readDayAnswers(cloudId: string, deps?: DayDeps): Answers | null {
   try {
     const storage = deps?.storage === undefined ? defaultDayStorage() : deps.storage;
     const raw = storage?.getItem(`${FLAGS_OF_DAY_PREFIX}:${cloudId}`);
     if (!raw) return null;
-    const record = JSON.parse(raw) as { d?: string; f?: Partial<Record<PiggybackFlag, boolean>> };
+    const record = JSON.parse(raw) as { d?: string; f?: Answers };
     return record?.d === utcDay((deps?.clock ?? Date.now)()) && record.f ? record.f : null;
   } catch {
     return null;
   }
 }
 
-function saveDayAnswers(cloudId: string, flags: Partial<Record<PiggybackFlag, boolean>>, deps?: DayDeps): void {
+function saveDayAnswers(cloudId: string, flags: Answers, deps?: DayDeps): void {
   try {
     const storage = deps?.storage === undefined ? defaultDayStorage() : deps.storage;
     storage?.setItem(`${FLAGS_OF_DAY_PREFIX}:${cloudId}`, JSON.stringify({ d: utcDay((deps?.clock ?? Date.now)()), f: flags }));
@@ -124,41 +128,36 @@ function saveDayAnswers(cloudId: string, flags: Partial<Record<PiggybackFlag, bo
   }
 }
 
-export async function readWithSessionReplayFlags(
-  name: PiggybackFlag,
-  deps?: DayDeps & { getForgeContext?: () => Promise<{ cloudId?: string } | undefined> },
-): Promise<boolean> {
-  try {
-    const cloudId = (await (deps?.getForgeContext ?? getContext)())?.cloudId;
-    const saved = cloudId ? readDayAnswers(cloudId, deps) : null;
-    if (saved && name in saved) return saved[name] === true;
-  } catch {
-    // No context: wait for this iframe's own initialize.
-  }
-  return answers.then((all) => all[name] === true);
-}
-
-export function resetSessionReplayFlagsForTests(): void {
-  answers = new Promise((resolve) => { publishAnswers = resolve; });
-}
-
-export async function getSessionReplayConfig(deps?: DayDeps & {
+type ReadDeps = DayDeps & {
   createClient?: () => Promise<FlagClient>;
   getForgeContext?: () => Promise<{ cloudId?: string; accountId?: string; environmentType?: string } | undefined>;
-}): Promise<SessionReplayConfig> {
+};
+
+interface FlagRead {
+  /** Session replay is targeted at this install. */
+  full: boolean;
+  answers: Answers;
+}
+
+/** This iframe's one flag-configuration read, shared by every caller. */
+let flagRead: Promise<FlagRead> | null = null;
+
+function readFlagsOnce(deps?: ReadDeps): Promise<FlagRead> {
+  flagRead ??= evaluateFlags(deps);
+  return flagRead;
+}
+
+async function evaluateFlags(deps?: ReadDeps): Promise<FlagRead> {
   let client: FlagClient | undefined;
   try {
     const context = await (deps?.getForgeContext ?? getContext)();
     const cloudId = context?.cloudId;
-    if (!cloudId) {
-      // Fail-closed: without a cloudId there is no install to target
-      // (standalone dev, or an unexpected context shape). The Custom UI context
-      // has NO `installContext` field — the install ARI is constructed from
-      // cloudId and passed as an ATTRIBUTE, with accountId as the bucketing
-      // identifier (verified live on lite-dev, 2026-06-10).
-      publishAnswers({});
-      return OFF;
-    }
+    // Fail-closed: without a cloudId there is no install to target
+    // (standalone dev, or an unexpected context shape). The Custom UI context
+    // has NO `installContext` field — the install ARI is constructed from
+    // cloudId and passed as an ATTRIBUTE, with accountId as the bucketing
+    // identifier (verified live on lite-dev, 2026-06-10).
+    if (!cloudId) return { full: false, answers: {} };
 
     client = await (deps?.createClient ?? defaultCreateClient)();
     await client.initialize(
@@ -170,14 +169,12 @@ export async function getSessionReplayConfig(deps?: DayDeps & {
     );
 
     const flagClient = client;
-    const flags = Object.fromEntries(PIGGYBACK_FLAGS.map((name) => [name, flagClient.checkFlag(name, false)]));
-    saveDayAnswers(cloudId, flags, deps);
-    publishAnswers(flags);
-    return flagClient.checkFlag(FULL_FLAG, false) ? { percent: 100, source: 'targeted' } : OFF;
+    const answers = Object.fromEntries(PIGGYBACK_FLAGS.map((name) => [name, flagClient.checkFlag(name, false)])) as Answers;
+    saveDayAnswers(cloudId, answers, deps);
+    return { full: flagClient.checkFlag(FULL_FLAG, false), answers };
   } catch (e) {
     console.debug('[session-replay] off: evaluation failed', e);
-    publishAnswers({});
-    return OFF;
+    return { full: false, answers: {} };
   } finally {
     try {
       client?.shutdown();
@@ -185,4 +182,23 @@ export async function getSessionReplayConfig(deps?: DayDeps & {
       // shutdown is best-effort cleanup
     }
   }
+}
+
+export async function readWithSessionReplayFlags(name: PiggybackFlag, deps?: ReadDeps): Promise<boolean> {
+  try {
+    const cloudId = (await (deps?.getForgeContext ?? getContext)())?.cloudId;
+    const saved = cloudId ? readDayAnswers(cloudId, deps) : null;
+    if (saved && name in saved) return saved[name] === true;
+  } catch {
+    // No context: the read below fails closed on its own.
+  }
+  return (await readFlagsOnce(deps)).answers[name] === true;
+}
+
+export function resetSessionReplayFlagsForTests(): void {
+  flagRead = null;
+}
+
+export async function getSessionReplayConfig(deps?: ReadDeps): Promise<SessionReplayConfig> {
+  return (await readFlagsOnce(deps)).full ? { percent: 100, source: 'targeted' } : OFF;
 }

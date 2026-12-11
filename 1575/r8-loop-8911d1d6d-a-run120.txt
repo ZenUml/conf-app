@@ -1,0 +1,6 @@
+   Duration  223.75s (transform 82.52s, setup 10.04s, collect 100.70s, tests 104.42s, environment 6.41s, prepare 433ms)
+   × GenericViewer license notice (Lite, per-site enforcement) > shows nothing for malformed enforcement 9484ms
+ FAIL  src/components/Viewer/GenericViewer.spec.ts > GenericViewer license notice (Lite, per-site enforcement) > shows nothing for malformed enforcement
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯

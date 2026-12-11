@@ -1,0 +1,13 @@
+Unchanged attribution code, against the same base
+
+correct row: archive=current-test-site, instance refreshed=false
+stale row: archive=stale-test-site, instance refreshed=false
+no row: archive=unknown_atlassian_domain, instance refreshed=false
+      Tests  3 failed (3)
+
+Revised attribution at eb8f01917
+
+correct row: archive=current-test-site, instance refreshed=true
+no row: archive=current-test-site, instance refreshed=true
+stale row: archive=current-test-site, instance refreshed=true
+      Tests  3 passed (3)

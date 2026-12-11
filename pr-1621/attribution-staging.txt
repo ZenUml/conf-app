@@ -1,0 +1,9 @@
+PR STAGING PREVIEW | Candidate 173ac39 | PR head eb8f01917
+
+2026-12-11T13:11:35.568+00:00 Confluence page update HTTP 200, version 5
+Staging receiver HTTP 200, instance refresh logged.
+Staging archive matched page_updated and exact version 5.
+D1 and archive attribution match the internal site: true
+Archive contains no page title field or synthetic title value: true
+Matching Lite staging archive records inspected: 1
+AtlassianInstance maps the signed tenant to the internal site: true

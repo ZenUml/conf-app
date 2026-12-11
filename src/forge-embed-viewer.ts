@@ -16,6 +16,7 @@ import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentI
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { AnalyticsProperties } from '@/utils/analytics/types';
 import { attributionFromCustomContent } from '@/model/DiagramAttribution';
+import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 
 const AUTOCONVERT_ANALYTICS_PROPS = {
   feature_area: 'macro',
@@ -88,6 +89,12 @@ export async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
     console.log('loadDiagram - customContent', loaded.customContent, 'recoveredFromOrphan?', loaded.recoveredFromOrphanId);
     doc = loaded.customContent?.value;
     attribution = attributionFromCustomContent(loaded.customContent);
+    // Which version this reader sees: a diagram comment records it, so a pin
+    // placed before the diagram was edited is drawn as edited or follows its element.
+    if (loaded.customContent) {
+      rememberLoadedCustomContentVersion(customContentId, loaded.customContent.version?.number);
+      rememberLoadedCustomContentVersion(loaded.customContent.id, loaded.customContent.version?.number);
+    }
     if (loaded.recoveredFromOrphanId && doc) {
       doc.recoveredFromOrphan = true;
       doc.recoveredFromOrphanId = loaded.recoveredFromOrphanId;

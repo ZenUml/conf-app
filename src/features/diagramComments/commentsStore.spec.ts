@@ -427,3 +427,60 @@ describe('read-only reader (no comment permission)', () => {
     expect(store.canReply).toBe(false)
   })
 })
+
+describe('element pins (item 279)', () => {
+  const ANCHOR = '&ek=zs&ea=key1&eo=20,50'
+
+  it('posts the element anchor with the position and version', async () => {
+    const fake = confluence([])
+    const store = createCommentsStore(setup())
+    await store.load()
+    store.startPlacing()
+    store.placeAt({ x: 25, y: 60, anchor: { kind: 'zs', key: 'key1', ox: 20, oy: 50 } })
+    await store.postThread('On this message', null)
+    const posted = fake.writes.find(w => w.url === '/wiki/api/v2/footer-comments')
+    const href = JSON.parse(posted.body.body.value).content.at(-1).content[0].marks[0].attrs.href as string
+    const params = new URL(href).searchParams
+    expect([params.get('px'), params.get('py'), params.get('dv'), params.get('ek'), params.get('ea'), params.get('eo')]).toEqual(['25', '60', '4', 'zs', 'key1', '20,50'])
+    expect(track).toHaveBeenCalledWith('diagram_comment_posted', expect.objectContaining({ has_pin: true, has_element_anchor: true }))
+  })
+
+  it.each([
+    ['same version: drawn at its stored position, nothing to look up', '&px=10&py=20&dv=4', undefined, { at: { x: 10, y: 20 }, follow: false, staleReason: null }],
+    ['newer version, element found: drawn on it, solid', '&px=10&py=20&dv=3', { x: 30, y: 40, certain: true }, { at: { x: 30, y: 40 }, follow: true, staleReason: null }],
+    ['newer version, element changed or gone: amber at the stored position', '&px=10&py=20&dv=3', null, { at: { x: 10, y: 20 }, follow: true, staleReason: 'element' }],
+    ['newer version, not looked up yet: amber at the stored position', '&px=10&py=20&dv=3', undefined, { at: { x: 10, y: 20 }, follow: true, staleReason: 'element' }],
+    ['newer version, identical twins: amber on the first match', '&px=10&py=20&dv=3', { x: 30, y: 40, certain: false }, { at: { x: 30, y: 40 }, follow: true, staleReason: 'twin' }],
+  ])('%s', async (_name, query, located, expected) => {
+    confluence([thread('1', '9', `${query}${ANCHOR}`)])
+    const store = createCommentsStore(setup())
+    await store.load()
+    if (located !== undefined) store.state.located['1'] = located
+    const view = store.view.value[0]
+    expect({ at: view.at, follow: view.follow, staleReason: view.staleReason }).toEqual(expected)
+    expect(view.stale).toBe(expected.staleReason !== null)
+    // The stored pin is unchanged: Copy link keeps the stored fallback.
+    expect(view.pin).toMatchObject({ x: 10, y: 20, anchor: { kind: 'zs', key: 'key1' } })
+  })
+
+  it('a position pin on a newer version is amber as before, whatever was looked up', async () => {
+    confluence([thread('1', '9', '&px=10&py=20&dv=3')])
+    const store = createCommentsStore(setup())
+    await store.load()
+    store.state.located['1'] = { x: 30, y: 40, certain: true }
+    expect(store.view.value[0]).toMatchObject({ at: { x: 10, y: 20 }, follow: false, staleReason: 'version' })
+  })
+
+  it('moving an element pin to empty space clears its anchor; onto an element replaces it', async () => {
+    const fake = confluence([thread('1', '9', `&px=10&py=10&dv=3${ANCHOR}`)])
+    const store = createCommentsStore(setup())
+    await store.load()
+    store.select('1')
+    store.state.moving = true
+    store.placeAt({ x: 40, y: 45 })
+    await vi.waitFor(() => expect(fake.property()?.value.threads['1']?.pin).toEqual({ x: 40, y: 45, dv: 4 }))
+    store.state.moving = true
+    store.placeAt({ x: 50, y: 55, anchor: { kind: 'zp', key: 'B', ox: 50, oy: 50 } })
+    await vi.waitFor(() => expect(fake.property()?.value.threads['1']?.pin).toEqual({ x: 50, y: 55, dv: 4, anchor: { kind: 'zp', key: 'B', ox: 50, oy: 50 } }))
+  })
+})

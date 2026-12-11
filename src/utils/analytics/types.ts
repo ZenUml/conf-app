@@ -798,6 +798,9 @@ export type AnalyticsProperties = {
   comment_kind?: 'thread' | 'reply';
   // diagram_comment_posted (thread): the thread has a pin on the diagram.
   has_pin?: boolean;
+  // diagram_comment_posted (thread): the pin is on a diagram element and follows
+  // it after edits (item 279; ZenUML only so far). Never the element's key or text.
+  has_element_anchor?: boolean;
   // diagram_comment_state_changed / state_change_failed.
   state_change?: 'resolved' | 'reopened' | 'pin_moved';
   // diagram_added_to_page: which step produced a 'forbidden' or 'failed'

@@ -39,7 +39,15 @@
     </p>
 
     <div v-if="thread?.stale && store.setup.pins" class="dc-stale" role="note" data-testid="diagram-comment-stale">
-      <template v-if="thread.staleReason === 'layout'">
+      <template v-if="thread.staleReason === 'element'">
+        <strong>The pinned element changed or is gone</strong>
+        The pin stays where it was placed.
+      </template>
+      <template v-else-if="thread.staleReason === 'twin'">
+        <strong>Diagram edited after this comment</strong>
+        The pinned element appears more than once; the pin may be on another copy.
+      </template>
+      <template v-else-if="thread.staleReason === 'layout'">
         <strong>Placed in the {{ thread.pin?.refined ? 'Refined' : 'Original' }} layout</strong>
         Switch layout to see where this pin points.
       </template>

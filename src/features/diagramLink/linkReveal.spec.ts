@@ -20,7 +20,7 @@ vi.mock('@/utils/byline/revealDiagram', () => {
   };
 });
 
-import { diagramLink, linkedThreadNonce, linkRevealKey, readDiagramLink, revealFromDiagramLink } from './linkReveal';
+import { diagramLink, linkedThreadNonce, linkRevealKey, readDiagramLink, readPinPosition, revealFromDiagramLink } from './linkReveal';
 
 const PAGE = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title';
 const LOCAL = '084ea729-4599-4c7f-bc8e-3886998274b3';
@@ -160,6 +160,21 @@ describe('pin data in the link', () => {
     expect(readDiagramLink(href)).toEqual({ diagramId: '9', nonce: 'abc', pin: { x: 10, y: 20, dv: 3 } });
   });
 
+  it('round-trips an element anchor, any text in its key included', () => {
+    const anchor = { kind: 'zs', key: '{"p":[[-1,"async","A","B","A->B: ping & 100% /x?#",0]],"c":1,"g":0,"gc":1}', ox: 12.345, oy: 50 };
+    const href = diagramLink(PAGE, { ...base, pin: { x: 10, y: 20, dv: 3, anchor } });
+    expect(readDiagramLink(href)?.pin).toEqual({ x: 10, y: 20, dv: 3, anchor: { ...anchor, ox: 12.35 } });
+  });
+
+  it('reads a pin without an anchor, or with an incomplete one, as a position pin', () => {
+    const at = `${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc&px=10&py=20&dv=3`;
+    expect(readDiagramLink(at)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&eo=5,5`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B&eo=5`)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+    expect(readDiagramLink(`${at}&ek=zp&ea=B&eo=5,5`)?.pin).toEqual({ x: 10, y: 20, dv: 3, anchor: { kind: 'zp', key: 'B', ox: 5, oy: 5 } });
+  });
+
   it('reads parameters in any order', () => {
     const href = `${PAGE}?py=20&zn=abc&dv=3&zenumlLocal=${LOCAL}&px=10&zenumlDiagram=9`;
     expect(readDiagramLink(href)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
@@ -202,5 +217,22 @@ describe('linkedThreadNonce', () => {
     expect(linkedThreadNonce(url, 'other')).toBeNull();
     expect(linkedThreadNonce(PAGE, LOCAL)).toBeNull();
     expect(linkedThreadNonce(undefined, LOCAL)).toBeNull();
+  });
+});
+
+// A moved pin is stored in the page property and read back through
+// readPinPosition; an element pin must keep its anchor there, or it stops
+// following its element after the first Move pin.
+describe('readPinPosition: element anchor', () => {
+  const anchor = { kind: 'zs', key: '{"p":[[0,"sync","A","B","",0]],"c":1,"g":0,"gc":1}', ox: 40, oy: 55 };
+
+  it('keeps a valid anchor', () => {
+    expect(readPinPosition({ x: 10, y: 20, dv: 3, anchor })).toEqual({ x: 10, y: 20, dv: 3, anchor });
+  });
+
+  it('drops an anchor that is incomplete or out of range', () => {
+    expect(readPinPosition({ x: 10, y: 20, anchor: { kind: 'zs', key: 'k', ox: 140, oy: 5 } })).toEqual({ x: 10, y: 20 });
+    expect(readPinPosition({ x: 10, y: 20, anchor: { kind: 'zs', ox: 1, oy: 5 } })).toEqual({ x: 10, y: 20 });
+    expect(readPinPosition({ x: 10, y: 20, anchor: 'zs' })).toEqual({ x: 10, y: 20 });
   });
 });

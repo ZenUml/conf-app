@@ -75,12 +75,15 @@ import ThreadCard from './ThreadCard.vue';
 import type { CommentsStore, ViewThread } from './commentsStore';
 import { CARD_SIZE, COMMENTS_SIDEBAR_ID, LIST_MIN_MACRO_WIDTH, SMALL_MACRO } from './constants';
 import { boxOf, contains, drawingBox, findDiagramSurface, placeCard, toClient, toPercent, type Box, type DiagramSurface } from './pinGeometry';
+import { anchorOf, pointOn, type ElementAnchors } from './elementAnchor';
 import { avatarColour, initials } from './ui';
 import { bringIntoView, unlessFullyVisible } from './bringIntoView';
 import type { ModalView } from './commentsModal';
 
 const props = defineProps<{
   store: CommentsStore;
+  /** The diagram type's element anchors; without them every pin is a position pin. */
+  anchors?: ElementAnchors;
   /** Open panel F (the Forge modal). Supplied by the mount so stories can stub it. */
   openModal: (view: ModalView) => void;
   openInConfluence: (commentId: string | null) => void;
@@ -128,9 +131,26 @@ function measure() {
   }
   contentBox.value = surface ? (surface.byShapes ? drawingBox(surface) : boxOf(surface.content)) : null;
   clipBox.value = surface ? boxOf(surface.clip) : null;
+  if (contentBox.value) locateElementPins(contentBox.value);
   room.value = { width: window.innerWidth, height: window.innerHeight };
   sidebar.value = room.value.width >= LIST_MIN_MACRO_WIDTH ? document.getElementById(COMMENTS_SIDEBAR_ID) : null;
   edgeTab.value = !!document.querySelector('#zenuml-feedback-host .feedback-edge');
+}
+
+/** Find the element of each element pin on a newer diagram version, as a share of the drawing. */
+function locateElementPins(content: Box) {
+  if (!props.anchors || content.width <= 0 || content.height <= 0) return;
+  for (const thread of store.view.value) {
+    if (!thread.follow || thread.resolved || thread.elsewhere) continue;
+    const anchor = thread.pin!.anchor!;
+    const found = props.anchors.find(anchor);
+    const point = found && pointOn(found.element, anchor);
+    const next = found && point
+      ? { x: ((point.x - content.left) / content.width) * 100, y: ((point.y - content.top) / content.height) * 100, certain: found.certain }
+      : null;
+    const id = thread.root.id;
+    if (JSON.stringify(store.state.located[id] ?? null) !== JSON.stringify(next) || !(id in store.state.located)) store.state.located[id] = next;
+  }
 }
 
 function schedule() {
@@ -148,7 +168,7 @@ const visiblePins = computed(() => {
   const clip = clipBox.value;
   if (!content || !clip) return [];
   return store.pinned.value
-    .map(thread => ({ thread, ...toClient(content, thread.pin!) }))
+    .map(thread => ({ thread, ...toClient(content, thread.at!) }))
     .filter(pin => contains(clip, pin));
 });
 
@@ -166,7 +186,7 @@ const cardThread = computed<ViewThread | null>(() => {
 const anchor = computed(() => {
   if (store.state.draftPin) return draftPoint.value;
   const thread = cardThread.value;
-  return thread && contentBox.value ? toClient(contentBox.value, thread.pin!) : null;
+  return thread && contentBox.value ? toClient(contentBox.value, thread.at!) : null;
 });
 
 // The real card height: a stale notice or a long thread makes it taller than CARD_SIZE.
@@ -288,7 +308,7 @@ watch(
     if (store.state.draftPin) {
       const pin = store.state.draftPin;
       store.stopPlacing();
-      props.openModal({ kind: 'compose', pin: { x: pin.x, y: pin.y } });
+      props.openModal({ kind: 'compose', pin: { x: pin.x, y: pin.y, ...(pin.anchor ? { anchor: pin.anchor } : {}) } });
     } else if (cardThread.value) {
       const id = cardThread.value.root.id;
       store.select(null);
@@ -359,7 +379,10 @@ function onClick(event: MouseEvent) {
   event.preventDefault();
   event.stopPropagation();
   const at = contentBox.value && toPercent(contentBox.value, event.clientX, event.clientY);
-  if (at) store.placeAt(at);
+  if (!at) return;
+  // On an element the pin also keeps the element, so it can follow it after an edit.
+  const hit = event.target instanceof Element ? props.anchors?.anchorAt(event.target) : null;
+  store.placeAt(hit ? { ...at, anchor: anchorOf(hit, boxOf(hit.element), event.clientX, event.clientY) } : at);
 }
 
 function isTyping(target: EventTarget | null) {
@@ -459,6 +482,8 @@ function overlap(a: Box, b: Box): Box | null {
 }
 
 watch(framing, on => document.documentElement.classList.toggle('dc-placing', on));
+// New comments or a moved pin: find their elements again.
+watch(() => [store.state.threads, store.state.threadState], schedule);
 // While the list is open beside the diagram, the edge buttons (Comment, Report
 // a bug) stay narrow: widened on hover they covered the list's right side.
 watch(() => !!sidebar.value && store.state.listOpen, on => document.documentElement.classList.toggle('dc-list-open', on), { immediate: true });

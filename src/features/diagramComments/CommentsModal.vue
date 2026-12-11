@@ -68,6 +68,7 @@ import { avatarColour, initials } from './ui';
 const props = defineProps<{ context: CommentsModalContext; requestPicture?: typeof requestSnapshot }>();
 
 const store = createCommentsStore(props.context.setup, 'modal');
+store.state.located = props.context.located ?? {};
 const snapshot = ref<DiagramSnapshot | null>(null);
 const snapshotFailed = ref(false);
 const composing = ref(props.context.view.kind === 'compose' && store.canComment);
@@ -88,7 +89,7 @@ const pins = computed(() => {
   const name = (id: string) => store.state.users.get(id)?.displayName ?? '';
   const list = store.pinned.value.map(thread => ({
     id: thread.root.id,
-    ...at(thread.pin!.x, thread.pin!.y),
+    ...at(thread.at!.x, thread.at!.y),
     text: initials(name(thread.root.authorId)),
     colour: avatarColour(thread.root.authorId),
     label: `Comment by ${name(thread.root.authorId)}`,

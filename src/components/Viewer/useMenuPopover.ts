@@ -1,10 +1,10 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { MENU_ITEM_SELECTOR, handleMenuKeydown, shouldAlignMenuStart } from './menuKeyboard'
+import { MENU_ITEM_SELECTOR, handleMenuKeydown, measureMenuFit, type MenuFit } from './menuKeyboard'
 
 /**
  * Open/close controller for the viewer header menus (OverflowMenu "More"):
  * document click-outside + Escape listeners, first-item focus
- * and start-alignment on open, and the two close flavours.
+ * and a fit inside the viewer frame on open, and the two close flavours.
  *
  * - `close()` closes and returns focus to the trigger (Escape, an item picked).
  * - `dismiss()` closes without moving focus (Tab, a click elsewhere).
@@ -14,7 +14,8 @@ import { MENU_ITEM_SELECTOR, handleMenuKeydown, shouldAlignMenuStart } from './m
  */
 export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
   const open = ref(false)
-  const alignStart = ref(false)
+  // Sideways shift, width cap and height cap that keep the popover inside the frame.
+  const fit = ref<MenuFit>({ shift: 0, maxWidth: null, maxHeight: null })
   const containerRef = ref<HTMLElement | null>(null)
   const triggerRef = ref<HTMLElement | null>(null)
   const menuRef = ref<HTMLElement | null>(null)
@@ -23,9 +24,9 @@ export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
     if (open.value) return
     open.value = true
     emit('opened')
-    alignStart.value = false
+    fit.value = { shift: 0, maxWidth: null, maxHeight: null }
     nextTick(() => {
-      alignStart.value = shouldAlignMenuStart(menuRef.value)
+      fit.value = measureMenuFit(menuRef.value)
       containerRef.value?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus()
     })
   }
@@ -74,5 +75,5 @@ export function useMenuPopover(emit: (event: 'opened' | 'closed') => void) {
     document.removeEventListener('keydown', onDocKeyDown)
   })
 
-  return { open, alignStart, containerRef, triggerRef, menuRef, toggle, openMenu, close, dismiss, onMenuKeydown }
+  return { open, fit, containerRef, triggerRef, menuRef, toggle, openMenu, close, dismiss, onMenuKeydown }
 }

@@ -1,0 +1,30 @@
+# Diagramly production, samplePageBackfillFn, since 2026-12-09T12:47:00Z
+# Only outcome lines shown. Site/installation IDs, context and invocation IDs removed.
+2026-12-09T12:50:52.846Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T12:53:24.967Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T12:55:52.985Z {"event": "sample_page_skipped", "reason": "holdout", "trigger": "backfill"}
+2026-12-09T18:43:24.258Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T18:43:24.426Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T18:46:22.186Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T18:49:23.738Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T18:50:51.967Z {"event": "sample_page_skipped", "reason": "existing_usage", "trigger": "backfill"}
+2026-12-09T18:54:44.860Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-09T18:55:23.634Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T00:43:23.460Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T00:43:24.011Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T00:43:25.047Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T00:50:54.033Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T00:53:23.008Z {"event": "sample_page_skipped", "reason": "existing_usage", "trigger": "backfill"}
+2026-12-10T06:43:23.277Z {"event": "sample_page_skipped", "reason": "existing_usage", "trigger": "backfill"}
+2026-12-10T06:50:53.273Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T06:50:53.870Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T12:43:24.045Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+2026-12-10T12:43:24.432Z {"event": "sample_page_skipped", "reason": "no_space", "trigger": "backfill"}
+
+# Counts, across all fetched outcome and lifecycle lines
+sample_page_backfill_noop flag_off 47
+sample_page_backfill_invoked - 20
+sample_page_skipped no_space 16
+sample_page_skipped holdout 1
+sample_page_skipped existing_usage 3
+sample_page_backfill_noop marker 18

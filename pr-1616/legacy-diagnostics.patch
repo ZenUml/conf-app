@@ -1,0 +1,18 @@
+--- sample-page-space.js
++++ sample-page-space.js
+@@ -132,6 +132,7 @@
+     .filter((c) => c.editors >= MIN_EDITORS)
+     .sort((a, b) => b.editors - a.editors || b.pages - a.pages || Number(a.spaceId) - Number(b.spaceId))
+     .slice(0, MAX_LOOKUP);
++  console.log(JSON.stringify({ tag: 'legacy-rank', pagesSeen: seen, spacesWithEditors: editors.size, maxDistinctEditors: Math.max(0, ...[...editors.values()].map(e => e.authors.size)), ranked: ranked.length }));
+   if (ranked.length === 0) return none;
+ 
+   const ids = ranked.map((c) => c.spaceId).join(',');
+@@ -142,6 +143,7 @@
+     const s = byId.get(c.spaceId);
+     return s && s.status === 'current' && TEAM_SPACE_TYPES.has(s.type);
+   });
++  console.log(JSON.stringify({ tag: 'legacy-eligible', ranked: ranked.length, returned: byId.size, eligible: eligible.length, types: [...byId.values()].map(s => s.type) }));
+   for (const c of eligible.slice(0, MAX_PERMISSION_CHECKS)) {
+     if (!(await groupCanRead(c.spaceId))) continue;
+     const s = byId.get(c.spaceId);

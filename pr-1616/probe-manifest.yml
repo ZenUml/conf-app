@@ -1,0 +1,18 @@
+app:
+  id: ari:cloud:ecosystem::app/01ede8b1-4e88-451a-b9ef-89eeef93afaf
+  runtime:
+    name: nodejs24.x
+modules:
+  scheduledTrigger:
+    - key: backfill-space-probe-schedule
+      function: backfill-space-probe
+      interval: fiveMinute
+  function:
+    - key: backfill-space-probe
+      handler: index.run
+permissions:
+  scopes:
+    - write:page:confluence
+    - read:page:confluence
+    - read:space:confluence
+    - read:space.permission:confluence

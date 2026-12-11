@@ -1,0 +1,175 @@
+[
+  {
+    "build": "candidate",
+    "mode": "mermaid-state",
+    "records": [
+      {
+        "phase": "inline-1",
+        "items": [
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      },
+      {
+        "phase": "inline-2",
+        "items": [
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "ready",
+            "propertyVersion": 2
+          }
+        ]
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "inlineMermaid",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ],
+    "terminalWriteAborted": false,
+    "signals": [
+      {
+        "phase": "inline-1",
+        "ms": 14728,
+        "what": "png-property-request",
+        "method": "POST",
+        "state": "generating",
+        "kind": "fetch"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 14832,
+        "what": "png-property-response",
+        "method": "POST",
+        "state": "generating",
+        "http": 200
+      },
+      {
+        "phase": "inline-1",
+        "ms": 15717,
+        "what": "png-property-request",
+        "method": "PUT",
+        "state": "ready",
+        "kind": "fetch"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 15859,
+        "what": "png-property-response",
+        "method": "PUT",
+        "state": "ready",
+        "http": 200
+      }
+    ],
+    "buildMarkers": [
+      "a957b97"
+    ]
+  },
+  {
+    "build": "main",
+    "mode": "mermaid-fault",
+    "records": [
+      {
+        "phase": "inline-1",
+        "items": [
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "generating",
+            "propertyVersion": 1
+          }
+        ]
+      },
+      {
+        "phase": "inline-2",
+        "items": [
+          {
+            "label": "inlineMermaid",
+            "attachment": {
+              "bytes": 4696,
+              "version": 1,
+              "mediaType": "image/png"
+            },
+            "state": "generating",
+            "propertyVersion": 1
+          }
+        ]
+      }
+    ],
+    "cleanup": [
+      {
+        "fixture": "inlineMermaid",
+        "customContent": 404
+      },
+      {
+        "page": 204,
+        "readTrashed": 403
+      }
+    ],
+    "terminalWriteAborted": true,
+    "signals": [
+      {
+        "phase": "inline-1",
+        "ms": 16128,
+        "what": "png-property-request",
+        "method": "POST",
+        "state": "generating",
+        "kind": "fetch"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 16238,
+        "what": "png-property-response",
+        "method": "POST",
+        "state": "generating",
+        "http": 200
+      },
+      {
+        "phase": "inline-1",
+        "ms": 17339,
+        "what": "png-property-request",
+        "method": "PUT",
+        "state": "ready",
+        "kind": "fetch"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 17340,
+        "what": "aborted-terminal-write"
+      },
+      {
+        "phase": "inline-1",
+        "ms": 17340,
+        "what": "png-property-response",
+        "method": "PUT",
+        "state": "ready",
+        "http": null
+      }
+    ],
+    "buildMarkers": [
+      "6ad5114"
+    ]
+  }
+]

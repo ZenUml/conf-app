@@ -1,0 +1,181 @@
+{
+  "build": "candidate",
+  "mode": "math",
+  "records": [
+    {
+      "phase": "first",
+      "items": [
+        {
+          "label": "MathEmbed",
+          "attachment": {
+            "bytes": 4996,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        }
+      ]
+    },
+    {
+      "phase": "second",
+      "items": [
+        {
+          "label": "MathEmbed",
+          "attachment": {
+            "bytes": 4996,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        }
+      ]
+    }
+  ],
+  "signals": [
+    {
+      "phase": "first",
+      "ms": 3586,
+      "what": "math-request",
+      "asset": "startup.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4457,
+      "what": "math-request-release",
+      "asset": "startup.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4502,
+      "what": "math-request",
+      "asset": "core.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4533,
+      "what": "math-request",
+      "asset": "svg.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4534,
+      "what": "math-request",
+      "asset": "tex.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4534,
+      "what": "math-request",
+      "asset": "asciimath.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4534,
+      "what": "math-request",
+      "asset": "safe.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4597,
+      "what": "math-request",
+      "asset": "svg.js"
+    },
+    {
+      "phase": "first",
+      "ms": 4647,
+      "what": "backup-entered",
+      "text": "MATH LABEL",
+      "target": true
+    },
+    {
+      "phase": "first",
+      "ms": 5014,
+      "what": "math-dom",
+      "mathNodes": 1,
+      "text": "MATH LABEL \u00a0",
+      "visible": true
+    },
+    {
+      "phase": "first",
+      "ms": 6840,
+      "what": "download",
+      "status": 200,
+      "type": "image/png"
+    },
+    {
+      "phase": "second",
+      "ms": 2593,
+      "what": "math-request",
+      "asset": "startup.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3465,
+      "what": "math-request-release",
+      "asset": "startup.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3486,
+      "what": "math-request",
+      "asset": "core.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3511,
+      "what": "math-request",
+      "asset": "svg.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3511,
+      "what": "math-request",
+      "asset": "tex.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3512,
+      "what": "math-request",
+      "asset": "asciimath.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3512,
+      "what": "math-request",
+      "asset": "safe.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3531,
+      "what": "math-request",
+      "asset": "svg.js"
+    },
+    {
+      "phase": "second",
+      "ms": 3559,
+      "what": "backup-entered",
+      "text": "MATH LABEL",
+      "target": true
+    }
+  ],
+  "cleanup": [
+    {
+      "fixture": "MathEmbed",
+      "customContent": 404
+    },
+    {
+      "page": 204,
+      "readTrashed": 403
+    }
+  ],
+  "views": [],
+  "resolvedBuild": {
+    "bundle": "index-PXUWqEM4.js",
+    "expectedVersionFound": true,
+    "expectedMergeFound": true
+  },
+  "firstPngSha": "a0b962e3baaa41602a732ea4bed0d21066ce531f6bfb2e552b7a737096f48c81",
+  "secondPngSha": "a0b962e3baaa41602a732ea4bed0d21066ce531f6bfb2e552b7a737096f48c81"
+}

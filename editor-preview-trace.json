@@ -1,0 +1,131 @@
+{
+  "build": "candidate",
+  "mode": "page-editor",
+  "records": [
+    {
+      "phase": "before",
+      "items": [
+        {
+          "label": "EditPreviewAPI",
+          "attachment": null,
+          "state": null,
+          "propertyVersion": null
+        },
+        {
+          "label": "EditPreviewGraph",
+          "attachment": null,
+          "state": null,
+          "propertyVersion": null
+        }
+      ]
+    },
+    {
+      "phase": "page-editor",
+      "items": [
+        {
+          "label": "EditPreviewAPI",
+          "attachment": {
+            "bytes": 22224,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        },
+        {
+          "label": "EditPreviewGraph",
+          "attachment": {
+            "bytes": 5598,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "phase": "page-editor",
+      "ms": 8549,
+      "host": "api-js.mixpanel.com",
+      "path": "/track/",
+      "method": "POST",
+      "rows": [
+        {
+          "event": "macro_viewed",
+          "fixture": "EditPreviewAPI",
+          "app_commit": "e09a7a1",
+          "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+          "macro_type": "openapi",
+          "label": "",
+          "error": ""
+        }
+      ],
+      "status": 200
+    },
+    {
+      "phase": "page-editor",
+      "ms": 8566,
+      "host": "api-js.mixpanel.com",
+      "path": "/track/",
+      "method": "POST",
+      "rows": [
+        {
+          "event": "macro_viewed",
+          "fixture": "EditPreviewGraph",
+          "app_commit": "e09a7a1",
+          "app_version": "pr-1622-0f2cda48d749044ff469c54045d508126467d0ef",
+          "macro_type": "graph",
+          "label": "",
+          "error": ""
+        }
+      ],
+      "status": 200
+    }
+  ],
+  "signals": [
+    {
+      "phase": "page-editor",
+      "ms": 1044,
+      "what": "editor-document",
+      "status": 200,
+      "editorRoute": true
+    },
+    {
+      "phase": "page-editor",
+      "ms": 1136,
+      "what": "page-editor-mounted"
+    },
+    {
+      "phase": "page-editor",
+      "ms": 3460,
+      "what": "backup-entered",
+      "text": "EditPreviewAPI\n 1.0.0 \nOAS 3.0\ndefault\nGET\n/EditPreviewAPI",
+      "target": true
+    },
+    {
+      "phase": "page-editor",
+      "ms": 3500,
+      "what": "backup-entered",
+      "text": "EditPreviewGraph",
+      "target": true
+    }
+  ],
+  "cleanup": [
+    {
+      "fixture": "EditPreviewAPI",
+      "customContent": 404
+    },
+    {
+      "fixture": "EditPreviewGraph",
+      "customContent": 404
+    },
+    {
+      "page": 204,
+      "readTrashed": 403
+    }
+  ],
+  "views": []
+}

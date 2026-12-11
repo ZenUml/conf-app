@@ -46,7 +46,7 @@ export const SAVE_FAILURE_NOTICE_COPY: Record<NoticeKind, NoticeCopy> = {
   'load-failed': {
     title: "Couldn't open the saved diagram",
     body: 'This diagram was saved before, but it could not be loaded now.',
-    line: 'Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later.',
+    line: 'Publish is turned off, so the saved diagram is not replaced with an empty one. The page keeps the diagram it has. Close the editor and try again later. If the diagram was deleted, remove this macro from the page and insert a new one.',
     actions: [
       { id: 'close-editor', label: 'Close editor' },
       { id: 'retry', label: 'Try again' },

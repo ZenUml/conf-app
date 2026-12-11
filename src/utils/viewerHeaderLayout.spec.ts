@@ -326,7 +326,8 @@ describe('viewerHeaderLayout', () => {
     it('comments do not change the title stages or the stage cap', () => {
       expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(2)
       expect(maxHeaderStage({ ...GRAPH_COMMENTS, hasSource: true })).toBe(3)
-      expect(overflowStageCap(GRAPH_COMMENTS)).toBe(overflowStageCap({ ...GRAPH_COMMENTS, comments: undefined }))
+      const noComments = { ...GRAPH_COMMENTS, comments: undefined }
+      expect(overflowStageCap(GRAPH_COMMENTS)).toBe(overflowStageCap(noComments))
     })
 
     // #1575 x #1601: the Comment entry is the first control to move into More,

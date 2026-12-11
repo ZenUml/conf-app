@@ -25,3 +25,16 @@ describe('syncTooltip: refused', () => {
     expect(syncTooltip({ state: 'refused', operation: 'create' } as any)).toEqual({ icon: 'not-synced', title: 'Not synced', body: "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback." });
   });
 });
+
+describe('syncTooltip: no page edit permission (#1604)', () => {
+  it('says the user can no longer edit the page, that the change is kept here, and how to copy it; never "will retry"', () => {
+    const t = syncTooltip({ state: 'no_edit_permission', operation: 'update' } as any);
+    expect(t).toEqual({
+      icon: 'not-synced',
+      title: 'No edit permission',
+      body: "You no longer have permission to edit this page. Your unsynced change is kept in this browser. Click to copy its source.",
+      action: 'copy-source',
+    });
+    expect(JSON.stringify(t)).not.toMatch(/retry/i);
+  });
+});

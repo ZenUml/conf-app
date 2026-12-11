@@ -131,7 +131,10 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
   it('does NOT fail the save when uploadSnapshot throws — records snapshot_create_failed instead', async () => {
     const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
     mockBuildSnapshot.mockReturnValue(snapshot);
-    mockUploadSnapshot.mockRejectedValue(new Error('boom'));
+    mockUploadSnapshot.mockImplementation(async (_pageId, _snapshot, progress) => {
+      progress.sameNameRecoveryOutcome = 'no_match';
+      throw new Error('boom');
+    });
 
     const result = await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
 
@@ -141,6 +144,8 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
       surface: 'editor',
       snapshot_trigger: 'save',
       custom_content_id: 'mocked_custom_content_id',
+      attachment_name: 'zenuml-mocked_custom_content_id.json',
+      snapshot_recovery_outcome: 'no_match',
       failure_reason: expect.stringContaining('boom'),
     }));
     // The pre-existing save success analytics must still fire — a snapshot

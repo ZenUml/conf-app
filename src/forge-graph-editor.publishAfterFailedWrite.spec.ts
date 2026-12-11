@@ -93,6 +93,19 @@ describe('Graph editor: Publish after a failed content write', { timeout: 30_000
     expect(copies()).toEqual([]);
   });
 
+  it.each([true, false])('no page edit permission (local-first %s): editor open, plain message, nothing kept or committed', async (flagOn) => {
+    h.flagOn = flagOn;
+    const { NoPageEditPermissionError, NO_PAGE_EDIT_PERMISSION_MESSAGE } = await import('@/features/titleDraft/canEdit');
+    h.saveToPlatform.mockRejectedValue(new NoPageEditPermissionError());
+    const save = await saveGraphAndExit();
+    expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: NO_PAGE_EDIT_PERMISSION_MESSAGE }));
+    expect(h.emit).not.toHaveBeenCalledWith('save-refused');
+    expect(h.emit).not.toHaveBeenCalledWith('save-failed-transient');
+    expect(copies()).toEqual([]);
+  });
+
   it('no local copy can be kept: editor open, P3a notice (Figma 03.09), no toast', async () => {
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Server'), { status: 503 }));
     const original = Storage.prototype.setItem;

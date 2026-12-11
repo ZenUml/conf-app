@@ -27,6 +27,7 @@ import {forgeRequest, type ForgeRequestOptions} from '@/utils/requestUtil';
 import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
+import { WRITE_CONTAINER_ID, assertCanEditPageForWrite, customContentWritePageId, isCustomContentWrite } from '@/features/titleDraft/canEdit';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
@@ -666,7 +667,8 @@ export default class ApWrapper2 {
       },
       "version": {
         "number": versionNumber
-      }
+      },
+      [WRITE_CONTAINER_ID]: customContentContainerId(content),
     });
 
     try {
@@ -711,6 +713,7 @@ export default class ApWrapper2 {
       title: sanitizedBody.title || current.title,
       body: { value: JSON.stringify(sanitizedBody), representation: 'raw' },
       version: { number: versionNumber },
+      [WRITE_CONTAINER_ID]: customContentContainerId(current),
     };
     try {
       const response = await this.request(`/api/v2/custom-content/${current.id}`, 'PUT', data);
@@ -1774,6 +1777,12 @@ export default class ApWrapper2 {
    * @param data Request body data (optional)
    */
   async request(url: string, type: string = 'GET', data: any = undefined): Promise<any> {
+    // #1604: every write of diagram content (create, update, background sync,
+    // delete) passes here. Ask about the page the write names first; a "no"
+    // throws NoPageEditPermissionError and nothing is sent.
+    if (isCustomContentWrite(url, type)) {
+      await assertCanEditPageForWrite(customContentWritePageId(data), forgeGlobal.forgeContext?.accountId);
+    }
     return await forgeRequest(`/wiki${url}`, type, data);
   }
 

@@ -220,6 +220,22 @@ describe('viewerHeaderLayout', () => {
       expect(new Set(oneMoved)).toEqual(new Set(['fullscreen']))
     })
 
+    // Conf App division decision (#1608): a control stays in the row only if
+    // it is fully inside the frame on main. Live on main, the 3-column 2-page
+    // Graph embed (195 px) has Edit at x 171-199, 4 px past the edge; it may
+    // move into More, after Fullscreen.
+    it('moves Edit into More when, with Fullscreen gone, it would still end 4 px past a clipping frame', () => {
+      const model = { ...GRAPH_EMBED.model, zoom: false }
+      const fixed = CHROME + 50
+      const column = fixed + controlsWidth(model, 3, measureLabel, 1) - 12 - 4
+      const got = row({ title: '', model }, column, true)
+      expect(got.stage).toBe(3)
+      expect(spillOrder(model).slice(0, got.spill)).toEqual(['fullscreen', 'edit'])
+      // Four pixels wider and Edit is fully inside: it stays.
+      const wider = row({ title: '', model }, column + 4, true)
+      expect(spillOrder(model).slice(0, wider.spill)).toEqual(['fullscreen'])
+    })
+
     it('where main\'s row fits, both frame kinds give main\'s row', () => {
       expect(row(SEQUENCE_EMBED, 760, true)).toEqual(row(SEQUENCE_EMBED, 760, false))
     })

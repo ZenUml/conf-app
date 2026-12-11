@@ -252,7 +252,7 @@
                 </template>
               </OverflowMenu>
               <!-- Also disabled while a title rename PUT is in flight: the modal would boot on the pre-rename body and its later save would reinstate the old title. -->
-              <button v-if="showEdit && !isFullscreenMode" :disabled="!!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine }">
+              <button v-if="showEdit && !isFullscreenMode" :disabled="editPending || !!editDisabledReason || isSavingRename" :title="editDisabledReason || 'Edit'" @click="edit" aria-label="Edit" :aria-hidden="editPending ? 'true' : undefined" :tabindex="editPending ? -1 : undefined" class="viewer-btn-ghost viewer-act-edit" :class="{ 'viewer-act-edit--pinned': diagram?.titleDraftPristine, 'viewer-act-edit--pending': editPending }">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="viewer-icon">
                   <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                 </svg>
@@ -538,7 +538,8 @@ import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
 import { mcpButtonVariant, MCP_BUTTON_LABEL } from '@/composables/agentLink/mcpButtonExperiment'
-import { canEditPage, canEditPageCached } from '@/features/titleDraft/canEdit'
+import { cachedPageEditPermission, canEditPage, canEditPageCached } from '@/features/titleDraft/canEdit'
+const EDIT_HOLD_MS = 1_500
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
 import LinkStatusChip from '@/components/AgentLink/LinkStatusChip.vue'
 import LiveBadge from '@/components/AgentLink/LiveBadge.vue'
@@ -720,6 +721,8 @@ export default {
     // True once the Forge context answered, so a missing accountId means an
     // anonymous viewer rather than "not known yet".
     accountResolved: false,
+    // M3: Edit waits for the page edit answer at most this long, then shows.
+    editHoldExpired: false,
     retryOutcomeEmitted: false,
     // Inline title rename (see the title control in the template). The draft
     // lives here, not in the store, so a cancelled or failed rename never
@@ -948,6 +951,11 @@ export default {
     editBlockedByPermission() {
       return this.pageEditPermission === 'no' || (this.accountResolved && !this.currentAccountId);
     },
+    // No answer yet and the 1.5 s hold has not run out: Edit keeps its place
+    // (so nothing moves when it appears) but is hidden and cannot be clicked.
+    editPending() {
+      return !!this.pageEditPermissionQuery && this.pageEditPermission === null && !this.editHoldExpired;
+    },
     // What the page edit permission check needs: a known account and page,
     // on a surface that can offer Edit. Null otherwise (nothing to ask).
     pageEditPermissionQuery() {
@@ -1004,7 +1012,7 @@ export default {
     // account resolves asynchronously, so the control appears once it has.
     canRename() {
       if (this.hideEdit || this.isFullscreenMode || this.isEmbedded || this.isLoadFailed) return false;
-      if (this.editBlockedByPermission) return false;
+      if (this.editBlockedByPermission || this.editPending) return false;
       if (this.diagramType !== DiagramType.Sequence && this.diagramType !== DiagramType.Mermaid) return false;
       if (!this.magicIdentityReady || !this.currentAccountId) return false;
       if (!this.isCustomContent || !this.diagram?.id) return false;
@@ -1226,6 +1234,14 @@ export default {
       immediate: true,
       async handler(query) {
         if (!query || this.pageEditPermission !== null) return;
+        // A cached answer applies at once; otherwise Edit is held back until
+        // the answer arrives or 1.5 s pass (then it shows: fail open).
+        const cached = cachedPageEditPermission(query.pageId, query.accountId);
+        if (cached) {
+          this.pageEditPermission = cached;
+          return;
+        }
+        setTimeout(() => { this.editHoldExpired = true; }, EDIT_HOLD_MS);
         const answer = await canEditPageCached(query.pageId, query.accountId, { ask: canEditPage });
         if (!this.connectMcpUnmounted) this.pageEditPermission = answer;
       },
@@ -2109,6 +2125,7 @@ export default {
       openUrl(SUPPORT_PORTAL_URL);
     },
     edit() {
+      if (this.editPending) return;
       trackEvent('edit', 'click', 'editing');
       EventBus.$emit('edit');
     },
@@ -3573,4 +3590,5 @@ export default {
 }
 .generic--source-panel-open .viewer-frame--fullscreen .viewer-btn-label,
 .generic--source-panel-open .viewer-frame--fullscreen .viewer-version-long { display: none; }
+.viewer-act-edit--pending { visibility: hidden; }
 </style>

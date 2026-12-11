@@ -12,7 +12,7 @@ import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from '@/utils/an
 import { isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import globals from '@/model/globals'
 import forgeRuntime, { openUrl } from '@/model/globals/forgeGlobal'
-import { canEditPage } from '@/features/titleDraft/canEdit'
+import { canEditPage, resetPageEditPermissionForTest } from '@/features/titleDraft/canEdit'
 import { persistSession } from '@/composables/agentLink/sessionHandoff'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import ExportModal from '@/components/ExportModal/ExportModal.vue'
@@ -1485,6 +1485,7 @@ describe('GenericViewer (chrome-less)', () => {
       previousContext = forgeRuntime.forgeContext
       previousWindowGlobal = (window as any).forgeGlobal
       vi.mocked(canEditPage).mockReset()
+      resetPageEditPermissionForTest()
       store.commit('updateDiagramType', DiagramType.Sequence)
     })
     afterEach(() => {
@@ -1523,12 +1524,50 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
     })
 
-    it('keeps Edit while the check is still pending', async () => {
+    // M3: with no cached answer, Edit keeps its place but is hidden and
+    // cannot be clicked until the answer arrives, at most 1.5 s.
+    const isHeldBack = (wrapper: any) => {
+      const btn = wrapper.find('.viewer-act-edit')
+      return btn.exists() && btn.classes().includes('viewer-act-edit--pending') && btn.attributes('disabled') !== undefined
+    }
+
+    it('holds Edit back (place kept, not clickable) while the check is pending, then shows it on "yes"', async () => {
       signIn('acct-1')
-      vi.mocked(canEditPage).mockReturnValue(new Promise(() => {}))
+      let answer!: (v: 'yes') => void
+      vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
       const wrapper = mountViewer()
       await flushPromises()
+      expect(isHeldBack(wrapper)).toBe(true)
+      answer('yes')
+      await flushPromises()
       expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(isHeldBack(wrapper)).toBe(false)
+    })
+
+    it('shows Edit after 1.5 s when the check has not answered (fails open)', async () => {
+      vi.useFakeTimers()
+      try {
+        signIn('acct-1')
+        vi.mocked(canEditPage).mockReturnValue(new Promise(() => {}))
+        const wrapper = mountViewer()
+        await flushPromises()
+        expect(isHeldBack(wrapper)).toBe(true)
+        await vi.advanceTimersByTimeAsync(1_500)
+        expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+        expect(isHeldBack(wrapper)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a cached "yes" shows Edit at once, with no request', async () => {
+      signIn('acct-1')
+      localStorage.setItem('zenuml.canEditPage:42:acct-1', JSON.stringify({ v: 'yes', at: Date.now() }))
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(isHeldBack(wrapper)).toBe(false)
+      expect(canEditPage).not.toHaveBeenCalled()
     })
 
     it('hides Edit for a viewer without an account, without asking', async () => {

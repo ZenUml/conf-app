@@ -7,7 +7,7 @@ import {
   canEditPage,
   customContentWritePageId,
   isCustomContentWrite,
-  resetWriteAnswersForTest,
+  resetPageEditPermissionForTest,
   WRITE_CONTAINER_ID,
   canEditPageCached,
 } from './canEdit'
@@ -54,7 +54,7 @@ describe('canEditPageCached', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
-    resetWriteAnswersForTest()
+    resetPageEditPermissionForTest()
   })
 
   it('asks once per page and account within a day, then asks again', async () => {
@@ -71,27 +71,36 @@ describe('canEditPageCached', () => {
     expect(ask).toHaveBeenCalledTimes(3)
   })
 
-  it('keeps a "no" for the rest of this session', async () => {
-    const ask = vi.fn(() => Promise.resolve('no' as const))
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('no')
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('no')
-    expect(ask).toHaveBeenCalledTimes(1)
-  })
+  // Each macro iframe of one page view shares the page load (its start time);
+  // a reload is a new load.
+  const LOAD = 5_000_000
 
-  it('asks again once when the cached "no" is from an earlier session', async () => {
+  it('trusts a "no" only within the same page load; a reload asks again (M1)', async () => {
     const ask = vi.fn<() => Promise<'yes' | 'no' | 'unknown'>>().mockResolvedValueOnce('no').mockResolvedValueOnce('yes')
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('no')
-    sessionStorage.clear() // a new browser session
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('yes')
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('yes')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD })).toBe('no')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD + 800 })).toBe('no') // another macro of the same view
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD + 60_000 })).toBe('yes') // reload after access was granted
     expect(ask).toHaveBeenCalledTimes(2)
   })
 
-  it('never caches "unknown"', async () => {
+  it('keeps "unknown" only for the same page load', async () => {
     const ask = vi.fn(() => Promise.resolve('unknown' as const))
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('unknown')
-    expect(await canEditPageCached('42', 'acct', { ask })).toBe('unknown')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD })).toBe('unknown')
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD })).toBe('unknown')
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(await canEditPageCached('42', 'acct', { ask, load: LOAD + 60_000 })).toBe('unknown')
     expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('macros asking at the same time share one request (M4)', async () => {
+    let release!: (v: 'no') => void
+    const ask = vi.fn(() => new Promise<'no'>((r) => { release = r }))
+    const answers = Promise.all(Array.from({ length: 10 }, () => canEditPageCached('42', 'acct', { ask, load: LOAD })))
+    await Promise.resolve()
+    release('no')
+    expect(await answers).toEqual(Array(10).fill('no'))
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 
   it('reads nothing from the old experiment key', async () => {
@@ -107,7 +116,7 @@ describe('assertCanEditPageForWrite', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
-    resetWriteAnswersForTest()
+    resetPageEditPermissionForTest()
   })
 
   it('refuses a viewer without an account', async () => {
@@ -146,7 +155,7 @@ describe('the shared write gate', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
-    resetWriteAnswersForTest()
+    resetPageEditPermissionForTest()
   })
 
   it('knows which requests write diagram content', () => {

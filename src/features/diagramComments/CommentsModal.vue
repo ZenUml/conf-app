@@ -71,6 +71,12 @@ const store = createCommentsStore(props.context.setup, 'modal');
 const snapshot = ref<DiagramSnapshot | null>(null);
 const snapshotFailed = ref(false);
 const composing = ref(props.context.view.kind === 'compose' && store.canComment);
+// The composer owns the pin the macro sent from the moment it shows: a Post
+// before the first read of the comments ends still carries px/py (round 10).
+if (composing.value && props.context.view.kind === 'compose') {
+  store.startPlacing();
+  if (props.context.view.pin) store.placeAt(props.context.view.pin);
+}
 
 const placing = computed(() => store.state.placing || store.state.moving);
 const selectedAtPin = computed(() => {
@@ -159,10 +165,6 @@ onMounted(async () => {
   const view = props.context.view;
   // The viewer counted the click that opened this modal.
   if (view.kind === 'thread') store.select(view.threadId, { counted: true });
-  if (view.kind === 'compose' && store.canComment) {
-    store.startPlacing();
-    if (view.pin) store.placeAt(view.pin);
-  }
 });
 </script>
 

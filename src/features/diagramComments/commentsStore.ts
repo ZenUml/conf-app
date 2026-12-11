@@ -266,6 +266,9 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
         label: `On diagram: ${setup.diagramTitle}${pin ? ' · view at pin' : ''}`,
       },
     });
+    // The modal's composer is live before its first read ends: a slower first
+    // read must not replace the read that shows this comment.
+    writes++;
     try {
       const outcome = await postDiagramComment(setup.host, setup.diagramId, nonce, adf);
       if (outcome.kind !== 'posted') {

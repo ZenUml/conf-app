@@ -74,6 +74,42 @@ describe('CommentsModal', () => {
     expect(wrapper.get('[data-testid="diagram-comment-thread"]').text()).toContain('Is this idempotent?')
   })
 
+  // Round 10 (PR #1575, 197 px): a reader who typed and posted as soon as the
+  // modal's text box appeared saved a comment without px/py, so it had no pin
+  // after reload. The modal set the draft pin only after its first read of the
+  // comments. The pin the macro sent is the composer's from the moment it opens.
+  it('a comment posted while the first read is still running keeps the pin it was opened with', async () => {
+    request.mockClear()
+    confluence()
+    const serve = request.getMockImplementation()!
+    let releaseRead!: () => void
+    const held = new Promise<void>(resolve => { releaseRead = resolve })
+    let posted = false
+    // The first read answers with what Confluence held before the Post, and
+    // only after the Post and its own read have finished.
+    request.mockImplementation(async (url: string, method: string, body?: any) => {
+      if (method === 'POST') posted = true
+      if (posted) return serve(url, method, body)
+      const before = await (await serve(url, method, body)).json()
+      const copy = JSON.parse(JSON.stringify(before))
+      await held
+      return res(200, copy)
+    })
+    const context: CommentsModalContext = { setup, view: { kind: 'compose', pin: { x: 40, y: 40 } }, token: 't' }
+    const wrapper = mount(CommentsModal, { props: { context, requestPicture: () => new Promise<never>(() => {}) } })
+    await wrapper.get('[data-testid="diagram-comment-input"]').setValue('Posted at once')
+    await wrapper.get('[data-testid="diagram-comment-composer"]').trigger('submit')
+    await flushPromises()
+    const post = request.mock.calls.find(([url, method]) => url === '/wiki/api/v2/footer-comments' && method === 'POST')
+    expect(post).toBeDefined()
+    const href = JSON.stringify(post![2]).match(/zenumlDiagram=[^"\\]*/)![0]
+    expect(href).toContain('px=40')
+    expect(href).toContain('py=40')
+    releaseRead()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="diagram-comment-thread"]').text()).toContain('Posted at once')
+  })
+
   // N14 (round-2 user test): Cancel in the composer left an empty list in the
   // modal, a dead end. The modal was opened to write one comment; Cancel ends it.
   it('Cancel in the composer closes the modal', async () => {

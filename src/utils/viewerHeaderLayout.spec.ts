@@ -6,10 +6,10 @@ import {
   moreMenuItems,
   overflowStageCap,
   overflowSteps,
+  pickOverflowLevel,
   pickHeaderStage,
   resolveOverflow,
   spillOrder,
-  stepOverflow,
   visibleTitleChars,
   type HeaderModel,
   type HeaderStage,
@@ -110,28 +110,29 @@ describe('viewerHeaderLayout', () => {
       expect(resolveOverflow(MERMAID, 0, 2)).toEqual({ stage: 2, spill: 0 })
     })
 
-    it('steps one level up while the measured row overflows, and records the column it failed at', () => {
-      expect(stepOverflow({ level: 0, max: 4, fits: false, column: 199, failedAt: {} })).toEqual({ level: 1, failedAt: { 0: 199 } })
-      expect(stepOverflow({ level: 4, max: 4, fits: false, column: 150, failedAt: {} })).toEqual({ level: 4, failedAt: {} })
+    it('keeps main\'s row when its widths fit, whatever else is wide', () => {
+      // #1600 redo: an embed's frame grew past the column with a wide diagram
+      // and the old loop read that as an overflowing row. Only widths count.
+      expect(pickOverflowLevel(MERMAID, 0, () => true)).toEqual({ level: 0, stage: 0, spill: 0 })
     })
 
-    it('leaves a row that fits at level 0 exactly as main has it', () => {
-      expect(stepOverflow({ level: 0, max: 4, fits: true, column: 199, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
+    it('picks the lowest level that fits in one pass, stages before controls', () => {
+      // Graph at main's stage 2 fits only once Connect MCP and Edit have moved.
+      const tried: string[] = []
+      const fitsAt = (stage: number, spill: number) => { tried.push(`${stage}/${spill}`); return stage === 3 && spill >= 1 }
+      expect(pickOverflowLevel(GRAPH_MCP, 2, fitsAt)).toEqual({ level: 2, stage: 3, spill: 1 })
+      expect(tried).toEqual(['2/0', '3/0', '3/1'])
     })
 
-    it('tries one level down only when the column is wider than where that level overflowed', () => {
-      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 221, failedAt: { 1: 221 } })).toEqual({ level: 2, failedAt: { 1: 221 } })
-      expect(stepOverflow({ level: 2, max: 4, fits: true, column: 260, failedAt: { 1: 221 } })).toEqual({ level: 1, failedAt: { 1: 221 } })
-      // Never tried below (first layout came in at a level): try it.
-      expect(stepOverflow({ level: 1, max: 4, fits: true, column: 300, failedAt: {} })).toEqual({ level: 0, failedAt: {} })
+    it('moves everything that can move when nothing fits; More stays', () => {
+      expect(pickOverflowLevel(GRAPH_MCP, 2, () => false)).toEqual({ level: 4, stage: 3, spill: 3 })
     })
 
-    it('settles: down-step that overflows goes back up and is not retried at the same column', () => {
-      let s = { level: 1, failedAt: {} as Record<number, number> }
-      s = stepOverflow({ ...s, max: 4, fits: true, column: 260 }) // try level 0
-      s = stepOverflow({ ...s, max: 4, fits: false, column: 260 }) // it overflows
-      expect(s).toEqual({ level: 1, failedAt: { 0: 260 } })
-      expect(stepOverflow({ ...s, max: 4, fits: true, column: 260 })).toEqual(s)
+    it('gives the same answer from any starting row: it has no state', () => {
+      const fitsAt = (stage: number, spill: number) => spill >= 2
+      const first = pickOverflowLevel({ ...MERMAID, zoom: true }, 3, fitsAt)
+      expect(pickOverflowLevel({ ...MERMAID, zoom: true }, 3, fitsAt)).toEqual(first)
+      expect(first).toEqual({ level: 2, stage: 3, spill: 2 })
     })
 
     it('takes each moved control out of the row width, the zoom group by its measured width', () => {

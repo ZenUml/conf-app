@@ -1523,6 +1523,19 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/const root = this\.\$refs\.viewerRoot;[\s\S]*?headerResizeObserver\.observe\(root\)/)
     })
 
+    // #1600 redo: on an embed page the fit-content frame grew past the column
+    // with a wide diagram; the row's right edge then always read as past the
+    // column and Edit, Fullscreen and zoom left for More, so E2E could not find
+    // Edit. A focused control can also scroll the clipped row. The decision
+    // reads widths only, in one pass, with no per-frame loop state.
+    it('decides the header row from widths, never from where the rendered row ends', () => {
+      const body = source.slice(source.indexOf('    updateHeaderStage() {'), source.indexOf('    moreMenuZoom(label) {'))
+      expect(body).toContain('pickOverflowLevel(')
+      expect(body).not.toMatch(/getBoundingClientRect\(\)\.(right|left)/)
+      expect(body).not.toMatch(/scheduleHeaderLayout\(false\)/)
+      expect(source).not.toMatch(/headerOverflow\b|stepOverflow/)
+    })
+
     // lite-stg, 2026-10-02: a squeezed row wrapped "Connect to Agent" onto two lines. The title
     // truncates instead.
     it('lets the title give way rather than squeezing the buttons', () => {

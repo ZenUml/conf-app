@@ -1705,6 +1705,19 @@ export const StagedHeaderGraphPagesZoom: Story = {
   `, { DiagramViewportToolbar }),
 }
 
+/**
+ * Embed macro whose diagram is wider than the page column (#1600 redo): the
+ * fit-content frame grows past the column, as the Lite staging embed page
+ * "Order Service (Demonstration only)" does. The header fits the column, so
+ * no control may leave the row.
+ */
+export const StagedHeaderEmbedWideContent: Story = {
+  name: 'Staged header — embed, diagram wider than the column',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE, moduleKey: 'zenuml-embed-macro' })],
+  render: (args: Args) => renderStagedColumn(args, `<div style="width: 1100px; height: 160px; background: repeating-linear-gradient(90deg, #F9FAFB 0 40px, #F3F4F6 40px 80px);"></div>${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
 /** The More (⋯) menu open: the former bottom-pill actions, then debug info.
  *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */
 export const StagedHeaderMoreMenuOpen: Story = {

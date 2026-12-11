@@ -164,18 +164,17 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
 enableAutoUnmount(afterEach)
 
 const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
-type ViewerWrapper = ReturnType<typeof mountViewer>
 
 // The bottom pill is gone (staged header, 2026-10): its actions live in the
 // header More (⋯) menu. Opens it and returns the menu item with that label.
-async function openMoreMenu(wrapper: ViewerWrapper) {
+async function openMoreMenu(wrapper: ReturnType<typeof mount>) {
   await wrapper.find('.viewer-act-more .overflow-menu-trigger').trigger('click')
   await wrapper.vm.$nextTick()
 }
-function moreMenuLabels(wrapper: ViewerWrapper) {
+function moreMenuLabels(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAll('.viewer-act-more [role="menuitem"]').map(item => item.text())
 }
-async function clickMoreItem(wrapper: ViewerWrapper, label: string, { clearAnalytics = false } = {}) {
+async function clickMoreItem(wrapper: ReturnType<typeof mount>, label: string, { clearAnalytics = false } = {}) {
   await openMoreMenu(wrapper)
   if (clearAnalytics) vi.mocked(trackAnalyticsEvent).mockClear()
   const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === label)
@@ -1596,7 +1595,7 @@ describe('GenericViewer (chrome-less)', () => {
         expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
       })
 
-      it('read-only reader with Comment in More: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
+      it('read-only reader at stage 4: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
         const entry = fakeComments({ canComment: false })
         headerComments.value = entry
         const wrapper = mountViewer()
@@ -1736,8 +1735,7 @@ describe('GenericViewer (chrome-less)', () => {
           await flushPromises()
           wrapper.findComponent({ name: 'DiagramCommentEntry' }).vm.$emit('ready')
           await flushPromises()
-          // #1601 overflow loop: the first control it moves into More is Comment.
-          expect(vm.headerSpilled[0]).toBe('comment')
+          expect(vm.headerStage).toBe(4)
         } finally {
           raf.mockRestore()
           ctx.mockRestore()
@@ -1747,7 +1745,7 @@ describe('GenericViewer (chrome-less)', () => {
 
       // Decision msg_31051e55c319: where even stage 3 overflows (graph with
       // pages below ~330px) the Comment entry moves into More.
-      it('overflow: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
+      it('stage 4: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
         headerComments.value = fakeComments()
         const wrapper = mountViewer()
         mounted.push(wrapper)
@@ -1755,9 +1753,7 @@ describe('GenericViewer (chrome-less)', () => {
         await flushPromises()
         const vm = wrapper.vm as any
         expect(vm.moreMenuEntries).not.toContain('comment')
-        // The overflowing row moved its first control, Comment, into More (#1601).
-        vm.headerStage = 3
-        vm.headerSpill = 1
+        vm.headerStage = 4
         await flushPromises()
         expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
         expect(vm.moreMenuEntries[0]).toBe('comment')
@@ -1929,9 +1925,9 @@ describe('GenericViewer (chrome-less)', () => {
         }
       })
 
-      // Same decision: in comment mode the More item (Comment moved into More) reads "Cancel
+      // Same decision: in comment mode the More item (stage 4) reads "Cancel
       // comment" and choosing it ends comment mode, like Esc.
-      it('Comment in More, comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
+      it('stage 4 in comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
         const comments = fakeComments()
         headerComments.value = comments
         const wrapper = mountViewer()
@@ -1939,9 +1935,7 @@ describe('GenericViewer (chrome-less)', () => {
         await vi.dynamicImportSettled()
         await flushPromises()
         const vm = wrapper.vm as any
-        // The overflowing row moved its first control, Comment, into More (#1601).
-        vm.headerStage = 3
-        vm.headerSpill = 1
+        vm.headerStage = 4
         comments.state.placing = true
         await flushPromises()
         expect(vm.moreMenuItemLabel('comment')).toBe('Cancel comment')
@@ -1956,11 +1950,11 @@ describe('GenericViewer (chrome-less)', () => {
         expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
       })
 
-      // N7 (round-2 user test, Graph at 320px): once the overflow moved the Comment entry into More it is
+      // N7 (round-2 user test, Graph at 320px): at stage 4 the Comment entry is
       // in More, so in comment mode no Leave button showed; only the hint's
       // "Esc" told the way out. In comment mode the active Comment button takes
       // More's 28px slot (More only cancels then); the count stays in the list.
-      it('Comment in More, comment mode: the Leave button replaces More in the row, at the same width', async () => {
+      it('stage 4 in comment mode: the Leave button replaces More in the row, at the same width', async () => {
         const comments = fakeComments()
         headerComments.value = comments
         const wrapper = mountViewer()
@@ -1968,9 +1962,7 @@ describe('GenericViewer (chrome-less)', () => {
         await vi.dynamicImportSettled()
         await flushPromises()
         const vm = wrapper.vm as any
-        // The overflowing row moved its first control, Comment, into More (#1601).
-        vm.headerStage = 3
-        vm.headerSpill = 1
+        vm.headerStage = 4
         await flushPromises()
         expect(wrapper.find('.viewer-top-actions [data-testid="comment-trigger"]').exists()).toBe(false)
         expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(true)
@@ -2017,12 +2009,6 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/\.viewer-top-actions \{[^}]*flex-shrink: 0;/)
     })
 
-    // #1600: in a 221 px Mermaid macro the inline layout survey's three
-    // buttons (Refined, Original, No preference) held the frame at 258 px.
-    it('wraps the inline layout survey buttons instead of widening the frame', () => {
-      expect(source).toMatch(/\.magic-inline-survey-options \{[^}]*flex-wrap: wrap;/)
-    })
-
     it('gives every action the hooks the stage rules target, and a visible name once icon-only', async () => {
       store.commit('updateDiagramType', DiagramType.Sequence)
       const wrapper = mountViewer()
@@ -2063,103 +2049,6 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       expect(wrapper.find('[data-testid="view-source-panel"]').exists()).toBe(true)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith('viewer_source_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
-    })
-
-    // #1600: at 221 px the row still overflowed at stage 3 and the frame cut
-    // off More's neighbours. Spill moves Edit, then Refined, then Fullscreen.
-    it('moves Edit and then Fullscreen out of the row and into the top of More when the row overflows', async () => {
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mountViewer()
-      mounted.push(wrapper)
-      await flushPromises()
-      ;(wrapper.vm as any).headerStage = 3
-      ;(wrapper.vm as any).headerSpill = 1
-      await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
-      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
-      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBe('1')
-      await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Edit', 'Source'])
-
-      ;(wrapper.vm as any).headerSpill = 2
-      await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
-      expect(moreMenuLabels(wrapper).slice(0, 3)).toEqual(['Edit', 'Fullscreen', 'Source'])
-    })
-
-    it('runs Edit and Fullscreen from More once they have moved there', async () => {
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mountViewer()
-      mounted.push(wrapper)
-      await flushPromises()
-      ;(wrapper.vm as any).headerStage = 3
-      ;(wrapper.vm as any).headerSpill = 2
-      await wrapper.vm.$nextTick()
-      const emit = vi.spyOn(EventBus, '$emit')
-      await clickMoreItem(wrapper, 'Edit')
-      expect(emit).toHaveBeenCalledWith('edit')
-      emit.mockRestore()
-      await clickMoreItem(wrapper, 'Fullscreen', { clearAnalytics: true })
-      expect(trackAnalyticsEvent).toHaveBeenCalledWith('fullscreen_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
-    })
-
-    it('keeps every control in the row when nothing overflows', async () => {
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mountViewer()
-      mounted.push(wrapper)
-      await flushPromises()
-      ;(wrapper.vm as any).headerStage = 3
-      await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
-      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
-      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBeUndefined()
-    })
-
-    // Round 4 (A4): moved controls come first, then the diagram type's own
-    // items (the relationship-highlights switch), then the existing items.
-    it('lists moved controls above the diagram type\'s own More items', async () => {
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mount(GenericViewer, {
-        attachTo: document.body,
-        global: { plugins: [store] },
-        slots: {
-          default: '<div class="diagram-stub">diagram</div>',
-          'viewer-more-menu-start': '<template #viewer-more-menu-start><button type="button" role="menuitemcheckbox" class="overflow-menu-item lead-item">Relationship highlights</button></template>',
-        },
-      }) as unknown as ViewerWrapper
-      mounted.push(wrapper)
-      await flushPromises()
-      ;(wrapper.vm as any).headerStage = 3
-      ;(wrapper.vm as any).headerSpill = 1
-      await wrapper.vm.$nextTick()
-      await openMoreMenu(wrapper)
-      const items = wrapper.findAll('.viewer-act-more .overflow-menu-item').map(i => i.text())
-      expect(items.slice(0, 3)).toEqual(['Edit', 'Relationship highlights', 'Source'])
-    })
-
-    // Round 4 (A1): the zoom buttons are the last controls to move; More stays.
-    it('moves the zoom buttons into More last and runs them from there', async () => {
-      store.commit('updateDiagramType', DiagramType.Sequence)
-      const wrapper = mount(GenericViewer, { attachTo: document.body, global: { plugins: [store] } }) as unknown as ViewerWrapper
-      mounted.push(wrapper)
-      await flushPromises()
-      const target = wrapper.find('.viewer-header-zoom').element as HTMLElement
-      const zoomIn = document.createElement('button')
-      zoomIn.setAttribute('aria-label', 'Zoom in')
-      const onZoomIn = vi.fn()
-      zoomIn.addEventListener('click', onZoomIn)
-      target.appendChild(zoomIn)
-      ;(wrapper.vm as any).headerZoomWidth = 64
-      ;(wrapper.vm as any).headerStage = 3
-      ;(wrapper.vm as any).headerSpill = 3
-      await wrapper.vm.$nextTick()
-      expect(wrapper.find('.viewer-header-zoom').classes()).toContain('viewer-header-zoom--spilled')
-      expect(wrapper.find('.viewer-act-more').exists()).toBe(true)
-      await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper).slice(0, 5)).toEqual(['Edit', 'Fullscreen', 'Zoom in', 'Zoom out', 'Source'])
-      const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === 'Zoom in')
-      await item!.trigger('click')
-      expect(onZoomIn).toHaveBeenCalledTimes(1)
     })
   })
 

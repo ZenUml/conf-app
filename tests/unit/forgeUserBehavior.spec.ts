@@ -8,23 +8,21 @@ describe("mapForgeUserBehaviorEvent", () => {
     // comment above the trigger's `events:` list) and its EVENT_ACTIONS
     // mapping was deleted 2026-09-02 as dead code; avi:confluence:updated:page
     // is the trigger this webhook actually receives.
+    // Legacy payloads can still carry extra fields during the rollout.
+    const content = {
+      id: "page-1",
+      type: "page" as const,
+      status: "current",
+      title: "Architecture",
+      space: { id: 42, key: "ENG", name: "Engineering" },
+    };
     const result = mapForgeUserBehaviorEvent(
       {
         eventType: "avi:confluence:updated:page",
         atlassianId: "user-123",
         eventCreatedDate: "2026-03-14T00:00:00.000Z",
         suppressNotifications: false,
-        content: {
-          id: "page-1",
-          type: "page",
-          status: "current",
-          title: "Architecture",
-          space: {
-            id: 42,
-            key: "ENG",
-            name: "Engineering",
-          },
-        },
+        content,
       },
       {
         payload: {
@@ -40,6 +38,7 @@ describe("mapForgeUserBehaviorEvent", () => {
     expect(result).not.toBeNull();
     expect(result!.action).toBe("page_updated");
     expect(result!.content_id).toBe("page-1");
+    expect(result).not.toHaveProperty("content_title");
     expect(result!.cloud_id).toBe("cloud-1");
     expect(result!.space_key).toBe("ENG");
   });
@@ -54,7 +53,6 @@ describe("mapForgeUserBehaviorEvent", () => {
           id: "page-2",
           type: "page",
           status: "current",
-          title: "Runbook",
           space: {
             key: "OPS",
           },
@@ -80,7 +78,7 @@ describe("mapForgeUserBehaviorEvent", () => {
     });
   });
 
-  it("falls back to the stored installation client domain when siteUrl is missing", () => {
+  it("uses the resolved site domain for page updates", () => {
     const result = mapForgeUserBehaviorEvent(
       {
         eventType: "avi:confluence:updated:page",
@@ -97,6 +95,7 @@ describe("mapForgeUserBehaviorEvent", () => {
           principal: "user-789",
           context: {
             cloudId: "cloud-2",
+            siteUrl: "https://old.invalid",
           },
         },
       },

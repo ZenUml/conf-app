@@ -23,7 +23,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv('BACKEND_API_BASE_URL', 'https://example.com');
   vi.stubEnv('PAGE_CAPTURE_SECRET', 'test-token');
-  vi.stubEnv('PAGE_CAPTURE_ENABLED', 'true');
+  vi.stubEnv('PAGE_CAPTURE_ENABLED', undefined);
   requestConfluence.mockResolvedValue(Response.json({ body: { storage } }));
   ({ handler } = await import('./page-capture.js'));
 });

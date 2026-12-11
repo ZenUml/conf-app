@@ -108,6 +108,7 @@ export default {
       trackRenderTime(
         'mermaid', this.isDisplayMode, 'live_render', 'none',
         viewContentState(this.$store.state.diagram, DiagramType.Mermaid),
+        undefined, this.$refs.viewport?.getRealZoom(),
       );
       EventBus.$emit('diagramLoaded', code, DiagramType.Mermaid);
     }

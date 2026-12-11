@@ -71,6 +71,27 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
     window.mxUtils = { parseXml: vi.fn(() => ({ documentElement: {} })) };
   });
 
+  it.each([0.3, 1])('reports the initial Draw.io scale %s only on the first view', async (scale) => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+    window.GraphViewer = vi.fn(() => ({
+      diagrams: [{}],
+      graph: { view: { scale, graphBounds: { width: 120, height: 80 } } },
+    }));
+    try {
+      const wrapper = mount(ForgeGraphViewer, { global: { plugins: [store] } });
+      await wrapper.vm.$nextTick();
+      expect(macroViewedCalls()).toHaveLength(1);
+      expect(macroViewedCalls()[0][1]).toMatchObject({ macro_type: 'graph', initial_scale_ratio: scale });
+
+      store.state.diagram = { ...store.state.diagram, graphXml: '<mxGraphModel><root /></mxGraphModel>' };
+      await wrapper.vm.$nextTick();
+      expect(macroViewedCalls()).toHaveLength(2);
+      expect(macroViewedCalls()[1][1]).not.toHaveProperty('initial_scale_ratio');
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it('reports a whitespace body once when DrawIO rejects it, preserving render-failure telemetry (#113)', async () => {
     store.state.diagram.graphXml = ' \n\t ';
     // @ts-ignore — DrawIO globals

@@ -1,0 +1,72 @@
+{
+  "records": [
+    {
+      "phase": "inline-1",
+      "items": [
+        {
+          "label": "inlineMermaid",
+          "attachment": {
+            "bytes": 4696,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        }
+      ]
+    },
+    {
+      "phase": "inline-2",
+      "items": [
+        {
+          "label": "inlineMermaid",
+          "attachment": {
+            "bytes": 4696,
+            "version": 1,
+            "mediaType": "image/png"
+          },
+          "state": "ready",
+          "propertyVersion": 2
+        }
+      ]
+    }
+  ],
+  "terminalWriteAborted": false,
+  "signals": [
+    {
+      "phase": "inline-1",
+      "ms": 9975,
+      "what": "png-property-request",
+      "method": "POST",
+      "state": "generating",
+      "kind": "fetch"
+    },
+    {
+      "phase": "inline-1",
+      "ms": 10108,
+      "what": "png-property-response",
+      "method": "POST",
+      "state": "generating",
+      "http": 200
+    },
+    {
+      "phase": "inline-1",
+      "ms": 11026,
+      "what": "png-property-request",
+      "method": "PUT",
+      "state": "ready",
+      "kind": "fetch"
+    },
+    {
+      "phase": "inline-1",
+      "ms": 11171,
+      "what": "png-property-response",
+      "method": "PUT",
+      "state": "ready",
+      "http": 200
+    }
+  ],
+  "buildMarkers": [
+    "e09a7a1"
+  ]
+}

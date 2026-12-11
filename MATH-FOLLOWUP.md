@@ -14,7 +14,7 @@ The candidate preview bundle contained head `0f2cda48d749044ff469c54045d50812646
 
 The site host's space-qualified editor route returned 200 and the page editor mounted. A page with initially zero attachments produced one ready v1 Graph PNG (5,598 bytes) and one ready v1 OpenAPI PNG (22,224 bytes) **without leaving page-editor preview**. Both traces identify merge `e09a7a1`. [Graph preview](editor-graph.png), [OpenAPI preview](editor-openapi.png), [intercepted trace and attachment reads](editor-preview-trace.json). This does not cover native configure/insert or a user-initiated document export.
 
-[Mermaid controlled transport traces](mermaid-property-traces.json). The original missing terminal write's exact cause remains unknown. Fixture pages were sent to Trash. No permanent custom-content purge was verified.
+[Mermaid controlled transport traces](mermaid-property-traces.json) and [final candidate control](mermaid-final-candidate.json). The original missing terminal write's exact cause remains unknown. Fixture pages were sent to Trash. No permanent custom-content purge was verified.
 
 ## Mermaid PNG state
 
@@ -25,7 +25,7 @@ The site host's space-qualified editor route returned 200 and the page editor mo
 | Fresh candidate at the independent-test head, no faults | Valid 4,696-byte v1 PNG, `ready` property v2. Traced generating POST and ready PUT, both successful. | Same |
 | Fresh main, intentionally interrupt only the terminal ready PUT after PNG upload | Valid 4,696-byte v1 PNG, `generating` property v1 | Same |
 
-The original candidate and main both entered backup with the rendered Mermaid text. The candidate matrix has no usable property request/response trace for that iframe, so the original PUT outcome is unknown. In the controlled probe, the upload and property update were separate and the dropped terminal write reproduced the exact state on main. When a same-source PNG already exists, `Attachment.ts` skips the upload block that writes `ready`, so an unchanged second view does not repair that property. `forgeIndex.ts`, `Attachment.ts`, and `pngExportState.js` are unchanged by #1622. Inline Mermaid backup receives `diagramLoaded`, not the `viewerContentReady` receipt whose payload is the only Mermaid source change. There is no evidence this PR caused the anomaly. Do not infer that the original update was specifically aborted.
+The original candidate and main both entered backup with the rendered Mermaid text. The candidate matrix has no usable property request/response trace for that iframe, so the original PUT outcome is unknown. In the controlled probe, the upload and property update were separate and the dropped terminal write reproduced the exact state on main. When a same-source PNG already exists, `Attachment.ts` skips the upload block that writes `ready`, so an unchanged second view does not repair that property. `forgeIndex.ts`, `Attachment.ts`, and `pngExportState.js` are unchanged by #1622. Inline Mermaid backup receives `diagramLoaded`, not the `viewerContentReady` receipt whose payload is the only Mermaid source change. A fresh fixture on the final candidate also reached ready and retained its v1 attachment on the second view, with both property responses observed. There is no evidence this PR caused the anomaly. Do not infer that the original update was specifically aborted.
 
 ## Other renderer receipts
 

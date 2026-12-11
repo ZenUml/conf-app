@@ -22,7 +22,6 @@ export interface ForgeConfluenceContent {
   type: "page" | "blogpost";
   subType?: "live";
   status?: string;
-  title?: string;
   space?: ForgeConfluenceSpace;
   version?: ForgeConfluenceVersion;
 }
@@ -180,7 +179,6 @@ export function mapForgeUserBehaviorEvent(
     content_type: event.content.type,
     content_status: event.content.status,
     content_sub_type: event.content.subType || "none",
-    content_title: event.content.title,
     content_version_number: event.content.version?.number,
     content_version_when: event.content.version?.when,
     content_version_by: event.content.version?.by?.accountId,

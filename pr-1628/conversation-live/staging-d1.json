@@ -1,0 +1,217 @@
+[
+  {
+    "event": "conversation-created",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": null,
+        "showCount": 0,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      }
+    ]
+  },
+  {
+    "event": "invalid-email-no-write",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": null,
+        "showCount": 0,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      }
+    ]
+  },
+  {
+    "event": "forced-save-no-write",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": null,
+        "showCount": 0,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      }
+    ]
+  },
+  {
+    "event": "forge-height",
+    "content": 245,
+    "iframe": 245,
+    "css": {
+      "iframeMaxHeight": "none",
+      "wrapperMaxHeight": "none"
+    },
+    "heightProbe": [
+      {
+        "requested": 320,
+        "iframe": 320
+      },
+      {
+        "requested": 480,
+        "iframe": 480
+      },
+      {
+        "requested": 640,
+        "iframe": 640
+      },
+      {
+        "requested": 900,
+        "iframe": 900
+      },
+      {
+        "requested": 1200,
+        "iframe": 1200
+      },
+      {
+        "requested": 1800,
+        "iframe": 1800
+      }
+    ]
+  },
+  {
+    "event": "user-replied",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 0,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 0,
+        "author": "team",
+        "body": "Thanks for reporting this. We fixed the synthetic export defect. Can you try the fixture again?",
+        "createdAt": "2026-12-11 23:39:16"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "open",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 0,
+        "author": "user",
+        "body": "The synthetic diagram exports now.",
+        "createdAt": "2026-12-11 23:39:25"
+      }
+    ]
+  },
+  {
+    "event": "three-impression-cap",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "replied",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 3,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "replied",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 3,
+        "author": "team",
+        "body": "Thanks for reporting this. We fixed the synthetic export defect. Can you try the fixture again?",
+        "createdAt": "2026-12-11 23:39:16"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "replied",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 3,
+        "author": "user",
+        "body": "The synthetic diagram exports now.",
+        "createdAt": "2026-12-11 23:39:25"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "replied",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 3,
+        "author": "team",
+        "body": "One more synthetic reminder for the test.",
+        "createdAt": "2026-12-11 23:39:28"
+      }
+    ]
+  },
+  {
+    "event": "resolved",
+    "rows": [
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "resolved",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 1,
+        "author": "user",
+        "body": "CSAT 1628 staging 1797032333689: Export fails for the synthetic test diagram.",
+        "createdAt": "2026-12-11 23:39:10"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "resolved",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 1,
+        "author": "team",
+        "body": "Thanks for reporting this. We fixed the synthetic export defect. Can you try the fixture again?",
+        "createdAt": "2026-12-11 23:39:16"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "resolved",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 1,
+        "author": "user",
+        "body": "The synthetic diagram exports now.",
+        "createdAt": "2026-12-11 23:39:25"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "resolved",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 1,
+        "author": "team",
+        "body": "One more synthetic reminder for the test.",
+        "createdAt": "2026-12-11 23:39:28"
+      },
+      {
+        "reference": "CSF-32250ED8F22D",
+        "status": "resolved",
+        "score": 2,
+        "email": "csat-conversation-staging@example.com",
+        "showCount": 1,
+        "author": "team",
+        "body": "The latest synthetic reply starts a fresh reminder.",
+        "createdAt": "2026-12-11 23:39:44"
+      }
+    ]
+  }
+]

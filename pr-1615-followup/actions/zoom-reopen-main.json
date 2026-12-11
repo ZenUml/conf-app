@@ -1,0 +1,42 @@
+[
+  {
+    "name": "mermaid zoom round trip",
+    "bundle": "index-DNif1_Sm.js",
+    "states": [
+      {
+        "scale": 0.15531260163618624,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.17084386550274583,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.18792825612625558,
+        "inEnabled": true,
+        "outEnabled": false,
+        "nativeOutDisabled": [
+          false
+        ],
+        "outEnabledAfterReopen": true
+      },
+      {
+        "scale": 0.17084387429723097,
+        "inEnabled": true,
+        "outEnabled": true
+      },
+      {
+        "scale": 0.15531261762615925,
+        "inEnabled": true,
+        "outEnabled": true
+      }
+    ],
+    "pass": true
+  },
+  {
+    "name": "plantuml zoom round trip",
+    "skip": "no fixture"
+  }
+]

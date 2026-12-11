@@ -1,0 +1,5600 @@
+[
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 325,
+      "top": 38.5,
+      "bottom": 363.5,
+      "frameHeight": 484,
+      "scrollHeight": 323,
+      "clientHeight": 323,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Zoom out",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "sequence-inline-99.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 325,
+      "top": 38.5,
+      "bottom": 363.5,
+      "frameHeight": 473,
+      "scrollHeight": 323,
+      "clientHeight": 323,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "sequence-inline-112.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 498,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 70,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-197.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 503,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-316.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 485,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "sequence-inline-686.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -147,
+      "right": 63,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 535,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "sequence-embed-99.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -147,
+      "right": 63,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 535,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "sequence-embed-112.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -94,
+      "right": 116,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 535,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "sequence-embed-197.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 535,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-316.png"
+  },
+  {
+    "type": "sequence",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 154.3125,
+      "right": 364.3125,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 491,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 8
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "sequence-embed-686.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 366,
+      "top": 38.5,
+      "bottom": 404.5,
+      "frameHeight": 445,
+      "scrollHeight": 364,
+      "clientHeight": 364,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Zoom out",
+        "Relationship highlights",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-inline-99.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 366,
+      "top": 38.5,
+      "bottom": 404.5,
+      "frameHeight": 428,
+      "scrollHeight": 364,
+      "clientHeight": 364,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Relationship highlights",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-inline-112.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 193,
+      "width": 189,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 420,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 70,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Relationship highlights"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-inline-197.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 20.1875,
+      "right": 235,
+      "width": 214.8125,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 377,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-316.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 160.609375,
+      "right": 375.421875,
+      "width": 214.8125,
+      "height": 156,
+      "top": 38.5,
+      "bottom": 194.5,
+      "frameHeight": 296,
+      "scrollHeight": 154,
+      "clientHeight": 154,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-686.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -116,
+      "right": 98.8125,
+      "width": 214.8125,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 389,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 35.28125,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-embed-99.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -116,
+      "right": 98.8125,
+      "width": 214.8125,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 389,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 35.28125,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-embed-112.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -64,
+      "right": 150.8125,
+      "width": 214.8125,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 389,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 35.28125,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "mermaid-embed-197.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 19.953125,
+      "right": 234.765625,
+      "width": 214.8125,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 377,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-316.png"
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 146.515625,
+      "right": 361.328125,
+      "width": 214.8125,
+      "height": 156,
+      "top": 38.5,
+      "bottom": 194.5,
+      "frameHeight": 296,
+      "scrollHeight": 154,
+      "clientHeight": 154,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-686.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 325,
+      "top": 38.5,
+      "bottom": 363.5,
+      "frameHeight": 481,
+      "scrollHeight": 323,
+      "clientHeight": 323,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Zoom out",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "plantuml-inline-99.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 325,
+      "top": 38.5,
+      "bottom": 363.5,
+      "frameHeight": 470,
+      "scrollHeight": 323,
+      "clientHeight": 323,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "plantuml-inline-112.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 493,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 70,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-197.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 490,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-316.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 374,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-inline-686.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -116,
+      "right": 94,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 488,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 30.46875,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "plantuml-embed-99.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -116,
+      "right": 94,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 488,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 30.46875,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": false,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "plantuml-embed-112.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": -64,
+      "right": 146,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 488,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 30.46875,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": false,
+    "screenshot": "plantuml-embed-197.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 24.765625,
+      "right": 234.765625,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 490,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-316.png"
+  },
+  {
+    "type": "plantuml",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 151.109375,
+      "right": 361.109375,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 374,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "plantuml-embed-686.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 1349,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 42,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "markdown-inline-99.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 1127,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 43,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "markdown-inline-112.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 752,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 77,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-197.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 594,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-316.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 453,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "markdown-inline-686.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 1349,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 42,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "markdown-embed-99.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 1127,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 43,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "markdown-embed-112.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 752,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 77,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-197.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 594,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-316.png"
+  },
+  {
+    "type": "markdown",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 453,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 2
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "markdown-embed-686.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 284,
+      "top": 38.5,
+      "bottom": 322.5,
+      "frameHeight": 584,
+      "scrollHeight": 282,
+      "clientHeight": 282,
+      "offsetRight": -69.75,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "graph-inline-99.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 284,
+      "top": 38.5,
+      "bottom": 322.5,
+      "frameHeight": 566,
+      "scrollHeight": 282,
+      "clientHeight": 282,
+      "offsetRight": -56.75,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": true
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "graph-inline-112.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 284,
+      "top": 38.5,
+      "bottom": 322.5,
+      "frameHeight": 548,
+      "scrollHeight": 282,
+      "clientHeight": 282,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Zoom in",
+        "Zoom out",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-197.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 156,
+      "top": 38.5,
+      "bottom": 194.5,
+      "frameHeight": 492,
+      "scrollHeight": 154,
+      "clientHeight": 154,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-316.png"
+  },
+  {
+    "type": "graph",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 376,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "graph-inline-686.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 220,
+      "top": 38.5,
+      "bottom": 258.5,
+      "frameHeight": 584,
+      "scrollHeight": 218,
+      "clientHeight": 218,
+      "offsetRight": -69.75,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "graph-embed-99.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 220,
+      "top": 38.5,
+      "bottom": 258.5,
+      "frameHeight": 566,
+      "scrollHeight": 218,
+      "clientHeight": 218,
+      "offsetRight": -56.75,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": false,
+    "screenshot": "graph-embed-112.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 220,
+      "top": 38.5,
+      "bottom": 258.5,
+      "frameHeight": 548,
+      "scrollHeight": 218,
+      "clientHeight": 218,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-197.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 156,
+      "top": 38.5,
+      "bottom": 194.5,
+      "frameHeight": 492,
+      "scrollHeight": 154,
+      "clientHeight": 154,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-316.png"
+  },
+  {
+    "type": "graph",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 376,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 3
+    },
+    "rowAfter": [
+      "Previous page",
+      "Next page",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "graph-embed-686.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 929,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 42,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "openapi-inline-99.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 911,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 43,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "openapi-inline-112.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 785,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 77,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-197.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 669,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-316.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 499,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "openapi-inline-686.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 929,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 42,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "openapi-embed-99.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 229,
+      "top": 38.5,
+      "bottom": 267.5,
+      "frameHeight": 911,
+      "scrollHeight": 227,
+      "clientHeight": 227,
+      "offsetRight": 43,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "openapi-embed-112.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 785,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 77,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-197.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 25,
+      "right": 235,
+      "width": 210,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 669,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-316.png"
+  },
+  {
+    "type": "openapi",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 499,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 6
+    },
+    "rowAfter": [
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "openapi-embed-686.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 1537,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 42,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "asyncapi-inline-99.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 188,
+      "top": 38.5,
+      "bottom": 226.5,
+      "frameHeight": 1519,
+      "scrollHeight": 186,
+      "clientHeight": 186,
+      "offsetRight": 43,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Fullscreen",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit"
+    ],
+    "pass": false,
+    "screenshot": "asyncapi-inline-112.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 10.671875,
+      "right": 193,
+      "width": 182.328125,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 1405,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 111,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-197.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 214,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 1076,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 13,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-316.png"
+  },
+  {
+    "type": "asyncapi",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 165.421875,
+      "right": 375.421875,
+      "width": 210,
+      "height": 115,
+      "top": 38.5,
+      "bottom": 153.5,
+      "frameHeight": 900,
+      "scrollHeight": 113,
+      "clientHeight": 113,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-DNif1_Sm.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 4
+    },
+    "rowAfter": [
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "asyncapi-inline-686.png"
+  }
+]

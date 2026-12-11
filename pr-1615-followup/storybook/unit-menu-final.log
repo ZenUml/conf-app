@@ -1,0 +1,13 @@
+test
+Building v2026.12.110757-full (052bc819e) on fix/1614-embed-more-fit
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v2.1.9 <checkout>
+      Running tests with seed "1796981718640"
+
+ ✓ src/components/Viewer/menuKeyboard.spec.ts (8 tests) 10ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  20:35:18
+   Duration  606ms (transform 69ms, setup 103ms, collect 6ms, tests 10ms, environment 324ms, prepare 48ms)

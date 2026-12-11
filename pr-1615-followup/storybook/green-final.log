@@ -1,0 +1,24 @@
+
+> confluence-plugin@1.1.0 test:ui-details <checkout>
+> playwright test -c tests/ui-details/playwright.config.ts header-more-fit --workers=1
+
+[WebServer] (node:58783) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:58785) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] [vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+Running 4 tests using 1 worker
+
+(node:58903) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:58903) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] [@vue/compiler-sfc] `defineProps` is a compiler macro and no longer needs to be imported.
+[WebServer]
+  ✓  1 [chromium] › tests/ui-details/header-more-fit.spec.ts:7:7 › Sequence Embed More fits its 99 px iframe (5.0s)
+  ✓  2 [chromium] › tests/ui-details/header-more-fit.spec.ts:7:7 › Sequence Embed More fits its 197 px iframe (1.0s)
+  ✓  3 [chromium] › tests/ui-details/header-more-fit.spec.ts:64:5 › 686 × 146 Mermaid More retains its natural width and shows every label without wrapping (1.6s)
+  ✓  4 [chromium] › tests/ui-details/header-more-fit.spec.ts:91:5 › 99 px Mermaid More keeps whole words reachable above the Feedback dock (833ms)
+
+  4 passed (13.0s)

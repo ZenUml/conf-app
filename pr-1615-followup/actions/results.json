@@ -1,0 +1,164 @@
+[
+  {
+    "name": "mermaid zoom round trip",
+    "bundle": "index-D6yQFHqc.js",
+    "states": [
+      {
+        "scale": 0.15531260163618624,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.17084386550274583,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.18792825612625558,
+        "inEnabled": true,
+        "outEnabled": false
+      }
+    ],
+    "blocked": "Menu zoom action disabled after 2 clicks",
+    "pass": false
+  },
+  {
+    "name": "plantuml zoom round trip",
+    "bundle": "index-D6yQFHqc.js",
+    "states": [
+      {
+        "scale": 0.31756756756756754,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.3493243318957251,
+        "inEnabled": true,
+        "outEnabled": false
+      },
+      {
+        "scale": 0.3842567734138387,
+        "inEnabled": true,
+        "outEnabled": false
+      }
+    ],
+    "blocked": "Menu zoom action disabled after 2 clicks",
+    "pass": false
+  },
+  {
+    "name": "sequence spilled Edit",
+    "bundle": "index-D6yQFHqc.js",
+    "items": [
+      " Edit ",
+      " Fullscreen ",
+      " Zoom in ",
+      " Zoom out ",
+      " Source ",
+      " Connect MCP ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "editor": true
+  },
+  {
+    "name": "graph spilled Edit",
+    "bundle": "index-D6yQFHqc.js",
+    "items": [
+      " Edit ",
+      " Fullscreen ",
+      " Connect MCP ",
+      " Zoom in ",
+      " Zoom out ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "editor": true
+  },
+  {
+    "name": "natural full-width inline Mermaid",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 760,
+    "items": [
+      " Relationship highlights ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  },
+  {
+    "name": "natural 2-column inline Mermaid",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 356,
+    "items": [
+      " Relationship highlights ",
+      " Source ",
+      " Connect MCP ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  },
+  {
+    "name": "natural 3-column inline Mermaid",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 221,
+    "items": [
+      " Relationship highlights ",
+      " Source ",
+      " Connect MCP ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  },
+  {
+    "name": "natural full-width embed Sequence",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 760,
+    "items": [
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  },
+  {
+    "name": "natural 2-column embed Sequence",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 356,
+    "items": [
+      " Source ",
+      " Connect MCP ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  },
+  {
+    "name": "natural 3-column embed Sequence",
+    "bundle": "index-D6yQFHqc.js",
+    "width": 221,
+    "items": [
+      " Source ",
+      " Connect MCP ",
+      " Copy diagram link ",
+      " Export PNG ",
+      " Download debug info "
+    ],
+    "pass": true,
+    "debugDownloaded": true
+  }
+]

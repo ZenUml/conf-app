@@ -1,0 +1,42 @@
+
+> confluence-plugin@1.1.0 test:ui-details <checkout>
+> playwright test -c tests/ui-details/playwright.config.ts header-more-fit --workers=1 --grep '686 × 146'
+
+[WebServer] (node:44525) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:44526) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] [vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+Running 1 test using 1 worker
+
+(node:44919) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:44919) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] [@vue/compiler-sfc] `defineProps` is a compiler macro and no longer needs to be imported.
+[WebServer]
+  ✘  1 [chromium] › tests/ui-details/header-more-fit.spec.ts:52:5 › 686 × 146 Mermaid More retains its natural width and shows every label without wrapping (4.9s)
+
+
+  1) [chromium] › tests/ui-details/header-more-fit.spec.ts:52:5 › 686 × 146 Mermaid More retains its natural width and shows every label without wrapping
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 210
+    Received:   210
+
+      72 |   })
+      73 |   expect((await menu.getByRole('menuitem').allTextContents()).map(label => label.trim())).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
+    > 74 |   expect(geometry.width).toBeGreaterThan(210)
+         |                          ^
+      75 |   expect(geometry.lines.map(lines => lines.length)).toEqual([1, 1, 1, 1])
+      76 |   expect(Math.max(...geometry.lines.flat())).toBeLessThanOrEqual(geometry.bottom)
+      77 | })
+        at <checkout>/tests/ui-details/header-more-fit.spec.ts:74:26
+
+    Error Context: test-results/header-more-fit-686-×-146--80703-very-label-without-wrapping-chromium/error-context.md
+
+  1 failed
+    [chromium] › tests/ui-details/header-more-fit.spec.ts:52:5 › 686 × 146 Mermaid More retains its natural width and shows every label without wrapping
+ ELIFECYCLE  Command failed with exit code 1.

@@ -1,0 +1,1076 @@
+[
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 80,
+      "top": 38.5,
+      "bottom": 118.5,
+      "frameHeight": 146,
+      "scrollHeight": 448,
+      "clientHeight": 78,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-99.png",
+    "scrollSweep": {
+      "start": 370,
+      "final": 370,
+      "visible": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "More"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 63,
+      "top": 38.5,
+      "bottom": 101.5,
+      "frameHeight": 146,
+      "scrollHeight": 433,
+      "clientHeight": 61,
+      "offsetRight": 9,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "More"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-112.png",
+    "scrollSweep": {
+      "start": 372,
+      "final": 372,
+      "visible": [
+        "Edit",
+        "Fullscreen",
+        "Zoom in",
+        "Zoom out",
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 193,
+      "width": 189,
+      "height": 63,
+      "top": 38.5,
+      "bottom": 101.5,
+      "frameHeight": 146,
+      "scrollHeight": 242,
+      "clientHeight": 61,
+      "offsetRight": 70,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 2,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-197.png",
+    "scrollSweep": {
+      "start": 181,
+      "final": 181,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 20.1875,
+      "right": 235,
+      "width": 214.8125,
+      "height": 68,
+      "top": 38.5,
+      "bottom": 106.5,
+      "frameHeight": 146,
+      "scrollHeight": 149,
+      "clientHeight": 66,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-316.png",
+    "scrollSweep": {
+      "start": 83,
+      "final": 83,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "inline",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 160.609375,
+      "right": 375.421875,
+      "width": 214.8125,
+      "height": 103,
+      "top": 38.5,
+      "bottom": 141.5,
+      "frameHeight": 146,
+      "scrollHeight": 102,
+      "clientHeight": 101,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-inline-686.png",
+    "scrollSweep": {
+      "start": 0,
+      "final": 1,
+      "visible": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 99,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 95,
+      "width": 91,
+      "height": 63,
+      "top": 38.5,
+      "bottom": 101.5,
+      "frameHeight": 146,
+      "scrollHeight": 311,
+      "clientHeight": 61,
+      "offsetRight": 31.46875,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 2,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 99,
+      "frameViewport": 99,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-99.png",
+    "scrollSweep": {
+      "start": 250,
+      "final": 250,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 112,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 108,
+      "width": 104,
+      "height": 63,
+      "top": 38.5,
+      "bottom": 101.5,
+      "frameHeight": 146,
+      "scrollHeight": 296,
+      "clientHeight": 61,
+      "offsetRight": 44.46875,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 2,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 2,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 112,
+      "frameViewport": 112,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-112.png",
+    "scrollSweep": {
+      "start": 235,
+      "final": 235,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 197,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 4,
+      "right": 192.53125,
+      "width": 188.53125,
+      "height": 63,
+      "top": 38.5,
+      "bottom": 101.5,
+      "frameHeight": 146,
+      "scrollHeight": 242,
+      "clientHeight": 61,
+      "offsetRight": 77,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 2,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 197,
+      "frameViewport": 197,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-197.png",
+    "scrollSweep": {
+      "start": 181,
+      "final": 181,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 316,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "observed": {
+      "left": 19.953125,
+      "right": 234.765625,
+      "width": 214.8125,
+      "height": 68,
+      "top": 38.5,
+      "bottom": 106.5,
+      "frameHeight": 146,
+      "scrollHeight": 149,
+      "clientHeight": 66,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": false,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 316,
+      "frameViewport": 316,
+      "labels": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "More",
+      "Edit",
+      "Fullscreen"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-316.png",
+    "scrollSweep": {
+      "start": 83,
+      "final": 83,
+      "visible": [
+        "Relationship highlights",
+        "Source",
+        "Connect MCP",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  },
+  {
+    "type": "mermaid",
+    "surface": "embed",
+    "width": 686,
+    "renderReady": true,
+    "rowBefore": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "observed": {
+      "left": 146.515625,
+      "right": 361.328125,
+      "width": 214.8125,
+      "height": 103,
+      "top": 38.5,
+      "bottom": 141.5,
+      "frameHeight": 146,
+      "scrollHeight": 102,
+      "clientHeight": 101,
+      "offsetRight": 0,
+      "offsetTop": 4,
+      "highlightsAttached": true,
+      "feedbackVisible": false,
+      "labelsGeometry": [
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        },
+        {
+          "lines": 1,
+          "fullyVisible": true,
+          "split": [],
+          "covered": false
+        }
+      ],
+      "viewport": 686,
+      "frameViewport": 686,
+      "labels": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "clipped": [],
+      "hit": true,
+      "opacity": "1",
+      "script": "index-D6yQFHqc.js",
+      "vite": false,
+      "build": null,
+      "contentGraphics": 1
+    },
+    "rowAfter": [
+      "Zoom out",
+      "Zoom in",
+      "Source",
+      "More",
+      "Edit",
+      "Fullscreen",
+      "Connect MCP"
+    ],
+    "pass": true,
+    "screenshot": "mermaid-embed-686.png",
+    "scrollSweep": {
+      "start": 0,
+      "final": 1,
+      "visible": [
+        "Relationship highlights",
+        "Copy diagram link",
+        "Export PNG",
+        "Download debug info"
+      ],
+      "violations": []
+    }
+  }
+]

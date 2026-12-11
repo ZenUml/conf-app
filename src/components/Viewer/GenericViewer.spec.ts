@@ -1553,6 +1553,28 @@ describe('GenericViewer (chrome-less)', () => {
       }) as any
       afterEach(() => { headerComments.value = null })
 
+      // Layout frames run only when a test says so. A real jsdom frame that is
+      // still pending re-measures the header whenever it fires; on a slow run
+      // that was inside a later flushPromises(), and it overwrote the state a
+      // test had just set (PR #1575 round 8: 21 of 400 runs). Install before
+      // mounting, so no frame of these tests is ever real.
+      const manualFrames = () => {
+        const queue = new Map<number, FrameRequestCallback>()
+        let next = 1
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { queue.set(next, cb); return next++ })
+        const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => { queue.delete(id) })
+        return {
+          run() {
+            for (let round = 0; queue.size && round < 20; round++) {
+              const batch = [...queue.values()]
+              queue.clear()
+              batch.forEach(cb => cb(0))
+            }
+          },
+          restore() { raf.mockRestore(); caf.mockRestore() },
+        }
+      }
+
       it('flag off (no comments started): no Comment button, no hint, no strip, same header as before', async () => {
         const wrapper = mountViewer()
         mounted.push(wrapper)
@@ -1717,27 +1739,28 @@ describe('GenericViewer (chrome-less)', () => {
       // ran 33px past the edge. The loaded button asks for a new measurement.
       it('the header measures again once the Comment button is in the row', async () => {
         headerComments.value = fakeComments()
+        const frames = manualFrames()
         const wrapper = mountViewer()
         mounted.push(wrapper)
         await vi.dynamicImportSettled()
         await flushPromises()
-        // Let the layout frame scheduled on mount run first.
-        await new Promise(r => setTimeout(r, 50))
+        // Run the layout frames scheduled on mount, so none is pending.
+        frames.run()
         const vm = wrapper.vm as any
         const root = vm.$refs.viewerRoot as HTMLElement
         Object.defineProperty(root, 'clientWidth', { configurable: true, value: 221 })
         const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
           .mockReturnValue({ width: 228 } as DOMRect)
         const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
-        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { cb(0); return 0 })
         try {
           vm.headerStage = 3
           await flushPromises()
           wrapper.findComponent({ name: 'DiagramCommentEntry' }).vm.$emit('ready')
           await flushPromises()
+          frames.run()
           expect(vm.headerStage).toBe(4)
         } finally {
-          raf.mockRestore()
+          frames.restore()
           ctx.mockRestore()
           rect.mockRestore()
         }
@@ -1883,6 +1906,7 @@ describe('GenericViewer (chrome-less)', () => {
       it('comment mode: the header moves up until the icon and "Esc" fit, and shows no clipped hint when nothing fits', async () => {
         const comments = fakeComments()
         headerComments.value = comments
+        const frames = manualFrames()
         const wrapper = mountViewer()
         mounted.push(wrapper)
         await vi.dynamicImportSettled()
@@ -1912,6 +1936,9 @@ describe('GenericViewer (chrome-less)', () => {
           await flushPromises()
           expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(false)
           expect(wrapper.get('[data-testid="diagram-comments-hint"]').text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          // Every frame scheduled so far measures 5000px as well: still no hint.
+          frames.run()
+          expect(vm.commentHintForm).toBe('none')
           // The 'mark' form (16-40px of room): the icon alone, no clipped "Esc".
           vm.commentHintForm = 'mark'
           await flushPromises()
@@ -1920,6 +1947,7 @@ describe('GenericViewer (chrome-less)', () => {
           expect(mark.text()).toBe('')
           expect(mark.attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
         } finally {
+          frames.restore()
           ctx.mockRestore()
           rect.mockRestore()
         }

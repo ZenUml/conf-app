@@ -1,6 +1,5 @@
 import { D1Database, R2Bucket } from "@cloudflare/workers-types";
-import { response } from "./OkResponse";
-import { json } from './OkResponse';
+import { json, response } from "./OkResponse";
 
 interface Env {
   EVENT_BUCKET?: R2Bucket;
@@ -104,10 +103,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // Deduplication: skip write if this version is already stored
   const existing = await bucket.head(key);
   if (existing) {
-    return json({ stored: false, reason: "already_exists", key }, {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    return json({ stored: false, reason: "already_exists", key });
   }
 
   await bucket.put(
@@ -124,8 +120,5 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     },
   );
 
-  return json({ stored: true, key }, {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+  return json({ stored: true, key });
 };

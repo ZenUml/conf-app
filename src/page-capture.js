@@ -63,7 +63,7 @@ export const handler = async (event, context) => {
       headers: authHeaders,
       signal,
     });
-    if (!eligibility.ok) {
+    if (eligibility.status !== 200) {
       console.warn(`page-capture: eligibility check returned ${eligibility.status}`);
       return;
     }

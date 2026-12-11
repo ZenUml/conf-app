@@ -36,6 +36,7 @@ afterEach(() => {
 describe('page capture trigger', () => {
   it.each([
     ['site not listed', () => Response.json({ allowed: false })],
+    ['HTTP 202 with approval', () => Response.json({ allowed: true }, { status: 202 })],
     ['HTTP check failure', () => Response.json({ allowed: true }, { status: 503 })],
     ['invalid response', () => new Response('not JSON')],
     ['non-boolean approval', () => Response.json({ allowed: 'true' })],

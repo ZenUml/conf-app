@@ -177,6 +177,33 @@ jobs:
         with:
           name: manifest-${{ steps.properties.outputs.license }}-prod
           path: manifest.yml
+      # The secrets context is not allowed in a step `if:`, so the empty
+      # check runs in the shell: no secret configured means skip, as before.
+      - name: Set PAGE_CAPTURE_SECRET in Forge Production
+        run: |
+          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
+            echo "PAGE_CAPTURE_SECRET_PROD is not set; skipping the Forge variable."
+            exit 0
+          fi
+          # The deploy steps below also run this; the set step is now the
+          # first Forge CLI call in the job, so turn analytics off here too.
+          pnpm forge:deploy:disable-analytics
+          case "${{ steps.properties.outputs.license }}" in
+            lite)
+              pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
+              ;;
+            full)
+              APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
+              ;;
+            diagramly)
+              APP_ID=01ede8b1-4e88-451a-b9ef-89eeef93afaf pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
+              ;;
+            asyncapi)
+              APP_ID=49017727-af19-4ab6-8d5a-7d28108936b6 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
+              ;;
+          esac
+        env:
+          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}
       - name: Deploy "ZenUML for Confluence" to Forge Production
         if: ${{ steps.properties.outputs.license == 'lite' }}
         run: |
@@ -219,30 +246,6 @@ jobs:
           APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set MIXPANEL_TOKEN "$MIXPANEL_TOKEN" -e production
           APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set BACKEND_API_BASE_URL "https://conf-full.zenuml.com" -e production
           pnpm forge:deploy:full:prod
-      # The secrets context is not allowed in a step `if:`, so the empty
-      # check runs in the shell: no secret configured means skip, as before.
-      - name: Set PAGE_CAPTURE_SECRET in Forge Production
-        run: |
-          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
-            echo "PAGE_CAPTURE_SECRET_PROD is not set; skipping the Forge variable."
-            exit 0
-          fi
-          case "${{ steps.properties.outputs.license }}" in
-            lite)
-              pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
-              ;;
-            full)
-              APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
-              ;;
-            diagramly)
-              APP_ID=01ede8b1-4e88-451a-b9ef-89eeef93afaf pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
-              ;;
-            asyncapi)
-              APP_ID=49017727-af19-4ab6-8d5a-7d28108936b6 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e production
-              ;;
-          esac
-        env:
-          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}
 
   deploy-cron-worker:
     name: Deploy Cron Worker to Production

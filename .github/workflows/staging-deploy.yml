@@ -441,6 +441,34 @@ jobs:
           VARIANT: ${{ needs.resolve.outputs.variant }}
         run: |
           node --input-type=module -e "import {writeFileSync} from 'node:fs'; import {execFileSync} from 'node:child_process'; writeFileSync('dist/__ci-version.json', JSON.stringify({sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),variant:process.env.VARIANT}));"
+      # The secrets context is not allowed in a step `if:`, so the empty
+      # check runs in the shell: no secret configured means skip, as before.
+      - name: Set PAGE_CAPTURE_SECRET in Forge Staging
+        run: |
+          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
+            echo "PAGE_CAPTURE_SECRET_STG is not set; skipping the Forge variable."
+            exit 0
+          fi
+          # The deploy steps below also run this; the set step is now the
+          # first Forge CLI call in the job, so turn analytics off here too.
+          pnpm forge:deploy:disable-analytics
+          case "${{ needs.resolve.outputs.variant }}" in
+            lite)
+              pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
+              ;;
+            full)
+              APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
+              ;;
+            diagramly)
+              APP_ID=01ede8b1-4e88-451a-b9ef-89eeef93afaf pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
+              ;;
+            asyncapi)
+              APP_ID=49017727-af19-4ab6-8d5a-7d28108936b6 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
+              ;;
+          esac
+        env:
+          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_STG }}
+          FORGE_ENVIRONMENT: ${{ needs.resolve.outputs.forge-environment }}
       - name: Deploy to Forge Staging (Pages publish in parallel)
         env:
           MIXPANEL_TOKEN: ${{ vars.VITE_MIXPANEL_TOKEN }}
@@ -527,31 +555,6 @@ jobs:
           echo "--- wrangler pages deploy (ran in parallel) ---"; cat pages-publish.log
           [ "$(cat pages-publish.exit)" = "0" ] || { echo "::error::Cloudflare Pages publish failed (see log above)"; exit 1; }
           [ "$FORGE_EXIT" = "0" ] || { echo "::error::Forge deploy failed after retry"; exit "$FORGE_EXIT"; }
-      # The secrets context is not allowed in a step `if:`, so the empty
-      # check runs in the shell: no secret configured means skip, as before.
-      - name: Set PAGE_CAPTURE_SECRET in Forge Staging
-        run: |
-          if [ -z "$PAGE_CAPTURE_SECRET" ]; then
-            echo "PAGE_CAPTURE_SECRET_STG is not set; skipping the Forge variable."
-            exit 0
-          fi
-          case "${{ needs.resolve.outputs.variant }}" in
-            lite)
-              pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
-              ;;
-            full)
-              APP_ID=d9e4002b-120b-426b-834b-402a4a5adce7 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
-              ;;
-            diagramly)
-              APP_ID=01ede8b1-4e88-451a-b9ef-89eeef93afaf pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
-              ;;
-            asyncapi)
-              APP_ID=49017727-af19-4ab6-8d5a-7d28108936b6 pnpm exec forge variables set PAGE_CAPTURE_SECRET "$PAGE_CAPTURE_SECRET" --encrypt -e "$FORGE_ENVIRONMENT"
-              ;;
-          esac
-        env:
-          PAGE_CAPTURE_SECRET: ${{ secrets.PAGE_CAPTURE_SECRET_STG }}
-          FORGE_ENVIRONMENT: ${{ needs.resolve.outputs.forge-environment }}
       - name: Install Lite to lite-stg.atlassian.net
         if: needs.resolve.outputs.variant == 'lite'
         env:

@@ -6,7 +6,8 @@ description: Inspect and manage the Confluence page-content capture pipeline (fo
 # Page Capture
 
 Manages one pipeline only: `functions/forge-page-capture.ts` writing to the R2 bucket
-`atlassian-events` under the `page-snapshots/` prefix, gated by the Forge kill switch
+bound as `EVENT_BUCKET` (production `atlassian-events`, staging and PR preview
+`atlassian-events-stg`) under the `page-snapshots/` prefix, gated by the Forge kill switch
 `PAGE_CAPTURE_ENABLED` (per app, per environment) and the GitHub Actions variables
 `PAGE_CAPTURE_ALLOWED_DOMAINS_STG` / `_PROD`. It does not cover other content-storage
 paths (`CustomContentVersion`, macro custom content, etc.) — those have their own
@@ -45,7 +46,8 @@ Gathers:
    what's actually deployed on each Cloudflare Pages project right now (diagramly and
    asyncapi share Lite's backend project, so only `conf-lite`/`conf-full` and
    `conf-stg-lite`/`conf-stg-full` are checked).
-3. **R2 snapshots** — everything under `page-snapshots/` (objects expire after 7 days —
+3. **R2 snapshots** — everything under `page-snapshots/` in both buckets, each record
+   tagged with `bucketEnv` (objects expire after 7 days —
    this is a rolling window, not full history), grouped by `cloudId`, each resolved to
    a `clientDomain` and the Forge app actually installed there per `ForgeInstallation`
    (this is ground truth for "which app's trigger captured this" — a domain's name is
@@ -116,12 +118,13 @@ node .claude/skills/page-capture/scripts/read_snapshot.mjs --domain example-tena
 
 ## Known design gaps (not re-checked by health_check.mjs — static, not time-varying)
 
-- **staging and production share one physical R2 bucket.** Both `wrangler-stg.toml`
-  and `wrangler-prod.toml` set `bucket_name = "atlassian-events"` — there is no
-  environment isolation, so staging test captures and production captures live in
-  the same object space. Confirmed 2026-08-15: every object found in
-  `page-snapshots/` at that time was a staging tenant (`full-stg`, `lite-stg`), none
-  production, despite production having an active allowlist.
+- **Staging used the production R2 bucket until 2026-12.** Before then
+  `wrangler-stg.toml` also bound `EVENT_BUCKET` to `atlassian-events`, so staging
+  captures (`full-stg`, `lite-stg`) landed in the production bucket. Staging and PR
+  preview now bind `atlassian-events-stg`; staging objects already in
+  `atlassian-events` expire within 7 days of the first staging deploy with the new
+  binding, so a health check in that window can still show staging tenants under
+  `bucketEnv: production`.
 - **`PAGE_CAPTURE_SECRET` is stored as a GitHub Actions *Variable*, not a *Secret*** —
   readable in plaintext via `gh variable list`. It authenticates the public
   `/forge-page-capture` Worker endpoint (`X-Page-Capture-Token` header); without it,

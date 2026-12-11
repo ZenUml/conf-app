@@ -48,7 +48,7 @@ if (!installs.length) {
 // 2. Discover what's actually in R2 for each matched cloudId.
 const candidates = [];
 for (const install of installs) {
-  const objects = await r2ListObjects(`page-snapshots/${install.cloudId}/`);
+  const objects = await r2ListObjects(install.env, `page-snapshots/${install.cloudId}/`);
   const contentIds = [...new Set(objects.map((o) => o.key.split('/')[2]))];
   const filtered = contentId ? contentIds.filter((c) => c === contentId) : contentIds;
   if (filtered.length) candidates.push({ ...install, contentIds: filtered });
@@ -70,7 +70,7 @@ if (pairs.length > 1) {
 
 // 3. Exactly one (cloudId, contentId) — resolve the version.
 const target = pairs[0];
-const versionObjects = await r2ListObjects(`page-snapshots/${target.cloudId}/${target.contentId}/`);
+const versionObjects = await r2ListObjects(target.env, `page-snapshots/${target.cloudId}/${target.contentId}/`);
 const versions = versionObjects
   .map((o) => ({ n: Number(o.key.split('/').pop().replace(/^v(\d+)\.json$/, '$1')), lastModified: o.last_modified }))
   .sort((a, b) => a.n - b.n);
@@ -85,7 +85,7 @@ if (!chosen) {
 }
 
 const key = `page-snapshots/${target.cloudId}/${target.contentId}/v${chosen.n}.json`;
-const snapshot = r2ObjectGet(key);
+const snapshot = r2ObjectGet(target.env, key);
 
 const summary = {
   domain,

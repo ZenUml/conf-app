@@ -33,11 +33,11 @@ function makeRequest(payload: unknown, token: string | null = VALID_SECRET): Req
 }
 
 function makeEnv(bucketData: Record<string, unknown> = {}, secretOverride?: string) {
-  const first = vi.fn(async () => ({ clientDomain: 'listed.atlassian.net' }));
+  const first = vi.fn(async () => ({ clientDomain: 'example-tenant.atlassian.net' }));
   const bind = vi.fn(() => ({ first }));
   return {
     PAGE_CAPTURE_SECRET: secretOverride ?? VALID_SECRET,
-    PAGE_CAPTURE_ALLOWED_DOMAINS: 'other, listed ',
+    PAGE_CAPTURE_ALLOWED_DOMAINS: 'other, example-tenant ',
     DB: { prepare: vi.fn(() => ({ bind })) },
     EVENT_BUCKET: {
       head: vi.fn(async (key: string) => (key in bucketData ? { key } : null)),

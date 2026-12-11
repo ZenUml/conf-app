@@ -44,60 +44,13 @@ export function handleMenuKeydown(
 }
 
 /**
- * Header menus are right-anchored to their trigger. In a narrow macro that
- * can put the popover past either edge of the viewer frame (#1600: a 221 px
- * macro, More with Edit and Fullscreen after it, ran the menu 140 px past the
- * right edge). Returns how far to move the popover sideways, and a width cap
- * when the frame is narrower than the menu, so it sits `inset` px inside both
- * edges. Rects are viewport coordinates.
+ * Header menus are right-anchored to their trigger. On a narrow card (a short
+ * diagram with the trigger near the left) that would push the popover past
+ * the viewer frame's left edge, so anchor it to the trigger's left instead.
+ * The boundary is the nearest .viewer-frame, else the viewport.
  */
-export function fitMenuInFrame(
-  menu: { left: number; right: number },
-  frame: { left: number; right: number },
-  inset = 4,
-): { shift: number; maxWidth: number | null } {
-  const lo = frame.left + inset
-  const hi = frame.right - inset
-  // A capped menu shrinks toward its right anchor, so place that edge: then
-  // any width up to the cap starts at or after `lo`.
-  if (menu.right - menu.left > hi - lo) return { shift: hi - menu.right, maxWidth: hi - lo }
-  if (menu.left < lo) return { shift: lo - menu.left, maxWidth: null }
-  if (menu.right > hi) return { shift: hi - menu.right, maxWidth: null }
-  return { shift: 0, maxWidth: null }
-}
-
-/** Smallest height a capped menu keeps: one item and the popover padding. */
-export const MIN_MENU_HEIGHT = 36
-
-/**
- * A menu that opens downward in a short frame (#1600 round 4, A3: 199 px
- * and short Mermaid macros) ran past the bottom, and the iframe cut its last
- * items off. Returns a height cap that ends the menu `inset` px above the
- * bottom, so it scrolls inside; null when it already fits.
- */
-export function fitMenuHeight(
-  menu: { top: number; bottom: number },
-  frame: { bottom: number },
-  inset = 4,
-): number | null {
-  const hi = frame.bottom - inset
-  if (menu.bottom <= hi) return null
-  return Math.max(MIN_MENU_HEIGHT, Math.floor(hi - menu.top))
-}
-
-export interface MenuFit { shift: number; maxWidth: number | null; maxHeight: number | null }
-
-/**
- * The popover's fit inside its nearest .viewer-frame, else the viewport.
- * Vertically the bound is also the viewport: an open menu lets the frame
- * overflow, but the macro iframe still ends at the viewport bottom.
- */
-export function measureMenuFit(popover: HTMLElement | undefined | null): MenuFit {
-  if (!popover) return { shift: 0, maxWidth: null, maxHeight: null }
-  const frame = popover.closest('.viewer-frame')?.getBoundingClientRect()
-  const hasFrame = !!frame && frame.width > 0
-  const bounds = hasFrame ? frame : { left: 0, right: window.innerWidth }
-  const rect = popover.getBoundingClientRect()
-  const bottom = Math.min(hasFrame && frame.height > 0 ? frame.bottom : Infinity, window.innerHeight || Infinity)
-  return { ...fitMenuInFrame(rect, bounds), maxHeight: Number.isFinite(bottom) ? fitMenuHeight(rect, { bottom }) : null }
+export function shouldAlignMenuStart(popover: HTMLElement | undefined | null): boolean {
+  if (!popover) return false
+  const boundary = popover.closest('.viewer-frame')?.getBoundingClientRect().left ?? 0
+  return popover.getBoundingClientRect().left < boundary
 }

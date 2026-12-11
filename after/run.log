@@ -1,0 +1,92 @@
+05:52:47 page 267321627 mixpanel preview check 2026-12-11T05:52:46.906Z
+05:52:57 pick Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-1611 (Dev)Create diagrams with Mermaid, PlantUML & ZenUML. ZenUML for Con
+05:53:03 MIXPANEL track $identify 
+05:53:03 MIXPANEL track space_admin_active pr-1575-6011c6c47c1ba23897c9a0f5961ed354380748d2
+05:53:03 MIXPANEL engage (engage) 
+05:53:03 MIXPANEL track $identify 
+05:53:03 MIXPANEL track space_admin_active pr-1523-721f5bc647a5163c12e52f392f47e9f1ff8ed0b8
+05:53:03 MIXPANEL track insert_hint_shown pr-1523-721f5bc647a5163c12e52f392f47e9f1ff8ed0b8
+05:53:03 MIXPANEL engage (engage) 
+05:53:03 MIXPANEL track $identify 
+05:53:03 MIXPANEL track editor_template_gallery_opened pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track editor_starter_shown pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track paywall_gate_evaluated pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track macro_create_started pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track ai_title_generation_requested pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track ai_title_generation_succeeded pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL track macro_viewed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:03 MIXPANEL engage (engage) 
+05:53:04 MIXPANEL track $identify 
+05:53:04 MIXPANEL track space_admin_active pr-1608-c5c5e7698d3151dc53e04c909e597b29a1a06a17
+05:53:04 MIXPANEL track insert_hint_shown pr-1608-c5c5e7698d3151dc53e04c909e597b29a1a06a17
+05:53:04 MIXPANEL engage (engage) 
+05:53:05 MIXPANEL track $identify 
+05:53:05 MIXPANEL track insert_hint_shown pr-1433-85ba9ff32002143554876cb219b8120199d204b7
+05:53:05 MIXPANEL engage (engage) 
+05:53:05 MIXPANEL track $identify 
+05:53:05 MIXPANEL track insert_hint_shown pr-1607-d60a8b7059ba1d8e9a536c7c585eacf530e34473
+05:53:05 MIXPANEL engage (engage) 
+05:53:05 MIXPANEL track $identify 
+05:53:05 MIXPANEL track title_draft_requested pr-1330-c3f555bbc0c29ea142d18830142f873ea1d3f4ac
+05:53:05 MIXPANEL engage (engage) 
+05:53:13 clicked /^Use this template$/
+05:53:14 MIXPANEL track editor_template_applied pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:15 clicked text Mermaid
+05:53:19 MIXPANEL track macro_type_changed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:22 clicked /^Publish$/
+05:53:22 editor saved true
+05:53:24 MIXPANEL track ai_title_accepted pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:24 MIXPANEL track macro_create_succeeded pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:24 MIXPANEL track snapshot_created pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:25 MIXPANEL track upload_attachment pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:25 MIXPANEL track attachment_upload_queued pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:25 MIXPANEL track macro_publish_completed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:31 MIXPANEL track macro_viewed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:38 MIXPANEL track team_share_prompt_shown pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:38 MIXPANEL track upload_attachment pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:38 MIXPANEL track attachment_upload_queued pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:38 MIXPANEL track macro_publish_completed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:53:38 MIXPANEL engage (engage) 
+05:53:38 MIXPANEL engage (engage) 
+05:54:00 viewer frame true
+05:54:01 clicked More
+05:54:02 More actions menu visible true
+05:54:02 clicked /zoom in/i
+05:54:04 clicked /zoom out/i
+05:54:06 MIXPANEL track macro_viewed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:06 clicked Fullscreen
+05:54:06 MIXPANEL track click pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:06 MIXPANEL track fullscreen_opened pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL engage (engage) 
+05:54:11 MIXPANEL track paywall_gate_evaluated pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL track magic_writeback_requested pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL track fullscreen_view_ready pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL track magic_writeback_completed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL track diagram_attribution_shown pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:11 MIXPANEL engage (engage) 
+05:54:21 MIXPANEL track fullscreen_zoom_summary pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:24 edit in https://1pw6od2-17cpzg6cks-2c99kezmrx--12inh91-cwq9e668r-21p
+05:54:26 MIXPANEL track macro_viewed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:26 MIXPANEL track edit_dup_gate_evaluated pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:26 MIXPANEL engage (engage) 
+05:54:30 MIXPANEL track paywall_gate_evaluated pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:30 MIXPANEL track macro_viewed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:30 MIXPANEL track fullscreen_zoom_summary pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:54:30 MIXPANEL engage (engage) 
+05:54:49 broken storage changed true
+05:54:50 broken page 267550956
+05:55:01 MIXPANEL track load_custom_content_v2_missing pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:55:01 MIXPANEL track customcontent_orphan_observed pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:55:01 MIXPANEL track view pr-1611-7e6f1ce7492f4b245af3fbcab2c0e896fee2bfa2
+05:55:01 MIXPANEL engage (engage) 
+05:55:25 frames https://whimet6.atlassian.net/wiki/spaces/~712020888717c7f03842dab149754163a710b
+https://8wtltu-19j7e770zx-2z8z3b8xx--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlass
+https://zjqwc3-cvouf7vdn-t3ipsp5fd--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlassi
+https://1u57lsn-1aic9cuvls-gtfno5wis--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlas
+https://4rjsu6-jocltbf2j-2d0tjnmxl6--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlass
+https://17d1sno-i30r5zp6t-1lyimykh68--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlas
+https://s1knw7-2i3blejobh-2mlb0ik5ry--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlas
+https://1pw6od2-17cpzg6cks-2c99kezmrx--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atla
+https://1m2d4zy-24t2eztxax-2e1a19cbfr--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atla
+https://184ajoh-2826ytq7zk-1b6zzef265--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atla
+https://1pw6od2-17cpzg6cks-2c99kezmrx--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atla

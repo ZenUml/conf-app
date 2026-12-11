@@ -15,6 +15,9 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const browser = await chromium.launch({ headless: true });
 // Cookies only: no localStorage, so per-browser-per-day sampling starts fresh.
 const context = await browser.newContext({ storageState: { cookies: state.cookies, origins: [] }, viewport: { width: 1600, height: 1000 } });
+// Same bias in BEFORE and AFTER: draws stay random but below 0.05, so names
+// sampled at 10% are kept and a missing request means the build stopped it.
+await context.addInitScript(() => { const r = Math.random.bind(Math); Math.random = () => r() * 0.05; });
 const out = fs.createWriteStream(path.join(outDir, 'mixpanel.jsonl'));
 let step = 'start';
 
@@ -122,20 +125,38 @@ await page.goto(`https://${site}/wiki/spaces/${encodeURIComponent(spaceKey)}/pag
 await page.waitForTimeout(20000);
 await shot('03-view');
 step = 'viewer-controls';
-for (const f of frames()) {
-  for (const name of [/^More$/, /zoom in/i, /zoom out/i]) {
-    const b = f.getByRole('button', { name });
-    if (await b.count().catch(() => 0)) {
-      log('click', name, 'in', f.url().slice(0, 60));
-      await b.first().click({ timeout: 5000 }).catch((e) => log('click failed', e.message));
-      await page.waitForTimeout(1500);
-      await page.keyboard.press('Escape').catch(() => {});
-    }
+const viewerFrame = () => frames().find((f) => f.locator('.viewer-frame').count().then((n) => n > 0).catch(() => false)) ;
+let vf = null;
+for (const f of frames()) if (await f.locator('.viewer-frame').count().catch(() => 0)) { vf = f; break; }
+log('viewer frame', !!vf);
+if (vf) {
+  await vf.locator('.viewer-frame').first().hover().catch(() => {});
+  await page.waitForTimeout(800);
+  await vf.locator('.viewer-act-more button').first().click({ timeout: 5000 }).then(() => log('clicked More')).catch((e) => log('More failed', e.message.split('\n')[0]));
+  await page.waitForTimeout(1000);
+  log('More actions menu visible', await vf.getByRole('menu').first().isVisible().catch(() => false));
+  await shot('04a-more-menu');
+  await page.keyboard.press('Escape').catch(() => {});
+  for (const name of [/zoom in/i, /zoom out/i]) {
+    await vf.locator('.viewer-frame').first().hover().catch(() => {});
+    const b = vf.getByRole('button', { name });
+    if (await b.count().catch(() => 0)) { await b.first().click({ timeout: 5000 }).then(() => log('clicked', String(name))).catch((e) => log('click failed', String(name))); await page.waitForTimeout(1500); }
   }
+  // Fullscreen: a Mermaid diagram reports its Magic assessment there.
+  step = 'fullscreen';
+  await vf.locator('.viewer-frame').first().hover().catch(() => {});
+  await vf.getByRole('button', { name: 'Fullscreen' }).first().click({ timeout: 5000 }).then(() => log('clicked Fullscreen')).catch((e) => log('Fullscreen failed', e.message.split('\n')[0]));
+  await page.waitForTimeout(15000);
+  for (const f of frames()) {
+    const t = f.getByTestId('magic-toggle');
+    if (await t.count().catch(() => 0)) { await t.first().click({ timeout: 5000 }).then(() => log('clicked Refined')).catch(() => log('Refined disabled')); await page.waitForTimeout(8000); break; }
+  }
+  await shot('04b-fullscreen');
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.waitForTimeout(3000);
 }
-await page.waitForTimeout(3000);
 await shot('04-viewer-controls');
-
+step = 'edit';
 // 6. Open the macro editor again from the viewer (edit path).
 step = 'edit';
 for (const f of frames()) {

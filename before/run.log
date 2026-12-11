@@ -1,0 +1,85 @@
+05:52:48 page 466026849 mixpanel preview check 2026-12-11T05:52:47.383Z
+05:52:57 pick Diagram (Mermaid, PlantUML & ZenUML) Lite (Staging)Create diagrams with Mermaid, PlantUML & ZenUML. ZenUML for Confluenc
+05:53:05 MIXPANEL track $identify 
+05:53:05 MIXPANEL track ai_chat_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track editor_starter_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track editor_template_gallery_opened ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track agent_link_mcp_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track paywall_gate_evaluated ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track macro_create_started ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track ai_title_generation_requested ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track macro_viewed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL track ai_title_generation_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:05 MIXPANEL engage (engage) 
+05:53:06 MIXPANEL track space_admin_active ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:06 MIXPANEL engage (engage) 
+05:53:12 clicked /^Use this template$/
+05:53:14 clicked text Mermaid
+05:53:16 MIXPANEL track editor_template_applied ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:16 MIXPANEL track macro_type_changed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:16 MIXPANEL track macro_viewed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:21 clicked /^Publish$/
+05:53:21 editor saved true
+05:53:25 MIXPANEL track ai_title_accepted ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:25 MIXPANEL track macro_create_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:25 MIXPANEL track snapshot_created ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:25 MIXPANEL track macro_authoring_ended ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:25 MIXPANEL track attachment_upload_queued ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:25 MIXPANEL track macro_publish_completed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:31 MIXPANEL track agent_link_mcp_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:31 MIXPANEL track macro_viewed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:31 MIXPANEL track diagram_audience_registration_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:32 MIXPANEL track ai_title_accepted ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:32 MIXPANEL track csat_displayed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:32 MIXPANEL track macro_create_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL engage (engage) 
+05:53:37 MIXPANEL engage (engage) 
+05:53:37 MIXPANEL track snapshot_created ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL track macro_authoring_ended ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL track attachment_upload_queued ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL track macro_publish_completed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL track agent_link_mcp_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:53:37 MIXPANEL track macro_viewed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:01 viewer frame true
+05:54:02 clicked More
+05:54:02 MIXPANEL track diagram_audience_registration_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:02 MIXPANEL track viewer_more_menu_opened ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:03 More actions menu visible true
+05:54:03 clicked /zoom in/i
+05:54:05 clicked /zoom out/i
+05:54:07 clicked Fullscreen
+05:54:07 MIXPANEL engage (engage) 
+05:54:07 MIXPANEL track viewport_control_used ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:07 MIXPANEL track viewport_control_used ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:07 MIXPANEL track fullscreen_opened ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track paywall_gate_evaluated ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track magic_availability_checked ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track magic_writeback_requested ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track magic_default_resolved ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track agent_link_mcp_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track fullscreen_view_ready ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track magic_writeback_completed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL track diagram_audience_registration_succeeded ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:12 MIXPANEL engage (engage) 
+05:54:23 MIXPANEL track fullscreen_zoom_summary ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:25 edit in https://1ue4lio-tt9gj2at2-1uik47gz7y--12inh91-cwq9e668r-21pp
+05:54:30 MIXPANEL track edit_dup_gate_evaluated ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:30 MIXPANEL track fullscreen_zoom_summary ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:30 MIXPANEL engage (engage) 
+05:54:31 MIXPANEL track paywall_gate_evaluated ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:31 MIXPANEL track ai_chat_button_shown ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:31 MIXPANEL track macro_edit_started ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:31 MIXPANEL track macro_viewed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:54:31 MIXPANEL engage (engage) 
+05:54:51 broken storage changed true
+05:54:52 broken page 465207663
+05:54:52 MIXPANEL track macro_authoring_ended ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:55:01 MIXPANEL track load_custom_content_v2_missing ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:55:01 MIXPANEL track customcontent_orphan_observed ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:55:01 MIXPANEL track view ci-7e87fb385e4aab774b80de211c9d50b5e69879d4-lite
+05:55:01 MIXPANEL engage (engage) 
+05:55:26 frames https://lite-stg.atlassian.net/wiki/spaces/~712020888717c7f03842dab149754163a710
+https://1qmuxsz-13njdio3et-ih0unwl91--ie9va3-236h8ri3vq-1vl1lo2pze.cdn.prod.atla
+https://1ue4lio-tt9gj2at2-1uik47gz7y--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlas
+https://1edmuns-1fw71aobfb-klbqmitob--8l1ku7-26cx2j39nt-jt3k3lq4w.cdn.prod.atlas
+https://1ue4lio-tt9gj2at2-1uik47gz7y--12inh91-cwq9e668r-21ppsujwd.cdn.prod.atlas

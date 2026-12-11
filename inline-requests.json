@@ -1,0 +1,69 @@
+{
+  "build": "inline",
+  "tokenRedacted": true,
+  "endpoint": "/track",
+  "requests": [
+    {
+      "status": 200,
+      "rows": [
+        {
+          "event": "macro_viewed",
+          "fixture": "graph",
+          "app_commit": "a957b97",
+          "app_version": "pr-1622-62cae4f1f0528d3b46e01a7a0b336958581895e3",
+          "macro_type": "graph"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "rows": [
+        {
+          "event": "macro_viewed",
+          "fixture": "openapi",
+          "app_commit": "a957b97",
+          "app_version": "pr-1622-62cae4f1f0528d3b46e01a7a0b336958581895e3",
+          "macro_type": "openapi"
+        }
+      ]
+    }
+  ],
+  "probes": {
+    "graph": {
+      "rendered": true,
+      "persisted": true,
+      "mediaType": "image/png",
+      "bytes": 4635
+    },
+    "openapi": {
+      "rendered": true,
+      "persisted": true,
+      "mediaType": "image/png",
+      "bytes": 19374
+    }
+  },
+  "cleanup": [
+    {
+      "kind": "content",
+      "deleteStatus": 404,
+      "readAfter": 200
+    },
+    {
+      "kind": "page",
+      "deleteStatus": 204,
+      "purgeStatus": 404,
+      "readAfter": 403
+    },
+    {
+      "kind": "content",
+      "deleteStatus": 404,
+      "readAfter": 200
+    },
+    {
+      "kind": "page",
+      "deleteStatus": 204,
+      "purgeStatus": 404,
+      "readAfter": 403
+    }
+  ]
+}

@@ -17,3 +17,7 @@
 4. The fixture pages were trashed after the probe. Permanent purge and deletion of all child custom content could not be verified from this session.
 
 No customer environments or production writes. No claim is made about PDF/Word rendering, other Forge variants, or a production deploy.
+
+## Additional candidate-only checks
+
+Two healthy inline fixtures also produced real attachments on the same merge build. The [Graph](inline-graph.png) wrote a 4,635-byte PNG and [OpenAPI](inline-openapi.png) wrote a 19,374-byte PNG. Both rendered successfully. See the [intercepted request log and attachment assertions](inline-requests.json).

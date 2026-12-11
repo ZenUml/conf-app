@@ -36,7 +36,7 @@ vi.mock('@/utils/pageEditorOpened', () => ({ maybeSendPageEditorOpened: h.maybeS
 vi.mock('./routes/pageBanner', () => ({
   decidePageBanner: h.decidePageBanner,
   handlePageBannerRoute: vi.fn(async () => undefined),
-  maybeHandleCsatReturn: vi.fn(async () => false),
+  maybeHandleCsatReply: vi.fn(async () => false),
   maybeHandleTargetedSurvey: vi.fn(async () => false),
 }));
 vi.mock('@/utils/prefetch/throttle', () => ({ isPrefetchDue: vi.fn(() => false) }));

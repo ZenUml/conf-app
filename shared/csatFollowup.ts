@@ -2,7 +2,7 @@ export const CSAT_COMMENT_MAX_LENGTH = 4000;
 export const CSAT_EMAIL_MAX_LENGTH = 254;
 export const CSAT_REFERENCE_PATTERN = /^CSF-[A-Z0-9]{12}$/;
 
-export function shouldAskCsatFollowup(score: number, comment: string): boolean {
+export function shouldStartCsatConversation(score: number, comment: string): boolean {
   return score <= 2 || comment.trim().length > 0;
 }
 

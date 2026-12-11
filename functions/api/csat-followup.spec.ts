@@ -1,43 +1,52 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onRequestGet, onRequestPost, onRequestPut, onRequestPatch } from './csat-followup';
 import { LITE_APP_ID } from '../metrics-cache/snapshot/common';
-import type { ForgeRequestContext } from '../utils/authenticate';
+import { postTeamReply } from '../../scripts/csat-support-reply.mjs';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
-
-const identity = {
-  cloudId: 'test-cloud',
-  accountId: 'test-account',
-  forgeAppId: LITE_APP_ID,
-  installationId: 'test-installation',
-};
+const viewer = { cloudId: 'site-1', accountId: 'viewer-1', forgeAppId: LITE_APP_ID, installationId: 'install-1' };
 const submission = { submissionId: 'a4ffdc91-2b17-436c-9463-d2ff96589bf4', score: 2, comment: '  Slow  ' };
-
+const userMessage = { submissionId: 'b4ffdc91-2b17-436c-9463-d2ff96589bf4', body: 'It works now' };
 let db: InstanceType<typeof DatabaseSync>;
+type BindValue = string | number | null;
+
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
-  db.exec(readFileSync('functions/migrations/0045_csat_followup.sql', 'utf8'));
+  db.exec(readFileSync('functions/migrations/0046_csat_conversation.sql', 'utf8'));
 });
+afterEach(() => db.close());
 
-function call(method: 'GET' | 'POST' | 'PUT' | 'PATCH', body: object, fit: ForgeRequestContext = identity) {
+function call(method: 'GET' | 'POST' | 'PUT' | 'PATCH', body = {}, fit: Partial<typeof viewer> = viewer, query = '') {
   const handler = { GET: onRequestGet, POST: onRequestPost, PUT: onRequestPut, PATCH: onRequestPatch }[method];
   const init = method === 'GET' ? { method } : { method, body: JSON.stringify(body) };
   return handler({
-    request: new Request('https://test.invalid/api/csat-followup', init),
+    request: new Request('https://backend.invalid/api/csat-followup' + query, init),
     env: {
       DB: {
         prepare(sql: string) {
           const statement = db.prepare(sql);
           return {
-            bind(...values: Array<string | number | null>) {
+            bind(...values: BindValue[]) {
               return {
                 first: async () => statement.get(...values) ?? null,
-                run: async () => statement.run(...values),
+                all: async () => ({ results: statement.all(...values) }),
+                run: async () => ({ meta: { changes: statement.run(...values).changes } }),
               };
             },
           };
+        },
+        async batch(statements: Array<{ run: () => Promise<object> }>) {
+          db.exec('BEGIN');
+          try {
+            const results = await Promise.all(statements.map(statement => statement.run()));
+            db.exec('COMMIT');
+            return results;
+          } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+          }
         },
       },
     },
@@ -46,99 +55,97 @@ function call(method: 'GET' | 'POST' | 'PUT' | 'PATCH', body: object, fit: Forge
 }
 
 async function start() {
-  return (await call('POST', submission)).json<{ reference: string }>();
+  const response = await call('POST', { ...submission, cloudId: 'untrusted', accountId: 'untrusted' });
+  expect(response.status).toBe(201);
+  return (await response.json<{ reference: string }>()).reference;
 }
 
-describe('CSAT follow-up', () => {
-  it('requires signed-in Forge identity and stores a single response against the verified tenant and account', async () => {
+function supportFetch(token = 'test-write-token') {
+  return vi.fn(async (_url: string, request: RequestInit) => {
+    if (new Headers(request.headers).get('Authorization') !== `Bearer ${token}`) return new Response(null, { status: 403 });
+    const { sql, params } = JSON.parse(String(request.body));
+    return Response.json({ success: true, result: [{ success: true, results: db.prepare(sql).all(...params) }] });
+  });
+}
+
+function teamReply(reference: string, body = 'We fixed this', token = 'test-write-token', fetch = supportFetch()) {
+  return postTeamReply({ reference, body, target: 'staging', accountId: 'a'.repeat(32), token, fetch });
+}
+
+describe('CSAT conversations', () => {
+  it('persists only qualifying responses and retries create one owned conversation and first message', async () => {
     expect((await call('POST', submission, {})).status).toBe(401);
-    const first = await call('POST', { ...submission, cloudId: 'forged', accountId: 'forged' });
-    expect(first.status).toBe(201);
-    const { reference } = await first.json<{ reference: string }>();
+    expect((await call('POST', { ...submission, score: 3, comment: ' ' })).status).toBe(400);
+    const reference = await start();
     expect(reference).toMatch(/^CSF-[A-Z0-9]{12}$/);
-    expect(await start()).toEqual({ reference });
-    expect(db.prepare('SELECT cloudId, accountId, product, score, comment, status FROM CsatFollowup').all()).toEqual([{
-      cloudId: 'test-cloud', accountId: 'test-account', product: 'lite', score: 2, comment: 'Slow', status: 'pending_return',
-    }]);
-  });
-
-  it.each([{ score: 3, comment: '  ' }, { score: 0, comment: 'text' }, { score: 6, comment: 'text' }])(
-    'rejects a nonqualifying or invalid submission %o', async (input) => {
-      expect((await call('POST', { ...submission, ...input })).status).toBe(400);
-    },
-  );
-
-  it('claims the return row once and never discloses its comment or email', async () => {
-    const { reference } = await start();
-    for (const fit of [{ ...identity, cloudId: 'other-cloud' }, { ...identity, accountId: 'other-account' }]) {
-      expect(await (await call('GET', {}, fit)).json()).toEqual({ pending: false });
-      expect(await (await call('PUT', {}, fit)).json()).toEqual({ followup: null });
-      expect((await call('PATCH', { reference, stage: 'initial', action: 'decline' }, fit)).status).toBe(409);
-    }
-    expect(await (await call('GET', {})).json()).toEqual({ pending: true });
-    const claims = await Promise.all([call('PUT', {}), call('PUT', {})]);
-    expect(await Promise.all(claims.map((result) => result.json()))).toEqual([
-      { followup: { reference, product: 'lite' } }, { followup: null },
+    expect(await start()).toBe(reference);
+    expect(db.prepare('SELECT reference, cloudId, accountId, product, score, email, status FROM CsatConversation').all()).toEqual([
+      { reference, cloudId: 'site-1', accountId: 'viewer-1', product: 'lite', score: 2, email: null, status: 'open' },
     ]);
-    expect(await (await call('PUT', {})).json()).toEqual({ followup: null });
-    expect(await (await call('GET', {})).json()).toEqual({ pending: false });
+    expect(db.prepare('SELECT author, body FROM CsatMessage').all()).toEqual([{ author: 'user', body: 'Slow' }]);
+    expect(await (await call('GET')).json()).toEqual({ pending: false });
   });
 
-  it('expires a pending return after 30 days', async () => {
-    await start();
-    db.prepare("UPDATE CsatFollowup SET createdAt = datetime('now', '-31 days')").run();
-    expect(await (await call('GET', {})).json()).toEqual({ pending: false });
-    expect(await (await call('PUT', {})).json()).toEqual({ followup: null });
-    expect(db.prepare('SELECT status FROM CsatFollowup').get()).toEqual({ status: 'expired' });
+  it('validates optional email and keeps the conversation open', async () => {
+    const reference = await start();
+    const action = { reference, action: 'email' };
+    expect((await call('PATCH', { ...action, email: 'bad' })).status).toBe(400);
+    expect((await call('PATCH', { ...action, email: 'name@example.com' }, { ...viewer, cloudId: 'other' })).status).toBe(404);
+    expect(db.prepare('SELECT email FROM CsatConversation').get()).toEqual({ email: null });
+    expect((await call('PATCH', { ...action, email: 'name@example.com' })).status).toBe(200);
+    expect(db.prepare('SELECT email, status FROM CsatConversation').get()).toEqual({ email: 'name@example.com', status: 'open' });
   });
 
-  it.each(['initial', 'return'])('validates and idempotently saves an email at the %s stage', async (stage) => {
-    const { reference } = await start();
-    if (stage === 'return') await call('PUT', {});
-    const answer = { reference, stage, action: 'email' };
-    expect((await call('PATCH', { ...answer, email: 'invalid' })).status).toBe(400);
-    expect(db.prepare('SELECT email FROM CsatFollowup').get()).toEqual({ email: null });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect((await call('PATCH', { ...answer, email: 'name@example.com' })).status).toBe(200);
+  it('claims three impressions per team reply and preserves the thread for a new reply', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    await teamReply(reference); // repeat after a lost operator response
+    const other = { ...viewer, accountId: 'different-viewer' };
+    expect(await (await call('GET', {}, other)).json()).toEqual({ pending: false });
+    expect((await call('GET', {}, other, `?reference=${reference}`)).status).toBe(404);
+    for (let i = 0; i < 3; i++) {
+      expect(await (await call('GET')).json()).toEqual({ pending: true });
+      expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
     }
-    expect(db.prepare('SELECT status, email FROM CsatFollowup').get()).toEqual({
-      status: 'email_given', email: 'name@example.com',
+    expect(await (await call('GET')).json()).toEqual({ pending: false });
+    expect(await (await call('PUT')).json()).toEqual({ followup: null });
+    await teamReply(reference, 'The fix is live');
+    expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'The fix is live' } });
+    expect(await (await call('GET', {}, viewer, `?reference=${reference}`)).json()).toMatchObject({
+      score: 2,
+      messages: [{ author: 'user', body: 'Slow' }, { author: 'team', body: 'We fixed this' }, { author: 'team', body: 'The fix is live' }],
     });
-    expect(await (await call('PUT', {})).json()).toEqual({ followup: null });
   });
 
-  it.each([
-    ['initial', 'decline', 'declined'],
-    ['return', 'decline', 'declined'],
-    ['return', 'expire', 'expired'],
-  ])('consumes the response at %s stage on %s', async (stage, action, status) => {
-    const { reference } = await start();
-    if (stage === 'return') await call('PUT', {});
-    expect((await call('PATCH', { reference, stage, action })).status).toBe(200);
-    expect(await (await call('PUT', {})).json()).toEqual({ followup: null });
-    expect(db.prepare('SELECT status FROM CsatFollowup').get()).toEqual({ status });
+  it('clears the reminder on reply and resolve, and never reopens a resolved conversation', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    const { followup } = await (await call('PUT')).json<{ followup: { replyId: number } }>();
+    const reply = { reference, action: 'reply', replyId: followup.replyId, ...userMessage };
+    expect((await call('PATCH', reply)).status).toBe(200);
+    expect((await call('PATCH', reply)).status).toBe(200);
+    expect(db.prepare('SELECT status FROM CsatConversation').get()).toEqual({ status: 'open' });
+    expect(await (await call('GET')).json()).toEqual({ pending: false });
+    expect(db.prepare('SELECT body FROM CsatMessage WHERE body = ?').all(userMessage.body)).toHaveLength(1);
+    await teamReply(reference, 'Anything else?');
+    const next = await (await call('PUT')).json<{ followup: { replyId: number } }>();
+    expect((await call('PATCH', { action: 'resolve', reference, replyId: followup.replyId })).status).toBe(409);
+    expect((await call('PATCH', { action: 'resolve', reference, replyId: next.followup.replyId })).status).toBe(200);
+    expect(await (await call('GET')).json()).toEqual({ pending: false });
+    await expect(teamReply(reference, 'Cannot reopen')).rejects.toThrow(/resolved/);
+    expect(db.prepare('SELECT status FROM CsatConversation').get()).toEqual({ status: 'resolved' });
   });
 
-  it('honors an answer in the original tab even if the return prompt opened in another tab', async () => {
-    const { reference } = await start();
-    await call('PUT', {});
-    expect((await call('PATCH', { reference, stage: 'initial', action: 'decline' })).status).toBe(200);
-    expect((await call('PATCH', { reference, stage: 'return', action: 'expire' })).status).toBe(409);
-    expect(db.prepare('SELECT status FROM CsatFollowup').get()).toEqual({ status: 'declined' });
-  });
-
-  it('returns a retryable response when the database write fails', async () => {
-    db.close();
-    expect((await call('POST', submission)).status).toBe(503);
-  });
-
-  it('uses the account and date index for the return lookup', () => {
-    const plan = db.prepare(`
-      EXPLAIN QUERY PLAN SELECT reference FROM CsatFollowup
-      WHERE cloudId = ? AND accountId = ? AND status = 'pending_return'
-        AND createdAt > datetime('now', '-30 days')
-      ORDER BY createdAt DESC LIMIT 1
-    `).get(identity.cloudId, identity.accountId);
-    expect(plan?.detail).toMatch(/SEARCH.*csat_followup_account/);
+  it('requires admin write authorization for team replies and never sends email', async () => {
+    const reference = await start();
+    const fetch = supportFetch();
+    await expect(teamReply(reference, 'Hello', '', fetch)).rejects.toThrow(/token/);
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(teamReply(reference, 'Hello', 'tenant-token', fetch)).rejects.toThrow(/403/);
+    expect((await call('PATCH', { reference, action: 'team-reply', body: 'Hello' })).status).toBe(400);
+    expect(db.prepare("SELECT body FROM CsatMessage WHERE author = 'team'").all()).toEqual([]);
+    await call('PATCH', { reference, action: 'email', email: 'name@example.com' });
+    expect(await teamReply(reference, 'A private reply')).toMatchObject({ email: 'name@example.com' });
+    expect(db.prepare("SELECT body FROM CsatMessage WHERE author = 'team'").all()).toEqual([{ body: 'A private reply' }]);
   });
 });

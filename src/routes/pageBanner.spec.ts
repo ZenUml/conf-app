@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReturn, maybeHandleTargetedSurvey } from './pageBanner'
-import { claimCsatReturn } from '@/components/CSAT/csatFollowupTransport'
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
+import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport'
 import { shouldShowPaywallBanner, deriveWarningBannerIdentity } from '@/utils/paywall/warningBanner'
 import { isCurrentUserSpaceAdmin } from '@/utils/paywall/spaceAdminProbe'
 import { isCsatPendingFresh, isCsatSuppressed } from '@/utils/csat'
@@ -22,7 +22,7 @@ vi.mock('@/model/globals', () => ({
 }))
 vi.mock('@/components/UpgradePrompt/PaywallWarningBanner.vue', () => ({ default: { name: 'PaywallBanner' } }))
 vi.mock('@/components/CSAT/CsatBanner.vue', () => ({ default: { name: 'CsatBanner' } }))
-vi.mock('@/components/CSAT/csatFollowupTransport', () => ({ claimCsatReturn: vi.fn() }))
+vi.mock('@/components/CSAT/csatFollowupTransport', () => ({ claimCsatReply: vi.fn() }))
 vi.mock('@/components/Byline/UnplacedDiagramsBanner.vue', () => ({ default: { name: 'UnplacedBanner' } }))
 vi.mock('@/components/WhatsNew/WhatsNewBanner.vue', () => ({ default: { name: 'WhatsNewBanner' } }))
 vi.mock('@/utils/whatsNew/state', () => ({ whatsNewCandidate: vi.fn() }))
@@ -75,24 +75,24 @@ describe('return CSAT banner', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
     mountSpy.mockClear();
-    vi.mocked(claimCsatReturn).mockReset().mockResolvedValue(null);
+    vi.mocked(claimCsatReply).mockReset().mockResolvedValue(null);
   });
 
   it('uses the CSAT slot when both prompts are eligible', async () => {
-    const candidate = { reference: 'CSF-EXAMPLE', product: 'lite' };
-    vi.mocked(claimCsatReturn).mockResolvedValue(candidate);
-    expect(await maybeHandleCsatReturn('csat')).toBe(true);
-    expect(createdWith).toEqual({ returnAsk: candidate });
+    const candidate = { reference: 'CSF-EXAMPLE', product: 'lite', replyId: 2, preview: 'We fixed it.' };
+    vi.mocked(claimCsatReply).mockResolvedValue(candidate);
+    expect(await maybeHandleCsatReply('csat')).toBe(true);
+    expect(createdWith).toEqual({ replyNotice: candidate });
     expect(mountSpy).toHaveBeenCalledOnce();
   });
 
   it('does not consume the return prompt ahead of a higher-priority banner', async () => {
-    expect(await maybeHandleCsatReturn('team-share')).toBe(false);
-    expect(claimCsatReturn).not.toHaveBeenCalled();
+    expect(await maybeHandleCsatReply('team-share')).toBe(false);
+    expect(claimCsatReply).not.toHaveBeenCalled();
   });
 
   it('leaves the slot available when there is no return prompt', async () => {
-    expect(await maybeHandleCsatReturn('none')).toBe(false);
+    expect(await maybeHandleCsatReply('none')).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
   });
 });

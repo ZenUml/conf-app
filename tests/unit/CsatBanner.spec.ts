@@ -6,8 +6,16 @@ const track = vi.fn();
 const closeView = vi.fn();
 const followup = {
   start: vi.fn(),
-  answer: vi.fn(),
+  saveEmail: vi.fn(),
+  read: vi.fn(),
+  reply: vi.fn(),
+  resolve: vi.fn(),
 };
+const candidate = { reference: 'CSF-EXAMPLE', product: 'diagramly', replyId: 2, preview: 'We fixed export.' };
+const messages = [
+  { id: 1, author: 'user', body: 'Export failed', createdAt: '2026-12-12 00:00:00' },
+  { id: 2, author: 'team', body: 'We fixed export.', createdAt: '2026-12-13 00:00:00' },
+];
 let pendingFresh = true;
 let suppressed = false;
 
@@ -38,7 +46,10 @@ describe('CsatBanner analytics', () => {
     pendingFresh = true;
     suppressed = false;
     followup.start.mockReset().mockResolvedValue('CSF-EXAMPLE');
-    followup.answer.mockReset().mockResolvedValue(undefined);
+    followup.saveEmail.mockReset().mockResolvedValue(undefined);
+    followup.read.mockReset().mockResolvedValue({ score: 2, replyId: 2, status: 'replied', messages });
+    followup.reply.mockReset().mockResolvedValue(undefined);
+    followup.resolve.mockReset().mockResolvedValue(undefined);
   });
 
   it.each([
@@ -56,7 +67,8 @@ describe('CsatBanner analytics', () => {
     await banner.get('button.pb-link-brand').trigger('click');
     await flushPromises();
 
-    expect(banner.find('[placeholder="Work email"]').exists()).toBe(expected);
+    expect(banner.text().includes('we read every comment')).toBe(expected);
+    expect(banner.find('[placeholder="Work email"]').exists()).toBe(false);
     expect(banner.text().includes('This helps us improve')).toBe(!expected);
     expect(evt('csat_submitted')?.[1]).not.toHaveProperty('feedback_text');
     expect(followup.start).toHaveBeenCalledTimes(expected ? 1 : 0);
@@ -64,17 +76,18 @@ describe('CsatBanner analytics', () => {
   });
 
   it('keeps the initial prompt open and preserves the address on a failed save', async () => {
-    followup.answer.mockRejectedValueOnce(new Error('D1 unavailable'));
+    followup.saveEmail.mockRejectedValueOnce(new Error('D1 unavailable'));
     const banner = mount(CsatBanner, { props: { followup } });
     await flushPromises();
     await banner.get('[aria-label^="1 of 5"]').trigger('click');
     await banner.get('button.pb-link-brand').trigger('click');
     await flushPromises();
+    await banner.findAll('button').find(button => button.text() === 'Also email me')!.trigger('click');
     const input = banner.get('[placeholder="Work email"]');
 
     await input.setValue('invalid');
     await banner.get('form').trigger('submit');
-    expect(followup.answer).not.toHaveBeenCalled();
+    expect(followup.saveEmail).not.toHaveBeenCalled();
     expect(banner.get('[role="alert"]').text()).toBe('Enter a valid email address.');
 
     await input.setValue('name@example.com');
@@ -86,19 +99,46 @@ describe('CsatBanner analytics', () => {
 
     await banner.get('form').trigger('submit');
     await flushPromises();
-    expect(banner.get('[role="status"]').text()).toBe("Got it. We'll reply to name@example.com.");
+    expect(banner.get('[role="status"]').text()).toBe("Got it. We'll reply here and by email.");
     banner.unmount();
   });
 
-  it('expires the unanswered return ask when leaving', async () => {
-    const banner = mount(CsatBanner, {
-      props: { followup, returnAsk: { reference: 'CSF-EXAMPLE', product: 'diagramly' } },
-    });
-    expect(banner.text()).toContain("Last time you said Diagramly wasn't working well.");
+  it('views and replies to a team message in the same banner', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    expect(banner.text()).toContain('The Diagramly team replied to your feedback');
     expect(banner.find('[role="radio"]').exists()).toBe(false);
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    expect(banner.text()).toContain('Your feedback to the Diagramly team');
+    expect(banner.text()).toContain('rated 2/5');
+    expect(banner.text()).toContain('Export failed');
+    await banner.get('textarea').setValue('Thanks, export works.');
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(followup.reply).toHaveBeenCalledWith('CSF-EXAMPLE', 2, expect.any(String), 'Thanks, export works.');
+    expect(banner.get('[role="status"]').text()).toBe("Sent. We'll reply here.");
     banner.unmount();
-    expect(followup.answer).toHaveBeenCalledWith('CSF-EXAMPLE', 'return', { action: 'expire' });
     expect(evt('csat_displayed')).toBeUndefined();
+  });
+
+  it('leaves an unanswered team reply eligible for another mount when dismissed', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click');
+    expect(closeView).toHaveBeenCalledOnce();
+    expect(followup.reply).not.toHaveBeenCalled();
+    expect(followup.resolve).not.toHaveBeenCalled();
+    banner.unmount();
+  });
+
+  it('resolves an opened thread using the team reply the user saw', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    await banner.findAll('button').find(button => button.text() === 'Resolved, thanks')!.trigger('click');
+    await flushPromises();
+    expect(followup.resolve).toHaveBeenCalledWith('CSF-EXAMPLE', 2);
+    expect(closeView).toHaveBeenCalledOnce();
+    banner.unmount();
   });
 
   it('emits csat_displayed once when the banner is shown', async () => {

@@ -27,7 +27,7 @@ import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReturn, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
@@ -277,7 +277,7 @@ async function initializeCriticalPath() {
     await maybeSendPageEditorOpened();
 
     const choice = decidePageBanner();
-    if (await maybeHandleCsatReturn(choice)) return { macroData: null };
+    if (await maybeHandleCsatReply(choice)) return { macroData: null };
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the

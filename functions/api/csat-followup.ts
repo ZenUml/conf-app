@@ -1,21 +1,16 @@
 import type { ForgeRequestData } from '../utils/authenticate';
 import { productTypeForAppId } from '../metrics-cache/snapshot/common';
 import { json } from '../OkResponse';
+import { isUuid } from '../utils/ids';
 import { sha256Hex } from '../../src/lib/sha256Hex';
-import {
-  CSAT_COMMENT_MAX_LENGTH, CSAT_REFERENCE_PATTERN, isCsatEmail, shouldAskCsatFollowup,
-} from '../../shared/csatFollowup';
+import { CSAT_COMMENT_MAX_LENGTH, CSAT_REFERENCE_PATTERN, isCsatEmail, shouldStartCsatConversation } from '../../shared/csatFollowup';
 
-interface Env {
-  DB?: D1Database;
-}
-
+interface Env { DB?: D1Database }
 type Context = Parameters<PagesFunction<Env, string, ForgeRequestData>>[0];
 type Identity = { cloudId: string; accountId: string; installationId: string; forgeAppId: string };
 type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>) => Promise<Response>;
-
-const RETURN_CUTOFF = "datetime('now', '-30 days')";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CUTOFF = "datetime('now', '-90 days')";
+const OWNED = `cloudId = ? AND accountId = ? AND updatedAt >= ${CUTOFF}`;
 
 function response(payload: object, status = 200) {
   return json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -23,105 +18,120 @@ function response(payload: object, status = 200) {
 
 async function handle({ request, env, data }: Context, operation: Operation) {
   const { cloudId, accountId, installationId, forgeAppId } = data.forgeContext ?? {};
-  if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) {
-    return response({ error: 'unauthorized' }, 401);
-  }
+  if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) return response({ error: 'unauthorized' }, 401);
   if (!env.DB) return response({ error: 'server_configuration' }, 503);
-
-  const input: unknown = request.method === 'GET' ? {} : await request.json().catch(() => null);
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return response({ error: 'invalid_input' }, 400);
-  }
-
+  const input: unknown = request.method === 'GET'
+    ? Object.fromEntries(new URL(request.url).searchParams)
+    : await request.json().catch(() => null);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return response({ error: 'invalid_input' }, 400);
   try {
     return await operation(env.DB, { cloudId, accountId, installationId, forgeAppId }, input as Record<string, unknown>);
   } catch {
-    // D1 errors may contain customer text. Return a stable retryable error.
+    // Database errors can contain private message text.
     return response({ error: 'storage_unavailable', retryable: true }, 503);
   }
 }
 
-/** Persist the pending return before the initial prompt renders. */
 export const onRequestPost = (context: Context) => handle(context, async (db, identity, input) => {
   const { submissionId, score, comment } = input;
   const product = productTypeForAppId(identity.forgeAppId);
-  if (!product || typeof submissionId !== 'string' || !UUID.test(submissionId)
+  if (!product || !isUuid(submissionId, { strictVersion: true })
     || typeof score !== 'number' || !Number.isInteger(score) || score < 1 || score > 5
     || typeof comment !== 'string' || comment.length > CSAT_COMMENT_MAX_LENGTH
-    || !shouldAskCsatFollowup(score, comment)) {
-    return response({ error: 'invalid_submission' }, 400);
-  }
+    || !shouldStartCsatConversation(score, comment)) return response({ error: 'invalid_submission' }, 400);
 
-  const key = JSON.stringify([identity.installationId, identity.cloudId, identity.accountId, submissionId]);
+  const { cloudId, accountId, installationId } = identity;
+  const key = JSON.stringify([installationId, cloudId, accountId, submissionId]);
   const reference = 'CSF-' + (await sha256Hex(key)).slice(0, 12).toUpperCase();
-  const saved = await db.prepare(`
-    INSERT INTO CsatFollowup (reference, cloudId, accountId, product, score, comment, status)
-    VALUES (?, ?, ?, ?, ?, ?, 'pending_return')
-    ON CONFLICT(reference) DO UPDATE SET reference = excluded.reference
-    WHERE cloudId = excluded.cloudId AND accountId = excluded.accountId
-      AND product = excluded.product AND score = excluded.score AND comment = excluded.comment
-    RETURNING reference
-  `).bind(reference, identity.cloudId, identity.accountId, product, score, comment.trim()).first();
-  return saved ? response({ reference }, 201) : response({ error: 'submission_conflict' }, 409);
+  await db.batch([
+    db.prepare(`
+      INSERT INTO CsatConversation (reference, cloudId, accountId, product, score)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING
+    `).bind(reference, cloudId, accountId, product, score),
+    db.prepare(`
+      INSERT INTO CsatMessage (conversationId, submissionId, author, body)
+      SELECT id, ?, 'user', ? FROM CsatConversation
+      WHERE reference = ? AND ${OWNED}
+      ON CONFLICT (conversationId, submissionId) DO NOTHING
+    `).bind(submissionId, comment.trim(), reference, cloudId, accountId),
+  ]);
+  return response({ reference }, 201);
 });
 
-/** The ordinary page load reads only the two indexed date ranges for the viewer. */
-export const onRequestGet = (context: Context) => handle(context, async (db, identity) => {
-  const args = [identity.cloudId, identity.accountId];
-  const state = await db.prepare(`
-    SELECT EXISTS (
-      SELECT 1 FROM CsatFollowup WHERE cloudId = ? AND accountId = ?
-        AND status = 'pending_return' AND createdAt > ${RETURN_CUTOFF}
-    ) AS pending, EXISTS (
-      SELECT 1 FROM CsatFollowup WHERE cloudId = ? AND accountId = ?
-        AND status IN ('pending_return', 'return_shown') AND createdAt <= ${RETURN_CUTOFF}
-    ) AS stale
-  `).bind(...args, ...args).first<{ pending: number; stale: number }>();
-  if (state?.stale) {
-    await db.prepare(`
-      UPDATE CsatFollowup SET status = 'expired', updatedAt = CURRENT_TIMESTAMP
-      WHERE cloudId = ? AND accountId = ? AND status IN ('pending_return', 'return_shown')
-        AND createdAt <= ${RETURN_CUTOFF}
-    `).bind(...args).run();
+export const onRequestGet = (context: Context) => handle(context, async (db, identity, input) => {
+  const { reference } = input;
+  const owner = [identity.cloudId, identity.accountId];
+  if (reference === undefined) {
+    const found = await db.prepare(`
+      SELECT 1 FROM CsatConversation WHERE ${OWNED} AND status = 'replied' AND showCount < 3 LIMIT 1
+    `).bind(...owner).first();
+    return response({ pending: Boolean(found) });
   }
-  return response({ pending: state?.pending === 1 });
+  if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)) {
+    return response({ error: 'invalid_reference' }, 400);
+  }
+  const row = await db.prepare(`
+    SELECT id, product, score, replyId, status FROM CsatConversation WHERE reference = ? AND ${OWNED}
+  `).bind(reference, ...owner).first<{ id: number; product: string; score: number; replyId: number | null; status: string }>();
+  if (!row) return response({ error: 'conversation_not_found' }, 404);
+  const { id, ...metadata } = row;
+  const { results: messages } = await db.prepare(`
+    SELECT id, author, body, createdAt FROM CsatMessage WHERE conversationId = ? ORDER BY id
+  `).bind(id).all();
+  return response({ ...metadata, messages });
 });
 
-/** The UPDATE owns the return impression across browser tabs and app variants. */
+/** Only one page banner can reserve each of the reply's three impressions. */
 export const onRequestPut = (context: Context) => handle(context, async (db, identity) => {
-  const claim = await db.prepare(`
-      UPDATE CsatFollowup SET status = 'return_shown', updatedAt = CURRENT_TIMESTAMP
-      WHERE reference = (
-        SELECT reference FROM CsatFollowup
-        WHERE cloudId = ? AND accountId = ? AND status = 'pending_return'
-          AND createdAt > ${RETURN_CUTOFF}
-        ORDER BY createdAt DESC LIMIT 1
-      )
-      RETURNING reference, product
-  `).bind(identity.cloudId, identity.accountId).first<{ reference: string; product: string }>();
-  return response({ followup: claim });
+  const followup = await db.prepare(`
+    UPDATE CsatConversation SET showCount = showCount + 1
+    WHERE id = (
+      SELECT id FROM CsatConversation WHERE ${OWNED} AND status = 'replied' AND showCount < 3
+      ORDER BY updatedAt DESC, id DESC LIMIT 1
+    )
+    RETURNING reference, product, replyId,
+      (SELECT substr(body, 1, 121) FROM CsatMessage WHERE id = CsatConversation.replyId) AS preview
+  `).bind(identity.cloudId, identity.accountId).first();
+  return response({ followup });
 });
 
 export const onRequestPatch = (context: Context) => handle(context, async (db, identity, input) => {
-  const { reference, stage, action } = input;
-  const email = typeof input.email === 'string' ? input.email.trim() : '';
-  if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)
-    || (stage !== 'initial' && stage !== 'return')) return response({ error: 'invalid_answer' }, 400);
-
-  let status: 'email_given' | 'declined' | 'expired';
-  if (action === 'email' && isCsatEmail(email)) status = 'email_given';
-  else if (action === 'decline') status = 'declined';
-  else if (action === 'expire' && stage === 'return') status = 'expired';
-  else return response({ error: 'invalid_answer' }, 400);
-
-  const previous = stage === 'initial' ? 'pending_return' : 'return_shown';
-  const contact = status === 'email_given' ? email : null;
-  const updated = await db.prepare(`
-    UPDATE CsatFollowup
-    SET status = ?, email = ?, updatedAt = CASE WHEN status = ? THEN updatedAt ELSE CURRENT_TIMESTAMP END
-    WHERE reference = ? AND cloudId = ? AND accountId = ?
-      AND ((status IN (?, 'return_shown') AND createdAt > ${RETURN_CUTOFF}) OR (status = ? AND email IS ?))
-    RETURNING reference
-  `).bind(status, contact, status, reference, identity.cloudId, identity.accountId, previous, status, contact).first();
-  return updated ? response({ ok: true }) : response({ error: 'answer_conflict' }, 409);
+  const { reference, action, replyId } = input;
+  if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)) return response({ error: 'invalid_reference' }, 400);
+  const owner = [identity.cloudId, identity.accountId];
+  if (action === 'email') {
+    const email = typeof input.email === 'string' ? input.email.trim() : '';
+    if (!isCsatEmail(email)) return response({ error: 'invalid_email' }, 400);
+    const row = await db.prepare(`
+      UPDATE CsatConversation SET email = ? WHERE reference = ? AND ${OWNED} AND status <> 'resolved' RETURNING id
+    `).bind(email, reference, ...owner).first();
+    return row ? response({ ok: true }) : response({ error: 'conversation_not_found' }, 404);
+  }
+  if ((action !== 'reply' && action !== 'resolve') || typeof replyId !== 'number' || !Number.isSafeInteger(replyId) || replyId < 1) {
+    return response({ error: 'invalid_action' }, 400);
+  }
+  if (action === 'resolve') {
+    const row = await db.prepare(`
+      UPDATE CsatConversation SET status = 'resolved', updatedAt = CURRENT_TIMESTAMP
+      WHERE reference = ? AND ${OWNED} AND replyId = ? AND status IN ('replied', 'resolved') RETURNING id
+    `).bind(reference, ...owner, replyId).first();
+    return row ? response({ ok: true }) : response({ error: 'reply_changed' }, 409);
+  }
+  const { submissionId } = input;
+  const body = typeof input.body === 'string' ? input.body.trim() : '';
+  if (!isUuid(submissionId, { strictVersion: true }) || !body || body.length > CSAT_COMMENT_MAX_LENGTH) {
+    return response({ error: 'invalid_message' }, 400);
+  }
+  const row = await db.prepare(`
+    INSERT INTO CsatMessage (conversationId, submissionId, author, body)
+    SELECT id, ?, 'user', ? FROM CsatConversation WHERE reference = ? AND ${OWNED}
+      AND replyId = ? AND status = 'replied'
+    ON CONFLICT (conversationId, submissionId) DO NOTHING RETURNING id
+  `).bind(submissionId, body, reference, ...owner, replyId).first();
+  if (row) return response({ ok: true });
+  const existing = await db.prepare(`
+    SELECT m.id FROM CsatConversation c JOIN CsatMessage m ON m.conversationId = c.id
+    WHERE c.reference = ? AND ${OWNED} AND m.submissionId = ? AND m.author = 'user' AND m.body = ?
+  `).bind(reference, ...owner, submissionId, body).first();
+  return existing ? response({ ok: true }) : response({ error: 'reply_changed' }, 409);
 });

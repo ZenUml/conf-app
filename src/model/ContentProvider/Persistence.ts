@@ -242,6 +242,8 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           macro_type: macroType,
           snapshot_trigger: 'save',
           custom_content_id: savedId,
+          attachment_name: snapshotAttachmentName(savedId),
+          snapshot_recovery_outcome: snapshotProgress.sameNameRecoveryOutcome,
           failure_reason,
           confluence_error_class,
           snapshot_writer: snapshotWriter(snapshotProgress),

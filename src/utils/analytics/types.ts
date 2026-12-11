@@ -609,6 +609,9 @@ export type AnalyticsProperties = {
   // (snapshot_backfill_skipped, snapshot_create_failed): `user` = the viewer
   // or editor as themselves, `app` = the app after the user's write was denied.
   snapshot_writer?: 'user' | 'app';
+  // Only on snapshot_create_failed after a same-name 400 with no winner found.
+  // A failed read makes the result inconclusive even if the other read missed.
+  snapshot_recovery_outcome?: 'no_match' | 'lookup_failed';
   // Diagram attribution and impact (Phase 1). These values intentionally
   // exclude viewer keys, attribution names, and other users' account IDs.
   has_last_updated_by?: boolean;
@@ -1633,11 +1636,10 @@ export type AnalyticsProperties = {
   // every ordinary create/update.
   recovered_from?: 'same_name_400';
   // `attachment_upload_succeeded` with `recovered_from` only: which re-read
-  // resolved the existing attachment. 'v1' is the write's own API; 'v2' is the
-  // fallback read (now, then once after 1.5 s) used when v1 returned nothing.
+  // resolved the existing attachment. Current writes use v2 only; v1 is historical.
   recovered_read_via?: 'v1' | 'v2';
   // `attachment_upload_succeeded` with `recovered_from: 'same_name_400'` only:
-  // the v1 re-read showed another writer had already stored this upload's
+  // the re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
   skipped_duplicate?: boolean;
   // Low-cardinality Confluence exception class parsed out of the error

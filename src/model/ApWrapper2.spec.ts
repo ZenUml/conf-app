@@ -2584,6 +2584,19 @@ describe('ApWrapper2', () => {
       );
     });
 
+    it('can distinguish a JSON HTTP error from an empty v2 attachment list', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      const error = new Error('HTTP 403');
+      vi.mocked(forgeRequest).mockImplementation(async (_url, _method, _data, options) => {
+        if (options?.throwOnHttpError) throw error;
+        return { errors: [{ status: 403 }] };
+      });
+
+      await expect(wrapper.getAttachmentsV2('901', { filename: 'zenuml-1.json' }, {
+        throwOnHttpError: true,
+      })).rejects.toBe(error);
+    });
+
     it('creates under blogPostId, not pageId, when the host is a blog post', async () => {
       setHost({ id: '901', type: 'blogpost' });
       vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new-cc-1', version: { number: 1 } });

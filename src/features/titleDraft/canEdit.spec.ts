@@ -2,8 +2,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   CAN_EDIT_PAGE_CACHE_PREFIX,
   NoPageEditPermissionError,
-  assertCanEditPageForSave,
+  assertCanEditPageForWrite,
+  cachedPageEditPermission,
   canEditPage,
+  customContentWritePageId,
+  isCustomContentWrite,
+  resetWriteAnswersForTest,
+  WRITE_CONTAINER_ID,
   canEditPageCached,
 } from './canEdit'
 
@@ -49,6 +54,7 @@ describe('canEditPageCached', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
+    resetWriteAnswersForTest()
   })
 
   it('asks once per page and account within a day, then asks again', async () => {
@@ -97,40 +103,88 @@ describe('canEditPageCached', () => {
   })
 })
 
-describe('assertCanEditPageForSave', () => {
+describe('assertCanEditPageForWrite', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
+    resetWriteAnswersForTest()
   })
 
   it('refuses a viewer without an account', async () => {
     const ask = vi.fn()
-    await expect(assertCanEditPageForSave('42', undefined, { ask })).rejects.toBeInstanceOf(NoPageEditPermissionError)
+    await expect(assertCanEditPageForWrite('42', undefined, { ask })).rejects.toBeInstanceOf(NoPageEditPermissionError)
     expect(ask).not.toHaveBeenCalled()
   })
 
   it('refuses when the check answers "no"', async () => {
-    await expect(assertCanEditPageForSave('42', 'acct', { ask: async () => 'no' })).rejects.toBeInstanceOf(NoPageEditPermissionError)
+    await expect(assertCanEditPageForWrite('42', 'acct', { ask: async () => 'no' })).rejects.toBeInstanceOf(NoPageEditPermissionError)
   })
 
   it('allows when the check answers "yes" or fails', async () => {
-    await expect(assertCanEditPageForSave('42', 'acct', { ask: async () => 'yes' })).resolves.toBeUndefined()
-    await expect(assertCanEditPageForSave('42', 'acct', { ask: async () => 'unknown' })).resolves.toBeUndefined()
+    await expect(assertCanEditPageForWrite('42', 'acct', { ask: async () => 'yes' })).resolves.toBeUndefined()
+    await expect(assertCanEditPageForWrite('42', 'acct', { ask: async () => 'unknown' })).resolves.toBeUndefined()
   })
 
   it('allows when the page is not known', async () => {
     const ask = vi.fn()
-    await expect(assertCanEditPageForSave(undefined, 'acct', { ask })).resolves.toBeUndefined()
+    await expect(assertCanEditPageForWrite(undefined, 'acct', { ask })).resolves.toBeUndefined()
     expect(ask).not.toHaveBeenCalled()
   })
 
   it('asks again at save time even with a cached answer, and stores the new one', async () => {
     const ask = vi.fn<() => Promise<'yes' | 'no' | 'unknown'>>().mockResolvedValueOnce('yes').mockResolvedValueOnce('no')
     expect(await canEditPageCached('42', 'acct', { ask })).toBe('yes')
-    await expect(assertCanEditPageForSave('42', 'acct', { ask })).rejects.toBeInstanceOf(NoPageEditPermissionError)
+    await expect(assertCanEditPageForWrite('42', 'acct', { ask })).rejects.toBeInstanceOf(NoPageEditPermissionError)
     expect(ask).toHaveBeenCalledTimes(2)
     const noAsk = vi.fn()
     expect(await canEditPageCached('42', 'acct', { ask: noAsk })).toBe('no')
     expect(noAsk).not.toHaveBeenCalled()
+  })
+})
+
+describe('the shared write gate', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    resetWriteAnswersForTest()
+  })
+
+  it('knows which requests write diagram content', () => {
+    expect(isCustomContentWrite('/api/v2/custom-content', 'POST')).toBe(true)
+    expect(isCustomContentWrite('/api/v2/custom-content/42', 'PUT')).toBe(true)
+    expect(isCustomContentWrite('/wiki/api/v2/custom-content/42', 'DELETE')).toBe(true)
+    expect(isCustomContentWrite('/api/v2/custom-content/42?body-format=raw', 'GET')).toBe(false)
+    expect(isCustomContentWrite('/api/v2/custom-content/42', undefined)).toBe(false)
+    expect(isCustomContentWrite('/api/v2/pages/42', 'PUT')).toBe(false)
+    expect(isCustomContentWrite('/rest/api/content/42/permission/check', 'POST')).toBe(false)
+  })
+
+  it('reads the page from the write body: page, then blog post; a space-only create has none', () => {
+    expect(customContentWritePageId({ pageId: '7' })).toBe('7')
+    expect(customContentWritePageId({ blogPostId: 8 })).toBe('8')
+    expect(customContentWritePageId({ spaceId: '9' })).toBeUndefined()
+    expect(customContentWritePageId(undefined)).toBeUndefined()
+    const blogUpdate = { id: '1', [WRITE_CONTAINER_ID]: 'blog-5' }
+    expect(customContentWritePageId(blogUpdate)).toBe('blog-5')
+    expect(JSON.stringify(blogUpdate)).toBe('{"id":"1"}')
+  })
+
+  it('a second write within 30 s (a version-conflict retry) reuses the write-time answer', async () => {
+    let t = 1_000_000
+    const ask = vi.fn(async () => 'yes' as const)
+    await assertCanEditPageForWrite('42', 'acct', { ask, now: () => t })
+    t += 5_000
+    await assertCanEditPageForWrite('42', 'acct', { ask, now: () => t })
+    expect(ask).toHaveBeenCalledTimes(1)
+    t += 60_000
+    await assertCanEditPageForWrite('42', 'acct', { ask, now: () => t })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('cachedPageEditPermission reads the cache and never asks', async () => {
+    expect(cachedPageEditPermission('42', 'acct')).toBeNull()
+    await canEditPageCached('42', 'acct', { ask: async () => 'no' })
+    expect(cachedPageEditPermission('42', 'acct')).toBe('no')
+    expect(cachedPageEditPermission('42', undefined)).toBeNull()
   })
 })

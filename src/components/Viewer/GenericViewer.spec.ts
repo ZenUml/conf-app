@@ -173,7 +173,7 @@ async function openMoreMenu(wrapper: ReturnType<typeof mount>) {
   await wrapper.find('.viewer-act-more .overflow-menu-trigger').trigger('click')
   await wrapper.vm.$nextTick()
 }
-function moreMenuLabels(wrapper: ReturnType<typeof mount>) {
+function moreMenuLabels(wrapper: { findAll: (selector: string) => Array<{ text(): string }> }) {
   return wrapper.findAll('.viewer-act-more [role="menuitem"]').map(item => item.text())
 }
 async function clickMoreItem(wrapper: ReturnType<typeof mount>, label: string, { clearAnalytics = false } = {}) {
@@ -1555,7 +1555,7 @@ describe('GenericViewer (chrome-less)', () => {
       localStorage.setItem('zenumlDebug', 'true')
       localStorage.setItem('zenuml.mcpButtonVariant', 'control')
       previousContext = forgeRuntime.forgeContext
-      forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'staged-user' }
+      forgeRuntime.forgeContext = { ...previousContext, ...(window as any).forgeGlobal?.forgeContext, accountId: 'staged-user' }
     })
     afterEach(() => {
       localStorage.removeItem('zenumlDebug')

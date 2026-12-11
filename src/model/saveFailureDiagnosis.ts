@@ -20,7 +20,7 @@
 // performs the single probe request and feeds its body through
 // parseContentOperations.
 
-import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { NO_PAGE_EDIT_PERMISSION_MESSAGE, isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
 import type { CreateNotFoundShape, MacroTypeValue, SaveFailureProbeStatus, SpaceProbeStatus, Surface } from '@/utils/analytics/catalog';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 
@@ -264,6 +264,7 @@ export async function diagnoseSaveFailure(
   opts: { timeoutMs?: number } = {},
 ): Promise<string> {
   if (typeof error?.[DIAGNOSED_MESSAGE_KEY] === 'string') return error[DIAGNOSED_MESSAGE_KEY];
+  if (isNoPageEditPermissionError(error)) return NO_PAGE_EDIT_PERMISSION_MESSAGE;
   const shape: CreateNotFoundShape | undefined = error?.errorShape ?? classifyCreateNotFound(error);
   if (!shape) return GENERIC_SAVE_FAILED_MESSAGE;
   const { diagnosis } = await probeAndRecord(error, shape, ctx, prober, opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);

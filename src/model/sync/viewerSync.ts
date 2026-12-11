@@ -8,7 +8,8 @@ import type { Diagram } from '@/model/Diagram/Diagram';
 import { runBackgroundSync, type SyncResult } from './backgroundSync';
 import { findContentByDraftKey } from './draftKeyLookup';
 import { readLocalCopy, type LocalCopy, type LocalCopyTarget } from './localCopy';
-import { setSyncStatus } from './syncStatus';
+import { localCopySource, setSyncStatus } from './syncStatus';
+import { cachedPageEditPermission } from '@/features/titleDraft/canEdit';
 import { classifyCreateNotFound } from '@/model/saveFailureDiagnosis';
 import { isLocked, withSyncLock } from './syncLock';
 import { localCopyStorageKey } from './localCopy';
@@ -48,7 +49,7 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
   const own: LocalCopy = viewingPageId && String(viewingPageId) !== '0'
     ? { ...found, pageId: String(viewingPageId) }
     : found;
-  setSyncStatus(own.state, own.operation);
+  setSyncStatus(own.state, own.operation, localCopySource(own.body));
   const api = input.apWrapper;
   let current: any = null;
   try {
@@ -88,7 +89,9 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
         const d: any = await api.diagnoseCreateNotFound();
         return d?.probe_status === 'ok' && d?.can_create_cc_type === false;
       },
-      onState: (state, c) => setSyncStatus(state, c.operation),
+      // #1604: the viewer's cached page edit answer; never a request of its own.
+      pageEditPermission: () => cachedPageEditPermission(latest.pageId, input.context?.accountId),
+      onState: (state, c) => setSyncStatus(state, c.operation, localCopySource(c.body)),
       track: input.track,
       surface: 'viewer',
     });
@@ -111,7 +114,7 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
         error_message: String((e as any)?.message ?? e).slice(0, 300),
       });
     } catch { /* telemetry only */ }
-    setSyncStatus(own.state, own.operation);
+    setSyncStatus(own.state, own.operation, localCopySource(own.body));
     return null;
   }
 }

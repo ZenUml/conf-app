@@ -28,10 +28,10 @@ vi.mock('@forge/bridge', () => ({
   requestConfluence: vi.fn(),
 }));
 
-const assertCanEditPageForSave = vi.hoisted(() => vi.fn());
+const assertCanEditPageForWrite = vi.hoisted(() => vi.fn());
 vi.mock('@/features/titleDraft/canEdit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/titleDraft/canEdit')>()),
-  assertCanEditPageForSave,
+  assertCanEditPageForWrite,
 }));
 
 vi.mock('@/model/page/AtlasPage', () => ({
@@ -167,21 +167,26 @@ describe('ApWrapper2', () => {
     });
   });
 
-  describe('updateCustomContentV2 — page edit permission', () => {
-    it('asks about the page that holds the diagram, before the write', async () => {
+  describe('every diagram write — page edit permission', () => {
+    const setAccount = async (ctx: any) => {
       const forgeGlobalMod = await import('@/model/globals/forgeGlobal');
-      (forgeGlobalMod.default as any).forgeContext = { accountId: 'acct-1' };
+      (forgeGlobalMod.default as any).forgeContext = ctx;
+    };
+    beforeEach(() => assertCanEditPageForWrite.mockReset());
+    afterEach(() => setAccount(null));
+
+    it('an update asks about the page that holds the diagram, before the write', async () => {
+      await setAccount({ accountId: 'acct-1' });
       vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123', version: { number: 6 } });
       await wrapper.updateCustomContentV2(buildContent(5), buildDiagram());
-      expect(assertCanEditPageForSave).toHaveBeenCalledWith('456', 'acct-1');
-      expect(assertCanEditPageForSave.mock.invocationCallOrder[0])
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('456', 'acct-1');
+      expect(assertCanEditPageForWrite.mock.invocationCallOrder[0])
         .toBeLessThan(vi.mocked(forgeRequest).mock.invocationCallOrder[0]);
-      (forgeGlobalMod.default as any).forgeContext = null;
     });
 
     it('writes nothing when the user cannot edit the page', async () => {
       const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
-      assertCanEditPageForSave.mockRejectedValueOnce(new NoPageEditPermissionError());
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
       await expect(wrapper.updateCustomContentV2(buildContent(5), buildDiagram()))
         .rejects.toBeInstanceOf(NoPageEditPermissionError);
       expect(forgeRequest).not.toHaveBeenCalled();
@@ -190,11 +195,39 @@ describe('ApWrapper2', () => {
     it('does not fall back to creating a new diagram when the update is refused', async () => {
       const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
       vi.mocked(forgeRequest).mockResolvedValueOnce(buildContent(5)); // existence check
-      assertCanEditPageForSave.mockRejectedValueOnce(new NoPageEditPermissionError());
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
       await expect(wrapper.saveCustomContentV2('123', buildDiagram()))
         .rejects.toBeInstanceOf(NoPageEditPermissionError);
       const writes = vi.mocked(forgeRequest).mock.calls.filter(([, method]) => method === 'PUT' || method === 'POST');
       expect(writes).toEqual([]);
+    });
+
+    it('a background-sync write (putCustomContentAtVersion) is gated too', async () => {
+      await setAccount({ accountId: 'acct-1' });
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.putCustomContentAtVersion(buildContent(5) as any, buildDiagram(), 6))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('456', 'acct-1');
+      expect(forgeRequest).not.toHaveBeenCalled();
+    });
+
+    it('a create asks about the page it creates under, and creates nothing on "no"', async () => {
+      await setAccount({ accountId: 'acct-1', extension: { content: { id: '777', type: 'page' } } });
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      vi.spyOn(wrapper as any, '_getCurrentPageId').mockResolvedValue('777');
+      await expect(wrapper.createCustomContentV2(buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('777', 'acct-1');
+      const writes = vi.mocked(forgeRequest).mock.calls.filter(([, method]) => method === 'POST');
+      expect(writes).toEqual([]);
+    });
+
+    it('a read is never gated', async () => {
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123' });
+      await wrapper.request('/api/v2/custom-content/123?body-format=raw');
+      expect(assertCanEditPageForWrite).not.toHaveBeenCalled();
     });
   });
 

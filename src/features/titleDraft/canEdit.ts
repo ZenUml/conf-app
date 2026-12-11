@@ -118,20 +118,71 @@ export function isNoPageEditPermissionError(error: unknown): error is NoPageEdit
   return error instanceof NoPageEditPermissionError || (error as any)?.name === 'NoPageEditPermissionError'
 }
 
+/** The cached answer for a page and account, or null. Never sends a request. */
+export function cachedPageEditPermission(
+  pageId: string | number | undefined | null,
+  accountId: string | undefined | null,
+  now: number = Date.now(),
+): PageEditPermission | null {
+  if (!accountId || pageId === undefined || pageId === null || pageId === '') return null
+  return readCache(String(pageId), accountId, now)
+}
+
+// Every request that writes diagram content: create (POST), update (PUT) and
+// delete of a custom content. Reads (GET) are never gated.
+const CUSTOM_CONTENT_PATH = /^(?:\/wiki)?\/api\/v2\/custom-content(?:[/?]|$)/
+
+export function isCustomContentWrite(url: string, method: string | undefined): boolean {
+  const m = (method || 'GET').toUpperCase()
+  return m !== 'GET' && m !== 'HEAD' && CUSTOM_CONTENT_PATH.test(url)
+}
+
 /**
- * The save-time check, run by the shared write of an existing diagram. It
- * always asks again (a cached answer may be out of date in either direction)
- * and stores the new answer for the viewer. No account: refused. "unknown"
- * or no page id: allowed, as before.
+ * Names the page or blog post that holds the diagram on an update body whose
+ * wire fields do not (blog-hosted content sends no pageId). A symbol key, so
+ * JSON.stringify leaves it out of the request.
  */
-export async function assertCanEditPageForSave(
+export const WRITE_CONTAINER_ID = Symbol('writeContainerId')
+
+/** The page (or blog post) a custom-content write body names; undefined for a space-only create. */
+export function customContentWritePageId(data: any): string | undefined {
+  const id = data?.[WRITE_CONTAINER_ID] ?? data?.pageId ?? data?.blogPostId
+  return id === undefined || id === null || id === '' ? undefined : String(id)
+}
+
+// A version-conflict retry writes twice within a second: the second write
+// reuses the answer the first one just got instead of asking again.
+const WRITE_ANSWER_REUSE_MS = 30_000
+const lastWriteAnswer = new Map<string, { v: PageEditPermission; at: number }>()
+
+/**
+ * The write-time check, run by every write of diagram content (ApWrapper2
+ * request, plus the few writers that call Confluence directly). It asks again
+ * (a cached viewer answer may be out of date in either direction) and stores
+ * the new answer for the viewer. No account: refused. "unknown" or no page id:
+ * allowed, as before.
+ */
+export async function assertCanEditPageForWrite(
   pageId: string | number | undefined | null,
   accountId: string | undefined | null,
   { ask = canEditPage, now = Date.now }: CacheOptions = {},
 ): Promise<void> {
   if (!accountId) throw new NoPageEditPermissionError()
   if (pageId === undefined || pageId === null || pageId === '') return
-  const value = await ask(String(pageId), accountId)
-  writeCache(String(pageId), accountId, value, now())
+  const key = `${pageId}:${accountId}`
+  const recent = lastWriteAnswer.get(key)
+  let value: PageEditPermission
+  if (recent && recent.v !== 'unknown' && now() - recent.at < WRITE_ANSWER_REUSE_MS) {
+    value = recent.v
+  } else {
+    value = await ask(String(pageId), accountId)
+    lastWriteAnswer.set(key, { v: value, at: now() })
+    writeCache(String(pageId), accountId, value, now())
+  }
   if (value === 'no') throw new NoPageEditPermissionError()
+}
+
+/** Test hook: forget the write-time answers. */
+export function resetWriteAnswersForTest(): void {
+  lastWriteAnswer.clear()
 }

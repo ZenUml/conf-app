@@ -36,8 +36,11 @@ describe('fitMenuInFrame', () => {
 // Round 4 (A3): in a short frame the menu ran past the bottom and its last
 // items were cut off. It is capped to the room below its top and scrolls.
 describe('fitMenuHeight', () => {
-  it('leaves a menu that ends inside the frame uncapped', () => {
+  it('does not cap a menu that fits without wrapping', () => {
     expect(fitMenuHeight({ top: 40, bottom: 260 }, { bottom: 300 })).toBeNull()
+  })
+  it('reserves the available height even if the menu is short before its labels wrap', () => {
+    expect(fitMenuHeight({ top: 40 }, { bottom: 300 })).toBe(256)
   })
 
   it('caps a menu that runs past the bottom to the room left, 4 px inside', () => {
@@ -45,6 +48,6 @@ describe('fitMenuHeight', () => {
   })
 
   it('keeps room for at least one item when the frame is very short', () => {
-    expect(fitMenuHeight({ top: 40, bottom: 330 }, { bottom: 50 })).toBe(36)
+    expect(fitMenuHeight({ top: 40 }, { bottom: 50 })).toBe(36)
   })
 })

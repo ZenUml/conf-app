@@ -1,0 +1,7 @@
+STAGING | Page-update telemetry | Build fcd752067
+
+2026-12-11T12:37:08.598+00:00 Confluence page update HTTP 200, version 2
+Staging archive matched page_updated and exact version 2.
+D1 domain attribution matches the test site: true
+Archive contains no page title field or synthetic title value: true
+Matching staging archive records inspected: 1

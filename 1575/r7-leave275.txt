@@ -1,0 +1,7 @@
+bundle index-BJLH9csW.js 6011c6c47c1ba23897c9a0f5961ed354380748d2
+0 stage 3 skip
+1 {"rest":{"stage":"4","edge":262,"frameR":1040,"kids":[{"c":"BUTTON","l":62,"r":90},{"c":"SPAN","l":96,"r":160},{"c":"viewer-act-more","l":166,"r":194},{"c":"viewer-act-edit","l":200,"r":228},{"c":"viewer-act-fullscreen","l":234,"r":262}]},"placing":{"stage":"4","edge":262,"frameR":1040,"kids":[{"c":"BUTTON","l":62,"r":90},{"c":"SPAN","l":96,"r":160},{"c":"viewer-act-edit","l":166,"r":194},{"c":"viewer-act-fullscreen","l":200,"r":228},{"c":"viewer-act-comment","l":234,"r":262}]}}
+2 stage 3 skip
+3 stage 3 skip
+4 {"rest":{"stage":"4","edge":262,"frameR":1040,"kids":[{"c":"DIV","l":25,"r":131},{"c":"SPAN","l":137,"r":201},{"c":"viewer-act-more","l":207,"r":235},{"c":"viewer-act-edit","l":241,"r":269},{"c":"viewer-act-fullscreen","l":275,"r":303}]},"placing":{"stage":"4","edge":262,"frameR":1040,"kids":[{"c":"DIV","l":25,"r":131},{"c":"SPAN","l":137,"r":201},{"c":"viewer-act-edit","l":207,"r":235},{"c":"viewer-act-fullscreen","l":241,"r":269},{"c":"viewer-act-comment","l":275,"r":303}]}}
+5 stage 2 skip

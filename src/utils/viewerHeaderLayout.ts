@@ -16,7 +16,7 @@
  * the space the title gets at each stage.
  */
 
-export type HeaderStage = 0 | 1 | 2 | 3
+export type HeaderStage = 0 | 1 | 2 | 3 | 4
 
 export const MIN_TITLE_CHARS = 24
 
@@ -25,6 +25,7 @@ export const HEADER_STAGE_NAMES: Record<HeaderStage, string> = {
   1: 'Edit + Refined + Connect MCP → icon',
   2: 'Fullscreen → icon',
   3: 'Source + Connect MCP → More',
+  4: 'Comment → More (comments on, the row still overflows at stage 3)',
 }
 
 /** What the header contains — only the parts whose width depends on the stage. */
@@ -41,6 +42,12 @@ export interface HeaderModel {
   connectMcp?: boolean
   /** Its stage-0 label; "MCP" unless the button test gives another. */
   connectMcpLabel?: string
+  /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
+  comments?: {
+    count: number
+    /** F26: no Comment button (the reader cannot comment); only the count, which opens the list. */
+    readOnly?: boolean
+  }
 }
 
 /** Width in px of a button label at the given font size (500 weight). */
@@ -54,8 +61,22 @@ const ICON = 28
 const GAP = 6
 const SEPARATOR = 1
 
+/** The last stage the header may use to win title characters. */
 export function maxHeaderStage(model: Pick<HeaderModel, 'hasSource'>): HeaderStage {
   return model.hasSource ? 3 : 2
+}
+
+/**
+ * Stages used only when the controls still overflow the row at the last
+ * title stage, in order. Diagram comments add a button that never shrinks
+ * below an icon: a type without Source first moves Connect MCP into More
+ * (stage 3), then any type moves Comment into More (stage 4). The graph page
+ * label never gives way (N6). Without comments: none, so nothing changes.
+ */
+export function overflowHeaderStages(model: Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'comments'>): HeaderStage[] {
+  if (!model.comments) return []
+  if (model.hasSource) return [4]
+  return model.connectMcp ? [3, 4] : [4]
 }
 
 /**
@@ -81,6 +102,11 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
     if (model.connectMcp) toolbar.push(stage < 1 ? 40 + measureLabel(model.connectMcpLabel ?? 'MCP', 13) : ICON)
     toolbar.push(SEPARATOR)
   }
+  if (!model.hasSource && model.comments && model.connectMcp && stage < 3) {
+    // Without Source, Connect MCP stays an icon until stage 3 moves it into
+    // More. Modelled only with comments, which is when that stage exists.
+    toolbar.push(ICON)
+  }
   toolbar.push(ICON) // More
   if (model.hasEdit) {
     // 8px padding + 1px border each side, 16px icon, 6px gap, label.
@@ -88,6 +114,14 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
   }
   // 10px padding each side, 16px icon, 6px gap, label.
   toolbar.push(stage < 2 ? 42 + measureLabel('Fullscreen', 13) : ICON)
+  if (model.comments && stage < 4) {
+    // Same geometry as Fullscreen: labelled below stage 2, icon-only after
+    // (28: 16px icon, 5px padding and 1px border each side). The count is its own segment,
+    // 8px padding each side, never narrower than an icon button.
+    let entry = model.comments.readOnly ? 0 : stage < 2 ? 42 + measureLabel('Comment', 13) : ICON
+    if (model.comments.count > 0) entry += Math.max(ICON, 16 + measureLabel(String(model.comments.count), 12))
+    if (entry > 0) toolbar.push(entry)
+  }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
   return sum(parts) + GAP * (parts.length - 1)
 }
@@ -120,6 +154,11 @@ export function pickHeaderStage(options: {
   /** Width available to the title at each stage, in px. */
   titleSpaceAt: (stage: HeaderStage) => number
   minChars?: number
+  /**
+   * Stages used only while the controls still overflow (title space < 0),
+   * tried in order after `maxStage`; never to win title characters.
+   */
+  overflowStages?: HeaderStage[]
 }): HeaderStageResult {
   const { title, maxStage, measureTitle, titleSpaceAt } = options
   const need = Math.min(options.minChars ?? MIN_TITLE_CHARS, title.length)
@@ -131,10 +170,18 @@ export function pickHeaderStage(options: {
     result = { stage, chars, titleSpace }
     if (chars >= need) break
   }
+  if (result.stage === maxStage) {
+    for (const stage of options.overflowStages ?? []) {
+      if (titleSpaceAt(result.stage) >= 0) break
+      const titleSpace = Math.max(0, Math.round(titleSpaceAt(stage)))
+      result = { stage, chars: visibleTitleChars(title, titleSpace, measureTitle), titleSpace }
+    }
+  }
   return result
 }
 
 export type MoreMenuItemId =
+  | 'comment'
   | 'source'
   | 'connect-mcp'
   | 'separator'
@@ -161,15 +208,18 @@ export function moreMenuItems(options: {
   fullscreen: boolean
   /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
   developer?: boolean
+  /** Diagram comments are on: stage 4 lists "Comment (N)" first. */
+  comments?: boolean
 }): MoreMenuItemId[] {
   const versions = options.isCustomContent && !!options.developer
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
-  if (options.stage >= 3 && options.hasSource) {
-    items.push('source')
-    if (options.connectMcp) items.push('connect-mcp')
-    items.push('separator')
-  }
+  // Stage 3 exists without Source only when diagram comments are on; stage 4
+  // adds the Comment entry ahead of the group.
+  if (options.stage >= 4 && options.comments) items.push('comment')
+  if (options.stage >= 3 && options.hasSource) items.push('source')
+  if (options.stage >= 3 && options.connectMcp && (options.hasSource || options.comments)) items.push('connect-mcp')
+  if (items.length) items.push('separator')
   if (options.isCustomContent && options.hasDeeplinkHost) items.push('copy-diagram-link')
   items.push('export-png')
   if (versions) items.push('versions')

@@ -1,5 +1,5 @@
 <template>
-  <section class="dc-card" :class="{ 'dc-card--flat': flat }" data-testid="diagram-comment-card" :aria-label="title" @click.stop>
+  <section class="dc-card" :class="{ 'dc-card--flat': flat }" data-testid="diagram-comment-card" :aria-label="cardLabel" @click.stop>
     <header class="dc-card-head">
       <h3>{{ title }}</h3>
       <template v-if="thread">
@@ -23,12 +23,20 @@
         >
           Reopen
         </button>
-        <span v-if="!store.canResolve && thread.resolved" class="dc-tag">Resolved</span>
       </template>
       <button v-if="closable" type="button" class="dc-icon-btn" aria-label="Close" data-testid="diagram-comment-close" @click="$emit('close')">
         <XMarkIcon aria-hidden="true" />
       </button>
     </header>
+    <p v-if="keyPlaced && !thread" class="dc-key-hint" role="status" data-testid="diagram-comment-key-hint">Arrow keys move the pin (Shift: faster). Enter or Tab to write.</p>
+
+    <p v-if="thread?.resolution" class="dc-resolution" data-testid="diagram-comment-resolution">
+      <span class="dc-tag">Resolved</span>
+      <span>
+        by {{ nameOf(thread.resolution.by) }}<template v-if="thread.resolution.at">
+          · <time :datetime="thread.resolution.at" :title="new Date(thread.resolution.at).toLocaleString()">{{ timeAgo(thread.resolution.at) }}</time></template>
+      </span>
+    </p>
 
     <div v-if="thread?.stale && store.setup.pins" class="dc-stale" role="note" data-testid="diagram-comment-stale">
       <template v-if="thread.staleReason === 'element'">
@@ -109,7 +117,7 @@
 <script setup lang="ts">
 // A thread beside its pin (panel C), the composer for a new pin (panel B), or
 // the same content in the Forge modal (panel F, `flat`).
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import CheckIcon from '@heroicons/vue/24/outline/CheckIcon';
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon';
 import type { CommentsStore, ViewThread } from './commentsStore';
@@ -121,8 +129,10 @@ const props = defineProps<{
   thread: ViewThread | null;
   flat?: boolean;
   closable?: boolean;
+  /** The pin was placed by keyboard: focus stays on the pin and the card says how to move it (N2). */
+  keyPlaced?: boolean;
 }>();
-const emit = defineEmits<{ close: []; move: []; openInConfluence: [commentId: string] }>();
+const emit = defineEmits<{ close: []; move: []; openInConfluence: [commentId: string]; posted: [] }>();
 
 const draft = ref('');
 const focused = ref(false);
@@ -130,9 +140,23 @@ const mentionRemoved = ref(false);
 const copied = ref(false);
 const input = ref<HTMLTextAreaElement | null>(null);
 
+/** The composer grows with the text up to this height, then scrolls (F3). */
+const MAX_INPUT_PX = 200;
+function fitInput() {
+  const box = input.value;
+  if (!box) return;
+  box.style.height = 'auto';
+  const wanted = box.scrollHeight;
+  box.style.height = `${Math.min(wanted, MAX_INPUT_PX)}px`;
+  box.style.overflowY = wanted > MAX_INPUT_PX ? 'auto' : 'hidden';
+}
+watch(draft, () => { void nextTick(fitInput); }, { flush: 'post' });
+
 const title = computed(() =>
   props.thread ? plural(1 + props.thread.replies.length, 'comment', 'comments') : 'New comment',
 );
+// F26: a reader who cannot comment hears that the thread is read-only.
+const cardLabel = computed(() => (props.thread && !props.store.canReply ? `${title.value}, read only` : title.value));
 const mention = computed(() => (mentionRemoved.value ? null : props.store.suggestedMention.value));
 const showComposer = computed(() => props.store.canReply && (!props.thread || !props.thread.resolved));
 const notice = computed(() => {
@@ -148,7 +172,9 @@ async function submit() {
   const ok = props.thread
     ? await props.store.reply(props.thread.root.id, draft.value)
     : await props.store.postThread(draft.value, mention.value);
-  if (ok) draft.value = '';
+  if (!ok) return;
+  draft.value = '';
+  if (!props.thread) emit('posted');
 }
 
 function onEscape() {
@@ -171,7 +197,7 @@ async function copyLink() {
 }
 
 onMounted(async () => {
-  if (!props.thread) {
+  if (!props.thread && !props.keyPlaced) {
     await nextTick();
     input.value?.focus();
   }
@@ -179,6 +205,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.dc-key-hint { margin: 0; padding: 6px 12px; background: #e9f2ff; color: #0055cc; font-size: 12px; border-bottom: 1px solid #dcdfe4; }
 .dc-card { box-sizing: border-box; width: 360px; max-height: min(480px, calc(100vh - 16px)); display: flex; flex-direction: column; background: #fff; color: #172b4d; border-radius: 8px; box-shadow: 0 8px 24px rgba(9,30,66,.25), 0 0 1px rgba(9,30,66,.31); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
 .dc-card--flat { width: auto; max-height: none; height: 100%; box-shadow: none; border-radius: 0; }
 .dc-card-head { display: flex; align-items: center; gap: 6px; padding: 10px 8px 8px 14px; border-bottom: 1px solid #f1f2f4; flex: none; }
@@ -186,6 +213,7 @@ onMounted(async () => {
 .dc-text-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: #44546f; font: 500 12px/1 inherit; cursor: pointer; }
 .dc-text-btn:hover { background: #f1f2f4; }
 .dc-text-btn svg { width: 14px; height: 14px; }
+.dc-resolution { display: flex; align-items: center; gap: 6px; margin: 0 12px 4px; color: #626f86; font-size: 12px; }
 .dc-tag { padding: 2px 6px; border-radius: 3px; background: #dcfff1; color: #216e4e; font-size: 11px; font-weight: 600; }
 .dc-icon-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; display: flex; align-items: center; justify-content: center; background: transparent; color: #626f86; cursor: pointer; }
 .dc-icon-btn:hover { background: #f1f2f4; }

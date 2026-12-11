@@ -3,11 +3,15 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { markRaw } from 'vue'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue'
+import appStore from '@/model/store2'
+import { passCommentGate } from './commentGate'
 import { storyFeedbackContext } from '@/features/feedback/feedbackStoryFixtures'
 import { buildCommentAdf } from './commentBody'
 import { createCommentsStore, type CommentsSetup, type CommentsStore } from './commentsStore'
 import { THREAD_STATE_KEY, type ThreadState } from './threadState'
 import PinLayer from './PinLayer.vue'
+import DiagramCommentEntry from './DiagramCommentEntry.vue'
+import { commentModeHint } from './headerEntry'
 import CommentsModal from './CommentsModal.vue'
 import type { CommentsModalContext, DiagramSnapshot } from './commentsModal'
 
@@ -28,9 +32,11 @@ const USERS = [
 ]
 
 // Confluence v2 footer comments (the bridge answers 410 to v1 content routes).
-function root(id: string, author: string, hours: number, text: string, pin: string) {
+function root(id: string, author: string, hours: number, text: string, pin: string, resolvedBy?: string) {
   return {
     id,
+    // Confluence's own resolve (F10): the only resolved state.
+    ...(resolvedBy ? { resolutionStatus: 'resolved', resolutionLastModifierId: resolvedBy, resolutionLastModifiedAt: ago(2) } : {}),
     version: { number: 1, createdAt: ago(hours), authorId: author },
     body: { atlas_doc_format: { value: JSON.stringify(buildCommentAdf({
       text,
@@ -52,8 +58,8 @@ const COMMENTS = [
   root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=27&py=14&dv=4'),
   root('2', 'maria', 24, 'Should charge be idempotent on retry?', '&px=73&py=32&dv=4'),
   root('3', 'aiko', 5, 'Which provider is this, Stripe or Adyen?', '&px=93&py=4&dv=4'),
-  root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4'),
-  root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3'),
+  root('4', 'maria', 500, 'Old question about paymentId.', '&px=60&py=48&dv=4', 'robert'),
+  root('5', 'aiko', 600, 'Fixed in v3.', '&px=40&py=80&dv=3', 'robert'),
 ]
 const REPLIES: Record<string, unknown[]> = {
   1: [
@@ -61,7 +67,7 @@ const REPLIES: Record<string, unknown[]> = {
     reply('12', 'peng', 3, 'Added a note on the arrow. OK to resolve?'),
   ],
 }
-const RESOLVED: ThreadState = { threads: { 4: { resolved: { by: 'robert', at: ago(2) } }, 5: { resolved: { by: 'robert', at: ago(2) } } } }
+const NO_MOVES: ThreadState = { threads: {} }
 
 function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: number } = {}) {
   resetStubResponses()
@@ -70,7 +76,7 @@ function stub(opts: { comments?: unknown[]; state?: ThreadState; postStatus?: nu
     ...Object.entries(REPLIES).map(([id, results]) => ({ match: `footer-comments/${id}/children`, body: { results, _links: {} } })),
     { match: '/children?', body: { results: [], _links: {} } },
     { match: 'footer-comments?', body: { results: opts.comments ?? COMMENTS, _links: {} } },
-    { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? RESOLVED }] } },
+    { match: '/properties', body: { results: [{ id: 'p1', key: THREAD_STATE_KEY, version: { number: 1 }, value: opts.state ?? NO_MOVES }] } },
     { match: 'api/v2/footer-comments', status: opts.postStatus ?? 201, body: { id: 'new' } },
     { match: 'users-bulk', body: { results: USERS } },
   ]
@@ -137,16 +143,23 @@ function macroStory(args: MacroArgs): StoryObj {
       return { store: markRaw(store) }
     }],
     render: (_a, { loaded }) => ({
-      components: { FeedbackHost, PinLayer },
+      components: { FeedbackHost, PinLayer, DiagramCommentEntry },
       setup: () => ({
         store: loaded.store as CommentsStore,
+        hint: () => commentModeHint(loaded.store as CommentsStore),
         context: storyFeedbackContext('viewer'),
         openModal: (view: unknown) => { modalCalls.push(view); console.info('[story] open the comments modal', view) },
         openInConfluence: (id: unknown) => console.info('[story] open in Confluence', id),
       }),
       template: `
         <div style="width:100vw;height:100vh;box-sizing:border-box;border:1px solid #dcdfe4;background:#fff;display:flex;flex-direction:column;font-family:-apple-system,Segoe UI,sans-serif">
-          <div style="padding:10px 14px;font-weight:600;color:#172b4d;font-size:14px">Checkout — order flow</div>
+          <!-- The viewer header row (GenericViewer .viewer-edge-top), Figma 07.10:
+               title or comment-mode hint on the left, the Comment button at the end. -->
+          <div data-testid="story-header" :style="{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', height: '40px', boxSizing: 'border-box', padding: '6px 12px', borderBottom: '1px solid #E5E7EB', background: hint() ? '#e9f2ff' : '#fff' }">
+            <span role="status" aria-live="polite" data-testid="diagram-comments-hint" style="font-size:13px;font-weight:500;color:#0055cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ hint() }}</span>
+            <span v-if="!hint()" style="font-weight:600;color:#172b4d;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">Checkout — order flow</span>
+            <DiagramCommentEntry v-if="store.canComment || store.open.value.length" :store="store" />
+          </div>
           <div class="viewer-body" style="flex:1;min-height:0;display:flex">
             <div class="viewer-surface" style="flex:1;min-width:0;position:relative">
               <div class="diagram-viewport" style="position:absolute;inset:0 0 8px 0">
@@ -184,19 +197,68 @@ export const A_AtRest = {
   },
 }
 
-/** A · A reader who cannot comment: pins and threads, no Comment button. */
-export const A_ReaderWithoutCommentPermission = {
-  ...macroStory({ setup: baseSetup({ permissions: { comment: false, edit: false } }), width: 900, height: 420 }),
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+/**
+ * A · A reader who cannot comment (F26, owner 2026-12-11; Figma 07.08 panel H):
+ * the real comment gate reads the operations, finds no "create comment", and
+ * starts comments read-only. Pins and threads are readable; no Comment button,
+ * no reply box, no Resolve or Move pin. The edge button stays "Feedback".
+ */
+const readOnlyMacro = macroStory({ setup: baseSetup(), width: 900, height: 420 })
+export const A_ReaderWithoutCommentPermission: StoryObj = {
+  ...readOnlyMacro,
+  loaders: [async () => {
+    modalCalls.length = 0
+    stub()
+    stubResponses.confluence.unshift({ match: '/operations', body: { operations: [{ operation: 'read', targetType: 'page' }, { operation: 'update', targetType: 'page' }] } })
+    appStore.commit('setDiagramAttribution', { customContentId: '9', createdByAccountId: 'robert' })
+    const gate = await passCommentGate({ accountId: 'peng', extension: { content: { id: '123', type: 'page' }, location: PAGE_URL } })
+    const store = createCommentsStore(baseSetup({ permissions: gate!.permissions }))
+    await store.load()
+    store.select('1')
+    return { gate, store: markRaw(store) }
+  }],
+  play: async ({ canvasElement, loaded }) => {
     const canvas = within(canvasElement.ownerDocument.body)
+    await expect(loaded.gate.permissions).toEqual({ comment: false, edit: true })
     await waitFor(() => expect(canvas.getAllByTestId('diagram-comment-pin')).toHaveLength(3))
     await expect(canvas.queryByTestId('comment-trigger')).toBeNull()
+    await expect(await canvas.findByTestId('comment-count')).toHaveTextContent('3')
+    const card = await canvas.findByTestId('diagram-comment-card')
+    await expect(card.getAttribute('aria-label')).toMatch(/read only$/)
+    await expect(canvas.queryByTestId('diagram-comment-composer')).toBeNull()
+    await expect(canvas.queryByTestId('diagram-comment-resolve')).toBeNull()
+    await expect(canvas.queryByTestId('diagram-comment-move')).toBeNull()
     await expect(canvas.getByTestId('feedback-trigger')).toHaveAttribute('aria-label', 'Send feedback')
   },
 }
 
 /** B · Comment mode: blue frame, hint pill, other pins dim. */
-export const B_CommentMode = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() })
+export const B_CommentMode = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.startPlacing() }),
+  // Figma 07.10: the hint is in the header row, nothing of ours sits on the drawing but the frame.
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findByTestId('diagram-comments-hint')).toHaveTextContent('Click a point on the diagram to comment · Esc to cancel')
+    const header = canvas.getByTestId('story-header').getBoundingClientRect()
+    const hint = canvas.getByTestId('diagram-comments-hint').getBoundingClientRect()
+    await expect(hint.bottom).toBeLessThanOrEqual(header.bottom)
+    await expect(canvas.getByTestId('comment-trigger')).toHaveAttribute('aria-pressed', 'true')
+  },
+}
+
+/** A · Narrow macro (320 px): the Comment button keeps one line and its size; the title truncates first. */
+export const A_NarrowMacro = {
+  ...macroStory({ setup: baseSetup(), width: 320, height: 420 }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    const trigger = await canvas.findByTestId('comment-trigger')
+    const box = trigger.getBoundingClientRect()
+    await expect(box.height).toBe(28)
+    const header = canvas.getByTestId('story-header')
+    const title = Array.from(header.querySelectorAll('span')).find(el => el.textContent?.includes('Checkout'))!
+    await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
+  },
+}
 
 /** B · One click dropped the pin; the composer opens beside it with the creator mentioned (removable). */
 export const B_Composer = {
@@ -243,13 +305,14 @@ export const C_Thread = {
 /** C · Near the right edge the card flips to the left of the pin. */
 export const C_ThreadFlipsNearEdge = macroStory({ setup: baseSetup(), width: 900, height: 420, prepare: s => s.select('3') })
 
-/** C · A comment-only reader: reply box, no Resolve, no Move pin. */
+/** C · A comment-only reader: reply box and Resolve (Confluence lets any commenter resolve), no Move pin. */
 export const C_ThreadCommentOnlyReader = {
   ...macroStory({ setup: baseSetup({ permissions: { comment: true, edit: false } }), width: 900, height: 420, prepare: s => s.select('1') }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement.ownerDocument.body)
     await canvas.findAllByTestId('diagram-comment')
-    await expect(canvas.queryByTestId('diagram-comment-resolve')).toBeNull()
+    await expect(canvas.getByTestId('diagram-comment-resolve')).toBeVisible()
+    await expect(canvas.queryByTestId('diagram-comment-move')).toBeNull()
     await expect(canvas.getByTestId('diagram-comment-input')).toBeVisible()
   },
 }
@@ -261,16 +324,25 @@ export const D_List = {
     const canvas = within(canvasElement.ownerDocument.body)
     await expect(await canvas.findAllByTestId('diagram-comments-row')).toHaveLength(3)
     await expect(canvas.getByTestId('diagram-comments-tab-resolved')).toHaveTextContent('Resolved 2')
+    // The edge buttons stay narrow while the list is open beside them: widened on hover they covered the list.
+    await waitFor(() => expect(canvasElement.ownerDocument.documentElement.classList.contains('dc-list-open')).toBe(true))
   },
 }
 
-/** D · The Resolved tab; a resolved thread opens in the list and can be reopened. */
-export const D_ListResolved = macroStory({
-  setup: baseSetup(),
-  width: 1000,
-  height: 440,
-  prepare: s => { s.state.listOpen = true; s.state.listTab = 'resolved'; s.select('4') },
-})
+/** D · The Resolved tab; a resolved thread opens in the list with who resolved it and when, and can be reopened. */
+export const D_ListResolved = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 1000,
+    height: 440,
+    prepare: s => { s.state.listOpen = true; s.state.listTab = 'resolved'; s.select('4') },
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body)
+    await expect(await canvas.findByTestId('diagram-comment-resolution')).toHaveTextContent(/Resolved\s*by Robert Lee · 2 hours ago/)
+    await expect(canvas.getByTestId('diagram-comment-reopen')).toBeVisible()
+  },
+}
 
 /** E · The diagram changed after the comment: amber dashed pin, a notice, and Move pin. */
 export const E_Stale = {
@@ -306,9 +378,50 @@ export const E_StaleOtherLayout = {
   },
 }
 
-/** F · A small macro: pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
+/**
+ * C · A pin with no room for the card on either side (640 px macro, pin in the
+ * middle): the card opens below the pin, inside the macro, not over the pin.
+ */
+export const C_ThreadBelowPin = {
+  ...macroStory({
+    setup: baseSetup(),
+    width: 640,
+    height: 420,
+    stubOpts: { comments: [root('1', 'robert', 48, 'Does the gateway validate the cart before calling createOrder?', '&px=48&py=20&dv=4')] },
+    prepare: s => s.select('1'),
+  }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    const card = await within(body).findByTestId('diagram-comment-card')
+    const pin = body.querySelector('[data-testid="diagram-comment-pin"]')!.getBoundingClientRect()
+    const box = card.getBoundingClientRect()
+    await expect(modalCalls).toEqual([])
+    await expect(box.top).toBeGreaterThan(pin.bottom)
+    await expect(box.left).toBeGreaterThanOrEqual(0)
+    await expect(box.right).toBeLessThanOrEqual(640)
+  },
+}
+
+/** C · A macro shorter than the card: the macro grows while the card is open and returns to its height on close. */
+export const C_ShortMacroGrows = {
+  ...macroStory({ setup: baseSetup(), width: 900, height: 200, prepare: s => s.select('2') }),
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const body = canvasElement.ownerDocument.body
+    await within(body).findByTestId('diagram-comment-card')
+    await expect(modalCalls).toEqual([])
+    await waitFor(() => expect(Number.parseInt(body.style.minHeight, 10)).toBeGreaterThanOrEqual(240))
+    // The card opens where it covers no other pin, so each stays one click away.
+    for (const pin of within(body).getAllByTestId('diagram-comment-pin')) {
+      const r = pin.getBoundingClientRect()
+      const hit = canvasElement.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      await expect(hit && pin.contains(hit)).toBe(true)
+    }
+  },
+}
+
+/** F · A macro narrower than the card (360 px): pins shrink to 16 px dots; a click on a pin opens the Forge modal (logged here). */
 export const F_SmallMacro = {
-  ...macroStory({ setup: baseSetup(), width: 440, height: 280 }),
+  ...macroStory({ setup: baseSetup(), width: 340, height: 280 }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement.ownerDocument.body)
     const pins = await canvas.findAllByTestId('diagram-comment-pin')
@@ -319,9 +432,9 @@ export const F_SmallMacro = {
   },
 }
 
-/** F · A small macro in comment mode: the click drops the pin and the composer opens in the modal. */
+/** F · A macro narrower than the card in comment mode: the click drops the pin and the composer opens in the modal. */
 export const F_SmallMacroCompose = {
-  ...macroStory({ setup: baseSetup(), width: 440, height: 280, prepare: s => s.startPlacing() }),
+  ...macroStory({ setup: baseSetup(), width: 340, height: 280, prepare: s => s.startPlacing() }),
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const body = canvasElement.ownerDocument.body
     const box = body.querySelector('.svg-pan-zoom_viewport')!.getBoundingClientRect()

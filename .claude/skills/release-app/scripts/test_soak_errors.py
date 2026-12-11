@@ -57,6 +57,44 @@ class Decide(unittest.TestCase):
         self.assertIn("all errors", findings[0])
 
 
+class RenamedErrorClass(unittest.TestCase):
+    """End to end: Mixpanel events -> soak_aggregate.js -> decide()."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    T = 1796500000
+    DAY = 604800
+
+    def event(self, message, tenant, time):
+        return {"event": "report_macro_metrics_failed", "properties": {
+            "time": time, "distinct_id": f"u-{tenant}-{time}", "client_domain": f"{tenant}.example.net",
+            "product_type": "lite", "error_message": message, "$insert_id": f"{tenant}-{time}-{message[:6]}"}}
+
+    def rows_for(self, baseline_msg, current_msg):
+        import subprocess
+        events = []
+        for t in range(4):
+            events += [self.event(baseline_msg, f"b{t}", self.T - self.DAY + 10 + i) for i in range(5)]
+        for t in range(4):
+            events += [self.event(current_msg, f"c{t}", self.T + 10 + i) for i in range(5)]
+        wins = [[self.T * 1000, (self.T + 3600) * 1000], [(self.T - self.DAY) * 1000, (self.T - self.DAY + 3600) * 1000]]
+        opts = json.dumps({"variant": "lite", "internal": [], "windows": wins})
+        out = subprocess.run(["node", os.path.join(self.HERE, "soak_aggregate.js"), opts], check=True,
+                             input="\n".join(json.dumps(e) for e in events).encode(), capture_output=True).stdout
+        return json.loads(out)
+
+    def test_class_rename_alone_is_not_a_new_signature(self):
+        rows = self.rows_for('Error: HTTP 400: {"error":"Missing required fields"}',
+                             'RemoteCallError: HTTP 400: {"error":"Missing required fields"}')
+        self.assertFalse(soak_errors.decide(rows)[0])
+
+    def test_a_different_message_is_still_new(self):
+        rows = self.rows_for('Error: HTTP 400: {"error":"Missing required fields"}',
+                             'RemoteCallError: HTTP 400: {"error":"Invalid payload"}')
+        blocked, _, findings = soak_errors.decide(rows)
+        self.assertTrue(blocked)
+        self.assertIn("new", findings[0])
+
+
 def pairs(spec):
     """spec: (tenant, sig, {window: weighted events})."""
     return [{"key": [win, sig, tenant], "value": {"sum": float(n), "count": int(n)}}

@@ -74,7 +74,7 @@ describe('FeedbackHost', () => {
     it('without comments: no Comment button, no comments chunk, and the trigger keeps its name', async () => {
       const wrapper = show({ props: { context } })
       await flushPromises()
-      expect(wrapper.find('[data-testid="comment-edge"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="feedback-trigger"]').attributes('aria-label')).toBe('Send feedback')
       expect(wrapper.get('[data-testid="feedback-trigger"]').text()).toBe('Feedback')
       expect(wrapper.get('[data-testid="feedback-edge"]').classes()).not.toContain('report-bug')
@@ -84,15 +84,15 @@ describe('FeedbackHost', () => {
       const wrapper = show({ props: { context, comments: fakeComments(false) } })
       await vi.dynamicImportSettled()
       await flushPromises()
-      expect(wrapper.find('[data-testid="comment-edge"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="feedback-trigger"]').attributes('aria-label')).toBe('Send feedback')
     })
 
-    it('a reader who may comment: the Comment button sits above, and the trigger becomes "Report a bug"', async () => {
+    it('a reader who may comment: the trigger becomes "Report a bug"; the Comment button is in the viewer header, not here', async () => {
       const wrapper = show({ props: { context, comments: fakeComments(true) } })
       await vi.dynamicImportSettled()
       await flushPromises()
-      expect(wrapper.find('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C)')
+      expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
       const trigger = wrapper.get('[data-testid="feedback-trigger"]')
       expect(trigger.attributes('aria-label')).toBe('Report a bug')
       expect(trigger.text()).toBe('Report a bug')

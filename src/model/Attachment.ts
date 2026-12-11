@@ -1084,7 +1084,10 @@ export async function writeAttachment(
     progress.fallbackFromStatus = e.status;
     w.onAppFallbackStart?.(e.status);
     meta = await uploadAttachmentViaApp(pageId, target, file, effectiveHash, undefined, w.attemptId);
-    return { meta, target, viaAppFallback: true, sameNameReadVia, skippedDuplicate: false };
+    return {
+      meta, target, viaAppFallback: true, sameNameReadVia, skippedDuplicate: false,
+      ...(recoveredFrom ? { recoveredFrom } : {}),
+    };
   }
   return {
     meta, target, viaAppFallback: false, sameNameReadVia, skippedDuplicate,

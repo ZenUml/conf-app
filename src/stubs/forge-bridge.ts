@@ -49,15 +49,19 @@ export const stubResponses: {
    * Plan and usage "Where diagrams are used" list) with realistic data.
    */
   confluence: Array<{ match: string; status?: number; body: any }>
-} = { users: {}, remote: [], confluence: [] }
+  /** Every requestConfluence() URL since the last reset, so a story can count requests. */
+  seen: string[]
+} = { users: {}, remote: [], confluence: [], seen: [] }
 
 export function resetStubResponses(): void {
   stubResponses.users = {}
   stubResponses.remote = []
   stubResponses.confluence = []
+  stubResponses.seen = []
 }
 
 export const requestConfluence = async (url: string, _opts?: any) => {
+  stubResponses.seen.push(url)
   const stubbed = stubResponses.confluence.find((r) => url.includes(r.match))
   if (stubbed) {
     return new Response(JSON.stringify(stubbed.body), {

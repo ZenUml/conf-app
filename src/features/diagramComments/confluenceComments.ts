@@ -4,63 +4,40 @@
 // the macro. Its last paragraph links back to the diagram; that link is how a
 // comment is tied to one diagram (see commentBody.ts).
 import { requestConfluenceJson } from '@/utils/byline/confluenceRequest';
-import { readComment, replyText, type CommentReply, type DiagramComment } from './commentBody';
+import { readComment, replyText, type AdfNode, type CommentReply, type DiagramComment } from './commentBody';
+import { collection, ConfluenceStatusError, getJson, type CommentHost } from './permissions';
 
-/** The page or blog post that holds the macro. An Embed's comments go on its host page too. */
-export interface CommentHost {
-  id: string;
-  kind: 'page' | 'blogpost';
-}
+export { commentHostOf, ConfluenceStatusError, readPermissions, type CommentHost, type CommentPermissions } from './permissions';
 
-export function commentHostOf(context: { extension?: { content?: { id?: unknown; type?: unknown } } }): CommentHost {
-  const content = context.extension?.content;
-  if (!content?.id) throw new Error('diagram comments: the macro has no host content id');
-  return { id: String(content.id), kind: content.type === 'blogpost' ? 'blogpost' : 'page' };
-}
-
-const collection = (host: CommentHost) => (host.kind === 'blogpost' ? 'blogposts' : 'pages');
-
-export class ConfluenceStatusError extends Error {
-  constructor(readonly status: number, url: string) {
-    super(`Confluence answered ${status} for ${url}`);
-    this.name = 'ConfluenceStatusError';
-  }
-}
-
-async function getJson<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await requestConfluenceJson(url, method, body);
-  if (!res.ok) throw new ConfluenceStatusError(res.status, url);
-  return (await res.json()) as T;
-}
-
-/** What the current user may do on the host page. Read once, from one `operations` call. */
-export interface CommentPermissions {
-  /** Add comments and replies. */
-  comment: boolean;
-  /** Edit the page: resolve, reopen and move pins (they are kept in a page property). */
-  edit: boolean;
-}
-
-export async function readPermissions(host: CommentHost): Promise<CommentPermissions> {
-  const data = await getJson<{ operations: Array<{ operation: string; targetType: string }> }>(
-    `/wiki/api/v2/${collection(host)}/${host.id}/operations`,
-  );
-  const has = (operation: string, targetType: string) =>
-    data.operations.some(op => op.operation === operation && op.targetType === targetType);
-  return { comment: has('create', 'comment'), edit: has('update', host.kind) };
+/** Who resolved a thread in Confluence, and when. */
+export interface Resolution {
+  by: string;
+  at: string;
 }
 
 /** One diagram comment and the Confluence replies under it. */
 export interface DiagramThread {
   root: DiagramComment;
   replies: CommentReply[];
+  /**
+   * Confluence's own resolve state of the top-level comment (F10, 2026-12-10):
+   * the only resolved state. Null when open or reopened.
+   */
+  resolved: Resolution | null;
 }
 
 interface RawComment {
   id: string;
   version: { createdAt: string; authorId: string };
   body: { atlas_doc_format: { value: string } };
+  /** v2 footer comments: 'open' | 'resolved' | 'reopened' (checked on whimet6 2026-12-10). */
+  resolutionStatus?: string;
+  resolutionLastModifierId?: string;
+  resolutionLastModifiedAt?: string;
 }
+
+const resolutionOf = (raw: RawComment): Resolution | null =>
+  raw.resolutionStatus === 'resolved' ? { by: raw.resolutionLastModifierId ?? '', at: raw.resolutionLastModifiedAt ?? '' } : null;
 
 /** Every page of a v2 list. v2 `next` links already start with /wiki. */
 async function readAll(url: string): Promise<RawComment[]> {
@@ -89,21 +66,45 @@ export async function readPageThreads(
   host: CommentHost,
   withReplies: (root: DiagramComment) => boolean = () => false,
 ): Promise<DiagramThread[]> {
-  const adfOf = (raw: RawComment) => JSON.parse(raw.body.atlas_doc_format.value);
+  // One malformed body (written outside ZenUML) skips that comment, not the whole load.
+  const adfOf = (raw: RawComment): AdfNode | null => {
+    try {
+      return JSON.parse(raw.body.atlas_doc_format.value) as AdfNode;
+    } catch {
+      console.warn('[diagram comments] skipped a comment with an unreadable body', raw.id);
+      return null;
+    }
+  };
   const roots = await readAll(`/wiki/api/v2/${collection(host)}/${host.id}/footer-comments?body-format=atlas_doc_format&limit=100`);
   const threads: DiagramThread[] = [];
   for (const raw of roots) {
-    const root = readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf: adfOf(raw) });
-    if (root) threads.push({ root, replies: [] });
+    const adf = adfOf(raw);
+    const root = adf && readComment({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, adf });
+    if (root) threads.push({ root, replies: [], resolved: resolutionOf(raw) });
   }
   await Promise.all(threads.filter(t => withReplies(t.root)).map(async thread => {
     const raws = await readAll(`/wiki/api/v2/footer-comments/${thread.root.id}/children?body-format=atlas_doc_format&limit=100`);
-    thread.replies = raws.map(raw => ({ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, text: replyText(adfOf(raw)) }));
+    thread.replies = raws.flatMap(raw => {
+      const adf = adfOf(raw);
+      return adf ? [{ id: raw.id, authorId: raw.version.authorId, createdAt: raw.version.createdAt, text: replyText(adf) }] : [];
+    });
   }));
   const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
   threads.sort((a, b) => byTime(a.root, b.root));
   for (const thread of threads) thread.replies.sort(byTime);
   return threads;
+}
+
+/**
+ * Resolve or reopen a thread with Confluence's own footer-comment resolve, as
+ * the reader. Checked on whimet6 2026-12-10: anyone who can comment on the page
+ * may resolve or reopen any footer comment; it creates no page or comment
+ * version and sends no notification.
+ */
+export async function setResolved(commentId: string, resolved: boolean): Promise<void> {
+  const url = `/wiki/api/v2/footer-comments/${commentId}`;
+  const res = await requestConfluenceJson(url, 'PUT', { resolved });
+  if (!res.ok) throw new ConfluenceStatusError(res.status, url);
 }
 
 export interface ConfluenceUser {
@@ -163,16 +164,17 @@ export async function postDiagramComment(
 
 /**
  * Post a reply to a thread. A reply has no link, so an uncertain answer is
- * read back by its author and exact text among the thread's replies that are
- * newer than `since`.
+ * read back: a reply by this author with the same text (both sides read
+ * through replyText, so paragraphs compare equal) whose id is not in `knownIds`,
+ * the thread's replies the reader already had. No clock is compared: the
+ * reader's clock and Confluence's need not agree.
  */
 export async function postReply(
   host: CommentHost,
   rootId: string,
   author: string,
-  text: string,
-  adf: unknown,
-  since: string,
+  adf: AdfNode,
+  knownIds: ReadonlySet<string>,
 ): Promise<PostOutcome> {
   let status: number | undefined;
   try {
@@ -187,6 +189,7 @@ export async function postReply(
     console.warn('[diagram comments] reply got no answer; reading back', error);
   }
   const thread = (await readPageThreads(host, root => root.id === rootId)).find(t => t.root.id === rootId);
-  const saved = thread?.replies.some(r => r.authorId === author && r.text === text.trim() && r.createdAt >= since);
+  const text = replyText(adf);
+  const saved = thread?.replies.some(r => r.authorId === author && r.text === text && !knownIds.has(r.id));
   return saved ? { kind: 'posted', readBack: true } : { kind: 'not_saved', ...(status ? { status } : {}) };
 }

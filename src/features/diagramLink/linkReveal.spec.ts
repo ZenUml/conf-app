@@ -104,6 +104,12 @@ describe('revealFromDiagramLink', () => {
     expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
   });
 
+  it('F1: a same-tab click on the same link again reveals again (an explicit navigation)', async () => {
+    await revealFromDiagramLink(linked('&zn=n1'));
+    await revealFromDiagramLink(linked('&zn=n1'), { navigated: true });
+    expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['the editor', 'editor'],
     ['Fullscreen', 'fullscreen'],
@@ -187,6 +193,20 @@ describe('pin data in the link', () => {
 
   it('drops a malformed version instead of rejecting the pin', () => {
     expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&dv=v3`)?.pin).toEqual({ x: 1, y: 2 });
+  });
+
+  it('drops a negative version or Graph page', () => {
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&dv=-3&gp=-1`)?.pin).toEqual({ x: 1, y: 2 });
+  });
+
+  it('reads the Refined layout only from ml=r', () => {
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&ml=x`)?.pin).toEqual({ x: 1, y: 2 });
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&ml=r`)?.pin).toEqual({ x: 1, y: 2, refined: true });
+  });
+
+  it('writes no zn for a comment without a nonce', () => {
+    const href = diagramLink(PAGE, { ...base, nonce: null });
+    expect(new URL(href).searchParams.has('zn')).toBe(false);
   });
 });
 

@@ -219,9 +219,10 @@ test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:l
     const pageHostTrigger = pageHostEdge.locator('[data-testid="feedback-trigger"]');
     // diagram-comments-enabled is on for every development and staging
     // install, and the test user can comment on the page, so the viewer shows
-    // the Comment button and renames this trigger "Report a bug" (F82).
+    // the Comment button (in the viewer header row, Figma 07.10) and renames
+    // this trigger "Report a bug" (F82).
     await expect(pageHostTrigger).toHaveAttribute('aria-label', 'Report a bug');
-    await expect(macroFrame.locator('#zenuml-feedback-host [data-testid="comment-trigger"]')).toBeVisible();
+    await expect(macroFrame.locator('.viewer-top-actions [data-testid="comment-trigger"]')).toBeVisible();
 
     // Label text is only revealed on hover/focus (edge collapses to an icon
     // otherwise) — assert the collapsed -> revealed transition, not just

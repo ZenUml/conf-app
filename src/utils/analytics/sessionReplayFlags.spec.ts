@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   getSessionReplayConfig,
   mapEnvironment,
@@ -20,6 +20,9 @@ const FORGE_CONTEXT = {
   accountId: 'account-123',
   environmentType: 'PRODUCTION',
 }
+
+// Each test is a new iframe: its one flag read starts fresh.
+beforeEach(() => resetSessionReplayFlagsForTests())
 
 describe('mapEnvironment', () => {
   it.each([
@@ -134,7 +137,7 @@ describe('flags answered by the same initialize (one combined read)', () => {
   })
 })
 
-describe('the answer is kept for the UTC day (repeat views send no analytics, so no initialize)', () => {
+describe('the answer is kept for the UTC day (a repeat view with today\'s answer makes no read)', () => {
   function memoryStorage() {
     const data = new Map<string, string>()
     return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
@@ -166,6 +169,7 @@ describe('the answer is kept for the UTC day (repeat views send no analytics, so
     })
     resetSessionReplayFlagsForTests()
     const other = readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => fakeClient({}),
       getForgeContext: async () => ({ ...FORGE_CONTEXT, cloudId: 'other-site' }), storage, clock: () => DAY1,
     })
     await getSessionReplayConfig({
@@ -175,7 +179,7 @@ describe('the answer is kept for the UTC day (repeat views send no analytics, so
     await expect(other).resolves.toBe(false)
   })
 
-  it('a new UTC day ignores yesterday\'s answer and waits for the first view to refresh it', async () => {
+  it('a new UTC day ignores yesterday\'s answer and reads the flag again', async () => {
     const storage = memoryStorage()
     resetSessionReplayFlagsForTests()
     await getSessionReplayConfig({
@@ -185,6 +189,7 @@ describe('the answer is kept for the UTC day (repeat views send no analytics, so
 
     resetSessionReplayFlagsForTests()
     const firstViewNextDay = readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => fakeClient({}),
       getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
     })
     // The flag was turned off overnight; the first view of the day reads it.
@@ -215,5 +220,61 @@ describe('the answer is kept for the UTC day (repeat views send no analytics, so
     await expect(readWithSessionReplayFlags('diagram-comments-enabled', {
       getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1_LATER,
     })).resolves.toBe(true)
+  })
+})
+
+// Defect F (PR #1575, draw.io viewer investigation on bc2e14f61): an iframe
+// with no saved answer for the day waited only for its own session-replay
+// initialize, which runs on the first kept analytics event. A repeat view
+// (macro_viewed repeats are sampled at 1%) usually sends none, so the macro
+// had no comments until the next UTC day. The flag read must not depend on a
+// sampled analytics event.
+describe('the flag read does not depend on analytics', () => {
+  function memoryStorage() {
+    const data = new Map<string, string>()
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
+  }
+  const DAY1 = Date.parse('2026-12-10T08:00:00Z')
+  const within = <T>(p: Promise<T>, ms = 200) =>
+    Promise.race([p, new Promise<'still waiting'>(r => setTimeout(() => r('still waiting'), ms))])
+
+  it('a view with no saved answer and no analytics initialize reads the flag itself, once, and saves it', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    const client = fakeClient({ 'diagram-comments-enabled': true })
+    const createClient = vi.fn(async () => client)
+    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient, getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    }))).resolves.toBe(true)
+    expect(client.initialize).toHaveBeenCalledTimes(1)
+    expect(storage.getItem(`zenuml.flagsOfDay:${FORGE_CONTEXT.cloudId}`)).toContain('"diagram-comments-enabled":true')
+  })
+
+  it('the flag read and the session-replay initialize in one iframe share one initialize', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    const client = fakeClient({ 'diagram-comments-enabled': true, [FULL_FLAG]: true })
+    const createClient = vi.fn(async () => client)
+    const deps = { createClient, getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1 }
+    const [answer, config] = await Promise.all([readWithSessionReplayFlags('diagram-comments-enabled', deps), getSessionReplayConfig(deps)])
+    expect(answer).toBe(true)
+    expect(config).toEqual({ percent: 100, source: 'targeted' })
+    expect(createClient).toHaveBeenCalledTimes(1)
+    expect(client.initialize).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed read answers false at once (fail closed) and saves nothing; the next iframe reads again', async () => {
+    const storage = memoryStorage()
+    resetSessionReplayFlagsForTests()
+    const broken = fakeClient({})
+    broken.initialize.mockRejectedValue(new Error('bridge down'))
+    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => broken, getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    }))).resolves.toBe(false)
+    expect(storage.getItem(`zenuml.flagsOfDay:${FORGE_CONTEXT.cloudId}`)).toBeNull()
+    resetSessionReplayFlagsForTests()
+    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    }))).resolves.toBe(true)
   })
 })

@@ -33,7 +33,8 @@
           :store="store"
           :thread="null"
           flat
-          @close="composing = false; store.stopPlacing()"
+          @close="cancelCompose"
+          @posted="composing = false"
         />
         <ThreadCard
           v-else-if="selectedAtPin"
@@ -54,7 +55,7 @@
 // Panel F: a thread, the composer or the list in a Forge modal, for a macro too
 // small to show them beside the diagram. Left: the picture the macro sent, with
 // the pins. Right: the thread.
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import XMarkIcon from '@heroicons/vue/24/outline/XMarkIcon';
 import { getView } from '@/model/globals/forgeGlobal';
 import CommentsList from './CommentsList.vue';
@@ -70,7 +71,7 @@ const store = createCommentsStore(props.context.setup, 'modal');
 store.state.located = props.context.located ?? {};
 const snapshot = ref<DiagramSnapshot | null>(null);
 const snapshotFailed = ref(false);
-const composing = ref(props.context.view.kind === 'compose');
+const composing = ref(props.context.view.kind === 'compose' && store.canComment);
 
 const placing = computed(() => store.state.placing || store.state.moving);
 const selectedAtPin = computed(() => {
@@ -122,9 +123,33 @@ async function close() {
   await (await getView()).close();
 }
 
+// The modal opened to write one comment: Cancel ends that, back to the diagram
+// (N14). An empty list here was a dead end.
+function cancelCompose() {
+  composing.value = false;
+  store.stopPlacing();
+  void close();
+}
+
+// Forge closes the modal on Esc only while focus is in the host page; focus is
+// in here after any click (N10). A pin move in progress is cancelled first.
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (store.state.moving) { store.state.moving = false; return; }
+  void close();
+}
+window.addEventListener('keydown', onKey);
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+// The macro that takes the picture shares this frame's thread (same origin):
+// asked at mount, its capture ran before this modal's first paint, and the
+// modal stayed plain white (N10). Ask after the frame with the loading state.
+const afterFirstPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
 onMounted(async () => {
   if (store.setup.pins) {
-    (props.requestPicture ?? requestSnapshot)(props.context.token)
+    afterFirstPaint()
+      .then(() => (props.requestPicture ?? requestSnapshot)(props.context.token))
       .then(shot => { snapshot.value = shot; })
       .catch(error => {
         console.warn('[diagram comments] no diagram picture for the modal', error);
@@ -135,7 +160,7 @@ onMounted(async () => {
   const view = props.context.view;
   // The viewer counted the click that opened this modal.
   if (view.kind === 'thread') store.select(view.threadId, { counted: true });
-  if (view.kind === 'compose') {
+  if (view.kind === 'compose' && store.canComment) {
     store.startPlacing();
     if (view.pin) store.placeAt(view.pin);
   }

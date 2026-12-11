@@ -1,5 +1,4 @@
 <template>
-  <DiagramCommentEntry v-if="commentsEnabled && comments && (!shouldSuppressDuringExport || !exportOpen)" :store="comments" />
   <div
     v-if="!shouldSuppressDuringExport || !exportOpen"
     data-testid="feedback-edge"
@@ -35,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import BugAntIcon from '@heroicons/vue/24/outline/BugAntIcon'
 import ChatBubbleOvalLeftEllipsisIcon from '@heroicons/vue/24/outline/ChatBubbleOvalLeftEllipsisIcon'
 import { openModal } from '@/model/globals/forgeGlobal'
@@ -55,8 +54,8 @@ const props = withDefaults(defineProps<{
   suppressDuringExport?: boolean
   /**
    * Diagram comments (#1047, pins), viewer surface only. When the reader may
-   * comment, the Comment button sits above this one and this one is called
-   * "Report a bug".
+   * comment, the viewer header has the Comment button (Figma 07.10) and this
+   * one is called "Report a bug".
    */
   comments?: CommentsStore | null
 }>(), {
@@ -65,8 +64,6 @@ const props = withDefaults(defineProps<{
 })
 
 const commentsEnabled = computed(() => !!props.comments?.canComment)
-
-const DiagramCommentEntry = defineAsyncComponent(() => import('@/features/diagramComments/DiagramCommentEntry.vue'))
 
 // Inside an editor the trigger is a small round button in the bottom-right
 // corner (Figma 03.06 v2, option C): it never grows over the editor's own

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MacroMetrics, IMacroMetrics, __resetPageLeavingForTests } from './MacroMetrics';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { callRemote } from '@/utils/requestUtil';
@@ -315,6 +315,47 @@ describe('MacroMetrics', () => {
         expect(result?.unknown).toBe(3);
         expect(result?.total).toBe(3);
       });
+    });
+  });
+
+  // PR dev environments (pr-dev-environment.yml) are Forge DEVELOPMENT
+  // environments that call the STAGING backend, whose metrics-cache answers
+  // 403 "Forge environment does not match this backend". Their build sets
+  // VITE_METRICS_CACHE_DISABLED so the KV cache is not called at all; the
+  // count is still collected from Confluence, so the paywall gate keeps working.
+  describe('build with the metrics cache disabled', () => {
+    beforeEach(() => {
+      vi.stubEnv('VITE_METRICS_CACHE_DISABLED', 'true');
+      mockApWrapper.requestAllPaginatedData.mockImplementation((url, consumer) => {
+        consumer({ results: [{ body: { raw: { value: JSON.stringify({ diagramType: DiagramType.Sequence }) } } }] });
+        return Promise.resolve({});
+      });
+    });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('getMacroMetrics counts from Confluence and never calls metrics-cache', async () => {
+      const metrics = await macroMetrics.getMacroMetrics();
+
+      expect(callRemote).not.toHaveBeenCalled();
+      expect(metrics).toMatchObject({ space: mockSpace, total: 1, sequence: 1, source: 'collect' });
+      expect(mockEventTracker).not.toHaveBeenCalledWith(expect.anything(), 'report_macro_metrics', 'error');
+    });
+
+    it('reportMacroMetrics collects without calling metrics-cache and sends no error', async () => {
+      await macroMetrics.reportMacroMetrics();
+
+      expect(callRemote).not.toHaveBeenCalled();
+      expect(mockApWrapper.requestAllPaginatedData).toHaveBeenCalled();
+      expect(mockEventTracker).not.toHaveBeenCalledWith(expect.anything(), 'report_macro_metrics', 'error');
+    });
+
+    it('any other value keeps the cache on', async () => {
+      vi.stubEnv('VITE_METRICS_CACHE_DISABLED', 'false');
+      (callRemote as any).mockResolvedValueOnce(null);
+
+      await macroMetrics.getMacroMetrics();
+
+      expect(callRemote).toHaveBeenCalledWith(expect.stringContaining('/metrics-cache/query'), 'GET');
     });
   });
 

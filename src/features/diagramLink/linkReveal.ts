@@ -63,10 +63,13 @@ export interface DiagramLinkData {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+const isPercent = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
 function readPercent(value: string | null): number | null {
   if (value === null || value.trim() === '') return null;
   const n = Number(value);
-  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+  return isPercent(n) ? n : null;
 }
 
 function readCount(value: string | null): number | undefined {
@@ -82,16 +85,33 @@ function readAnchor(params: URLSearchParams): ElementAnchor | null {
   return { kind, key, ox, oy };
 }
 
+/**
+ * A pin stored as data (the page property's moved pins), checked with the
+ * same rules as a pin read from a link: x and y 0..100, dv and graphPage
+ * whole numbers from 0, refined only when true. Null when x or y fails.
+ */
+export function readPinPosition(value: unknown): PinPosition | null {
+  const pin = value as Partial<PinPosition> | null;
+  if (!pin || typeof pin !== 'object' || !isPercent(pin.x) || !isPercent(pin.y)) return null;
+  return {
+    x: pin.x,
+    y: pin.y,
+    ...(isCount(pin.dv) ? { dv: pin.dv } : {}),
+    ...(isCount(pin.graphPage) ? { graphPage: pin.graphPage } : {}),
+    ...(pin.refined === true ? { refined: true } : {}),
+  };
+}
+
 /** A link to one macro on a page: the page url without its query or hash, plus the link params. */
 export function diagramLink(
   pageUrl: string,
-  link: { diagramId: string; localId: string; nonce: string; pin?: PinPosition | null },
+  link: { diagramId: string; localId: string; nonce: string | null; pin?: PinPosition | null },
 ): string {
   const page = new URL(pageUrl);
   const out = new URL(page.origin + page.pathname);
   out.searchParams.set(P_DIAGRAM, link.diagramId);
   out.searchParams.set(P_LOCAL, link.localId);
-  out.searchParams.set(P_NONCE, link.nonce);
+  if (link.nonce) out.searchParams.set(P_NONCE, link.nonce);
   const pin = link.pin;
   if (pin) {
     out.searchParams.set(P_X, String(round2(pin.x)));
@@ -150,11 +170,15 @@ export function linkRevealKey(location: string | undefined, localId: string | un
 
 interface LinkContext {
   localId?: string;
-  extension?: { location?: string };
+  extension?: { location?: string; isEditing?: boolean };
 }
 
-/** Scroll to and ring this macro when the page was opened from a link to it. */
-export async function revealFromDiagramLink(context: LinkContext | undefined): Promise<void> {
+/**
+ * Scroll to and ring this macro when the page was opened from a link to it.
+ * `navigated`: the reader just clicked the link in this tab (F1, seen by
+ * locationWatch), so reveal even when this tab already revealed that link.
+ */
+export async function revealFromDiagramLink(context: LinkContext | undefined, options: { navigated?: boolean } = {}): Promise<void> {
   const key = linkRevealKey(context?.extension?.location, context?.localId);
   if (!key) return;
   // A page view only: the editor must not move, and Fullscreen has no page to scroll.
@@ -162,11 +186,29 @@ export async function revealFromDiagramLink(context: LinkContext | undefined): P
 
   // sessionStorage is shared by every macro iframe on the page, so the key carries the localId.
   const guard = GUARD_PREFIX + key;
-  if (window.sessionStorage.getItem(guard)) return;
+  if (!options.navigated && window.sessionStorage.getItem(guard)) return;
   window.sessionStorage.setItem(guard, '1');
 
   const { settled, revealThisMacro, followThisMacro } = await import('@/utils/byline/revealDiagram');
   await settled();
   revealThisMacro();
   followThisMacro();
+}
+
+/**
+ * In a page view, follow later same-tab clicks on links to this page (F1): the
+ * macro is not reloaded then, so read the page url again and reveal this macro
+ * when a new url names it. Diagram comments listen too (onPageLocation).
+ */
+export async function followDiagramLinks(context: LinkContext | undefined): Promise<void> {
+  if (!context?.localId || !context.extension || context.extension.isEditing === true) return;
+  if ((await isEditorMode()) || (await isFullscreenMode())) return;
+  const { followPageLocation, onPageLocation } = await import('./locationWatch');
+  onPageLocation(location => {
+    void revealFromDiagramLink({ ...context, extension: { ...context.extension, location } }, { navigated: true });
+  });
+  followPageLocation(context.extension.location, async () => {
+    const { view } = await import('@forge/bridge');
+    return ((await view.getContext()) as LinkContext | undefined)?.extension?.location;
+  });
 }

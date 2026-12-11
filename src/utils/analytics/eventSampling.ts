@@ -76,6 +76,35 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
   searchDiagramsForge: 0,
 };
 
+// --- PR preview builds ------------------------------------------------------
+// pr-dev-environment.yml builds each PR's Forge environment `pr-N` with
+// VITE_APP_VERSION "pr-N-<sha>" and the production Mixpanel token. On
+// 2026-12-10 00:00-21:00 UTC those builds sent 5,520 of the project's 5,568
+// report_macro_metrics events, all category `error`: the PR environment is a
+// Forge DEVELOPMENT environment calling the staging backend, whose
+// metrics-cache answers 403 "Forge environment does not match this backend".
+// The same builds sent 317 magic_layout_feedback_prompt_shown and 278
+// diagram_comment_thread_opened. These names are not sent from a pr- build in
+// any category, errors included. Every other event, and every event from a
+// release build, is unchanged.
+export const PR_PREVIEW_STOP_EVENTS = new Set<string>([
+  "report_macro_metrics",
+  "magic_layout_feedback_prompt_shown",
+  "diagram_comment_thread_opened",
+]);
+
+/**
+ * True when this build is a PR preview build and `name` is one it must not
+ * send. Checked first on both browser send paths (trackEvent and
+ * trackAnalyticsEvent), before sampling and before the error bypass.
+ */
+export function isStoppedInPreviewBuild(
+  name: string,
+  appVersion: string | undefined = import.meta.env.VITE_APP_VERSION,
+): boolean {
+  return typeof appVersion === "string" && appVersion.startsWith("pr-") && PR_PREVIEW_STOP_EVENTS.has(name);
+}
+
 // macro_viewed stays at rate 1 in the tables above and below: its sampling is
 // per occurrence, not per name. trackRenderTime sends the first render of a
 // macro per browser per UTC day and this fraction of the repeats

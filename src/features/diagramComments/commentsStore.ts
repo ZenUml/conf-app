@@ -3,6 +3,7 @@
 // the writes. The pin layer, the list and the Forge modal all render from it.
 import { computed, reactive } from 'vue';
 import { diagramLink, type PinPosition } from '@/features/diagramLink/linkReveal';
+import { revealThread } from './revealLinkedThread';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { AnalyticsProperties } from '@/utils/analytics/types';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
@@ -13,11 +14,13 @@ import {
   postReply,
   readPageThreads,
   readUsers,
+  setResolved,
   type CommentHost,
   type CommentPermissions,
   type ConfluenceUser,
   type DiagramThread,
   type PostOutcome,
+  type Resolution,
 } from './confluenceComments';
 import { readThreadState, updateThreadEntry, type ThreadState } from './threadState';
 import type { ElementAnchor } from './elementAnchor';
@@ -47,7 +50,7 @@ export interface CommentsSetup {
   refined?: boolean;
 }
 
-export interface ViewThread extends DiagramThread {
+export interface ViewThread extends Omit<DiagramThread, 'resolved'> {
   /** The stored pin: moved position, else the link's. Null: list only. */
   pin: PinPosition | null;
   /** Where the pin is drawn: on its element when the element was found, else the stored position. */
@@ -55,6 +58,8 @@ export interface ViewThread extends DiagramThread {
   /** An element pin on a newer diagram version: its element is looked up in the render. */
   follow: boolean;
   resolved: boolean;
+  /** Who resolved it in Confluence, and when; null while open. */
+  resolution: Resolution | null;
   /** Placed on another diagram version or layout: drawn amber and dashed, with a notice. */
   stale: boolean;
   /**
@@ -115,7 +120,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
             : !!pin.refined !== !!setup.refined ? 'layout'
               : null;
       const at = located ? { x: located.x, y: located.y } : pin && { x: pin.x, y: pin.y };
-      return { ...thread, pin, at, follow, resolved: !!entry.resolved, stale: !!staleReason, staleReason, elsewhere };
+      return { ...thread, pin, at, follow, resolved: !!thread.resolved, resolution: thread.resolved, stale: !!staleReason, staleReason, elsewhere };
     }),
   );
   const open = computed(() => view.value.filter(t => !t.resolved));
@@ -131,25 +136,51 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     if (!user || user.accountType === 'app' || user.accountId === setup.me) return null;
     return user;
   });
-  const canReply = setup.permissions.comment;
-  const canResolve = setup.permissions.edit;
-  /** Move a pin: page editors (the thread author too, when they can edit the page). */
-  const canMove = (thread: ViewThread) => setup.pins && setup.permissions.edit && !!thread.pin;
+  // F26: a reader without comment permission reads only. A setup without
+  // permissions (an older modal context) is read-only too, never writable.
+  const mayComment = setup.permissions?.comment === true;
+  const canReply = mayComment;
+  // Conf App division, 2026-12-10: Confluence lets anyone who can comment resolve
+  // and reopen a footer comment, so the diagram does too (one rule, one state).
+  const canResolve = mayComment;
+  /** Move a pin: page editors who may also comment (the thread author too, when they can edit the page). */
+  const canMove = (thread: ViewThread) => setup.pins && mayComment && setup.permissions?.edit === true && !!thread.pin;
+
+  // Bumped by every write: a read that started before a write must not overwrite
+  // what the write stored (a refresh on select racing a Move pin, for example).
+  let writes = 0;
+
+  /** Read the threads, their state and authors. Throws on failure; `load` reports it. */
+  async function fetchAll() {
+    const started = writes;
+    const [all, threadState] = await Promise.all([
+      readPageThreads(setup.host, root => root.diagramId === setup.diagramId),
+      readThreadState(setup.host),
+    ]);
+    const mine = all.filter(t => t.root.diagramId === setup.diagramId);
+    const ids = mine.flatMap(t => [t.root.authorId, ...t.replies.map(r => r.authorId), ...(t.resolved?.by ? [t.resolved.by] : [])]);
+    const users = await readUsers([setup.me, ...(setup.creatorAccountId ? [setup.creatorAccountId] : []), ...ids]);
+    if (started !== writes && state.status === 'ready') return;
+    state.users = users;
+    state.threads = mine;
+    state.liveIds = new Set(all.map(t => t.root.id));
+    state.threadState = threadState;
+    state.status = 'ready';
+  }
+
+  /** Read again without the loading state: an open card picks up replies posted meanwhile (F11). */
+  async function refresh() {
+    try {
+      await fetchAll();
+    } catch (error) {
+      console.warn('[diagram comments] refresh failed', error);
+    }
+  }
 
   async function load() {
     state.status = 'loading';
     try {
-      const [all, threadState] = await Promise.all([
-        readPageThreads(setup.host, root => root.diagramId === setup.diagramId),
-        readThreadState(setup.host),
-      ]);
-      const mine = all.filter(t => t.root.diagramId === setup.diagramId);
-      const ids = mine.flatMap(t => [t.root.authorId, ...t.replies.map(r => r.authorId)]);
-      state.users = await readUsers([setup.me, ...(setup.creatorAccountId ? [setup.creatorAccountId] : []), ...ids]);
-      state.threads = mine;
-      state.liveIds = new Set(all.map(t => t.root.id));
-      state.threadState = threadState;
-      state.status = 'ready';
+      await fetchAll();
     } catch (error) {
       console.error('[diagram comments] load failed', error);
       state.status = 'error';
@@ -158,6 +189,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
   }
 
   function startPlacing() {
+    if (!mayComment) return;
     state.placing = true;
     state.draftPin = null;
     state.selectedId = null;
@@ -177,6 +209,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
 
   /** A click in comment mode (or with Move pin armed) at this share of the diagram, on an element or not. */
   function placeAt(at: { x: number; y: number; anchor?: ElementAnchor }) {
+    if (!mayComment) return;
     const pin: PinPosition = {
       x: at.x,
       y: at.y,
@@ -204,6 +237,8 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     if (id) {
       stopPlacing();
       if (!options.counted) trackAnalyticsEvent('diagram_comment_thread_opened', base());
+      // Show replies posted since the page loaded (F11).
+      if (state.status === 'ready') void refresh();
     }
   }
 
@@ -240,7 +275,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
   /** Post a new thread at the draft pin (or without a pin: list only). True when posted. */
   async function postThread(text: string, mention: ConfluenceUser | null): Promise<boolean> {
     const body = text.trim();
-    if (!body || state.busy) return false;
+    if (!mayComment || !body || state.busy) return false;
     state.busy = true;
     state.notice = null;
     const nonce = newNonce();
@@ -284,12 +319,12 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
 
   async function reply(threadId: string, text: string): Promise<boolean> {
     const body = text.trim();
-    if (!body || state.busy) return false;
+    if (!mayComment || !body || state.busy) return false;
     state.busy = true;
     state.notice = null;
-    const since = new Date(Date.now() - 60_000).toISOString();
+    const known = new Set(state.threads.find(t => t.root.id === threadId)?.replies.map(r => r.id) ?? []);
     try {
-      const outcome = await postReply(setup.host, threadId, setup.me, body, buildReplyAdf(body), since);
+      const outcome = await postReply(setup.host, threadId, setup.me, buildReplyAdf(body), known);
       if (outcome.kind !== 'posted') {
         failed(outcome, 'reply');
         state.notice = noticeFor(outcome, threadId);
@@ -306,16 +341,19 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     }
   }
 
-  async function changeEntry(threadId: string, change: 'resolved' | 'reopened' | 'pin_moved', apply: Parameters<typeof updateThreadEntry>[2]) {
+  async function changeEntry(threadId: string, change: 'pin_moved', apply: Parameters<typeof updateThreadEntry>[2]) {
     if (state.busy) return;
     state.busy = true;
     state.notice = null;
     try {
-      // Prune with the comments that exist now, not at load time: a thread posted
-      // since then (by anyone, on any diagram of the page) must keep its entry.
-      const live = await readPageThreads(setup.host).then(all => new Set(all.map(t => t.root.id)), () => null);
-      if (live) state.liveIds = live;
-      state.threadState = await updateThreadEntry(setup.host, threadId, apply, live);
+      // Prune with the comments that exist now, read after the property in each
+      // attempt: a thread posted since (by anyone, on any diagram) keeps its entry.
+      const readLive = () => readPageThreads(setup.host).then(all => {
+        state.liveIds = new Set(all.map(t => t.root.id));
+        return state.liveIds;
+      }, () => null);
+      writes++;
+      state.threadState = await updateThreadEntry(setup.host, threadId, apply, readLive);
       trackAnalyticsEvent('diagram_comment_state_changed', { ...base(), state_change: change });
     } catch (error) {
       console.error('[diagram comments] could not save', change, error);
@@ -326,17 +364,51 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     }
   }
 
+  /**
+   * Resolve or reopen with Confluence's own resolve (F10). Before resolving, read
+   * the thread again: when replies came in since the reader last saw it, show
+   * them and wait for the next click instead of resolving unseen (F11).
+   */
+  async function setThreadResolved(threadId: string, resolved: boolean) {
+    if (!mayComment || state.busy) return;
+    state.busy = true;
+    state.notice = null;
+    const change = resolved ? 'resolved' : 'reopened';
+    try {
+      if (resolved) {
+        const seen = state.threads.find(t => t.root.id === threadId)?.replies.length ?? 0;
+        await fetchAll();
+        const now = state.threads.find(t => t.root.id === threadId);
+        if (now && now.replies.length > seen) {
+          state.notice = { threadId, text: 'New replies came in. Read them, then resolve.' };
+          return;
+        }
+      }
+      writes++;
+      await setResolved(threadId, resolved);
+      trackAnalyticsEvent('diagram_comment_state_changed', { ...base(), state_change: change });
+      await refresh();
+    } catch (error) {
+      console.error('[diagram comments] could not save', change, error);
+      trackAnalyticsEvent('diagram_comment_state_change_failed', { ...base(), state_change: change, ...statusOf(error) });
+      state.notice = { threadId, text: "Couldn't save this change in Confluence. Try again." };
+    } finally {
+      state.busy = false;
+    }
+  }
+
   async function resolve(threadId: string) {
-    await changeEntry(threadId, 'resolved', entry => ({ ...entry, resolved: { by: setup.me, at: new Date().toISOString() } }));
+    await setThreadResolved(threadId, true);
     if (!state.notice && state.selectedId === threadId && !state.listOpen) state.selectedId = null;
   }
 
   async function reopen(threadId: string) {
-    await changeEntry(threadId, 'reopened', entry => ({ ...entry, resolved: undefined }));
+    await setThreadResolved(threadId, false);
   }
 
   async function movePin(threadId: string, pin: PinPosition) {
     state.moving = false;
+    if (!mayComment) return;
     await changeEntry(threadId, 'pin_moved', entry => ({ ...entry, pin }));
   }
 
@@ -344,7 +416,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     return diagramLink(setup.pageUrl, {
       diagramId: setup.diagramId,
       localId: setup.localId,
-      nonce: thread.root.nonce ?? thread.root.id,
+      nonce: thread.root.nonce,
       pin: thread.pin,
     });
   }
@@ -358,11 +430,14 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
     pinned,
     selected,
     suggestedMention,
-    canComment: setup.permissions.comment,
+    canComment: mayComment,
     canReply,
     canResolve,
     canMove,
     load,
+    refresh,
+    /** Open a thread at its pin the way a back-link does: switch the draw.io page first (F22). */
+    reveal: (id: string) => revealThread({ view, state, select, refresh }, id),
     startPlacing,
     stopPlacing,
     togglePlacing,

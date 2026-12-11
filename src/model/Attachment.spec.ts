@@ -733,6 +733,23 @@ describe('Attachment', () => {
       });
     });
 
+    // A viewer with no session token gets 401, not 403, on the user POST; the
+    // app rerun covers both (#166).
+    it('reruns a 401 user POST as the app', async () => {
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+      mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+      mockRequestConfluence.mockResolvedValue({ ok: false, status: 401, text: vi.fn().mockResolvedValue('Unauthorized') });
+      mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'rescued-401', versionNumber: 1 });
+
+      await expect(createAttachmentIfContentChanged('test content', 'sequence')).resolves.toBeUndefined();
+
+      expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({ pageId: 'page-123' }));
+      expect(mockTrackEvent).toHaveBeenCalledWith(
+        'created', 'attachment_upload_succeeded', 'export',
+        expect.objectContaining({ attachment_id: 'rescued-401', via_app_fallback: true }),
+      );
+    });
+
     it('should recover a viewer-only 403 via the app fallback (issue #166)', async () => {
       // The headline scenario: the viewing user lacks attachment-write
       // permission so the direct upload 403s. The frontend hands the PNG to the
@@ -1440,6 +1457,27 @@ describe('Attachment', () => {
         expect(
           mockTrackEvent.mock.calls.filter((c: unknown[]) => c[1] === 'attachment_upload_failed'),
         ).toHaveLength(0);
+      });
+
+      // The recovery POST (a new version) can itself be denied; the app then
+      // writes, and the success still says it came from a same-name 400.
+      it('keeps the recovery marker when the recovery POST is denied and the app writes', async () => {
+        uploadResponses = [sameName(), resp(false, 403, 'Forbidden')];
+        mockForgeRequest.mockImplementation(async (url: string) =>
+          url === v1ReadUrl ? { results: [{ id: 'att-old', version: { number: 4 } }] } : {},
+        );
+        mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-old', versionNumber: 5 });
+
+        await createAttachmentIfContentChanged('test content');
+
+        expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST',
+          expect.objectContaining({ attachmentId: 'att-old', versionNumber: 5 }));
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'updated',
+          'attachment_upload_succeeded',
+          'export',
+          expect.objectContaining({ via_app_fallback: true, recovered_from: 'same_name_400', recovered_read_via: 'v1' }),
+        );
       });
 
       it('skips the retry when the other writer already stored this metaKey (race between iframes)', async () => {

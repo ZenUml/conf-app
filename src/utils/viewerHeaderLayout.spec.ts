@@ -3,6 +3,7 @@ import {
   MIN_TITLE_CHARS,
   controlsWidth,
   maxHeaderStage,
+  overflowHeaderStages,
   moreMenuItems,
   pickHeaderStage,
   visibleTitleChars,
@@ -111,6 +112,130 @@ describe('viewerHeaderLayout', () => {
     it('reserves the page navigation width for multi-page diagrams', () => {
       const one = { ...GRAPH_PAGES.model, pages: 1 }
       expect(controlsWidth(GRAPH_PAGES.model, 0, measureLabel)).toBeGreaterThan(controlsWidth(one, 0, measureLabel))
+    })
+  })
+
+  // Figma Conf App 07.10 (PR #1575): the Comment button ends the header row.
+  // Narrow macros (staging, 340px frame) cut it off the right edge; from stage
+  // 2 it drops its label (icon and count stay) so the row fits.
+  describe('the diagram-comments button', () => {
+    const withComments = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count } })
+
+    it('is counted in the controls at every stage', () => {
+      for (const s of [0, 1, 2, 3] as HeaderStage[]) {
+        expect(controlsWidth(withComments(3), s, measureLabel)).toBeGreaterThan(controlsWidth(PLANTUML_SHORT.model, s, measureLabel))
+      }
+    })
+
+    // F26 (Figma 07.08): a reader who cannot comment has no Comment button,
+    // only the open count, so the row reserves only the count.
+    it('read-only: only the count segment, the same at every stage', () => {
+      const ro = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count, readOnly: true } })
+      const extra = (s: HeaderStage) => controlsWidth(ro(3), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(0)).toBe(28 + 6)
+      expect(extra(2)).toBe(extra(0))
+    })
+
+    it('drops its label from stage 2, and the count adds the same width at every stage', () => {
+      const extra = (s: HeaderStage, count: number) => controlsWidth(withComments(count), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(1, 0) - extra(2, 0)).toBeGreaterThanOrEqual(measureLabel('Comment', 13))
+      expect(extra(2, 0)).toBe(extra(3, 0))
+      expect(extra(2, 12) - extra(2, 0)).toBe(extra(0, 12) - extra(0, 0))
+    })
+
+    // Graph with pages at 340px (staging, 8324b0c92): stage 2 is its last
+    // stage, and the row still ran 59px past the frame with the Comment
+    // button. With comments on, a type without Source gets a stage 3 that
+    // moves Connect MCP into More. Flag off keeps stage 2 as the last stage.
+    const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2 } }
+
+    // Staging d070d4710: a single-page graph at 359px moved to stage 3 (Connect
+    // MCP into More) to win title characters, where 8324b0c92 kept it at
+    // stage 2. The comments-only stages are for overflow, never for the title.
+    it('a type without Source keeps stage 2 as its last title stage; 3 and 4 are overflow-only', () => {
+      expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(2)
+      expect(maxHeaderStage({ ...GRAPH_COMMENTS, hasSource: true })).toBe(3)
+      expect(overflowHeaderStages(GRAPH_COMMENTS)).toEqual([3, 4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false, comments: { count: 2 } })).toEqual([4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, hasSource: true })).toEqual([4])
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, comments: undefined })).toEqual([])
+    })
+
+    it('a type without Source does not leave stage 2 while the row fits', () => {
+      const pick = (space: Record<number, number>) => pickHeaderStage({
+        title: 'Payments platform regional topology', maxStage: 2, overflowStages: [3, 4], measureTitle, titleSpaceAt: s => space[s],
+      }).stage
+      expect(pick({ 0: -60, 1: -40, 2: 4, 3: 86, 4: 148 })).toBe(2)
+      expect(pick({ 0: -90, 1: -70, 2: -26, 3: 56, 4: 118 })).toBe(3)
+      expect(pick({ 0: -200, 1: -180, 2: -140, 3: -58, 4: 4 })).toBe(4)
+    })
+
+    // N6 (round-2 user test): stage 3 hid the "1 of 2" label at 320-359px with
+    // the flag on; flag off kept it. An existing control never gives way to
+    // the Comment entry: stage 3 frees Connect MCP only, then stage 4 moves
+    // Comment into More.
+    it('its stage 3 frees Connect MCP only; the page label stays at every stage', () => {
+      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
+      expect(at(2) - at(3)).toBe(28 + 6)
+      expect(overflowHeaderStages({ ...GRAPH_COMMENTS, connectMcp: false })).toEqual([4])
+      expect(moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, comments: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false }).slice(0, 2))
+        .toEqual(['connect-mcp', 'separator'])
+    })
+
+    // Decision msg_31051e55c319: below the width where even stage 3 fits, the
+    // Comment entry moves into More ("Comment (N)"); zoom and every other
+    // control stay. Stage 4 is used only when the row would overflow, never
+    // to win title characters.
+    it('stage 4 drops the Comment entry from the row', () => {
+      const at = (s: HeaderStage) => controlsWidth(GRAPH_COMMENTS, s, measureLabel)
+      expect(at(4)).toBe(controlsWidth({ ...GRAPH_COMMENTS, comments: undefined }, 4, measureLabel))
+      expect(at(3) - at(4)).toBe(28 + 28 + 6)
+    })
+
+    it('picks stage 4 only when the last stage still overflows', () => {
+      const pick = (space: Record<number, number>) => pickHeaderStage({
+        title: 'Payments topology', maxStage: 3, overflowStages: [4], measureTitle, titleSpaceAt: s => space[s],
+      }).stage
+      expect(pick({ 0: -200, 1: -150, 2: -90, 3: 5, 4: 70 })).toBe(3)
+      expect(pick({ 0: -200, 1: -150, 2: -90, 3: -10, 4: 52 })).toBe(4)
+      expect(pickHeaderStage({ title: 'x', maxStage: 3, measureTitle, titleSpaceAt: () => -10 }).stage).toBe(3)
+    })
+
+    it('More lists "Comment" first at stage 4 only', () => {
+      const base = { hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, comments: true }
+      expect(moreMenuItems({ ...base, stage: 4 }).slice(0, 3)).toEqual(['comment', 'connect-mcp', 'separator'])
+      expect(moreMenuItems({ ...base, stage: 3 })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, comments: false, stage: 3 })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, connectMcp: false, stage: 4 }).slice(0, 2)).toEqual(['comment', 'separator'])
+    })
+
+    // Every staging macro type at the widths the decision names: with comments
+    // on, the picked stage never leaves the controls past the row's edge.
+    // Extras are the measured non-modelled widths (zoom group, page arrows,
+    // badges) from staging 789f0dd92; graph with pages is the widest.
+    it.each([359, 340, 320, 300])('nothing overflows at %ipx', (frame) => {
+      const fixtures: { model: HeaderModel; extras: number }[] = [
+        { model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 7 } }, extras: 0 },
+        { model: { hasSource: true, magic: true, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 4 } }, extras: 0 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 3 } }, extras: 64 + 6 },
+        // The page nav (arrows and the 48px "1 of 2" label) is measured, never modelled.
+        { model: { ...GRAPH_COMMENTS, comments: { count: 4 } }, extras: 64 + 6 + 28 + 2 + 48 + 2 + 28 + 6 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: false, connectMcp: false, comments: { count: 12 } }, extras: 0 },
+      ]
+      for (const { model, extras } of fixtures) {
+        const space = (s: HeaderStage) => frame - CHROME - extras - controlsWidth(model, s, measureLabel)
+        const { stage } = pickHeaderStage({ title: 'Payments platform regional topology', maxStage: maxHeaderStage(model), overflowStages: overflowHeaderStages(model), measureTitle, titleSpaceAt: space })
+        // Graph with pages at 300px overflows with the flag off too (its last
+        // stage keeps Connect MCP, 28 + 6, in the row). The flag never makes it
+        // worse, and no existing control gives way (N6).
+        const flagOff = frame - CHROME - extras - controlsWidth({ ...model, comments: undefined }, maxHeaderStage(model), measureLabel) - (model.connectMcp && !model.hasSource ? 28 + 6 : 0)
+        expect(space(stage)).toBeGreaterThanOrEqual(Math.min(0, flagOff))
+      }
+    })
+
+    it('a model without comments measures as before (flag off)', () => {
+      expect(controlsWidth({ ...PLANTUML_SHORT.model }, 0, measureLabel)).toBe(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel))
+      expect(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel)).toBe(controlsWidth({ ...PLANTUML_SHORT.model, comments: undefined }, 0, measureLabel))
     })
   })
 

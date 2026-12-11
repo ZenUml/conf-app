@@ -6,8 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const flag = vi.hoisted(() => ({ on: false, read: vi.fn() }))
 const comments = vi.hoisted(() => ({
   loaded: 0,
-  canComment: true,
   start: vi.fn(),
+}))
+// Confluence's operations answer for the reader on the host page.
+const confluence = vi.hoisted(() => ({
+  status: 200,
+  operations: [{ operation: 'create', targetType: 'comment' }] as Array<{ operation: string; targetType: string }>,
+  request: vi.fn(),
+}))
+vi.mock('@/utils/byline/confluenceRequest', () => ({
+  requestConfluenceJson: async (url: string, method: string) => {
+    confluence.request(url, method)
+    return { ok: confluence.status < 300, status: confluence.status, json: async () => ({ operations: confluence.operations }) }
+  },
 }))
 const state = vi.hoisted(() => ({ diagram: {}, diagramAttribution: null as null | Record<string, string> }))
 
@@ -18,10 +29,10 @@ vi.mock('@/features/diagramComments/mountDiagramComments', async () => {
   comments.loaded += 1
   const { reactive, computed } = await import('vue')
   return {
-    startDiagramComments: async (ctx: unknown) => {
-      comments.start(ctx)
+    startDiagramComments: async (ctx: unknown, gate: { permissions: { comment: boolean } }) => {
+      comments.start(ctx, gate)
       const state = reactive({ placing: false, listOpen: false })
-      return { canComment: comments.canComment, setup: { pins: true }, state, open: computed(() => []), togglePlacing: () => {} }
+      return { canComment: gate.permissions.comment, setup: { pins: true }, state, open: computed(() => []), togglePlacing: () => {} }
     },
   }
 })
@@ -29,13 +40,15 @@ vi.mock('@/model/store2', async () => {
   const { reactive } = await import('vue')
   return { default: { state: reactive(state) } }
 })
+const track = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
-  trackAnalyticsEvent: vi.fn(),
+  trackAnalyticsEvent: track,
   getSessionReplayId: vi.fn(),
   registerAnalyticsSuperProperties: vi.fn(),
 }))
 
 import store from '@/model/store2'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 import { installFeedbackHost } from './mountFeedback'
 
 const viewer = (extra: Record<string, unknown> = {}) => ({
@@ -59,8 +72,12 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     flag.on = false
     flag.read.mockClear()
     comments.loaded = 0
-    comments.canComment = true
     comments.start.mockClear()
+    confluence.status = 200
+    confluence.operations = [{ operation: 'create', targetType: 'comment' }]
+    confluence.request.mockClear()
+    track.mockClear()
+    headerComments.value = null
     ;(store.state as any).diagramAttribution = { customContentId: '9', createdByAccountId: 'creator-1' }
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -71,6 +88,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(flag.read).toHaveBeenCalledTimes(1)
     expect(comments.loaded).toBe(0)
     expect(comments.start).not.toHaveBeenCalled()
+    expect(headerComments.value).toBeNull()
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
   })
@@ -84,23 +102,64 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
   })
 
-  it('flag on and the reader may comment: comments start, Comment appears and Feedback becomes "Report a bug"', async () => {
+  it('flag on and the reader may comment: comments start, the header gets the Comment button and Feedback becomes "Report a bug"', async () => {
     flag.on = true
     installFeedbackHost(viewer())
     await settle()
     expect(comments.start).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('[data-testid="comment-trigger"]')).not.toBeNull()
+    // The viewer header shows the Comment button (Figma 07.10); not the feedback host.
+    expect(headerComments.value?.canComment).toBe(true)
+    expect(document.querySelector('#zenuml-feedback-host [data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Report a bug')
   })
 
-  it('flag on but the reader may not comment: comments still start (pins and threads), but no Comment button', async () => {
+  // F26 (owner, 2026-12-11): a reader who can view the page but not comment
+  // reads the pins and threads, read-only. Feedback keeps its own name: the
+  // header has no Comment button for this reader (Figma 07.08 panel H).
+  it('flag on but the reader may not comment: comments start read-only; the header gets the list entry; "Feedback" stays', async () => {
     flag.on = true
-    comments.canComment = false
+    confluence.operations = [{ operation: 'read', targetType: 'page' }]
     installFeedbackHost(viewer())
     await settle()
     expect(comments.start).toHaveBeenCalledTimes(1)
+    expect(comments.start.mock.calls[0][1].permissions).toEqual({ comment: false, edit: false })
+    expect(headerComments.value?.canComment).toBe(false)
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
+  })
+
+  it('the permission read fails: one load_failed event with the reason, then read-only (not hidden, not writable)', async () => {
+    flag.on = true
+    confluence.status = 500
+    installFeedbackHost(viewer())
+    await settle()
+    expect(track.mock.calls.filter(c => c[0] === 'diagram_comment_load_failed')).toEqual([[
+      'diagram_comment_load_failed',
+      expect.objectContaining({ feature_area: 'diagram_comments', surface: 'viewer', failure_reason: 'permissions', http_status: 500 }),
+    ]])
+    expect(comments.start).toHaveBeenCalledTimes(1)
+    expect(comments.start.mock.calls[0][1].permissions).toEqual({ comment: false, edit: false })
+    expect(headerComments.value?.canComment).toBe(false)
+  })
+
+  it('reads permissions only once the diagram is known (an unsynced macro asks Confluence nothing)', async () => {
+    flag.on = true
+    ;(store.state as any).diagramAttribution = null
+    installFeedbackHost(viewer())
+    await settle()
+    expect(confluence.request).not.toHaveBeenCalled()
+    ;(store.state as any).diagramAttribution = { customContentId: '9' }
+    await settle()
+    expect(confluence.request).toHaveBeenCalledTimes(1)
+    expect(comments.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('a macro with no host content id: no permission read, no comments', async () => {
+    flag.on = true
+    installFeedbackHost(viewer({ extension: { type: 'confluence:macro', location: 'https://example.atlassian.net/wiki/x' } }))
+    await settle()
+    expect(confluence.request).not.toHaveBeenCalled()
+    expect(comments.start).not.toHaveBeenCalled()
   })
 
   it('the macro inside the Confluence page editor (isEditing): no flag read, no comments', async () => {

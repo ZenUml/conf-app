@@ -47,8 +47,8 @@
     <section v-else-if="phase === 'conversation' && conversation" class="pb-conversation" aria-labelledby="csat-conversation-title">
       <h2 id="csat-conversation-title">Your feedback to the {{ productName }} team</h2>
       <ol class="pb-messages" tabindex="0" aria-label="Conversation messages">
-        <li v-for="(message, index) in conversation.messages" :key="message.id">
-          <strong>{{ message.author === 'user' ? 'You' : productName + ' team' }} · {{ formatDate(message.createdAt) }}<template v-if="index === 0 && message.author === 'user'"> · rated {{ conversation.score }}/5</template></strong>
+        <li v-for="message in conversation.messages" :key="message.id">
+          <strong>{{ message.author === 'user' ? 'You' : productName + ' team' }} · {{ formatDate(message.createdAt) }}<template v-if="message.id === conversation.openingMessageId"> · rated {{ conversation.score }}/5</template></strong>
           <p v-if="message.body">{{ message.body }}</p>
         </li>
       </ol>
@@ -145,7 +145,8 @@ import useCSATState from '@/hooks/useCSATState';
 import { isCsatPendingFresh, clearCsatPending } from '@/utils/csat';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { CSAT_COMMENT_MAX_LENGTH, CSAT_EMAIL_MAX_LENGTH, isCsatEmail, shouldStartCsatConversation } from '../../../shared/csatFollowup';
-import { csatFollowupTransport, type CsatConversation, type CsatFollowupCandidate, type CsatFollowupTransport } from './csatFollowupTransport';
+import { withDeadline } from '@/lib/withTimeout';
+import { CSAT_REQUEST_DEADLINE_MS, csatFollowupTransport, type CsatConversation, type CsatFollowupCandidate, type CsatFollowupTransport } from './csatFollowupTransport';
 
 const LABELS = ['Very poor', 'Poor', 'OK', 'Good', 'Great'];
 const MOUTHS = [
@@ -268,7 +269,8 @@ async function submit() {
     }
     saving.value = true;
     try {
-      reference.value = await transport.start(pendingSubmission);
+      const start = transport.start(pendingSubmission);
+      reference.value = await (rating <= 2 ? start : withDeadline(start, CSAT_REQUEST_DEADLINE_MS, undefined));
     } catch {
       if (rating <= 2) {
         error.value = SAVE_ERROR;

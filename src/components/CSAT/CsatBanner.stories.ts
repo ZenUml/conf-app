@@ -157,7 +157,7 @@ export const DismissedThenUndo: Story = {
 const followup: CsatFollowupTransport = {
   start: async () => 'CSF-123456789ABC',
   saveEmail: async () => {},
-  read: async () => ({ status: 'replied', score: 2, replyId: 3, messages }),
+  read: async () => ({ status: 'replied', score: 2, openingMessageId: 1, replyId: 3, messages }),
   reply: async () => {},
   resolve: async () => {},
 }
@@ -254,7 +254,7 @@ export const ReplyPreview: Story = {
 
 export const ThreadOneMessage: Story = {
   name: 'B2 · One message',
-  args: { replyNotice, followup: { ...followup, read: async () => ({ status: 'replied', score: 2, replyId: 3, messages: [messages[2]] }) } },
+  args: { replyNotice, followup: { ...followup, read: async () => ({ status: 'replied', score: 2, openingMessageId: 1, replyId: 3, messages: [messages[2]] }) } },
   play: async () => {
     const canvas = await openTeamReply()
     await expect(await canvas.findAllByRole('listitem')).toHaveLength(1)
@@ -286,6 +286,23 @@ export const CommentConversationUnavailable: Story = {
     followup: {
       ...followup,
       start: async () => { throw new Error('D1 unavailable') },
+    },
+  },
+}
+
+export const CommentConversationSlow: Story = {
+  args: { followup: { ...followup, start: () => new Promise(() => {}) } },
+}
+
+export const ThreadOpeningOutsideWindow: Story = {
+  args: {
+    replyNotice,
+    followup: {
+      ...followup,
+      read: async () => ({
+        status: 'replied', score: 2, openingMessageId: 1, replyId: 3,
+        messages: [{ ...messages[0], id: 2, body: 'I tried again and still see the error.' }, messages[2]],
+      }),
     },
   },
 }

@@ -49,7 +49,7 @@ describe('CsatBanner analytics', () => {
     suppressed = false;
     followup.start.mockReset().mockResolvedValue('CSF-EXAMPLE');
     followup.saveEmail.mockReset().mockResolvedValue(undefined);
-    followup.read.mockReset().mockResolvedValue({ score: 2, replyId: 2, status: 'replied', messages });
+    followup.read.mockReset().mockResolvedValue({ score: 2, openingMessageId: 1, replyId: 2, status: 'replied', messages });
     followup.reply.mockReset().mockResolvedValue(undefined);
     followup.resolve.mockReset().mockResolvedValue(undefined);
   });
@@ -91,6 +91,42 @@ describe('CsatBanner analytics', () => {
     expect(markSuppressed).toHaveBeenCalledOnce();
     expect(banner.text()).toContain('Thanks!');
     expect(banner.find('[role="alert"]').exists()).toBe(false);
+    banner.unmount();
+  });
+
+  it('shows Thanks at the deadline for a 5/5 comment and disregards the late reference', async () => {
+    let finish!: (reference: string) => void;
+    followup.start.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="5 of 5"]').trigger('click');
+    await banner.get('input').setValue('A comment');
+    vi.useFakeTimers();
+    try {
+      await banner.get('button.pb-link-brand').trigger('click');
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(banner.text()).not.toContain('Thanks!');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(banner.text()).toContain('Thanks!');
+      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 5 });
+      expect(markSuppressed).toHaveBeenCalledOnce();
+      finish('CSF-EXAMPLE');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(banner.text()).toContain('Thanks!');
+    } finally {
+      banner.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('omits the score from a later user reply when the opening message is outside the history window', async () => {
+    const laterReply = { ...messages[0], id: 3, body: 'Tried again' };
+    followup.read.mockResolvedValueOnce({ score: 2, openingMessageId: 1, replyId: 4, status: 'replied', messages: [laterReply] });
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    expect(banner.get('li').text()).toContain('Tried again');
+    expect(banner.get('li').text()).not.toContain('rated');
     banner.unmount();
   });
 
@@ -146,7 +182,7 @@ describe('CsatBanner analytics', () => {
     await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
     await flushPromises();
     expect(banner.text()).toContain('Your feedback to the Diagramly team');
-    expect(banner.text()).toContain('rated 2/5');
+    expect(banner.get('li').text()).toContain('rated 2/5');
     expect(banner.text()).toContain('Export failed');
     await banner.get('textarea').setValue('Thanks, export works.');
     await banner.get('form').trigger('submit');

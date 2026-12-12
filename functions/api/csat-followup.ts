@@ -11,8 +11,7 @@ type Identity = { cloudId: string; accountId: string; installationId: string; fo
 type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>) => Promise<Response>;
 const CUTOFF = "datetime('now', '-90 days')";
 const OWNED = `cloudId = ? AND accountId = ? AND updatedAt >= ${CUTOFF}`;
-const AVAILABLE_REPLY = `status = 'replied' AND showCount < 3
-  AND (reservationExpiresAt IS NULL OR reservationExpiresAt <= CURRENT_TIMESTAMP)`;
+const AVAILABLE_REPLY = "status = 'replied' AND showCount < 3";
 const MESSAGE_HISTORY_LIMIT = 50;
 
 function response(payload: object, status = 200) {
@@ -74,8 +73,12 @@ export const onRequestGet = (context: Context) => handle(context, async (db, ide
     return response({ error: 'invalid_reference' }, 400);
   }
   const row = await db.prepare(`
-    SELECT id, product, score, replyId, status FROM CsatConversation WHERE reference = ? AND ${OWNED}
-  `).bind(reference, ...owner).first<{ id: number; product: string; score: number; replyId: number | null; status: string }>();
+    SELECT id, product, score, replyId, status,
+      (SELECT id FROM CsatMessage WHERE conversationId = CsatConversation.id ORDER BY id LIMIT 1) AS openingMessageId
+    FROM CsatConversation WHERE reference = ? AND ${OWNED}
+  `).bind(reference, ...owner).first<{
+    id: number; product: string; score: number; replyId: number | null; status: string; openingMessageId: number | null;
+  }>();
   if (!row) return response({ error: 'conversation_not_found' }, 404);
   const { id, ...metadata } = row;
   const { results: messages } = await db.prepare(`
@@ -84,19 +87,18 @@ export const onRequestGet = (context: Context) => handle(context, async (db, ide
   return response({ ...metadata, messages: messages.reverse() });
 });
 
-/** Reserve briefly so another tab cannot take the same impression before the banner mounts. */
+/** Count each successful claim in the same write that returns its preview. */
 export const onRequestPut = (context: Context) => handle(context, async (db, identity) => {
-  const reservationId = crypto.randomUUID();
   const followup = await db.prepare(`
-    UPDATE CsatConversation SET reservationId = ?, reservationExpiresAt = datetime('now', '+10 seconds')
+    UPDATE CsatConversation SET showCount = showCount + 1
     WHERE id = (
       SELECT id FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY}
       ORDER BY updatedAt DESC, id DESC LIMIT 1
     )
     RETURNING reference, product, replyId,
       (SELECT substr(body, 1, 121) FROM CsatMessage WHERE id = CsatConversation.replyId) AS preview
-  `).bind(reservationId, identity.cloudId, identity.accountId).first();
-  return response(followup ? { followup, reservationId } : { followup: null });
+  `).bind(identity.cloudId, identity.accountId).first();
+  return response({ followup });
 });
 
 export const onRequestPatch = (context: Context) => handle(context, async (db, identity, input) => {
@@ -113,16 +115,6 @@ export const onRequestPatch = (context: Context) => handle(context, async (db, i
   }
   if (typeof replyId !== 'number' || !Number.isSafeInteger(replyId) || replyId < 1) {
     return response({ error: 'invalid_action' }, 400);
-  }
-  if (action === 'impression') {
-    const { reservationId } = input;
-    if (!isUuid(reservationId, { strictVersion: true })) return response({ error: 'invalid_reservation' }, 400);
-    const row = await db.prepare(`
-      UPDATE CsatConversation SET showCount = showCount + 1, reservationId = NULL, reservationExpiresAt = NULL
-      WHERE reference = ? AND ${OWNED} AND replyId = ? AND status = 'replied' AND showCount < 3
-        AND reservationId = ? AND reservationExpiresAt > CURRENT_TIMESTAMP RETURNING id
-    `).bind(reference, ...owner, replyId, reservationId).first();
-    return row ? response({ ok: true }) : response({ error: 'reply_changed' }, 409);
   }
   if (action === 'resolve') {
     const row = await db.prepare(`

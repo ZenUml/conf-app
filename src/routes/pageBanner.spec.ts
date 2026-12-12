@@ -77,7 +77,6 @@ describe('return CSAT banner', () => {
   const remote = vi.mocked(callRemote);
   const initialize = vi.mocked(globals.apWrapper.initializeContext);
   const candidate = { reference: 'CSF-0123456789AB', product: 'lite', replyId: 2, preview: 'We fixed it.' };
-  const reservationId = 'a5530dba-30ec-43eb-b346-3066312234fe';
 
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
@@ -86,16 +85,13 @@ describe('return CSAT banner', () => {
     remote.mockReset().mockResolvedValue({ pending: false });
   });
 
-  it('mounts the reply ahead of the rating and counts only after mount', async () => {
-    remote.mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ followup: candidate, reservationId });
-    mountSpy.mockImplementation(() => expect(remote).toHaveBeenCalledTimes(2));
+  it('mounts the claimed reply ahead of the rating with only GET and PUT', async () => {
+    remote.mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ followup: candidate });
 
     expect(await maybeHandleCsatReply('csat')).toBe(true);
     expect(createdWith).toEqual({ replyNotice: candidate });
     expect(mountSpy).toHaveBeenCalledOnce();
-    expect(remote).toHaveBeenLastCalledWith('/api/csat-followup', 'PATCH', {
-      action: 'impression', reference: candidate.reference, replyId: 2, reservationId,
-    });
+    expect(remote.mock.calls.map(([, method]) => method)).toEqual(['GET', 'PUT']);
   });
 
   it('does not consume the return prompt ahead of a higher-priority banner', async () => {
@@ -108,7 +104,7 @@ describe('return CSAT banner', () => {
     expect(mountSpy).not.toHaveBeenCalled();
   });
 
-  it('leaves the slot available at the deadline when the reservation request hangs', async () => {
+  it('leaves the slot available at the deadline when the claim request hangs', async () => {
     vi.useFakeTimers();
     try {
       let finishPut!: (response: unknown) => void;
@@ -119,7 +115,7 @@ describe('return CSAT banner', () => {
       expect(remote).toHaveBeenCalledWith('/api/csat-followup', 'PUT', {});
       const stillWaiting = Symbol('claim still pending');
       expect(await Promise.race([claim, Promise.resolve(stillWaiting)])).toBe(false);
-      finishPut({ followup: candidate, reservationId });
+      finishPut({ followup: candidate });
       await vi.advanceTimersByTimeAsync(0);
       expect(mountSpy).not.toHaveBeenCalled();
       expect(remote).toHaveBeenCalledTimes(2);
@@ -132,15 +128,15 @@ describe('return CSAT banner', () => {
     let resolved = false;
     initialize.mockImplementationOnce(async () => { resolved = true; });
     remote.mockImplementation(async (_url, method) =>
-      method === 'GET' ? { pending: true } : { followup: resolved ? null : candidate, reservationId });
+      method === 'GET' ? { pending: true } : { followup: resolved ? null : candidate });
     expect(await maybeHandleCsatReply('csat')).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
   });
 
-  it('leaves a reservation uncounted when navigation removes the banner container', async () => {
+  it('skips mounting the claimed reply when navigation removes the banner container', async () => {
     remote.mockResolvedValueOnce({ pending: true }).mockImplementationOnce(async () => {
       document.getElementById('app')?.remove();
-      return { followup: candidate, reservationId };
+      return { followup: candidate };
     });
     expect(await maybeHandleCsatReply('csat')).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();

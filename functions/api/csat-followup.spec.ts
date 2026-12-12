@@ -15,7 +15,6 @@ type BindValue = string | number | null;
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
   db.exec(readFileSync('functions/migrations/0046_csat_conversation.sql', 'utf8'));
-  db.exec(readFileSync('functions/migrations/0047_csat_reply_reservation.sql', 'utf8'));
 });
 afterEach(() => db.close());
 
@@ -104,29 +103,21 @@ describe('CSAT conversations', () => {
     expect(db.prepare("SELECT body FROM CsatMessage WHERE author = 'team' ORDER BY id").all()).toEqual([{ body }, { body }]);
   });
 
-  it('leaves the reminder budget intact when a reservation never renders', async () => {
+  it('spends one showing per successful claim even if no client acknowledges it', async () => {
     const reference = await start();
     await teamReply(reference);
-    const { followup, reservationId } = await (await call('PUT')).json<{
-      followup: { replyId: number };
-      reservationId: string;
-    }>();
-    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 0 });
-    expect(await (await call('PUT')).json()).toEqual({ followup: null });
-    db.exec("UPDATE CsatConversation SET reservationExpiresAt = datetime('now', '-1 second')");
-    const replacement = await (await call('PUT')).json<{ reservationId: string }>();
-    const impression = { reference, replyId: followup.replyId, action: 'impression' };
-    expect((await call('PATCH', { ...impression, reservationId })).status).toBe(409);
-    expect((await call('PATCH', { ...impression, reservationId: replacement.reservationId })).status).toBe(200);
-    expect((await call('PATCH', { ...impression, reservationId: replacement.reservationId })).status).toBe(409);
-    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
+    const requests = await Promise.all(Array.from({ length: 4 }, () => call('PUT')));
+    const claims = await Promise.all(requests.map(request => request.json<{ followup: unknown }>()));
+    expect(claims.filter(claim => claim.followup)).toHaveLength(3);
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 3 });
   });
 
   it('returns only the newest 50 messages, ordered oldest to newest within that window', async () => {
     const reference = await start();
     const insert = db.prepare("INSERT INTO CsatMessage (conversationId, submissionId, author, body) VALUES (1, ?, 'team', ?)");
     for (let i = 2; i <= 55; i++) insert.run('test-' + i, 'Message ' + i);
-    const { messages } = await (await call('GET', {}, viewer, `?reference=${reference}`)).json<{ messages: { id: number }[] }>();
+    const { messages, openingMessageId } = await (await call('GET', {}, viewer, `?reference=${reference}`)).json<{ messages: { id: number }[]; openingMessageId: number }>();
+    expect(openingMessageId).toBe(1);
     expect(messages.map(message => message.id)).toEqual(Array.from({ length: 50 }, (_, i) => i + 6));
   });
 
@@ -145,14 +136,11 @@ describe('CSAT conversations', () => {
     await teamReply(reference);
     const other = { ...viewer, accountId: 'different-viewer' };
     expect(await (await call('GET', {}, other)).json()).toEqual({ pending: false });
+    expect(await (await call('PUT', {}, other)).json()).toEqual({ followup: null });
     expect((await call('GET', {}, other, `?reference=${reference}`)).status).toBe(404);
     for (let i = 0; i < 3; i++) {
       expect(await (await call('GET')).json()).toEqual({ pending: true });
-      const claim = await (await call('PUT')).json<{ followup: { replyId: number }; reservationId: string }>();
-      expect(claim).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
-      const impression = { reference, replyId: claim.followup.replyId, action: 'impression', reservationId: claim.reservationId };
-      expect((await call('PATCH', impression, other)).status).toBe(409);
-      expect((await call('PATCH', impression)).status).toBe(200);
+      expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
     }
     expect(await (await call('GET')).json()).toEqual({ pending: false });
     expect(await (await call('PUT')).json()).toEqual({ followup: null });

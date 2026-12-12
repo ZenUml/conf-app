@@ -4,7 +4,7 @@ import { withDeadline } from '@/lib/withTimeout';
 import { CSAT_REFERENCE_PATTERN } from '../../../shared/csatFollowup';
 
 const ENDPOINT = '/api/csat-followup';
-const LOOKUP_TIMEOUT_MS = 1500;
+export const CSAT_REQUEST_DEADLINE_MS = 1500;
 
 export interface CsatFollowupCandidate {
   reference: string;
@@ -15,6 +15,7 @@ export interface CsatFollowupCandidate {
 
 export interface CsatConversation {
   score: number;
+  openingMessageId: number | null;
   replyId: number;
   status: 'open' | 'replied' | 'resolved';
   messages: Array<{ id: number; author: 'user' | 'team'; body: string; createdAt: string }>;
@@ -58,30 +59,25 @@ export const csatFollowupTransport: CsatFollowupTransport = {
 export async function claimCsatReply<T>(prepare: () => Promise<T>) {
   const { accountId, cloudId } = forgeGlobal.forgeContext ?? {};
   if (!accountId || !cloudId) return null;
-  const deadline = Date.now() + LOOKUP_TIMEOUT_MS;
+  const deadline = Date.now() + CSAT_REQUEST_DEADLINE_MS;
   const claim = async () => {
     const lookup = parseBody(await callRemote(ENDPOINT, 'GET'));
     if (lookup?.pending !== true || Date.now() >= deadline) return null;
-    // Finish all asynchronous mount preparation before checking reply status again.
     const prepared = await prepare();
     if (Date.now() >= deadline) return null;
-    const { followup, reservationId } = parseBody(await callRemote(ENDPOINT, 'PUT', {})) ?? {};
+    const followup = parseBody(await callRemote(ENDPOINT, 'PUT', {}))?.followup;
+    if (Date.now() >= deadline) return null;
     if (typeof followup?.reference === 'string' && CSAT_REFERENCE_PATTERN.test(followup.reference)
       && typeof followup.product === 'string' && typeof followup.preview === 'string'
-      && Number.isSafeInteger(followup.replyId) && typeof reservationId === 'string') {
-      return { followup: followup as CsatFollowupCandidate, reservationId, prepared };
+      && Number.isSafeInteger(followup.replyId)) {
+      return { followup: followup as CsatFollowupCandidate, prepared };
     }
     return null;
   };
   try {
-    return await withDeadline(claim(), LOOKUP_TIMEOUT_MS, null);
+    return await withDeadline(claim(), CSAT_REQUEST_DEADLINE_MS, null);
   } catch {
     // A failed lookup leaves the slot available to the other banners.
     return null;
   }
-}
-
-export function confirmCsatImpression({ reference, replyId }: CsatFollowupCandidate, reservationId: string) {
-  // A failed acknowledgment leaves the reservation to expire.
-  return patch({ action: 'impression', reference, replyId, reservationId }).catch(() => {});
 }

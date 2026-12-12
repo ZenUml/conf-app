@@ -5,7 +5,7 @@ import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
-import { claimCsatReply, confirmCsatImpression } from '@/components/CSAT/csatFollowupTransport';
+import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
@@ -164,7 +164,6 @@ export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<bo
   });
   if (!claim || !container.isConnected) return false;
   createApp(claim.prepared, { replyNotice: claim.followup }).mount(container);
-  void confirmCsatImpression(claim.followup, claim.reservationId);
   return true;
 }
 

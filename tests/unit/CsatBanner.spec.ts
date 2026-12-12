@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 
+const { callRemote } = vi.hoisted(() => ({ callRemote: vi.fn() }));
+
 // --- Mocks: isolate the banner from Forge, storage, and the suppression hook ---
 const track = vi.fn();
 const closeView = vi.fn();
@@ -21,6 +23,7 @@ let pendingFresh = true;
 let suppressed = false;
 
 vi.mock('@forge/bridge', () => ({ view: { close: () => closeView() } }));
+vi.mock('@/utils/requestUtil', () => ({ callRemote }));
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: (...a: any[]) => track(...a),
 }));
@@ -37,6 +40,8 @@ vi.mock('@/hooks/useCSATState', () => ({
 }));
 
 import CsatBanner from '@/components/CSAT/CsatBanner.vue';
+import { claimCsatReply, csatFollowupTransport } from '@/components/CSAT/csatFollowupTransport';
+import forgeGlobal from '@/model/globals/forgeGlobal';
 
 const evt = (name: string) => track.mock.calls.find((c) => c[0] === name);
 
@@ -52,6 +57,7 @@ describe('CsatBanner analytics', () => {
     followup.read.mockReset().mockResolvedValue({ score: 2, openingMessageId: 1, replyId: 2, status: 'replied', messages });
     followup.reply.mockReset().mockResolvedValue(undefined);
     followup.resolve.mockReset().mockResolvedValue(undefined);
+    callRemote.mockReset();
   });
 
   it.each([
@@ -75,6 +81,44 @@ describe('CsatBanner analytics', () => {
     expect(evt('csat_submitted')?.[1]).not.toHaveProperty('feedback_text');
     expect(followup.start).toHaveBeenCalledTimes(expected ? 1 : 0);
     banner.unmount();
+  });
+
+  it('uses the three-second baseline Thanks flow when conversations are off', async () => {
+    callRemote.mockResolvedValueOnce({ disabled: true });
+    const banner = mount(CsatBanner, { props: { followup: csatFollowupTransport } });
+    await flushPromises();
+    await banner.get('[aria-label^="2 of 5"]').trigger('click');
+    await banner.get('input').setValue('Export failed');
+    vi.useFakeTimers();
+    try {
+      await banner.get('button.pb-link-brand').trigger('click');
+      expect(callRemote).toHaveBeenCalledWith('/api/csat-followup', 'POST', expect.objectContaining({ score: 2 }));
+      expect(banner.text()).toContain('Thanks!');
+      expect(banner.text()).not.toContain('Also email me');
+      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 2 });
+      expect(markSuppressed).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(closeView).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closeView).toHaveBeenCalledOnce();
+    } finally {
+      banner.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not prepare or claim a reply banner when the server reports no pending reply', async () => {
+    const previous = forgeGlobal.forgeContext;
+    forgeGlobal.forgeContext = { cloudId: 'site-1', accountId: 'viewer-1' };
+    callRemote.mockResolvedValueOnce({ pending: false });
+    const prepare = vi.fn();
+    try {
+      expect(await claimCsatReply(prepare)).toBeNull();
+      expect(prepare).not.toHaveBeenCalled();
+      expect(callRemote.mock.calls).toEqual([['/api/csat-followup', 'GET']]);
+    } finally {
+      forgeGlobal.forgeContext = previous;
+    }
   });
 
   it.each([3, 4, 5])('completes score %i with a comment when the conversation cannot be saved', async score => {
@@ -191,6 +235,21 @@ describe('CsatBanner analytics', () => {
     expect(banner.get('[role="status"]').text()).toBe("Sent. We'll reply here.");
     banner.unmount();
     expect(evt('csat_displayed')).toBeUndefined();
+  });
+
+  it('opens an overflowing thread scrolled to its newest message', async () => {
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(228);
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    try {
+      await banner.get('button.pb-link-brand').trigger('click');
+      await flushPromises();
+      const list = banner.get<HTMLOListElement>('.pb-messages').element;
+      expect(list.lastElementChild?.textContent).toContain('We fixed export.');
+      expect(list.scrollTop).toBe(228);
+    } finally {
+      banner.unmount();
+      scrollHeight.mockRestore();
+    }
   });
 
   it('leaves an unanswered team reply eligible for another mount when dismissed', async () => {

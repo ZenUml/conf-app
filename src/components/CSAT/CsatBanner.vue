@@ -46,7 +46,7 @@
 
     <section v-else-if="phase === 'conversation' && conversation" class="pb-conversation" aria-labelledby="csat-conversation-title">
       <h2 id="csat-conversation-title">Your feedback to the {{ productName }} team</h2>
-      <ol class="pb-messages" tabindex="0" aria-label="Conversation messages">
+      <ol ref="messageList" class="pb-messages" tabindex="0" aria-label="Conversation messages">
         <li v-for="message in conversation.messages" :key="message.id">
           <strong>{{ message.author === 'user' ? 'You' : productName + ' team' }} · {{ formatDate(message.createdAt) }}<template v-if="message.id === conversation.openingMessageId"> · rated {{ conversation.score }}/5</template></strong>
           <p v-if="message.body">{{ message.body }}</p>
@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { view } from '@forge/bridge';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import useCSATState from '@/hooks/useCSATState';
@@ -175,6 +175,7 @@ const error = ref('');
 const invalidEmail = ref(false);
 const reference = ref(props.replyNotice?.reference);
 const conversation = ref<CsatConversation>();
+const messageList = ref<HTMLOListElement>();
 const replyText = ref('');
 const SAVE_ERROR = 'Could not save. Please try again.';
 let pendingSubmission: { submissionId: string; score: number; comment: string } | undefined;
@@ -331,6 +332,9 @@ function openReply() {
   return runAction(async () => {
     conversation.value = await transport.read(id);
     phase.value = 'conversation';
+    await nextTick();
+    const list = messageList.value;
+    if (list) list.scrollTop = list.scrollHeight;
   }, 'Could not open the reply. Please try again.');
 }
 

@@ -20,6 +20,9 @@ import { startClarityReplay } from "./clarityReplay";
 import { normalizeProductType } from "./productType";
 import { getCurrentPageMarkers } from "./demoPageStatus";
 import { EVENT_SAMPLE_RATES } from "./eventSampling";
+import type { AnalyticsProperties } from "./types";
+
+const viewerEventProperties: AnalyticsProperties = { feature_area: "macro", surface: "viewer" };
 
 vi.mock("./mixpanelClient", () => ({
   MIXPANEL_RECORDER_SRC: "https://app.test/assets/mixpanel-recorder.min.js",
@@ -102,7 +105,7 @@ describe("trackAnalyticsEvent — identity resolution", () => {
     // @ts-ignore — the context has not resolved yet
     window.globals = { apWrapper: { getMacroData: vi.fn().mockResolvedValue({}) } };
 
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
 
     expect(mixpanel.identify).not.toHaveBeenCalled();
     // ...and the event is still sent — never delayed, never dropped.
@@ -135,12 +138,12 @@ describe("trackAnalyticsEvent — identity resolution", () => {
   it("identifies once the account id resolves on a later event", async () => {
     // @ts-ignore
     window.globals = { apWrapper: { getMacroData: vi.fn().mockResolvedValue({}) } };
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
     expect(mixpanel.identify).not.toHaveBeenCalled();
 
     // @ts-ignore — context resolves between events
     window.globals = mockGlobals;
-    await _awaitableTrackAnalyticsEvent("viewer_source_copied", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_copied", viewerEventProperties);
 
     expect(mixpanel.identify).toHaveBeenCalledTimes(1);
     expect(mixpanel.identify).toHaveBeenCalledWith("user-123");
@@ -148,7 +151,7 @@ describe("trackAnalyticsEvent — identity resolution", () => {
 
   it("SWR: reuses the cached account id so the FIRST event of a later iframe is attributed", async () => {
     // Iframe 1: context resolves, so the id is cached for this domain.
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
     expect(mixpanel.identify).toHaveBeenCalledWith("user-123");
 
     // Iframe 2 (fresh module state, context not resolved yet) — the cache
@@ -158,13 +161,13 @@ describe("trackAnalyticsEvent — identity resolution", () => {
     // @ts-ignore
     window.globals = { apWrapper: { getMacroData: vi.fn().mockResolvedValue({}) } };
 
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
 
     expect(mixpanel.identify).toHaveBeenCalledWith("user-123");
   });
 
   it("SWR cache is domain-scoped — another tenant does not inherit the id", async () => {
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
     expect(mixpanel.identify).toHaveBeenCalledWith("user-123");
 
     _resetForTesting();
@@ -173,15 +176,15 @@ describe("trackAnalyticsEvent — identity resolution", () => {
     // @ts-ignore
     window.globals = { apWrapper: { getMacroData: vi.fn().mockResolvedValue({}) } };
 
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
 
     expect(mixpanel.identify).not.toHaveBeenCalled();
   });
 
   it("identifies exactly once across many events", async () => {
-    await _awaitableTrackAnalyticsEvent("viewer_source_opened", {});
-    await _awaitableTrackAnalyticsEvent("viewer_source_copied", {});
-    await _awaitableTrackAnalyticsEvent("fullscreen_opened", {});
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", viewerEventProperties);
+    await _awaitableTrackAnalyticsEvent("viewer_source_copied", viewerEventProperties);
+    await _awaitableTrackAnalyticsEvent("fullscreen_opened", viewerEventProperties);
 
     expect(mixpanel.identify).toHaveBeenCalledTimes(1);
     expect(mixpanel.identify).toHaveBeenCalledWith("user-123");
@@ -227,7 +230,7 @@ describe("trackAnalyticsEvent", () => {
       extension: { modal: { macroMode: 'title-draft', pageId: '100' } },
     } as any;
     vi.mocked(getSessionReplayConfig).mockImplementation(() => new Promise(() => {}));
-    await _awaitableTrackAnalyticsEvent('title_draft_preview_mounted', { surface: 'modal', page_id: '100' });
+    await _awaitableTrackAnalyticsEvent('title_draft_preview_mounted', { feature_area: 'title_draft', surface: 'modal', page_id: '100' });
     expect(getSessionReplayConfig).not.toHaveBeenCalled();
     expect(mixpanel.init).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       record_sessions_percent: 100, autocapture: false, record_network: true,
@@ -245,7 +248,7 @@ describe("trackAnalyticsEvent", () => {
       extension: { modal: { macroMode: 'feedback' } },
     } as any;
     vi.mocked(getSessionReplayConfig).mockImplementation(() => new Promise(() => {}));
-    await _awaitableTrackAnalyticsEvent('feedback_report_opened', { surface: 'modal' });
+    await _awaitableTrackAnalyticsEvent('feedback_report_opened', { feature_area: 'feedback', surface: 'modal' });
     expect(getSessionReplayConfig).not.toHaveBeenCalled();
     expect(mixpanel.init).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ record_sessions_percent: 100 }));
     expect(mixpanel.register).toHaveBeenCalledWith(expect.objectContaining({
@@ -255,7 +258,7 @@ describe("trackAnalyticsEvent", () => {
 
   it('points the async replay recorder at our bundled copy', async () => {
     vi.mocked(forgeGlobal).forgeContext = { localId: 'modal-fb', extension: { modal: { macroMode: 'feedback' } } } as any;
-    await _awaitableTrackAnalyticsEvent('feedback_report_opened', { surface: 'modal' });
+    await _awaitableTrackAnalyticsEvent('feedback_report_opened', { feature_area: 'feedback', surface: 'modal' });
     expect(mixpanel.init).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       recorder_src: 'https://app.test/assets/mixpanel-recorder.min.js',
     }));
@@ -281,7 +284,7 @@ describe("trackAnalyticsEvent", () => {
 
   it('keeps banner preview intent at zero replay without starting the recorder', async () => {
     vi.mocked(forgeGlobal).forgeContext = { localId: 'banner-abc', moduleKey: 'zenuml-page-banner' } as any;
-    await _awaitableTrackAnalyticsEvent('title_draft_preview_opened', { surface: 'page_banner' });
+    await _awaitableTrackAnalyticsEvent('title_draft_preview_opened', { feature_area: 'title_draft', surface: 'page_banner' });
     expect(mixpanel.init).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ record_sessions_percent: 0 }));
     expect(mixpanel.start_session_recording).not.toHaveBeenCalled();
   });
@@ -291,7 +294,7 @@ describe("trackAnalyticsEvent", () => {
       localId: 'modal-abc', extension: { modal: { macroMode: 'title-draft' } },
     } as any;
     vi.mocked(mixpanel.start_session_recording).mockImplementationOnce(() => { throw new Error('recorder unavailable'); });
-    await _awaitableTrackAnalyticsEvent('title_draft_preview_mounted', { surface: 'modal', page_id: '100' });
+    await _awaitableTrackAnalyticsEvent('title_draft_preview_mounted', { feature_area: 'title_draft', surface: 'modal', page_id: '100' });
     expect(mixpanel.track).toHaveBeenCalledWith('title_draft_preview_mounted', expect.objectContaining({
       surface: 'modal', page_id: '100', session_replay_start_call_outcome: 'threw',
     }));
@@ -324,23 +327,23 @@ describe("trackAnalyticsEvent", () => {
     for (const version of PREVIEW_VERSIONS) {
       it.each(STOPPED)(`does not send %s from ${version}`, async (name) => {
         vi.stubEnv("VITE_APP_VERSION", version);
-        await _awaitableTrackAnalyticsEvent(name as never, {});
+        await _awaitableTrackAnalyticsEvent(name as never, viewerEventProperties);
         expect(mixpanel.track).not.toHaveBeenCalled();
       });
 
       it(`still sends macro_viewed, snapshot_created and failures from ${version}`, async () => {
         vi.stubEnv("VITE_APP_VERSION", version);
-        await _awaitableTrackAnalyticsEvent("macro_viewed", {});
-        await _awaitableTrackAnalyticsEvent("snapshot_created", {});
-        await _awaitableTrackAnalyticsEvent("save_failed", {});
+        await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+        await _awaitableTrackAnalyticsEvent("snapshot_created", { feature_area: "macro", surface: "editor" });
+        await _awaitableTrackAnalyticsEvent("macro_save_failed", { feature_area: "macro", surface: "editor" });
         const sent = vi.mocked(mixpanel.track).mock.calls.map((c) => c[0]);
-        expect(sent).toEqual(["macro_viewed", "snapshot_created", "save_failed"]);
+        expect(sent).toEqual(["macro_viewed", "snapshot_created", "macro_save_failed"]);
       });
     }
 
     it.each(STOPPED)("still sends %s from a release build", async (name) => {
       vi.stubEnv("VITE_APP_VERSION", "v2026.12.101450-lite");
-      await _awaitableTrackAnalyticsEvent(name as never, {});
+      await _awaitableTrackAnalyticsEvent(name as never, viewerEventProperties);
       expect(mixpanel.track).toHaveBeenCalledWith(name, expect.any(Object));
     });
   });

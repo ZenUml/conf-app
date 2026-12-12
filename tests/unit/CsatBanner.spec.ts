@@ -4,6 +4,19 @@ import { mount, flushPromises } from '@vue/test-utils';
 // --- Mocks: isolate the banner from Forge, storage, and the suppression hook ---
 const track = vi.fn();
 const closeView = vi.fn();
+const markSuppressed = vi.fn();
+const followup = {
+  start: vi.fn(),
+  saveEmail: vi.fn(),
+  read: vi.fn(),
+  reply: vi.fn(),
+  resolve: vi.fn(),
+};
+const candidate = { reference: 'CSF-EXAMPLE', product: 'diagramly', replyId: 2, preview: 'We fixed export.' };
+const messages = [
+  { id: 1, author: 'user', body: 'Export failed', createdAt: '2026-12-12 00:00:00' },
+  { id: 2, author: 'team', body: 'We fixed export.', createdAt: '2026-12-13 00:00:00' },
+];
 let pendingFresh = true;
 let suppressed = false;
 
@@ -18,7 +31,7 @@ vi.mock('@/utils/csat', () => ({
 vi.mock('@/hooks/useCSATState', () => ({
   default: () => ({
     checkStateOfCSAT: vi.fn(async () => suppressed),
-    markSuppressed: vi.fn(),
+    markSuppressed: () => markSuppressed(),
     clearSuppressed: vi.fn(),
   }),
 }));
@@ -31,8 +44,173 @@ describe('CsatBanner analytics', () => {
   beforeEach(() => {
     track.mockClear();
     closeView.mockClear();
+    markSuppressed.mockClear();
     pendingFresh = true;
     suppressed = false;
+    followup.start.mockReset().mockResolvedValue('CSF-EXAMPLE');
+    followup.saveEmail.mockReset().mockResolvedValue(undefined);
+    followup.read.mockReset().mockResolvedValue({ score: 2, openingMessageId: 1, replyId: 2, status: 'replied', messages });
+    followup.reply.mockReset().mockResolvedValue(undefined);
+    followup.resolve.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each([
+    [1, '', true],
+    [2, '   ', true],
+    [3, '', false],
+    [4, '   ', false],
+    [5, '', false],
+    [5, 'It took several tries', true],
+  ])('score %i with comment "%s" asks for email: %s', async (score, comment, expected) => {
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
+    await banner.get('input').setValue(comment);
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+
+    expect(banner.text().includes('we read every comment')).toBe(expected);
+    expect(banner.find('[placeholder="Work email"]').exists()).toBe(false);
+    expect(banner.text().includes('This helps us improve')).toBe(!expected);
+    expect(evt('csat_submitted')?.[1]).not.toHaveProperty('feedback_text');
+    expect(followup.start).toHaveBeenCalledTimes(expected ? 1 : 0);
+    banner.unmount();
+  });
+
+  it.each([3, 4, 5])('completes score %i with a comment when the conversation cannot be saved', async score => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
+    await banner.get('input').setValue('A comment');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+
+    expect(followup.start).toHaveBeenCalledOnce();
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score });
+    expect(markSuppressed).toHaveBeenCalledOnce();
+    expect(banner.text()).toContain('Thanks!');
+    expect(banner.find('[role="alert"]').exists()).toBe(false);
+    banner.unmount();
+  });
+
+  it('shows Thanks at the deadline for a 5/5 comment and disregards the late reference', async () => {
+    let finish!: (reference: string) => void;
+    followup.start.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="5 of 5"]').trigger('click');
+    await banner.get('input').setValue('A comment');
+    vi.useFakeTimers();
+    try {
+      await banner.get('button.pb-link-brand').trigger('click');
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(banner.text()).not.toContain('Thanks!');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(banner.text()).toContain('Thanks!');
+      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 5 });
+      expect(markSuppressed).toHaveBeenCalledOnce();
+      finish('CSF-EXAMPLE');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(banner.text()).toContain('Thanks!');
+    } finally {
+      banner.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('omits the score from a later user reply when the opening message is outside the history window', async () => {
+    const laterReply = { ...messages[0], id: 3, body: 'Tried again' };
+    followup.read.mockResolvedValueOnce({ score: 2, openingMessageId: 1, replyId: 4, status: 'replied', messages: [laterReply] });
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    expect(banner.get('li').text()).toContain('Tried again');
+    expect(banner.get('li').text()).not.toContain('rated');
+    banner.unmount();
+  });
+
+  it('keeps a low score retryable when opening the conversation fails', async () => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="2 of 5"]').trigger('click');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    expect(markSuppressed).not.toHaveBeenCalled();
+    expect(evt('csat_submitted')).toBeUndefined();
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(followup.start.mock.calls[0]).toEqual(followup.start.mock.calls[1]);
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 2 });
+    banner.unmount();
+  });
+
+  it('keeps the initial prompt open and preserves the address on a failed save', async () => {
+    followup.saveEmail.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = mount(CsatBanner, { props: { followup } });
+    await flushPromises();
+    await banner.get('[aria-label^="1 of 5"]').trigger('click');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    await banner.findAll('button').find(button => button.text() === 'Also email me')!.trigger('click');
+    const input = banner.get('[placeholder="Work email"]');
+
+    await input.setValue('invalid');
+    await banner.get('form').trigger('submit');
+    expect(followup.saveEmail).not.toHaveBeenCalled();
+    expect(banner.get('[role="alert"]').text()).toBe('Enter a valid email address.');
+
+    await input.setValue('name@example.com');
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    expect((input.element as HTMLInputElement).value).toBe('name@example.com');
+    expect(closeView).not.toHaveBeenCalled();
+
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(banner.get('[role="status"]').text()).toBe("Got it. We'll reply here and by email.");
+    banner.unmount();
+  });
+
+  it('views and replies to a team message in the same banner', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    expect(banner.text()).toContain('The Diagramly team replied to your feedback');
+    expect(banner.find('[role="radio"]').exists()).toBe(false);
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    expect(banner.text()).toContain('Your feedback to the Diagramly team');
+    expect(banner.get('li').text()).toContain('rated 2/5');
+    expect(banner.text()).toContain('Export failed');
+    await banner.get('textarea').setValue('Thanks, export works.');
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(followup.reply).toHaveBeenCalledWith('CSF-EXAMPLE', 2, expect.any(String), 'Thanks, export works.');
+    expect(banner.get('[role="status"]').text()).toBe("Sent. We'll reply here.");
+    banner.unmount();
+    expect(evt('csat_displayed')).toBeUndefined();
+  });
+
+  it('leaves an unanswered team reply eligible for another mount when dismissed', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click');
+    expect(closeView).toHaveBeenCalledOnce();
+    expect(followup.reply).not.toHaveBeenCalled();
+    expect(followup.resolve).not.toHaveBeenCalled();
+    banner.unmount();
+  });
+
+  it('resolves an opened thread using the team reply the user saw', async () => {
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    await banner.findAll('button').find(button => button.text() === 'View reply')!.trigger('click');
+    await flushPromises();
+    await banner.findAll('button').find(button => button.text() === 'Resolved, thanks')!.trigger('click');
+    await flushPromises();
+    expect(followup.resolve).toHaveBeenCalledWith('CSF-EXAMPLE', 2);
+    expect(closeView).toHaveBeenCalledOnce();
+    banner.unmount();
   });
 
   it('emits csat_displayed once when the banner is shown', async () => {

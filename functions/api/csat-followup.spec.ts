@@ -16,6 +16,8 @@ type BindValue = string | number | null;
 
 beforeEach(() => {
   switches.clear();
+  switches.set('csat-conversation:lite', 'on');
+  switches.set('csat-conversation:diagramly', 'on');
   db = new DatabaseSync(':memory:');
   db.exec(readFileSync('functions/migrations/0046_csat_conversation.sql', 'utf8'));
 });
@@ -77,6 +79,20 @@ function teamReply(reference: string, body = 'We fixed this', token = 'test-writ
 }
 
 describe('CSAT conversations', () => {
+  it.each([
+    LITE_APP_ID,
+    DIAGRAMLY_APP_ID,
+    'd9e4002b-120b-426b-834b-402a4a5adce7', // Full
+    '49017727-af19-4ab6-8d5a-7d28108936b6', // AsyncAPI
+  ])('disables conversations by default for app %s', async forgeAppId => {
+    switches.clear();
+    const identity = { ...viewer, forgeAppId };
+    expect(await (await call('POST', submission, identity)).json()).toEqual({ disabled: true });
+    expect(await (await call('GET', {}, identity)).json()).toEqual({ pending: false });
+    expect(await (await call('PUT', {}, identity)).json()).toEqual({ followup: null });
+    expect(db.prepare('SELECT count(*) AS count FROM CsatConversation').get()).toEqual({ count: 0 });
+  });
+
   it('offers a team reply only to the app that owns the conversation on a co-installed site', async () => {
     const reference = await start();
     await teamReply(reference);
@@ -108,7 +124,7 @@ describe('CSAT conversations', () => {
       .toEqual({ showCount: 0, email: null, status: 'replied' });
     expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 2 });
     expect((await call('POST', newSubmission, otherProduct)).status).toBe(201);
-    switches.delete('csat-conversation:lite');
+    switches.set('csat-conversation:lite', 'on');
     expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
   });
 

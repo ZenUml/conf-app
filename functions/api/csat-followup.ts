@@ -23,7 +23,7 @@ async function handle({ request, env, data }: Context, operation: Operation) {
   if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) return response({ error: 'unauthorized' }, 401);
   const product = productTypeForAppId(forgeAppId);
   if (!product) return response({ error: 'unauthorized' }, 401);
-  if (await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) === 'off') {
+  if (await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) !== 'on') {
     // The Forge bridge passes through successful response bodies. Old clients
     // treat this POST as a failed save because it has no conversation reference.
     if (request.method === 'POST') return response({ disabled: true });

@@ -933,7 +933,7 @@
 
 **交互面**：`page-banner` G。
 
-**开关**：Cloudflare `KV_FEATURE_FLAGS` 中的 `csat-conversation:<product>` 默认为开启。按产品关闭时，新版 Send 显示 Thanks 并在 3 秒后关闭，无对话创建或邮箱入口；团队回复横幅不显示，服务端拒绝对话写入。旧版低分 Send 会显示保存错误。D1 中已有对话和未读回复保留，重新开启后可继续访问。验证范围为 `csat × page-banner`。
+**开关**：Cloudflare `KV_FEATURE_FLAGS` 中的 `csat-conversation:<product>` 默认为关闭，只有值为 `on` 时开启。关闭时，新版 Send 显示 Thanks 并在 3 秒后关闭，无对话创建或邮箱入口；团队回复横幅不显示，服务端拒绝对话写入。旧版低分 Send 会显示保存错误。D1 中已有对话和未读回复保留，重新开启后可继续访问。验证范围为 `csat × page-banner`。
 
 **对话归属**：同一站点安装多个产品时，只有创建对话的产品可以读取或领取该回复。打开对话后，消息列表滚动到最新一条，仍可向上查看历史消息。
 

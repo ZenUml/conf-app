@@ -203,6 +203,18 @@ export const ConversationOpened: Story = {
   play: async () => { await openConversationConfirmation() },
 }
 
+export const ConversationDisabled: Story = {
+  name: 'Conversations off · Low-score Thanks',
+  args: { followup: { ...followup, start: async () => undefined } },
+  play: async () => {
+    const canvas = within(document.body)
+    await userEvent.click(await canvas.findByRole('radio', { name: /^2 of 5/ }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    await expect(await canvas.findByText('Thanks!')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Also email me' })).not.toBeInTheDocument()
+  },
+}
+
 export const OptionalEmail: Story = {
   name: 'A2 · Optional email',
   args: { followup },

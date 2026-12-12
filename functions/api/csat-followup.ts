@@ -1,16 +1,16 @@
 import type { ForgeRequestData } from '../utils/authenticate';
-import { productTypeForAppId } from '../metrics-cache/snapshot/common';
+import { productTypeForAppId, type ProductType } from '../metrics-cache/snapshot/common';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
 import { sha256Hex } from '../../src/lib/sha256Hex';
 import { CSAT_COMMENT_MAX_LENGTH, CSAT_REFERENCE_PATTERN, isCsatEmail, shouldStartCsatConversation } from '../../shared/csatFollowup';
 
-interface Env { DB?: D1Database }
+interface Env { DB?: D1Database; KV_FEATURE_FLAGS?: KVNamespace }
 type Context = Parameters<PagesFunction<Env, string, ForgeRequestData>>[0];
-type Identity = { cloudId: string; accountId: string; installationId: string; forgeAppId: string };
+type Identity = { cloudId: string; accountId: string; installationId: string; product: ProductType };
 type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>) => Promise<Response>;
 const CUTOFF = "datetime('now', '-90 days')";
-const OWNED = `cloudId = ? AND accountId = ? AND updatedAt >= ${CUTOFF}`;
+const OWNED = `cloudId = ? AND accountId = ? AND product = ? AND updatedAt >= ${CUTOFF}`;
 const AVAILABLE_REPLY = "status = 'replied' AND showCount < 3";
 const MESSAGE_HISTORY_LIMIT = 50;
 
@@ -21,13 +21,25 @@ function response(payload: object, status = 200) {
 async function handle({ request, env, data }: Context, operation: Operation) {
   const { cloudId, accountId, installationId, forgeAppId } = data.forgeContext ?? {};
   if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) return response({ error: 'unauthorized' }, 401);
+  const product = productTypeForAppId(forgeAppId);
+  if (!product) return response({ error: 'unauthorized' }, 401);
+  if (await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) === 'off') {
+    // The Forge bridge passes through successful response bodies. Old clients
+    // treat this POST as a failed save because it has no conversation reference.
+    if (request.method === 'POST') return response({ disabled: true });
+    if (request.method === 'PUT') return response({ followup: null });
+    if (request.method === 'GET' && !new URL(request.url).searchParams.has('reference')) {
+      return response({ pending: false });
+    }
+    return response({ error: 'conversation_disabled' }, 403);
+  }
   if (!env.DB) return response({ error: 'server_configuration' }, 503);
   const input: unknown = request.method === 'GET'
     ? Object.fromEntries(new URL(request.url).searchParams)
     : await request.json().catch(() => null);
   if (!input || typeof input !== 'object' || Array.isArray(input)) return response({ error: 'invalid_input' }, 400);
   try {
-    return await operation(env.DB, { cloudId, accountId, installationId, forgeAppId }, input as Record<string, unknown>);
+    return await operation(env.DB, { cloudId, accountId, installationId, product }, input as Record<string, unknown>);
   } catch {
     // Database errors can contain private message text.
     return response({ error: 'storage_unavailable', retryable: true }, 503);
@@ -36,13 +48,12 @@ async function handle({ request, env, data }: Context, operation: Operation) {
 
 export const onRequestPost = (context: Context) => handle(context, async (db, identity, input) => {
   const { submissionId, score, comment } = input;
-  const product = productTypeForAppId(identity.forgeAppId);
-  if (!product || !isUuid(submissionId, { strictVersion: true })
+  if (!isUuid(submissionId, { strictVersion: true })
     || typeof score !== 'number' || !Number.isInteger(score) || score < 1 || score > 5
     || typeof comment !== 'string' || comment.length > CSAT_COMMENT_MAX_LENGTH
     || !shouldStartCsatConversation(score, comment)) return response({ error: 'invalid_submission' }, 400);
 
-  const { cloudId, accountId, installationId } = identity;
+  const { cloudId, accountId, installationId, product } = identity;
   const key = JSON.stringify([installationId, cloudId, accountId, submissionId]);
   const reference = 'CSF-' + (await sha256Hex(key)).slice(0, 12).toUpperCase();
   await db.batch([
@@ -55,14 +66,14 @@ export const onRequestPost = (context: Context) => handle(context, async (db, id
       SELECT id, ?, 'user', ? FROM CsatConversation
       WHERE reference = ? AND ${OWNED}
       ON CONFLICT (conversationId, submissionId) DO NOTHING
-    `).bind(submissionId, comment.trim(), reference, cloudId, accountId),
+    `).bind(submissionId, comment.trim(), reference, cloudId, accountId, product),
   ]);
   return response({ reference }, 201);
 });
 
 export const onRequestGet = (context: Context) => handle(context, async (db, identity, input) => {
   const { reference } = input;
-  const owner = [identity.cloudId, identity.accountId];
+  const owner = [identity.cloudId, identity.accountId, identity.product];
   if (reference === undefined) {
     const found = await db.prepare(`
       SELECT 1 FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY} LIMIT 1
@@ -97,14 +108,14 @@ export const onRequestPut = (context: Context) => handle(context, async (db, ide
     )
     RETURNING reference, product, replyId,
       (SELECT substr(body, 1, 121) FROM CsatMessage WHERE id = CsatConversation.replyId) AS preview
-  `).bind(identity.cloudId, identity.accountId).first();
+  `).bind(identity.cloudId, identity.accountId, identity.product).first();
   return response({ followup });
 });
 
 export const onRequestPatch = (context: Context) => handle(context, async (db, identity, input) => {
   const { reference, action, replyId } = input;
   if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)) return response({ error: 'invalid_reference' }, 400);
-  const owner = [identity.cloudId, identity.accountId];
+  const owner = [identity.cloudId, identity.accountId, identity.product];
   if (action === 'email') {
     const email = typeof input.email === 'string' ? input.email.trim() : '';
     if (!isCsatEmail(email)) return response({ error: 'invalid_email' }, 400);

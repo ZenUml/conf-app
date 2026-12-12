@@ -933,6 +933,8 @@
 
 **交互面**：`page-banner` G。
 
+**开关**：Cloudflare `KV_FEATURE_FLAGS` 中的 `csat-conversation:<product>` 默认为开启。按产品关闭时，新版 Send 显示 Thanks 并在 3 秒后关闭，无对话创建或邮箱入口；团队回复横幅不显示，服务端拒绝对话写入。旧版低分 Send 会显示保存错误。D1 中已有对话和未读回复保留，重新开启后可继续访问。验证范围为 `csat × page-banner`。
+
 **契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，对话保存失败或超过 1.5 秒仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找与领取共用 1.5 秒时限，服务端在领取时计数，每条回复最多领取三次。超时响应不显示，但已成功的领取仍计数。回复或解决后停止领取；解决前已在传输中的响应可能仍会显示。对话最多读取最新 50 条消息，评分只显示在开启对话的消息上。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
 
 **代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。

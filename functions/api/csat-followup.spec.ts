@@ -6,13 +6,16 @@ import { LITE_APP_ID } from '../metrics-cache/snapshot/common';
 import { postTeamReply } from '../../scripts/csat-support-reply.mjs';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+const DIAGRAMLY_APP_ID = '01ede8b1-4e88-451a-b9ef-89eeef93afaf';
 const viewer = { cloudId: 'site-1', accountId: 'viewer-1', forgeAppId: LITE_APP_ID, installationId: 'install-1' };
 const submission = { submissionId: 'a4ffdc91-2b17-436c-9463-d2ff96589bf4', score: 2, comment: '  Slow  ' };
 const userMessage = { submissionId: 'b4ffdc91-2b17-436c-9463-d2ff96589bf4', body: 'It works now' };
 let db: InstanceType<typeof DatabaseSync>;
+const switches = new Map<string, string>();
 type BindValue = string | number | null;
 
 beforeEach(() => {
+  switches.clear();
   db = new DatabaseSync(':memory:');
   db.exec(readFileSync('functions/migrations/0046_csat_conversation.sql', 'utf8'));
 });
@@ -24,6 +27,7 @@ function call(method: 'GET' | 'POST' | 'PUT' | 'PATCH', body = {}, fit: Partial<
   return handler({
     request: new Request('https://backend.invalid/api/csat-followup' + query, init),
     env: {
+      KV_FEATURE_FLAGS: { get: async (key: string) => switches.get(key) ?? null },
       DB: {
         prepare(sql: string) {
           const statement = db.prepare(sql);
@@ -73,6 +77,29 @@ function teamReply(reference: string, body = 'We fixed this', token = 'test-writ
 }
 
 describe('CSAT conversations', () => {
+  it('refuses writes and hides the reply for a disabled product until it is re-enabled', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    switches.set('csat-conversation:lite', 'off');
+    const newSubmission = { ...submission, submissionId: userMessage.submissionId };
+    const refused = await call('POST', newSubmission);
+    expect(refused.status).toBe(200);
+    expect(await refused.json()).toEqual({ disabled: true });
+    expect(await (await call('GET')).json()).toEqual({ pending: false });
+    expect(await (await call('PUT')).json()).toEqual({ followup: null });
+    expect((await call('GET', {}, viewer, `?reference=${reference}`)).status).toBe(403);
+    expect((await call('PATCH', { reference, action: 'email', email: 'name@example.com' })).status).toBe(403);
+    const otherProduct = { ...viewer, forgeAppId: DIAGRAMLY_APP_ID };
+    expect(await (await call('PUT', {}, otherProduct)).json()).toEqual({ followup: null });
+    expect((await call('GET', {}, otherProduct, `?reference=${reference}`)).status).toBe(404);
+    expect(db.prepare('SELECT showCount, email, status FROM CsatConversation').get())
+      .toEqual({ showCount: 0, email: null, status: 'replied' });
+    expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 2 });
+    expect((await call('POST', newSubmission, otherProduct)).status).toBe(201);
+    switches.delete('csat-conversation:lite');
+    expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
+  });
+
   it('persists only qualifying responses and retries create one owned conversation and first message', async () => {
     expect((await call('POST', submission, {})).status).toBe(401);
     expect((await call('POST', { ...submission, score: 3, comment: ' ' })).status).toBe(400);

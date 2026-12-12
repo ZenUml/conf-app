@@ -22,7 +22,7 @@ export interface CsatConversation {
 }
 
 export interface CsatFollowupTransport {
-  start(input: { submissionId: string; score: number; comment: string }): Promise<string>;
+  start(input: { submissionId: string; score: number; comment: string }): Promise<string | undefined>;
   saveEmail(reference: string, email: string): Promise<void>;
   read(reference: string): Promise<CsatConversation>;
   reply(reference: string, replyId: number, submissionId: string, body: string): Promise<void>;
@@ -41,6 +41,7 @@ async function patch(payload: object) {
 export const csatFollowupTransport: CsatFollowupTransport = {
   async start(input) {
     const body = parseBody(await callRemote(ENDPOINT, 'POST', input));
+    if (body?.disabled === true) return undefined;
     if (typeof body?.reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(body.reference)) {
       throw new Error('Invalid CSAT conversation reference');
     }

@@ -180,7 +180,7 @@
     "rollup-plugin-visualizer": "^6.0.5",
     "storybook": "^10.6.10",
     "tailwind-scrollbar": "^3.0.5",
-    "vite": "^8.3.8",
+    "vite": "^8.1.6",
     "vite-plugin-node-polyfills": "^0.27.0",
     "vitest": "^2.1.9",
     "vue-tsc": "~3.3.14",

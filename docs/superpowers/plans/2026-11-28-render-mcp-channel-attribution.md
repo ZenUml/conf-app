@@ -1,8 +1,30 @@
 # Render MCP: attribute connections to the channel that published the URL
 
-Status (2026-12-05): steps 1–2 done; production `/mcp/health` reports commit
-`87c8535b1` (the #1349 merge). Steps 3 and 5 not started, so every real
-connection still uses the bare URL and records `mcp_channel: none`.
+Status (2026-12-12): steps 1–3 done, step 4 partly done, step 5 done except
+the Claude directory listing. Step 6 is due from 2026-12-19.
+
+- Step 3: `mcp_channel: internal` handshakes from `claude-code` and
+  `Anthropic/ClaudeAI` appear daily from 2026-12-10 (Mixpanel, render
+  `agent_link_mcp_initialized` by `mcp_channel`).
+- Step 4: Claude Code keeps the query string on both requests. On 2026-12-12 a
+  `render_diagram` call through a team connector tagged `?via=internal`
+  recorded `mcp_channel: internal` with `mcp_client_name: claude-code` on both
+  `_initialized` and `_tool_called` (one session, distinct id
+  `render:678d8ae8bf5c8e71`). claude.ai is verified for `_initialized` only:
+  no team render call through it has been recorded yet. Codex and opencode
+  have not been checked.
+- Step 5: `ZenUml/docs#217` (`?via=docs`, deployed by Cloudflare Pages on
+  merge) and `ZenUml/zenuml-plugin#2` (`plugin-claude`, `plugin-openai`,
+  version 1.3.0) merged 2026-12-05. The docs repo's `functions/mcp.js` drops
+  the query string, but it does not serve `zenuml.com/mcp`: the Worker route
+  shadows it, which is why the 2026-12-05 `?via=internal` probe arrived
+  tagged. Not done: the Claude directory listing URL (owner action, see open
+  questions) and the ChatGPT submission (not submitted).
+- First week after step 5 (2026-12-05 to 12-12): no `docs`, `plugin-claude`,
+  `plugin-openai` or `readme` events. Real traffic is still all `none`, for
+  example 824 `claude-code` handshakes in that week. One possible cause is
+  that existing plugin installs keep the version they first installed, so
+  only new installs carry the tag. This is unverified.
 
 Production check, 2026-12-05 08:15 UTC: a raw `initialize` and a `tools/call`
 POSTed to `https://zenuml.com/mcp?via=internal` both reached Mixpanel with

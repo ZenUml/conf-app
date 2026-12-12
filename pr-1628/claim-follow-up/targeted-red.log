@@ -1,0 +1,7 @@
+ FAIL  functions/api/csat-followup.spec.ts > CSAT conversations > spends one showing per successful claim even if no client acknowledges it
+ FAIL  functions/api/csat-followup.spec.ts > CSAT conversations > returns only the newest 50 messages, ordered oldest to newest within that window
+ FAIL  src/routes/pageBanner.spec.ts > return CSAT banner > mounts the claimed reply ahead of the rating with only GET and PUT
+ FAIL  tests/unit/CsatBanner.spec.ts > CsatBanner analytics > shows Thanks at the deadline for a 5/5 comment and disregards the late reference
+ FAIL  tests/unit/CsatBanner.spec.ts > CsatBanner analytics > omits the score from a later user reply when the opening message is outside the history window
+ Test Files  3 failed (3)
+      Tests  5 failed | 62 passed (67)

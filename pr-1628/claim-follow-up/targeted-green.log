@@ -1,0 +1,6 @@
+ ✓ src/routes/pageBanner.spec.ts (37 tests) 21ms
+ ✓ tests/unit/CsatBanner.spec.ts (22 tests) 76ms
+ ✓ functions/api/csat-followup.spec.ts (8 tests) 23ms
+ ✓ src/routes/pageBannerHost.spec.ts (5 tests) 6ms
+ Test Files  4 passed (4)
+      Tests  72 passed (72)

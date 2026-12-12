@@ -15,6 +15,9 @@
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.
+ * - Our own sites (internal, staging and dev tunnels) and any non-production
+ *   Forge environment are never recorded, so test traffic does not fill the
+ *   dashboard or the recording quota.
  * - Visitors in the EEA, UK and Switzerland are never recorded: the
  *   stats.zenuml.com Worker answers /clarity/allow from the visitor's country,
  *   and anything but a clear yes means no recording (a "no", a timeout and an
@@ -99,6 +102,9 @@ const INTERNAL_SITE_PATTERNS = [
 ];
 
 function replaySiteType({ siteUrl, environmentType }: ForgeContextLike): "internal" | "customer" | undefined {
+  // Customers install only the production app; staging and development
+  // environments are our own E2E, staging and tunnel installs.
+  if (environmentType === "STAGING" || environmentType === "DEVELOPMENT") return "internal";
   if (!siteUrl) return undefined;
   let url: URL;
   try {
@@ -249,6 +255,8 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
     return { outcome: "skipped_variant" };
   }
+  const siteType = replaySiteType(context);
+  if (siteType === "internal") return { outcome: "skipped_internal" };
   const accountId = identifiableAccountId(context);
   const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
   if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
@@ -268,7 +276,6 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
       content: false,
     });
     clarity.set("surface", surface);
-    const siteType = replaySiteType(context);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a

@@ -2681,13 +2681,16 @@ export type AgentLinkMcpButtonReveal = "always" | "hover";
 // on every agent_link_mcp_* event GenericViewer sends: button_shown,
 // dialog_opened/_copied/_closed, client_selected, install_clicked,
 // promo_dismissed). Accounts split 50/50 by a stable hash
-// (mcpButtonExperiment.ts), so a person sees one arm on every page and site.
+// (mcpButtonExperiment.ts, removed), so a person saw one arm on every page and site.
 // 'control' = the button as before: labelled "MCP", revealed on hover inline.
 // 'outcome_label' = labelled "Use with AI", and kept visible at rest inline
 // for viewers who can edit the diagram (they then report
 // `mcp_button_reveal: 'always'`). Read: dialog opens per viewer-day of
 // agent_link_mcp_button_shown, by arm. Viewers without an account (anonymous)
 // get 'control'.
+// ENDED 2026-12-12: no measurable difference after two weeks (opens 1.70% vs
+// 1.61% of exposed viewers); the owner kept the outcome label for everyone.
+// The property is no longer sent; the type stays for reading old rows.
 export type AgentLinkMcpButtonVariant = "control" | "outcome_label";
 
 // How a Connect MCP dialog connects the agent: 'headless' = the agent signs

@@ -23,7 +23,6 @@ import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadM
 import { __resetEditGateCache } from '@/utils/guardEditClick'
 import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
 import { PI_MAGIC_SYNTHETIC_ARTIFACT, PI_MAGIC_SYNTHETIC_SOURCE } from './fixtures/piMagicSynthetic'
-import { MCP_BUTTON_LABEL, MCP_BUTTON_VARIANT_OVERRIDE_KEY, type McpButtonVariant } from '@/composables/agentLink/mcpButtonExperiment'
 
 // Header.stories.ts's `{ template: '<story/>', app: (app) => app.use(store) }`
 // decorator idiom does NOT install the plugin on @storybook/vue3-vite 10.4's
@@ -269,8 +268,6 @@ function configureStory(options: {
   accountId?: string
 } = {}) {
   resetStubResponses()
-  // Each story picks its own Connect MCP button-test arm (or the hashed default).
-  try { localStorage.removeItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY) } catch { /* storage blocked */ }
   stubForge(options.moduleKey, options.customContentId, options.accountId)
   if (options.fullscreenMode) {
     // isFullscreenMode reads window.forgeGlobal.forgeContext.extension.modal
@@ -1075,23 +1072,21 @@ export const ConnectMcpAsyncApi = connectMcpStory(DiagramType.AsyncApi, 'Order e
 export const ConnectMcpMarkdown = connectMcpStory(DiagramType.Markdown, 'Release notes', 'Markdown document')
 
 /**
- * The Connect MCP button test (mcpButtonExperiment.ts), seen at rest — no
- * hover. Control: labelled "MCP" and hidden until hover, like before. The
- * outcome_label arm: labelled "Use with AI", and visible at rest for someone
- * who can edit the diagram; a reader still gets the hover header.
+ * The Connect MCP button at rest — no hover. Labelled "Use with AI" for
+ * everyone since the 2026-11 button test ended (2026-12-12); visible at rest
+ * for someone who can edit the page, hidden until hover for a reader.
  */
-function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: string): Story {
+function connectMcpAtRestStory(canEdit: boolean, name: string): Story {
   return {
     name,
     decorators: [
       () => {
         configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', mermaidCode: SAMPLE_MERMAID })
         try {
-          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, variant)
           // The pin's permission answer is cached per page and account; start fresh.
           for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
         } catch { /* storage blocked */ }
-        // The treatment arm asks Confluence whether this person can edit the page.
+        // The pin asks Confluence whether this person can edit the page.
         stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
         return { template: '<story />' }
       },
@@ -1100,17 +1095,15 @@ function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: 
     play: async () => {
       const canvas = within(document.body)
       const btn = await canvas.findByTestId('connect-mcp-btn')
-      await expect(btn).toHaveAttribute('data-mcp-variant', variant)
-      await expect(btn).toHaveTextContent(MCP_BUTTON_LABEL[variant])
-      const pinned = variant === 'outcome_label' && canEdit
-      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(pinned ? '1' : '0'))
+      await expect(btn).not.toHaveAttribute('data-mcp-variant')
+      await expect(btn).toHaveTextContent('Use with AI')
+      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(canEdit ? '1' : '0'))
     },
   }
 }
 
-export const ConnectMcpTestControl = connectMcpTestStory('control', true, 'Connect MCP test — control, at rest')
-export const ConnectMcpTestOutcomeEditor = connectMcpTestStory('outcome_label', true, 'Connect MCP test — "Use with AI", editor at rest')
-export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', false, 'Connect MCP test — "Use with AI", reader at rest')
+export const ConnectMcpEditorAtRest = connectMcpAtRestStory(true, 'Connect MCP — "Use with AI", editor at rest')
+export const ConnectMcpReaderAtRest = connectMcpAtRestStory(false, 'Connect MCP — "Use with AI", reader at rest')
 
 // ---------------------------------------------------------------------------
 // Page edit permission — Edit follows Confluence's answer for the page
@@ -1129,7 +1122,6 @@ function pageEditPermissionStory(name: string, accountId: string, answer: { stat
       () => {
         configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
         try {
-          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
           for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
         } catch { /* storage blocked */ }
         stubResponses.confluence.push({ match: '/permission/check', ...answer })
@@ -1167,7 +1159,6 @@ export const PageEditPermissionCachedYesThenNo: Story = {
       const accountId = 'storybook-page-revoked'
       configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
       try {
-        localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
         for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
         // A "yes" cached by an earlier page load (load: 0 is not this load).
         localStorage.setItem(`zenuml.canEditPage:storybook-page:${accountId}`, JSON.stringify({ v: 'yes', at: Date.now() - 60_000, load: 0 }))
@@ -1196,7 +1187,6 @@ export const PageEditPermissionPendingClickReader: Story = {
     () => {
       configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId: 'storybook-page-slow-reader' })
       try {
-        localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'control')
         for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
       } catch { /* storage blocked */ }
       stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false }, delayMs: 4_000 })
@@ -1766,7 +1756,6 @@ function stagingRowDecorator(options: Parameters<typeof configureStory>[0]) {
   return () => {
     configureStory(options)
     try {
-      localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, 'outcome_label')
       for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
     } catch { /* storage blocked */ }
     stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: true } })

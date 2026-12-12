@@ -1701,18 +1701,15 @@ describe('GenericViewer (chrome-less)', () => {
   describe('staged header', () => {
 
     // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    // Edit needs a signed-in viewer (an anonymous one gets no Edit); the
-    // button test's control arm keeps the Connect MCP label these cases list.
+    // Edit needs a signed-in viewer (an anonymous one gets no Edit).
     let previousContext: typeof forgeRuntime.forgeContext
     beforeEach(() => {
       localStorage.setItem('zenumlDebug', 'true')
-      localStorage.setItem('zenuml.mcpButtonVariant', 'control')
       previousContext = forgeRuntime.forgeContext
       forgeRuntime.forgeContext = { ...previousContext, ...(window as any).forgeGlobal?.forgeContext, accountId: 'staged-user' }
     })
     afterEach(() => {
       localStorage.removeItem('zenumlDebug')
-      localStorage.removeItem('zenuml.mcpButtonVariant')
       forgeRuntime.forgeContext = previousContext
     })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
@@ -1792,7 +1789,7 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountViewer()
       mounted.push(wrapper)
       await flushPromises()
-      for (const [action, label] of [['edit', 'Edit'], ['source', 'Source'], ['connect-mcp', 'MCP'], ['fullscreen', 'Fullscreen']]) {
+      for (const [action, label] of [['edit', 'Edit'], ['source', 'Source'], ['connect-mcp', 'Use with AI'], ['fullscreen', 'Fullscreen']]) {
         const el = wrapper.find(`.viewer-act-${action}`)
         expect(el.exists(), action).toBe(true)
         expect(el.find('.viewer-btn-label').text(), action).toBe(label)
@@ -3003,15 +3000,15 @@ describe('GenericViewer (chrome-less)', () => {
       expect(btn.exists()).toBe(true)
       // Labelled at stage 0 (CSS drops the label from stage 1), and drawn
       // with the MCP mark.
-      expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+      expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
       expect(btn.find('svg path').attributes('d')).toMatch(/^M2\.05 11\.25/)
       expect(btn.attributes('aria-label')).toBe('Connect MCP')
       expect(wrapper.find('[data-testid="agent-link-live-badge"]').exists()).toBe(false)
     })
 
-    describe('button test (mcp_button_variant)', () => {
-      // The treatment arm asks Confluence whether this person can edit the
-      // page; give it an account and a page, and answer per test.
+    describe('pin for people who can edit (the 2026-11 button test, shipped to all)', () => {
+      // The pin asks Confluence whether this person can edit the page; give
+      // it an account and a page, and answer per test.
       let previousContext: any
       beforeEach(() => {
         previousContext = forgeRuntime.forgeContext
@@ -3026,22 +3023,18 @@ describe('GenericViewer (chrome-less)', () => {
         forgeRuntime.forgeContext = previousContext
       })
 
-      it('keeps the control arm as it was and reports it', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'control')
+      it('no longer sends the test arm', async () => {
         const wrapper = mountViewer()
         await settleLayout()
         const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
-        expect(btn.attributes('data-mcp-variant')).toBe('control')
-        expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
-        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'control', mcp_button_reveal: 'hover' })
+        expect(btn.attributes('data-mcp-variant')).toBeUndefined()
+        expect(shownCalls()[0]?.[1]).not.toHaveProperty('mcp_button_variant')
         await btn.trigger('click')
-        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
-          'agent_link_mcp_dialog_opened', expect.objectContaining({ mcp_button_variant: 'control' }))
+        const opened = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'agent_link_mcp_dialog_opened')
+        expect(opened?.[1]).not.toHaveProperty('mcp_button_variant')
       })
 
       it('labels the outcome and keeps the button visible at rest for someone Confluence says can edit the page', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
         vi.mocked(canEditPage).mockResolvedValue('yes')
         const wrapper = mountViewer()
         await settleLayout()
@@ -3056,17 +3049,16 @@ describe('GenericViewer (chrome-less)', () => {
         expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
         expect(wrapper.findAll('[data-testid="connect-mcp-btn"]')).toHaveLength(1)
         expect(shownCalls()).toHaveLength(1)
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'always' })
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })
         await btn.trigger('click')
         await wrapper.find('[data-testid="connect-mcp-tab-cursor"]').trigger('click')
         expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
-          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
+          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_client_choice: 'cursor' }))
       })
 
       // Every page load asks once (#1604), so the end place is taken for each
       // load until the answer comes; a reader keeps it, unpinned.
-      it('does not pin the button for a reader in the treatment arm', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
+      it('does not pin the button for a reader', async () => {
         vi.mocked(canEditPage).mockResolvedValue('no')
         const wrapper = mountViewer()
         const btn = () => wrapper.find('[data-testid="connect-mcp-btn"]')
@@ -3074,7 +3066,7 @@ describe('GenericViewer (chrome-less)', () => {
         expect(canEditPage).toHaveBeenCalledTimes(1)
         expect(btn().find('.viewer-btn-label').text()).toBe('Use with AI')
         expect(btn().classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'hover' })
       })
 
       // #1608 F3: the button used to render mid-row, then move to the end
@@ -3083,7 +3075,6 @@ describe('GenericViewer (chrome-less)', () => {
       // render; only the pin waits for the answer.
       for (const editable of [true, false]) {
         it(`takes the end place before the edit answer, so nothing moves when it is ${editable}`, async () => {
-          localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
           let answer!: (v: 'yes' | 'no') => void
           vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
           const wrapper = mountViewer()
@@ -3103,7 +3094,6 @@ describe('GenericViewer (chrome-less)', () => {
       }
 
       it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
         let answer!: (v: 'yes' | 'no' | 'unknown') => void
         vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
         mountViewer()
@@ -3245,7 +3235,7 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
       expect(btn.exists()).toBe(true)
-      expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+      expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
       expect(wrapper.find('[data-testid="agent-link-fullscreen-rail"]').exists()).toBe(false)
 
       await btn.trigger('click')

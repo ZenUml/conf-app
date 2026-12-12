@@ -197,19 +197,20 @@
               <!-- Connect MCP (every diagram type) sits after Source,
                    inline and in fullscreen, and opens
                    ConnectMcpDialog with the headless MCP setup and a prompt
-                   naming this diagram. Inline it is labelled "MCP" at stage 0,
+                   naming this diagram. Inline it is labelled "Use with AI" at stage 0,
                    icon-only from stage 1, and stage 3 moves it into More; it
-                   reveals on hover like the rest of the header. Fullscreen
-                   always labels it. Tooltip and accessible name say
-                   "Connect MCP". -->
-              <!-- The button test's treatment arm renders it at the right end of
-                   the row instead (connectMcpAtEnd): pinned, visible at rest
+                   reveals on hover like the rest of the header, except for
+                   people who can edit the page (pinned, visible at rest).
+                   Fullscreen always labels it. Tooltip "Connect an AI agent
+                   (MCP)", accessible name "Connect MCP". -->
+              <!-- For a signed-in viewer it renders at the right end of the
+                   row instead (connectMcpAtEnd): pinned, visible at rest
                    while its neighbours are hidden, it would otherwise float
-                   mid-row. The arm is known at first paint, the edit answer
-                   is not, so the place is taken from the start and only the
-                   pin waits for the answer: nothing moves under a click
-                   (#1608 F3). Moved in the DOM, not with CSS order, so Tab
-                   still follows what is seen. -->
+                   mid-row. The edit answer is not known at first paint, so
+                   the place is taken from the start and only the pin waits
+                   for the answer: nothing moves under a click (#1608 F3).
+                   Moved in the DOM, not with CSS order, so Tab still follows
+                   what is seen. Anonymous viewers keep the mid-row place. -->
               <button
                 v-if="showAgentLinkConnect && !connectMcpAtEnd"
                 v-bind="connectMcpButtonAttrs"
@@ -553,7 +554,6 @@ import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
 import { createMcpPromoState } from '@/composables/agentLink/mcpPromo'
 import { RELAY_SESSIONS_ENABLED, rememberedMcpClient } from '@/composables/agentLink/connectInstructions'
 import { createConnectMcpShownRecord, mcpButtonShownSample } from '@/composables/agentLink/connectMcpShown'
-import { mcpButtonVariant, MCP_BUTTON_LABEL } from '@/composables/agentLink/mcpButtonExperiment'
 import { cachedPageEditPermission, canEditPage, canEditPageCached, NO_PAGE_EDIT_PERMISSION_MESSAGE } from '@/features/titleDraft/canEdit'
 const EDIT_HOLD_MS = 1_500
 import ConnectPanel from '@/components/AgentLink/ConnectPanel.vue'
@@ -1096,27 +1096,24 @@ export default {
         && !this.isLoadFailed
         && this.connectMcpPinResolved;
     },
-    // The impression waits for the treatment arm's permission answer, so its
-    // mcp_button_reveal says what the person actually saw.
+    // The impression waits for the permission answer that decides the pin,
+    // so its mcp_button_reveal says what the person actually saw.
     connectMcpPinResolved() {
-      return this.connectMcpVariant !== 'outcome_label' || !this.pageEditPermissionQuery
-        || this.pageEditPermission !== null;
+      return !this.pageEditPermissionQuery || this.pageEditPermission !== null;
     },
     // Where the button sits and how it shows, for the analytics properties.
     connectMcpPlacement() {
       return !this.isFullscreenMode && this.headerStage >= 3 ? 'more_menu' : 'toolbar';
     },
     // Fullscreen headers are always visible; inline ones reveal on hover,
-    // except the pinned button of the test's treatment arm.
+    // except the pinned button.
     connectMcpEffectiveReveal() {
       return this.isFullscreenMode || this.connectMcpPinned ? 'always' : 'hover';
     },
-    // The Connect MCP button test (mcpButtonExperiment.ts): one arm per account.
-    connectMcpVariant() {
-      return mcpButtonVariant(this.currentAccountId);
-    },
+    // The 2026-11 button test ("MCP" vs "Use with AI") ended 2026-12-12
+    // without a measurable difference; the owner kept "Use with AI" for all.
     connectMcpLabel() {
-      return MCP_BUTTON_LABEL[this.connectMcpVariant];
+      return 'Use with AI';
     },
     // Shared by the button's two places in the header (see the template).
     connectMcpButtonAttrs() {
@@ -1124,26 +1121,25 @@ export default {
         type: 'button',
         class: ['viewer-btn-ghost', 'viewer-act-connect-mcp', { 'viewer-act-connect-mcp--pinned': this.connectMcpPinned }],
         'aria-label': 'Connect MCP',
-        title: this.connectMcpVariant === 'outcome_label' ? 'Connect an AI agent (MCP)' : 'Connect MCP',
-        'data-mcp-variant': this.connectMcpVariant,
+        title: 'Connect an AI agent (MCP)',
         'data-testid': 'connect-mcp-btn',
         'aria-haspopup': 'dialog',
         'aria-expanded': this.showConnectMcpDialog ? 'true' : 'false',
       };
     },
-    // Treatment arm, inline, for viewers who can edit the page (Confluence's
-    // answer): visible at rest, like a pinned Edit.
+    // Inline, for viewers who can edit the page (Confluence's answer):
+    // visible at rest, like a pinned Edit.
     // Readers keep the quiet hover header.
     connectMcpPinned() {
       return this.connectMcpAtEnd && this.pageEditPermission === 'yes';
     },
-    // Where the treatment arm's button sits: the right end of the row, from
+    // Where a signed-in viewer's button sits: the right end of the row, from
     // the first paint, whatever the edit answer turns out to be.
     // A cached "yes" is known before the first paint; without one the end is
     // reserved until the answer comes, and kept for this load whatever it
     // is, so nothing moves.
     connectMcpAtEnd() {
-      return this.connectMcpVariant === 'outcome_label' && !this.isFullscreenMode && !!this.currentAccountId
+      return !this.isFullscreenMode && !!this.currentAccountId
         && this.headerStage < 3 && (this.pageEditPermission === 'yes' || this.connectMcpEndReserved);
     },
     viewSourceCode() {
@@ -1283,7 +1279,7 @@ export default {
   },
   watch: {
     // This page load's answer decides Edit, rename (see
-    // editBlockedByPermission) and the button test's pin (connectMcpPinned).
+    // editBlockedByPermission) and the Connect MCP pin (connectMcpPinned).
     // One request per page load, shared by the page's macros.
     pageEditPermissionQuery: {
       immediate: true,
@@ -2545,7 +2541,6 @@ export default {
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
         macro_type: this.diagramType ?? 'none',
         mcp_mode: 'headless',
-        mcp_button_variant: this.connectMcpVariant,
         ...extra,
       };
     },

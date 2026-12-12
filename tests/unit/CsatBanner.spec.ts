@@ -237,6 +237,21 @@ describe('CsatBanner analytics', () => {
     expect(evt('csat_displayed')).toBeUndefined();
   });
 
+  it('opens an overflowing thread scrolled to its newest message', async () => {
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(228);
+    const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
+    try {
+      await banner.get('button.pb-link-brand').trigger('click');
+      await flushPromises();
+      const list = banner.get<HTMLOListElement>('.pb-messages').element;
+      expect(list.lastElementChild?.textContent).toContain('We fixed export.');
+      expect(list.scrollTop).toBe(228);
+    } finally {
+      banner.unmount();
+      scrollHeight.mockRestore();
+    }
+  });
+
   it('leaves an unanswered team reply eligible for another mount when dismissed', async () => {
     const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
     await banner.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click');

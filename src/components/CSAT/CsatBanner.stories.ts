@@ -283,6 +283,27 @@ export const ThreadThreeMessages: Story = {
   },
 }
 
+export const ThreadNewestMessage: Story = {
+  name: 'B2 · Open at the newest message',
+  args: {
+    replyNotice,
+    followup: {
+      ...followup,
+      read: async () => ({
+        status: 'replied', score: 2, openingMessageId: 1, replyId: 7,
+        messages: [...messages, ...[4, 5, 6].map(id => ({ ...messages[0], id })),
+          { ...messages[2], id: 7, body: 'The export fix is now available.' }],
+      }),
+    },
+  },
+  play: async () => {
+    const canvas = await openTeamReply()
+    const list = await canvas.findByRole('list', { name: 'Conversation messages' })
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    await expect(list.scrollTop).toBe(list.scrollHeight - list.clientHeight)
+  },
+}
+
 export const Sent: Story = {
   args: { followup, replyNotice },
   play: async () => {

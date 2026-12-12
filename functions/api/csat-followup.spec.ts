@@ -77,6 +77,18 @@ function teamReply(reference: string, body = 'We fixed this', token = 'test-writ
 }
 
 describe('CSAT conversations', () => {
+  it('offers a team reply only to the app that owns the conversation on a co-installed site', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    const diagramly = { ...viewer, forgeAppId: DIAGRAMLY_APP_ID, installationId: 'diagramly-install' };
+    expect(await (await call('GET', {}, diagramly)).json()).toEqual({ pending: false });
+    expect(await (await call('PUT', {}, diagramly)).json()).toEqual({ followup: null });
+    expect((await call('GET', {}, diagramly, `?reference=${reference}`)).status).toBe(404);
+    expect(await (await call('GET')).json()).toEqual({ pending: true });
+    expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, product: 'lite' } });
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
+  });
+
   it('refuses writes and hides the reply for a disabled product until it is re-enabled', async () => {
     const reference = await start();
     await teamReply(reference);

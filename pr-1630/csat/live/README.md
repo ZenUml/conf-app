@@ -24,3 +24,18 @@ Headless Chromium used the staging robot account from `agent-browser --session c
 | On, B2 | [Capture](pr-on-b2-1440.png) | [Capture](pr-on-b2-1728.png) |
 
 PR-slot replay ran after the automated E2E run finished, to avoid contention on the shared robot's reply impressions. Candidate screenshot and endpoint checks passed in the second fixture for each desktop size.
+
+The Lite staging off case was repeated with a real, unseen synthetic reply in D1. Before and after the browser run the thread was `replied` with `showCount=0`. The relay returned no pending reply and the low-score submission showed [Thanks](staging-off-unseen-1440.png). The fixture was then resolved.
+
+## Co-installed Full and Lite
+
+[The CI upgrade](https://github.com/ZenUml/conf-app/actions/runs/48916106403) installed the current Lite staging bundle on the existing Full staging site. Both browser bundles matched the candidate and both product keys were set to `on` during the test.
+
+On the same Confluence page, the Full app's lookup returned `pending:true` and its claim returned the Full fixture. The Lite app's lookup returned `pending:false`. Lite made no claim and displayed no reply banner. Exactly one impression was recorded. The Full thread opened at its newest message and the fixture was resolved.
+
+| Full and Lite on the same page | 1440 × 900 | 1728 × 1117 |
+|---|---|---|
+| One reply banner, owned by Full | [Capture](coinstalled-one-owner-1440.png) | [Capture](coinstalled-one-owner-1728.png) |
+| Full thread opens at the newest message | [Capture](coinstalled-on-b2-1440.png) | [Capture](coinstalled-on-b2-1728.png) |
+
+The temporary Lite and Full opt-ins were removed after the run. The staging namespace returned no `csat-conversation:` keys, matching its initial state.

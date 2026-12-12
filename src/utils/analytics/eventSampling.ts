@@ -363,6 +363,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // Rare, and the only read on whether the placement picker earns its extra
   // step: at 10% a typical week would leave only a handful of events.
   "diagram_added_to_page",
+  // Diagram comments (#1047): one event per thread opened, post or resolve,
+  // behind diagram-comments-enabled (internal sites first); tens a month.
+  "diagram_comment_thread_opened",
+  "diagram_comment_load_failed",
+  "diagram_comment_posted",
+  "diagram_comment_post_failed",
+  "diagram_comment_state_changed",
+  "diagram_comment_state_change_failed",
   "placement_picker_opened",
   "placement_picker_dismissed",
   "diagram_audience_registration_failed",

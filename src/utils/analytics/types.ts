@@ -791,6 +791,18 @@ export type AnalyticsProperties = {
   // Confluence page load, so it is a page-weight number as much as ours — read
   // against REVEAL_TTL_MS, which is what a slower page would have exceeded.
   reveal_age_ms?: number;
+  // diagram_comment_posted (#1047). has_creator_mention: the comment @mentions
+  // the diagram's creator (false for an app-account creator, or when the
+  // creator is unknown). is_read_back: the post got a 5xx or no answer, and
+  // reading the comments back found it saved.
+  has_creator_mention?: boolean;
+  is_read_back?: boolean;
+  // diagram_comment_posted / post_failed: a new thread or a reply to one.
+  comment_kind?: 'thread' | 'reply';
+  // diagram_comment_posted (thread): the thread has a pin on the diagram.
+  has_pin?: boolean;
+  // diagram_comment_state_changed / state_change_failed.
+  state_change?: 'resolved' | 'reopened' | 'pin_moved';
   // diagram_added_to_page: which step produced a 'forbidden' or 'failed'
   // result. `result` alone is a bucket — 'failed' covers a Confluence 5xx, an
   // unparsable page body and a macro key we refused to guess, which need

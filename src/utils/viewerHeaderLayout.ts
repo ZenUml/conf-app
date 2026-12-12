@@ -21,7 +21,7 @@
  * the column at that stage does the header take further steps, all picked in
  * the same pass (pickOverflowLevel): first the stages left up to
  * overflowStageCap (stage 3 moves Connect MCP into More, also for a diagram
- * without source), then Edit, Refined, Fullscreen and the zoom buttons move
+ * without source), then Comment (#1575), Edit, Refined, Fullscreen and the zoom buttons move
  * into More, in that order. More itself never moves. A row that fits at
  * main's stage is exactly main's row, however short the title gets.
  */
@@ -51,6 +51,12 @@ export interface HeaderModel {
   connectMcp?: boolean
   /** Its stage-0 label; "MCP" unless the button test gives another. */
   connectMcpLabel?: string
+  /** Diagram comments (Figma 07.10): the Comment button ends the row; absent when the feature is off. */
+  comments?: {
+    count: number
+    /** F26: no Comment button (the reader cannot comment); only the count, which opens the list. */
+    readOnly?: boolean
+  }
   /** The zoom buttons are in the row (diagram types that zoom inline). */
   zoom?: boolean
   /** Their measured group width in px. */
@@ -79,21 +85,24 @@ export function overflowStageCap(model: Pick<HeaderModel, 'hasSource' | 'connect
 }
 
 /** A control that moves into More when the row overflows at the last stage. */
-export type SpillItem = 'edit' | 'refined' | 'fullscreen' | 'zoom'
+export type SpillItem = 'comment' | 'edit' | 'refined' | 'fullscreen' | 'zoom'
 
 /** The order controls spill into More, limited to the ones present. */
-export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic' | 'zoom'>): SpillItem[] {
+export function spillOrder(model: Pick<HeaderModel, 'hasEdit' | 'magic' | 'zoom' | 'comments'>): SpillItem[] {
   // From the right end of main's row (Refined, page nav, zoom, More, Edit,
   // Fullscreen), which is where a clipping frame cuts it off first: a control
-  // main keeps reachable stays in the row (#1608).
-  const order: SpillItem[] = ['fullscreen']
+  // main keeps reachable stays in the row (#1608). Diagram comments (#1575):
+  // the Comment entry ends the row, so it moves first.
+  const order: SpillItem[] = []
+  if (model.comments) order.push('comment')
+  order.push('fullscreen')
   if (model.hasEdit) order.push('edit')
   if (model.zoom) order.push('zoom')
   if (model.magic) order.push('refined')
   return order
 }
 
-type OverflowModel = Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'hasEdit' | 'magic' | 'zoom'>
+type OverflowModel = Pick<HeaderModel, 'hasSource' | 'connectMcp' | 'hasEdit' | 'magic' | 'zoom' | 'comments'>
 
 /** How many overflow levels exist above main's stage: stages left, then controls. */
 export function overflowSteps(model: OverflowModel, mainStage: HeaderStage): number {
@@ -163,6 +172,14 @@ export function controlsWidth(model: HeaderModel, stage: HeaderStage, measureLab
   }
   // 10px padding each side, 16px icon, 6px gap, label.
   if (!spilled.has('fullscreen')) toolbar.push(stage < 2 ? 42 + measureLabel('Fullscreen', 13) : ICON)
+  if (model.comments && !spilled.has('comment')) {
+    // Same geometry as Fullscreen: labelled below stage 2, icon-only after
+    // (28: 16px icon, 5px padding and 1px border each side). The count is its own segment,
+    // 8px padding each side, never narrower than an icon button.
+    let entry = model.comments.readOnly ? 0 : stage < 2 ? 42 + measureLabel('Comment', 13) : ICON
+    if (model.comments.count > 0) entry += Math.max(ICON, 16 + measureLabel(String(model.comments.count), 12))
+    if (entry > 0) toolbar.push(entry)
+  }
   parts.push(sum(toolbar) + GAP * (toolbar.length - 1))
   return sum(parts) + GAP * (parts.length - 1)
 }
@@ -299,12 +316,12 @@ export function moreMenuItems(options: {
   const versions = options.isCustomContent && !!options.developer
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
-  // Moved controls lead in a fixed order (round 4, A4): Edit, Refined,
+  // Moved controls lead in a fixed order (round 4, A4): Comment (#1575), Edit, Refined,
   // Fullscreen, Connect MCP (a diagram without source at stage 3), zoom.
   // Then 'type-items', where the diagram type's own items go, and the
   // existing items. With nothing moved the menu is main's: type items first.
   const spilled = options.spilled ?? []
-  for (const id of ['edit', 'refined', 'fullscreen'] as const) if (spilled.includes(id)) items.push(id)
+  for (const id of ['comment', 'edit', 'refined', 'fullscreen'] as const) if (spilled.includes(id)) items.push(id)
   if (options.stage >= 3 && !options.hasSource && options.connectMcp) items.push('connect-mcp')
   if (spilled.includes('zoom')) items.push('zoom-in', 'zoom-out')
   if (items.length) items.push('separator', 'type-items')

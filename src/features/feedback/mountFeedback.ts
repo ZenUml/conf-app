@@ -1,5 +1,6 @@
-import { createApp } from 'vue'
+import { createApp, h, shallowRef } from 'vue'
 import store from '@/model/store2'
+import { isDiagramCommentsEnabled } from '@/apis/aiTitleFeatureFlag'
 import { getView } from '@/model/globals/forgeGlobal'
 import FeedbackDialog from './FeedbackDialog.vue'
 import FeedbackHost from './FeedbackHost.vue'
@@ -8,6 +9,8 @@ import { requestFeedbackCapture } from './feedbackBridge'
 import { createFeedbackTransport } from './feedbackTransport'
 import { registerAnalyticsSuperProperties } from '@/utils/analytics/trackAnalyticsEvent'
 import type { FeedbackContext } from './feedbackSession'
+import type { CommentsStore } from '@/features/diagramComments/commentsStore'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 
 const HOST_ID = 'zenuml-feedback-host'
 
@@ -17,7 +20,42 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
   container.id = HOST_ID
   document.body.appendChild(container)
   const context = deriveFeedbackContext(forgeContext, store.state.diagram)
-  createApp(FeedbackHost, { context }).mount(container)
+  const comments = shallowRef<CommentsStore | null>(null)
+  createApp({
+    render: () => h(FeedbackHost, { context, comments: comments.value }),
+  }).mount(container)
+  if (context.surface === 'viewer') {
+    // A permission-read failure is reported inside the gate. Anything else that
+    // rejects (a chunk that failed to load) leaves comments off and is logged.
+    void offerDiagramComments(forgeContext).then(
+      started => {
+        comments.value = started
+        // The viewer header shows the Comment button (Figma 07.10); for a
+        // read-only reader only the open count, which opens the list (F26).
+        if (started) headerComments.value = started
+      },
+      error => console.error('[diagram comments] not started', error),
+    )
+  }
+}
+
+/**
+ * Diagram comments (#1047, pins) start for a signed-in viewer. The flag is read
+ * first: with it off, no comments code loads and no Confluence request is made.
+ * Then the small gate chunk reads the reader's permissions; a reader who cannot
+ * comment, or whose permission read failed, reads only (F26): pins, cards and
+ * the list, no Comment button, reply box, Resolve or Move pin.
+ * Not in the Confluence page editor (`extension.isEditing`): the page there is
+ * an unsaved edit, and a back-link would point at the editor.
+ */
+async function offerDiagramComments(forgeContext: Record<string, any>): Promise<CommentsStore | null> {
+  if (!forgeContext.accountId || forgeContext.extension?.isEditing === true) return null
+  if (!(await isDiagramCommentsEnabled())) return null
+  const { passCommentGate } = await import('@/features/diagramComments/commentGate')
+  const gate = await passCommentGate(forgeContext)
+  if (!gate) return null
+  const { startDiagramComments } = await import('@/features/diagramComments/mountDiagramComments')
+  return startDiagramComments(forgeContext, gate)
 }
 
 function isFeedbackContext(value: unknown): value is FeedbackContext {

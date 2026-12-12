@@ -1,4 +1,5 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
+import { readWithSessionReplayFlags } from '@/utils/analytics/sessionReplayFlags'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
 import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
@@ -8,6 +9,7 @@ const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
 const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
+const DIAGRAM_COMMENTS_FLAG_ID = 'diagram-comments-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -121,9 +123,27 @@ export async function isTitleDraftEnabled(): Promise<boolean> {
 }
 
 /**
- * Full variant "no active license" watermark + upgrade strip in the viewer.
- * Fail-closed: a missing flag or a lookup error means no notice.
+ * Diagram comments (#1047, src/features/diagramComments). Fail-closed: a
+ * missing flag or a lookup error means no comments, and the viewer stays
+ * exactly as it was. No request of its own (Division decision 2026-12-10):
+ * - Full reads it from the client its license notice initializes in every viewer;
+ * - Lite and Diagramly use the answer an earlier view saved for the UTC day;
+ *   without one, the iframe's single flag read, shared with session replay
+ *   (see readWithSessionReplayFlags). It never waits for an analytics event.
  */
+export async function isDiagramCommentsEnabled(): Promise<boolean> {
+  if (!forgeGlobal.isForge) return false
+
+  try {
+    if (import.meta.env.PRODUCT_TYPE !== 'full') return await readWithSessionReplayFlags(DIAGRAM_COMMENTS_FLAG_ID)
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(DIAGRAM_COMMENTS_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load diagram comments feature flag:', error)
+    return false
+  }
+}
+
 export async function isNoLicenseNoticeEnabled(): Promise<boolean> {
   if (!forgeGlobal.isForge) return standaloneNoLicenseNoticeEnabled()
 

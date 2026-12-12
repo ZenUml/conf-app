@@ -67,7 +67,7 @@
   "src/composables/agentLink/useAgentLinkSession.spec.ts": 29,
   "src/composables/agentLink/useEditorMcpPromo.ts": 7,
   "src/features/feedback/feedbackContext.spec.ts": 4,
-  "src/features/feedback/FeedbackHost.spec.ts": 20,
+  "src/features/feedback/FeedbackHost.spec.ts": 2,
   "src/features/feedback/feedbackSession.ts": 2,
   "src/features/feedback/pngExportFeedback.acceptance.spec.ts": 1,
   "src/features/mermaidInlineEdit/index.ts": 1,

@@ -2,8 +2,9 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
-import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
+import { followDiagramLinks, revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
+import { DIAGRAM_COMMENTS_MACRO_MODE } from '@/features/diagramComments/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
 import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, openModal, isInserting, isConfiguring, isFullscreenMode, isExportEntry } from '@/model/globals/forgeGlobal';
 import EventBus from '@/EventBus'
@@ -126,6 +127,13 @@ async function initializeCriticalPath() {
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
     mountFeedbackModal(context);
+    return { macroData: null, feedbackHandled: true };
+  }
+
+  // The diagram comments panel (#1047), opened from the viewer's Comment button.
+  if (context.extension?.modal?.macroMode === DIAGRAM_COMMENTS_MACRO_MODE) {
+    const { mountCommentsModal } = await import('@/features/diagramComments/mountComments');
+    mountCommentsModal(context);
     return { macroData: null, feedbackHandled: true };
   }
 
@@ -1336,6 +1344,8 @@ async function main() {
       // A page opened from a link to one diagram scrolls to it. Run here, not at the
       // end of loadHeavyComponents, which returns early for a cached sequence diagram.
       void revealFromDiagramLink(context);
+      // A later same-tab click on such a link does not reload this iframe (F1).
+      void followDiagramLinks(context);
       const { installFeedbackHost } = await import('@/features/feedback/mountFeedback');
       installFeedbackHost(context);
     }

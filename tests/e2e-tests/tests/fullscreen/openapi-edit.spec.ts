@@ -113,7 +113,7 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await expect(frame.locator('.ace_content').first()).toContainText('Dirty Edit');
     const edited = await readSource();
     const draftSuffix = await frame.locator('body').evaluate(() =>
-      ':edit:' + (window as unknown as { diagram: { id: string } }).diagram.id,
+      '.edit:' + (window as unknown as { diagram: { id: string } }).diagram.id,
     );
     const hasDraft = async () => (await listDraftKeys(frame)).some(key => key.endsWith(draftSuffix));
     await expect.poll(hasDraft).toBe(true);

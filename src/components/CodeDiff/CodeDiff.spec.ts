@@ -1,0 +1,159 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import CodeDiff from './CodeDiff.vue'
+
+type Metrics = Partial<Record<'scrollHeight' | 'clientHeight' | 'scrollWidth' | 'clientWidth' | 'scrollTop' | 'scrollLeft', number>>
+function setMetrics(element: HTMLElement, metrics: Metrics) {
+  for (const [key, value] of Object.entries(metrics)) {
+    Object.defineProperty(element, key, { configurable: true, writable: true, value })
+  }
+}
+
+describe('CodeDiff', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('keeps equal horizontal maximum offsets and syncs exact scroll positions', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'a'.repeat(10), repairedCode: 'b'.repeat(100) } })
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    const right = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollTop: 300, scrollWidth: 1040, clientWidth: 200, scrollLeft: 400 })
+    setMetrics(right, { scrollHeight: 1000, clientHeight: 100, scrollTop: 0, scrollWidth: 1000, clientWidth: 160, scrollLeft: 0 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.code-content')[0].attributes('style')).toContain('128px')
+    expect(wrapper.findAll('.code-content')[1].attributes('style')).toContain('88px')
+    await wrapper.get('[data-testid="code-diff-left-pane"]').trigger('scroll')
+    expect(right.scrollTop).toBe(300)
+    expect(right.scrollLeft).toBe(400)
+    wrapper.unmount()
+  })
+
+  it('uses the rail track bounds for click and drag scrolling', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const pane = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    setMetrics(pane, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 200 })
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 240 })
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('[data-testid="code-diff-minimap-track"]').element as HTMLElement
+    track.getBoundingClientRect = () => ({ top: 10, bottom: 210, left: 0, right: 40, width: 40, height: 200, x: 0, y: 10, toJSON() {} })
+
+    const down = new Event('pointerdown', { bubbles: true }) as PointerEvent
+    Object.defineProperties(down, { clientY: { value: 110 }, pointerId: { value: 1 } })
+    track.dispatchEvent(down)
+    expect(pane.scrollTop).toBe(450)
+    expect(left.scrollTop).toBe(450)
+
+    const move = new Event('pointermove') as PointerEvent
+    Object.defineProperties(move, { clientY: { value: 160 }, pointerId: { value: 1 } })
+    window.dispatchEvent(move)
+    expect(pane.scrollTop).toBe(675)
+    expect(left.scrollTop).toBe(675)
+    window.dispatchEvent(new Event('pointerup'))
+    wrapper.unmount()
+  })
+
+  it('keeps the last continuous minimap drag position when moves arrive in one frame', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const right = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    setMetrics(right, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 200 })
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 240 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('[data-testid="code-diff-minimap-track"]').element as HTMLElement
+    track.getBoundingClientRect = () => ({ top: 10, bottom: 210, left: 0, right: 40, width: 40, height: 200, x: 0, y: 10, toJSON() {} })
+
+    const pointer = (type: string, clientY: number) => {
+      const event = new Event(type, { bubbles: true }) as PointerEvent
+      Object.defineProperties(event, { clientY: { value: clientY }, pointerId: { value: 2 } })
+      return event
+    }
+    track.dispatchEvent(pointer('pointerdown', 50))
+    window.dispatchEvent(pointer('pointermove', 100))
+    window.dispatchEvent(pointer('pointermove', 170))
+    expect(right.scrollTop).toBe(720)
+    expect(left.scrollTop).toBe(720)
+
+    // The mirrored scroll event is consumed as an echo; it cannot roll the
+    // source pane back to an earlier drag position.
+    left.dispatchEvent(new Event('scroll'))
+    expect(right.scrollTop).toBe(720)
+    expect(left.scrollTop).toBe(720)
+    window.dispatchEvent(new Event('pointerup'))
+    wrapper.unmount()
+  })
+
+  it('keeps the selected change even when both end changes share the maximum scroll position', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'first\na\nb\nc\nd\ne\nf\nlast',
+      repairedCode: 'first\na\nb\nc\nD\ne\nf\nLAST',
+    } })
+    const panes = wrapper.findAll('.code-pane')
+    for (const pane of panes) {
+      setMetrics(pane.element as HTMLElement, { scrollHeight: 240, clientHeight: 180 })
+      pane.findAll('.code-row').forEach((row, index) => {
+        Object.defineProperty(row.element, 'offsetTop', { value: 28 * index })
+      })
+    }
+    const next = wrapper.get('[aria-label="Next change"]')
+    await next.trigger('click')
+    for (const pane of panes) {
+      expect(pane.element.scrollTop).toBe(60)
+      await pane.trigger('scroll')
+    }
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(wrapper.get('.current-change code').text()).toBe('last')
+    await next.trigger('click')
+    expect(wrapper.get('.change-nav').text()).toContain('1 / 2')
+    wrapper.unmount()
+  })
+
+  it('keeps the grab point when dragging the minimap thumb', async () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const panes = wrapper.findAll('.code-pane')
+    for (const pane of panes) setMetrics(pane.element as HTMLElement, { scrollHeight: 1000, clientHeight: 100, scrollTop: 450 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('.minimap-track').element
+    const thumb = wrapper.get('.minimap-viewport').element
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 200))
+    vi.spyOn(thumb, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 90, 40, 20))
+    const pointer = (type: string, y: number) => {
+      const event = new Event(type, { bubbles: true })
+      Object.defineProperties(event, { clientY: { value: y }, pointerId: { value: 3 } })
+      return event
+    }
+    thumb.dispatchEvent(pointer('pointerdown', 92))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([450, 450])
+    window.dispatchEvent(pointer('pointermove', 112))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([550, 550])
+    window.dispatchEvent(pointer('pointercancel', 112))
+    window.dispatchEvent(pointer('pointermove', 152))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([550, 550])
+    wrapper.unmount()
+  })
+
+  it('disables Apply while an apply is in progress', async () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new', applying: true } })
+    const button = wrapper.get('.apply-button')
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    await button.trigger('click')
+    expect(wrapper.emitted('apply')).toBeUndefined()
+  })
+
+  it('renders separate removal and addition markers and grey padding for unequal changes', () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'a\nb\nc\n', repairedCode: 'a\nx\ny\nc\n' } })
+    expect(wrapper.findAll('.removed-row')).toHaveLength(1)
+    expect(wrapper.findAll('.added-row')).toHaveLength(2)
+    expect(wrapper.findAll('.padding-row')).toHaveLength(1)
+    expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('−')
+    expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('+')
+  })
+})

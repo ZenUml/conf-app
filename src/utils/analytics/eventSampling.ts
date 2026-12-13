@@ -444,6 +444,20 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_failed",
   "ai_repair_applied",
   "ai_repair_dismissed",
+  // Editor only. One eligibility event per large paste, at most one preview
+  // and cancellation per attempt, and one event per explicit interaction.
+  // Default error details open once per visible error episode, never on
+  // every render. Keep these counts comparable with the repair lifecycle.
+  "ai_repair_paste_eligible",
+  "ai_repair_suggestion_shown",
+  "ai_repair_cancelled",
+  "ai_repair_diff_opened",
+  "ai_repair_diff_navigated",
+  "ai_repair_undone",
+  "ai_repair_auto_setting_changed",
+  "syntax_error_details_opened",
+  "syntax_error_details_minimized",
+  "syntax_error_copied",
   // Connect MCP discovery denominator. Deduplicated to one per viewer per
   // UTC day in the viewer, so it stays low-volume at full rate.
   "agent_link_mcp_button_shown",

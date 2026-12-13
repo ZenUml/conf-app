@@ -16,6 +16,7 @@ import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExte
 import {diagramPasteExtension} from "./diagramPaste";
 import {mermaidSourceSelection} from "./mermaidSourceSelection";
 import {createDiagramPasteHandler} from "./handleDiagramPaste";
+import {getRepairSession} from '@/features/autoRepair/session';
 import {computed, onMounted, ref, watch, onBeforeUnmount} from "vue";
 import {useStore} from "vuex";
 import { validateMermaidSyntax } from "@/utils/mermaid/validate";
@@ -76,18 +77,24 @@ watch(code, (newCode) => {
   debouncedValidate(newCode, validationRevision);
 }, { immediate: true });
 
-const handleDiagramPaste = createDiagramPasteHandler(store);
+const existingPasteHandler = createDiagramPasteHandler(store);
+const repairSession = getRepairSession(store);
+const handleDiagramPaste = (report) => {
+  existingPasteHandler(report);
+  repairSession.recordPaste(report.pastedText);
+};
 const mermaidWithPaste = [
   ...mermaidExtensions,
   diagramPasteExtension('mermaid', handleDiagramPaste),
   mermaidSourceSelection,
 ];
 const zenumlWithPaste = [...zenumlExtensions, diagramPasteExtension('sequence', handleDiagramPaste)];
+const plantUmlWithPaste = [...plantUmlExtensions, diagramPasteExtension('plantuml', report => repairSession.recordPaste(report.pastedText))];
 
 const diagramSpecificExtensions = computed(() => {
   if (diagramType.value === DiagramType.Markdown) return [EditorView.lineWrapping];
   if (diagramType.value === DiagramType.Mermaid) return mermaidWithPaste;
-  if (diagramType.value === DiagramType.PlantUml) return plantUmlExtensions;
+  if (diagramType.value === DiagramType.PlantUml) return plantUmlWithPaste;
   return zenumlWithPaste;
 });
 

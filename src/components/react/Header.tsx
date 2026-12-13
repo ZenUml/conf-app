@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { OpenApiRepairSettings } from '@/features/autoRepair/OpenApiRepairSurfaces';
 import { trackEvent } from "@/utils/window";
 import { PublishButton } from "./PublishButton";
 import { setupCloseGuard } from "@/utils/closeGuard";
@@ -394,6 +395,7 @@ const Component = ({
           </span>
           <span>Help</span>
         </button>
+        <OpenApiRepairSettings />
         <div className="inline-block ml-2">
           <PublishButton saveAndExit={handleSaveAndExit} disabled={!title || loadFailed} loading={isSaving} />
         </div>

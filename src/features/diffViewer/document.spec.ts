@@ -9,6 +9,26 @@ const saved: Snapshot = {
 const edits = { ...saved, code: 'B', mermaidCode: 'x\nb\ny\nc\nd', plantUmlCode: '', markdownCode: '## Hi' }
 
 describe('document changes since the last save', () => {
+  it.each([
+    ['openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 1\npaths: {}', 'Orders'],
+    ['{"openapi":"3.0.3","info":{"title":"Orders"}}', 'Orders'],
+    ['info: [Orders', 'Orders'],
+  ])('reviews a standalone OpenAPI source once, even when info.title is mirrored', (code, title) => {
+    const api = { ...saved, diagramType: DiagramType.OpenApi, code, title }
+    const current = { ...api, code: code.replace('Orders', 'Products'), title: 'Products', mermaidCode: 'unrelated' }
+    expect(compare(api, current)).toMatchObject({
+      count: 1, changedSources: 1, changedProperties: [],
+      tabs: [{ key: DiagramType.OpenApi, label: 'OpenAPI', before: code, after: current.code }],
+    })
+    expect(restorePatch(api, 'all')).toEqual({ code, title })
+    expect(compare(api, { ...current, ...restorePatch(api, 'all') }).count).toBe(0)
+  })
+
+  it('can review a standalone title change on a spec without info.title', () => {
+    const api = { ...saved, diagramType: DiagramType.OpenApi, code: 'paths: {}' }
+    expect(compare(api, { ...api, title: 'Changed' })).toMatchObject({ count: 1, changedProperties: ['title'] })
+  })
+
   it('counts continuous edits once per buffer, including removed and inserted sections', () => {
     const result = compare(saved, edits)
     expect(result.tabs.map(t => [t.key, t.count])).toEqual([

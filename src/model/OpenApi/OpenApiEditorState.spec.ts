@@ -38,6 +38,10 @@ describe('buildOpenApiAiTitleContent', () => {
 });
 
 describe('createOpenApiEditorState', () => {
+  it('keeps a saved empty document distinct from the example for a new document', () => {
+    expect(createOpenApiEditorState({ ...NULL_DIAGRAM, id: '123', code: '' }).code).toBe('')
+  })
+
   it('makes the visible example available to OpenAPI consumers for a new macro', () => {
     const state = createOpenApiEditorState();
 

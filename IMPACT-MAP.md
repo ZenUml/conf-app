@@ -299,14 +299,19 @@
 
 **四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较，标题和展示类型各计一次。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 复核、切换标签或返回都保留编辑。用户可在[确认框](src/features/diffViewer/DiscardDialog.vue)取消、放弃当前类型或放弃整份文档的改动。[放弃](src/components/Header/Header.vue#L278)只更新编辑器和草稿，发布沿用原流程。Graph、OpenAPI、AsyncAPI Studio、Embed 使用独立宿主。
 
+**OpenAPI 单文档复核** 由独立的 [React Header](src/components/react/Header.tsx) 接入[同一复核界面](src/features/diffViewer/OpenApiDocumentChanges.tsx)。比较当前 YAML 或 JSON 与上次保存的原文。连续改动计为一处，源码中的 `info.title` 同步到标题时只计一次。返回编辑器和取消放弃均保留内容。确认放弃后，源码、标题和预览恢复至上次保存的状态，清除本次编辑的草稿，不发布。新建文档和加载失败时不提供放弃操作。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
+
 [Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
 
-| 交互面 | Lite | Full | Diagramly | DSL |
-| --- | --- | --- | --- | --- |
-| editing × editor | NOT RUN | NOT RUN | NOT RUN | Sequence、Mermaid、PlantUML、Markdown |
-| editing × fullscreen-editor | NOT RUN | NOT RUN | NOT RUN | Sequence、Mermaid、PlantUML、Markdown |
+| 交互面 | Lite | Full | Diagramly | AsyncAPI | DSL |
+| --- | --- | --- | --- | --- | --- |
+| editing × editor | NOT RUN | NOT RUN | NOT RUN | N/A | Sequence、Mermaid、PlantUML、Markdown |
+| editing × fullscreen-editor | NOT RUN | NOT RUN | NOT RUN | N/A | Sequence、Mermaid、PlantUML、Markdown |
+| editing × openapi-editor | NOT RUN | NOT RUN | NOT RUN | NOT RUN | OpenAPI 单文档 |
 
 [sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 只声明 `editing × fullscreen-editor`。它断言 Sequence 单标签的初始状态、复核、返回、取消和确认恢复。原生编辑器、多标签、文档属性、草稿重开、无写请求和其余三种 DSL 仍缺少对应的现场断言。
+
+[openapi-edit:5](tests/e2e-tests/tests/fullscreen/openapi-edit.spec.ts) 覆盖单文档源码比较、返回、保留、确认放弃、撤销后原文及对应草稿状态。矩阵仅记录正式 Confluence 用例的执行情况。[OpenAPI Storybook](src/components/react/SwaggerEditor.stories.ts) 可独立复核 YAML、JSON 和新建状态。
 
 **页面编辑权限（#1604）**：编辑已有宏内容只对能编辑宿主页面的人开放。概念只有一个：`src/features/titleDraft/canEdit.ts` 的页面编辑权限，三态 yes／no／unknown，问的是宿主页面（或博客文章）的 id，不是宏内容自己的 id。
 - `inline-viewer`：每次页面加载问一次（有缓存的 yes 也问，同步间隔内也问）；同一页面的多个宏、后台同步和 Connect MCP 按钮测试共用这一次请求（Web Lock + 本次加载的答案，`zenuml.canEditPage:` 前缀）。Edit（行内与 More 里的）、内联改名和同步状态都跟随这一次的答案：上次加载缓存的 yes 先立即显示 Edit，再跟随新答案；新答案 no 时 Edit 与改名在同一视图里消失并替换缓存的 yes；无 accountId（匿名）时不显示；检查失败（unknown）照常显示。没有缓存时 Edit 最多等 1.5 秒；之后显示，但答案未返回时点击 Edit 或改名会等答案：yes 或检查失败打开，no 移除按钮并显示 "You don't have permission to edit this page…"，读者不会因答案未返回而打开编辑器。

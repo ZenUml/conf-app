@@ -582,7 +582,7 @@ export type FeedbackDismissReason = "close_button" | "cancel_button" | "escape";
 export type FeedbackHandoffOutcome = "opened" | "blocked" | "failed";
 
 export type AnalyticsEventName =
-  // Document review: explicit user actions and comparison/restore outcomes.
+  // DSL and OpenAPI review: explicit user actions and comparison/restore outcomes.
   | "diff_review_opened"
   | "diff_review_navigated"
   | "diff_review_closed"

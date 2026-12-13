@@ -14,6 +14,7 @@ import { isValidCustomContentId } from '@/utils/customContentId';
 import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter } from '@/model/SnapshotAttachment';
 import type { AttachmentWriteProgress } from '@/model/Attachment';
 import { getEditorMutationSummary } from '@/utils/analytics/editorMutationTelemetry';
+import type { PublishReview } from '@/utils/analytics/types';
 import { markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
@@ -51,7 +52,7 @@ export class InvalidSavedContentIdError extends Error {
   }
 }
 
-export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = globals.apWrapper): Promise<string> {
+export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = globals.apWrapper, review?: PublishReview): Promise<string> {
   // ZEN-1170 Defect 1: refuse to save when the editor was mounted with a
   // failed legacy-content-property load. Saving would create fresh custom
   // content and (via writeback) repoint the macro XML, hiding the legacy
@@ -147,6 +148,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
         operation_mode: "edit",
         save_duration_ms,
         ...getEditorMutationSummary(),
+        ...review,
         ...savedIdProps,
       });
     }

@@ -49,6 +49,7 @@ import CodeDiff from '@/components/CodeDiff/CodeDiff.vue'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import type { AnalyticsEventName, MacroTypeValue } from '@/utils/analytics/catalog'
 import type { AnalyticsProperties } from '@/utils/analytics/types'
+import { DiagramType } from '@/model/Diagram/Diagram'
 import DiscardDialog from './DiscardDialog.vue'
 import { compare, restorePatch, sameSnapshot, snapshot, summary,
   type Comparison, type ReviewKey, type ReviewTab, type Snapshot } from './document'
@@ -96,10 +97,14 @@ function metrics() {
     diff_reviewed: !!reviewed && sameSnapshot(reviewed, props.diagram),
   }
 }
+function reviewType(type: ReviewKey | undefined) {
+  return type === DiagramType.OpenApi ? 'openapi' : type
+}
 function track(event: Extract<AnalyticsEventName, `diff_${string}`>, extra: Partial<AnalyticsProperties> = {}) {
   trackAnalyticsEvent(event, {
-    feature_area: 'diff_viewer', surface: 'editor', macro_type: props.diagram.diagramType as MacroTypeValue,
-    ...metrics(), diff_review_type: tab.value?.key, diff_tab_change_count: tab.value?.count ?? undefined,
+    feature_area: 'diff_viewer', surface: 'editor',
+    macro_type: props.diagram.diagramType === DiagramType.OpenApi ? 'openapi' : props.diagram.diagramType as MacroTypeValue,
+    ...metrics(), diff_review_type: reviewType(tab.value?.key), diff_tab_change_count: tab.value?.count ?? undefined,
     ...extra,
   })
 }

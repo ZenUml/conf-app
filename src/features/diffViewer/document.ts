@@ -10,7 +10,10 @@ export const sources = [
   { type: DiagramType.Markdown, field: 'markdownCode', label: 'Markdown' },
 ] as const
 
-type Source = typeof sources[number]
+// OpenAPI owns a separate editor. It shares the persisted 'code' field with
+// Sequence, but never shares its tabs or their change counts.
+const openApi = { type: DiagramType.OpenApi, field: 'code', label: 'OpenAPI' } as const
+type Source = typeof sources[number] | typeof openApi
 export type ReviewKey = Source['type'] | 'properties'
 export type Snapshot = Pick<Diagram, Source['field'] | 'title' | 'diagramType'>
 
@@ -29,6 +32,7 @@ export function sameSnapshot(a: Snapshot, b: Snapshot) {
 }
 
 export function restorePatch(saved: Snapshot, key: ReviewKey | 'all'): Partial<Snapshot> {
+  if (saved.diagramType === DiagramType.OpenApi) return { code: saved.code, title: saved.title }
   if (key === 'all') return snapshot(saved)
   if (key === 'properties') return { title: saved.title, diagramType: saved.diagramType }
   const source = sources.find(s => s.type === key)!
@@ -94,7 +98,8 @@ function propertyTab(key: ReviewKey, label: string, changes: string[][]): Review
 
 export function compare(saved: Snapshot, current: Snapshot): Comparison {
   const tabs: ReviewTab[] = []
-  for (const source of sources) {
+  const isOpenApi = saved.diagramType === DiagramType.OpenApi
+  for (const source of isOpenApi ? [openApi] : sources) {
     if (saved[source.field] === current[source.field]) continue
     const tab = sourceTab(source, saved, current)
     if (tab) tabs.push(tab)
@@ -102,7 +107,9 @@ export function compare(saved: Snapshot, current: Snapshot): Comparison {
   const changedSources = tabs.length
   const changedProperties: string[] = []
   const properties: string[][] = []
-  if ((saved.title ?? '') !== (current.title ?? '')) {
+  // Swagger mirrors info.title into the header. Count the source edit once.
+  // Invalid specs can still have an independently edited document title.
+  if ((!isOpenApi || !changedSources) && (saved.title ?? '') !== (current.title ?? '')) {
     changedProperties.push('title')
     properties.push([saved, current].map(d => 'Title: ' + (d.title || '(untitled)')))
   }

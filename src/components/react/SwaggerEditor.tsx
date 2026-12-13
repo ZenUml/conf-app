@@ -1,15 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import Header from "@/components/react/Header";
+import Header, { type OpenApiDocumentProps } from "@/components/react/Header";
 import { OpenApiRepairSuggestion } from '@/features/autoRepair/OpenApiRepairSurfaces';
 import AIChatPanel from "@/components/react/AIChatPanel";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import store from "@/model/store2";
 import "@/assets/code-panel-toggle.css";
 
-interface Props {
-  saveAndExit: VoidFunction;
-}
-const Component = ({ saveAndExit }: Props) => {
+const Component = (documentProps: OpenApiDocumentProps) => {
   const [showAIChat, setShowAIChat] = useState(false);
   const [codePanelOpen, setCodePanelOpen] = useState(true);
   const [chatCodeOpen, setChatCodeOpen] = useState(false);
@@ -122,7 +119,7 @@ const Component = ({ saveAndExit }: Props) => {
     <div style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <div style={{ flexShrink: 0 }}>
         <Header
-          saveAndExit={saveAndExit}
+          {...documentProps}
           aiChatOpen={showAIChat}
           onToggleAiChat={toggleAIChat}
         />

@@ -134,6 +134,9 @@ export type RepairSyntaxErrorKind =
   | 'plantuml_frame'
   | 'other';
 
+/** Sent with macro_save_succeeded for reviewed DSLs and standalone OpenAPI. */
+export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
+
 export type AnalyticsProperties = {
   // Document diff. Track bounded actions and counts only, never diagram text,
   // names, property values or local draft identifiers.

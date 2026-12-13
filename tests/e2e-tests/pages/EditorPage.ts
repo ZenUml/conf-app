@@ -31,15 +31,12 @@ export class ConfluenceEditorPage {
     return this.page.locator('[data-test-id="editor-title"]');
   }
 
-  /**
-   * Returns the macro browser dialog's search combobox.
-   * Atlassian renamed the dialog from "Browse" in recent editor updates.
-   * Falls back to any visible dialog containing a combobox.
-   */
-  private insertBrowserCombobox() {
-    // Try the known dialog names first (Browse, Insert, Element browser)
-    const namedDialog = this.page.getByRole('dialog', { name: /Browse|Insert|Element/i });
-    return namedDialog.getByRole('combobox').first();
+  /** Both Confluence macro pickers, scoped to their dialog to avoid the global search. */
+  insertBrowserSearch() {
+    const dialog = this.page.getByRole('dialog', { name: /Browse|Insert|Element/i });
+    return dialog.getByRole('combobox')
+      .or(dialog.getByRole('textbox', { name: 'Search all elements', exact: true }))
+      .first();
   }
 
   /**
@@ -173,10 +170,10 @@ export class ConfluenceEditorPage {
   }
 
   /**
-   * Opens the Insert elements popup and ensures the search combobox is visible.
+   * Opens the Insert elements popup and ensures the search field is visible.
    *
    * Strategy: Click the toolbar's Insert elements (+) button, then check if the
-   * search combobox appeared. Falls back to clicking "More elements" at the bottom
+   * search field appeared. Falls back to clicking "More elements" at the bottom
    * of the editor quick-insert bar.
    */
   /** Diagnostic helper: log visible dialogs and popups on the page */
@@ -228,12 +225,12 @@ export class ConfluenceEditorPage {
       await toolbarInsert.click();
       console.log(`  [debug] clickInsertElements: clicked toolbar "+" button`);
 
-      const combobox = await this.waitForBrowseCombobox(3000);
-      if (combobox) {
-        console.log(`  [debug] clickInsertElements: combobox ready via toolbar [${Date.now() - t0}ms]`);
+      const searchReady = await this.waitForBrowseSearch(3000);
+      if (searchReady) {
+        console.log(`  [debug] clickInsertElements: search field ready via toolbar [${Date.now() - t0}ms]`);
         return;
       }
-      console.log(`  [debug] clickInsertElements: toolbar "+" didn't open combobox, trying slash menu`);
+      console.log(`  [debug] clickInsertElements: toolbar "+" didn't open search field, trying slash menu`);
     }
 
     // ── Strategy 2: Slash menu "/" → "View more" (2 attempts) ──
@@ -252,15 +249,15 @@ export class ConfluenceEditorPage {
         .or(this.page.getByRole('listbox').getByRole('button', { name: /^View (?:more|all)$/i }))
         .first();
       await viewMore
-        .or(this.insertBrowserCombobox().first())
+        .or(this.insertBrowserSearch())
         .first()
         .waitFor({ state: 'visible', timeout: SLASH_MENU_OPEN_MS })
         .catch(() => {});
 
       // Check if the macro browser opened directly
-      const directCombobox = await this.waitForBrowseCombobox(500);
-      if (directCombobox) {
-        console.log(`  [debug] clickInsertElements[${attempt}]: combobox ready (immediate) [${Date.now() - at0}ms]`);
+      const directSearch = await this.waitForBrowseSearch(500);
+      if (directSearch) {
+        console.log(`  [debug] clickInsertElements[${attempt}]: search field ready (immediate) [${Date.now() - at0}ms]`);
         return;
       }
 
@@ -271,10 +268,10 @@ export class ConfluenceEditorPage {
         await viewMore.click();
         console.log(`  [debug] clickInsertElements[${attempt}]: clicked View more`);
 
-        const combobox = await this.waitForBrowseCombobox(3000);
+        const searchReady = await this.waitForBrowseSearch(3000);
         await this.logPageState(`after-viewmore[${attempt}]`);
-        if (combobox) {
-          console.log(`  [debug] clickInsertElements[${attempt}]: combobox ready [${Date.now() - at0}ms]`);
+        if (searchReady) {
+          console.log(`  [debug] clickInsertElements[${attempt}]: search field ready [${Date.now() - at0}ms]`);
           return;
         }
       } else {
@@ -299,9 +296,9 @@ export class ConfluenceEditorPage {
       await moreElements.click();
       console.log(`  [debug] clickInsertElements: clicked "More elements" button`);
 
-      const combobox = await this.waitForBrowseCombobox(5000);
-      if (combobox) {
-        console.log(`  [debug] clickInsertElements: combobox ready via More elements [${Date.now() - t0}ms]`);
+      const searchReady = await this.waitForBrowseSearch(5000);
+      if (searchReady) {
+        console.log(`  [debug] clickInsertElements: search field ready via More elements [${Date.now() - t0}ms]`);
         return;
       }
     }
@@ -312,20 +309,20 @@ export class ConfluenceEditorPage {
     } catch { /* ignore */ }
     await this.logPageState('all-strategies-failed');
 
-    // Final attempt: wait longer for any combobox
-    console.log('  [debug] clickInsertElements: final wait for any combobox (10s)');
-    const finalCombobox = await this.waitForBrowseCombobox(10000);
-    if (!finalCombobox) {
+    // Final attempt: wait longer for the search field
+    console.log('  [debug] clickInsertElements: final wait for the search field (10s)');
+    const finalSearch = await this.waitForBrowseSearch(10000);
+    if (!finalSearch) {
       throw new Error('clickInsertElements: could not open element browser after all strategies');
     }
-    console.log(`  [debug] clickInsertElements: combobox ready (final) [${Date.now() - t0}ms]`);
+    console.log(`  [debug] clickInsertElements: search field ready (final) [${Date.now() - t0}ms]`);
   }
 
-  /** Wait for the element browser combobox to appear. Returns true if found. */
-  private async waitForBrowseCombobox(timeout: number): Promise<boolean> {
-    // Try the named dialog combobox first
-    const insertCombobox = this.insertBrowserCombobox();
-    const found = await insertCombobox.first()
+  /** Wait for the element browser search field to appear. Returns true if found. */
+  private async waitForBrowseSearch(timeout: number): Promise<boolean> {
+    // Try the named dialog search field first
+    const searchField = this.insertBrowserSearch();
+    const found = await searchField
       .waitFor({ state: 'visible', timeout })
       .then(() => true)
       .catch(() => false);
@@ -346,13 +343,13 @@ export class ConfluenceEditorPage {
    * Never append "lite" to the search — it returns no results.
    */
   async searchAndSelectMacro(searchTerm: string, macroName: string): Promise<void> {
-    // Find the combobox in the macro browser dialog
-    const insertCombobox = this.insertBrowserCombobox();
-    const isVisible = await insertCombobox.first().isVisible({ timeout: 3000 }).catch(() => false);
+    // Find the search field in the macro browser dialog
+    const searchField = this.insertBrowserSearch();
+    const isVisible = await searchField.isVisible({ timeout: 3000 }).catch(() => false);
     if (isVisible) {
-      await insertCombobox.first().click();
-      await insertCombobox.first().fill(searchTerm);
-      console.log(`  [debug] Typed "${searchTerm}" into Insert elements combobox`);
+      await searchField.click();
+      await searchField.fill(searchTerm);
+      console.log(`  [debug] Typed "${searchTerm}" into Insert elements search field`);
     } else {
       // Fallback: try any visible dialog's combobox
       const fallback = this.page.locator('[role="dialog"]:visible').getByRole('combobox').first();
@@ -361,7 +358,7 @@ export class ConfluenceEditorPage {
         await fallback.fill(searchTerm);
         console.log(`  [debug] Typed "${searchTerm}" into fallback dialog combobox`);
       } else {
-        console.warn(`  [debug] No Insert elements combobox found for search "${searchTerm}"`);
+        console.warn(`  [debug] No Insert elements search field found for search "${searchTerm}"`);
       }
     }
 
@@ -396,12 +393,12 @@ export class ConfluenceEditorPage {
       .waitFor({ state: 'visible', timeout: 8000 })
       .then(() => true, () => false);
     if (!found && isVisible) {
-      // The Browse dialog can still be initialising when its combobox first
+      // The Browse dialog can still be initialising when its search field first
       // shows; a query typed then is dropped and the list stays unfiltered.
       // Type it again now that the list has rendered.
       console.log(`  [debug] "${macroName}" not listed; re-typing "${searchTerm}"`);
-      await insertCombobox.first().fill('');
-      await insertCombobox.first().fill(searchTerm);
+      await searchField.fill('');
+      await searchField.fill(searchTerm);
       found = await option.first()
         .waitFor({ state: 'visible', timeout: 8000 })
         .then(() => true, () => false);

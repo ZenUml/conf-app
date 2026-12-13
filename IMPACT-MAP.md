@@ -69,7 +69,7 @@
 | SP | `source-panel` — 只读源码面板 | 通用查看器的独立源码面板；与可编辑源代码区分开。 | [src/components/Viewer/ViewSourcePanel.vue:1](src/components/Viewer/ViewSourcePanel.vue#L1) |
 | SEP | `syntax-error-panel` — 语法诊断面板 | 错误展示、修复入口与异种 DSL 提示所在区域。 | [src/components/SyntaxErrorBox.vue:29](src/components/SyntaxErrorBox.vue#L29) |
 | ACP | `ai-chat-panel` — AI Chat 侧栏 | Vue/React 两个宿主实现；与 Diagramly Aide 分开。 | [src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243) |
-| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 旧修复流的差异、逐行选择、修改和应用界面。 | [src/components/AIRepair.vue:56](src/components/AIRepair.vue#L56) |
+| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 只读双栏源码差异、逐处定位与整份修复应用。 | [src/components/CodeDiff/CodeDiff.vue:7](src/components/CodeDiff/CodeDiff.vue#L7) |
 | EX | `export-workspace` — PNG 导出工作区 | 预览、背景、标注、水印、下载与剪贴板。 | [src/components/ExportModal/ExportWorkspace.vue:2](src/components/ExportModal/ExportWorkspace.vue#L2) |
 | CMD | `connect-mcp-dialog` — Connect MCP 设置框 | 复制 MCP 接入命令、URL 和带上下文的 prompt。 | [src/components/AgentLink/ConnectMcpDialog.vue:1](src/components/AgentLink/ConnectMcpDialog.vue#L1) |
 | RC | `fullscreen-recovery` — Fullscreen 恢复申请界面 | 申请、开启临时访问、剩余期限与后续请求；嵌套于 FV 的 RecoveryHost 或 PU 的 fullscreen_request 视图，Lite 独立策略。 | [src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1) |
@@ -111,7 +111,7 @@
 | [F04 复制后的独立性](#f04) | · | · | G | G | · | · | · | · | · | · | · | · | · |
 | [F05 文字图表类型切换](#f05) | · | · | ● | ● | · | · | · | · | · | · | · | · | · |
 | [F06 源码编辑体验](#f06) | · | · | ● | ● | · | · | · | · | · | · | · | · | · |
-| [F07 编辑预览布局](#f07) | · | · | ● | ● | · | · | · | · | · | · | · | · | · |
+| [F07 编辑预览布局](#f07) | · | · | ● | ● | · | ● | · | · | · | · | · | · | · |
 | [F08 Starter templates](#f08) | · | · | ↗ | ↗ | · | · | · | · | · | ● | · | · | · |
 | [F09 标题与自动标题](#f09) | · | · | G | G | G | G | · | · | · | · | · | · | · |
 | [F10 查看器内重命名](#f10) | · | G | · | · | · | · | · | · | · | · | · | · | · |
@@ -120,7 +120,7 @@
 | [F13 关闭保护与刷盘](#f13) | · | · | A | A | G | A | · | G | · | · | · | · | · |
 | [F14 语法诊断](#f14) | · | · | ● | ● | · | ● | · | · | · | · | ● | · | · |
 | [F15 异种 DSL 纠正](#f15) | · | · | G | G | · | · | · | · | · | · | G | · | · |
-| [F16 AI 语法修复](#f16) | · | · | G | G | · | G | · | · | · | · | ↗ | G | ● |
+| [F16 AI 语法修复](#f16) | · | · | G | G | · | G | · | · | · | · | ↗ | · | ● |
 | [F17 AI 修改宏内容](#f17) | · | · | G | G | · | G | · | · | · | · | · | ● | · |
 | [F18 AI 变更审阅与撤销](#f18) | · | · | G | G | · | G | · | · | · | · | · | ● | · |
 | [F19 API 规范编辑](#f19) | · | · | · | · | · | ● | ● | · | · | · | · | · | · |
@@ -363,9 +363,11 @@
 
 **能力**：源码与预览分栏、拖拽宽度、收起/恢复代码和 AI 侧栏。
 
-**交互面**：`editor` ●；`fullscreen-editor` ●。
+**交互面**：`editor` ●；`fullscreen-editor` ●；`openapi-editor` ●。
 
-**契约与边界**：Workspace 同时组织 Editor 和 DiagramPortal；AI Chat 打开后调整代码可见性。布局状态影响编辑体验，不改变持久化图表正文。
+**契约与边界**：文字编辑器和 Swagger 左下角的箭头可收起和恢复源码。错误栏最小化时，箭头位于红色警告按钮上方。Swagger 单独记住当前编辑器和 AI Chat 的代码可见性，切换时保留同一个编辑器实例。布局状态不改变持久化图表正文。**验证状态**：Diagramly 开发环境实测新建和编辑已有 OpenAPI 宏的源码收起、恢复及与警告按钮的布局。AI Chat 独立状态由组件测试覆盖。
+
+**布局证据**：[src/components/Workspace.vue:526](src/components/Workspace.vue#L526)、[src/components/react/SwaggerEditor.tsx:49](src/components/react/SwaggerEditor.tsx#L49)、[src/components/react/SwaggerEditor.tsx:168](src/components/react/SwaggerEditor.tsx#L168)。
 
 **代码证据**：[src/components/Workspace.vue:35](src/components/Workspace.vue#L35)；[src/components/Workspace.vue:101](src/components/Workspace.vue#L101)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/Workspace.vue:215](src/components/Workspace.vue#L215)。
 
@@ -442,7 +444,7 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●；`openapi-editor` ●；`syntax-error-panel` ●；`external-agent` G。
 
-**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 使用规范检查。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
+**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认展开，最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：Diagramly 开发环境观察到 Mermaid 和 OpenAPI 最小化效果，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
 
 **代码证据**：[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/SyntaxErrorBox.vue:40](src/components/SyntaxErrorBox.vue#L40)；[functions/agent-link/parseDsl.ts:13](functions/agent-link/parseDsl.ts#L13)；[functions/agent-link/parseDsl.ts:69](functions/agent-link/parseDsl.ts#L69)。
 
@@ -462,11 +464,13 @@
 
 **能力**：持续语法错误触发 AI 修复，并让用户审阅和应用结果。
 
-**交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`syntax-error-panel` ↗；`ai-chat-panel` G；`ai-repair-dialog` ●。
+**交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`syntax-error-panel` ↗；`ai-repair-dialog` ●。
 
-**契约与边界**：支持 ZenUML/Mermaid/PlantUML/OpenAPI。ai-chat-enabled 与 ai-chat-repair-enabled 决定是否转入 Chat；否则 ai-repair-enabled 可走旧 Repair。旧框支持逐行接受、手改、加强修复和应用。Graph、Markdown、AsyncAPI Studio 没有这条接线。
+**契约与边界**：ZenUML、Mermaid、PlantUML 和 OpenAPI 共用 `ai-repair-enabled`。错误持续后可以手动请求。粘贴至少 10 行或 500 个字符且自动修复偏好开启时，当前版本最多自动请求一次。偏好默认开启，可在 Help 旁的设置里关闭。请求会向现有修复服务发送当前源码和错误。错误栏直接启动修复，AI Chat 仍有独立入口。Graph、Markdown 和 AsyncAPI Studio 不接入。
 
-**代码证据**：[src/components/SyntaxErrorBox.vue:101](src/components/SyntaxErrorBox.vue#L101)；[src/components/SyntaxErrorBox.vue:141](src/components/SyntaxErrorBox.vue#L141)；[src/components/AIRepair.vue:56](src/components/AIRepair.vue#L56)；[src/components/AIRepair.vue:407](src/components/AIRepair.vue#L407)；[src/forge-swagger-editor.ts:393](src/forge-swagger-editor.ts#L393)。
+候选通过校验并渲染后展示预览。用户可忽略、查看双栏源码差异或明确应用。应用后可撤销，发布另行操作。继续编辑、切换图表类型或更换文档会丢弃过期结果。**验证状态**：Diagramly 开发环境观察到 Mermaid 与 OpenAPI 候选和差异。编辑冲突与迟到响应由单元测试覆盖。未在各变体实测所有图种。
+
+**代码证据**：[src/components/Editor/Editor.vue:84](src/components/Editor/Editor.vue#L84)、[src/forge-swagger-editor.ts:444](src/forge-swagger-editor.ts#L444)、[src/features/autoRepair/session.ts:128](src/features/autoRepair/session.ts#L128)、[src/features/autoRepair/RepairSuggestion.vue:6](src/features/autoRepair/RepairSuggestion.vue#L6)、[src/components/SyntaxErrorBox.vue:32](src/components/SyntaxErrorBox.vue#L32)。
 
 <a id="f17"></a>
 ### F17 · AI 修改宏内容 — `ai-chat`

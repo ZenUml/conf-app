@@ -140,7 +140,12 @@ export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_ch
 export type AnalyticsProperties = {
   // Document diff. Track bounded actions and counts only, never diagram text,
   // names, property values or local draft identifiers.
+  /** The specific version submitted for publishing was reviewed. */
   diff_reviewed?: boolean;
+  /** Terminal edit session only. Omitted unless a reviewable change existed. */
+  diff_review_used?: boolean;
+  /** At least one discard succeeded during the same eligible edit session. */
+  diff_discarded?: boolean;
   diff_change_count?: number;
   diff_tab_count?: number;
   diff_review_type?: MacroTypeValue | "properties";

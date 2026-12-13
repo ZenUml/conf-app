@@ -47,6 +47,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import CodeDiff from '@/components/CodeDiff/CodeDiff.vue'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { getEditJourneyId, noteDocumentReview } from '@/utils/journeyTracking'
 import type { AnalyticsEventName, MacroTypeValue } from '@/utils/analytics/catalog'
 import type { AnalyticsProperties } from '@/utils/analytics/types'
 import { DiagramType } from '@/model/Diagram/Diagram'
@@ -100,10 +101,12 @@ function metrics() {
 function reviewType(type: ReviewKey | undefined) {
   return type === DiagramType.OpenApi ? 'openapi' : type
 }
+const macroType = computed(() => props.diagram.diagramType === DiagramType.OpenApi
+  ? 'openapi' : props.diagram.diagramType as MacroTypeValue)
 function track(event: Extract<AnalyticsEventName, `diff_${string}`>, extra: Partial<AnalyticsProperties> = {}) {
   trackAnalyticsEvent(event, {
     feature_area: 'diff_viewer', surface: 'editor',
-    macro_type: props.diagram.diagramType === DiagramType.OpenApi ? 'openapi' : props.diagram.diagramType as MacroTypeValue,
+    macro_type: macroType.value, journey_id: getEditJourneyId(),
     ...metrics(), diff_review_type: reviewType(tab.value?.key), diff_tab_change_count: tab.value?.count ?? undefined,
     ...extra,
   })
@@ -113,6 +116,7 @@ function calculate() {
   pending.value = false
   compared = snapshot(props.diagram)
   result.value = props.baseline ? compare(props.baseline, compared) : undefined
+  if (!props.isNew && result.value?.tabs.length) noteDocumentReview('available', macroType.value)
   if (result.value?.count === null && !failureReported) {
     track('diff_comparison_failed', { diff_failure_kind: 'comparison_limit' })
     failureReported = true
@@ -139,6 +143,7 @@ function open() {
   reviewed = compared
   viewing.value = true
   openedAt = Date.now()
+  noteDocumentReview('opened', macroType.value)
   track('diff_review_opened', { entry_point: 'editor_document_status' })
 }
 function close(source: 'back' | 'escape' | 'close' | 'discard' | 'publish') {
@@ -186,6 +191,7 @@ function discard(scope: 'current_type' | 'all') {
     track('diff_discard_failed', { ...facts, diff_failure_kind: 'draft_update_failed' })
     return
   }
+  noteDocumentReview('discarded', macroType.value)
   track('diff_discard_succeeded', { ...facts, diff_remaining_count: remaining.count ?? undefined })
   close('discard')
 }

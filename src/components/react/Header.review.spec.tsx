@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from './Header'
 import EventBus from '@/EventBus'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
+import { startEditJourney, endEditJourney } from '@/utils/journeyTracking'
 import { loadDraft, saveDraft, clearDraft, getCachedCloudId } from '@/utils/draftStore'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import store from '@/model/store2'
@@ -59,6 +60,7 @@ describe('OpenAPI saved-document review', () => {
   })
 
   afterEach(async () => {
+    endEditJourney('cancelled')
     act(() => root.unmount())
     container.remove()
     HTMLDialogElement.prototype.showModal = show
@@ -69,6 +71,7 @@ describe('OpenAPI saved-document review', () => {
   })
 
   it('keeps the original baseline through draft restore and cancels pending writes on discard', async () => {
+    const journey = startEditJourney('api', 'dialog', { macroType: 'openapi', operationMode: 'edit' })
     expect(status()).toBe('No changes')
     const draft = { code: edited, title: 'Sales', savedAt: Date.now() }
     await saveDraft(scope, draft)
@@ -78,7 +81,7 @@ describe('OpenAPI saved-document review', () => {
     expect(document.querySelector('.review-tabs')).toBeNull()
     expect(document.querySelector('[data-testid="code-diff-left-pane"]')?.textContent).toContain('Orders')
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('diff_review_opened', expect.objectContaining({
-      macro_type: 'openapi', diff_review_type: 'openapi', diff_change_count: 1,
+      macro_type: 'openapi', diff_review_type: 'openapi', diff_change_count: 1, journey_id: journey,
     }))
     await click('.discard-action')
     await click('dialog .danger')
@@ -86,6 +89,10 @@ describe('OpenAPI saved-document review', () => {
     expect(status()).toBe('No changes')
     expect(await loadDraft(scope)).toBeNull()
     expect(save).not.toHaveBeenCalled()
+    endEditJourney('cancelled')
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('macro_authoring_ended', expect.objectContaining({
+      journey_id: journey, diff_review_used: true, diff_discarded: true, authoring_outcome: 'cancelled',
+    }))
   })
 
   it('leaves a newer draft in another window untouched when discard cannot safely clear storage', async () => {

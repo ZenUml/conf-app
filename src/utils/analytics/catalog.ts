@@ -706,6 +706,8 @@ export type AnalyticsEventName =
   // They are present only where the editor-mutation session runs (the
   // sequence/mermaid/plantuml CodeMirror editor); graph/openapi/embed have no
   // input hook yet, so ABSENT means "not instrumented", never "no input".
+  // For edits with reviewable changes, diff_review_used and diff_discarded
+  // describe the whole journey, including sessions closed without publishing.
   | "macro_authoring_ended"
   // Fires when the shared DSL editor's selected type tab changes. `from` and
   // `to` capture the observed UI action; `macro_type` repeats the destination

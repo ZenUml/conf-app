@@ -246,9 +246,11 @@ export class ConfluenceEditorPage {
       console.log(`  [debug] clickInsertElements[${attempt}]: typing "/" to open slash menu`);
       await editorEl.pressSequentially('/');
 
-      // The slash menu is open when either its "View more" button or the
-      // macro browser's combobox shows.
-      const viewMore = this.page.getByRole('button', { name: /View more|View all/i }).last();
+      // The slash menu renders this button either as an option or outside
+      // the listbox. A page-wide "View all" match also hits View all comments.
+      const viewMore = this.page.locator('button[aria-label="View all elements"]:visible')
+        .or(this.page.getByRole('listbox').getByRole('button', { name: /^View (?:more|all)$/i }))
+        .first();
       await viewMore
         .or(this.insertBrowserCombobox().first())
         .first()

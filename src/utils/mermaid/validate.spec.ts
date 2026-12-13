@@ -13,6 +13,27 @@ import { validateMermaidSyntax } from './validate';
 
 const NBSP = '\u00A0';
 
+describe('Mermaid sequence errors in pasted code', () => {
+  it('uses the editor line in both the error bar and marker after comment lines', async () => {
+    const lines = ['sequenceDiagram', '    participant API', '    participant Database']
+    for (let batch = 1; batch <= 4; batch++) {
+      lines.push(`    %% Batch ${batch}`, '    API->>Database: Reserve items',
+        `    Database-->>API${batch === 4 ? '' : ':'} Batch ${batch} reserved`)
+    }
+    const broken = lines.length
+    lines.push('    API->>Database: Check')
+    const result = await validateMermaidSyntax(lines.join('\n'))
+    expect(result.error).toContain(`Parse error on line ${broken}:`)
+    expect(result.location).toMatchObject({ startLine: broken, endLine: broken, endCol: lines[broken - 1].length + 1 })
+  })
+
+  it('keeps a short error on the correct row, even if its excerpt spans two rows', async () => {
+    const result = await validateMermaidSyntax('sequenceDiagram\n%% note\nA->>B Hello\nB-->>A: test')
+    expect(result.error).toContain('Parse error on line 3:')
+    expect(result.location).toMatchObject({ startLine: 3, endLine: 3, endCol: 12 })
+  })
+})
+
 // Mermaid's newer Langium grammars (pie, gitGraph, radar-beta,
 // architecture-beta, packet-beta) reject U+00A0 as an unrecognised character;
 // the older Jison ones (flowchart, sequenceDiagram, …) tolerate it. Rich-text

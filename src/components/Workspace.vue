@@ -59,7 +59,8 @@
             </div>
           </div>
           <div id="workspace-right" class="diagram min-w-0 overflow-auto" style="overflow: auto;">
-            <DiagramPortal :hide-header="true" />
+            <RepairSuggestion v-if="repairSession.state.candidate" />
+            <DiagramPortal v-else :hide-header="true" />
           </div>
         </div>
         <!-- MCP promo, new diagram (useEditorMcpPromo): over the preview
@@ -140,6 +141,8 @@
   import MermaidInlineIntro from '@/features/mermaidInlineIntro/MermaidInlineIntro.vue'
   import { useMermaidInlineIntro } from '@/features/mermaidInlineIntro/useMermaidInlineIntro'
   import SyntaxErrorBox from '@/components/SyntaxErrorBox.vue'
+  import RepairSuggestion from '@/features/autoRepair/RepairSuggestion.vue'
+  import { getRepairSession } from '@/features/autoRepair/session'
   import ForeignDialectHint from '@/components/ForeignDialectHint.vue'
   import AIChatPanel from '@/components/AIChat/AIChatPanel.vue'
   import ChevronDoubleLeftIcon from '@heroicons/vue/24/outline/ChevronDoubleLeftIcon'
@@ -148,7 +151,7 @@
   import type { CodePanelToggleTrigger } from '@/utils/analytics/catalog'
   import { DiagramType } from '@/model/Diagram/Diagram'
   import { getCodeFromDiagram, getStoreUpdateAction } from '@/model/Diagram/DiagramTypeConfig'
-  import { computed, inject, ref } from 'vue'
+  import { computed, inject, ref, onBeforeUnmount } from 'vue'
   import { useStore } from 'vuex'
   import { editorPaywallContinued } from '@/utils/paywall/editorContinueContext'
   import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
@@ -189,6 +192,8 @@
     provide: { [MERMAID_INLINE_EDIT_SURFACE]: true },
     setup() {
       const store = useStore()
+      const repairSession = getRepairSession(store)
+      onBeforeUnmount(() => repairSession.dispose())
       // Here rather than in data(): the promo needs them to tell whether it is
       // on screen. Starter gallery open is emitted by Header.
       const showAIChat = ref(false)
@@ -214,6 +219,7 @@
       // editor's feedback button also sits: lift the button above the card.
       const mcpNewCardFeedbackClearance = useFeedbackClearance()
       return {
+        repairSession,
         workspaceRoot,
         mermaidIntro,
         mcpNewCardFeedbackClearance,
@@ -435,6 +441,7 @@
       Header,
       Editor,
       SyntaxErrorBox,
+      RepairSuggestion,
       ForeignDialectHint,
       AIChatPanel,
       ChevronDoubleLeftIcon,
@@ -511,6 +518,18 @@
    paints the editor background, leaving a bare strip under the dark theme. */
 .code-pane-scroll .cm-content {
   padding-bottom: 36px;
+}
+
+/* Stack the two controls over the source. Extra scroll room belongs to the
+   editor text, never to a full-width footer under the workspace. */
+.workspace-container:has(.error-restore-slot) .code-panel-toggle {
+  bottom: 44px;
+}
+.workspace-container:has(.error-restore-slot) .code-pane-scroll .cm-content {
+  padding-bottom: 72px;
+}
+.workspace-container:has(.error-restore-slot) .editor-mcp-tip-dock {
+  padding-bottom: 80px;
 }
 
 /* The code panel's toggle. A quiet square that sits in the panel's corner in

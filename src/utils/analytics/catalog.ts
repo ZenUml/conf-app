@@ -901,6 +901,24 @@ export type AnalyticsEventName =
   | "ai_repair_failed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
+  // Pasted-code repair funnel. Eligible is recorded once per qualifying real
+  // paste, including preference/flag-off cases. Existing lifecycle events carry
+  // repair_trigger + repair_session_id; succeeded now means validated preview
+  // ready, not merely a COMPLETED backend job. No source, prompt, error text,
+  // source hashes or backend job identifiers may be sent.
+  | "ai_repair_paste_eligible"
+  | "ai_repair_suggestion_shown"
+  | "ai_repair_cancelled"
+  | "ai_repair_diff_opened"
+  | "ai_repair_diff_navigated"
+  | "ai_repair_undone"
+  | "ai_repair_auto_setting_changed"
+  // Error-bar details: opened distinguishes default display from restore;
+  // minimized is explicit intent. Copy reports one terminal outcome per click,
+  // distinguishing error-only text from an AI prompt with the full matching DSL.
+  | "syntax_error_details_opened"
+  | "syntax_error_details_minimized"
+  | "syntax_error_copied"
   // Fullscreen Mermaid Magic: requested on manual click or automatic default,
   // succeeded only after the prepared SVG is visible, failed on validation or
   // render rejection, restored on an explicit Original click. All use

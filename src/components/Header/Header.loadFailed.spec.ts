@@ -38,7 +38,7 @@ enableAutoUnmount(afterEach);
 const notice = () => document.querySelector<HTMLElement>('[data-zenuml-save-failure-notice]');
 const noticeButton = (text: string) =>
   [...(notice()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === text) as HTMLButtonElement;
-const publishButton = (w: ReturnType<typeof mount>) =>
+const publishButton = (w: ReturnType<typeof mount<any>>) =>
   w.find('[data-testid="publish-button"], button.publish-button, button[aria-label="Publish"]');
 
 describe('Header — the saved diagram could not be loaded (01.05)', () => {

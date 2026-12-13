@@ -52,6 +52,15 @@ body {
   overflow: hidden;
 }
 
+/* The host header already takes up its own flex row. Swagger's default
+   layout subtracts a second 51px toolbar and sizes Ace from the viewport,
+   leaving a gap below the split panes and clipping the last source lines. */
+.swagger-editor-workspace #swagger-editor .SplitPane,
+.swagger-editor-workspace #swagger-editor #editor-wrapper,
+.swagger-editor-workspace #swagger-editor #ace-editor {
+  height: 100% !important;
+}
+
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Pane1,
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Resizer {
   display: none !important;

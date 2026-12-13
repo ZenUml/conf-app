@@ -35,7 +35,8 @@ import uuidv4 from '@/utils/uuid';
 import { computed, createApp, defineComponent, h } from 'vue';
 import EditorMcpPromo from '@/components/AgentLink/EditorMcpPromo.vue';
 import SyntaxErrorBox from "@/components/SyntaxErrorBox.vue";
-import { validateOpenApiSpecForStore } from '@/utils/openapi/validate';
+import { validateOpenApiSpec } from '@/utils/openapi/validate';
+import { getRepairSession } from '@/features/autoRepair/session';
 import { debounce } from 'lodash';
 import { tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
@@ -82,12 +83,14 @@ let isDashboardEdit = false;
 // load cannot be saved at all (doc.loadError, Figma 01.05).
 let dashboardEditDocLoaded = false;
 
-const debouncedValidateOpenApi = debounce(async (spec: string) => {
+let openApiValidationRevision = 0;
+const debouncedValidateOpenApi = debounce(async (spec: string, revision: number) => {
   if (!spec) {
     store.dispatch('updateError', null);
     return;
   }
-  await validateOpenApiSpecForStore(spec, store, 'updateError');
+  const result = await validateOpenApiSpec(spec);
+  if (revision === openApiValidationRevision && store.state.diagram.code === spec) store.dispatch('updateError', result.error);
 }, 1000);
 
 let swaggerReactMounted = false;
@@ -425,9 +428,20 @@ async function initializeMacro() {
 
     // Initialize spec listeners for validation and store sync
     window.specListeners = window.specListeners || [];
+    let pastedInput: { text: string; before: string; at: number } | null = null;
+    document.getElementById('swagger-editor')?.addEventListener('paste', (event) => {
+      const paste = event as ClipboardEvent;
+      if (!paste.clipboardData || !(event.target as HTMLElement)?.closest('.ace_editor')) return;
+      pastedInput = { text: paste.clipboardData.getData('text/plain'), before: store.state.diagram.code || '', at: Date.now() };
+    }, true);
     window.specListeners.push((spec: string) => {
       store.dispatch('updateCode2', spec);
-      debouncedValidateOpenApi(spec);
+      openApiValidationRevision++;
+      store.dispatch('updateError', null);
+      debouncedValidateOpenApi(spec, openApiValidationRevision);
+      const paste = pastedInput;
+      pastedInput = null;
+      if (paste && Date.now() - paste.at < 1000 && paste.before !== spec) getRepairSession(store).recordPaste(paste.text);
     });
     store.dispatch('updateError', null);
     store.subscribe((mutation, state) => {
@@ -483,7 +497,7 @@ async function initializeMacro() {
     // Trigger initial validation after a short delay to ensure everything is set up
     setTimeout(() => {
       if (window.specContent) {
-        debouncedValidateOpenApi(window.specContent);
+        debouncedValidateOpenApi(window.specContent, openApiValidationRevision);
       }
     }, 300); // Using 300ms to ensure everything is properly set up
   };

@@ -330,6 +330,21 @@ export type AnalyticsProperties = {
   poll_interval_ms?: number;
   timeout_budget_ms?: number;
   poll_count?: number;
+  /** Pasted-code repair experiment; opaque client id, never the backend job id. */
+  repair_session_id?: string;
+  repair_trigger?: 'manual' | 'paste';
+  repair_source_revision?: number;
+  auto_repair_enabled?: boolean;
+  repair_feature_enabled?: boolean;
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_dismiss_reason?: 'dismiss_button';
+  paste_lines?: number;
+  repair_change_count?: number;
+  repair_change_index?: number;
+  error_details_reason?: 'default' | 'restored';
+  error_copy_target?: 'error' | 'ai_prompt';
+  error_copy_outcome?: 'copied' | 'failed' | 'stale';
+  error_copy_prompt_version?: 'v1';
   backend_duration_ms?: number;
   backend_llm_duration_ms?: number;
   repair_attempts?: number;

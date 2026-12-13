@@ -70,9 +70,29 @@ function createRepairSession(store: Store<any>) {
     stop(); snapshot = null; state.candidate = ''; state.reviewOpen = false; state.applying = false; state.phase = 'idle';
     state.sessionId = ''; state.failureMessage = ''; state.metrics = {};
   }
+  // Only forward registered timing and outcome fields from the repair job.
+  function outcomeMetrics(overrides: Partial<AnalyticsProperties> = {}) {
+    const m = { ...state.metrics, ...overrides };
+    return {
+      duration_ms: Date.now() - state.startedAt,
+      poll_count: m.poll_count,
+      poll_interval_ms: m.poll_interval_ms,
+      timeout_budget_ms: m.timeout_budget_ms,
+      backend_duration_ms: m.backend_duration_ms,
+      backend_llm_duration_ms: m.backend_llm_duration_ms,
+      repair_attempts: m.repair_attempts,
+      ai_model: m.ai_model,
+      reasoning_disabled: m.reasoning_disabled,
+      retry_after_failure: m.retry_after_failure,
+      failure_phase: m.failure_phase,
+      backend_failure_kind: m.backend_failure_kind,
+      backend_syntax_error_kind: m.backend_syntax_error_kind,
+      start_http_status: m.start_http_status,
+    };
+  }
   function fail(reason: string, metrics: Partial<AnalyticsProperties> = {}) {
     stop();
-    track('ai_repair_failed', { ...state.metrics, ...metrics, failure_reason: reason, duration_ms: Date.now() - state.startedAt });
+    track('ai_repair_failed', { ...outcomeMetrics(metrics), failure_reason: reason });
     state.candidate = ''; state.phase = 'failed'; state.reviewOpen = false;
     state.failureMessage = 'Couldn’t prepare a fix. You can try AI Repair or continue editing.';
   }
@@ -92,7 +112,7 @@ function createRepairSession(store: Store<any>) {
       const result = await runRepairJob({ code: source.code, error: String(store.state.error), type: source.type,
         model: selectedModel, disableReasoning, signal: active.signal });
       if (active.signal.aborted || !matches(source)) return;
-      state.metrics = { ...result.metrics, ai_model: selectedModel, reasoning_disabled: disableReasoning, retry_after_failure: retry, ...result.metrics };
+      state.metrics = { ai_model: selectedModel, reasoning_disabled: disableReasoning, retry_after_failure: retry, ...result.metrics };
       // Parsing and rendering share the request's total time budget, including
       // a validator that never settles after the backend has completed.
       previewTimer = setTimeout(() => {
@@ -146,7 +166,7 @@ function createRepairSession(store: Store<any>) {
   function previewReady(id: string) {
     if (id !== state.sessionId || state.phase !== 'previewing' || !matches(snapshot)) return;
     clearTimeout(previewTimer); state.phase = 'ready';
-    track('ai_repair_succeeded', { ...state.metrics, duration_ms: Date.now() - state.startedAt });
+    track('ai_repair_succeeded', outcomeMetrics());
     track('ai_repair_suggestion_shown');
   }
   async function apply() {

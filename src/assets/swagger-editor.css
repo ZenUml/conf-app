@@ -61,6 +61,14 @@ body {
   height: 100% !important;
 }
 
+.swagger-editor-workspace:has(+ #syntax-error-box .error-restore-slot) .code-panel-toggle {
+  bottom: 44px;
+}
+
+.swagger-editor-workspace.code-editor-hidden {
+  --openapi-repair-left: 0px;
+}
+
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Pane1,
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Resizer {
   display: none !important;

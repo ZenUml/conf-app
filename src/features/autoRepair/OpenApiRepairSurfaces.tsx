@@ -22,7 +22,7 @@ export function OpenApiRepairSuggestion() {
     if (!host.current) return;
     const session = getRepairSession(store);
     const app = createApp(defineComponent({ setup: () => () => session.state.candidate
-      ? h('div', { style: { position:'absolute', inset:'0 0 0 50%', zIndex:5, background:'white' } }, [h(RepairSuggestion)]) : null })).use(store);
+      ? h('div', { style: { position:'absolute', inset:'0 0 0 var(--openapi-repair-left, 50%)', zIndex:5, background:'white' } }, [h(RepairSuggestion)]) : null })).use(store);
     app.mount(host.current);
     return () => app.unmount();
   }, []);

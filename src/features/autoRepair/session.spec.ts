@@ -186,7 +186,21 @@ describe('auto repair session user behavior', () => {
 
     session.previewReady(session.state.sessionId)
     expect(session.state.phase).toBe('ready')
-    expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_succeeded', expect.anything())
+    expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_succeeded',
+      expect.objectContaining({ repair_attempts: 1, duration_ms: expect.any(Number) }))
+  })
+
+  it('keeps backend timings but does not forward arbitrary job data to Mixpanel', async () => {
+    const { session } = create()
+    mocks.runRepairJob.mockResolvedValueOnce({
+      code: FIXED,
+      metrics: { backend_duration_ms: 800, backend_llm_duration_ms: 550, diagramCode: FIXED },
+    })
+    await makeCandidate(session)
+    session.previewReady(session.state.sessionId)
+    const success = mocks.trackAnalyticsEvent.mock.calls.find(([event]) => event === 'ai_repair_succeeded')
+    expect(success?.[1]).toMatchObject({ backend_duration_ms: 800, backend_llm_duration_ms: 550 })
+    expect(success?.[1]).not.toHaveProperty('diagramCode')
   })
 
   it('allows undo to restore the original code, then invalidates undo after a later edit', async () => {

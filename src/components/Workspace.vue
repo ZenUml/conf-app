@@ -133,6 +133,7 @@
 </template>
 
 <script lang="ts">
+  import '@/assets/code-panel-toggle.css'
   import Editor from '@/components/Editor/Editor.vue'
   import Split from 'split.js'
   import Header from "@/components/Header/Header.vue";
@@ -530,40 +531,6 @@
 }
 .workspace-container:has(.error-restore-slot) .editor-mcp-tip-dock {
   padding-bottom: 80px;
-}
-
-/* The code panel's toggle. A quiet square that sits in the panel's corner in
-   both states — the workspace is position:relative, which anchors it — so the
-   control never moves out from under the cursor when the panel opens or
-   closes. Icon only: the tooltip and aria-label carry the action. */
-.code-panel-toggle {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 0.375rem;
-  /* Unlike Claude's sidebar toggle this one sits over content, not over
-     chrome — dark CodeMirror on one side, the light diagram canvas on the
-     other — so it carries a quiet chip of its own to stay legible on both. */
-  border: 1px solid #e5e7eb;
-  background-color: rgba(255, 255, 255, 0.88);
-  color: #6b7280;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.code-panel-toggle:hover {
-  background-color: #ffffff;
-  color: #374151;
-}
-
-.code-panel-toggle:focus-visible {
-  outline: 2px solid #6b7280;
-  outline-offset: 1px;
 }
 
 .gutter {

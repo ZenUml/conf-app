@@ -2,6 +2,7 @@
   <div
     ref="dialog"
     class="code-diff-overlay"
+    :class="{ fullscreen }"
     role="dialog"
     aria-modal="true"
     :aria-label="title"
@@ -11,52 +12,60 @@
     <section class="code-diff-dialog">
       <header class="dialog-header">
         <div class="heading">
-          <h2>{{ title }}</h2>
-          <p v-if="context" class="context">{{ context }}</p>
+          <h2 :title="fullscreen ? title : undefined">{{ title }}</h2>
+          <p v-if="context" class="context" :title="fullscreen ? context : undefined">{{ context }}</p>
         </div>
+        <div v-if="$slots.tabs" class="dialog-tabs"><slot name="tabs" /></div>
         <div class="header-actions">
           <nav v-if="blocks.length > 1" class="change-nav" aria-label="Changed sections">
             <button type="button" aria-label="Previous change" @click="navigate(-1)"><ArrowUpIcon /></button>
-            <span>{{ currentBlock + 1 }} / {{ blocks.length }}</span>
+            <span aria-live="polite">{{ currentBlock + 1 }} / {{ blocks.length }}</span>
             <button type="button" aria-label="Next change" @click="navigate(1)"><ArrowDownIcon /></button>
           </nav>
-          <button ref="closeButton" class="icon-button close-button" type="button" aria-label="Close" @click="close"><XMarkIcon /></button>
+          <button ref="closeButton" class="icon-button close-button" type="button" aria-label="Close" @click="close('close')"><XMarkIcon /></button>
         </div>
       </header>
 
       <main class="diff-body">
-        <div class="column-headings" aria-hidden="true">
-          <div>{{ leftLabel }}</div><div>{{ rightLabel }}</div>
+        <slot name="summary" />
+        <div class="column-headings">
+          <div><span class="column-label">{{ leftLabel }}</span></div>
+          <div>
+            <span class="column-label">{{ rightLabel }}</span>
+            <div v-if="$slots['right-action']" class="right-action"><slot name="right-action" /></div>
+          </div>
         </div>
-        <div class="code-columns">
-          <div ref="leftPane" data-testid="code-diff-left-pane" class="code-pane" @scroll="syncScroll('left')">
-            <div class="code-content" :style="leftCanvasStyle">
-              <div v-for="row in rows" :key="`left-${row.index}`" :ref="(el) => setRowRef('left', row.index, el)" class="code-row" :class="[rowClass(row, 'left'), row.blockIndex === currentBlock ? 'current-change' : '']">
-                <span class="line-number"><span class="change-marker">{{ row.originalPresent && row.hasChange ? '−' : '' }}</span><span>{{ row.originalLineNumber ?? '' }}</span></span><code>{{ displayLine(row.original) }}</code>
+        <slot name="comparison">
+          <div class="code-columns">
+            <div ref="leftPane" data-testid="code-diff-left-pane" class="code-pane" :tabindex="fullscreen ? 0 : undefined" :role="fullscreen ? 'region' : undefined" :aria-label="fullscreen ? leftLabel : undefined" @scroll="syncScroll('left')">
+              <div class="code-content" :style="leftCanvasStyle">
+                <div v-for="row in rows" :key="`left-${row.index}`" :ref="(el) => setRowRef('left', row.index, el)" class="code-row" :class="[rowClass(row, 'left'), row.blockIndex === currentBlock ? 'current-change' : '']">
+                  <span class="line-number"><span class="change-marker">{{ row.originalPresent && row.hasChange ? '−' : '' }}</span><span>{{ row.originalLineNumber ?? '' }}</span></span><code>{{ displayLine(row.original) }}</code>
+                </div>
+              </div>
+            </div>
+            <div class="right-column">
+              <div ref="rightPane" data-testid="code-diff-right-pane" class="code-pane" :tabindex="fullscreen ? 0 : undefined" :role="fullscreen ? 'region' : undefined" :aria-label="fullscreen ? rightLabel : undefined" @scroll="syncScroll('right')">
+                <div class="code-content" :style="canvasStyle">
+                  <div v-for="row in rows" :key="`right-${row.index}`" :ref="(el) => setRowRef('right', row.index, el)" class="code-row" :class="[rowClass(row, 'right'), row.blockIndex === currentBlock ? 'current-change' : '']">
+                    <span class="line-number"><span class="change-marker">{{ row.repairedPresent && row.hasChange ? '+' : '' }}</span><span>{{ row.repairedLineNumber ?? '' }}</span></span><code>{{ displayLine(row.repaired) }}</code>
+                  </div>
+                </div>
+              </div>
+              <div v-if="showMinimap" class="minimap" aria-label="Change map">
+                <div ref="minimapTrack" data-testid="code-diff-minimap-track" class="minimap-track" @pointerdown="startMinimapDrag">
+                  <i v-for="block in blocks.filter((item) => item.hasRemoval)" :key="`removed-${block.index}`" class="minimap-tick removed-tick" :style="tickStyle(block)" />
+                  <i v-for="block in blocks.filter((item) => item.hasAddition)" :key="`added-${block.index}`" class="minimap-tick added-tick" :style="tickStyle(block)" />
+                  <button class="minimap-viewport" type="button" aria-label="Scroll through changes" :style="viewportStyle" @pointerdown.stop="startMinimapDrag" @keydown="scrollMap" />
+                </div>
               </div>
             </div>
           </div>
-          <div class="right-column">
-            <div ref="rightPane" data-testid="code-diff-right-pane" class="code-pane" @scroll="syncScroll('right')">
-            <div class="code-content" :style="canvasStyle">
-              <div v-for="row in rows" :key="`right-${row.index}`" :ref="(el) => setRowRef('right', row.index, el)" class="code-row" :class="[rowClass(row, 'right'), row.blockIndex === currentBlock ? 'current-change' : '']">
-                <span class="line-number"><span class="change-marker">{{ row.repairedPresent && row.hasChange ? '+' : '' }}</span><span>{{ row.repairedLineNumber ?? '' }}</span></span><code>{{ displayLine(row.repaired) }}</code>
-              </div>
-            </div>
-            </div>
-            <div v-if="showMinimap" class="minimap" aria-label="Change map">
-              <div ref="minimapTrack" data-testid="code-diff-minimap-track" class="minimap-track" @pointerdown="startMinimapDrag">
-                <i v-for="block in blocks.filter((item) => item.hasRemoval)" :key="`removed-${block.index}`" class="minimap-tick removed-tick" :style="tickStyle(block)" />
-                <i v-for="block in blocks.filter((item) => item.hasAddition)" :key="`added-${block.index}`" class="minimap-tick added-tick" :style="tickStyle(block)" />
-                <button class="minimap-viewport" type="button" aria-label="Scroll through changes" :style="viewportStyle" @pointerdown.stop="startMinimapDrag" @keydown="scrollMap" />
-              </div>
-            </div>
-          </div>
-        </div>
+        </slot>
       </main>
 
       <footer class="dialog-footer">
-        <button class="back-button" type="button" @click="close">Back to editing</button>
+        <button class="back-button" type="button" @click="close('back')">Back to editing</button>
         <button class="apply-button" type="button" :disabled="applying" @click="emit('apply')">{{ applyLabel }}</button>
       </footer>
     </section>
@@ -65,8 +74,8 @@
 
 <script setup lang="ts">
 import { ArrowDownIcon, ArrowUpIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
-import { buildDiffRows, type DiffBlock, type DiffRow } from './diffRows'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
+import { buildDiffRows, type AlignedDiff, type DiffBlock, type DiffRow } from './diffRows'
 
 const props = withDefaults(defineProps<{
   originalCode: string
@@ -77,6 +86,9 @@ const props = withDefaults(defineProps<{
   rightLabel?: string
   applyLabel?: string
   applying?: boolean
+  fullscreen?: boolean
+  alignedDiff?: AlignedDiff
+  viewKey?: string
 }>(), {
   title: 'Review changes',
   context: '',
@@ -84,9 +96,27 @@ const props = withDefaults(defineProps<{
   rightLabel: 'Repaired code',
   applyLabel: 'Apply Code',
   applying: false,
+  fullscreen: false,
 })
 
-const emit = defineEmits<{ close: []; apply: []; navigate: [index: number] }>()
+type DismissSource = 'back' | 'escape' | 'close'
+type ScrollSide = 'left' | 'right'
+interface ViewPosition {
+  original: string
+  repaired: string
+  top: number
+  left: number
+  block: number
+  side: ScrollSide
+}
+
+const emit = defineEmits<{
+  close: []
+  apply: []
+  navigate: [index: number]
+  dismiss: [source: DismissSource]
+  step: [direction: 'previous' | 'next', index: number]
+}>()
 const dialog = ref<HTMLElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 const leftPane = ref<HTMLElement | null>(null)
@@ -94,58 +124,51 @@ const rightPane = ref<HTMLElement | null>(null)
 const minimapTrack = ref<HTMLElement | null>(null)
 const leftRows = new Map<number, Element>()
 const rightRows = new Map<number, Element>()
-const activeSide = ref<'left' | 'right'>('left')
+const activeSide = ref<ScrollSide>('left')
 const scrollRatio = ref(0)
 const currentBlock = ref(0)
-const layoutVersion = ref(0)
+const layout = shallowRef({ leftWidth: 0, rightWidth: 0, clientHeight: 0, scrollHeight: 0 })
 let resizeObserver: ResizeObserver | undefined
 let previousFocus: HTMLElement | null = null
 let drag: { pointerId: number; y: number; scrollTop: number; scale: number } | null = null
+let restoringView = false
 const expectedScroll = new WeakMap<HTMLElement, { top: number; left: number }>()
+const viewPositions = new Map<string, ViewPosition>()
 
-const diff = computed(() => buildDiffRows(props.originalCode, props.repairedCode))
+const diff = computed(() => props.alignedDiff ?? buildDiffRows(props.originalCode, props.repairedCode))
 const rows = computed(() => diff.value.rows)
 const blocks = computed(() => diff.value.blocks)
-const canvasStyle = computed(() => {
-  const longest = rows.value.reduce((max, row) => Math.max(max, row.original.length, row.repaired.length), 0)
-  return { minWidth: `calc(${Math.max(1, longest)}ch + 88px)` }
-})
+const longestLine = computed(() => rows.value.reduce((max, row) => Math.max(max, row.original.length, row.repaired.length), 1))
+const canvasStyle = computed(() => ({ minWidth: `calc(${longestLine.value}ch + 88px)` }))
 const leftCanvasStyle = computed(() => {
-  layoutVersion.value
-  const longest = rows.value.reduce((max, row) => Math.max(max, row.original.length, row.repaired.length), 0)
   // The right pane shares its column with a dedicated minimap rail. Measure
   // the actual viewport delta so scrollbar gutters and other layout differences
-  // are included. Short lines remain
-  // below the pane width and do not create horizontal scrolling.
-  const spacer = Math.max(0, (leftPane.value?.clientWidth ?? 0) - (rightPane.value?.clientWidth ?? 0))
-  return { minWidth: `calc(${Math.max(1, longest)}ch + ${88 + spacer}px)` }
+  // are included. Short lines remain below the pane width.
+  const spacer = Math.max(0, layout.value.leftWidth - layout.value.rightWidth)
+  return { minWidth: `calc(${longestLine.value}ch + ${88 + spacer}px)` }
 })
-const showMinimap = computed(() => {
-  layoutVersion.value
-  const pane = rightPane.value
-  return Boolean(pane && pane.scrollHeight > pane.clientHeight + 1)
-})
+const showMinimap = computed(() => layout.value.scrollHeight > layout.value.clientHeight + 1)
 const viewportStyle = computed(() => {
-  layoutVersion.value
-  const pane = rightPane.value
-  if (!pane || pane.scrollHeight <= 0) return { top: '0%', height: '100%' }
-  const height = Math.max(4, (pane.clientHeight / pane.scrollHeight) * 100)
+  const { clientHeight, scrollHeight } = layout.value
+  if (scrollHeight <= 0) return { top: '0%', height: '100%' }
+  const height = Math.max(4, (clientHeight / scrollHeight) * 100)
   return { top: `${scrollRatio.value * (100 - height)}%`, height: `${height}%` }
 })
 
-function setRowRef(side: 'left' | 'right', index: number, element: Element | ComponentPublicInstance | null) {
+function setRowRef(side: ScrollSide, index: number, element: Element | ComponentPublicInstance | null) {
   const map = side === 'left' ? leftRows : rightRows
   if (element instanceof Element) map.set(index, element)
   else map.delete(index)
 }
 function displayLine(value: string) { return value.replace(/\r?\n$/, '') || ' ' }
-function rowClass(row: DiffRow, side: 'left' | 'right') {
+function rowClass(row: DiffRow, side: ScrollSide) {
   if (!row.hasChange) return ''
   const present = side === 'left' ? row.originalPresent : row.repairedPresent
   if (!present) return 'padding-row'
   return side === 'left' ? 'removed-row' : 'added-row'
 }
-function syncScroll(side: 'left' | 'right', force = false) {
+function syncScroll(side: ScrollSide, force = false) {
+  if (restoringView) return
   const source = side === 'left' ? leftPane.value : rightPane.value
   const target = side === 'left' ? rightPane.value : leftPane.value
   if (!source || !target) return
@@ -197,11 +220,12 @@ function revealBlock(index: number) {
   }
   updateScrollRatio(left)
 }
-function navigate(direction: number) {
+function navigate(direction: -1 | 1) {
   if (!blocks.value.length) return
   const index = (currentBlock.value + direction + blocks.value.length) % blocks.value.length
   revealBlock(index)
   emit('navigate', index)
+  emit('step', direction === -1 ? 'previous' : 'next', index)
 }
 function tickStyle(block: DiffBlock) {
   const count = Math.max(rows.value.length, 1)
@@ -253,22 +277,78 @@ function scrollMap(event: KeyboardEvent) {
   pane.scrollTop += offsets[event.key]
   syncScroll('right', true)
 }
-function close() { emit('close') }
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') { event.preventDefault(); close(); return }
-  if (event.key !== 'Tab' || !dialog.value) return
-  const focusable = [...dialog.value.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input, [tabindex]:not([tabindex="-1"])')]
-  if (!focusable.length) { event.preventDefault(); dialog.value.focus(); return }
-  const first = focusable[0]
-  const last = focusable[focusable.length - 1]
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+function close(source: DismissSource) {
+  emit('dismiss', source)
+  emit('close')
 }
-function refreshLayout() { layoutVersion.value += 1 }
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    close('escape')
+    return
+  }
+  if (event.key !== 'Tab' || !dialog.value) return
+  const focusable = [...dialog.value.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]')]
+    .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && !element.closest('[hidden], [inert], [aria-hidden="true"]'))
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (!first || !last) { event.preventDefault(); dialog.value.focus(); return }
+  const focused = document.activeElement
+  if (event.shiftKey && (focused === first || focused === dialog.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (focused === last || focused === dialog.value)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+function refreshLayout() {
+  const left = leftPane.value
+  const right = rightPane.value
+  layout.value = {
+    leftWidth: left?.clientWidth ?? 0,
+    rightWidth: right?.clientWidth ?? 0,
+    clientHeight: right?.clientHeight ?? 0,
+    scrollHeight: right?.scrollHeight ?? 0,
+  }
+  const activePane = activeSide.value === 'left' ? left : right
+  if (activePane) updateScrollRatio(activePane)
+}
+
+function saveViewPosition(key: string, original: string, repaired: string) {
+  const pane = activeSide.value === 'left' ? leftPane.value : rightPane.value
+  if (!pane) return
+  viewPositions.set(key, {
+    original,
+    repaired,
+    top: pane.scrollTop,
+    left: pane.scrollLeft,
+    block: currentBlock.value,
+    side: activeSide.value,
+  })
+}
+
+function restoreViewPosition(key: string | undefined, original: string, repaired: string) {
+  const saved = key === undefined ? undefined : viewPositions.get(key)
+  const position = saved?.original === original && saved.repaired === repaired ? saved : undefined
+  if (key !== undefined && !position) viewPositions.delete(key)
+  currentBlock.value = position?.block ?? 0
+  activeSide.value = position?.side ?? 'left'
+  for (const pane of [leftPane.value, rightPane.value]) {
+    if (!pane) continue
+    pane.scrollTop = position?.top ?? 0
+    pane.scrollLeft = position?.left ?? 0
+    expectedScroll.set(pane, { top: pane.scrollTop, left: pane.scrollLeft })
+  }
+  const pane = activeSide.value === 'left' ? leftPane.value : rightPane.value
+  if (pane) updateScrollRatio(pane)
+  if (!position) revealBlock(0)
+}
 
 onMounted(() => {
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  closeButton.value?.focus()
+  closeButton.value?.focus({ preventScroll: true })
   revealBlock(0)
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(refreshLayout)
@@ -282,9 +362,49 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   window.removeEventListener('resize', refreshLayout)
   stopMinimapDrag()
-  previousFocus?.focus()
+  previousFocus?.focus({ preventScroll: true })
 })
-watch(() => [props.originalCode, props.repairedCode], () => nextTick(refreshLayout))
+watch(diff, () => nextTick(refreshLayout))
+watch([leftPane, rightPane], ([left, right], previous) => {
+  for (const pane of previous) if (pane) resizeObserver?.unobserve(pane)
+  for (const pane of [left, right]) if (pane) resizeObserver?.observe(pane)
+  refreshLayout()
+}, { flush: 'post' })
+watch(
+  [() => props.viewKey, () => props.originalCode, () => props.repairedCode],
+  async ([key, original, repaired], [previousKey, previousOriginal, previousRepaired], onCleanup) => {
+    if (key === undefined && previousKey === undefined) {
+      restoringView = false
+      return
+    }
+    if (previousKey !== undefined) {
+      if (previousKey === key) viewPositions.delete(previousKey)
+      else if (!restoringView) saveViewPosition(previousKey, previousOriginal, previousRepaired)
+    }
+    const focused = dialog.value?.contains(document.activeElement) ? document.activeElement : null
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    restoringView = true
+    stopMinimapDrag()
+    // Read the new scroll range after updating both the rows and the minimap.
+    await nextTick()
+    if (cancelled) return
+    refreshLayout()
+    await nextTick()
+    if (cancelled) return
+    // The rail changes the width used to equalize the two horizontal ranges.
+    if ((rightPane.value?.clientWidth ?? 0) !== layout.value.rightWidth) {
+      refreshLayout()
+      await nextTick()
+      if (cancelled) return
+    }
+    restoreViewPosition(key, original, repaired)
+    restoringView = false
+    if (focused && document.activeElement === document.body) {
+      closeButton.value?.focus({ preventScroll: true })
+    }
+  },
+)
 </script>
 
 <style scoped>
@@ -304,8 +424,10 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .change-nav svg { width: 15px; height: 15px; }
 .diff-body { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
 .column-headings { display: grid; flex: 0 0 40px; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #e6eaf0; background: #fff; color: #667085; font-size: 12px; font-weight: 600; }
-.column-headings > div { display: flex; align-items: center; padding: 0 18px; }
+.column-headings > div { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 0 18px; }
 .column-headings > div + div { border-left: 1px solid #e6eaf0; }
+.column-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.right-action { flex-shrink: 0; margin-left: auto; }
 .code-columns { display: grid; min-height: 0; flex: 1; grid-template-columns: 1fr 1fr; }
 .code-pane { position: relative; min-width: 0; overflow: auto; scrollbar-gutter: stable; }
 .code-pane + .code-pane { border-left: 1px solid #e6eaf0; }
@@ -337,5 +459,49 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .apply-button { border: 1px solid #2563eb; background: #2563eb; color: white; }
 .apply-button:hover { background: #1d4ed8; }
 .apply-button:disabled { cursor: wait; opacity: .6; }
+
+.code-diff-overlay.fullscreen { padding: 0; background: #fff; }
+.fullscreen .code-diff-dialog { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.fullscreen .dialog-header {
+  display: grid;
+  min-height: 96px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 20px 24px 24px;
+}
+.fullscreen .heading { min-width: 0; }
+.fullscreen h2, .fullscreen .context { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fullscreen h2 { color: #172b4d; font-size: 20px; }
+.fullscreen .context { margin-top: 3px; font-size: 12px; }
+.fullscreen .dialog-tabs { min-width: 0; }
+.fullscreen .header-actions { grid-column: 3; justify-self: end; gap: 4px; white-space: nowrap; }
+.fullscreen .change-nav { gap: 12px; }
+.fullscreen .change-nav button { width: 32px; height: 32px; border: 0; }
+.fullscreen .change-nav button:hover { background: #f1f4f8; }
+.fullscreen .close-button svg { width: 16px; height: 16px; }
+.fullscreen .diff-body { margin: 0 24px 12px; }
+.fullscreen .column-headings { grid-template-columns: repeat(2, minmax(0, 1fr)); color: #172b4d; font-size: 13px; }
+.fullscreen .column-headings > div { padding: 0 16px; }
+.fullscreen .code-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fullscreen .right-column { border-left: 1px solid #e6eaf0; }
+.fullscreen .code-pane:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+.fullscreen .code-content { padding: 8px 0; }
+.fullscreen .line-number { padding-left: 15px; }
+.fullscreen .change-marker { order: 1; }
+.fullscreen .removed-row code, .fullscreen .removed-row .change-marker { color: #ae2a19; }
+.fullscreen .added-row code, .fullscreen .added-row .change-marker { color: #216e4e; }
+.fullscreen .current-change { box-shadow: none; }
+.fullscreen .current-change .line-number { box-shadow: inset 3px 0 #2563eb; }
+.fullscreen .dialog-footer { padding: 9px 24px; }
+.fullscreen .dialog-footer button { min-height: 36px; font-size: 14px; }
+
+@media (max-width: 920px) {
+  .fullscreen .dialog-header { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 16px; }
+  .fullscreen .header-actions { grid-row: 1; grid-column: 2; }
+  .fullscreen .dialog-tabs { grid-column: 1 / -1; overflow-x: auto; }
+  .fullscreen .diff-body { margin-right: 16px; margin-left: 16px; }
+  .fullscreen .dialog-footer { padding-right: 16px; padding-left: 16px; }
+}
 @media (max-width: 700px) { .code-diff-overlay { padding: 8px; } .code-diff-dialog { height: 100%; } .dialog-header { padding: 16px; } .column-headings > div { padding: 0 10px; } }
 </style>

@@ -27,7 +27,10 @@ export interface AlignedDiff {
 
 /** Align line chunks for display without rebuilding either source string. */
 export function buildDiffRows(originalCode: string, repairedCode: string): AlignedDiff {
-  const chunks = diffLines(originalCode, repairedCode)
+  return alignChanges(diffLines(originalCode, repairedCode))
+}
+
+export function alignChanges(chunks: ReturnType<typeof diffLines>): AlignedDiff {
   const rows: DiffRow[] = []
 
   const append = (originalLines: string[], repairedLines: string[], changed: boolean) => {

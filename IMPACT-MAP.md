@@ -297,6 +297,17 @@
 
 **契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
+**四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较，标题和展示类型各计一次。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 复核、切换标签或返回都保留编辑。用户可在[确认框](src/features/diffViewer/DiscardDialog.vue)取消、放弃当前类型或放弃整份文档的改动。[放弃](src/components/Header/Header.vue#L278)只更新编辑器和草稿，发布沿用原流程。Graph、OpenAPI、AsyncAPI Studio、Embed 使用独立宿主。
+
+[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
+
+| 交互面 | Lite | Full | Diagramly | DSL |
+| --- | --- | --- | --- | --- |
+| editing × editor | NOT RUN | NOT RUN | NOT RUN | Sequence、Mermaid、PlantUML、Markdown |
+| editing × fullscreen-editor | NOT RUN | NOT RUN | NOT RUN | Sequence、Mermaid、PlantUML、Markdown |
+
+[sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 只声明 `editing × fullscreen-editor`。它断言 Sequence 单标签的初始状态、复核、返回、取消和确认恢复。原生编辑器、多标签、文档属性、草稿重开、无写请求和其余三种 DSL 仍缺少对应的现场断言。
+
 **页面编辑权限（#1604）**：编辑已有宏内容只对能编辑宿主页面的人开放。概念只有一个：`src/features/titleDraft/canEdit.ts` 的页面编辑权限，三态 yes／no／unknown，问的是宿主页面（或博客文章）的 id，不是宏内容自己的 id。
 - `inline-viewer`：每次页面加载问一次（有缓存的 yes 也问，同步间隔内也问）；同一页面的多个宏、后台同步和 Connect MCP 按钮测试共用这一次请求（Web Lock + 本次加载的答案，`zenuml.canEditPage:` 前缀）。Edit（行内与 More 里的）、内联改名和同步状态都跟随这一次的答案：上次加载缓存的 yes 先立即显示 Edit，再跟随新答案；新答案 no 时 Edit 与改名在同一视图里消失并替换缓存的 yes；无 accountId（匿名）时不显示；检查失败（unknown）照常显示。没有缓存时 Edit 最多等 1.5 秒；之后显示，但答案未返回时点击 Edit 或改名会等答案：yes 或检查失败打开，no 移除按钮并显示 "You don't have permission to edit this page…"，读者不会因答案未返回而打开编辑器。
 - 写入：所有宏内容写入（新建、更新、后台同步、删除）都经过同一个闸门。`ApWrapper2.request` 在发出任何 custom-content 的 POST／PUT／DELETE 之前检查写入所在的页面；少数直接调用 Confluence 的写入（`AsyncApiDashboard.vue` 归档、`titleDraft/undo.ts` 删除）调用同一个 `assertCanEditPageForWrite`。后端 Agent Link 无界面工具（`functions/agent-link/oauth/headlessTools.ts` 的 `update_diagram`、`create_diagram`）用用户自己的令牌写入，写之前读 `GET /wiki/api/v2/pages/{id}/operations`（博客文章用 `blogposts`），没有 `update` 就拒绝且不写；读取失败照常写入。`magic-writeback.ts` 以 app 身份只写派生的渲染结果，不改图源，不在此范围。`tests/unit/customContentWriteGate.spec.ts` 列出前端与后端全部写入位置，新增写入不经过闸门会失败。写之前重新问一次（30 秒内的版本冲突重试复用这次答案）；no 或无 accountId 时抛 `NoPageEditPermissionError`，不发任何写请求，不回落到新建；unknown 照常写入。编辑器（`editor`／`fullscreen-editor`／`graph-editor`／`openapi-editor`）显示一行 toast "You don't have permission to edit this page, so this diagram can't be saved."，保持打开，不重试、不写本地副本、不进入 "Not synced" 状态；`asyncapi-editor` 与 `api-document-viewer` 的 in-place Edit 用 Studio 自己的错误行显示同一句话；byline 的保存失败页显示同一句话。
@@ -409,6 +420,8 @@
 
 **能力**：保存编辑中的本地正文、标题和模式缓冲。
 
+**改动复核中的草稿** 由 [Header](src/components/Header/Header.vue#L278) 在确认放弃时先更新。部分放弃后立即保留其余类型的内容及尚未发布的标题。全部放弃时清理本窗口的待写入内容和对应草稿。更新失败时保留编辑并显示错误。草稿重开与失败路径尚无新增现场断言。
+
 **交互面**：`editor` A；`fullscreen-editor` A；`graph-editor` A；`openapi-editor` A；`embed-picker` A。
 
 **契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定的 draftStore；发布成功后清除；不再按 30 天过期删除（ADR-0013 P5：草稿可能是唯一副本，被付费墙挡住的作者到不了 Publish）。键盘输入时草稿写不进去，编辑器提示一次（P3；开关打开时为 ADR-0013 5.9 P3b 的持续提示 "This browser isn't keeping a backup"，Publish / Copy code / Dismiss；开关关闭时不提示）。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
@@ -430,6 +443,8 @@
 ### F13 · 关闭保护与刷盘 — `close-protection`
 
 **能力**：关闭编辑壳时处理未发布变更和草稿。
+
+**改动复核与关闭保护** 各自处理显式放弃与宿主关闭。关闭编辑器时沿用原有草稿保护。`sequence-edit:7` 只覆盖复核流程。
 
 **交互面**：`editor` A；`fullscreen-editor` A；`graph-editor` G；`openapi-editor` A；`embed-picker` G。
 

@@ -1,0 +1,22 @@
+Swagger component test on 3ce7cc435 plus the new assertions
+   × SwaggerEditor AI Chat integration > collapses just the source pane and restores the same editor and error bar 10ms
+   × SwaggerEditor AI Chat integration > keeps the normal editor's collapsed state independent of the chat toggle 8ms
+Focused retest on the fixed product tree
+ Test Files  3 passed (3)
+      Tests  35 passed (35)
+Full product-tree Vitest suite
+ Test Files  659 passed | 1 skipped (660)
+      Tests  12010 passed | 3 skipped (12013)
+Mapping and selection Vitest checks
+ Test Files  2 passed (2)
+      Tests  70 passed (70)
+Selection node tests in an isolated environment
+✔ the structure fingerprint ignores prose and evidence but not pairs, marks or the registry (4.393093ms)
+ℹ tests 131
+ℹ suites 0
+ℹ pass 131
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4175.858654

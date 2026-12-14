@@ -1,0 +1,275 @@
+[
+  {
+    "prefix": "four-tabs-1440",
+    "after": {
+      "button": "Publish all",
+      "area": [
+        1313.0625,
+        855,
+        102.9375,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "publish"
+      ]
+    },
+    "before": {
+      "button": "Publish all",
+      "area": [
+        1313.0625,
+        855,
+        102.9375,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "feedback"
+      ]
+    },
+    "exits": [
+      "back",
+      "escape",
+      "close",
+      "discard"
+    ],
+    "triggerReappeared": true,
+    "errors": []
+  },
+  {
+    "prefix": "saved-document-1440",
+    "after": {
+      "button": "Publish",
+      "area": [
+        1332.125,
+        855,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "publish"
+      ]
+    },
+    "before": {
+      "button": "Publish",
+      "area": [
+        1332.125,
+        855,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "feedback"
+      ]
+    },
+    "exits": [
+      "back",
+      "escape",
+      "close",
+      "discard"
+    ],
+    "triggerReappeared": true,
+    "errors": []
+  },
+  {
+    "prefix": "one-tab-1440",
+    "after": {
+      "button": "Publish",
+      "area": [
+        1332.125,
+        855,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "publish"
+      ]
+    },
+    "before": {
+      "button": "Publish",
+      "area": [
+        1332.125,
+        855,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "feedback"
+      ]
+    },
+    "exits": [
+      "back",
+      "escape",
+      "close",
+      "discard"
+    ],
+    "triggerReappeared": true,
+    "errors": []
+  },
+  {
+    "prefix": "four-tabs-1728",
+    "after": {
+      "button": "Publish all",
+      "area": [
+        1601.0625,
+        1072,
+        102.9375,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "publish"
+      ]
+    },
+    "before": {
+      "button": "Publish all",
+      "area": [
+        1601.0625,
+        1072,
+        102.9375,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "feedback"
+      ]
+    },
+    "exits": [
+      "back",
+      "escape",
+      "close",
+      "discard"
+    ],
+    "triggerReappeared": true,
+    "errors": []
+  },
+  {
+    "prefix": "saved-document-1728",
+    "after": {
+      "button": "Publish",
+      "area": [
+        1620.125,
+        1072,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "publish"
+      ]
+    },
+    "before": {
+      "button": "Publish",
+      "area": [
+        1620.125,
+        1072,
+        83.875,
+        36
+      ],
+      "hits": [
+        "publish",
+        "publish",
+        "feedback"
+      ]
+    },
+    "exits": [
+      "back",
+      "escape",
+      "close",
+      "discard"
+    ],
+    "triggerReappeared": true,
+    "errors": []
+  },
+  {
+    "prefix": "sequence-1440",
+    "source": "editor",
+    "actions": [
+      true,
+      true,
+      true
+    ],
+    "baseline": true,
+    "overlap": {
+      "overBar": true,
+      "hit": true
+    },
+    "minimized": true,
+    "restored": true,
+    "chat": true,
+    "review": true,
+    "corrected": true,
+    "errors": []
+  },
+  {
+    "prefix": "openapi-1440",
+    "source": "fixture",
+    "actions": [
+      true,
+      true,
+      true
+    ],
+    "baseline": true,
+    "overlap": {
+      "overBar": true,
+      "hit": true
+    },
+    "minimized": true,
+    "restored": true,
+    "review": true,
+    "corrected": true,
+    "errors": []
+  },
+  {
+    "prefix": "sequence-1728",
+    "source": "editor",
+    "actions": [
+      true,
+      true,
+      true
+    ],
+    "baseline": true,
+    "overlap": {
+      "overBar": true,
+      "hit": true
+    },
+    "minimized": true,
+    "restored": true,
+    "chat": true,
+    "review": true,
+    "corrected": true,
+    "errors": []
+  },
+  {
+    "prefix": "openapi-1728",
+    "source": "fixture",
+    "actions": [
+      true,
+      true,
+      true
+    ],
+    "baseline": true,
+    "overlap": {
+      "overBar": true,
+      "hit": true
+    },
+    "minimized": true,
+    "restored": true,
+    "review": true,
+    "corrected": true,
+    "errors": []
+  }
+]

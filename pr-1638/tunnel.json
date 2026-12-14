@@ -1,0 +1,186 @@
+{
+  "sequence": {
+    "initial": {
+      "local": true,
+      "vite": true,
+      "entry": true,
+      "patch": true,
+      "hasDraft": false,
+      "restore": false,
+      "chat": false,
+      "min": null,
+      "api": false,
+      "clean": true,
+      "correctTab": true,
+      "feedback": true,
+      "error": false,
+      "hasSource": true,
+      "safe": true
+    },
+    "error": {
+      "api": false,
+      "changed": true,
+      "error": true,
+      "feedback": false,
+      "code": true,
+      "hasOutput": true
+    },
+    "tunnel": {
+      "api": false,
+      "start": {
+        "expanded": true,
+        "restore": false,
+        "feedback": false,
+        "tip": false
+      },
+      "hits": [
+        true,
+        true,
+        true
+      ],
+      "unfocusable": true,
+      "minimized": {
+        "expanded": false,
+        "restore": true,
+        "feedback": true,
+        "tip": true
+      },
+      "restored": {
+        "expanded": true,
+        "restore": false,
+        "feedback": false,
+        "tip": false
+      },
+      "chatAvailable": true
+    },
+    "chat": {
+      "api": false,
+      "open": {
+        "chat": true,
+        "error": false,
+        "feedback": true
+      },
+      "closed": {
+        "chat": false,
+        "error": true,
+        "feedback": false
+      }
+    },
+    "corrected": {
+      "api": false,
+      "correct": true,
+      "error": false,
+      "restore": false,
+      "feedback": true,
+      "changed": true
+    },
+    "restored": {
+      "api": false,
+      "clean": true,
+      "savedRestored": true,
+      "feedback": true,
+      "error": false,
+      "noDraft": true,
+      "preferenceRestored": true,
+      "verified": true,
+      "reviewClear": true
+    },
+    "closed": {
+      "api": false,
+      "closed": true,
+      "pageVersionUnchanged": true
+    }
+  },
+  "openapi": {
+    "initial": {
+      "local": true,
+      "vite": true,
+      "entry": true,
+      "patch": true,
+      "hasDraft": false,
+      "restore": false,
+      "chat": false,
+      "min": null,
+      "api": true,
+      "clean": true,
+      "correctTab": true,
+      "feedback": true,
+      "error": false,
+      "hasSource": true,
+      "safe": true
+    },
+    "error": {
+      "api": true,
+      "changed": true,
+      "error": true,
+      "feedback": false,
+      "code": true,
+      "hasOutput": true
+    },
+    "tunnel": {
+      "api": true,
+      "start": {
+        "expanded": true,
+        "restore": false,
+        "feedback": false,
+        "tip": false
+      },
+      "hits": [
+        true,
+        true,
+        true
+      ],
+      "unfocusable": true,
+      "minimized": {
+        "expanded": false,
+        "restore": true,
+        "feedback": true,
+        "tip": true
+      },
+      "restored": {
+        "expanded": true,
+        "restore": false,
+        "feedback": false,
+        "tip": false
+      },
+      "chatAvailable": true
+    },
+    "chat": {
+      "api": true,
+      "open": {
+        "chat": true,
+        "error": false,
+        "feedback": true
+      },
+      "closed": {
+        "chat": false,
+        "error": true,
+        "feedback": false
+      }
+    },
+    "corrected": {
+      "api": true,
+      "correct": true,
+      "error": false,
+      "restore": false,
+      "feedback": true,
+      "changed": true
+    },
+    "restored": {
+      "api": true,
+      "clean": true,
+      "savedRestored": true,
+      "feedback": true,
+      "error": false,
+      "noDraft": true,
+      "preferenceRestored": true,
+      "verified": true,
+      "reviewClear": true
+    },
+    "closed": {
+      "api": true,
+      "closed": true,
+      "pageVersionUnchanged": true
+    }
+  }
+}

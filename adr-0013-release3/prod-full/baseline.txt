@@ -1,0 +1,15 @@
+days 2026-12-07 2026-12-08 2026-12-09 2026-12-10 2026-12-11 2026-12-12 2026-12-13 UTC window 2026-12-06 13:00:00+00:00 2026-12-13 13:00:00+00:00
+unique insert IDs 458 duplicates 1210 missing insert IDs 0
+save_failed external=0 (0,0,0,0,0,0,0) internal=3 (0,0,3,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_deferred external=0 (0,0,0,0,0,0,0) internal=2 (0,0,2,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_started external=0 (0,0,0,0,0,0,0) internal=2 (0,0,2,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_succeeded external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_failed external=0 (0,0,0,0,0,0,0) internal=2 (0,0,2,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_conflict_detected external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_superseded external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_sync_conflict_resolved external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_draft_key_bound external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+diagram_draft_key_lookup_failed external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+local_copy_write_failed external=0 (0,0,0,0,0,0,0) internal=0 (0,0,0,0,0,0,0) unknown=0 (0,0,0,0,0,0,0)
+macro_create_succeeded external=238 (52,28,66,53,35,3,1) internal=6 (1,1,1,0,3,0,0) unknown=0 (0,0,0,0,0,0,0)
+macro_save_succeeded external=190 (33,26,37,58,31,4,1) internal=15 (0,1,0,9,4,1,0) unknown=0 (0,0,0,0,0,0,0)

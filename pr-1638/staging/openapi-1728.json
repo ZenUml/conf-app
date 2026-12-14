@@ -1,0 +1,49 @@
+{
+  "name": "openapi-1728",
+  "viewport": [
+    1728,
+    1117
+  ],
+  "step": "complete",
+  "version": {
+    "sha": "c2597cce53cb510e5c5f6a75127e5f6a44b71dae",
+    "variant": "lite"
+  },
+  "assets": [
+    "/assets/index-CVZYr09D.js",
+    "/assets/index-xZ13P_Pe.css",
+    "/assets/forge-swagger-editor-DbLYp9Lr.js",
+    "/assets/forge-swagger-editor-J8y6T921.css",
+    "/assets/mountFeedback-BLPloWZ6.js"
+  ],
+  "initialFeedback": true,
+  "errorActionHits": [
+    true,
+    true,
+    true
+  ],
+  "minimizedFeedback": true,
+  "restoredHidden": true,
+  "chatTransitions": true,
+  "corrected": true,
+  "review": {
+    "button": "Publish",
+    "hits": [
+      true,
+      true,
+      true
+    ]
+  },
+  "preserved": true,
+  "reopened": {
+    "button": "Publish",
+    "hits": [
+      true,
+      true,
+      true
+    ]
+  },
+  "originalRestored": true,
+  "noDraft": true,
+  "pageErrors": 0
+}

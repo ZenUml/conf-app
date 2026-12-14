@@ -36,10 +36,11 @@
           </div>
         </div>
         <slot name="comparison">
-          <div class="code-columns">
+          <div class="code-columns" @mouseleave="hoveredBlock = null">
             <div ref="leftPane" data-testid="code-diff-left-pane" class="code-pane" :tabindex="fullscreen ? 0 : undefined" :role="fullscreen ? 'region' : undefined" :aria-label="fullscreen ? leftLabel : undefined" @scroll="syncScroll('left')">
               <div class="code-content" :style="leftCanvasStyle">
-                <div v-for="row in rows" :key="`left-${row.index}`" :ref="(el) => setRowRef('left', row.index, el)" class="code-row" :class="[rowClass(row, 'left'), row.blockIndex === currentBlock ? 'current-change' : '']">
+                <div v-for="row in rows" :key="`left-${row.index}`" :ref="(el) => setRowRef('left', row.index, el)"
+                  class="code-row" :class="rowClasses(row, 'left')" @mouseenter="hoveredBlock = row.blockIndex">
                   <span class="line-number"><span class="change-marker">{{ row.originalPresent && row.hasChange ? '−' : '' }}</span><span>{{ row.originalLineNumber ?? '' }}</span></span><code>{{ displayLine(row.original) }}</code>
                 </div>
               </div>
@@ -47,8 +48,14 @@
             <div class="right-column">
               <div ref="rightPane" data-testid="code-diff-right-pane" class="code-pane" :tabindex="fullscreen ? 0 : undefined" :role="fullscreen ? 'region' : undefined" :aria-label="fullscreen ? rightLabel : undefined" @scroll="syncScroll('right')">
                 <div class="code-content" :style="canvasStyle">
-                  <div v-for="row in rows" :key="`right-${row.index}`" :ref="(el) => setRowRef('right', row.index, el)" class="code-row" :class="[rowClass(row, 'right'), row.blockIndex === currentBlock ? 'current-change' : '']">
+                  <div v-for="row in rows" :key="`right-${row.index}`" :ref="(el) => setRowRef('right', row.index, el)"
+                    class="code-row" :class="rowClasses(row, 'right')" @mouseenter="hoveredBlock = row.blockIndex">
                     <span class="line-number"><span class="change-marker">{{ row.repairedPresent && row.hasChange ? '+' : '' }}</span><span>{{ row.repairedLineNumber ?? '' }}</span></span><code>{{ displayLine(row.repaired) }}</code>
+                    <button v-if="canUndo && row.blockIndex !== null && blocks[row.blockIndex].startRow === row.index"
+                      class="undo-change" type="button" data-testid="undo-change"
+                      :aria-label="'Undo change ' + (row.blockIndex + 1) + ' of ' + blocks.length"
+                      @focus="focusUndo(row.blockIndex)" @blur="focusedBlock = null"
+                      @click="emit('undo', row.blockIndex)">Undo</button>
                   </div>
                 </div>
               </div>
@@ -66,6 +73,7 @@
 
       <footer class="dialog-footer">
         <button class="back-button" type="button" @click="close('back')">Back to editing</button>
+        <slot name="feedback" />
         <button class="apply-button" type="button" :disabled="applying" @click="emit('apply')">{{ applyLabel }}</button>
       </footer>
     </section>
@@ -89,6 +97,7 @@ const props = withDefaults(defineProps<{
   fullscreen?: boolean
   alignedDiff?: AlignedDiff
   viewKey?: string
+  canUndo?: boolean
 }>(), {
   title: 'Review changes',
   context: '',
@@ -113,6 +122,7 @@ interface ViewPosition {
 const emit = defineEmits<{
   close: []
   apply: []
+  undo: [index: number]
   navigate: [index: number]
   dismiss: [source: DismissSource]
   step: [direction: 'previous' | 'next', index: number]
@@ -127,6 +137,8 @@ const rightRows = new Map<number, Element>()
 const activeSide = ref<ScrollSide>('left')
 const scrollRatio = ref(0)
 const currentBlock = ref(0)
+const hoveredBlock = ref<number | null>(null)
+const focusedBlock = ref<number | null>(null)
 const layout = shallowRef({ leftWidth: 0, rightWidth: 0, clientHeight: 0, scrollHeight: 0 })
 let resizeObserver: ResizeObserver | undefined
 let previousFocus: HTMLElement | null = null
@@ -139,13 +151,14 @@ const diff = computed(() => props.alignedDiff ?? buildDiffRows(props.originalCod
 const rows = computed(() => diff.value.rows)
 const blocks = computed(() => diff.value.blocks)
 const longestLine = computed(() => rows.value.reduce((max, row) => Math.max(max, row.original.length, row.repaired.length), 1))
-const canvasStyle = computed(() => ({ minWidth: `calc(${longestLine.value}ch + 88px)` }))
+const gutter = computed(() => props.canUndo ? 156 : 88)
+const canvasStyle = computed(() => ({ minWidth: `calc(${longestLine.value}ch + ${gutter.value}px)` }))
 const leftCanvasStyle = computed(() => {
   // The right pane shares its column with a dedicated minimap rail. Measure
   // the actual viewport delta so scrollbar gutters and other layout differences
   // are included. Short lines remain below the pane width.
   const spacer = Math.max(0, layout.value.leftWidth - layout.value.rightWidth)
-  return { minWidth: `calc(${longestLine.value}ch + ${88 + spacer}px)` }
+  return { minWidth: `calc(${longestLine.value}ch + ${gutter.value + spacer}px)` }
 })
 const showMinimap = computed(() => layout.value.scrollHeight > layout.value.clientHeight + 1)
 const viewportStyle = computed(() => {
@@ -166,6 +179,20 @@ function rowClass(row: DiffRow, side: ScrollSide) {
   const present = side === 'left' ? row.originalPresent : row.repairedPresent
   if (!present) return 'padding-row'
   return side === 'left' ? 'removed-row' : 'added-row'
+}
+function focusUndo(index: number) {
+  hoveredBlock.value = null
+  focusedBlock.value = index
+}
+function rowClasses(row: DiffRow, side: ScrollSide) {
+  const block = props.canUndo && row.blockIndex !== null && row.blockIndex === (hoveredBlock.value ?? focusedBlock.value)
+    ? blocks.value[row.blockIndex] : undefined
+  return [rowClass(row, side), {
+    'current-change': row.blockIndex === currentBlock.value,
+    'undo-target': !!block,
+    'undo-start': block?.startRow === row.index,
+    'undo-end': block?.endRow === row.index,
+  }]
 }
 function syncScroll(side: ScrollSide, force = false) {
   if (restoringView) return
@@ -398,9 +425,20 @@ watch(
       await nextTick()
       if (cancelled) return
     }
-    restoreViewPosition(key, original, repaired)
+    hoveredBlock.value = focusedBlock.value = null
+    if (key === previousKey && props.canUndo) {
+      // Keep the surrounding unchanged lines in place after an in-review edit.
+      currentBlock.value = Math.min(currentBlock.value, Math.max(0, blocks.value.length - 1))
+      const pane = activeSide.value === 'left' ? leftPane.value : rightPane.value
+      if (pane) updateScrollRatio(pane)
+    } else {
+      restoreViewPosition(key, original, repaired)
+    }
     restoringView = false
-    if (focused && document.activeElement === document.body) {
+    if (focused?.matches('[data-testid="undo-change"]') && dialog.value) {
+      const redo = dialog.value.querySelector<HTMLButtonElement>('[data-testid="redo-change"]')
+      ;(redo ?? closeButton.value)?.focus({ preventScroll: true })
+    } else if (focused && document.activeElement === document.body) {
       closeButton.value?.focus({ preventScroll: true })
     }
   },
@@ -493,6 +531,21 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .fullscreen .added-row code, .fullscreen .added-row .change-marker { color: #216e4e; }
 .fullscreen .current-change { box-shadow: none; }
 .fullscreen .current-change .line-number { box-shadow: inset 3px 0 #2563eb; }
+.undo-change {
+  position: sticky; right: 8px; margin: 1px 8px 1px auto; flex: 0 0 56px; height: 26px;
+  opacity: 0; pointer-events: none; cursor: pointer; border: 1px solid #b7c6d9;
+  border-radius: 4px; color: #0c66e4; background: white; font: 500 13px/18px system-ui, sans-serif;
+}
+.undo-target .undo-change, .undo-change:focus-visible { opacity: 1; pointer-events: auto; }
+.undo-change:hover { background: #e9f2ff; }
+.undo-change:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+.undo-target { --edge: #579dff; --top: transparent; --bottom: transparent; }
+.undo-start { --top: var(--edge); }
+.undo-end { --bottom: var(--edge); }
+.undo-target, .fullscreen .undo-target .line-number {
+  box-shadow: inset 0 1px var(--top), inset 0 -1px var(--bottom);
+}
+.fullscreen .undo-target .line-number { border-left: 2px solid var(--edge); padding-left: 13px; }
 .fullscreen .dialog-footer { padding: 9px 24px; }
 .fullscreen .dialog-footer button { min-height: 36px; font-size: 14px; }
 

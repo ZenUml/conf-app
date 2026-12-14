@@ -301,7 +301,9 @@
 
 **OpenAPI 单文档复核** 由独立的 [React Header](src/components/react/Header.tsx) 接入[同一复核界面](src/features/diffViewer/OpenApiDocumentChanges.tsx)。比较当前 YAML 或 JSON 与上次保存的原文。连续改动计为一处，源码中的 `info.title` 同步到标题时只计一次。返回编辑器和取消放弃均保留内容。确认放弃后，源码、标题和预览恢复至上次保存的状态，清除本次编辑的草稿，不发布。新建文档和加载失败时不提供放弃操作。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
 
-[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
+**单处撤销** 适用于以上四种 DSL 及 OpenAPI。悬停任一侧的连续改动块或键盘聚焦时，在右侧首行显示 Undo。撤销一处后留在复核页，可恢复刚撤销的一处，其他块和标签不变。恢复最后一处后回到无改动的编辑器。无法精确对齐、待同步、保存中或本地草稿未就绪时禁止单处撤销。草稿写入失败保留当前编辑。
+
+[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、连续多行、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
 
 | 交互面 | Lite | Full | Diagramly | AsyncAPI | DSL |
 | --- | --- | --- | --- | --- | --- |

@@ -55,6 +55,39 @@ export interface Comparison {
   count: number | null
 }
 
+// Keep line terminators on the original strings. Comparison normalizes CRLF
+// and the final newline, but a partial restore must not rewrite untouched lines.
+function rawLines(text = '') {
+  return text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
+}
+
+export function undoPatch(saved: Snapshot, current: Snapshot, tab: ReviewTab, index: number): Partial<Snapshot> | null {
+  const block = tab.aligned?.blocks[index]
+  if (!block || !tab.aligned) return null
+  if (tab.key === 'properties') {
+    const titleChanged = (saved.title ?? '') !== (current.title ?? '')
+    return titleChanged && index === 0 ? { title: saved.title } : { diagramType: saved.diagramType }
+  }
+  const source = tab.key === openApi.type ? openApi : sources.find(s => s.type === tab.key)
+  if (!source) return null
+  const field = source.field
+  // This also restores an uninitialized Markdown buffer to undefined.
+  if (tab.count === 1) return { [field]: saved[field] }
+
+  const before = rawLines(saved[field])
+  const after = rawLines(current[field])
+  const lines: string[] = []
+  for (const row of tab.aligned.rows) {
+    const original = row.blockIndex === index
+    const line = original ? row.originalLineNumber : row.repairedLineNumber
+    if (line !== null) lines.push((original ? before : after)[line - 1])
+  }
+  // A removed tail can be reattached to a previously unterminated last line.
+  const eol = current[field]?.match(/\r\n|\r|\n/)?.[0] ?? saved[field]?.match(/\r\n|\r|\n/)?.[0] ?? '\n'
+  const code = lines.map((line, i) => i < lines.length - 1 && !/[\r\n]$/.test(line) ? line + eol : line).join('')
+  return { [field]: code }
+}
+
 function normalized(text = '') {
   // Equalize platform line endings and a single editor-inserted final newline.
   // Never trim indentation, intentional blank lines or Markdown hard breaks.

@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import { createApp, h, shallowRef } from 'vue'
 import { DiagramType } from '@/model/Diagram/Diagram'
-import type { OpenApiEditorBaseline } from '@/model/OpenApi/OpenApiEditorState'
+import { captureOpenApiEditorBaseline, type OpenApiEditorBaseline } from '@/model/OpenApi/OpenApiEditorState'
+import type { Snapshot } from './document'
 import type { PublishReview } from '@/utils/analytics/types'
 import DocumentChanges from './DocumentChanges.vue'
 
@@ -12,7 +13,7 @@ interface Props {
   saving: boolean
   publishDisabled: boolean
   draftReady: boolean
-  restore: () => boolean
+  restore: (patch: Partial<Snapshot>, hasRemaining: boolean) => boolean
   onPublish: () => void
   review: React.MutableRefObject<{ publishMetrics(): PublishReview | undefined } | null>
 }
@@ -23,7 +24,8 @@ export function OpenApiDocumentChanges({ current, saved, review, ...props }: Pro
   const host = useRef<HTMLDivElement>(null)
   const baseline = useMemo(() => saved && { ...saved, diagramType: DiagramType.OpenApi }, [saved])
   const diagram = useMemo(() => ({ ...current, diagramType: DiagramType.OpenApi }), [current.code, current.title])
-  const state = { ...props, diagram, baseline, pendingSync: false }
+  const resolveSpecTitle = (code: string) => captureOpenApiEditorBaseline({ code, title: current.title }).title
+  const state = { ...props, diagram, baseline, pendingSync: false, resolveSpecTitle }
   const bridge = useRef(shallowRef(state))
   useLayoutEffect(() => { bridge.current.value = state })
   useLayoutEffect(() => {

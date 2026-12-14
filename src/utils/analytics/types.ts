@@ -149,10 +149,12 @@ export type AnalyticsProperties = {
   diff_change_count?: number;
   diff_tab_count?: number;
   diff_review_type?: MacroTypeValue | "properties";
+  diff_action?: "undo" | "reapply";
+  diff_change_kind?: "addition" | "removal" | "replacement" | "property";
   diff_tab_change_count?: number;
   diff_navigation?: "previous" | "next" | "tab_switch";
   diff_change_index?: number;
-  diff_close_source?: "back" | "escape" | "close" | "publish" | "discard" | "keep_changes";
+  diff_close_source?: "back" | "escape" | "close" | "publish" | "discard" | "keep_changes" | "undo";
   diff_discard_scope?: "current_type" | "all";
   diff_discard_count?: number;
   diff_remaining_count?: number;

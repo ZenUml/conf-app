@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { DiagramType } from '@/model/Diagram/Diagram'
-import { changeLabel, compare, restorePatch, snapshot, summary, type Snapshot } from './document'
+import { changeLabel, compare, restorePatch, snapshot, summary, undoPatch, type Snapshot } from './document'
 
 const saved: Snapshot = {
   diagramType: DiagramType.Mermaid, title: 'Orders', code: 'A', mermaidCode: 'a\nb\nc\nd\ne',
@@ -9,6 +9,28 @@ const saved: Snapshot = {
 const edits = { ...saved, code: 'B', mermaidCode: 'x\nb\ny\nc\nd', plantUmlCode: '', markdownCode: '## Hi' }
 
 describe('document changes since the last save', () => {
+  it.each([
+    ['a\nb\nc\nd\ne', 'A\nb\nx\ny\nz\nw\nd\nE', 1, 'A\nb\nc\nd\nE'],
+    ['a\nb\nc', 'A\nb\nnew\nmore\nc', 1, 'A\nb\nc'],
+    ['a\nb\nc\nd\ne', 'A\nb\ne', 1, 'A\nb\nc\nd\ne'],
+    ['a\nb\nc', 'A\nb', 1, 'A\nb\nc'],
+    ['a\nb\nc', 'x\na\nb\nC', 0, 'a\nb\nC'],
+    ['a\r\nb\r\nc\r\nd\r\ne', 'a  \r\nb\r\nX\r\nd\nE\n', 1, 'a  \r\nb\r\nc\r\nd\nE\n'],
+    ['a\nb\nc\nd', 'A\nb\n\nc\nd', 1, 'A\nb\nc\nd'],
+  ] as const)('restores only the chosen source block in %j → %j', (before, after, index, expected) => {
+    const baseline = { ...saved, markdownCode: before }
+    const current = { ...saved, markdownCode: after }
+    const tab = compare(baseline, current).tabs[0]
+    expect(undoPatch(baseline, current, tab, index)).toEqual({ markdownCode: expected })
+    expect(undoPatch(baseline, current, tab, 99)).toBeNull()
+  })
+
+  it('keeps title and displayed type independent even when their rows are adjacent', () => {
+    const current = { ...saved, title: 'Changed', diagramType: DiagramType.Sequence }
+    const tab = compare(saved, current).tabs[0]
+    expect(undoPatch(saved, current, tab, 0)).toEqual({ title: saved.title })
+    expect(undoPatch(saved, current, tab, 1)).toEqual({ diagramType: saved.diagramType })
+  })
   it.each([
     ['openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 1\npaths: {}', 'Orders'],
     ['{"openapi":"3.0.3","info":{"title":"Orders"}}', 'Orders'],
@@ -65,12 +87,14 @@ describe('document changes since the last save', () => {
     const tab = compare(original, { ...saved, markdownCode: '' }).tabs[0]
     expect(tab).toMatchObject({ count: 1, before: 'Not initialized', after: 'Empty document' })
     expect(restorePatch(original, DiagramType.Markdown)).toHaveProperty('markdownCode', undefined)
+    expect(undoPatch(original, { ...saved, markdownCode: '' }, tab, 0)).toHaveProperty('markdownCode', undefined)
   })
 
   it('keeps sources available without a misleading total for large comparisons', () => {
     const code = 'a\n'.repeat(8100)
     const result = compare(saved, { ...edits, code })
     expect(result.tabs[0]).toMatchObject({ aligned: null, count: null, before: 'A', after: code.slice(0, -1) })
+    expect(undoPatch(saved, { ...edits, code }, result.tabs[0], 0)).toBeNull()
     expect(result.count).toBeNull()
     expect(changeLabel(result.count)).toBe('Changes detected')
   })

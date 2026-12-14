@@ -337,15 +337,16 @@ const Component = ({
     };
   }, []);
 
-  const restoreSaved = () => {
+  const restoreSaved = (patch: Partial<OpenApiEditorBaseline>, hasRemaining: boolean) => {
     const saver = draftSaver.current;
+    const next = { code: patch.code ?? spec, title: patch.title ?? title };
     if (!saver || isNew || isSaving || loadFailedNow() || spec !== window.specContent ||
-        !window.editor?.specActions?.updateSpec || !saver.replaceAfterReview(null)) return false;
+        !window.editor?.specActions?.updateSpec || !saver.replaceAfterReview(hasRemaining ? next : null)) return false;
     try {
       // Do not run changeTitle here: it serializes YAML and would rewrite JSON,
       // formatting and comments. The Swagger action also refreshes the preview.
-      window.editor.specActions.updateSpec(saved.code);
-      setTitleWithSideEffect(saved.title);
+      window.editor.specActions.updateSpec(next.code);
+      setTitleWithSideEffect(next.title);
       saver.cancel();
       setRestoreRevision(value => value + 1);
       return true;

@@ -60,7 +60,7 @@ export interface OpenApiEditorBaseline {
  * preserving empty strings and whitespace; if there is no string title it
  * leaves the loaded diagram title alone.
  */
-export function captureOpenApiEditorBaseline(diagram: Diagram): OpenApiEditorBaseline {
+export function captureOpenApiEditorBaseline(diagram: Pick<Diagram, 'code' | 'title'>): OpenApiEditorBaseline {
   const code = diagram.code ?? '';
   let title = diagram.title ?? '';
 

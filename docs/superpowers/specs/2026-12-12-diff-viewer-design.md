@@ -1,6 +1,14 @@
 # DiffViewer 交互设计
 
-设计于 2026-12-12，更新于 2026-12-13。
+设计于 2026-12-12，更新于 2026-12-14。
+
+## 单处撤销
+
+Sequence、Mermaid、PlantUML、Markdown 和 OpenAPI 共用这套交互。在任一栏悬停或键盘聚焦一个连续改动块，整块高亮，右侧首行显示唯一的 Undo。新增会移除整块，删除会补回整块，替换会恢复上次保存的对应行。标题和展示类型可分别撤销。
+
+一次操作只更新本地编辑内容和草稿。仍有改动时留在复核页，底部 Redo 可恢复刚撤销的一处。再次撤销会替换这次恢复机会。最后一处撤销后退出复核，清除草稿，不发布。无法对齐的源码不显示单处撤销。原有批量放弃操作保留确认框。
+
+[四类图](https://www.figma.com/design/2IsxqSnlkHAGnOXE9iL5Q9/Default?node-id=51-131) · [OpenAPI](https://www.figma.com/design/2IsxqSnlkHAGnOXE9iL5Q9/Default?node-id=51-341) · [多行悬停](https://www.figma.com/design/2IsxqSnlkHAGnOXE9iL5Q9/Default?node-id=51-788) · [撤销后](https://www.figma.com/design/2IsxqSnlkHAGnOXE9iL5Q9/Default?node-id=51-642)
 
 ## 首版实现范围
 
@@ -135,7 +143,7 @@ FigmaMCP 文件 **Default → DiffViewer**，总览节点 `1:828`。
 - 图形已变化但无可靠数量时显示 `Diagram changed`；文本 diff 不依赖渲染成功，语法错误仍可核对源码。
 - 文档标题与改动状态构成上下两级信息；工具菜单与 Publish 保持原有布局。顶部标题可用宽度与顶栏高度保持不变；窄屏优先将 AI Chat / Templates / Help 辅助操作折叠为图标或菜单，不挤压标题，也不让主操作换行。复核切换为单列统一差异，保留 sticky 导航和发布区域。
 - 键盘可进入计数、差异导航、返回及发布；提供可见焦点、可访问名称。计数播报在输入停顿后节流，不逐键播报。
-- 本版不提供单处还原；先依托编辑器已有 Undo，避免用户在只读复核中意外丢失修改。
+- 单处撤销按复核块操作，编辑器的逐键撤销仍由各自编辑器管理。
 
 ## Analytics 先行计划
 

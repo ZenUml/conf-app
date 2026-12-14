@@ -1,6 +1,7 @@
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 import { getEditorInputSummary } from '@/utils/analytics/editorMutationTelemetry';
 import type { AuthoringOutcome, MacroTypeValue, OperationMode } from '@/utils/analytics/catalog';
+import type { AnalyticsProperties } from '@/utils/analytics/types';
 
 // ========== 通用 Journey ID 生成器 ==========
 
@@ -42,7 +43,7 @@ let editJourneyStartTime: number | null = null;
 export interface EditJourneyMeta {
   macroType?: MacroTypeValue;
   operationMode?: OperationMode;
-  review?: { opened: boolean; discarded: boolean };
+  review?: Required<Pick<AnalyticsProperties, 'diff_review_used' | 'diff_discarded'>>;
   /**
    * The Lite paywall gate blocked this session. Set by mountPaywallGate.
    *
@@ -101,14 +102,14 @@ export function setEditJourneyMeta(meta: EditJourneyMeta): void {
 // editing again after discarding cannot create an extra session or reset it.
 export function noteDocumentReview(action: 'available' | 'opened' | 'discarded', macroType: MacroTypeValue): void {
   if (!currentEditJourneyId || ended || currentMeta.operationMode === 'create') return;
-  const review = currentMeta.review ?? { opened: false, discarded: false };
+  const review = currentMeta.review;
   currentMeta = {
     ...currentMeta,
     operationMode: 'edit',
     macroType: currentMeta.macroType ?? macroType,
     review: {
-      opened: review.opened || action !== 'available',
-      discarded: review.discarded || action === 'discarded',
+      diff_review_used: review?.diff_review_used === true || action !== 'available',
+      diff_discarded: review?.diff_discarded === true || action === 'discarded',
     },
   };
 }
@@ -180,10 +181,7 @@ function emitAuthoringEnded(reason: AuthoringOutcome, beforeUnload: boolean | 'c
     ...(currentMeta.macroType ? { macro_type: currentMeta.macroType } : {}),
     ...(currentMeta.operationMode ? { operation_mode: currentMeta.operationMode } : {}),
     ...(currentMeta.paywallBlocked ? { paywall_blocked: true } : {}),
-    ...(currentMeta.review ? {
-      diff_review_used: currentMeta.review.opened,
-      diff_discarded: currentMeta.review.discarded,
-    } : {}),
+    ...currentMeta.review,
     ...getEditorInputSummary(),
   };
 

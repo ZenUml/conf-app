@@ -25,6 +25,25 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 | `app_commit` | string | Auto: build-time `VITE_APP_COMMIT` env var |
 | `is_demo_page` | boolean | Auto on `macro_*` events: Confluence page property `diagramly-demo-page` lookup (cached per page) |
 
+## Document diff single-change restore
+
+### `diff_change_undone` / `diff_change_reapplied` / `diff_change_restore_failed`
+
+Undo and Redo each emit one event on success. Redo uses `diff_change_reapplied` and `diff_action=reapply` for continuity with existing reports. A failed restore emits one failure event. These are full-rate events. Hover and repeated clicks while an operation is pending emit no events.
+
+| Property | Notes |
+|---|---|
+| `diff_review_type` | DSL/OpenAPI review type or `properties` |
+| `diff_action` | `undo` or `reapply` |
+| `diff_change_kind` | `addition` / `removal` / `replacement` / `property` |
+| `diff_change_index` | 1-based position of the change in the review |
+| `diff_change_count` | Total changes in the review |
+| `diff_remaining_count` | Successful restore only; include when reliably known |
+| `diff_failure_kind` | Failed restore only; reuse the registered restore failure classification |
+| `diff_close_source` | `undo` when a successful undo closes review |
+
+These events leave `diff_discarded` as the journey-level signal for successful bulk discard. Do not collect source text, titles, or property values. The [DiffViewer board](https://mixpanel.com/project/3373228/view/3879592/app/boards#id=11703749) separates external production usage from development checks.
+
 ---
 
 ## December 2026 emergency sampling

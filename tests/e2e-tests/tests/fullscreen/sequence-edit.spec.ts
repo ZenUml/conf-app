@@ -163,6 +163,18 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
     await expect(feedback).toBeHidden();
     await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
     await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// dirty');
+    const undo = review.getByTestId('undo-change');
+    await expect(undo).toHaveCount(1);
+    await review.getByTestId('code-diff-left-pane').locator('.current-change').first().hover();
+    await expect(undo).toHaveCSS('opacity', '1');
+    await undo.click();
+    await expect(review).toBeHidden();
+    await expect(status).toHaveText('No changes');
+    await expect(source).toHaveText(original ?? '');
+
+    await dirtyEditor(page, 'sequence');
+    await expect(source).toHaveText(edited ?? '');
+    await frame.getByTestId('document-review').click();
     await review.getByRole('button', { name: 'Back to editing', exact: true }).click();
     await expect(review).toBeHidden();
     await expect(feedback).toBeVisible();

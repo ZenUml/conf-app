@@ -23,6 +23,27 @@ function setMetrics(element: HTMLElement, metrics: Metrics) {
 describe('CodeDiff', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('targets a whole aligned block from either pane and leaves other diff consumers read-only', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'a\nb\nkeep\nend', repairedCode: 'x\ny\nz\nkeep\nnew',
+    } })
+    expect(wrapper.find('.undo-change').exists()).toBe(false)
+    await wrapper.setProps({ canUndo: true, fullscreen: true })
+    const buttons = wrapper.findAll('.undo-change')
+    expect(buttons).toHaveLength(2)
+    expect(wrapper.find('.undo-target').exists()).toBe(false)
+    await wrapper.findAll('.code-row')[2].trigger('mouseenter')
+    expect(wrapper.findAll('.undo-target')).toHaveLength(6)
+    expect(wrapper.findAll('.undo-target .undo-change')).toHaveLength(1)
+    await wrapper.get('.code-columns').trigger('mouseleave')
+    expect(wrapper.find('.undo-target').exists()).toBe(false)
+    await buttons[1].trigger('focus')
+    expect(wrapper.findAll('.undo-target')).toHaveLength(2)
+    await buttons[1].trigger('click')
+    expect(wrapper.emitted('undo')).toEqual([[1]])
+    wrapper.unmount()
+  })
+
   it('keeps equal horizontal maximum offsets and syncs exact scroll positions', async () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
     const wrapper = mount(CodeDiff, { props: { originalCode: 'a'.repeat(10), repairedCode: 'b'.repeat(100) } })

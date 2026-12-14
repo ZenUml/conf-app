@@ -13,6 +13,7 @@
       :view-key="tab.key" :context="context" left-label="Last saved" right-label="Your edits"
       :apply-label="result.tabs.length > 1 ? 'Publish all' : 'Publish'"
       :applying="saving || publishDisabled || confirming" @apply="publish"
+      :can-undo="canDiscard && !!tab.aligned && !saving && !confirming" @undo="undo"
       @dismiss="close" @step="step">
       <template v-if="result.tabs.length > 1" #tabs>
         <nav class="review-tabs" aria-label="Review by type">
@@ -28,11 +29,21 @@
         </button>
       </template>
       <template #summary>
+        <div v-if="changeError" class="review-info change-error" role="alert">{{ changeError }}</div>
         <div v-if="!tab.aligned" class="review-info" role="status">
           This comparison is too large to highlight. Showing both versions.
           <button type="button" @click="calculate">Retry</button>
         </div>
         <div v-if="pendingSync" class="review-info">Changes are protected while a local copy is pending sync.</div>
+      </template>
+      <template #feedback>
+        <div class="change-feedback" role="status">
+          <template v-if="lastUndo && canDiscard">
+            Change undone
+            <button type="button" data-testid="redo-change" :disabled="saving || confirming"
+              @click="applyChange(lastUndo, 'reapply')">Redo</button>
+          </template>
+        </div>
       </template>
       <template v-if="!tab.aligned" #comparison>
         <div class="raw-comparison"><pre>{{ tab.before }}</pre><pre>{{ tab.after }}</pre></div>
@@ -52,7 +63,7 @@ import type { AnalyticsEventName, MacroTypeValue } from '@/utils/analytics/catal
 import type { AnalyticsProperties } from '@/utils/analytics/types'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import DiscardDialog from './DiscardDialog.vue'
-import { compare, restorePatch, sameSnapshot, snapshot, summary,
+import { compare, restorePatch, sameSnapshot, snapshot, summary, undoPatch,
   type Comparison, type ReviewKey, type ReviewTab, type Snapshot } from './document'
 
 const props = defineProps<{
@@ -64,6 +75,7 @@ const props = defineProps<{
   draftReady: boolean
   pendingSync: boolean
   restore: (patch: Partial<Snapshot>, hasRemaining: boolean) => boolean
+  resolveSpecTitle?: (code: string) => string
 }>()
 const emit = defineEmits<{ publish: [] }>()
 const emptyDiff = { rows: [], blocks: [] }
@@ -73,6 +85,14 @@ const viewing = ref(false)
 const confirming = ref(false)
 const canDiscard = computed(() => props.draftReady && !props.pendingSync)
 const error = ref('')
+const changeError = ref('')
+interface Change {
+  key: ReviewKey
+  index: number
+  kind: AnalyticsProperties['diff_change_kind']
+  patch: Partial<Snapshot>
+}
+const lastUndo = shallowRef<Change>()
 const selected = ref<ReviewKey>()
 const tab = computed(() => result.value?.tabs.find(t => t.key === selected.value) ?? result.value?.tabs[0])
 const status = computed(() => {
@@ -88,6 +108,7 @@ const context = computed(() => {
 let timer: ReturnType<typeof setTimeout> | undefined
 let reviewed: Snapshot | undefined
 let compared: Snapshot | undefined
+let expectedRestore: Snapshot | undefined
 let failureReported = false
 let openedAt = 0
 
@@ -98,7 +119,7 @@ function metrics() {
     diff_reviewed: !!reviewed && sameSnapshot(reviewed, props.diagram),
   }
 }
-function reviewType(type: ReviewKey | undefined) {
+function reviewType(type: ReviewKey | undefined): AnalyticsProperties['diff_review_type'] {
   return type === DiagramType.OpenApi ? 'openapi' : type
 }
 const macroType = computed(() => props.diagram.diagramType === DiagramType.OpenApi
@@ -124,6 +145,10 @@ function calculate() {
 }
 watch([() => props.baseline, () => snapshot(props.diagram)], ([saved, current], previous) => {
   clearTimeout(timer)
+  // Only our own successful local write may keep an open review alive.
+  const expected = expectedRestore
+  expectedRestore = undefined
+  if (expected && saved === previous?.[0] && sameSnapshot(expected, current)) return
   // An async draft, title or tool can replace the document behind the dialog.
   // Never apply a confirmation to content the user has not seen.
   if (viewing.value) close('close')
@@ -146,10 +171,12 @@ function open() {
   noteDocumentReview('opened', macroType.value)
   track('diff_review_opened', { entry_point: 'editor_document_status' })
 }
-function close(source: 'back' | 'escape' | 'close' | 'discard' | 'publish') {
+function close(source: 'back' | 'escape' | 'close' | 'discard' | 'publish' | 'undo') {
   if (!viewing.value) return
   track('diff_review_closed', { diff_close_source: source, duration_ms: Date.now() - openedAt })
   confirming.value = viewing.value = false
+  lastUndo.value = undefined
+  changeError.value = ''
 }
 function select(item: ReviewTab) {
   if (selected.value === item.key) return
@@ -158,6 +185,56 @@ function select(item: ReviewTab) {
 }
 function step(direction: 'previous' | 'next', index: number) {
   track('diff_review_navigated', { diff_navigation: direction, diff_change_index: index + 1 })
+}
+function undo(index: number) {
+  const item = tab.value
+  const block = item?.aligned?.blocks[index]
+  if (!props.baseline || !compared || !item || !block) return
+  const patch = undoPatch(props.baseline, compared, item, index)
+  if (!patch) return
+  if (item.key === DiagramType.OpenApi && props.resolveSpecTitle) {
+    patch.title = props.resolveSpecTitle(patch.code ?? '')
+  }
+  const kind = item.key === 'properties' ? 'property' : !block.hasRemoval ? 'addition'
+    : block.hasAddition ? 'replacement' : 'removal'
+  applyChange({ key: item.key, index, kind, patch }, 'undo')
+}
+function applyChange(change: Change, action: 'undo' | 'reapply') {
+  if (!viewing.value || !props.baseline || !compared || !canDiscard.value ||
+      props.saving || confirming.value || expectedRestore) return
+  const { key, index, patch, kind } = change
+  const facts: Partial<AnalyticsProperties> = {
+    diff_action: action, diff_change_kind: kind, diff_change_index: index + 1,
+    diff_review_type: reviewType(key),
+    diff_tab_change_count: result.value?.tabs.find(t => t.key === key)?.count ?? undefined,
+  }
+  if (!sameSnapshot(compared, props.diagram)) {
+    changeError.value = 'The document has changed. Review it again before undoing.'
+    track('diff_change_restore_failed', { ...facts, diff_failure_kind: 'baseline_changed' })
+    return
+  }
+  const next = { ...compared, ...patch }
+  const remaining = compare(props.baseline, next)
+  const previous = compared
+  if (!props.restore(patch, remaining.tabs.length > 0)) {
+    changeError.value = 'Could not update the local draft. Your edits are still here.'
+    track('diff_change_restore_failed', { ...facts, diff_failure_kind: 'draft_update_failed' })
+    return
+  }
+  track(action === 'undo' ? 'diff_change_undone' : 'diff_change_reapplied',
+    { ...facts, diff_remaining_count: remaining.count ?? undefined })
+  changeError.value = ''
+  expectedRestore = reviewed = compared = next
+  result.value = remaining
+  if (!remaining.tabs.length) {
+    close('undo')
+    return
+  }
+  selected.value = remaining.tabs.find(t => t.key === key)?.key ?? remaining.tabs[0].key
+  const fields = Object.keys(patch) as (keyof Snapshot)[]
+  lastUndo.value = action === 'undo' ? {
+    ...change, patch: Object.fromEntries(fields.map(field => [field, previous[field]])),
+  } : undefined
 }
 function publish() {
   if (props.saving || props.publishDisabled || confirming.value) return
@@ -216,6 +293,10 @@ button:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .discard-action { margin-left: auto; padding: 6px 0 6px 12px; color: #ae2e24; font-weight: 500; font-size: 13px; }
 .review-info { color: #44546f; font-size: 14px; padding: 8px 16px; }
 .review-info button { text-decoration: underline; }
+.change-error { color: #ae2e24; }
+.change-feedback { color: #44546f; font-size: 13px; }
+.change-feedback button { color: #0c66e4; font-weight: 500; padding: 8px; }
+.change-feedback button:hover { text-decoration: underline; }
 .raw-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); flex: 1; min-height: 0; }
 .raw-comparison pre { padding: 16px; margin: 0; overflow: auto; font-size: 12px; }
 </style>

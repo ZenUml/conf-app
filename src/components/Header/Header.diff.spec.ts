@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { view } from '@forge/bridge'
 import { nextTick } from 'vue'
 import Header from './Header.vue'
 import EventBus from '@/EventBus'
@@ -23,9 +24,10 @@ const saved = {
 const edits = { code: 'B', mermaidCode: 'a\n2\nb\n4\nc', plantUmlCode: 'Q', markdownCode: 'Updated' }
 const save = vi.fn()
 const scope = 'edit:review-test'
+const undoChange = '[data-testid="undo-change"]'
 const status = () => document.querySelector('.document-status')?.textContent?.trim()
-async function click(selector: string) {
-  const el = document.querySelector<HTMLElement>(selector)
+async function click(selector: string, index = 0) {
+  const el = document.querySelectorAll<HTMLElement>(selector)[index]
   expect(el, selector).toBeTruthy()
   el!.click()
   await nextTick()
@@ -38,7 +40,14 @@ async function start(props = {}) {
 enableAutoUnmount(afterEach)
 const dialog = HTMLDialogElement.prototype
 const native = { showModal: dialog.showModal, close: dialog.close }
-afterAll(() => { Object.assign(dialog, native) })
+let closeEditor: () => void | Promise<void>
+beforeAll(() => {
+  vi.spyOn(view, 'onClose').mockImplementation(async handler => { closeEditor = handler })
+})
+afterAll(() => {
+  vi.mocked(view.onClose).mockRestore()
+  Object.assign(dialog, native)
+})
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
@@ -48,11 +57,65 @@ beforeEach(() => {
   Object.assign(dialog, { showModal: vi.fn(), close: vi.fn() })
 })
 afterEach(() => {
+  vi.useRealTimers()
   EventBus.$off('save', save)
   document.body.innerHTML = ''
 })
 
 describe('document review from the editor header', () => {
+  it('undoes and redoes the middle Mermaid block within the same review', async () => {
+    await start()
+    expect(status()).toBe('6 changes in 4 tabs · Review')
+    await click('.review-entry')
+    const rightPane = '[data-testid="code-diff-right-pane"]'
+    expect(document.querySelectorAll(`${rightPane} ${undoChange}`)).toHaveLength(3)
+    await click(`${rightPane} ${undoChange}`, 1)
+    const mermaidCode = 'a\n2\n3\n4\nc'
+    expect(snapshot(store.state.diagram)).toEqual({ ...saved, ...edits, mermaidCode })
+    expect(status()).toBe('5 changes in 4 tabs · Review')
+    expect(document.querySelectorAll(`${rightPane} ${undoChange}`)).toHaveLength(2)
+    expect(await loadDraft(scope)).toMatchObject({ code: mermaidCode, buffers: {
+      mermaid: mermaidCode, sequence: 'B', plantuml: 'Q', markdown: 'Updated',
+    } })
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('diff_change_undone', expect.objectContaining({
+      diff_review_type: 'mermaid', diff_change_index: 2, diff_remaining_count: 5,
+    }))
+
+    expect(document.querySelector('[data-testid="redo-change"]')?.textContent).toBe('Redo')
+    await click('[data-testid="redo-change"]')
+    expect(snapshot(store.state.diagram)).toEqual({ ...saved, ...edits })
+    expect(status()).toBe('6 changes in 4 tabs · Review')
+    expect(document.querySelectorAll(`${rightPane} ${undoChange}`)).toHaveLength(3)
+    expect(await loadDraft(scope)).toMatchObject({ code: edits.mermaidCode })
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('diff_change_reapplied', expect.objectContaining({
+      diff_action: 'reapply', diff_review_type: 'mermaid', diff_change_index: 2, diff_remaining_count: 6,
+    }))
+    expect(vi.mocked(trackAnalyticsEvent).mock.calls.some(([event]) => event.startsWith('diff_discard_'))).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('closes review on the last undo without retaining or recreating a recovery copy', async () => {
+    Object.assign(store.state.diagram, saved)
+    await start()
+    const code = 'a\n2\n3\n4\n5'
+    vi.useFakeTimers()
+    store.commit('updateMermaidCode', code)
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await loadDraft(scope)).toMatchObject({ code })
+    await click('.review-entry')
+    await click(undoChange)
+    expect(status()).toBe('No changes')
+    expect(document.querySelector('.code-diff-overlay')).toBeNull()
+    expect(snapshot(store.state.diagram)).toEqual(saved)
+    expect(await loadDraft(scope)).toBeNull()
+
+    await closeEditor()
+    await vi.runAllTimersAsync()
+    expect(await loadDraft(scope)).toBeNull()
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('keeps review selection local, confirms scope, and replaces the draft without publishing', async () => {
     await start()
     expect(status()).toBe('6 changes in 4 tabs · Review')

@@ -592,6 +592,9 @@ export type AnalyticsEventName =
   | "diff_discard_confirmed"
   | "diff_discard_succeeded"
   | "diff_discard_failed"
+  | "diff_change_undone"
+  | "diff_change_reapplied"
+  | "diff_change_restore_failed"
   // Markdown: debounced document render starts/completes in editor or viewer.
   // Properties: feature_area=content, macro_type=markdown, source_length,
   // markdown_mermaid_blocks, markdown_failed_blocks. Never include source.

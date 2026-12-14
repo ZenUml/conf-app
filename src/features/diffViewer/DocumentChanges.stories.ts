@@ -8,7 +8,7 @@ import type { Snapshot } from './document'
 
 setup((app: App) => { app.use(store) })
 
-const saved: Snapshot = {
+const saved = {
   title: 'Order processing',
   diagramType: DiagramType.Mermaid,
   code: 'User -> API: Place order',
@@ -24,7 +24,7 @@ const saved: Snapshot = {
     Note over User,Database: Order processing`,
   plantUmlCode: '@startuml\nUser -> API: Place order\n@enduml',
   markdownCode: '# Orders\n\nPlace an order.',
-}
+} satisfies Snapshot
 const edits = {
   code: 'User -> API: Submit order',
   mermaidCode: `sequenceDiagram
@@ -62,6 +62,12 @@ function editor(id: string, current: Partial<Snapshot>, baseline: Snapshot = sav
 }
 
 export const FourTabs = editor('four', edits)
+export const MultiLineChange = editor('block', {
+  ...edits,
+  mermaidCode: edits.mermaidCode.replace('    API->>Database: Save order\n    API->>Database: Record audit',
+    '    API->>API: Validate order\n    API->>Database: Begin transaction\n    API->>Database: Insert order')
+    .replace('Order confirmed', 'Send receipt\n\n'),
+}, { ...saved, mermaidCode: saved.mermaidCode.replace('    Note over', '\n    Note over') })
 export const OneTab = editor('one', { mermaidCode: edits.mermaidCode })
 export const NoChanges = editor('none', {})
 export const DocumentProperties = editor('properties', { ...edits, title: 'Order history', diagramType: DiagramType.Sequence })

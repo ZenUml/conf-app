@@ -18,7 +18,9 @@ vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: () => () => {} }))
 
 const original = '# retain this comment\nopenapi: 3.0.3\ninfo: { title: Orders, version: 1 }\npaths: {}'
 const edited = original.replace('Orders', 'Sales')
+const addedTag = '\ntags: [{ name: warehouse }]'
 const scope = 'edit:openapi-test'
+const undoChange = '[data-testid="undo-change"]'
 const save = vi.fn()
 const status = () => document.querySelector('.document-status')?.textContent
 const change = (code: string) => {
@@ -26,8 +28,8 @@ const change = (code: string) => {
   window.diagram.code = code
   window.specListeners.forEach(fn => fn(code))
 }
-const click = async (selector: string) => {
-  const button = document.querySelector<HTMLButtonElement>(selector)
+const click = async (selector: string, index = 0) => {
+  const button = document.querySelectorAll<HTMLButtonElement>(selector)[index]
   expect(button, selector).toBeTruthy()
   await act(async () => { button!.click(); await nextTick() })
 }
@@ -68,6 +70,48 @@ describe('OpenAPI saved-document review', () => {
     Object.assign(window, globals)
     store.state.diagram = previous
     await clearDraft(scope)
+  })
+
+  it('undoes and redoes the YAML title block while preserving the other change and the draft', async () => {
+    const spec = edited + addedTag
+    await act(async () => { change(spec) })
+    await vi.waitFor(() => expect(status()).toContain('2 changes'))
+    await click('.review-entry')
+    expect(document.querySelectorAll(undoChange)).toHaveLength(2)
+    await click(undoChange)
+    const remaining = original + addedTag
+    expect(window.specContent).toBe(remaining)
+    expect(window.diagram).toMatchObject({ title: 'Orders', code: remaining })
+    expect(await loadDraft(scope)).toMatchObject({ title: 'Orders', code: remaining })
+    expect(status()).toContain('1 change')
+    expect(document.querySelectorAll(undoChange)).toHaveLength(1)
+
+    expect(document.querySelector('[data-testid="redo-change"]')?.textContent).toBe('Redo')
+    await click('[data-testid="redo-change"]')
+    expect(window.specContent).toBe(spec)
+    expect(window.diagram).toMatchObject({ title: 'Sales', code: spec })
+    expect(await loadDraft(scope)).toMatchObject({ title: 'Sales', code: spec })
+    expect(status()).toContain('2 changes')
+    expect(document.querySelectorAll(undoChange)).toHaveLength(2)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('keeps the YAML edits and shows a review error when a different window owns the draft', async () => {
+    const spec = edited + addedTag
+    await act(async () => { change(spec) })
+    await vi.waitFor(() => expect(status()).toContain('2 changes'))
+    await click('.review-entry')
+    const key = 'zenuml.draft.' + getCachedCloudId() + '.' + scope
+    localStorage.setItem(key, JSON.stringify({ code: 'other', savedAt: Date.now() }))
+    await click(undoChange, 1)
+    expect(document.querySelector('.code-diff-overlay [role="alert"]')).toBeTruthy()
+    expect(window.specContent).toBe(spec)
+    expect(window.diagram).toMatchObject({ title: 'Sales', code: spec })
+    expect((await loadDraft(scope))?.code).toBe('other')
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('diff_change_restore_failed', expect.objectContaining({
+      diff_review_type: 'openapi', diff_change_index: 2, diff_failure_kind: 'draft_update_failed',
+    }))
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('diff_change_undone', expect.anything())
   })
 
   it('keeps the original baseline through draft restore and cancels pending writes on discard', async () => {

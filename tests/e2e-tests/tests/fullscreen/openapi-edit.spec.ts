@@ -108,6 +108,25 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await expect(feedback).toBeVisible();
     const original = await readSource();
 
+    // Two independent additions separated by the saved document. Redo
+    // must restore the exact text, including comments, without publishing.
+    const annotated = '# review start\n' + original.trimEnd() + '\n# review end';
+    await frame.locator('.ace_content').first().click();
+    const input = frame.locator('textarea').first();
+    await input.press('ControlOrMeta+a');
+    await input.fill(annotated);
+    await expect.poll(readSource).toBe(annotated);
+    await frame.getByTestId('document-review').click();
+    const changes = frame.getByTestId('undo-change');
+    await expect(changes).toHaveCount(2);
+    await changes.first().focus();
+    await changes.first().press('Enter');
+    await expect.poll(readSource).toBe(annotated.slice('# review start\n'.length));
+    await expect(changes).toHaveCount(1);
+    await frame.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect.poll(readSource).toBe(annotated);
+    await frame.getByRole('button', { name: 'Back to editing', exact: true }).click();
+
     // Existing helper edits the real Ace input and changes info.title as well
     // as the source. That derived title must not become a second review tab.
     await dirtyEditor(page, 'openapi');

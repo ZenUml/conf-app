@@ -145,6 +145,8 @@ function closeDialog() { dialogOpen.value = false }
 /* More owns the viewer chrome while open. The floating feedback edge
    otherwise sits over the same pixels in narrow or short macro frames. */
 :global(body:has(.viewer-frame--menu-open) .feedback-edge:not(.round)) { visibility: hidden; }
+/* Fullscreen review puts Publish in the editor feedback button's corner. */
+:global(body:has(.code-diff-overlay.fullscreen) .feedback-edge.round) { display: none; }
 .feedback-edge.round { top: auto; right: var(--zenuml-feedback-right, 16px); bottom: max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px)); height: 32px; transform: none; align-items: center; }
 .feedback-edge.round .edge-trigger { width: 32px; height: 32px; padding: 0; justify-content: center; border: 1px solid #dfe1e6; border-radius: 50%; background: #fff; color: #44546f; box-shadow: 0 1px 4px rgba(9,30,66,.18); box-sizing: border-box; transition: background-color 150ms ease; }
 .feedback-edge.round .edge-trigger svg { width: 18px; height: 18px; }

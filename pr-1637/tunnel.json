@@ -1,0 +1,154 @@
+{
+  "1440": {
+    "dsl": {
+      "size": {
+        "width": 1440,
+        "height": 900
+      },
+      "tabs": [
+        "Sequence 1",
+        "Mermaid 1",
+        "PlantUML 1",
+        "Markdown 1"
+      ],
+      "diff": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "current": true,
+      "focus": true,
+      "kept": true,
+      "partial": "3 changes in 3 tabs · Review",
+      "end": {
+        "code": true,
+        "title": true,
+        "status": "No changes",
+        "draft": false,
+        "preview": true
+      }
+    },
+    "counts": [
+      [
+        3,
+        "2 changes · Review",
+        true
+      ],
+      [
+        0,
+        "3 changes · Review",
+        true
+      ],
+      [
+        1,
+        "4 changes · Review",
+        true
+      ],
+      [
+        2,
+        "4 changes in 4 tabs · Review",
+        true
+      ]
+    ],
+    "openapi": {
+      "size": {
+        "width": 1440,
+        "height": 900
+      },
+      "edit": "1 change · Review",
+      "diff": {
+        "left": false,
+        "right": true,
+        "hasTabs": false
+      },
+      "focus": true,
+      "kept": true,
+      "end": {
+        "code": true,
+        "title": true,
+        "status": "No changes",
+        "draft": false
+      }
+    }
+  },
+  "1728": {
+    "dsl": {
+      "size": {
+        "width": 1728,
+        "height": 1117
+      },
+      "tabs": [
+        "Sequence 1",
+        "Mermaid 1",
+        "PlantUML 1",
+        "Markdown 1"
+      ],
+      "diff": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "current": true,
+      "focus": true,
+      "kept": true,
+      "partial": "3 changes in 3 tabs · Review",
+      "end": {
+        "code": true,
+        "title": true,
+        "status": "No changes",
+        "draft": false,
+        "preview": true
+      }
+    },
+    "counts": [
+      [
+        3,
+        "2 changes · Review",
+        true
+      ],
+      [
+        0,
+        "3 changes · Review",
+        true
+      ],
+      [
+        1,
+        "4 changes · Review",
+        true
+      ],
+      [
+        2,
+        "4 changes in 4 tabs · Review",
+        true
+      ]
+    ],
+    "openapi": {
+      "size": {
+        "width": 1728,
+        "height": 1117
+      },
+      "edit": "1 change · Review",
+      "diff": {
+        "left": false,
+        "right": true,
+        "hasTabs": false
+      },
+      "focus": true,
+      "kept": true,
+      "end": {
+        "code": true,
+        "title": true,
+        "status": "No changes",
+        "draft": false
+      }
+    }
+  },
+  "reopen": {
+    "status": "No changes",
+    "ok": true,
+    "draft": false,
+    "match": true
+  }
+}

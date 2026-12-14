@@ -1,0 +1,32 @@
+Candidate cc3834e90a87cb5322ff0b15e8e0cda2b9ba7505
+Tree 2f45c5a8b393650288dd0d0c321a2eea2d250eb5
+pnpm lint passed with warnings
+pnpm test:unit --testTimeout=60000
+Test Files  662 passed | 1 skipped (663)
+Tests  12043 passed | 3 skipped (12046)
+Duration  117.81s (transform 49.56s, setup 31.36s, collect 158.08s, tests 893.94s, environment 23.74s, prepare 8.60s)
+types
+Type errors: 653 now, 708 in the baseline.
+No file has more type errors than the baseline.
+commit-build
+Building v2026.12.132347-diagramly (cc3834e90) on codex/diff-viewer-design
+✓ built in 8.66s
+✓ built in 6.57s
+before2
+PASS 4 DSL baseline with edited Mermaid and no review affordance
+PASS saved-document edited, no review entry
+PASS saved-json edited, no review entry
+dsl
+4 tabs, independent navigation, keyboard cancellation, partial and complete restore, preview and draft OK
+single-source, Back and focus, discard OK
+live edit, Esc, undo OK
+restore title and displayed type OK
+long source synchronized scrolling [ 1464, 1464 ]
+four
+Four buffers edited via CodeMirror, 4 → 3 → 2 → 0, discarded undo cleared, independent Markdown undo and reload OK.
+api
+PASS saved-document Keep, Discard, undo, draft, raw source
+PASS last keystroke, invalid YAML, two changes
+PASS reverting by hand clears my draft
+PASS saved-json Keep, Discard, undo, draft, raw source
+PASS new

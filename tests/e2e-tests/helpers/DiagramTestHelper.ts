@@ -187,6 +187,7 @@ export class DiagramTestHelper {
     const frame = this.editorPage.getMacroEditorFrame();
     const errorContainer = frame.locator('.error-container');
     await expect(errorContainer).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
+    await expect(frame.getByTestId('feedback-trigger')).toBeHidden();
     
     const errorText = frame.locator('output[name="diagram-error"]');
     await expect(errorText).toBeVisible();
@@ -212,6 +213,7 @@ export class DiagramTestHelper {
       expect(await errorContainer.isVisible(), 'syntax error came back after validation').toBe(false);
       await this.page.waitForTimeout(VALIDATION_POLL_MS);
     }
+    await expect(frame.getByTestId('feedback-trigger')).toBeVisible();
     console.log('✓ Error cleared');
   }
 

@@ -147,6 +147,8 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
     const frame = modalContentFrame(page, 'edit');
     const source = frame.locator('.cm-content, .CodeMirror').first();
     const status = frame.locator('.document-status');
+    const feedback = frame.getByTestId('feedback-trigger');
+    await expect(feedback).toBeVisible();
     await expect(source).toBeVisible();
     await expect(source).not.toHaveText('');
     await expect(status).toHaveText('No changes');
@@ -158,10 +160,12 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
     await frame.locator('button[data-testid="document-review"]').click();
     const review = frame.locator('.code-diff-overlay');
     await expect(review).toBeVisible();
+    await expect(feedback).toBeHidden();
     await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
     await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// dirty');
     await review.getByRole('button', { name: 'Back to editing', exact: true }).click();
     await expect(review).toBeHidden();
+    await expect(feedback).toBeVisible();
     await expect(source).toHaveText(edited ?? '');
 
     await frame.locator('button[data-testid="document-review"]').click();

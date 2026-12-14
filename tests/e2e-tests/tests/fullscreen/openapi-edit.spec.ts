@@ -104,6 +104,8 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await expect(frame.locator('.ace_content').first()).toBeVisible();
     await expect.poll(readSource).not.toBe('');
     await expect(frame.locator('.document-status')).toHaveText('No changes');
+    const feedback = frame.getByTestId('feedback-trigger');
+    await expect(feedback).toBeVisible();
     const original = await readSource();
 
     // Existing helper edits the real Ace input and changes info.title as well
@@ -120,6 +122,7 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await frame.locator('button[data-testid="document-review"]').click();
     const review = frame.locator('.code-diff-overlay');
     await expect(review).toBeVisible();
+    await expect(feedback).toBeHidden();
     await expect(review.getByRole('navigation', { name: 'Review by type' })).toHaveCount(0);
     await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('Dirty Edit');
     await expect(review.getByTestId('code-diff-right-pane')).toContainText('Dirty Edit');
@@ -136,6 +139,7 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await review.getByRole('button', { name: 'Discard all changes', exact: true }).click();
     await frame.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(review).toBeHidden();
+    await expect(feedback).toBeVisible();
     await expect.poll(readSource).toBe(original);
     await expect(frame.locator('.ace_content').first()).not.toContainText('Dirty Edit');
     await expect(frame.locator('.document-status')).toHaveText('No changes');

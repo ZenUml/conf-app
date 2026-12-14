@@ -3,6 +3,8 @@
     <div class="content h-screen flex flex-col" style="height: 100vh; overflow: hidden;">
       <div class="flex-shrink-0">
         <Header
+          :saved-diagram="savedDiagram"
+          :pending-sync="pendingSync"
           :ai-chat-open="showAIChat"
           @toggle-ai-chat="toggleAIChat"
           @template-gallery-visibility="templateGalleryOpen = $event"
@@ -186,6 +188,8 @@
   export default {
     name: 'Workspace',
     props: {
+      savedDiagram: Object,
+      pendingSync: Boolean,
       msg: String
     },
     // Marks the Mermaid renderer below as the editor preview, the only

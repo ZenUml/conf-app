@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "diff_viewer"
   | "macro"
   | "macro_count"
   | "ai"
@@ -207,6 +208,8 @@ export type Surface =
   | "iframe_bootstrap";
 
 export type EntryPoint =
+  | "editor_document_status"
+  | "review_edits_header"
   | "page_view"
   | "macro_toolbar"
   | "page_editor"
@@ -579,6 +582,16 @@ export type FeedbackDismissReason = "close_button" | "cancel_button" | "escape";
 export type FeedbackHandoffOutcome = "opened" | "blocked" | "failed";
 
 export type AnalyticsEventName =
+  // DSL and OpenAPI review: explicit user actions and comparison/restore outcomes.
+  | "diff_review_opened"
+  | "diff_review_navigated"
+  | "diff_review_closed"
+  | "diff_comparison_failed"
+  | "diff_discard_requested"
+  | "diff_discard_cancelled"
+  | "diff_discard_confirmed"
+  | "diff_discard_succeeded"
+  | "diff_discard_failed"
   // Markdown: debounced document render starts/completes in editor or viewer.
   // Properties: feature_area=content, macro_type=markdown, source_length,
   // markdown_mermaid_blocks, markdown_failed_blocks. Never include source.
@@ -693,6 +706,8 @@ export type AnalyticsEventName =
   // They are present only where the editor-mutation session runs (the
   // sequence/mermaid/plantuml CodeMirror editor); graph/openapi/embed have no
   // input hook yet, so ABSENT means "not instrumented", never "no input".
+  // For edits with reviewable changes, diff_review_used and diff_discarded
+  // describe the whole journey, including sessions closed without publishing.
   | "macro_authoring_ended"
   // Fires when the shared DSL editor's selected type tab changes. `from` and
   // `to` capture the observed UI action; `macro_type` repeats the destination

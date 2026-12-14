@@ -10,14 +10,15 @@
 <script setup>
 import {EditorView} from '@codemirror/view'
 import {DiagramType} from "@/model/Diagram/Diagram";
-import { getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
-import {EditorState, Compartment} from '@codemirror/state';
+import { getCodeFromDiagram, getDiagramConfig, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
+import {EditorState} from '@codemirror/state';
+import { closeCompletion } from '@codemirror/autocomplete';
 import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExtensions} from "./extensions";
 import {diagramPasteExtension} from "./diagramPaste";
 import {mermaidSourceSelection} from "./mermaidSourceSelection";
 import {createDiagramPasteHandler} from "./handleDiagramPaste";
 import {getRepairSession} from '@/features/autoRepair/session';
-import {computed, onMounted, ref, watch, onBeforeUnmount} from "vue";
+import {computed, onMounted, ref, shallowRef, watch, onBeforeUnmount} from "vue";
 import {useStore} from "vuex";
 import { validateMermaidSyntax } from "@/utils/mermaid/validate";
 import { validateSequenceSyntax } from "@/utils/sequence/validate";
@@ -36,10 +37,7 @@ import {
 
 const store = useStore();
 const rootElement = ref();
-const cmView = ref();
-
-// Create a compartment for diagram-specific extensions
-let diagramCompartment = new Compartment()
+const cmView = shallowRef();
 
 const diagramType = computed(() => store.state.diagram.diagramType);
 
@@ -69,7 +67,7 @@ const debouncedValidate = debounce(async (newCode, revision) => {
   }
 }, 1000);
 // Watch for code changes and update error state
-watch(code, (newCode) => {
+watch([code, diagramType], ([newCode]) => {
   validationRevision += 1;
   // Any existing error describes the previous source. Clear it immediately;
   // the latest validation will restore an error if the new source is invalid.
@@ -98,7 +96,44 @@ const diagramSpecificExtensions = computed(() => {
   return zenumlWithPaste;
 });
 
-watch(code, (newVal) => {
+// Switching languages must never add another buffer's text to Undo.
+const states = new Map();
+const baseExtensions = baseExtensionsFactory(onEditorCodeChange, recordEditorTransaction);
+let visibleType = diagramType.value;
+
+function initialState() {
+  return EditorState.create({
+    doc: code.value,
+    extensions: [...baseExtensions, diagramSpecificExtensions.value],
+  });
+}
+
+function switchBuffer({ preserve }) {
+  // Sequence's pending autocomplete timer reads the active EditorState.
+  // Cancel it before swapping in a language without a completion field.
+  closeCompletion(cmView.value);
+  if (preserve) states.set(visibleType, cmView.value.state);
+  visibleType = diagramType.value;
+  const cached = states.get(visibleType);
+  states.delete(visibleType);
+  cmView.value.setState(cached?.doc.toString() === code.value ? cached : initialState());
+}
+
+const unsubscribe = store.subscribe(({ type, payload }) => {
+  if (type !== 'restoreReviewedChanges' || !cmView.value) return;
+  const restored = kind => getDiagramConfig(kind)?.dataField in payload;
+  for (const kind of states.keys()) {
+    if (restored(kind)) states.delete(kind);
+  }
+  if (restored(visibleType)) switchBuffer({ preserve: false });
+});
+
+watch([code, diagramType], ([newVal, kind]) => {
+  if (!cmView.value) return;
+  if (kind !== visibleType) {
+    switchBuffer({ preserve: true });
+    return;
+  }
   if (newVal === cmView.value.state.doc.toString()) return
 
   cmView.value.dispatch({
@@ -108,23 +143,6 @@ watch(code, (newVal) => {
       insert: newVal
     }
   })
-})
-
-const baseExtensions = computed(() => baseExtensionsFactory(onEditorCodeChange, recordEditorTransaction));
-
-watch(diagramType, () => {
-  cmView.value.dispatch({
-    changes: {
-      from: 0,
-      to: cmView.value.state.doc.length,
-      insert: code.value
-    }
-  });
-
-  // Reconfigure only the diagram-specific extensions via the compartment
-  cmView.value.dispatch({
-    effects: diagramCompartment.reconfigure(diagramSpecificExtensions.value)
-  });
 })
 
 onMounted(() => {
@@ -137,23 +155,20 @@ onMounted(() => {
     sessionId: getOrCreateSession(),
     openedAt: getEditJourneyStartTime() ?? Date.now(),
   });
+  visibleType = diagramType.value;
   cmView.value = new EditorView({
-    state: EditorState.create({
-      doc: code.value,
-      // Initialize with base extensions and the compartment holding the initial diagram extensions
-      extensions: [
-        ...baseExtensions.value,
-        diagramCompartment.of(diagramSpecificExtensions.value)
-      ]
-    }),
+    state: initialState(),
     parent: rootElement.value,
   })
 })
 
 onBeforeUnmount(() => {
+  unsubscribe();
+  states.clear();
   // Cancel the debounced validation function to avoid memory leaks
   validationRevision += 1;
   debouncedValidate.cancel();
+  closeCompletion(cmView.value);
   cmView.value.destroy();
   resetEditorMutationSession();
   // Clear error state when component is unmounted

@@ -23,6 +23,8 @@ export interface Draft {
   diagramType?: string;
   /** Independent buffers in the shared text editor. */
   buffers?: Record<string, string>;
+  /** A title left over after a reviewer discarded just the source changes. */
+  keepTitle?: boolean;
   /**
    * Version number of the saved content this draft started from (ADR-0013
    * batch 1). A newer saved version means someone else published meanwhile:
@@ -144,11 +146,22 @@ function keyFor(scope: string, cloudId: string): string {
   return `zenuml.draft.${cloudId}.${scope}`;
 }
 
+// A second editor window can share this storage key. An explicit discard may
+// replace only this iframe's last write, never someone else's recovery copy.
+let lastWrite: { key: string; value: string } | undefined;
+
+function writeDraft(key: string, draft: Omit<Draft, 'savedAt'>) {
+  const value = JSON.stringify(stamp(draft));
+  localStorage.setItem(key, value);
+  lastWrite = { key, value };
+  return value;
+}
+
 export async function saveDraft(scope: string, draft: Omit<Draft, 'savedAt'>): Promise<void> {
-  const cloudId = await getCloudId();
-  const payload: Draft = stamp(draft);
+  // Once primed, do not leave a stale write queued behind a discard.
+  const cloudId = _cloudId ?? await getCloudId();
   try {
-    localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
+    writeDraft(keyFor(scope, cloudId), draft);
   } catch {
     // localStorage full / disabled. ADR-0013 G1 (P3): losing the only copy is
     // the one case that may interrupt, so the editor is told — once.
@@ -221,9 +234,8 @@ export async function clearDraft(scope: string): Promise<void> {
 // timing report on the Forge EAP thread). The onClose handler MUST have
 // pre-resolved cloudId so this can run synchronously.
 export function saveDraftSync(scope: string, cloudId: string, draft: Omit<Draft, 'savedAt'>): void {
-  const payload: Draft = stamp(draft);
   try {
-    localStorage.setItem(keyFor(scope, cloudId), JSON.stringify(payload));
+    writeDraft(keyFor(scope, cloudId), draft);
   } catch {
     // noop
   }
@@ -242,10 +254,8 @@ export function flushDraftForSaveFailure(scope: string, draft: Omit<Draft, 'save
   const restorable = scope.startsWith('edit:') || /^new:[^:]+:page:.+/.test(scope);
   if (!restorable) return false;
   const key = keyFor(scope, _cloudId);
-  const payload: Draft = stamp(draft);
   try {
-    const serialized = JSON.stringify(payload);
-    localStorage.setItem(key, serialized);
+    const serialized = writeDraft(key, draft);
     return localStorage.getItem(key) === serialized;
   } catch {
     return false;
@@ -325,5 +335,26 @@ export function makeDebouncedDraftSaver(scope: string, delayMs = 500) {
     }, delayMs);
   };
 
-  return { save, flush, cancel };
+  // Update storage before applying the patch. On failure the editor still
+  // contains the original text and any pending autosave is still valid.
+  const replaceAfterReview = (remaining: Omit<Draft, 'savedAt'> | null): boolean => {
+    if (!_cloudId) return false;
+    const key = keyFor(scope, _cloudId);
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null && (lastWrite?.key !== key || lastWrite.value !== raw)) {
+        // A pending write would overwrite the recovery copy we just protected.
+        cancel();
+        return false;
+      }
+      if (remaining) writeDraft(key, remaining);
+      else if (raw !== null) localStorage.removeItem(key);
+      cancel();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return { save, flush, cancel, replaceAfterReview };
 }

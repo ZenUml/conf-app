@@ -134,7 +134,29 @@ export type RepairSyntaxErrorKind =
   | 'plantuml_frame'
   | 'other';
 
+/** Sent with macro_save_succeeded for reviewed DSLs and standalone OpenAPI. */
+export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
+
 export type AnalyticsProperties = {
+  // Document diff. Track bounded actions and counts only, never diagram text,
+  // names, property values or local draft identifiers.
+  /** The specific version submitted for publishing was reviewed. */
+  diff_reviewed?: boolean;
+  /** Terminal edit session only. Omitted unless a reviewable change existed. */
+  diff_review_used?: boolean;
+  /** At least one discard succeeded during the same eligible edit session. */
+  diff_discarded?: boolean;
+  diff_change_count?: number;
+  diff_tab_count?: number;
+  diff_review_type?: MacroTypeValue | "properties";
+  diff_tab_change_count?: number;
+  diff_navigation?: "previous" | "next" | "tab_switch";
+  diff_change_index?: number;
+  diff_close_source?: "back" | "escape" | "close" | "publish" | "discard" | "keep_changes";
+  diff_discard_scope?: "current_type" | "all";
+  diff_discard_count?: number;
+  diff_remaining_count?: number;
+  diff_failure_kind?: "comparison_limit" | "baseline_changed" | "restore_failed" | "draft_update_failed";
   /** Fullscreen contact recovery. Identifiers are opaque; no email or free text. */
   feature?: 'fullscreen' | 'edit';
   policy_version?: 'fullscreen-contact-v1' | 'edit-contact-v1';

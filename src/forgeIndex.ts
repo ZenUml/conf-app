@@ -1000,15 +1000,17 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     wipePrecursorActiveFieldEmpty = !activeField;
   }
 
+  const editable = await isEditorMode();
+  // A viewer example is not part of the saved source. In particular, opening
+  // an existing document must not turn a missing/empty tab into a new edit.
   // Backfill default PlantUML DSL for existing diagrams created before PlantUML
   // support. `doc` is only populated for the sequence family above; non-sequence
   // types leave it undefined (the dedicated entry loads their doc), so guard.
-  if (doc && !doc.plantUmlCode) {
+  if (!editable && doc && !doc.plantUmlCode) {
     doc = withPlantUmlViewerFallback(doc);
   }
 
   // Start journey tracking for editor mode
-  const editable = await isEditorMode();
   if (editable) {
     // Prime the release-3 flag now, so Publish never waits on it (review B2).
     void isLocalFirstSyncEnabled();
@@ -1156,6 +1158,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       }
     };
 
+    // Capture before seeding an unsynced copy or restoring a browser draft.
+    // Keep this outside the document body (which gets serialized on Publish).
+    const savedDiagram = editable && doc && !doc.isNew && !doc.loadError && !(flaggedMacro.flagged && !flaggedMacro.foundId)
+      && !doc.legacyLoadBlocked && !doc.snapshotFallback && (doc.id || doc.source === DataSource.ContentProperty || doc.source === DataSource.ContentPropertyOld)
+      ? { ...doc } : null;
+    let pendingSync = false;
     // Editor paywall: mount Workspace under PaywallGate so the iframe is
     // never blank; save remains gated in the persistence layer.
     if (editable) {
@@ -1166,7 +1174,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // @ts-ignore - doc may be a partial spread type; matches the happy-path mount below
         doc: doc ?? NULL_DIAGRAM,
         content: Workspace,
-        contentProps: { autoResize: !fullscreenMode },
+        contentProps: { autoResize: !fullscreenMode, savedDiagram },
         macroKind,
         customContentId,
         // The gated path returns before the ordinary post-mount telemetry
@@ -1189,6 +1197,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         loadedVersion: loadedCustomContentVersion(customContentId),
       });
       doc = seed.doc as Diagram;
+      pendingSync = !!seed.seeded;
       if (seed.seeded === 'conflict' && seed.copy && customContentId) {
         offerLocalCopyThroughRestoreBanner(`edit:${customContentId}`, context?.cloudId, seed.copy);
       }
@@ -1227,7 +1236,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     : (await import("@/components/DiagramPortal.vue")).default;
 
     //@ts-ignore
-    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode });
+    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode, ...(editable && { savedDiagram, pendingSync }) });
     if (!editable) publishDiagramAttribution(diagramAttribution);
 
     if (editable) {

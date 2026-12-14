@@ -10,7 +10,7 @@ const AUTO_DEBOUNCE_MS = 1500;
 interface Props {
   title: string;
   spec: string;
-  parseError: Error | null;
+  restoreRevision?: number;
   onTitleChange: (title: string) => void;
 }
 
@@ -46,7 +46,7 @@ function snapshot(autoTitle: ReturnType<typeof useAutoTitle>): AutoTitleSnapshot
  * feature flag, deduplication and animation timings shared instead of growing
  * a second implementation that can drift.
  */
-export default function OpenApiTitleInput({ title, spec, parseError, onTitleChange }: Props) {
+export default function OpenApiTitleInput({ title, spec, restoreRevision, onTitleChange }: Props) {
   const autoTitleRef = useRef<ReturnType<typeof useAutoTitle> | null>(null);
   if (!autoTitleRef.current) autoTitleRef.current = useAutoTitle();
   const autoTitle = autoTitleRef.current;
@@ -118,6 +118,13 @@ export default function OpenApiTitleInput({ title, spec, parseError, onTitleChan
     // Spec changes are the OpenAPI equivalent of DSL edits in the Vue editor.
   }, [spec]);
 
+  useEffect(() => {
+    if (!restoreRevision) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    autoTitle.reset();
+    autoTitle.markManualEdit();
+  }, [restoreRevision]);
+
   const handleInput: FormEventHandler<HTMLInputElement> = (event) => {
     const value = event.currentTarget.value;
     if (value) {
@@ -145,7 +152,7 @@ export default function OpenApiTitleInput({ title, spec, parseError, onTitleChan
   const displayTitle = state.isAnimating ? state.displayedTitle : title;
 
   return (
-    <div className="flex flex-col flex-1 min-w-0 max-w-2xl mr-2">
+    <div className="flex flex-col min-w-0">
       <div className="group/openapi-title flex items-center w-full px-1 border-2 border-solid border-[#091e4224] rounded-[3px] focus-within:border-[#388bff] hover:border-[#388bff] transition-[border-color]">
         {(state.aiTitleEnabled || state.autoNameAnimationDone) && (
           <button
@@ -188,11 +195,6 @@ export default function OpenApiTitleInput({ title, spec, parseError, onTitleChan
         )}
       </div>
 
-      {parseError && (
-        <div className="text-red-500 text-xs mt-1">
-          Note: YAML parsing error detected. Title changes may not be saved to the specification.
-        </div>
-      )}
     </div>
   );
 }

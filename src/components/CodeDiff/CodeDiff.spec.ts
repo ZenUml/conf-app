@@ -1,6 +1,17 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import CodeDiff from './CodeDiff.vue'
+import type { DefineComponent } from 'vue'
+import CodeDiffSfc from './CodeDiff.vue'
+import { buildDiffRows } from './diffRows'
+
+// Vue Test Utils 2.2 predates the Vue compiler's inferred slot types.
+const CodeDiff = CodeDiffSfc as unknown as DefineComponent<InstanceType<typeof CodeDiffSfc>['$props']>
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 
 type Metrics = Partial<Record<'scrollHeight' | 'clientHeight' | 'scrollWidth' | 'clientWidth' | 'scrollTop' | 'scrollLeft', number>>
 function setMetrics(element: HTMLElement, metrics: Metrics) {
@@ -36,7 +47,6 @@ describe('CodeDiff', () => {
     const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
     setMetrics(pane, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 200 })
     setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 240 })
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
     window.dispatchEvent(new Event('resize'))
     await wrapper.vm.$nextTick()
     const track = wrapper.get('[data-testid="code-diff-minimap-track"]').element as HTMLElement
@@ -59,7 +69,7 @@ describe('CodeDiff', () => {
 
   it('keeps the last continuous minimap drag position when moves arrive in one frame', async () => {
     vi.stubGlobal('requestAnimationFrame', () => 1)
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
     const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
     const right = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
     const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
@@ -102,7 +112,7 @@ describe('CodeDiff', () => {
         Object.defineProperty(row.element, 'offsetTop', { value: 28 * index })
       })
     }
-    const next = wrapper.get('[aria-label="Next change"]')
+    const next = wrapper.get<HTMLButtonElement>('[aria-label="Next change"]')
     await next.trigger('click')
     for (const pane of panes) {
       expect(pane.element.scrollTop).toBe(60)
@@ -112,6 +122,9 @@ describe('CodeDiff', () => {
     expect(wrapper.get('.current-change code').text()).toBe('last')
     await next.trigger('click')
     expect(wrapper.get('.change-nav').text()).toContain('1 / 2')
+    await wrapper.get('[aria-label="Previous change"]').trigger('click')
+    expect(wrapper.emitted('navigate')).toEqual([[1], [0], [1]])
+    expect(wrapper.emitted('step')).toEqual([['next', 1], ['next', 0], ['previous', 1]])
     wrapper.unmount()
   })
 
@@ -155,5 +168,130 @@ describe('CodeDiff', () => {
     expect(wrapper.findAll('.padding-row')).toHaveLength(1)
     expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('−')
     expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('+')
+  })
+
+  it('places fullscreen review controls around the column headings', () => {
+    const wrapper = mount(CodeDiff, {
+      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true, context: 'Document title' },
+      slots: {
+        tabs: '<button type="button">Mermaid</button>',
+        summary: '<p class="properties">Title changed</p>',
+        'right-action': '<button type="button">Discard changes</button>',
+        comparison: '<div class="plain-text">Raw comparison</div>',
+      },
+    })
+    expect(wrapper.classes()).toContain('fullscreen')
+    expect(wrapper.get('.context').attributes('title')).toBe('Document title')
+    expect(wrapper.get('.dialog-tabs button').text()).toBe('Mermaid')
+    expect(wrapper.get('.column-headings .right-action button').text()).toBe('Discard changes')
+    expect(wrapper.get('.column-headings').attributes('aria-hidden')).toBeUndefined()
+    expect(Array.from(wrapper.get('.diff-body').element.children, element => element.className))
+      .toEqual(['properties', 'column-headings', 'plain-text'])
+    wrapper.unmount()
+  })
+
+  it('renders a supplied alignment and preserves the default modal when fullscreen is omitted', () => {
+    const wrapper = mount(CodeDiff, {
+      props: { originalCode: '', repairedCode: '', alignedDiff: buildDiffRows('before', 'after') },
+    })
+    expect(wrapper.classes()).not.toContain('fullscreen')
+    expect(wrapper.findAll('.code-row code').map(row => row.text())).toEqual(['before', 'after'])
+    wrapper.unmount()
+  })
+
+  it('restores both panes and the selected change for unchanged views while keeping focus', async () => {
+    const wrapper = mount(CodeDiff, {
+      attachTo: document.body,
+      props: {
+        originalCode: 'first\nb\nc\nd\ne\nlast',
+        repairedCode: 'FIRST\nb\nc\nd\ne\nLAST',
+        viewKey: 'sequence',
+        fullscreen: true,
+      },
+    })
+    const panes = wrapper.findAll('.code-pane')
+    const [left, right] = panes.map(pane => pane.element as HTMLElement)
+    for (const pane of panes) {
+      setMetrics(pane.element as HTMLElement, { scrollHeight: 300, clientHeight: 80 })
+      pane.findAll('.code-row').forEach((row, index) => {
+        Object.defineProperty(row.element, 'offsetTop', { value: 28 * index })
+      })
+    }
+    const next = wrapper.get<HTMLButtonElement>('[aria-label="Next change"]')
+    next.element.focus()
+    left.scrollLeft = 64
+    await panes[0].trigger('scroll')
+    await next.trigger('click')
+    const sequenceTop = left.scrollTop
+    expect(sequenceTop).toBeGreaterThan(0)
+    expect(right.scrollLeft).toBe(64)
+    expect(right.scrollTop).toBe(sequenceTop)
+
+    await wrapper.setProps({ viewKey: 'mermaid', repairedCode: 'START\nb\nc\nd\ne\nEND' })
+    await flushPromises()
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft]).toEqual([0, 0, 0, 0])
+    expect(wrapper.get('.change-nav').text()).toContain('1 / 2')
+    expect(document.activeElement).toBe(next.element)
+    right.scrollLeft = 25
+    await panes[1].trigger('scroll')
+    expect(left.scrollLeft).toBe(25)
+
+    await wrapper.setProps({ viewKey: 'sequence', repairedCode: 'FIRST\nb\nc\nd\ne\nLAST' })
+    await flushPromises()
+    for (const pane of panes) await pane.trigger('scroll')
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft])
+      .toEqual([sequenceTop, sequenceTop, 64, 64])
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(document.activeElement).toBe(next.element)
+
+    await wrapper.setProps({ viewKey: 'mermaid', repairedCode: 'UPDATED\nb\nc\nd\ne\nlast' })
+    await flushPromises()
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft]).toEqual([0, 0, 0, 0])
+    expect(document.activeElement).toBe(wrapper.get('.close-button').element)
+    wrapper.unmount()
+  })
+
+  it('reports each dismissal source and prevents Escape from leaving the dialog', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const ancestorKeydown = vi.fn()
+    host.addEventListener('keydown', ancestorKeydown)
+    const wrapper = mount(CodeDiff, {
+      attachTo: host,
+      props: { originalCode: 'old', repairedCode: 'new' },
+    })
+    const close = wrapper.get('.close-button')
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    close.element.dispatchEvent(escape)
+    expect(escape.defaultPrevented).toBe(true)
+    expect(ancestorKeydown).not.toHaveBeenCalled()
+    await close.trigger('click')
+    await wrapper.get('.back-button').trigger('click')
+    expect(wrapper.emitted('dismiss')).toEqual([['escape'], ['close'], ['back']])
+    expect(wrapper.emitted('close')).toEqual([[], [], []])
+    wrapper.unmount()
+    host.remove()
+  })
+
+  it('wraps keyboard focus through the fullscreen controls and restores focus on dismissal', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const wrapper = mount(CodeDiff, {
+      attachTo: document.body,
+      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true },
+      slots: { tabs: '<button type="button" class="review-tab">Mermaid</button>' },
+    })
+    const tab = wrapper.get<HTMLButtonElement>('.review-tab')
+    const apply = wrapper.get<HTMLButtonElement>('.apply-button')
+    expect(document.activeElement).toBe(wrapper.get('.close-button').element)
+    tab.element.focus()
+    await tab.trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(apply.element)
+    await apply.trigger('keydown', { key: 'Tab' })
+    expect(document.activeElement).toBe(tab.element)
+    wrapper.unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
   })
 })

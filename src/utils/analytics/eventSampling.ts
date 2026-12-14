@@ -453,6 +453,18 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_cancelled",
   "ai_repair_diff_opened",
   "ai_repair_diff_navigated",
+  // Opt-in review: one open/close pair, one navigation event per deliberate
+  // step, 2–3 events per discard dialog. No events on scroll or typing.
+  // Comparison failure is deduplicated per editor session.
+  "diff_review_opened",
+  "diff_review_navigated",
+  "diff_review_closed",
+  "diff_comparison_failed",
+  "diff_discard_requested",
+  "diff_discard_cancelled",
+  "diff_discard_confirmed",
+  "diff_discard_succeeded",
+  "diff_discard_failed",
   "ai_repair_undone",
   "ai_repair_auto_setting_changed",
   "syntax_error_details_opened",

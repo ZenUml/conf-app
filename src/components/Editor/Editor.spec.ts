@@ -5,6 +5,8 @@ import {DiagramType} from "@/model/Diagram/Diagram";
 import Example from "@/utils/sequence/Example";
 import {vi} from "vitest";
 import {nextTick} from "vue";
+import { undo } from '@codemirror/commands'
+import { completionStatus } from '@codemirror/autocomplete'
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -59,6 +61,47 @@ describe('Editor', () => {
     vi.useRealTimers();
     document.body.querySelectorAll('[data-testid="toast"]').forEach((el) => el.remove());
   });
+
+  it('cancels pending Sequence completions before switching to another language', async () => {
+    vi.useFakeTimers()
+    const wrapper = shallowMount(Editor, { global: { plugins: [store] } })
+    const view = (wrapper.vm as any).cmView
+    view.dispatch({ changes: { from: 0, insert: 'Client' }, userEvent: 'input.type' })
+    expect(completionStatus(view.state)).toBe('pending')
+    store.commit('updateDiagramType', DiagramType.PlantUml)
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(250)
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    await nextTick()
+    expect(completionStatus(view.state)).toBeNull()
+    expect(view.state.doc.toString()).toBe('Client')
+  })
+
+  it('isolates undo on tab switches and forgets only discarded buffers', async () => {
+    store.commit('updateCode2', 'first')
+    store.commit('updateMermaidCode', 'saved')
+    const wrapper = shallowMount(Editor, { global: { plugins: [store] } })
+    const view = (wrapper.vm as any).cmView
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(undo(view)).toBe(false)
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    await nextTick()
+    store.commit('restoreReviewedChanges', { mermaidCode: 'saved' })
+    expect(undo(view)).toBe(true)
+    expect(store.state.diagram.code).toBe('first')
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(view.state.doc.toString()).toBe('saved')
+    expect(undo(view)).toBe(false)
+    view.dispatch({ changes: { from: 5, insert: ' again' } })
+    store.commit('restoreReviewedChanges', { mermaidCode: 'saved' })
+    await nextTick()
+    expect(undo(view)).toBe(false)
+    expect(view.state.doc.toString()).toBe('saved')
+  })
 
   it('should render correctly', () => {
     const editorWrapper = shallowMount(Editor, {

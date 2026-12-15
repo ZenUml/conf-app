@@ -22,8 +22,15 @@ the board keeps a private ledger of every (site, app) pair it has seen in produc
 
 App ids come from the customer-data registry (.claude/skills/customer-data/products.json) and records are
 validated by the forge-installs skill's parser. The four reads run at the same time (the board reads them hourly on its
-one refresh loop), and the ledger is updated after all of them, in registry order. The CLI is addressed by absolute path because launchd's PATH has
-no volta, and it runs from the app root because it refuses to run without manifest.yml in the working directory.
+one refresh loop), and the ledger is updated after all of them, in registry order.
+
+The CLI is the board's own pinned copy in TOOL_DIR (installed by board/forge-cli/install.sh), run as
+`TOOL_DIR/node TOOL_DIR/node_modules/@forge/cli/out/bin/cli.js`. It does not use conf-app's node_modules: the Volta
+`forge` shim resolves to conf-app's node_modules/.bin/forge, and a disk clean that deleted that folder stopped this
+section twice (2026-12-09 and 2026-12-12). It still runs from the conf-app root, read-only, because it refuses to run
+without manifest.yml in the working directory. FORGE_EMAIL and FORGE_API_TOKEN are read from conf-app's
+.env.forge.local into the child's environment only (launchd cannot reach a keychain login); they are never logged.
+The pinned node's folder leads the child's PATH because the CLI starts worker processes by the name `node`.
 """
 from __future__ import annotations
 
@@ -39,7 +46,9 @@ from . import marketplace
 
 REGISTRY = Path(marketplace.CONF_APP) / ".claude/skills/customer-data/products.json"
 CHECK = Path(marketplace.CONF_APP) / ".claude/skills/forge-installs/scripts/check.py"
-FORGE = Path.home() / ".volta/bin/forge"
+TOOL_DIR = Path.home() / ".local/share/remarkable-board/forge-cli"  # the board's own pinned Forge CLI
+INSTALL_HINT = "ink-display/board/forge-cli/install.sh"
+CREDENTIALS = ("FORGE_EMAIL", "FORGE_API_TOKEN")
 LEDGER_PATH = Path.home() / ".local/share/remarkable-board/forge-installs.json"
 SNAPSHOT_DIR = Path.home() / ".claude/cache/forge-installs"  # the forge-installs skill's saved successful reads
 BOARD_PRODUCT = {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"}
@@ -53,15 +62,43 @@ def products() -> list[dict]:
 
 
 def command() -> tuple[list[str], str]:
-    return [str(FORGE), "install", "list", "--json"], marketplace.CONF_APP
+    return [str(TOOL_DIR / "node"), str(TOOL_DIR / "node_modules/@forge/cli/out/bin/cli.js"), "install", "list",
+            "--json"], marketplace.CONF_APP
+
+
+def credentials(path: str) -> dict[str, str]:
+    """FORGE_EMAIL and FORGE_API_TOKEN from a dotenv file; nothing else from it reaches the CLI."""
+    found = {}
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError as failure:
+        raise RuntimeError(f"Forge credentials unreadable: {path} ({type(failure).__name__})") from None
+    for line in lines:
+        key, sep, value = line.strip().removeprefix("export ").partition("=")
+        if sep and key.strip() in CREDENTIALS:
+            found[key.strip()] = value.strip().strip("'\"")
+    missing = [key for key in CREDENTIALS if not found.get(key)]
+    if missing:
+        raise RuntimeError(f"Forge credentials missing in {path}: {', '.join(missing)}")
+    return found
 
 
 def run_forge(product: dict) -> str:
     cmd, cwd = command()
-    result = subprocess.run(cmd, cwd=cwd, env=dict(os.environ, APP_ID=product["forge_app_id"]),
-                            capture_output=True, text=True, timeout=TIMEOUT, check=False)
+    missing = [part for part in cmd[:2] if not Path(part).exists()]
+    if missing:
+        raise RuntimeError(f"board Forge CLI not installed: {missing[0]} is missing; run {INSTALL_HINT} "
+                           f"(installs the pinned CLI into {TOOL_DIR})")
+    creds = credentials(marketplace.ENV_FILE)
+    node_dir = str(Path(cmd[0]).resolve().parent)
+    env = dict(os.environ, APP_ID=product["forge_app_id"], **creds)
+    env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=TIMEOUT, check=False)
     if result.returncode:
-        raise RuntimeError(f"forge install list exited {result.returncode}: {result.stderr.strip()[-200:]}")
+        detail = result.stderr.strip()
+        for secret in creds.values():
+            detail = detail.replace(secret, "[redacted]")
+        raise RuntimeError(f"forge install list exited {result.returncode}: {detail[-200:]}")
     return result.stdout
 
 
@@ -216,7 +253,11 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
             migrated = True
         _record(ledger, key, seen, now)
     if len(errors) == len(chosen):
-        raise RuntimeError("every forge install list read failed: " + "; ".join(errors.values()))
+        causes = {}
+        for key, message in errors.items():  # one line per distinct cause, naming its apps
+            causes.setdefault(message, []).append(key)
+        raise RuntimeError("every forge install list read failed: " + "; ".join(
+            f"{message} ({', '.join(keys)})" for message, keys in causes.items()))
     backup = path.with_name(path.name + ".pre-ids")
     if migrated and original is not None and not backup.exists():
         with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:

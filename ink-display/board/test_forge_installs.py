@@ -70,14 +70,60 @@ class Products(unittest.TestCase):
         self.assertEqual({p["key"]: fi.BOARD_PRODUCT[p["key"]] for p in products},
                          {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"})
 
-    def test_the_cli_is_called_by_absolute_path_from_the_app_root(self):
+    def test_the_board_cli_is_called_by_absolute_path_from_the_app_root(self):
         command, cwd = fi.command()
-        self.assertTrue(Path(command[0]).is_absolute())  # launchd's PATH has no volta
-        self.assertEqual(command[1:], ["install", "list", "--json"])
+        self.assertEqual(command[0], str(fi.TOOL_DIR / "node"))  # launchd's PATH has no node and no volta
+        self.assertEqual(command[1], str(fi.TOOL_DIR / "node_modules/@forge/cli/out/bin/cli.js"))
+        self.assertTrue(all(Path(part).is_absolute() for part in command[:2]))
+        self.assertNotIn(".volta", " ".join(command))  # the volta shim resolves forge from conf-app's node_modules
+        self.assertEqual(command[2:], ["install", "list", "--json"])
         self.assertEqual(cwd, fi.marketplace.CONF_APP)  # forge refuses to run without manifest.yml in cwd
 
 
-class Timeout(unittest.TestCase):
+class BoardOwnedCli(unittest.TestCase):
+    """The board runs its own pinned Forge CLI, so conf-app's node_modules being deleted (by a disk clean) does not
+    stop the new-sites section. A fake `node` stands in for the real one: it records its arguments and environment."""
+
+    def setUp(self):
+        from unittest import mock
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.app = root / "conf-app"  # an app checkout whose dependencies are NOT installed
+        self.app.mkdir()
+        (self.app / "manifest.yml").write_text("app:\n  id: ari:cloud:ecosystem::app/${APP_ID}\n")
+        (self.app / "package.json").write_text('{"devDependencies": {"@forge/cli": "^13.5.0"}}')
+        (self.app / ".env.forge.local").write_text("FORGE_EMAIL=bot@example.com\nFORGE_API_TOKEN='fake-token'\nOTHER=x\n")
+        self.tool = root / "forge-cli"
+        cli_js = self.tool / "node_modules/@forge/cli/out/bin/cli.js"
+        cli_js.parent.mkdir(parents=True)
+        cli_js.write_text("// fake\n")
+        self.seen = root / "seen.json"
+        node = root / "bin/node"
+        node.parent.mkdir()
+        node.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                        f"json.dump({{'argv': sys.argv[1:], 'cwd': os.getcwd(), 'env': dict(os.environ)}}, open({str(self.seen)!r}, 'w'))\n"
+                        "print('[]')\n")
+        node.chmod(0o755)
+        (self.tool / "node").symlink_to(node)
+        for patch in (mock.patch.object(fi, "TOOL_DIR", self.tool), mock.patch.object(fi.marketplace, "CONF_APP", str(self.app)),
+                      mock.patch.object(fi.marketplace, "ENV_FILE", str(self.app / ".env.forge.local"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_read_succeeds_when_the_app_checkout_has_no_node_modules(self):
+        self.assertFalse((self.app / "node_modules").exists())
+        self.assertEqual(fi.run_forge({"key": "lite", "forge_app_id": "fake-app"}), "[]\n")
+        seen = json.loads(self.seen.read_text())
+        self.assertEqual(seen["argv"], [str(self.tool / "node_modules/@forge/cli/out/bin/cli.js"), "install", "list", "--json"])
+        self.assertEqual(Path(seen["cwd"]).resolve(), self.app.resolve())
+        self.assertEqual(seen["env"]["APP_ID"], "fake-app")
+        # credentials come from the env file, not from a keychain login that launchd cannot reach
+        self.assertEqual((seen["env"]["FORGE_EMAIL"], seen["env"]["FORGE_API_TOKEN"]), ("bot@example.com", "fake-token"))
+        self.assertNotIn("OTHER", seen["env"])
+        # the CLI starts worker processes by the name `node`, so the pinned node's folder leads PATH
+        self.assertEqual(seen["env"]["PATH"].split(":")[0], str((self.tool / "node").resolve().parent))
+
     def test_one_read_cannot_hold_the_refresh_loop_for_long(self):
         from unittest import mock
         with mock.patch("subprocess.run") as run:
@@ -85,6 +131,31 @@ class Timeout(unittest.TestCase):
             fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
         self.assertLessEqual(run.call_args.kwargs["timeout"], 60)  # Lite, the largest, took 19 s on 2026-12-06
         self.assertEqual(run.call_args.kwargs["env"]["APP_ID"], "fake-app")
+
+    def test_a_missing_board_cli_says_where_it_should_be_and_how_to_install_it(self):
+        from unittest import mock
+        (self.tool / "node_modules/@forge/cli/out/bin/cli.js").unlink()
+        with mock.patch("subprocess.run") as run, self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        run.assert_not_called()
+        self.assertIn(str(self.tool), str(caught.exception))
+        self.assertIn("forge-cli/install.sh", str(caught.exception))
+
+    def test_missing_credentials_are_named_without_running_the_cli(self):
+        from unittest import mock
+        (self.app / ".env.forge.local").write_text("FORGE_EMAIL=bot@example.com\n")
+        with mock.patch("subprocess.run") as run, self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        run.assert_not_called()
+        self.assertIn("FORGE_API_TOKEN", str(caught.exception))
+
+    def test_a_cli_failure_never_echoes_the_token(self):
+        node = (self.tool / "node").resolve()
+        node.write_text("#!/bin/sh\necho \"bad token $FORGE_API_TOKEN\" >&2\nexit 1\n")
+        with self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        self.assertNotIn("fake-token", str(caught.exception))
+        self.assertIn("exited 1", str(caught.exception))
 
 
 class Parse(unittest.TestCase):
@@ -167,6 +238,13 @@ class Ledger(Base):
         with self.assertRaises(RuntimeError):
             self.observe(cli(lite=OSError("no forge"), full=OSError("no forge"), diagramly=OSError("no forge"),
                              asyncapi=OSError("no forge")), T0)
+
+    def test_one_cause_for_every_app_is_reported_once(self):
+        cause = RuntimeError("board Forge CLI is not installed")
+        with self.assertRaises(RuntimeError) as caught:
+            self.observe(cli(lite=cause, full=cause, diagramly=cause, asyncapi=cause), T0)
+        self.assertEqual(str(caught.exception).count("not installed"), 1)
+        self.assertIn("lite, full, diagramly, asyncapi", str(caught.exception))
 
     def test_the_ledger_is_private_and_holds_no_cli_rows(self):
         self.observe(cli(lite=[row("a.atlassian.net")]), T0)

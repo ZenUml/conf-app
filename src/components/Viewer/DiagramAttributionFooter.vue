@@ -64,7 +64,8 @@ async function loadSummary() {
  * Why a registration request failed, without any response text: the HTTP status, and the
  * backend's own error code when the body is `{"error":"<snake_case code>"}` (for example
  * `no_user_credential`, `content_unavailable`). `http_error` for any other body; without a
- * status, `network` for a fetch TypeError and `bridge_error` (with `error_name`) otherwise.
+ * status, `network` for a fetch TypeError (also one rebuilt by the Forge bridge, which keeps
+ * `error_name: 'TypeError'`) and `bridge_error` (with `error_name`) otherwise.
  */
 function registrationFailureDetail(error: unknown): { http_status?: number; error_code: string; error_name?: string } {
   if (!(error instanceof RemoteCallError)) {
@@ -73,6 +74,12 @@ function registrationFailureDetail(error: unknown): { http_status?: number; erro
     // connection, so it keeps its name instead.
     if (error instanceof TypeError) return { error_code: 'network' };
     const name = error instanceof Error ? error.name : undefined;
+    // A fetch TypeError raised on the host side of the Forge bridge keeps its name but fails
+    // `instanceof` here, because it was rebuilt in this iframe. It is still a request that got
+    // no response, so count it as `network`; the kept name marks that it crossed the bridge.
+    // 2026-12-14: 6 such events on two sites that logged ConnectionClosedError and
+    // TimeoutError the same week, all filed as bridge_error.
+    if (name === 'TypeError') return { error_code: 'network', error_name: name };
     return { error_code: 'bridge_error', ...(name ? { error_name: name.slice(0, 64) } : {}) };
   }
   return { http_status: error.status, error_code: error.errorCode ?? 'http_error' };

@@ -377,6 +377,18 @@ describe('DiagramAttributionFooter viewport dwell gate', () => {
     expect(call![1]).not.toHaveProperty('http_status')
   })
 
+  // A TypeError thrown on the host side reaches the iframe rebuilt: same name, but not an
+  // instance of this realm's TypeError. It is still a fetch that got no response.
+  it('records a TypeError rebuilt by the Forge bridge as network, keeping its name', async () => {
+    vi.mocked(registerDiagramImpactView).mockRejectedValue(Object.assign(new Error('Failed to fetch'), { name: 'TypeError' }))
+    await dwellOnDiagram()
+
+    const call = vi.mocked(trackAnalyticsEvent).mock.calls
+      .find(([name]) => name === 'diagram_audience_registration_failed')
+    expect(call![1]).toMatchObject({ error_code: 'network', error_name: 'TypeError' })
+    expect(call![1]).not.toHaveProperty('http_status')
+  })
+
   // A creator's own view answers 200 with excluded_contributor and writes no
   // audience row; without the backend result the succeeded event looked the
   // same as a counted registration.

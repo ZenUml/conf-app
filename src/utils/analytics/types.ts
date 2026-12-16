@@ -1527,8 +1527,10 @@ export type AnalyticsProperties = {
   // person on the team testing a connector looks the same.
   internal_probe?: boolean;
   // Render endpoint: true when the request comes from a known internet
-  // scanner (clientInfo `internet-census-mcp-scanner`, or a CensysInspect
-  // User-Agent), decided server-side (mcpAnalytics.ts isKnownBot). Separate
+  // scanner or MCP directory crawler (clientInfo such as
+  // `internet-census-mcp-scanner` or `pluginfast-mcp-directory`, or a
+  // CensysInspect User-Agent), decided server-side (mcpAnalytics.ts
+  // isKnownBot). Separate
   // from `internal_probe`, which marks our own traffic.
   is_bot?: boolean;
   // Headless `_tool_called`: how the call's session was found

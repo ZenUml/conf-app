@@ -74,6 +74,20 @@ describe('PlanUsage', () => {
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('plan_usage_viewed', expect.objectContaining({ purchasable_space_count: 2 }))
   })
 
+  it.each([
+    ['request_full', 'request-full-back'],
+    ['locations', 'locations-stub'],
+  ])('opens on %s when the app page links here', async (viewName, testId) => {
+    ;(forgeGlobal as any).forgeContext = { extension: { location: `https://example.atlassian.net/wiki/apps/a/e/zenuml-plan-usage?view=${viewName}&source=app_page` } }
+    const w = await mountPage(usageBody())
+    expect(w.find(`[data-testid="${testId}"]`).exists()).toBe(true)
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('plan_usage_viewed', expect.objectContaining({ entry_point_surface: 'apps_page' }))
+    if (viewName === 'request_full') {
+      expect(trackAnalyticsEvent).toHaveBeenCalledWith('request_full_guide_shown', expect.objectContaining({ entry_point_surface: 'apps_page' }))
+    }
+    ;(forgeGlobal as any).forgeContext = undefined
+  })
+
   it('plan_usage_viewed carries is_site_admin when known, and omits it when not', async () => {
     isViewerSiteAdmin.mockResolvedValueOnce(true)
     await mountPage(usageBody())

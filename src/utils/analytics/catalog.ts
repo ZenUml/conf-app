@@ -2496,6 +2496,14 @@ export type AnalyticsEventName =
   // section first scrolls into view (`app_page_section`).
   // `app_page_action_clicked` fires on every control (`app_page_action`,
   // plus the `app_page_section` it sits in).
+  // The redesigned page (`app_page_layout: workspace`, flag
+  // app-page-workspace-enabled) sends the same three events with its own
+  // sections and actions (appPage.ts AppPageSection / AppPageAction), plus
+  // `recent_tab`, `macro_type`, `create_dialog_close_source`, `is_expanded`
+  // where they apply. Its downstream clicks keep their own events and add
+  // `entry_point_surface: apps_page` (paywall_bundle_cta_clicked,
+  // plan_usage_viewed and request_full_guide_shown after its deep links) or
+  // `mcp_button_placement: app_page` (agent_link_mcp_dialog_*).
   | "app_page_viewed"
   | "app_page_section_shown"
   | "app_page_action_clicked";
@@ -2727,7 +2735,11 @@ export type AgentLinkMcpButtonPlacement =
   | "homepage_feed"
   | "fullscreen_card"
   | "editor_new_diagram"
-  | "editor_tip";
+  | "editor_tip"
+  // The "Use with AI" card and header button on the redesigned app page
+  // (app_page_layout workspace). Denominator: app_page_section_shown
+  // `use_with_ai`.
+  | "app_page";
 
 // How the button showed: 'hover' = only on hover or focus, like the other
 // inline header actions; 'always' = visible at rest (Fullscreen headers, and

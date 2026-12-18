@@ -2,7 +2,7 @@ import forgeGlobal from '@/model/globals/forgeGlobal'
 import globals from '@/model/globals'
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters'
 import { forgeRequest } from '@/utils/requestUtil'
-import { getPlanUsage } from '@/apis/planUsage'
+import { getPlanUsage, type PlanUsage } from '@/apis/planUsage'
 import { isViewerSiteAdmin } from '@/utils/siteAdmin'
 import { withDeadline } from '@/lib/withTimeout'
 import { trackAnalyticsEvent } from './trackAnalyticsEvent'
@@ -62,18 +62,23 @@ async function hasOwnDiagrams(): Promise<boolean | null> {
   }
 }
 
-async function usageFacts(productType: string | undefined): Promise<Pick<AppPageFacts, 'usageState' | 'overLimitSpaceCount' | 'siteMacroCount'>> {
+type UsageFacts = Pick<AppPageFacts, 'usageState' | 'overLimitSpaceCount' | 'siteMacroCount'>
+
+/** The usage segment from a /api/plan-usage answer; `null` = the read failed. */
+export function usageFactsFrom(usage: PlanUsage | null, productType: string | undefined): UsageFacts {
   if (productType !== 'lite') return { usageState: 'no_limit' }
-  try {
-    const usage = await getPlanUsage(getClientDomain() || 'unknown_atlassian_domain')
-    return {
-      usageState: usage.overLimitSpaces.length > 0 ? 'over_limit' : 'within_limit',
-      overLimitSpaceCount: usage.overLimitSpaces.length,
-      siteMacroCount: usage.totalMacros,
-    }
-  } catch {
-    return { usageState: 'unknown' }
+  if (!usage) return { usageState: 'unknown' }
+  return {
+    usageState: usage.overLimitSpaces.length > 0 ? 'over_limit' : 'within_limit',
+    overLimitSpaceCount: usage.overLimitSpaces.length,
+    siteMacroCount: usage.totalMacros,
   }
+}
+
+async function usageFacts(productType: string | undefined): Promise<UsageFacts> {
+  if (productType !== 'lite') return { usageState: 'no_limit' }
+  const usage = await getPlanUsage(getClientDomain() || 'unknown_atlassian_domain').catch(() => null)
+  return usageFactsFrom(usage, productType)
 }
 
 /**
@@ -92,13 +97,47 @@ export type AppPageSection =
   | 'features'
   | 'tutorial'
   | 'resources'
+  // layout workspace
+  | 'header'
+  | 'usage'
+  | 'recent'
+  | 'start'
+  | 'use_with_ai'
+  | 'getting_started'
+  | 'help'
+  | 'site_stats'
+  | 'create_dialog'
 
 export type AppPageAction =
-  // Resource links
+  // Resource links (both layouts)
   | 'docs'
   | 'video'
   | 'community'
   | 'report_issue'
+  // layout workspace
+  // "Create a diagram" opened the create dialog; `create_type` is a type chip
+  // (carries macro_type); `example` is an example row in the empty state.
+  | 'create'
+  | 'create_type'
+  | 'example'
+  // Inside the create dialog: a type tab, Copy example, the video link, close.
+  | 'create_dialog_tab'
+  | 'copy_example'
+  | 'watch_video'
+  | 'create_dialog_closed'
+  // Recent diagrams: a row (carries recent_tab, macro_type), a tab switch.
+  | 'recent_diagram'
+  | 'recent_tab'
+  | 'view_locations'
+  // Usage block (Lite)
+  | 'open_plan_usage'
+  | 'unlock_space'
+  | 'request_full'
+  | 'marketplace'
+  | 'compare_plans'
+  | 'connect_ai'
+  | 'getting_started_toggle'
+  | 'help_toggle'
 
 export interface AppPageTracker {
   /** Records the facts that later events carry. */

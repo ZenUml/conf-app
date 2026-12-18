@@ -1,6 +1,7 @@
 // src/utils/analytics/types.ts
 
 import type { ProductType } from "./productType";
+import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
   FeatureArea,
   TitleDraftLookupStatus,
@@ -932,9 +933,18 @@ export type AnalyticsProperties = {
   app_page_layout?: 'get_started' | 'workspace';
   // app_page_section_shown / app_page_action_clicked: the section scrolled
   // into view, or the section the clicked control sits in.
-  app_page_section?: 'hero' | 'features' | 'tutorial' | 'resources';
+  app_page_section?: AppPageSection;
   // app_page_action_clicked: which control.
-  app_page_action?: 'docs' | 'video' | 'community' | 'report_issue';
+  app_page_action?: AppPageAction;
+  // app_page_action_clicked on the recent-diagrams card: which tab
+  // ('mine' = the viewer contributed; 'site' = anything the viewer can read).
+  // Also on app_page_section_shown for `recent`: the tab it opened on.
+  recent_tab?: 'mine' | 'site';
+  // app_page_action_clicked `create_dialog_closed`: how the create dialog closed.
+  create_dialog_close_source?: 'done' | 'close_button' | 'escape' | 'overlay';
+  // app_page_action_clicked `getting_started_toggle` / `help_toggle`: the
+  // section is open after the click.
+  is_expanded?: boolean;
   // app_page_* events: the site's Lite usage when the page loaded.
   // 'no_limit' on Full; 'unknown' when the usage lookup failed or was slow.
   usage_state?: 'over_limit' | 'within_limit' | 'no_limit' | 'unknown';

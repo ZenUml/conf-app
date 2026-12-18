@@ -630,6 +630,15 @@ Shared properties on every `app_page_*` event:
 | `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; a section seen before `app_page_viewed` is sent right after it | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
 | `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
 
+**Redesigned page (`app_page_layout: workspace`).** Shown on the Apps-menu page of Lite and Full when the Forge flag `app-page-workspace-enabled` is on (off by default; the admin Get Started page never switches). Component `src/components/AppPage/AppPage.vue`.
+
+| Event | Extra values |
+|---|---|
+| `app_page_section_shown` | `app_page_section`: `header`, `usage` (Lite), `recent`, `start`, `use_with_ai`, `getting_started`, `help`; `site_stats` when the admin-only last-7-days row renders |
+| `app_page_action_clicked` | `app_page_action`: `create` (the "Create a diagram" button), `create_type` and `example` (carry `macro_type`), `create_dialog_tab`, `copy_example` (`macro_type`, `outcome`), `watch_video`, `create_dialog_closed` (`create_dialog_close_source`: `done`, `close_button`, `escape`, `overlay`), `recent_diagram` (`recent_tab`: `mine` / `site`, `macro_type`), `recent_tab`, `view_locations`, `open_plan_usage`, `unlock_space`, `request_full`, `marketplace`, `compare_plans`, `connect_ai`, `getting_started_toggle` / `help_toggle` (`is_expanded`), `docs`, `video`, `community`, `report_issue` |
+
+Downstream events keep their own names: `paywall_bundle_cta_clicked` from the usage block carries `entry_point_surface: apps_page` (checkout surface stays `plan_usage`, same price); Request Full and "View all diagram locations" open Plan and usage, whose `plan_usage_viewed` (and `request_full_guide_shown`) then carry `entry_point_surface: apps_page`; "Use with AI" sends `agent_link_mcp_dialog_opened` / `_copied` / `_closed` with `mcp_button_placement: app_page`.
+
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
 
 **Internal traffic:** filter on `is_internal_client_domain = "false"` like every other browser event; it is derived from `client_domain`, which these events carry.

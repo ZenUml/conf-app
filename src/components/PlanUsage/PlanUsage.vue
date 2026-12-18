@@ -164,7 +164,7 @@ import DiagramLocations from '@/components/PlanUsage/DiagramLocations.vue'
 import FullscreenRecoveryGate from '@/components/FullscreenRecovery/FullscreenRecoveryGate.vue'
 import { getFullscreenRecovery } from '@/apis/fullscreenRecovery'
 import { fullLocalDate, scenarioLabels } from '@/components/FullscreenRecovery/recoveryPresentation'
-import { diagramReturnPath, parseFullscreenSource } from './fullscreenSource'
+import { diagramReturnPath, parseAppPageView, parseFullscreenSource } from './fullscreenSource'
 import type { RecoverySnapshot } from '../../../shared/fullscreenRecovery'
 import type { SpaceSummary } from '@/utils/planUsage/diagramLocations'
 import { writeClipboard } from '@/utils/clipboard'
@@ -174,6 +174,7 @@ const BASE_UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-
 type View = 'usage' | 'locations' | 'request_full' | 'fullscreen_request'
 const view = ref<View>('usage')
 const fullscreenSource = ref(parseFullscreenSource(forgeGlobal.forgeContext?.extension?.location))
+const appPageView = parseAppPageView(forgeGlobal.forgeContext?.extension?.location)
 const fullscreenSnapshot = ref<RecoverySnapshot | null>(null)
 const fullscreenLoading = ref(false)
 const fullscreenError = ref(false)
@@ -321,7 +322,14 @@ onMounted(async () => {
   // it was never sent. Read beside the page loads, so it adds no wait.
   const [, , siteAdmin] = await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot(), isViewerSiteAdmin()])
   isSiteAdmin = siteAdmin
-  trackAnalyticsPlanUsage('plan_usage_viewed')
+  trackAnalyticsPlanUsage('plan_usage_viewed', appPageView ? { entry_point_surface: 'apps_page' } : {})
+  // Arrived from the app page's Request Full or "View all diagram locations".
+  if (appPageView === 'request_full') {
+    view.value = 'request_full'
+    trackAnalyticsPlanUsage('request_full_guide_shown', { entry_point_surface: 'apps_page' })
+  } else if (appPageView === 'locations') {
+    view.value = 'locations'
+  }
 })
 
 // "View diagram locations" on the count card. The screen tracks its own
@@ -359,10 +367,11 @@ async function onGoToAtlassian() {
 // UpgradeEventName (that enum is scoped to the paywall modal/banner funnel),
 // so this calls trackAnalyticsEvent directly with the same feature_area/surface
 // shape trackUpgradeEvent uses, rather than growing that enum's scope.
-function trackAnalyticsPlanUsage(eventName: AnalyticsEventName) {
+function trackAnalyticsPlanUsage(eventName: AnalyticsEventName, extra: { entry_point_surface?: 'apps_page' } = {}) {
   trackAnalyticsEvent(eventName, {
     feature_area: 'upgrade',
     surface: 'dashboard',
+    ...extra,
     ...(eventName === 'plan_usage_viewed' ? { purchasable_space_count: overLimitSpaces.value.filter(s => canPurchase(s.spaceKey)).length } : {}),
     ...(eventName === 'plan_usage_viewed' && isSiteAdmin !== null ? { is_site_admin: isSiteAdmin } : {}),
     macro_usage_pct: macrosLimit.value ? Math.round((totalMacros.value / macrosLimit.value) * 100) : undefined,

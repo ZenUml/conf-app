@@ -42,7 +42,7 @@
           <pre v-if="current.source" class="example__source">{{ current.source }}</pre>
           <p v-else class="muted">{{ current.note }}</p>
         </div>
-        <img v-if="current.image" class="example__image" :src="current.image" :alt="`${current.title} example`" />
+        <img v-if="current.image" class="example__image" :src="current.image" :alt="`${current.title} example`" @load="place" />
       </div>
 
       <div class="dialog__actions">
@@ -64,6 +64,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { writeClipboard } from '@/utils/clipboard'
+import { dialogTop } from './dialogPlacement'
 import { CREATE_EXAMPLES, type CreateExample, type CreateExampleKey } from './appPageExamples'
 
 // Option A of the design (Figma 06): explain where diagrams live, give an
@@ -90,12 +91,17 @@ const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
 const dialog = ref<HTMLElement | null>(null)
 const closeButton = ref<HTMLElement | null>(null)
 
-// The Apps page iframe is as tall as its content and Confluence scrolls the
-// outer page, so a viewport-centred overlay would open off screen. The dialog
-// opens level with the control that opened it, then scrolls into view.
-const top = computed(() => Math.max(16, props.anchorTop - 40))
+// Placement rules: dialogPlacement.ts. The height is known only once rendered.
+const top = ref(dialogTop(props.anchorTop, 0))
+
+// Again whenever the height changes: another tab, or its picture loading.
+function place() {
+  top.value = dialogTop(props.anchorTop, dialog.value?.offsetHeight ?? 0)
+}
 
 onMounted(async () => {
+  await nextTick()
+  place()
   await nextTick()
   dialog.value?.scrollIntoView?.({ block: 'nearest' })
   closeButton.value?.focus()
@@ -106,6 +112,7 @@ function select(key: CreateExampleKey) {
   selected.value = key
   copyState.value = 'idle'
   emit('tab', current.value)
+  void nextTick(place)
 }
 
 async function copy() {
@@ -121,7 +128,8 @@ function close(source: CreateDialogCloseSource) {
 </script>
 
 <style scoped>
-.overlay { position: absolute; inset: 0; background: rgba(9, 30, 66, 0.54); z-index: 10; }
+/* Fixed: covers the whole app iframe, body margins included (dialogPlacement.ts). */
+.overlay { position: fixed; inset: 0; background: rgba(9, 30, 66, 0.54); z-index: 10; }
 .dialog {
   position: absolute; left: 50%; transform: translateX(-50%);
   width: min(600px, calc(100% - 32px)); box-sizing: border-box;

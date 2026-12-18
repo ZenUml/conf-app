@@ -113,7 +113,7 @@
       @close="closeCreate"
     />
 
-    <div v-if="mcpTop !== null" class="mcp-layer" :style="{ top: `${mcpTop}px` }">
+    <div v-if="mcpAnchor !== null" ref="mcpLayer" class="mcp-layer" :style="{ '--mcp-top': `${mcpTop}px` }">
       <ConnectMcpDialog
         :visible="true"
         :cloud-id="cloudId"
@@ -128,11 +128,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppPageUsage from './AppPageUsage.vue'
 import AppPageRecent, { type RecentTab } from './AppPageRecent.vue'
 import AppPageCreateDialog, { type CreateDialogCloseSource } from './AppPageCreateDialog.vue'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
+import { anchorTop, dialogTop } from './dialogPlacement'
 import { CREATE_EXAMPLES, COMMUNITY_URL, DOCS_URL, QUICK_START_VIDEO_URL, REPORT_ISSUE_URL, type CreateExampleKey } from './appPageExamples'
 import { getPlanUsage, type PlanUsage } from '@/apis/planUsage'
 import { isViewerSiteAdmin } from '@/utils/siteAdmin'
@@ -184,7 +185,11 @@ const isSiteAdmin = ref<boolean | null>(null)
 const gettingStartedOpen = ref(false)
 const helpOpen = ref(false)
 const createDialog = ref<{ type: CreateExampleKey; top: number } | null>(null)
-const mcpTop = ref<number | null>(null)
+// Connect MCP: the backdrop is fixed over the whole app iframe; the dialog
+// opens level with its button (dialogPlacement.ts).
+const mcpAnchor = ref<number | null>(null)
+const mcpTop = ref(0)
+const mcpLayer = ref<HTMLElement | null>(null)
 const mcpPrompt = buildHomepagePrompt({ cloudId })
 let mcpOpenedAt = 0
 let mcpClient: McpClientChoice | undefined
@@ -226,15 +231,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => stopObserving())
 
-function offsetWithin(el: EventTarget | null | undefined): number {
-  if (!(el instanceof HTMLElement) || !root.value) return 24
-  return el.getBoundingClientRect().top - root.value.getBoundingClientRect().top
-}
 
 function openCreate(type: CreateExampleKey, action: AppPageAction, section: AppPageSection, event?: Event) {
   const example = CREATE_EXAMPLES.find((e) => e.key === type)
   tracker.actionClicked(action, section, action === 'create' ? {} : { macro_type: example?.macroType })
-  createDialog.value = { type, top: offsetWithin(event?.currentTarget ?? event?.target) }
+  createDialog.value = { type, top: anchorTop(event?.currentTarget ?? event?.target) }
 }
 
 function closeCreate(source: CreateDialogCloseSource) {
@@ -287,13 +288,18 @@ function mcpProps(extra: Partial<AnalyticsProperties> = {}): AnalyticsProperties
 
 function openMcp(event: Event, section: AppPageSection) {
   tracker.actionClicked('connect_ai', section)
-  mcpTop.value = Math.max(0, offsetWithin(event.currentTarget) - 40)
+  mcpAnchor.value = anchorTop(event.currentTarget)
+  mcpTop.value = dialogTop(mcpAnchor.value, 0)
   mcpOpenedAt = Date.now()
+  void nextTick(() => {
+    const dialog = mcpLayer.value?.querySelector<HTMLElement>('.connect-mcp-dialog')
+    if (mcpAnchor.value !== null) mcpTop.value = dialogTop(mcpAnchor.value, dialog?.offsetHeight ?? 0)
+  })
   trackAnalyticsEvent('agent_link_mcp_dialog_opened', mcpProps())
 }
 
 function closeMcp(source: AgentLinkMcpCloseSource) {
-  mcpTop.value = null
+  mcpAnchor.value = null
   trackAnalyticsEvent('agent_link_mcp_dialog_closed', mcpProps({
     dwell_ms: Date.now() - mcpOpenedAt,
     mcp_close_source: source,
@@ -395,7 +401,10 @@ function onMcpCopied(target: AgentLinkMcpCopyTarget, ok: boolean, client: McpCli
 .disclosure__body { padding: 0 4px 16px 28px; }
 .types, .steps { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; }
 .help { display: flex; flex-wrap: wrap; gap: 16px; }
-.mcp-layer { position: absolute; left: 0; right: 0; height: 720px; z-index: 6; }
+/* The whole app iframe; ConnectMcpDialog's own backdrop fills it, and its
+   dialog is pushed down to the button by the overlay's top padding. */
+.mcp-layer { position: fixed; inset: 0; z-index: 10; }
+.mcp-layer :deep(.connect-mcp-overlay) { padding-top: var(--mcp-top); background: rgba(9, 30, 66, 0.54); }
 @media (prefers-reduced-motion: reduce) { .disclosure__chev { transition: none; } }
 
 /* Narrow: one column, in the order of the 375 frame (usage, create, recent, AI). */

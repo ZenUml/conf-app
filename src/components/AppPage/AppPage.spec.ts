@@ -200,6 +200,8 @@ describe('AppPage', () => {
     const w = await mountPage()
     await w.get('[data-testid="app-page-connect-ai"]').trigger('click')
     expect(w.find('[data-testid="connect-mcp-dialog"]').exists()).toBe(true)
+    // The backdrop layer is the fixed, full-iframe one (not a strip at the button).
+    expect(w.find('.mcp-layer').attributes('style')).toContain('--mcp-top')
     expect(calls('agent_link_mcp_dialog_opened')[0]).toMatchObject({ mcp_button_placement: 'app_page', entry_point_surface: 'apps_page', mcp_mode: 'headless' })
     w.findComponent({ name: 'ConnectMcpDialog' }).vm.$emit('close', 'done')
     await flushPromises()

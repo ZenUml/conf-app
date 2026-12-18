@@ -1,0 +1,214 @@
+{
+  "iframeHeights": [
+    0,
+    0,
+    1696
+  ],
+  "frames": 4,
+  "events": [
+    {
+      "event": "$identify"
+    },
+    {
+      "event": "get_started_route_accessed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "entry_point_exposed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "get_started_route_accessed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_viewed",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "header",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "start",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "getting_started",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "recent",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "help",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "usage",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "use_with_ai",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_action_clicked",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "recent",
+      "app_page_action": "recent_tab",
+      "recent_tab": "site",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "site_stats",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "$identify"
+    },
+    {
+      "event": "get_started_route_accessed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "entry_point_exposed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "get_started_route_accessed",
+      "entry_point_surface": "apps_page",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_viewed",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "start",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "header",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    },
+    {
+      "event": "app_page_section_shown",
+      "entry_point_surface": "apps_page",
+      "app_page_layout": "workspace",
+      "usage_state": "over_limit",
+      "is_site_admin": true,
+      "has_own_diagrams": true,
+      "over_limit_space_count": 2,
+      "site_macro_count": 7622,
+      "app_page_section": "usage",
+      "app_version": "ci-e01da12def1940b4f7d1b43da4818e5d2fae4263-lite"
+    }
+  ]
+}

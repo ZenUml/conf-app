@@ -26,3 +26,14 @@ Every story's play function passed in the browser (assertions listed in the stor
 ## Live (CI-deployed PR slot)
 
 See live-*.png and the PR body for the tested build.
+
+Live captures: `/tmp/unicornfish-pw/capture.mjs`-style Playwright run with the robot test account's saved
+state, Mixpanel fulfilled locally (tests/mixpanel-isolation.ts pattern) and the request bodies logged to
+live-litedev-events.json. Build `ci-e01da12…-lite` (candidate of b283259) on lite-dev, Forge env `pr`.
+The new page is shown with the dev/staging-only override `localStorage['zenuml.appPageWorkspace']='on'`
+in the app iframe (removed again after the run). lite-dev data is our own test site.
+
+At a 375px browser width Confluence itself renders the app iframe 636px wide (left 32px), so
+live-litedev-375-flag-on-frame.png is clipped on the right by the browser viewport. Inside the frame the
+page has no horizontal overflow (frame scrollWidth 636 = innerWidth) and uses its one-column layout.
+storybook-375-lite-over-limit.png shows the page at a true 375px width.

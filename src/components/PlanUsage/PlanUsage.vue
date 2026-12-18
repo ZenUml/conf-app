@@ -148,6 +148,8 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { getSpaceStatuses, type PaidStatus } from '@/apis/spaceStatuses'
+import { getPlanUsage } from '@/apis/planUsage'
+import { isViewerSiteAdmin } from '@/utils/siteAdmin'
 import { enterpriseBundleCheckout } from '@/utils/paywall/enterpriseBundleCheckout'
 import { BLACK_FRIDAY_OFFER, BLACK_FRIDAY_PRICE, BLACK_FRIDAY_PRICE_USD, BUNDLE_RENEWAL_PRICE, bundleOfferCheckoutUrl } from '@/utils/paywall/bundleBlackFriday'
 import { useBundleBlackFriday } from '@/utils/paywall/useBundleBlackFriday'
@@ -194,6 +196,8 @@ const overLimitSpaces = ref<Array<{ spaceKey: string; macroCount: number }>>([])
 // screen (#848). The list itself is fetched there, per space, as the viewer.
 const spaces = ref<SpaceSummary[]>([])
 const isStale = ref<boolean | null>(null)
+// plan_usage_viewed segmentation only (src/utils/siteAdmin.ts); null = unknown.
+let isSiteAdmin: boolean | null = null
 const paidStatuses = ref<Record<string, PaidStatus>>({})
 const paidLoading = ref(true)
 const paidLookupFailed = ref(false)
@@ -297,20 +301,12 @@ async function loadUsage() {
   loading.value = true
   loadError.value = false
   try {
-    const baseUrl = forgeGlobal.zenumlRemoteBaseUrl
-    const response = await fetch(`${baseUrl}/api/plan-usage?client=${encodeURIComponent(domain.value)}`)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const data = await response.json()
-    totalMacros.value = data.totalMacros ?? 0
-    macrosLimit.value = data.macrosLimit ?? 100
-    overLimitSpaces.value = data.overLimitSpaces ?? []
-    // A backend deployed before `spaces` existed (the Pages and Forge bundles
-    // ship in one pipeline but not in one instant) still names the over-limit
-    // spaces, so offer those rather than a false "nothing to browse".
-    spaces.value = Array.isArray(data.spaces)
-      ? data.spaces
-      : overLimitSpaces.value.map((s) => ({ spaceKey: s.spaceKey, macroCount: s.macroCount, lastUpdated: data.lastUpdated ?? null }))
-    isStale.value = data.isStale ?? null
+    const usage = await getPlanUsage(domain.value)
+    totalMacros.value = usage.totalMacros
+    macrosLimit.value = usage.macrosLimit
+    overLimitSpaces.value = usage.overLimitSpaces
+    spaces.value = usage.spaces
+    isStale.value = usage.isStale
   } catch (e) {
     console.error('plan-usage: failed to load', e)
     loadError.value = true
@@ -321,7 +317,10 @@ async function loadUsage() {
 
 onMounted(async () => {
   domain.value = getClientDomain() || 'unknown_atlassian_domain'
-  await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot()])
+  // catalog.ts promised is_site_admin on plan_usage_viewed; until 2026-12-18
+  // it was never sent. Read beside the page loads, so it adds no wait.
+  const [, , siteAdmin] = await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot(), isViewerSiteAdmin()])
+  isSiteAdmin = siteAdmin
   trackAnalyticsPlanUsage('plan_usage_viewed')
 })
 
@@ -365,6 +364,7 @@ function trackAnalyticsPlanUsage(eventName: AnalyticsEventName) {
     feature_area: 'upgrade',
     surface: 'dashboard',
     ...(eventName === 'plan_usage_viewed' ? { purchasable_space_count: overLimitSpaces.value.filter(s => canPurchase(s.spaceKey)).length } : {}),
+    ...(eventName === 'plan_usage_viewed' && isSiteAdmin !== null ? { is_site_admin: isSiteAdmin } : {}),
     macro_usage_pct: macrosLimit.value ? Math.round((totalMacros.value / macrosLimit.value) * 100) : undefined,
   })
 }

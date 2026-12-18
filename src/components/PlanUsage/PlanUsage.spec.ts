@@ -21,6 +21,8 @@ vi.mock('@/apis/fullscreenRecovery', () => ({
   getFullscreenRecovery: vi.fn(), requestFullscreenRecovery: vi.fn(), activateFullscreenRecovery: vi.fn(),
 }))
 vi.mock('@forge/bridge', () => ({ router: { navigate: vi.fn() } }))
+const isViewerSiteAdmin = vi.fn(async (): Promise<boolean | null> => null)
+vi.mock('@/utils/siteAdmin', () => ({ isViewerSiteAdmin: () => isViewerSiteAdmin() }))
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { router } from '@forge/bridge'
 
@@ -70,6 +72,16 @@ describe('PlanUsage', () => {
     expect(openUrlForOutcome).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/api\.example\.test\/bundle-checkout\?ref=example-tenant___abc123&space=%7Eabc123&surface=plan_usage&click=[A-Za-z0-9-]+$/))
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('paywall_bundle_cta_clicked', expect.objectContaining({ surface: 'dashboard', space_key: '~abc123', macro_count: 100, macro_limit: 100, bundle_price_usd: 299, client_reference_id: 'example-tenant___abc123', checkout_click_id: expect.stringMatching(/^[A-Za-z0-9-]{8,64}$/) }))
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('plan_usage_viewed', expect.objectContaining({ purchasable_space_count: 2 }))
+  })
+
+  it('plan_usage_viewed carries is_site_admin when known, and omits it when not', async () => {
+    isViewerSiteAdmin.mockResolvedValueOnce(true)
+    await mountPage(usageBody())
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('plan_usage_viewed', expect.objectContaining({ is_site_admin: true }))
+    vi.mocked(trackAnalyticsEvent).mockClear()
+    await mountPage(usageBody())
+    const viewed = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'plan_usage_viewed')!
+    expect(viewed[1]).not.toHaveProperty('is_site_admin')
   })
 
   it('tells the buyer checkout opens in a new tab, with tax and no admin', async () => {

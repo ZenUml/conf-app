@@ -73,6 +73,16 @@ describe('AppPage', () => {
     expect(w.find('[data-testid="app-page-request-full"]').exists()).toBe(true)
   })
 
+  it('a space covered by a paid license is not called blocked, and no purchase help shows', async () => {
+    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: true, decisionKnown: true } })
+    const w = await mountPage()
+    const row = w.get('[data-testid="app-page-over-limit-ENG"]')
+    expect(row.text()).toContain('Covered by a paid license')
+    expect(row.text()).not.toContain('blocked')
+    expect(w.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
+    expect(w.find('[data-testid="app-page-purchase-help"]').exists()).toBe(false)
+  })
+
   it('sends app_page_viewed with the workspace layout and the loaded facts', async () => {
     await mountPage({ admin: true })
     expect(calls('app_page_viewed')).toEqual([expect.objectContaining({

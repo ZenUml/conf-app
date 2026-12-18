@@ -3,7 +3,7 @@
     <div class="card__head">
       <h2 class="card__title">
         Plan and usage
-        <span v-if="state === 'over_limit'" class="badge badge--warn" data-testid="app-page-usage-badge">Over limit</span>
+        <span v-if="state === 'over_limit' && !allOverLimitPaid" class="badge badge--warn" data-testid="app-page-usage-badge">Over limit</span>
         <span v-else-if="state === 'within_limit' || state === 'empty'" class="badge badge--ok" data-testid="app-page-usage-badge">Within limit</span>
       </h2>
       <button type="button" class="link" data-testid="app-page-open-plan-usage" @click="emit('open-plan-usage')">Open Plan and usage →</button>
@@ -29,14 +29,14 @@
       </div>
 
       <ul class="spaces">
-        <li v-for="s in shownOverLimit" :key="s.spaceKey" class="space space--over" :data-testid="`app-page-over-limit-${s.spaceKey}`">
+        <li v-for="s in shownOverLimit" :key="s.spaceKey" class="space space--over" :class="{ 'space--paid': isPaid(s.spaceKey) }" :data-testid="`app-page-over-limit-${s.spaceKey}`">
           <div class="space__text">
             <div class="space__key">{{ s.spaceKey }}</div>
             <div class="space__count">
               <b>{{ s.macroCount.toLocaleString() }} / {{ limit.toLocaleString() }} diagrams</b>
-              <span class="muted"> · new diagrams are blocked in this space</span>
+              <span v-if="!isPaid(s.spaceKey)" class="muted"> · new diagrams are blocked in this space</span>
             </div>
-            <div class="bar bar--warn" aria-hidden="true"><span style="width: 100%"></span></div>
+            <div v-if="!isPaid(s.spaceKey)" class="bar bar--warn" aria-hidden="true"><span style="width: 100%"></span></div>
           </div>
           <div class="space__action">
             <template v-if="canPurchase(s.spaceKey) && checkoutOpened[s.spaceKey]">
@@ -52,7 +52,7 @@
         </li>
       </ul>
       <p v-if="hiddenOverLimit > 0" class="muted small">{{ hiddenOverLimit }} more in Plan and usage.</p>
-      <p class="muted small" data-testid="app-page-purchase-help">Unlock one space by card. Checkout opens in a new tab. No Confluence admin needed.</p>
+      <p v-if="anyPurchasable" class="muted small" data-testid="app-page-purchase-help">Unlock one space by card. Checkout opens in a new tab. No Confluence admin needed.</p>
 
       <div class="full-row">
         <span>Or remove the limit on every space with ZenUML Full.</span>
@@ -138,6 +138,15 @@ function canPurchase(spaceKey: string): boolean {
   return !paidLoading.value && status?.isPaid === false && status?.decisionKnown === true
 }
 
+// A space covered by a paid license is over the Lite count but not blocked:
+// say so instead of the warning (seen on lite-dev, where both over-limit
+// spaces are paid).
+function isPaid(spaceKey: string): boolean {
+  return !paidLoading.value && paidStatuses.value[spaceKey]?.isPaid === true
+}
+const allOverLimitPaid = computed(() => shownOverLimit.value.length > 0 && hiddenOverLimit.value === 0 && shownOverLimit.value.every((s) => isPaid(s.spaceKey)))
+const anyPurchasable = computed(() => shownOverLimit.value.some((s) => canPurchase(s.spaceKey)))
+
 function licenseLabel(spaceKey: string): string {
   if (paidLoading.value) return 'Checking license…'
   return paidStatuses.value[spaceKey]?.isPaid === true ? 'Covered by a paid license' : 'License status unavailable'
@@ -196,6 +205,7 @@ async function purchase(space: { spaceKey: string; macroCount: number }) {
 .space__text { min-width: 0; flex: 1; }
 .space__key { font-weight: 600; }
 .space__count b { color: var(--ap-warning); font-weight: 600; }
+.space--paid .space__count b { color: var(--ap-text-high); }
 .space__count .muted { font-size: 12px; }
 .space__action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .price { font-size: 12px; color: var(--ap-text-low); }

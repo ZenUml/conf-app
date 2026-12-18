@@ -133,7 +133,7 @@ import AppPageUsage from './AppPageUsage.vue'
 import AppPageRecent, { type RecentTab } from './AppPageRecent.vue'
 import AppPageCreateDialog, { type CreateDialogCloseSource } from './AppPageCreateDialog.vue'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
-import { anchorTop, dialogTop } from './dialogPlacement'
+import { anchorTop, dialogTop, DIALOG_MARGIN } from './dialogPlacement'
 import { CREATE_EXAMPLES, COMMUNITY_URL, DOCS_URL, QUICK_START_VIDEO_URL, REPORT_ISSUE_URL, type CreateExampleKey } from './appPageExamples'
 import { getPlanUsage, type PlanUsage } from '@/apis/planUsage'
 import { isViewerSiteAdmin } from '@/utils/siteAdmin'
@@ -289,7 +289,9 @@ function mcpProps(extra: Partial<AnalyticsProperties> = {}): AnalyticsProperties
 function openMcp(event: Event, section: AppPageSection) {
   tracker.actionClicked('connect_ai', section)
   mcpAnchor.value = anchorTop(event.currentTarget)
-  mcpTop.value = dialogTop(mcpAnchor.value, 0)
+  // Rendered at the top first: ConnectMcpDialog caps its height at the space
+  // below the overlay padding, so it has to be measured before it moves down.
+  mcpTop.value = DIALOG_MARGIN
   mcpOpenedAt = Date.now()
   void nextTick(() => {
     const dialog = mcpLayer.value?.querySelector<HTMLElement>('.connect-mcp-dialog')

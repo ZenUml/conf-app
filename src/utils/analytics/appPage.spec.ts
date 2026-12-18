@@ -103,8 +103,19 @@ describe('app page analytics', () => {
     })])
   })
 
+  it('holds sections seen before the view, then sends them after it with the facts', async () => {
+    const t = createAppPageTracker('apps_page', 'get_started')
+    t.sectionShown('hero')
+    expect(tracked()).toEqual([])
+    await trackAppPageViewed(t, Promise.resolve(OVER_LIMIT), 'lite')
+    expect(tracked().map(([name]) => name)).toEqual(['app_page_viewed', 'app_page_section_shown'])
+    expect(tracked()[1][1]).toMatchObject({ app_page_section: 'hero', usage_state: 'over_limit', is_site_admin: true })
+  })
+
   it('sends each section once per mount', () => {
     const t = createAppPageTracker('apps_page', 'get_started')
+    t.viewed()
+    vi.mocked(trackAnalyticsEvent).mockReset()
     t.sectionShown('hero')
     t.sectionShown('hero')
     t.sectionShown('resources')

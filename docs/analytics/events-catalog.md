@@ -627,7 +627,7 @@ Shared properties on every `app_page_*` event:
 | Event | When | Extra properties |
 |---|---|---|
 | `app_page_viewed` | once per mount, after the facts above load or 3 s pass | none |
-| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
+| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; a section seen before `app_page_viewed` is sent right after it | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
 | `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
 
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.

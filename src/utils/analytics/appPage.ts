@@ -112,6 +112,10 @@ export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLay
   let facts: AppPageFacts | null = null
   let viewedSent = false
   const sectionsSent = new Set<AppPageSection>()
+  // The first section is on screen at mount, before the facts load. Held
+  // until app_page_viewed is sent, so every section event carries the same
+  // segmentation as the view (seen on lite-dev: `hero` arrived without it).
+  const pendingSections: Array<() => void> = []
 
   function props(extra: Partial<AnalyticsProperties> = {}): AnalyticsProperties {
     return {
@@ -140,11 +144,14 @@ export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLay
       if (viewedSent) return
       viewedSent = true
       trackAnalyticsEvent('app_page_viewed', props())
+      pendingSections.splice(0).forEach((send) => send())
     },
     sectionShown(section, extra) {
       if (sectionsSent.has(section)) return
       sectionsSent.add(section)
-      trackAnalyticsEvent('app_page_section_shown', props({ app_page_section: section, ...extra }))
+      const send = () => trackAnalyticsEvent('app_page_section_shown', props({ app_page_section: section, ...extra }))
+      if (viewedSent) send()
+      else pendingSections.push(send)
     },
     actionClicked(action, section, extra) {
       trackAnalyticsEvent('app_page_action_clicked', props({ app_page_section: section, app_page_action: action, ...extra }))

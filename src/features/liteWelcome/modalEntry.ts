@@ -8,7 +8,7 @@ import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import { createGalleryHandoff, welcomeIdentity } from './navigation'
 import { readModalExposure, saveModalExposure } from './modalExposure'
 
-async function mountWelcome() {
+export async function mountWelcome() {
   const context = await getContext()
   const identity = context && welcomeIdentity(context)
   const modal = context?.extension?.modal
@@ -95,6 +95,3 @@ async function mountWelcome() {
   observe()
 }
 
-if (import.meta.env.PRODUCT_TYPE === 'lite') {
-  void mountWelcome().catch(() => view.close().catch(() => {}))
-}

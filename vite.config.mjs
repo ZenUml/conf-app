@@ -80,7 +80,6 @@ function getHtmlFiles(dir, { isBuild = false } = {}) {
     // transient that is not .html, is never stat'd at all.
     if (path.extname(files[i]) !== '.html') continue;
     if (isBuild && DEV_ONLY_HTML_ENTRIES.has(files[i])) continue;
-    if (files[i] === 'welcome.html' && _productType !== 'lite') continue;
 
     const filepath = path.join(dir, files[i]);
     let stat;

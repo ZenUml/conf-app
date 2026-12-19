@@ -45,7 +45,7 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
 
     const displayKey = crypto.randomUUID()
     await openModal({
-      resource: 'main/welcome',
+      resource: 'main',
       size: { width: '950px', height: '460px' },
       closeOnEscape: true,
       closeOnOverlayClick: false,

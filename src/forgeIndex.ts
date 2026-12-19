@@ -124,6 +124,15 @@ async function initializeCriticalPath() {
   const context = await initForgeContext();
   const isOpenedModal = !!context.extension?.modal?.macroMode;
 
+  if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
+    const { mountWelcome } = await import('@/features/liteWelcome/modalEntry');
+    await mountWelcome().catch(async () => {
+      const { view } = await import('@forge/bridge');
+      await view.close().catch(() => {});
+    });
+    return { macroData: null, feedbackHandled: true };
+  }
+
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
     mountFeedbackModal(context);

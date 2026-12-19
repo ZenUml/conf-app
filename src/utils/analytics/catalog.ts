@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "lite_welcome"
   | "diff_viewer"
   | "macro"
   | "macro_count"
@@ -159,6 +160,8 @@ export type HighlightDismissStage = "question" | "reason";
 export type HighlightDismissCause = "close" | "timeout" | "turn_off";
 
 export type Surface =
+  | "welcome_dialog"
+  | "diagram_gallery"
   // conf-app#368: on macro_viewed, `viewer`-vs-`editor` comes from
   // ApWrapper2.isDisplayMode(). Builds before 2026-07-19 stamped the native
   // macro-config surface (insert / edit-params dialog) as `viewer`, so
@@ -1114,6 +1117,14 @@ export type AnalyticsEventName =
   // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
   // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
   | "page_editor_opened"
+  // Lite welcome and read-only gallery. A live, visible dialog counts once
+  // per participant. Gallery views and example choices are bounded client-side.
+  | "welcome_shown"
+  | "welcome_tab_changed"
+  | "welcome_gallery_clicked"
+  | "welcome_dismissed"
+  | "welcome_gallery_viewed"
+  | "welcome_example_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.

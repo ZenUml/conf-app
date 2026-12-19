@@ -12,7 +12,8 @@
       ],
       "confluence:globalPage": [
         "zenuml-dashboard-page",
-        "zenuml-plan-usage-page"
+        "zenuml-plan-usage-page",
+        "zenuml-diagram-gallery-page"
       ],
       "confluence:globalSettings": [
         "zenuml-get-started-settings"

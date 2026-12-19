@@ -158,7 +158,10 @@ async function initializeCriticalPath() {
   // route this to the existing getStarted UI, except the new Plan-and-usage
   // entry (moduleKey-discriminated, same pattern as the byline entries below).
   if (!isOpenedModal && context.extension?.type === 'confluence:globalPage') {
-    if (context.moduleKey === 'zenuml-plan-usage-page') {
+    if (import.meta.env.PRODUCT_TYPE === 'lite' && context.moduleKey === 'zenuml-diagram-gallery-page') {
+      const { mountGallery } = await import('@/features/liteWelcome/galleryRoute');
+      await mountGallery(context);
+    } else if (context.moduleKey === 'zenuml-plan-usage-page') {
       const { handlePlanUsageRoute } = await import('./routes/planUsage');
       await handlePlanUsageRoute();
     } else {
@@ -287,6 +290,10 @@ async function initializeCriticalPath() {
       // nothing visible: the flag it shows needs this iframe for its buttons.
       const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
       if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
+      if (import.meta.env.PRODUCT_TYPE === 'lite') {
+        const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
+        if (await maybeOpenLiteWelcome()) return { macroData: null };
+      }
       // Idle renderer prefetch (EAG-64): the banner mounts on every page —
       // including pages with no macros — making it the only surface that can
       // warm the renderer-bundle cache for macro-free browsing. Gated by a

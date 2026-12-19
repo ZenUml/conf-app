@@ -1,0 +1,100 @@
+import type { WelcomeSource } from './events'
+
+export interface WelcomeIdentity {
+  cloudId: string
+  accountId: string
+}
+
+export function welcomeIdentity(ctx: { cloudId?: string; accountId?: string }): WelcomeIdentity | null {
+  return ctx.cloudId && ctx.accountId ? { cloudId: ctx.cloudId, accountId: ctx.accountId } : null
+}
+
+export function originalPagePath(location: unknown, pageId: unknown): string | null {
+  if (typeof location !== 'string' || typeof pageId !== 'string' || !/^\d+$/.test(pageId)) return null
+  try {
+    const url = new URL(location)
+    const path = /^\/wiki\/spaces\/[\w~%.-]+\/pages\/(\d+)(?:\/[^/]*)?\/?$/.exec(url.pathname)
+    return path?.[1] === pageId ? url.pathname : null
+  } catch {
+    return null
+  }
+}
+
+const HANDOFF_PARAM = 'welcomeVisit'
+const PREFIX = 'zenuml.liteWelcome.v1'
+const HANDOFF_MS = 60 * 60_000
+
+function scopedKey(identity: WelcomeIdentity, kind: string): string {
+  return `${PREFIX}:${kind}:${encodeURIComponent(identity.cloudId)}:${encodeURIComponent(identity.accountId)}`
+}
+
+export function createGalleryHandoff(identity: WelcomeIdentity, galleryPath: string, returnPath: string): string {
+  const token = crypto.randomUUID()
+  try {
+    sessionStorage.setItem(scopedKey(identity, 'handoff'), JSON.stringify({
+      token, returnPath, until: Date.now() + HANDOFF_MS,
+    }))
+  } catch {
+    // Keep the token in the URL so storage denial cannot turn this into a return visit.
+  }
+  return `${galleryPath}?${HANDOFF_PARAM}=${token}`
+}
+
+export function readGalleryEntry(identity: WelcomeIdentity | null, location: string | undefined): {
+  source: WelcomeSource; returnPath?: string; welcomeLink: boolean
+} {
+  try {
+    const url = new URL(location ?? '')
+    if (!url.searchParams.has(HANDOFF_PARAM)) return { source: 'direct', welcomeLink: false }
+    if (!identity) return { source: 'direct', welcomeLink: true }
+    const handoff = JSON.parse(sessionStorage.getItem(scopedKey(identity, 'handoff')) ?? 'null')
+    if (handoff?.token !== url.searchParams.get(HANDOFF_PARAM) || !(handoff.until > Date.now())
+      || !/^\/wiki\/spaces\/[\w~%.-]+\/pages\/\d+(?:\/[^/?#]*)?\/?$/.test(handoff.returnPath)) {
+      return { source: 'direct', welcomeLink: true }
+    }
+    return { source: 'welcome', returnPath: handoff.returnPath, welcomeLink: true }
+  } catch {
+    return { source: 'direct', welcomeLink: true }
+  }
+}
+
+/** Returns null when this browser visit cannot be safely identified as new. */
+export async function claimGalleryVisit(
+  identity: WelcomeIdentity,
+  entry: ReturnType<typeof readGalleryEntry>,
+  now = Date.now(),
+): Promise<boolean | null> {
+  try {
+    const sessionKey = scopedKey(identity, entry.source === 'welcome' ? 'welcome-session' : 'session')
+    // A copied, expired or foreign welcome link is never a measured visit.
+    if (entry.welcomeLink && entry.source !== 'welcome') return null
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    if (navigation?.type !== 'navigate' || sessionStorage.getItem(sessionKey) || !navigator.locks) return null
+    sessionStorage.setItem(sessionKey, '1')
+    if (entry.source === 'welcome') sessionStorage.setItem(scopedKey(identity, 'session'), '1')
+    const key = scopedKey(identity, 'day')
+    return await navigator.locks.request(key, () => {
+      const today = new Date(now).toISOString().slice(0, 10)
+      const previous = localStorage.getItem(key)
+      // A genuine click from the welcome can follow an independent visit that
+      // same day. Count that conversion separately; its handoff stays scoped.
+      if (previous === today && entry.source !== 'welcome') return null
+      localStorage.setItem(key, today)
+      return entry.source === 'direct' && previous !== null && /^\d{4}-\d{2}-\d{2}$/.test(previous) && previous < today
+    })
+  } catch {
+    return null
+  }
+}
+
+export function welcomeAttempted(identity: WelcomeIdentity): boolean {
+  try {
+    return localStorage.getItem(scopedKey(identity, 'attempted')) === '1'
+  } catch {
+    return true
+  }
+}
+
+export function rememberWelcomeAttempt(identity: WelcomeIdentity) {
+  try { localStorage.setItem(scopedKey(identity, 'attempted'), '1') } catch { /* D1 owns the claim. */ }
+}

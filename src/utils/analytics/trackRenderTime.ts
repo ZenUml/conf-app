@@ -7,6 +7,7 @@ import { getClientDomain } from '@/utils/ContextParameters/ContextParameters';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import type { CacheState, MacroTypeValue, RenderMode, CacheSource, ContentState, PlantUmlRenderer } from './catalog';
 import { getTimings } from './renderPerf';
+import { setClarityTag } from './clarityTags';
 import { getRenderIdentity } from './renderIdentity';
 import { getGateTelemetry } from '@/utils/renderGate/maybeGateViewerRender';
 import { isPrefetchDue } from '@/utils/prefetch/throttle';
@@ -80,6 +81,9 @@ export function trackRenderTime(
   plantuml?: { renderer: PlantUmlRenderer; includeRewritten?: boolean },
   initialScaleRatio?: number | null,
 ): void {
+  // The rendered type is the macro_type of this iframe's Clarity recording
+  // (the first render wins, as Clarity keeps every value it is sent).
+  setClarityTag('macro_type', macroType);
   const t0 = window.__macroLoadStart;
   if (typeof t0 !== 'number') return;
   const duration_ms = Math.round(performance.now() - t0);

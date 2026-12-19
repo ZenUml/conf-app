@@ -11,7 +11,10 @@
  *   account id (an opaque id, not a name or email). The Clarity SDK hashes it
  *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
  *   the raw account id and hashes it to match. No friendly name and no site URL
- *   is sent. Anonymous viewers (no account id) stay unidentified.
+ *   is sent (only the subdomain tag below). Anonymous viewers (no account id) stay unidentified.
+ * - Custom tags (clarityTags.ts) name the variant, surface, diagram type,
+ *   release and the site's atlassian.net subdomain (`client_domain`, the same
+ *   value Mixpanel carries), never a user id, title or diagram content.
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.
@@ -30,7 +33,16 @@
  * Variants: Lite and Diagramly only; their Marketplace listings disclose Clarity.
  */
 import { getContext } from "@/model/globals/forgeGlobal";
+import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import type { ClarityReplayOutcome } from "./catalog";
+import {
+  _resetClarityTagsForTests,
+  bindClarityTags,
+  clarityContextTags,
+  setClarityTag,
+  type ClarityTagKey,
+} from "./clarityTags";
+import { normalizeProductType } from "./productType";
 
 const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);
 // Public project id (it appears in every page that runs Clarity).
@@ -57,7 +69,8 @@ interface ForgeContextLike {
   siteUrl?: string;
   moduleKey?: string;
   extension?: {
-    modal?: { macroMode?: string };
+    type?: string;
+    modal?: { macroMode?: string; diagramType?: string };
     macro?: { isConfiguring?: boolean };
   };
 }
@@ -85,6 +98,10 @@ export interface ClarityReplayDeps {
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
   storage?: StorageLike | null;
+  /** Release tag; defaults to VITE_APP_VERSION, as Mixpanel's app_version. */
+  appVersion?: string;
+  /** Site subdomain; defaults to getClientDomain(), as Mixpanel's client_domain. */
+  getClientDomain?: () => string;
 }
 
 export function clarityReplaySurface(context: ForgeContextLike | undefined): "editor" | "fullscreen" | undefined {
@@ -231,6 +248,7 @@ export function startClarityReplay(deps: ClarityReplayDeps = {}): Promise<Clarit
 export function _resetClarityReplayForTests(): void {
   started = null;
   startedWithSurface = false;
+  _resetClarityTagsForTests();
 }
 
 // Same sentinel trackAnalyticsEvent uses before the Forge context resolves; it
@@ -240,6 +258,14 @@ const UNKNOWN_USER_ACCOUNT_ID = "unknown_user_account_id";
 function identifiableAccountId(context: ForgeContextLike): string | undefined {
   const id = context.accountId;
   return id && id !== UNKNOWN_USER_ACCOUNT_ID ? id : undefined;
+}
+
+function readClientDomain(read: () => string): string | undefined {
+  try {
+    return read() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
@@ -252,7 +278,8 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   const surface = deps.surface ?? clarityReplaySurface(context);
   // No cloudId: a standalone or local build, not a Confluence iframe.
   if (!context?.cloudId || !surface) return { outcome: "skipped_surface" };
-  if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
+  const productType = deps.productType ?? import.meta.env.PRODUCT_TYPE;
+  if (!RECORDED_VARIANTS.has(productType)) {
     return { outcome: "skipped_variant" };
   }
   const siteType = replaySiteType(context);
@@ -278,6 +305,14 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     clarity.set("surface", surface);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
+    const tags = clarityContextTags(context, {
+      productType: normalizeProductType(productType),
+      appVersion: "appVersion" in deps ? deps.appVersion : import.meta.env.VITE_APP_VERSION,
+      clientDomain: readClientDomain(deps.getClientDomain ?? getClientDomain),
+    });
+    for (const [key, value] of Object.entries(tags)) setClarityTag(key as ClarityTagKey, value);
+    // Sends these and any tag set before the start (the rendered macro_type).
+    bindClarityTags((key, value) => clarity.set(key, value));
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
     // failure there must not stop the recording or surface as unhandled.
     if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});

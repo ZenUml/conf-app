@@ -2117,3 +2117,48 @@ export const SequenceFullscreenBylineAndWatermark: Story = {
   decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_WIDE_TALL, { byline: true, watermark: true })],
   render: () => renderZenUmlFullscreenViewer(),
 }
+
+const PLAYBACK_SEQUENCE = `Browser Gateway OrderService PaymentService
+Browser->Gateway.placeOrder() {
+  OrderService.create() {
+    PaymentService.charge() {
+      return receipt
+    }
+    return orderId
+  }
+  return 201
+}
+Gateway->Browser: order confirmed`
+
+/**
+ * Prototype: step-by-step playback in the Fullscreen viewer. "Play steps"
+ * shows the diagram one message at a time; later messages are faded.
+ */
+export const FullscreenSequencePlayback: Story = {
+  name: 'Fullscreen — Sequence step playback (prototype)',
+  decorators: [
+    () => {
+      configureStory({
+        diagramType: DiagramType.Sequence,
+        title: 'Place an order',
+        code: PLAYBACK_SEQUENCE,
+        fullscreenMode: true,
+      })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderSequenceViewer(args),
+  play: async () => {
+    const body = within(document.body)
+    const start = await body.findByTestId('sequence-playback-start', {}, { timeout: 10000 })
+    await waitFor(() => {
+      if (!document.querySelector('.sequence-diagram .interaction')) throw new Error('diagram not rendered')
+    }, { timeout: 10000 })
+    await userEvent.click(start)
+    await userEvent.click(await body.findByTestId('sequence-playback-toggle'))
+    await expect(body.getByTestId('sequence-playback-count')).toHaveTextContent('1 /')
+    await userEvent.click(body.getByTestId('sequence-playback-next'))
+    await expect(body.getByTestId('sequence-playback-count')).toHaveTextContent('2 /')
+    await expect(document.querySelectorAll('.sequence-diagram [data-playback="future"]').length).toBeGreaterThan(0)
+  },
+}

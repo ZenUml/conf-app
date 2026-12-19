@@ -171,6 +171,7 @@ async function initializeCriticalPath() {
     if (import.meta.env.PRODUCT_TYPE === 'lite' && context.moduleKey === 'zenuml-diagram-gallery-page') {
       const { mountGallery } = await import('@/features/liteWelcome/galleryRoute');
       await mountGallery(context);
+      return { macroData: null, feedbackHandled: true };
     } else if (context.moduleKey === 'zenuml-plan-usage-page') {
       const { handlePlanUsageRoute } = await import('./routes/planUsage');
       await handlePlanUsageRoute();

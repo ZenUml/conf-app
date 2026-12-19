@@ -22,7 +22,7 @@
         </button>
       </li>
     </ul>
-    <dialog ref="detail" class="detail" aria-labelledby="detail-title" @close="reset">
+    <dialog ref="detail" class="detail" aria-labelledby="detail-title" @close="reset" @keydown.esc.prevent.stop="detail?.close()">
       <template v-if="current">
         <header class="detail-header">
           <h2 id="detail-title">{{ galleryTitles[current] }}</h2>
@@ -30,7 +30,7 @@
             <button type="button" :aria-pressed="!showApi" @click="showSequence">Sequence</button>
             <button type="button" :aria-pressed="showApi" @click="showOpenApi">OpenAPI docs</button>
           </div>
-          <button class="close" type="button" aria-label="Close example" @click="detail?.close()">×</button>
+          <button ref="exampleClose" class="close" type="button" aria-label="Close example" @click="detail?.close()">×</button>
         </header>
         <OrderApi v-if="showApi" />
         <div v-else class="large-figure">
@@ -52,6 +52,7 @@ import { galleryTitles, type GalleryCard, type WelcomeExample } from './events'
 defineProps<{ canReturn?: boolean; error?: string }>()
 const emit = defineEmits<{ example: [WelcomeExample]; return: [] }>()
 const detail = ref<HTMLDialogElement>()
+const exampleClose = ref<HTMLButtonElement>()
 const current = ref<GalleryCard>()
 const showApi = ref(false)
 let opener: HTMLElement | null = null
@@ -71,7 +72,10 @@ async function open(id: GalleryCard, event: MouseEvent) {
   current.value = id
   await nextTick()
   detail.value?.showModal()
-  if (detail.value?.open) emit('example', id)
+  if (detail.value?.open) {
+    exampleClose.value?.focus()
+    emit('example', id)
+  }
 }
 
 function showSequence() {

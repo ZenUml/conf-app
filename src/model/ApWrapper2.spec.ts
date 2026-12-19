@@ -73,6 +73,9 @@ describe('ApWrapper2', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // orphanRecoveryMemo remembers probe outcomes in localStorage; start each
+    // test without one so a memo from an earlier test does not skip a probe.
+    localStorage.clear();
     wrapper = new ApWrapper2();
   });
 
@@ -1050,6 +1053,127 @@ describe('ApWrapper2', () => {
 
       expect(result.directFetchStatus).toBe('other_error');
       expect(vi.mocked(forgeRequest).mock.calls.length).toBe(1);
+    });
+
+    // An orphan on a busy page was re-probed (two listings) on every load,
+    // because a viewer cannot persist the recovery. orphanRecoveryMemo keeps
+    // the outcome per page x orphan id in this browser.
+    describe('remembered probe outcome', () => {
+      const listingUrls = () =>
+        vi.mocked(forgeRequest).mock.calls.map(c => String(c[0])).filter(u => u.includes('/custom-content?type='));
+
+      it('reuses a recovered sibling on the next load without listing the page again', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent?.id).toBe(recoveredId);
+        expect(second.recoveredFromOrphanId).toBe(orphanId);
+        expect(second.probeResult).toMatchObject({ recoverable: true, candidateCount: 1, fromMemo: true });
+        expect(listingUrls()).toEqual([]);
+        expect(vi.mocked(forgeRequest).mock.calls.length).toBe(2);
+      });
+
+      it('still fetches the stored id first, so a restored original wins over the memo', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest).mockResolvedValueOnce(happyCustomContent(orphanId));
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent?.id).toBe(orphanId);
+        expect(second.recoveredFromOrphanId).toBeUndefined();
+      });
+
+      it('forgets a remembered sibling that no longer loads and probes again on the same load', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent).toBeUndefined();
+        expect(second.probeResult).toMatchObject({ recoverable: false });
+        expect(second.probeResult?.fromMemo).toBeUndefined();
+        expect(listingUrls()).toHaveLength(2);
+      });
+
+      it('reuses "no candidate" without listing the page again', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest).mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent).toBeUndefined();
+        expect(second.directFetchStatus).toBe('not_found');
+        expect(second.probeResult).toMatchObject({ recoverable: false, fromMemo: true });
+        expect(vi.mocked(forgeRequest).mock.calls.length).toBe(1);
+      });
+
+      it('does not remember a failed probe', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ errors: [{ status: 403, code: 'FORBIDDEN' }] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.probeResult?.fromMemo).toBeUndefined();
+        expect(listingUrls()).toHaveLength(2);
+      });
+
+      it('keeps outcomes per host page', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        const other = await wrapper.loadCustomContentWithOrphanRecovery('999', orphanId);
+
+        expect(other.customContent?.id).toBe(recoveredId);
+        expect(listingUrls()).toHaveLength(2);
+      });
     });
   });
 
@@ -2668,6 +2792,30 @@ describe('ApWrapper2', () => {
         '/wiki/api/v2/blogposts/901/attachments?filename=zenuml-1.png',
       );
       expect(found.map((a: any) => a.id)).toEqual(['att1']);
+    });
+
+    // Orphans on blog posts all read as probe_failed with
+    // "Could not find page with id ...": the probe listed /pages/{blogId}.
+    it('probes orphan recovery under /blogposts/ when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      const result = await wrapper.probeOrphanRecovery('901', '3916300417');
+
+      const urls = vi.mocked(forgeRequest).mock.calls.map((c) => String(c[0]));
+      expect(urls.filter((u) => u.startsWith('/wiki/api/v2/blogposts/901/custom-content?type='))).toHaveLength(2);
+      expect(urls.some((u) => u.includes('/api/v2/pages/901/'))).toBe(false);
+      expect(result.recoverable).toBe(false);
+    });
+
+    it('still probes /pages/ for another content id than the blog-post host', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      await wrapper.probeOrphanRecovery('555', '3916300417');
+
+      const urls = vi.mocked(forgeRequest).mock.calls.map((c) => String(c[0]));
+      expect(urls.filter((u) => u.startsWith('/wiki/api/v2/pages/555/custom-content?type='))).toHaveLength(2);
     });
 
     it('still reads /pages/ for another content id than the blog-post host', async () => {

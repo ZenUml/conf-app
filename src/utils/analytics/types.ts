@@ -1872,6 +1872,14 @@ export type AnalyticsProperties = {
   /** Same-page children that matched the orphan's diagram body. */
   candidate_count?: number;
   page_children_total?: number;
+  /**
+   * customcontent_orphan_observed: `live` when this load listed the page's
+   * children, `memo` when it reused this browser's earlier outcome
+   * (orphanRecoveryMemo.ts; page_children_total is then absent).
+   */
+  probe_source?: 'live' | 'memo';
+  /** customcontent_orphan_observed: Forge host content type of the macro's page (`page`, `blogpost`). */
+  host_content_type?: string;
   /** Probe exception message. */
   probe_error_message?: string;
   /** Present (true) only when the page-children listing was cut short. */

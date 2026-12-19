@@ -94,4 +94,3 @@ export async function mountWelcome() {
   document.addEventListener('visibilitychange', observe)
   observe()
 }
-

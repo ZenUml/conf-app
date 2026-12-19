@@ -32,6 +32,7 @@ import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
 import { responseMetaOf } from '@/utils/responseMeta';
+import { forgetOrphanOutcome, recallOrphanOutcome, rememberOrphanOutcome } from '@/model/orphanRecoveryMemo';
 
 export enum VersionType {
   Lite = 'lite',
@@ -995,6 +996,8 @@ export default class ApWrapper2 {
     candidateIds?: string[];
     truncated?: boolean;
     probeError?: string;
+    /** Set when the outcome came from orphanRecoveryMemo, not a live listing. */
+    fromMemo?: true;
   }> {
     // The Forge save path stores everything under one type, but historical
     // (Connect-era) graph custom content still lives under the dedicated
@@ -1009,9 +1012,16 @@ export default class ApWrapper2 {
           this.customContentType('zenuml-content-graph'),
         ];
     try {
+      // A blog post is not addressable under /pages: /pages/{blogId}/custom-content
+      // answers 404 NOT_FOUND ("Could not find page with id ..."), so every
+      // orphan on a blog post read as probe_failed and was never recovered.
+      // Same switch as diagnoseCreateNotFound and getAttachmentsV2.
+      const collection = this._isBlogPostHost() && String(pageId) === String(await this._getCurrentPageId())
+        ? 'blogposts'
+        : 'pages';
       const responses = await Promise.all(
         typesToProbe.map(t =>
-          this.request(`/api/v2/pages/${pageId}/custom-content?type=${encodeURIComponent(t)}&body-format=raw&limit=${limit}`),
+          this.request(`/api/v2/${collection}/${pageId}/custom-content?type=${encodeURIComponent(t)}&body-format=raw&limit=${limit}`),
         ),
       );
       const errored = responses.find(r => r?.errors);
@@ -1150,7 +1160,42 @@ export default class ApWrapper2 {
       return { customContent: undefined, directFetchStatus: 'not_found', ...directDiagnostics };
     }
 
+    // A browser that already probed this orphan on this page skips the two
+    // listings (orphanRecoveryMemo.ts). A remembered sibling is still fetched,
+    // and forgotten if that fetch fails, so a deleted sibling falls back to a
+    // live probe on the same load.
+    const memo = recallOrphanOutcome(String(pageId), String(customContentId));
+    if (memo?.recoveredId) {
+      const remembered = await this.getCustomContentByIdV2(memo.recoveredId);
+      if (remembered) {
+        return {
+          customContent: remembered,
+          recoveredFromOrphanId: customContentId,
+          probeResult: {
+            recoverable: true,
+            candidateCount: 1,
+            pageChildrenTotal: 0,
+            candidateIds: [memo.recoveredId],
+            fromMemo: true,
+          },
+          directFetchStatus: 'not_found',
+          ...directDiagnostics,
+        };
+      }
+      forgetOrphanOutcome(String(pageId), String(customContentId));
+    } else if (memo) {
+      return {
+        customContent: undefined,
+        probeResult: { recoverable: false, candidateCount: 0, pageChildrenTotal: 0, fromMemo: true },
+        directFetchStatus: 'not_found',
+        ...directDiagnostics,
+      };
+    }
+
     const probeResult = await this.probeOrphanRecovery(pageId, customContentId);
+    if (probeResult.recoverable === false && !probeResult.truncated) {
+      rememberOrphanOutcome(String(pageId), String(customContentId), { recoveredId: null });
+    }
     // Refuse recovery when the listing was truncated: a single match on the
     // first page is not globally unambiguous if additional pages exist. Auto-
     // repair against a non-unique sibling would silently rewrite the macro XML
@@ -1168,6 +1213,7 @@ export default class ApWrapper2 {
     if (!recovered) {
       return { customContent: undefined, probeResult, directFetchStatus: 'not_found', ...directDiagnostics };
     }
+    rememberOrphanOutcome(String(pageId), String(customContentId), { recoveredId: String(recoveredId) });
     return {
       customContent: recovered,
       recoveredFromOrphanId: customContentId,

@@ -5,6 +5,7 @@ import {
   clarityReplaySurface,
   startClarityReplay,
 } from "./clarityReplay";
+import { setClarityTag } from "./clarityTags";
 
 const editorContext = {
   cloudId: "cloud-1",
@@ -57,6 +58,110 @@ describe("clarityReplaySurface", () => {
 });
 
 describe("startClarityReplay", () => {
+  it("tags the recording with product, mode, macro type, site and release", async () => {
+    const clarity = fakeClarity();
+    await startClarityReplay({
+      getForgeContext: async () => ({
+        ...editorContext,
+        siteUrl: "https://example-tenant.atlassian.net",
+        moduleKey: "zenuml-graph-macro-lite",
+      }),
+      ...lite,
+      appVersion: "v2026.12.190000-lite",
+      getClientDomain: () => "example-tenant",
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(clarity.set.mock.calls.slice(-5)).toEqual([
+      ["product_type", "lite"],
+      ["mode", "editor"],
+      ["macro_type", "graph"],
+      ["client_domain", "example-tenant"],
+      ["app_version", "v2026.12.190000-lite"],
+    ]);
+    const sent = JSON.stringify(clarity.set.mock.calls);
+    expect(sent).not.toContain(editorContext.accountId);
+    expect(sent).not.toContain("https://");
+  });
+
+  it("sends a macro type rendered before the start once Clarity runs, and only once", async () => {
+    const clarity = fakeClarity();
+    setClarityTag("macro_type", "mermaid");
+    await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      ...lite,
+      appVersion: undefined,
+      getClientDomain: () => "",
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    setClarityTag("macro_type", "sequence");
+    const tagCalls = clarity.set.mock.calls.filter(([key]) =>
+      ["product_type", "mode", "macro_type", "client_domain", "app_version"].includes(key),
+    );
+    expect(tagCalls).toEqual([
+      ["macro_type", "mermaid"],
+      ["product_type", "lite"],
+      ["mode", "editor"],
+    ]);
+  });
+
+  it.each([
+    ["https://lite-dev.atlassian.net", "DEVELOPMENT"],
+    ["https://whimet4.atlassian.net", "PRODUCTION"],
+  ])("the test switch records %s (%s), tagged site_type=test", async (siteUrl, environmentType) => {
+    const clarity = fakeClarity();
+    const result = await startClarityReplay({
+      getForgeContext: async () => ({ ...editorContext, siteUrl, environmentType }),
+      ...lite,
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result.outcome).toBe("started");
+    expect(clarity.set).toHaveBeenCalledWith("site_type", "test");
+  });
+
+  it("the test switch does not bypass opt-out or geo", async () => {
+    const internal = { ...editorContext, siteUrl: "https://lite-dev.atlassian.net", environmentType: "DEVELOPMENT" };
+    const optedOut = await startClarityReplay({
+      getForgeContext: async () => internal,
+      productType: "lite",
+      fetchOptOut: async () => ({ CLARITY_OPT_OUT: true }),
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => true,
+      loadClarity: async () => fakeClarity(),
+      storage: memoryStorage(),
+    });
+    expect(optedOut.outcome).toBe("skipped_opt_out");
+    _resetClarityReplayForTests();
+    const geo = await startClarityReplay({
+      getForgeContext: async () => internal,
+      ...lite,
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => false,
+      loadClarity: async () => fakeClarity(),
+      storage: memoryStorage(),
+    });
+    expect(geo.outcome).toBe("skipped_geo");
+  });
+
+  it("sends no tag when Clarity does not start", async () => {
+    const clarity = fakeClarity();
+    await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      ...lite,
+      fetchGeo: async () => false,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    setClarityTag("macro_type", "sequence");
+    expect(clarity.set).not.toHaveBeenCalled();
+  });
+
   it("starts masked, cookie-less recording through the proxy, identified by account id", async () => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
@@ -127,7 +232,8 @@ describe("startClarityReplay", () => {
     });
 
     expect(result.outcome).toBe("started");
-    expect(clarity.set.mock.calls).toEqual([
+    const replayTags = new Set(["surface", "site_type", "moduleKey"]);
+    expect(clarity.set.mock.calls.filter(([key]) => replayTags.has(key))).toEqual([
       ["surface", "editor"],
       ...(siteType ? [["site_type", siteType]] : []),
       ["moduleKey", editorContext.moduleKey],

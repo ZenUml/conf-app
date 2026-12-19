@@ -22,7 +22,7 @@
     "@vitejs/plugin-vue": "^6.0.10",
     "autoprefixer": "^10.6.2",
     "concurrently": "^8.2.2",
-    "pinia": "^3.0.4",
+    "pinia": "^4.1.0",
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.0",
     "tsx": "^4.23.15",

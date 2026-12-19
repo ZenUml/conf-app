@@ -1,0 +1,219 @@
+[
+  {
+    "event": "welcome_shown",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_tab_changed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_tab": "drawio",
+      "welcome_selection": "Preview · draw.io",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_tab_changed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_tab": "openapi",
+      "welcome_selection": "Preview · OpenAPI",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_gallery_clicked",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_gallery_viewed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "diagram_gallery",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_return_visit": false,
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "diagram_gallery",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_example": "look_up_order",
+      "welcome_selection": "Gallery · Look up an order",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "diagram_gallery",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_example": "order_openapi",
+      "welcome_selection": "Gallery · Look up an order · OpenAPI docs",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_gallery_viewed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "diagram_gallery",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "unassigned",
+      "welcome_source": "direct",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_return_visit": true,
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_shown",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_dismissed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_close_method": "close_button",
+      "welcome_visible_ms": 58,
+      "welcome_interacted": false,
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_shown",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_tab_changed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_tab": "openapi",
+      "welcome_selection": "Preview · OpenAPI",
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  },
+  {
+    "event": "welcome_dismissed",
+    "properties": {
+      "distinct_id": "fixture-member",
+      "session_replay_percent": 0,
+      "feature_area": "lite_welcome",
+      "surface": "welcome_dialog",
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "cloud_id": "fixture-cloud",
+      "user_account_id": "fixture-member",
+      "welcome_close_method": "escape",
+      "welcome_visible_ms": 107,
+      "welcome_interacted": true,
+      "client_domain": "fixture",
+      "product_type": "lite"
+    }
+  }
+]

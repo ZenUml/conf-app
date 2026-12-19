@@ -1,0 +1,26 @@
+{
+  "assignment": {
+    "WELCOME_PILOT": {
+      "arm": "welcome",
+      "experiment": "lite-welcome-v1",
+      "expires_at": "2099-01-01T00:00:00Z"
+    }
+  },
+  "concurrentClaims": [
+    {
+      "claimed": true
+    },
+    {
+      "claimed": false
+    },
+    {
+      "claimed": false
+    },
+    {
+      "claimed": false
+    }
+  ],
+  "missingUserCredential": 403,
+  "unauthenticatedPagesRequest": 401,
+  "environment": "Local Wrangler D1 and KV. Synthetic identity supplied to route handler by loopback-only fixture, signed Forge invocation unverified."
+}

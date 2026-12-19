@@ -69,7 +69,7 @@ describe('Lite welcome pilot endpoint', () => {
 
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
     const claim = (options?: Partial<typeof fit>) => onRequestPost(context(options) as never).then(r => r.json())
-    expect(await claim({ siteUrl: 'https://different.atlassian.net' })).toEqual({ claimed: false })
+    expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false })
     expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
     expect(await claim()).toEqual({ claimed: false })

@@ -1,6 +1,6 @@
 ---
 name: mixpanel
-description: Use when you need a Mixpanel fact or query path for the conf-app / ZenUML Confluence add-on — which project, which event name (and the 2026-04 rename), the internal-domain exclude filter, whether isForge/isLite/product_type is usable, MCP-vs-JQL, or how to authenticate. Canonical reference for Mixpanel project 3373228. Triggers on mixpanel, session replay, macro_viewed, view_macro, create_macro, edit_macro, JQL, is_internal_client_domain, product_type, isForge, "which mixpanel project", "how to query mixpanel". For churn/retention/growth/D1 analysis use the conf-app skill instead.
+description: Query Mixpanel project 3373228 from a report or a headless read-only CLI. Use for event names, filters, breakdowns, Raw Export row reconciliation, four-key deduplication, Keychain auth, session replay, and conf-app event semantics. For churn, retention, growth, or D1 analysis use the conf-app skill instead.
 ---
 
 # Mixpanel (conf-app)
@@ -35,9 +35,34 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Situation | Path |
 |---|---|
 | **Interactive session** (you, a normal turn) | claude.ai Mixpanel MCP `mcp__claude_ai_Mixpanel__*`. Call **`Get-Business-Context` first** with `project_id=3373228` (it returns the internal-domain list, event semantics, and known traps for free), then `Run-Query` / `Get-Events`. |
-| **Headless / `/loop` / cron / CI / must-be-reproducible** | `scripts/mp_query.py` (JQL API). The MCP needs interactive auth and is **absent** in headless runs. |
+| **Headless on the Mac / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use only `SA_Local_Query` via noninteractive macOS Keychain. Read the [CLI runbook](references/read-only-cli.md) before first use. |
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
+
+### Raw rows, four-key counts and report totals
+
+- Raw Export returns top-level `event` and `properties.distinct_id`. For server-side
+  segmentation expressions, use the query aliases `properties["$event_name"]` and
+  `properties["$distinct_id"]`, not those names as JSONL keys. Prefer `--event` for event
+  selection. For `px_usage`, the producer sends `installId` as `distinct_id`, not as a
+  separate property.
+- `raw` requests `time_in_ms=true` and streams the original JSONL. `count --basis rows`
+  counts those rows. Raw local date windows default to `Australia/Melbourne`; calendar
+  midnights use the date's actual UTC offset. `query` uses the Mixpanel project's report
+  calendar and is not a Raw Export count.
+- Mixpanel report deduplication matches **event name + distinct ID + exact timestamp +
+  `$insert_id`** and usually shows the most recently ingested version. Backend compaction
+  can match the same event name, distinct ID and insert ID on the **same calendar day**
+  even when timestamps differ. It is asynchronous and not guaranteed. Raw Export bypasses
+  query-time deduplication, but is not a historical ledger of rows removed by compaction.
+  [Mixpanel event deduplication](https://docs.mixpanel.com/reference/event-deduplication).
+- `count --basis four-key` is a local reconciliation, not UI parity. Never collapse on
+  insert ID alone or delete rows with an incomplete key. A complete key with conflicting
+  versions uses the newest unique documented API receipt timestamp where all variants
+  have it. Missing or tied receipt evidence must not be settled by response order or processing
+  time. The CLI counts the key once and labels disagreeing dimensions unresolved.
+  Use the [reconciliation procedure and audit evidence](references/raw-export-audit.md)
+  when comparing filtered and unfiltered exports or investigating repeats and late arrivals.
 
 ## Saved reports and custom events: what the MCP does not give you
 
@@ -48,7 +73,8 @@ python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id |
 
 `Get-Report` returns a saved report's metadata and results, never its query. Before you add a
 report to a board, read a sibling's definition with `report` and mirror its filters, conversion
-window and date range. Read-only; same credentials as `mp_query.py`.
+window and date range. Read-only; it still uses the legacy JQL runner's credential helpers,
+not the Keychain-only subcommands.
 
 **A funnel step takes one event.** The funnel schema says no all-events value is accepted there
 (read from the schema, not tested). For "A, then any of X, Y, Z", make X, Y and Z one Mixpanel
@@ -94,7 +120,6 @@ sampling in #1095).
 ## Immutable facts (don't re-derive)
 
 - **Project:** `3373228` (conf-app + Diagramly + other apps are co-resident — always filter by domain/URL). The claude.ai MCP resolves it via `project_id=3373228`.
-- **JQL auth:** a Mixpanel service account, `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET`, from the environment or from `.env.mixpanel`; Basic auth = `base64("{user}:{secret}")` plus `project_id=3373228` on every request. `mp_query.py` (`request_auth`) reads the environment first, then `.env.mixpanel` in cwd, the repo root and the conf-app root. The project `API_Secret` is a fallback only: since 2026-12-02 Mixpanel answers it with `401 query_api.request.api_secret_auth_blocked`. **Never echo or commit a secret value.**
 - **Tracking starts 2026-04-18.** Any window starting earlier is empty/partial — never trust a 30/90d window blindly; check the earliest event date first.
 - **`isForge` / `isLite` are dead** — effectively always `false`, even on events fired from Forge. Filtering `isForge=true` returns ~**zero**. Use **`product_type`** (`lite`/`full`/`diagramly`) for the *variant*. `product_type` does **not** encode Connect-vs-Forge runtime (see below).
 - **`client_domain` = bare subdomain**, no `.atlassian.net` (e.g. `example-tenant`). D1's `clientDomain` is the full hostname — convert before joining the two stores.
@@ -353,4 +378,8 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 
 ## JQL details
 
-Rate limits, retry/back-off, chunking, and worked query examples → `references/jql-cookbook.md`. Runner → `scripts/mp_query.py --file query.js` (run from the conf-app root so `.env.mixpanel` is found).
+For older callers only. `mp_query.py --script/--file` and older tools that import its
+auth functions retain their existing credential behavior for compatibility. This is
+not a fallback for scheduled or read-only CLI work. The project secret is blocked on
+JQL, and [Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`.
+Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.

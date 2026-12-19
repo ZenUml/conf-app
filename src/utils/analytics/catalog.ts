@@ -1038,6 +1038,8 @@ export type AnalyticsEventName =
   // `bundle_checkout_continued` (server): the page sent the buyer on to Stripe;
   //   `checkout_trigger` is auto (3 s countdown) or button, and
   //   `countdown_stopped` says whether Stop was used first.
+  //   `checkout_target` is session (server-created Checkout Session) or
+  //   payment_link (the fallback).
   // `bundle_checkout_open_result` (client): router.open did not open the page
   //   (`checkout_open_outcome: declined | error`). Opens are not sent; the
   //   server event counts them.

@@ -108,6 +108,47 @@ describe("startClarityReplay", () => {
     ]);
   });
 
+  it.each([
+    ["https://lite-dev.atlassian.net", "DEVELOPMENT"],
+    ["https://whimet4.atlassian.net", "PRODUCTION"],
+  ])("the test switch records %s (%s), tagged site_type=test", async (siteUrl, environmentType) => {
+    const clarity = fakeClarity();
+    const result = await startClarityReplay({
+      getForgeContext: async () => ({ ...editorContext, siteUrl, environmentType }),
+      ...lite,
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => true,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result.outcome).toBe("started");
+    expect(clarity.set).toHaveBeenCalledWith("site_type", "test");
+  });
+
+  it("the test switch does not bypass opt-out or geo", async () => {
+    const internal = { ...editorContext, siteUrl: "https://lite-dev.atlassian.net", environmentType: "DEVELOPMENT" };
+    const optedOut = await startClarityReplay({
+      getForgeContext: async () => internal,
+      productType: "lite",
+      fetchOptOut: async () => ({ CLARITY_OPT_OUT: true }),
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => true,
+      loadClarity: async () => fakeClarity(),
+      storage: memoryStorage(),
+    });
+    expect(optedOut.outcome).toBe("skipped_opt_out");
+    _resetClarityReplayForTests();
+    const geo = await startClarityReplay({
+      getForgeContext: async () => internal,
+      ...lite,
+      isTestSwitchOn: () => true,
+      fetchGeo: async () => false,
+      loadClarity: async () => fakeClarity(),
+      storage: memoryStorage(),
+    });
+    expect(geo.outcome).toBe("skipped_geo");
+  });
+
   it("sends no tag when Clarity does not start", async () => {
     const clarity = fakeClarity();
     await startClarityReplay({

@@ -44,11 +44,22 @@ import {
 } from "./clarityTags";
 import { normalizeProductType } from "./productType";
 
+// Whether recordings carry the `client_domain` tag (the site's atlassian.net
+// subdomain). Pending an owner decision against the Marketplace privacy text,
+// which says no site URL is sent; set to false to stop sending it.
+export const CLARITY_SEND_CLIENT_DOMAIN = true;
+
 const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);
 // Public project id (it appears in every page that runs Clarity).
 export const CLARITY_PROJECT_ID = "zg2ym7yzjh";
 export const CLARITY_PROXY = "https://stats.zenuml.com";
 const GEO_CACHE_KEY = "zenuml.clarityGeoAllow";
+// Test switch: localStorage `zenuml.clarityTest = "1"` in the macro iframe lets
+// Clarity start on our own sites and in staging/development, so its tags can
+// be checked on a PR preview. It skips only that gate (opt-out, geo, variant
+// and surface still apply) and tags the session `site_type=test`. Whoever
+// sets it must abort the upload to /clarity/collect so nothing reaches Clarity.
+export const CLARITY_TEST_SWITCH_KEY = "zenuml.clarityTest";
 const GEO_TIMEOUT_MS = 2000;
 const SESSION_ID_TIMEOUT_MS = 5000;
 
@@ -102,6 +113,8 @@ export interface ClarityReplayDeps {
   appVersion?: string;
   /** Site subdomain; defaults to getClientDomain(), as Mixpanel's client_domain. */
   getClientDomain?: () => string;
+  /** Whether the test switch is on; defaults to reading localStorage. */
+  isTestSwitchOn?: () => boolean;
 }
 
 export function clarityReplaySurface(context: ForgeContextLike | undefined): "editor" | "fullscreen" | undefined {
@@ -162,6 +175,14 @@ async function defaultFetchOptOut(accountId: string | undefined): Promise<Record
 async function defaultLoadClarity(): Promise<ClarityLike> {
   const { clarity } = await import("clarity-js");
   return clarity as unknown as ClarityLike;
+}
+
+function defaultIsTestSwitchOn(): boolean {
+  try {
+    return window.localStorage.getItem(CLARITY_TEST_SWITCH_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function defaultStorage(): StorageLike | null {
@@ -282,8 +303,11 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   if (!RECORDED_VARIANTS.has(productType)) {
     return { outcome: "skipped_variant" };
   }
-  const siteType = replaySiteType(context);
-  if (siteType === "internal") return { outcome: "skipped_internal" };
+  let siteType: "internal" | "customer" | "test" | undefined = replaySiteType(context);
+  if (siteType === "internal") {
+    if (!(deps.isTestSwitchOn ?? defaultIsTestSwitchOn)()) return { outcome: "skipped_internal" };
+    siteType = "test";
+  }
   const accountId = identifiableAccountId(context);
   const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
   if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
@@ -308,7 +332,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     const tags = clarityContextTags(context, {
       productType: normalizeProductType(productType),
       appVersion: "appVersion" in deps ? deps.appVersion : import.meta.env.VITE_APP_VERSION,
-      clientDomain: readClientDomain(deps.getClientDomain ?? getClientDomain),
+      clientDomain: CLARITY_SEND_CLIENT_DOMAIN ? readClientDomain(deps.getClientDomain ?? getClientDomain) : undefined,
     });
     for (const [key, value] of Object.entries(tags)) setClarityTag(key as ClarityTagKey, value);
     // Sends these and any tag set before the start (the rendered macro_type).

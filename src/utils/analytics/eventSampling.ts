@@ -506,12 +506,15 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "editor_template_gallery_opened",
   "editor_template_applied",
   "get_started_route_accessed",
-  "get_started_create_embed",
-  "get_started_create_first_diagram",
-  "get_started_create_graph",
-  "get_started_create_mermaid",
-  "get_started_create_openapi",
-  "get_started_create_sequence",
+  // The app's page and the admin Get Started page (2026-12-18), rate 1. The
+  // page had 72 get_started_route_accessed rows in 30 days (50 users, 2026-12);
+  // a visit sends one app_page_viewed, at most four app_page_section_shown and
+  // a click or two, so well under 1,000 a month (<0.1% of the 1M cap). Full
+  // rate because the redesign is judged by a before/after comparison on about
+  // 50 visitors a month; a 10% sample would leave five.
+  "app_page_viewed",
+  "app_page_section_shown",
+  "app_page_action_clicked",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",

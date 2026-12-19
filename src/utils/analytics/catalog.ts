@@ -46,7 +46,11 @@ export type FeatureArea =
   // activation artifact, not a macro lifecycle step.
   | "sample_page"
   // entry_point_exposed: a surface that offers our macros was shown.
-  | "entry_point";
+  | "entry_point"
+  // app_page_*: the app's own page in the Confluence Apps menu and the admin
+  // Get Started page (one component, GetStarted.vue). Its own area: it
+  // measures a destination page, not a macro lifecycle step.
+  | "app_page";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -2488,7 +2492,32 @@ export type AnalyticsEventName =
   | "plan_usage_locations_loaded"
   | "plan_usage_locations_load_failed"
   | "plan_usage_locations_filtered"
-  | "plan_usage_locations_page_clicked";
+  | "plan_usage_locations_page_clicked"
+  // The app's page (Apps menu -> "ZenUML Lite" / "ZenUML", a
+  // confluence:globalPage) and the admin Get Started page
+  // (confluence:globalSettings) render one component. Before these events
+  // the page sent only get_started_route_accessed, whose page_type could not
+  // tell the two apart, and no click event at all. Every app_page_* event
+  // carries `entry_point_surface` (apps_page / admin_get_started),
+  // `app_page_layout`, `usage_state`, and when known `is_site_admin`,
+  // `has_own_diagrams`, `over_limit_space_count`, `site_macro_count`
+  // (src/utils/analytics/appPage.ts). The variant is `product_type`.
+  // `app_page_viewed` fires once per mount, after those facts load or 3 s.
+  // `app_page_section_shown` fires once per section per mount when the
+  // section first scrolls into view (`app_page_section`).
+  // `app_page_action_clicked` fires on every control (`app_page_action`,
+  // plus the `app_page_section` it sits in).
+  // The redesigned page (`app_page_layout: workspace`, flag
+  // app-page-workspace-enabled) sends the same three events with its own
+  // sections and actions (appPage.ts AppPageSection / AppPageAction), plus
+  // `recent_tab`, `macro_type`, `create_dialog_close_source`, `is_expanded`
+  // where they apply. Its downstream clicks keep their own events and add
+  // `entry_point_surface: apps_page` (paywall_bundle_cta_clicked,
+  // plan_usage_viewed and request_full_guide_shown after its deep links) or
+  // `mcp_button_placement: app_page` (agent_link_mcp_dialog_*).
+  | "app_page_viewed"
+  | "app_page_section_shown"
+  | "app_page_action_clicked";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;
@@ -2717,7 +2746,11 @@ export type AgentLinkMcpButtonPlacement =
   | "homepage_feed"
   | "fullscreen_card"
   | "editor_new_diagram"
-  | "editor_tip";
+  | "editor_tip"
+  // The "Use with AI" card and header button on the redesigned app page
+  // (app_page_layout workspace). Denominator: app_page_section_shown
+  // `use_with_ai`.
+  | "app_page";
 
 // How the button showed: 'hover' = only on hover or focus, like the other
 // inline header actions; 'always' = visible at rest (Fullscreen headers, and

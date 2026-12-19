@@ -1,6 +1,6 @@
 <template>
-  <div class="get-started-page">
-    <div class="hero-section">
+  <div ref="root" class="get-started-page">
+    <div class="hero-section" data-app-page-section="hero">
       <div class="hero-content">
         <h1>Welcome to ZenUML Diagrams! <span class="forge-badge">FORGE</span></h1>
         <p class="hero-description">
@@ -12,7 +12,7 @@
       </div>
     </div>
 
-    <div class="features-section">
+    <div class="features-section" data-app-page-section="features">
       <h2>What You Can Do</h2>
       <div class="features-grid">
         <div class="feature-card">
@@ -57,7 +57,7 @@
       </div>
     </div>
 
-    <div class="tutorial-section">
+    <div class="tutorial-section" data-app-page-section="tutorial">
       <h2>Quick Start Tutorial</h2>
       <div class="tutorial-content">
         <div class="tutorial-video">
@@ -95,7 +95,7 @@
       </div>
     </div>
 
-    <div class="resources-section">
+    <div class="resources-section" data-app-page-section="resources">
       <h2>Resources & Support</h2>
       <div class="resources-grid">
         <div class="resource-card">
@@ -108,21 +108,21 @@
         <div class="resource-card">
           <h4>🎥 Video Tutorials</h4>
           <p>Step-by-step video guides</p>
-          <a href="#" @click="openUrl('https://www.youtube.com/watch?v=cqQLyOwAZ0A')" target="_blank" class="resource-link">
+          <a href="#" @click="openResource('video', 'https://www.youtube.com/watch?v=cqQLyOwAZ0A')" target="_blank" class="resource-link">
             Watch Videos →
           </a>
         </div>
         <div class="resource-card">
           <h4>💬 Community</h4>
           <p>Get help from the community</p>
-          <a href="#" @click="openUrl('https://community.atlassian.com')" target="_blank" class="resource-link">
+          <a href="#" @click="openResource('community', 'https://community.atlassian.com')" target="_blank" class="resource-link">
             Join Community →
           </a>
         </div>
         <div class="resource-card">
           <h4>🐛 Report Issues</h4>
           <p>Found a bug? Let us know</p>
-          <a href="#" @click="openUrl('https://zenuml.atlassian.net/servicedesk')" target="_blank" class="resource-link">
+          <a href="#" @click="openResource('report_issue', 'https://zenuml.atlassian.net/servicedesk')" target="_blank" class="resource-link">
             Report Issue →
           </a>
         </div>
@@ -135,6 +135,12 @@
 <script>
 import { trackEvent } from "@/utils/window";
 import { openUrl } from "@/model/globals/forgeGlobal";
+import {
+  createAppPageTracker,
+  currentAppPageSurface,
+  observeAppPageSections,
+  trackAppPageViewed,
+} from "@/utils/analytics/appPage";
 
 export default {
   name: "GetStarted",
@@ -143,11 +149,21 @@ export default {
       hasTrackedPageView: false
     };
   },
+  created() {
+    // Not reactive state: one tracker per mount, holding what app_page_* send.
+    this.appPage = createAppPageTracker(currentAppPageSurface(), "get_started");
+  },
   mounted() {
     this.trackPageView();
+    void trackAppPageViewed(this.appPage);
+    this.stopObservingSections = observeAppPageSections(this.$refs.root, (section) =>
+      this.appPage.sectionShown(section)
+    );
+  },
+  beforeUnmount() {
+    this.stopObservingSections?.();
   },
   methods: {
-    openUrl,
     trackPageView() {
       if (!this.hasTrackedPageView) {
         trackEvent('', 'get_started_page_view', 'forge_get_started', {
@@ -158,66 +174,15 @@ export default {
       }
     },
 
-    createFirstDiagram() {
-      trackEvent('', 'get_started_create_first_diagram', 'forge_get_started');
-      // Navigate to create diagram (this would be handled by Forge navigation)
-      this.showMessage('Navigate to any Confluence page and use the "+" button to insert a ZenUML macro!');
-    },
-
-    createSequenceDiagram() {
-      trackEvent('', 'get_started_create_sequence', 'forge_get_started');
-      this.showMessage('Navigate to any Confluence page and insert a ZenUML Sequence Diagram macro!');
-    },
-
-    createMermaidDiagram() {
-      trackEvent('', 'get_started_create_mermaid', 'forge_get_started');
-      this.showMessage('Navigate to any Confluence page and insert a Mermaid Diagram macro!');
-    },
-
-    createGraphDiagram() {
-      trackEvent('', 'get_started_create_graph', 'forge_get_started');
-      this.showMessage('Navigate to any Confluence page and insert a ZenUML Graph Diagram macro!');
-    },
-
-    createOpenAPIDiagram() {
-      trackEvent('', 'get_started_create_openapi', 'forge_get_started');
-      this.showMessage('Navigate to any Confluence page and insert a ZenUML OpenAPI Diagram macro!');
-    },
-
-    createEmbedDiagram() {
-      trackEvent('', 'get_started_create_embed', 'forge_get_started');
-      this.showMessage('Navigate to any Confluence page and insert a ZenUML Embed Diagram macro!');
-    },
-
     async viewDocumentation() {
       trackEvent('', 'get_started_view_docs', 'forge_get_started');
+      this.appPage.actionClicked('docs', 'resources');
       await openUrl('https://zenuml.atlassian.net/wiki/spaces/Doc/overview');
     },
 
-    showMessage(message) {
-      // Create a temporary notification
-      const notification = document.createElement('div');
-      notification.style.cssText = `
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        background: #0052CC;
-        color: white;
-        padding: 12px 16px;
-        border-radius: 4px;
-        z-index: 10000;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        font-size: 14px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-      `;
-      notification.textContent = message;
-      document.body.appendChild(notification);
-      
-      setTimeout(() => {
-        if (notification.parentNode) {
-          notification.parentNode.removeChild(notification);
-        }
-      }, 5000);
+    async openResource(action, url) {
+      this.appPage.actionClicked(action, 'resources');
+      await openUrl(url);
     }
   }
 };

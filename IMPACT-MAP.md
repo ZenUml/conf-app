@@ -79,7 +79,7 @@
 | ESP | `external-share-preview` — 分享链接预览页 | 签名票据的临时 PNG/HTML 预览和 Confluence 回链。 | [functions/d/[[path]].ts:23](functions/d/[[path]].ts#L23) |
 | AM | `external-agent` — 外部 Agent / MCP | 用户授权的 MCP 客户端读写入口；它是机器交互面。 | [functions/agent-link/oauth/headlessTools.ts:128](functions/agent-link/oauth/headlessTools.ts#L128) |
 | DE | `document-export` — Confluence PDF / Word 输出 | Forge adfExport 消费图像附件或 API 规范；它是输出面。 | [src/export.js:373](src/export.js#L373) |
-| DB | `dashboard` — ZenUML Dashboard | Lite/Full 全局应用页；实际挂载 GetStarted 教程，不是文档库。 | [src/forgeIndex.ts:123](src/forgeIndex.ts#L123) |
+| DB | `dashboard` — ZenUML Dashboard | Lite/Full 全局应用页（Apps 菜单）。默认挂载 GetStarted 教程；Forge flag `app-page-workspace-enabled` 打开时挂载 AppPage 工作台（用量、我的／本站最近图表、创建说明、Use with AI）。不是文档库。 | [src/forgeIndex.ts:123](src/forgeIndex.ts#L123) |
 | GS | `get-started` — Admin Get Started | Lite/Full 全局设置入口，与 Dashboard 共用教程组件。 | [src/forgeIndex.ts:113](src/forgeIndex.ts#L113) |
 | AD | `api-dashboard` — My API Documents | AsyncAPI 变体的空间页，管理 AsyncAPI 与 OpenAPI 文档。 | [src/components/AsyncApiDashboard/AsyncApiDashboard.vue:35](src/components/AsyncApiDashboard/AsyncApiDashboard.vue#L35) |
 | PU | `plan-usage` — Plan and usage | Lite 的全站及空间用量、升级与 Fullscreen 状态入口。 | [src/components/PlanUsage/PlanUsage.vue:7](src/components/PlanUsage/PlanUsage.vue#L7) |
@@ -207,30 +207,29 @@
 | [F32 粘贴创建与引用宏](#f32) | · | · | · | · | · | · | · | ↗ | ↗ | · | ↗ | ↗ | · | · | · |
 | [F33 临时富分享预览](#f33) | · | · | · | · | · | · | · | · | G | · | · | · | · | · | · |
 | [F42 加载失败与重试](#f42) | · | · | ● | · | ● | · | · | ● | · | · | · | · | · | · | · |
-| [F47 宏内容清单、搜索与打开](#f47) | · | · | ● | · | ● | · | ● | ● | · | · | · | · | · | · | · |
+| [F47 宏内容清单、搜索与打开](#f47) | G | · | ● | · | ● | · | ● | ● | · | · | · | · | · | · | · |
 | [F48 归档 API 文档](#f48) | · | · | ● | · | · | · | · | · | · | · | · | · | · | · | · |
 | [F49 已保存但未放置的宏内容](#f49) | · | · | · | · | · | · | · | G | · | · | G | G | · | · | · |
 | [F50 接受预制图表](#f50) | · | · | · | · | · | · | · | · | ● | · | · | · | · | · | · |
 | [F51 入门教程与资源](#f51) | ● | ● | · | · | · | · | ● | · | · | · | · | · | · | · | · |
-| [F52 站点与空间用量](#f52) | · | · | · | ● | · | · | · | · | · | · | ↗ | · | · | · | · |
-| [F53 宏内容所在页面盘点](#f53) | · | · | · | ↗ | ● | · | · | · | · | · | · | · | · | · | · |
+| [F52 站点与空间用量](#f52) | G | · | · | ● | · | · | · | · | · | · | ↗ | · | · | · | · |
+| [F53 宏内容所在页面盘点](#f53) | G | · | · | ↗ | ● | · | · | · | · | · | · | · | · | · | · |
 | [F54 用量提示与付费引导](#f54) | · | · | · | ● | · | · | · | · | · | · | G | · | · | · | · |
-| [F55 Full 升级入口](#f55) | · | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · | · | · |
-| [F56 向管理员请求 Full](#f56) | · | · | · | ↗ | · | ● | · | · | · | · | · | · | · | · | · |
+| [F55 Full 升级入口](#f55) | G | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · | · | · |
+| [F56 向管理员请求 Full](#f56) | G | · | · | ↗ | · | ● | · | · | · | · | · | · | · | · | · |
 | [F57 Fullscreen 访问恢复](#f57) | · | · | · | G | · | G | · | · | · | · | · | · | · | · | · |
-| [F58 空间 Bundle 购买](#f58) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F58 空间 Bundle 购买](#f58) | G | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
 | [F59 反馈报告](#f59) | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · | · | · | G | · | · |
 | [F60 满意度调查](#f60) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
 | [F61 定向调查](#f61) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
 | [F62 产品更新发现](#f62) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
 | [F63 Diagramly Aide 问答](#f63) | · | · | · | · | · | · | · | · | · | ● | · | · | · | · | · |
-| [F64 外部 MCP 接入设置](#f64) | · | · | · | · | · | · | G | · | · | · | · | · | · | · | · |
+| [F64 外部 MCP 接入设置](#f64) | G | · | · | · | · | · | G | · | · | · | · | · | · | · | · |
 | [F69 空间演示页 enrollment](#f69) | · | · | · | · | · | · | · | · | · | · | · | · | G | · | · |
 | [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · | · | · |
 | [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · | · |
 | [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
 | [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · | · |
-
 | [F82 Lite 欢迎与示例图库](#f82) | · | · | · | · | · | · | · | · | · | · | G | · | · | G | ● |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
@@ -808,7 +807,7 @@
 
 **能力**：按所在界面列出可访问图表，筛选并导航到图表或拥有页面。
 
-**交互面**：`home-feed` ●；`byline-diagrams` ●；`api-dashboard` ●；`diagram-locations` ●；`embed-picker` ●；`asyncapi-embed-picker` ●。
+**交互面**：`home-feed` ●；`byline-diagrams` ●；`api-dashboard` ●；`diagram-locations` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`dashboard` G。
 
 **契约与边界**：Home 卡片最多三个 recent 且要求拥有页面/空间；byline 是当前页面清单；My API Documents 包含格式、状态、排序和搜索；Embed 是选引用；Diagram locations 是部分全站拥有页面清单。DB/GS 没有通用文档库。 byline 创建后重读失败的处理见 F01（静默重试，之后安静状态）。
 
@@ -854,7 +853,7 @@
 
 **交互面**：`dashboard` ●；`get-started` ●；`home-feed` ●。
 
-**契约与边界**：Dashboard 与 Admin Get Started 是两个入口、同一个 GetStarted 教程组件。其 createFirstDiagram 等方法没有可见模板绑定。Home 的 Flowchart/Graph/Sequence/OpenAPI 样例 accordion 提供截图与操作说明，Quick start 打开文档。
+**契约与边界**：Dashboard 与 Admin Get Started 是两个入口、同一个 GetStarted 教程组件；2026-12-18 起删除了没有模板绑定的 createFirstDiagram 等方法，资源链接和各区块曝光发 `app_page_*` 事件。Dashboard 在 flag `app-page-workspace-enabled` 打开时改挂 AppPage（[src/routes/getStarted.ts](src/routes/getStarted.ts)），教程和资源折叠在页底；Admin Get Started 不查 flag，始终是教程页。**AppPage（Dashboard 的 G 关系）**：Lite 首屏是用量块，数据与 Plan and usage 同源（`/api/plan-usage`、批量 `/api/space-status`），超限时直接给 Unlock this space（同一 checkout、同价）和 Request Full（跳 Plan and usage 的 request_full 视图）；“我的图表”是 CQL `contributor = currentUser()`，“本站最近”是同类型的 CQL，都以用户身份执行；站点管理员（memberof 管理员组）在本站最近上额外看到近 7 天新建／更新数与最活跃空间；没有自己的图表时默认打开本站最近。“创建图表”只弹出说明和示例（复制到剪贴板），不写入任何页面。Use with AI 打开 ConnectMcpDialog（`mcp_button_placement: app_page`）。flag 打开时，Dashboard 页上的 paywall 黄条让位给用量块（[src/utils/banners/appPageYield.ts](src/utils/banners/appPageYield.ts)），其他页面不变。**验证状态**：AppPage 有 Storybook 故事与单元测试；lite-stg 上 Dashboard 页确实挂载了 pageBanner iframe（观察到第二个高度为 0 的应用 iframe），黄条让位的实际显示**待 UI 验证**。Home 的 Flowchart/Graph/Sequence/OpenAPI 样例 accordion 提供截图与操作说明，Quick start 打开文档。
 
 **代码证据**：[src/forgeIndex.ts:113](src/forgeIndex.ts#L113)；[src/forgeIndex.ts:123](src/forgeIndex.ts#L123)；[src/components/GetStarted/GetStarted.vue:15](src/components/GetStarted/GetStarted.vue#L15)；[src/components/GetStarted/GetStarted.vue:98](src/components/GetStarted/GetStarted.vue#L98)；[src/components/GetStarted/GetStarted.vue:161](src/components/GetStarted/GetStarted.vue#L161)；[src/components/HomepageFeed/HomepageFeedCard.vue:192](src/components/HomepageFeed/HomepageFeedCard.vue#L192)。
 
@@ -863,7 +862,7 @@
 
 **能力**：展示站点总量、超限空间和空间级计数。
 
-**交互面**：`plan-usage` ●；`page-banner` ↗。
+**交互面**：`plan-usage` ●；`page-banner` ↗；`dashboard` G。
 
 **契约与边界**：Plan and usage 接收 `/api/plan-usage` 的站点统计及空间计数，显示陈旧提示；此公开遥测读取只用于展示，不能作为付款／许可判断。页面仅在计数达到或超过 100 的行显示空间购买候选，随后用独立、已认证的批量 `/api/space-status` 查询许可状态。只有明确 `isPaid=false` 且 `decisionKnown=true` 的行可购买；已付费（含用户级许可）、未知或 pending 状态均不提供购买操作。该行操作面向任何能打开此页面的人，不继承 banner 的 space-admin 限制。Page banner 的 View plan and usage 跳转到此入口。统计数值不是某页面的图表内容清单。既有共享单空间状态语义及 `useCustomerSuccessService` 的 `enterpriseBundleCheckout` 构造器继续复用。 **示例页排除（第 212 项）**：空间计数不含安装示例页创建的图表，即 body 的 `samplePageId` 等于自身 `pageId` 的自定义内容。复制到其他页面的示例图（`samplePageId` 不等于新页面）和用户在示例页上新建的图（无该字段）照常计数。判断函数只有一个（`isSamplePageDiagram`），每日快照（`macro-count-snapshot`）和前端 `MacroMetrics` 两个写入方共用；F54 付费墙、F57 Fullscreen 恢复和 agent-link 读同一个 KV 计数，所以随之一致。已有站点在下一次快照时整体替换空间计数，多算的部分减回；由前端维护计数的空间在下一次保存或缓存未命中时重算。v1 CQL 回退路径没有 `pageId`，不做排除。F53 的页面清单照常列出示例图，它本来就注明可能与站点计数不一致。
 
@@ -876,7 +875,7 @@
 
 **能力**：从 Plan and usage 展示空间、图表与拥有页面的定位结果。
 
-**交互面**：`plan-usage` ↗；`diagram-locations` ●。
+**交互面**：`plan-usage` ↗；`diagram-locations` ●；`dashboard` G。
 
 **契约与边界**：由查看者身份读 Confluence；清单明确为部分结果，只计拥有页面而非全部复用位置。增量读取、retry/resume、单轮 500 条预算、空间/类型/文字过滤、10/25/50 分页。
 
@@ -898,7 +897,7 @@
 
 **能力**：将用户带到 Atlassian Marketplace 的 Full 安装/购买流程。
 
-**交互面**：`plan-usage` ↗；`request-full` ↗；`page-banner` ↗。
+**交互面**：`plan-usage` ↗；`request-full` ↗；`page-banner` ↗；`dashboard` G。
 
 **契约与边界**：站点级 Full 入口仍打开 Atlassian Marketplace，由 Marketplace 处理站点级升级/购买；它不受新增空间 checkout 行为改变。Plan and usage 另提供每空间 Stripe checkout：仅对达到 100 条且状态明确为 unpaid 的行显示，用户身份不限制该行操作；使用明确的空间 key 构造 Stripe `client_reference_id`，既有字符替换与长度截断仍适用。Request Full 理由引导、空间 Stripe checkout 和 Full Marketplace 入口彼此独立；旧 UpgradePrompt 的按钮存在不表示旧模态框仍会正常打开。checkout 跳转不代表支付完成或许可生效。
 
@@ -911,7 +910,7 @@
 
 **能力**：组织/复制使用理由并进入 Atlassian 请求/安装流程。
 
-**交互面**：`plan-usage` ↗；`request-full` ●。
+**交互面**：`plan-usage` ↗；`request-full` ●；`dashboard` G。
 
 **契约与边界**：Plan and usage 内的 reason copy 和 Atlassian handoff；此处 app 不接收 Request Full 文本。它与 Fullscreen recovery 收集邮箱、同意并存储请求的后端流程分开。
 
@@ -933,7 +932,7 @@
 
 **能力**：为符合条件的空间管理员打开空间级 checkout。
 
-**交互面**：`page-banner` G；`provider-webhook` A。
+**交互面**：`page-banner` G；`provider-webhook` A；`dashboard` G。
 
 **契约与边界**：Page banner 本身已没有购买或 checkout 控件（Forge pageBanner 规范禁止在横幅中推销）；它只打开 Plan and usage 页面，空间 checkout 在该页面上（见 F55）。PB 的 G 只表示这条到 Plan and usage 的交接。它不是站点管理员购买 Marketplace Full，也不代表普通成员有空间购买操作。旧 UpgradePrompt 中的同类按钮另列为保留实现。 PW 表示 Stripe 签名事件对空间许可的履约：处理 checkout.session.completed，校验对应的 metadata／client reference，写入 active 许可及索引。浏览器打开 checkout 不等于已完成支付、回调已接受或许可已生效。当前 Stripe handler 的时间戳参与签名计算，但未找到时间窗口检查或事件 ID 去重；不能套用邮件 webhook 的重放保证。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
@@ -1011,7 +1010,7 @@
 
 **能力**：显示接入命令、服务 URL 和上下文 prompt，供外部 Agent 使用。
 
-**交互面**：`inline-viewer` G；`fullscreen-viewer` G；`home-feed` G；`connect-mcp-dialog` ●；`embedded-viewer` G；`page-editor-preview` G。
+**交互面**：`inline-viewer` G；`fullscreen-viewer` G；`home-feed` G；`connect-mcp-dialog` ●；`embedded-viewer` G；`page-editor-preview` G；`dashboard` G。
 
 **契约与边界**：查看器按图表 ID 生成 prompt，Home 按站点生成 recent-diagrams prompt；文字图种和 agent-link-enabled 等条件决定入口。当前 RELAY_SESSIONS_ENABLED=false，所以实际设置流是 headless OAuth，不是 CL-token/live rail。
 

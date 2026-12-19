@@ -29,6 +29,7 @@ import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
 import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
+import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
@@ -279,7 +280,10 @@ async function initializeCriticalPath() {
     // view.close() aborts in-flight requests. Never throws.
     await maybeSendPageEditorOpened();
 
-    const choice = decidePageBanner();
+    let choice = decidePageBanner();
+    // On the app's own page the redesigned usage block replaces the paywall
+    // strip (utils/banners/appPageYield.ts). Lookup only on that page.
+    if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
     if (await maybeHandleCsatReply(choice)) return { macroData: null };
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The

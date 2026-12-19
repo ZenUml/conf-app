@@ -9,6 +9,7 @@ const TITLE_DRAFT_FLAG_ID = 'title-draft-enabled'
 const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
 const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
+const APP_PAGE_WORKSPACE_FLAG_ID = 'app-page-workspace-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -298,4 +299,52 @@ export function isLocalFirstSyncEnabled(): Promise<boolean> {
     ])
   }
   return localFirstPromise
+}
+
+/** The app page never waits longer than this on the flag; no answer reads OFF. */
+export const APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS = 1500
+
+async function readAppPageWorkspaceFlag(): Promise<boolean> {
+  let ctx: any
+  try {
+    ctx = await getContext()
+  } catch {
+    ctx = undefined
+  }
+  // Same override rule as local-first sync: only where the environment is
+  // positively development or staging, so a screenshot or review can show the
+  // new page without turning the flag on for anyone else.
+  const env = String(ctx?.environmentType || '').toLowerCase()
+  if (!forgeGlobal.isForge || env === 'development' || env === 'staging') {
+    try {
+      const override = localStorage.getItem('zenuml.appPageWorkspace')
+      if (override === 'on') return true
+      if (override === 'off') return false
+    } catch {
+      // no override
+    }
+    if (!forgeGlobal.isForge) return false
+  }
+  try {
+    const client = await getFeatureFlagsClient()
+    return await client.checkFlag(APP_PAGE_WORKSPACE_FLAG_ID, false)
+  } catch (error) {
+    console.error('Failed to load app page workspace feature flag:', error)
+    return false
+  }
+}
+
+/**
+ * The redesigned app page (usage, my diagrams, create, Use with AI) instead of
+ * the static Get Started page, on the Apps-menu page of Lite and Full.
+ * Fail-closed and bounded: a missing flag, an error or no answer within
+ * APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS shows the old page.
+ * `localStorage['zenuml.appPageWorkspace'] = 'on' | 'off'` overrides it in
+ * development and staging only.
+ */
+export function isAppPageWorkspaceEnabled(): Promise<boolean> {
+  return Promise.race([
+    readAppPageWorkspaceFlag(),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)),
+  ])
 }

@@ -148,6 +148,8 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { getSpaceStatuses, type PaidStatus } from '@/apis/spaceStatuses'
+import { getPlanUsage } from '@/apis/planUsage'
+import { isViewerSiteAdmin } from '@/utils/siteAdmin'
 import { enterpriseBundleCheckout } from '@/utils/paywall/enterpriseBundleCheckout'
 import { BLACK_FRIDAY_OFFER, BLACK_FRIDAY_PRICE, BLACK_FRIDAY_PRICE_USD, BUNDLE_RENEWAL_PRICE, bundleOfferCheckoutUrl } from '@/utils/paywall/bundleBlackFriday'
 import { useBundleBlackFriday } from '@/utils/paywall/useBundleBlackFriday'
@@ -162,7 +164,7 @@ import DiagramLocations from '@/components/PlanUsage/DiagramLocations.vue'
 import FullscreenRecoveryGate from '@/components/FullscreenRecovery/FullscreenRecoveryGate.vue'
 import { getFullscreenRecovery } from '@/apis/fullscreenRecovery'
 import { fullLocalDate, scenarioLabels } from '@/components/FullscreenRecovery/recoveryPresentation'
-import { diagramReturnPath, parseFullscreenSource } from './fullscreenSource'
+import { diagramReturnPath, parseAppPageView, parseFullscreenSource } from './fullscreenSource'
 import type { RecoverySnapshot } from '../../../shared/fullscreenRecovery'
 import type { SpaceSummary } from '@/utils/planUsage/diagramLocations'
 import { writeClipboard } from '@/utils/clipboard'
@@ -172,6 +174,7 @@ const BASE_UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-
 type View = 'usage' | 'locations' | 'request_full' | 'fullscreen_request'
 const view = ref<View>('usage')
 const fullscreenSource = ref(parseFullscreenSource(forgeGlobal.forgeContext?.extension?.location))
+const appPageView = parseAppPageView(forgeGlobal.forgeContext?.extension?.location)
 const fullscreenSnapshot = ref<RecoverySnapshot | null>(null)
 const fullscreenLoading = ref(false)
 const fullscreenError = ref(false)
@@ -194,6 +197,8 @@ const overLimitSpaces = ref<Array<{ spaceKey: string; macroCount: number }>>([])
 // screen (#848). The list itself is fetched there, per space, as the viewer.
 const spaces = ref<SpaceSummary[]>([])
 const isStale = ref<boolean | null>(null)
+// plan_usage_viewed segmentation only (src/utils/siteAdmin.ts); null = unknown.
+let isSiteAdmin: boolean | null = null
 const paidStatuses = ref<Record<string, PaidStatus>>({})
 const paidLoading = ref(true)
 const paidLookupFailed = ref(false)
@@ -297,20 +302,12 @@ async function loadUsage() {
   loading.value = true
   loadError.value = false
   try {
-    const baseUrl = forgeGlobal.zenumlRemoteBaseUrl
-    const response = await fetch(`${baseUrl}/api/plan-usage?client=${encodeURIComponent(domain.value)}`)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const data = await response.json()
-    totalMacros.value = data.totalMacros ?? 0
-    macrosLimit.value = data.macrosLimit ?? 100
-    overLimitSpaces.value = data.overLimitSpaces ?? []
-    // A backend deployed before `spaces` existed (the Pages and Forge bundles
-    // ship in one pipeline but not in one instant) still names the over-limit
-    // spaces, so offer those rather than a false "nothing to browse".
-    spaces.value = Array.isArray(data.spaces)
-      ? data.spaces
-      : overLimitSpaces.value.map((s) => ({ spaceKey: s.spaceKey, macroCount: s.macroCount, lastUpdated: data.lastUpdated ?? null }))
-    isStale.value = data.isStale ?? null
+    const usage = await getPlanUsage(domain.value)
+    totalMacros.value = usage.totalMacros
+    macrosLimit.value = usage.macrosLimit
+    overLimitSpaces.value = usage.overLimitSpaces
+    spaces.value = usage.spaces
+    isStale.value = usage.isStale
   } catch (e) {
     console.error('plan-usage: failed to load', e)
     loadError.value = true
@@ -321,8 +318,18 @@ async function loadUsage() {
 
 onMounted(async () => {
   domain.value = getClientDomain() || 'unknown_atlassian_domain'
-  await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot()])
-  trackAnalyticsPlanUsage('plan_usage_viewed')
+  // catalog.ts promised is_site_admin on plan_usage_viewed; until 2026-12-18
+  // it was never sent. Read beside the page loads, so it adds no wait.
+  const [, , siteAdmin] = await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot(), isViewerSiteAdmin()])
+  isSiteAdmin = siteAdmin
+  trackAnalyticsPlanUsage('plan_usage_viewed', appPageView ? { entry_point_surface: 'apps_page' } : {})
+  // Arrived from the app page's Request Full or "View all diagram locations".
+  if (appPageView === 'request_full') {
+    view.value = 'request_full'
+    trackAnalyticsPlanUsage('request_full_guide_shown', { entry_point_surface: 'apps_page' })
+  } else if (appPageView === 'locations') {
+    view.value = 'locations'
+  }
 })
 
 // "View diagram locations" on the count card. The screen tracks its own
@@ -360,11 +367,13 @@ async function onGoToAtlassian() {
 // UpgradeEventName (that enum is scoped to the paywall modal/banner funnel),
 // so this calls trackAnalyticsEvent directly with the same feature_area/surface
 // shape trackUpgradeEvent uses, rather than growing that enum's scope.
-function trackAnalyticsPlanUsage(eventName: AnalyticsEventName) {
+function trackAnalyticsPlanUsage(eventName: AnalyticsEventName, extra: { entry_point_surface?: 'apps_page' } = {}) {
   trackAnalyticsEvent(eventName, {
     feature_area: 'upgrade',
     surface: 'dashboard',
+    ...extra,
     ...(eventName === 'plan_usage_viewed' ? { purchasable_space_count: overLimitSpaces.value.filter(s => canPurchase(s.spaceKey)).length } : {}),
+    ...(eventName === 'plan_usage_viewed' && isSiteAdmin !== null ? { is_site_admin: isSiteAdmin } : {}),
     macro_usage_pct: macrosLimit.value ? Math.round((totalMacros.value / macrosLimit.value) * 100) : undefined,
   })
 }

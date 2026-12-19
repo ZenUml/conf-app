@@ -8,7 +8,7 @@
  * inside it. Playback therefore marks only each step's own parts:
  *
  *   - the `.message` child (arrow + label), and
- *   - the `.occurrence` child (activation bar) of a step not reached yet,
+ *   - the `.occurrence` child (activation bar) of the current step and of steps not reached yet,
  *   - the header of a fragment (alt, loop, ...) whose first step is not reached.
  *
  * The state is a `data-playback` attribute (done | current | future); the CSS
@@ -72,7 +72,8 @@ export function applyStep(root: Element, steps: HTMLElement[], current: number) 
   steps.forEach((step, index) => {
     const state = stepState(index, current);
     setState(directChild(step, 'message'), state);
-    setState(directChild(step, 'occurrence'), state === 'future' ? 'future' : null);
+    // The current call's activation bar is marked too, so it can grow in as the message arrives.
+    setState(directChild(step, 'occurrence'), state === 'done' ? null : state);
   });
   // A fragment frame (alt, loop, opt, ...) fades with its first message.
   root.querySelectorAll<HTMLElement>('.fragment').forEach((fragment) => {

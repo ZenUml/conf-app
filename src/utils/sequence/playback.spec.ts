@@ -43,12 +43,15 @@ describe('sequence playback', () => {
     expect(root.getAttribute(PLAYBACK_ACTIVE_ATTR)).toBe('true');
   });
 
-  it('fades the activation bar of a call not reached yet', () => {
+  it('marks the activation bar of the current call and of calls not reached yet', () => {
     const steps = collectSteps(root);
+    const bar = () => steps[1].querySelector(':scope > .occurrence')?.getAttribute('data-playback') ?? null;
     applyStep(root, steps, 0);
-    expect(steps[1].querySelector(':scope > .occurrence')?.getAttribute('data-playback')).toBe('future');
+    expect(bar()).toBe('future');
     applyStep(root, steps, 1);
-    expect(steps[1].querySelector(':scope > .occurrence')?.hasAttribute('data-playback')).toBe(false);
+    expect(bar()).toBe('current');
+    applyStep(root, steps, 2);
+    expect(bar()).toBeNull();
   });
 
   it('leaves the diagram as it was', () => {

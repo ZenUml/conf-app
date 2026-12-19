@@ -27,6 +27,13 @@ def domain(value):
     return site + '.atlassian.net'
 
 
+def reject_test_host(host):
+    # Additional hard stop; operator eligibility evidence remains required.
+    label = domain(host).removesuffix('.atlassian.net')
+    if label in ('example', 'synthetic') or label.startswith(('example-', 'synthetic-')) or re.search(r'(^|-)(test|sandbox|sbx|bugbounty)(-|\d|$)', label):
+        raise ValueError('test or example site cannot be submitted')
+
+
 def known_user(value):
     return isinstance(value, str) and bool(value.strip()) and not value.lower().startswith('unknown')
 
@@ -51,6 +58,9 @@ def calculate(site, events, now):
             unknown.append({'window': window, 'reason': 'incomplete_export'})
             continue
         relevant = [e for e in events if start <= instant(e['time']) < end]
+        if any(e.get('unknown_product') for e in relevant):
+            unknown.append({'window': window, 'reason': 'product_missing'})
+            continue
         creates = [e for e in relevant if e['event'] == 'macro_create_succeeded' and e.get('surface') != 'viewer']
         # Classification is supplied by a verified source; absence cannot mean non-sample.
         if any(type(e.get('real_user_create')) is not bool for e in creates):

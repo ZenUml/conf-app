@@ -71,7 +71,8 @@ def plan(data, now):
         output.append({'site': host, 'status': 'proposed', 'installation_id': candidate['installation_id'],
                        'baseline_at': now.isoformat(), 'kv_key': 'welcome:pilot:v1:' + host.removesuffix('.atlassian.net'),
                        'kv_value': {'arm': arm, 'experiment': EXPERIMENT, 'expires_at': expires.isoformat()}})
-    return {'dry_run': True, 'assignments': output}
+    return {'dry_run': True, 'as_of': now.isoformat(), 'pilot_state_observed_at': state['observed_at'],
+            'uninstall_pause_clear': state['uninstall_pause_clear'], 'assignments': output}
 
 
 def main():

@@ -1,0 +1,97 @@
+import { test, expect, type Frame, type Page } from '../../fixtures/mixpanel-test.js';
+import { installLocalWelcomeHost, installWelcomeFixture } from '../../fixtures/lite-welcome.js';
+import { testConfig } from '../../config/test-config.js';
+import { PageCreator } from '../../utils/page-creator.js';
+
+const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
+const examples = [
+  'From payment to shipping', 'One login, two apps', 'How store services interact',
+  'Look up an order', 'Order status changes', 'Plan a product release',
+];
+
+test.use({ serviceWorkers: 'block' });
+if (local) test.use({ storageState: { cookies: [], origins: [] } });
+
+async function frameWithHeading(page: Page, path: string, name: string): Promise<Frame> {
+  let result: Frame | undefined;
+  await expect.poll(async () => {
+    for (const frame of page.frames()) {
+      if (!frame.url().includes(path)) continue;
+      if (await frame.getByRole('heading', { name, exact: true }).isVisible().catch(() => false)) {
+        result = frame;
+        return true;
+      }
+    }
+    return false;
+  }, { timeout: 35000, message: `Find "${name}" in the chosen Forge install` }).toBe(true);
+  return result!;
+}
+
+test('Lite welcome opens every gallery example, returns to the page and stays closed on refresh', { tag: [
+  '@test:page-actions', '@variant:lite', '@page-banner', '@modal', '@route', '@openapi',
+  '@feature:lite-welcome', '@interface:page-banner', '@interface:welcome-dialog', '@interface:diagram-gallery',
+  '@scenario:lite-welcome:page-banner', '@scenario:lite-welcome:welcome-dialog', '@scenario:lite-welcome:diagram-gallery',
+] }, async ({ page, context }) => {
+  test.skip(!local && (!testConfig.isForge || !testConfig.isLite || testConfig.isProd), 'Requires an isolated Lite test installation');
+
+  const origin = new URL(local ?? `https://${testConfig.domain}`).origin;
+  const hostname = new URL(origin).hostname;
+  if (local ? !['127.0.0.1', 'localhost'].includes(hostname) : !['lite-dev.atlassian.net', 'lite-stg.atlassian.net'].includes(hostname)) {
+    throw new Error('Welcome fixture is limited to loopback and Lite test sites');
+  }
+  const identity = local
+    ? { appId: 'test-app', environmentId: 'test-env' }
+    : await new PageCreator(page).forgeIdentity();
+  const prefix = `/${identity.appId}/${identity.environmentId}/`;
+  const returnPath = local ? '/wiki/spaces/DEMO/pages/42' : new URL(testConfig.pageUrl(testConfig.parentPageId)).pathname;
+  const original = (url: URL) => url.origin === origin &&
+    (url.pathname === returnPath || url.pathname.startsWith(`${returnPath}/`));
+  const gallery = (url: URL) => url.origin === origin && url.pathname === `/wiki/apps${prefix}zenuml-diagram-gallery`;
+
+  const target = { ...identity, origin, local: !!local };
+  const calls = await installWelcomeFixture(context, target);
+  if (local) await installLocalWelcomeHost(context, target, returnPath);
+  expect(returnPath).toMatch(/\/\d+$/);
+  await page.goto(origin + returnPath);
+  await page.waitForURL(original);
+
+  const welcome = await frameWithHeading(page, prefix, 'Welcome to ZenUML Lite');
+  await expect(welcome.getByRole('tab', { name: 'Mermaid', selected: true })).toBeVisible();
+  await welcome.getByRole('tab', { name: 'draw.io' }).click();
+  await expect(welcome.getByRole('heading', { name: 'Storefront architecture' })).toBeVisible();
+  await welcome.getByRole('tab', { name: 'OpenAPI' }).click();
+  await expect(welcome.getByRole('heading', { name: 'Order API reference' })).toBeVisible();
+
+  await welcome.getByRole('button', { name: 'View more diagrams' }).click();
+  await page.waitForURL(gallery);
+  const galleryFrame = await frameWithHeading(page, prefix, 'ZenUML Diagram Gallery');
+  await expect(galleryFrame.getByRole('listitem')).toHaveCount(examples.length);
+  for (const title of examples) {
+    const card = galleryFrame.getByRole('button', { name: new RegExp(title) });
+    await card.click();
+    const dialog = galleryFrame.getByRole('dialog', { name: title, exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('img')).toBeVisible();
+    if (title === 'Look up an order') {
+      await dialog.getByRole('button', { name: 'OpenAPI docs', exact: true }).click();
+      await expect(dialog.getByText('Path parameters', { exact: true })).toBeVisible();
+    }
+    await dialog.getByRole('button', { name: 'Close example', exact: true }).press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(card).toBeFocused();
+  }
+
+  const closedBeforeReturn = calls.closedBanners;
+  await galleryFrame.getByRole('button', { name: 'Back to page' }).click();
+  await page.waitForURL(original);
+  await expect.poll(() => calls.closedBanners).toBeGreaterThan(closedBeforeReturn);
+  const closedBeforeReload = calls.closedBanners;
+  await page.reload();
+  await page.waitForURL(original);
+  // Observe this load's banner finish before asserting absence.
+  await expect.poll(() => calls.closedBanners).toBeGreaterThan(closedBeforeReload);
+  expect(calls.claims).toBe(1);
+  for (const frame of page.frames().filter(frame => frame.url().includes(prefix))) {
+    await expect(frame.getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeHidden();
+  }
+});

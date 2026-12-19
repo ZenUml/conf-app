@@ -18,6 +18,7 @@
     "/api/feedback-report",
     "/api/csat-followup",
     "/api/targeted-survey",
+    "/api/welcome-pilot",
     "/api/plan-usage",
     "/api/space-license",
     "/api/support/extension-actions",

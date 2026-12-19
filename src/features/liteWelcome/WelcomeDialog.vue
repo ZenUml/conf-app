@@ -1,0 +1,139 @@
+<template>
+  <section class="welcome" aria-labelledby="welcome-title">
+    <div class="copy">
+      <h1 id="welcome-title">Welcome to ZenUML Lite</h1>
+      <p>Your team added ZenUML to Confluence.</p>
+      <p>Create flowcharts, sequence diagrams, and architecture diagrams, or add OpenAPI docs.</p>
+      <p class="instruction">
+        In the page editor, type <span class="command" aria-label="/ZenUML"><kbd>/</kbd><kbd>ZenUML</kbd></span>
+        and choose a macro.
+      </p>
+      <button class="primary" type="button" :disabled="busy" @click="$emit('gallery')">
+        View more diagrams <span aria-hidden="true">→</span>
+      </button>
+      <p class="where">Go to Apps → ZenUML Diagram Gallery anytime.</p>
+      <p v-if="error" role="status">{{ error }}</p>
+    </div>
+    <div class="examples">
+      <button
+        ref="closeButton" class="close" type="button" aria-label="Close welcome" :disabled="busy"
+        @click="$emit('dismiss', 'close_button')"
+      >×</button>
+      <div class="tabs" role="tablist" aria-label="Diagram previews" @keydown="navigateTabs">
+        <button
+          v-for="tab in tabs" :id="`preview-tab-${tab}`" :key="tab" role="tab" type="button"
+          :aria-controls="`preview-panel-${tab}`" :aria-selected="selected === tab"
+          :tabindex="selected === tab ? 0 : -1" @click="select(tab)"
+        >
+          <img :src="previews[tab].icon" alt="" />{{ welcomeTabs[tab] }}
+        </button>
+      </div>
+      <div
+        v-for="tab in tabs" :id="`preview-panel-${tab}`" :key="tab" v-show="selected === tab"
+        class="paper" role="tabpanel" :aria-labelledby="`preview-tab-${tab}`" tabindex="0"
+      >
+        <h2>{{ previews[tab].title }}</h2>
+        <div class="rule start" aria-hidden="true"></div>
+        <div class="macro">
+          <header>{{ previews[tab].macro }}<span aria-hidden="true">✎</span></header>
+          <div class="macro-body">
+            <OrderApi v-if="tab === 'openapi'" compact />
+            <ExampleFigure v-else :diagram="tab === 'mermaid' ? welcomeFlowchart : welcomeArchitecture" />
+          </div>
+        </div>
+        <div class="rule end" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import ExampleFigure from './ExampleFigure.vue'
+import OrderApi from './OrderApi.vue'
+import { welcomeArchitecture, welcomeFlowchart } from './diagrams'
+import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
+import mermaidLogo from '@/components/InsertHint/logos/mermaid.svg'
+import drawioLogo from '@/components/InsertHint/logos/drawio.svg'
+import openapiLogo from '@/components/InsertHint/logos/swagger.svg'
+
+const props = defineProps<{ busy?: boolean; error?: string; initialTab?: WelcomeTab }>()
+const emit = defineEmits<{
+  select: [WelcomeTab]
+  dismiss: [WelcomeClose]
+  gallery: []
+}>()
+const closeButton = ref<HTMLButtonElement>()
+const tabs = ['mermaid', 'drawio', 'openapi'] as const
+const selected = ref<WelcomeTab>(props.initialTab ?? 'mermaid')
+const previews = {
+  mermaid: { icon: mermaidLogo, title: 'How orders are processed', macro: 'Diagram · Mermaid' },
+  drawio: { icon: drawioLogo, title: 'Storefront architecture', macro: 'Graph · draw.io' },
+  openapi: { icon: openapiLogo, title: 'Order API reference', macro: 'OpenAPI / Swagger' },
+}
+
+function select(tab: WelcomeTab) {
+  if (selected.value === tab || props.busy) return
+  selected.value = tab
+  emit('select', tab)
+}
+
+function navigateTabs(event: KeyboardEvent) {
+  const current = tabs.indexOf(selected.value)
+  const next = {
+    ArrowLeft: (current + tabs.length - 1) % tabs.length,
+    ArrowRight: (current + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  }[event.key]
+  if (next === undefined || props.busy) return
+  event.preventDefault()
+  select(tabs[next])
+  document.getElementById(`preview-tab-${tabs[next]}`)?.focus()
+}
+
+function escape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !props.busy) {
+    event.preventDefault()
+    event.stopPropagation()
+    emit('dismiss', 'escape')
+  }
+}
+onMounted(() => {
+  closeButton.value?.focus()
+  window.addEventListener('keydown', escape)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', escape))
+</script>
+
+<style scoped>
+.welcome { min-height: 100vh; display: grid; grid-template-columns: 47% 53%; background: #fff; color: #172b4d; font: 16px/1.5 system-ui, sans-serif; }
+.copy { padding: 39px 32px; }
+h1 { font-weight: 750; font-size: clamp(24px, 3.1vw, 36px); line-height: 1.2; letter-spacing: -.025em; margin: 0 0 24px; }
+p { margin: 0 0 14px; color: #344563; }
+.instruction { margin: 22px 0; }
+.command { display: inline-flex; gap: 5px; vertical-align: middle; white-space: nowrap; }
+kbd { display: inline-block; background: #f2f6fc; border: 1px solid #adbed5; border-radius: 6px; padding: 1px 10px; box-shadow: 0 2px 0 #c9d6e5; color: #173659; font: 700 18px/1.6 system-ui, sans-serif; }
+kbd:first-child { color: #0055ba; background: #e5effe; font-size: 20px; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
+.primary { color: white; background: #0c66e4; border: 0; border-radius: 7px; padding: 10px 15px; font-weight: 650; }
+.primary:hover { background: #0055ba; }
+.primary span { margin-left: 7px; }
+.where { margin: 14px 0 0; font-size: 13px; }
+.examples { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 19px; padding: 45px 19px 27px; background: #e8f0fd; }
+.close { position: absolute; right: 14px; top: 8px; padding: 0 8px; background: transparent; color: #344563; border: 0; border-radius: 4px; font-size: 25px; }
+.close:hover { background: #d8e6f8; }
+.tabs { display: flex; gap: 5px; border-bottom: 1px solid #bacce6; }
+.tabs button { display: flex; justify-content: center; align-items: center; gap: 6px; flex: 1; padding: 8px 0; color: #344563; border: 0; border-bottom: 3px solid transparent; background: transparent; white-space: nowrap; font-size: 15px; }
+.tabs button[aria-selected="true"] { color: #0055ba; border-color: #0c66e4; font-weight: 700; }
+.tabs img { width: 20px; height: 20px; }
+.paper { border-radius: 12px; background: #fff; padding: 17px; box-shadow: 0 6px 17px #1834571a; }
+h2 { font-weight: 700; font-size: 20px; letter-spacing: -.02em; line-height: 1.2; margin: 0; }
+.rule { height: 5px; background: #dee5ee; border-radius: 9px; margin: 12px 0 16px; }
+.rule.start { width: 67%; }
+.rule.end { width: 82%; margin: 15px 0 3px; }
+.macro { border: 2px solid #1c6deb; border-radius: 6px; overflow: hidden; }
+.macro header { display: flex; justify-content: space-between; color: #0754a3; font-size: 13px; font-weight: 700; background: #e8f1fd; padding: 5px 8px; }
+.macro-body { padding: 7px; min-height: 106px; display: grid; align-content: center; }
+</style>

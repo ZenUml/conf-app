@@ -136,9 +136,9 @@ export const APPS = {
       {
         // Plan and Usage is the Lite limit page; keep other globalPage entries
         // intact for Full. Mirrored in staging-deploy.yml and release.yml.
-        description: 'Remove zenuml-plan-usage-page from confluence:globalPage (Full has no Lite usage limit)',
+        description: 'Remove the Lite usage and diagram gallery entries from confluence:globalPage',
         yqEvalExpr:
-          'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page"))',
+          'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page" or .key == "zenuml-diagram-gallery-page"))',
       },
       {
         // ADR-0005 "To lift" Half 1: Full ships the page-rendered AsyncAPI

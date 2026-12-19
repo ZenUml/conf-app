@@ -339,6 +339,8 @@ function _initMixpanel(): Promise<void> {
       const forgeContext = forgeGlobal.forgeContext as any;
       const moduleKey = forgeContext?.moduleKey;
       const isPageBanner = moduleKey === "zenuml-page-banner";
+      const isGallery = moduleKey === "zenuml-diagram-gallery-page";
+      const isWelcomeModal = forgeContext?.extension?.modal?.macroMode === "lite-welcome";
       const isPlanUsagePage = moduleKey === "zenuml-plan-usage-page";
       const isFullscreen =
         forgeContext?.extension?.modal?.macroMode === "fullscreen";
@@ -361,7 +363,7 @@ function _initMixpanel(): Promise<void> {
         ? { percent: 100, source: "feedback_dialog" as const }
         : isOctoberReplayBudgetActive()
         ? { percent: 0, source: "off" as const }
-        : isPageBanner
+        : isPageBanner || isGallery || isWelcomeModal
         ? { percent: 0, source: "off" as const }
         : isPlanUsagePage
         ? { percent: 100, source: "plan_usage_page" as const }
@@ -378,6 +380,10 @@ function _initMixpanel(): Promise<void> {
         autocapture: false,
         persistence: "localStorage",
         ignore_dnt: true,
+        ...(isGallery || isWelcomeModal ? {
+          save_referrer: false,
+          property_blacklist: ["$current_url", "$referrer", "$referring_domain", "$initial_referrer"],
+        } : {}),
         record_sessions_percent: percent,
         // Replay console + network telemetry. Console is the SDK default (kept
         // explicit; see docs/superpowers/specs/2026-08-21-authoring-session-replay-design.md
@@ -492,9 +498,9 @@ async function _getMacroUuid(): Promise<string> {
   }
 }
 
-function _identify() {
+function _identify(authoritativeId?: string) {
   if (_identified) return;
-  const id = _getCurrentUserAccountId();
+  const id = authoritativeId ?? _getCurrentUserAccountId();
   // Never identify as the placeholder. It is one constant shared by every user,
   // so identifying with it permanently pins the event to a single bogus profile
   // — the events cannot be merged into the real user later, because that id is
@@ -615,7 +621,8 @@ export async function _awaitableTrackAnalyticsEvent(
     if (!sample.keep) return;
 
     await _initMixpanel();
-    _identify();
+    const isWelcome = callerProps.feature_area === "lite_welcome";
+    _identify(isWelcome ? callerProps.user_account_id : undefined);
     const explicitReplayProperties = _startExplicitReplay(
       eventName,
       callerProps
@@ -646,11 +653,12 @@ export async function _awaitableTrackAnalyticsEvent(
         "unknown_environment_type",
       app_version: callerProps.app_version ?? import.meta.env.VITE_APP_VERSION,
       app_commit: callerProps.app_commit ?? import.meta.env.VITE_APP_COMMIT,
-      page_id: callerProps.page_id ?? contentIds.page_id,
-      content_id: callerProps.content_id ?? contentIds.custom_content_id,
-      custom_content_id:
-        callerProps.custom_content_id ?? contentIds.custom_content_id,
-      attachment_name: callerProps.attachment_name ?? contentIds.attachment_name,
+      ...(!isWelcome ? {
+        page_id: callerProps.page_id ?? contentIds.page_id,
+        content_id: callerProps.content_id ?? contentIds.custom_content_id,
+        custom_content_id: callerProps.custom_content_id ?? contentIds.custom_content_id,
+        attachment_name: callerProps.attachment_name ?? contentIds.attachment_name,
+      } : {}),
       ...(await _getSpaceAdminTelemetry(eventName)),
       ...(await _getDemoPageTelemetry(eventName)),
       ...explicitReplayProperties,

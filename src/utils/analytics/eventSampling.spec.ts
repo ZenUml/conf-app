@@ -90,8 +90,7 @@ describe("eventSampling", () => {
         "new_diagram_link_seeded", "macro_type_changed",
         "editor_starter_shown", "editor_template_gallery_opened", "editor_template_applied",
         "get_started_route_accessed",
-        "get_started_create_embed", "get_started_create_first_diagram", "get_started_create_graph",
-        "get_started_create_mermaid", "get_started_create_openapi", "get_started_create_sequence",
+        "app_page_viewed", "app_page_section_shown", "app_page_action_clicked",
         "byline_create_clicked", "byline_diagram_created", "byline_create_cancelled",
         "byline_editor_deeplinked",
       ];

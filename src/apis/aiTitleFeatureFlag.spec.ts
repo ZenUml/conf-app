@@ -60,6 +60,8 @@ import {
   isLocalFirstSyncEnabled,
   resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
+  isAppPageWorkspaceEnabled,
+  APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS,
 } from './aiTitleFeatureFlag'
 
 describe('isAiRepairEnabled', () => {
@@ -399,3 +401,47 @@ describe('isLocalFirstSyncEnabled', () => {
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(false);
   });
 });
+
+describe('isAppPageWorkspaceEnabled', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'PRODUCTION' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    localStorage.clear()
+  })
+
+  it('checks the Forge app-page-workspace-enabled flag with a false default', async () => {
+    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('app-page-workspace-enabled', false)
+  })
+
+  it('is off when the lookup fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    featureFlagsState.checkError = new Error('flag service unavailable')
+    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(false)
+    consoleError.mockRestore()
+  })
+
+  it('is off when the flag does not answer in time', async () => {
+    vi.useFakeTimers()
+    featureFlagsState.initializeError = undefined
+    const { FeatureFlags } = await import('@forge/bridge')
+    vi.mocked(FeatureFlags).mockImplementationOnce(() => ({ initialize: () => new Promise(() => {}), checkFlag: vi.fn(), shutdown: vi.fn() }) as any)
+    const answer = isAppPageWorkspaceEnabled()
+    await vi.advanceTimersByTimeAsync(APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)
+    await expect(answer).resolves.toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('honours the localStorage override on staging only', async () => {
+    featureFlagsState.nextValue = false
+    localStorage.setItem('zenuml.appPageWorkspace', 'on')
+    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(false)
+    forgeState.context = { ...forgeState.context, environmentType: 'STAGING' }
+    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(true)
+  })
+})

@@ -78,6 +78,9 @@ export interface DiagramSearchHit {
   pageId: string;
   excerpt: string;
   lastModified: string;
+  /** Only with `withLastUpdater`: who saved the latest version, and Confluence's "2 hours ago" text. */
+  lastUpdatedBy?: string;
+  friendlyLastModified?: string;
 }
 
 // Map an Agent Link logical diagram-type filter value (lowercased) to the
@@ -1467,9 +1470,11 @@ export default class ApWrapper2 {
   // injection-sanitization is unit-testable without a live Forge runtime. NB:
   // must go through v1 `/wiki/rest/api/search?cql=` — the v2 `title=` param is
   // silently ignored by the platform (confirmed 2026-05-27).
-  buildDiagramSearchCql(opts: { query?: string; spaceKey?: string; types?: string[] }): string {
+  buildDiagramSearchCql(opts: { query?: string; spaceKey?: string; types?: string[]; mine?: boolean }): string {
     const typesClause = this.buildDiagramSearchTypesClause(opts.types);
     const clauses: string[] = [`(${typesClause})`];
+    // The viewer created or edited it (the app page's "My diagrams").
+    if (opts.mine) clauses.push('contributor = currentUser()');
     const query = opts.query?.trim();
     if (query) {
       // Neutralize the CQL string-literal delimiters and operator chars so a
@@ -1498,6 +1503,8 @@ export default class ApWrapper2 {
     spaceKey?: string;
     types?: string[];
     maxCandidates?: number;
+    mine?: boolean;
+    withLastUpdater?: boolean;
   }): Promise<DiagramSearchHit[]> {
     try {
       const cql = this.buildDiagramSearchCql(opts);
@@ -1505,7 +1512,8 @@ export default class ApWrapper2 {
       // expand=content.space is required — without it the v1 search response
       // omits content.space entirely, so every hit's spaceKey silently comes
       // back "" (confirmed live via curl during spot-check #3, 2026-07-09).
-      const searchUrl = `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=content.space`;
+      const expand = opts.withLastUpdater ? 'content.space,content.history.lastUpdated' : 'content.space';
+      const searchUrl = `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=${expand}`;
       const search: any = await forgeRequest(searchUrl);
       const results: any[] = Array.isArray(search?.results) ? search.results : [];
 
@@ -1537,6 +1545,12 @@ export default class ApWrapper2 {
             pageId: cc?.pageId != null ? String(cc.pageId) : '',
             excerpt,
             lastModified: String(lastModified),
+            ...(opts.withLastUpdater
+              ? {
+                  lastUpdatedBy: String(r?.content?.history?.lastUpdated?.by?.displayName ?? r?.content?.history?.lastUpdated?.by?.publicName ?? ''),
+                  friendlyLastModified: String(r?.friendlyLastModified ?? ''),
+                }
+              : {}),
           };
         }),
       );

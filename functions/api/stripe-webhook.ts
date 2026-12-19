@@ -124,6 +124,18 @@ export function parseClientReference(
   return { domain, spaceKey }
 }
 
+/**
+ * A server-created Checkout Session (functions/service/bundleCheckoutSession.ts)
+ * also stamps the unsanitised key as `metadata.bundleSpaceKey`, so a personal
+ * space (`~abc`, stamped as `_abc`) activates under its real KV key. It is used
+ * only when it sanitises to the same key as client_reference_id.
+ */
+export function realSpaceKey(refSpaceKey: string, bundleSpaceKey: string | undefined): string {
+  if (!bundleSpaceKey) return refSpaceKey
+  const sanitised = bundleSpaceKey.replace(/[^A-Za-z0-9_-]/g, '_')
+  return sanitised === refSpaceKey ? bundleSpaceKey : refSpaceKey
+}
+
 async function resolveCloudId(domain: string): Promise<string | null> {
   const res = await fetch(`https://${domain}.atlassian.net/_edge/tenant_info`)
   if (!res.ok) return null
@@ -173,7 +185,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   if (!cloudId || !spaceKey) {
     const parsed = parseClientReference(session.client_reference_id)
     if (parsed) {
-      spaceKey = parsed.spaceKey
+      spaceKey = realSpaceKey(parsed.spaceKey, session.metadata?.bundleSpaceKey)
       const resolved = await resolveCloudId(parsed.domain).catch(() => null)
       if (!resolved) {
         // Transient tenant_info failure must NOT ack the event — a 500 makes

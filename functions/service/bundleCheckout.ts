@@ -39,6 +39,7 @@ export interface BundleCheckoutEvent {
   handoff_outcome?: 'served' | 'invalid_ref';
   checkout_trigger?: 'auto' | 'button';
   countdown_stopped?: boolean;
+  checkout_target?: 'session' | 'payment_link';
   bundle_offer?: typeof BLACK_FRIDAY_OFFER;
 }
 
@@ -50,6 +51,11 @@ export interface BundleCheckoutDeps {
   nonce?: string;
   stripePromotionCode?: string | null;
   now?: () => number;
+  /**
+   * Phase 2: creates a Stripe Checkout Session and returns its URL, or null.
+   * Absent when the environment has no session key; the Payment Link is used.
+   */
+  createCheckoutSession?: (input: { clientReferenceId: string; clientDomain: string; spaceKey: string }) => Promise<string | null>;
 }
 
 interface CheckoutParams {
@@ -255,16 +261,30 @@ export async function handleBundleCheckoutGo(request: Request, deps: BundleCheck
   if (!p.ref) return new Response(INVALID_HTML, { status: 400, headers: headers() });
   const code = promotionCode(p, deps);
   if (p.wantsOffer && !code) return unavailableOffer(p);
+  // A session is made only for a real GET. A seasonal promotion code stays on
+  // the Payment Link, which takes the code itself; a session needs its id.
+  const sessionUrl = request.method === 'GET' && !code && deps.createCheckoutSession
+    ? await deps.createCheckoutSession({
+      clientReferenceId: p.ref,
+      clientDomain: p.clientDomain as string,
+      spaceKey: p.displaySpace ?? (p.refSpaceKey as string),
+    }).catch(() => null)
+    : null;
   if (request.method === 'GET') {
     await record(deps, {
       ...baseEvent('bundle_checkout_continued', p),
       checkout_trigger: url.searchParams.get('trigger') === 'auto' ? 'auto' : 'button',
       countdown_stopped: url.searchParams.get('stopped') === '1',
+      checkout_target: sessionUrl ? 'session' : 'payment_link',
       ...(code ? { bundle_offer: BLACK_FRIDAY_OFFER } : {}),
     });
   }
-  const target = new URL(BUNDLE_PAYMENT_LINK);
-  target.searchParams.set('client_reference_id', p.ref);
-  if (code) target.searchParams.set('prefilled_promo_code', code);
-  return new Response(null, { status: 302, headers: { location: target.toString(), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  let location = sessionUrl;
+  if (!location) {
+    const target = new URL(BUNDLE_PAYMENT_LINK);
+    target.searchParams.set('client_reference_id', p.ref);
+    if (code) target.searchParams.set('prefilled_promo_code', code);
+    location = target.toString();
+  }
+  return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }

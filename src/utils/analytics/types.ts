@@ -748,6 +748,10 @@ export type AnalyticsProperties = {
   // bundle_checkout_continued: what sent the buyer to Stripe.
   checkout_trigger?: 'auto' | 'button';
   countdown_stopped?: boolean;
+  // bundle_checkout_continued: where the buyer was sent. `session` = a
+  // server-created Checkout Session (no custom fields); `payment_link` = the
+  // fixed Payment Link (no session key, a promotion code, or Stripe failed).
+  checkout_target?: 'session' | 'payment_link';
   // bundle_checkout_open_result: why router.open did not open the handoff page.
   checkout_open_outcome?: 'declined' | 'error';
   // Cohort targeting (cohorts_refreshed). `cohorts` = comma-joined cohort list

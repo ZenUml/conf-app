@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { onRequest, parseClientReference } from '../../functions/api/stripe-webhook'
+import { onRequest, parseClientReference, realSpaceKey } from '../../functions/api/stripe-webhook'
 
 // Inline the activation logic to test it independently of the PagesFunction wrapper
 async function activateLicense(
@@ -265,5 +265,19 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     const body = await response.json() as Record<string, unknown>
     expect(body.cloudId).toBe('cloud-from-metadata')
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('realSpaceKey (server-created Checkout Session)', () => {
+  it('uses the unsanitised personal-space key when it matches the ref', () => {
+    expect(realSpaceKey('_abc123', '~abc123')).toBe('~abc123')
+  })
+
+  it('keeps the ref key when metadata is absent', () => {
+    expect(realSpaceKey('ENG', undefined)).toBe('ENG')
+  })
+
+  it('ignores metadata that does not match the ref', () => {
+    expect(realSpaceKey('ENG', 'OTHER')).toBe('ENG')
   })
 })

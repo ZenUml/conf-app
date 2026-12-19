@@ -141,6 +141,7 @@ describe('GET /bundle-checkout/go', () => {
       checkout_click_id: CLICK,
       checkout_trigger: 'button',
       countdown_stopped: true,
+      checkout_target: 'payment_link',
     }]);
   });
 
@@ -168,6 +169,57 @@ describe('GET /bundle-checkout/go', () => {
     const track = vi.fn(async () => { throw new Error('mixpanel down'); });
     const res = await handleBundleCheckoutGo(go(validQuery), { track });
     expect(res.status).toBe(302);
+  });
+});
+
+describe('GET /bundle-checkout/go with a server-created session (Phase 2)', () => {
+  const SESSION_URL = 'https://checkout.stripe.com/c/pay/cs_test_example';
+
+  it('sends the buyer to the session and passes the ref, site and space', async () => {
+    const { track, events } = recorder();
+    const createCheckoutSession = vi.fn(async () => SESSION_URL);
+    const res = await handleBundleCheckoutGo(go(validQuery), { track, createCheckoutSession });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(SESSION_URL);
+    expect(createCheckoutSession).toHaveBeenCalledWith({ clientReferenceId: REF, clientDomain: 'example-tenant', spaceKey: 'ENG' });
+    expect(events[0]).toMatchObject({ event: 'bundle_checkout_continued', checkout_target: 'session' });
+  });
+
+  it('passes the real space key, not the sanitised one', async () => {
+    const { track } = recorder();
+    const createCheckoutSession = vi.fn(async () => SESSION_URL);
+    await handleBundleCheckoutGo(go(`ref=example-tenant___abc123&space=~abc123`), { track, createCheckoutSession });
+    expect(createCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({ spaceKey: '~abc123' }));
+  });
+
+  it('falls back to the Payment Link when the session fails', async () => {
+    const { track, events } = recorder();
+    const res = await handleBundleCheckoutGo(go(validQuery), { track, createCheckoutSession: vi.fn(async () => null) });
+    expect(res.headers.get('location')).toBe(`${BUNDLE_PAYMENT_LINK}?client_reference_id=${REF}`);
+    expect(events[0]).toMatchObject({ checkout_target: 'payment_link' });
+  });
+
+  it('falls back to the Payment Link when the session throws', async () => {
+    const { track } = recorder();
+    const createCheckoutSession = vi.fn(async () => { throw new Error('stripe down'); });
+    const res = await handleBundleCheckoutGo(go(validQuery), { track, createCheckoutSession });
+    expect(res.headers.get('location')).toBe(`${BUNDLE_PAYMENT_LINK}?client_reference_id=${REF}`);
+  });
+
+  it('makes no session for HEAD', async () => {
+    const { track } = recorder();
+    const createCheckoutSession = vi.fn(async () => SESSION_URL);
+    const res = await handleBundleCheckoutGo(go(validQuery, 'HEAD'), { track, createCheckoutSession });
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+    expect(res.headers.get('location')?.startsWith(BUNDLE_PAYMENT_LINK)).toBe(true);
+  });
+
+  it('makes no session for a bad ref', async () => {
+    const { track } = recorder();
+    const createCheckoutSession = vi.fn(async () => SESSION_URL);
+    const res = await handleBundleCheckoutGo(go('ref=bad.ref'), { track, createCheckoutSession });
+    expect(res.status).toBe(400);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
   });
 });
 

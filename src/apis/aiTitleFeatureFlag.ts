@@ -293,7 +293,19 @@ export function isLocalFirstSyncEnabled(): Promise<boolean> {
 /** The app page never waits longer than this on the flag; no answer reads OFF. */
 export const APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS = 1500
 
-async function readAppPageWorkspaceFlag(): Promise<boolean> {
+/**
+ * The app page experiment switch (utils/appPageExperiment.ts decides the page):
+ * - `on` / `off`: the Forge flag `app-page-workspace-enabled` for this site.
+ *   It is the experiment's master switch and its exclusion list (a rule that
+ *   serves false to named sites); the half a site falls in comes from its
+ *   cloudId, not from the flag.
+ * - `override_on` / `override_off`: `localStorage['zenuml.appPageWorkspace']`,
+ *   read in development and staging only, forces one page for screenshots and
+ *   reviews.
+ */
+export type AppPageWorkspaceSwitch = 'on' | 'off' | 'override_on' | 'override_off'
+
+async function readAppPageWorkspaceSwitch(): Promise<AppPageWorkspaceSwitch> {
   let ctx: any
   try {
     ctx = await getContext()
@@ -301,39 +313,34 @@ async function readAppPageWorkspaceFlag(): Promise<boolean> {
     ctx = undefined
   }
   // Same override rule as local-first sync: only where the environment is
-  // positively development or staging, so a screenshot or review can show the
-  // new page without turning the flag on for anyone else.
+  // positively development or staging.
   const env = String(ctx?.environmentType || '').toLowerCase()
   if (!forgeGlobal.isForge || env === 'development' || env === 'staging') {
     try {
       const override = localStorage.getItem('zenuml.appPageWorkspace')
-      if (override === 'on') return true
-      if (override === 'off') return false
+      if (override === 'on') return 'override_on'
+      if (override === 'off') return 'override_off'
     } catch {
       // no override
     }
-    if (!forgeGlobal.isForge) return false
+    if (!forgeGlobal.isForge) return 'off'
   }
   try {
     const client = await getFeatureFlagsClient()
-    return await client.checkFlag(APP_PAGE_WORKSPACE_FLAG_ID, false)
+    return (await client.checkFlag(APP_PAGE_WORKSPACE_FLAG_ID, false)) ? 'on' : 'off'
   } catch (error) {
     console.error('Failed to load app page workspace feature flag:', error)
-    return false
+    return 'off'
   }
 }
 
 /**
- * The redesigned app page (usage, my diagrams, create, Use with AI) instead of
- * the static Get Started page, on the Apps-menu page of Lite and Full.
  * Fail-closed and bounded: a missing flag, an error or no answer within
- * APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS shows the old page.
- * `localStorage['zenuml.appPageWorkspace'] = 'on' | 'off'` overrides it in
- * development and staging only.
+ * APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS reads `off` (everyone sees the old page).
  */
-export function isAppPageWorkspaceEnabled(): Promise<boolean> {
+export function resolveAppPageWorkspaceSwitch(): Promise<AppPageWorkspaceSwitch> {
   return Promise.race([
-    readAppPageWorkspaceFlag(),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)),
+    readAppPageWorkspaceSwitch(),
+    new Promise<AppPageWorkspaceSwitch>((resolve) => setTimeout(() => resolve('off'), APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)),
   ])
 }

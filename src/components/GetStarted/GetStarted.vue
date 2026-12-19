@@ -135,6 +135,7 @@
 <script>
 import { trackEvent } from "@/utils/window";
 import { openUrl } from "@/model/globals/forgeGlobal";
+import { appPageArmProp } from "@/utils/appPageArm";
 import {
   createAppPageTracker,
   currentAppPageSurface,
@@ -168,6 +169,7 @@ export default {
       if (!this.hasTrackedPageView) {
         trackEvent('', 'get_started_page_view', 'forge_get_started', {
           page_type: 'global_settings_get_started',
+          ...appPageArmProp(),
           version: '2025.04'
         });
         this.hasTrackedPageView = true;
@@ -175,7 +177,7 @@ export default {
     },
 
     async viewDocumentation() {
-      trackEvent('', 'get_started_view_docs', 'forge_get_started');
+      trackEvent('', 'get_started_view_docs', 'forge_get_started', appPageArmProp());
       this.appPage.actionClicked('docs', 'resources');
       await openUrl('https://zenuml.atlassian.net/wiki/spaces/Doc/overview');
     },

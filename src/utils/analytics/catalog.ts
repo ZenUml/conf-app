@@ -2504,6 +2504,9 @@ export type AnalyticsEventName =
   // `entry_point_surface: apps_page` (paywall_bundle_cta_clicked,
   // plan_usage_viewed and request_full_guide_shown after its deep links) or
   // `mcp_button_placement: app_page` (agent_link_mcp_dialog_*).
+  // A/B test (2026-12-19): `app_page_arm` (the site's half, from its cloudId)
+  // is on every Lite/Full event; `is_app_page_experiment_on` on these events
+  // says whether the test ran on that load (utils/appPageExperiment.ts).
   | "app_page_viewed"
   | "app_page_section_shown"
   | "app_page_action_clicked";

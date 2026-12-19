@@ -120,7 +120,7 @@
         :prompt="mcpPrompt"
         @close="closeMcp"
         @copy="onMcpCopied"
-        @select-client="(client) => trackAnalyticsEvent('agent_link_mcp_client_selected', mcpProps({ mcp_client_choice: client }))"
+        @select-client="onMcpClientSelected"
         @install="(client) => trackAnalyticsEvent('agent_link_mcp_install_clicked', mcpProps({ mcp_client_choice: client }))"
       />
     </div>
@@ -289,15 +289,24 @@ function mcpProps(extra: Partial<AnalyticsProperties> = {}): AnalyticsProperties
 function openMcp(event: Event, section: AppPageSection) {
   tracker.actionClicked('connect_ai', section)
   mcpAnchor.value = anchorTop(event.currentTarget)
-  // Rendered at the top first: ConnectMcpDialog caps its height at the space
-  // below the overlay padding, so it has to be measured before it moves down.
-  mcpTop.value = DIALOG_MARGIN
   mcpOpenedAt = Date.now()
-  void nextTick(() => {
-    const dialog = mcpLayer.value?.querySelector<HTMLElement>('.connect-mcp-dialog')
-    if (mcpAnchor.value !== null) mcpTop.value = dialogTop(mcpAnchor.value, dialog?.offsetHeight ?? 0)
-  })
+  void placeMcpDialog()
   trackAnalyticsEvent('agent_link_mcp_dialog_opened', mcpProps())
+}
+
+// Rendered at the top margin first: ConnectMcpDialog caps its height at the
+// space below the overlay padding, so it is measured before it moves down to
+// its button. Again on a client tab switch: "Other" is taller than "Claude Code".
+async function placeMcpDialog() {
+  mcpTop.value = DIALOG_MARGIN
+  await nextTick()
+  const dialog = mcpLayer.value?.querySelector<HTMLElement>('.connect-mcp-dialog')
+  if (mcpAnchor.value !== null) mcpTop.value = dialogTop(mcpAnchor.value, dialog?.offsetHeight ?? 0)
+}
+
+function onMcpClientSelected(client: McpClientChoice) {
+  void placeMcpDialog()
+  trackAnalyticsEvent('agent_link_mcp_client_selected', mcpProps({ mcp_client_choice: client }))
 }
 
 function closeMcp(source: AgentLinkMcpCloseSource) {

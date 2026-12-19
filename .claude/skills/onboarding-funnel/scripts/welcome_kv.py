@@ -7,6 +7,7 @@ all other writers for the pilot prefix. Never run it against real data for tests
 import argparse
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -57,6 +58,10 @@ def changes(plan):
         value = row['kv_value']
         if row['kv_key'] != key or set(value) != {'arm', 'experiment', 'expires_at'} or value['arm'] not in ('welcome', 'control') or value['experiment'] != 'lite-welcome-v1':
             raise ValueError('invalid proposal')
+        expires_at = value['expires_at']
+        if not isinstance(expires_at, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z', expires_at):
+            raise ValueError('expiry must be UTC with milliseconds and Z')
+        instant(expires_at)  # Reject invalid dates, even in a dry run.
         if key in values: raise ValueError('duplicate key')
         values[key] = value
     return values

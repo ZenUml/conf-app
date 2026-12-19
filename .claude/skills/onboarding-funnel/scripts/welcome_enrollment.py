@@ -56,6 +56,7 @@ def plan(data, now):
         if not candidate.get('installation_id'):
             reasons.append('missing_installation_id')
         expires = instant(candidate['expires_at'])
+        expires = expires.replace(microsecond=(expires.microsecond // 1000) * 1000)
         if expires <= now:
             reasons.append('expired')
         if reasons:
@@ -70,7 +71,7 @@ def plan(data, now):
             welcome_count += 1
         output.append({'site': host, 'status': 'proposed', 'installation_id': candidate['installation_id'],
                        'baseline_at': now.isoformat(), 'kv_key': 'welcome:pilot:v1:' + host.removesuffix('.atlassian.net'),
-                       'kv_value': {'arm': arm, 'experiment': EXPERIMENT, 'expires_at': expires.isoformat()}})
+                       'kv_value': {'arm': arm, 'experiment': EXPERIMENT, 'expires_at': expires.isoformat(timespec='milliseconds').replace('+00:00', 'Z')}})
     return {'dry_run': True, 'as_of': now.isoformat(), 'pilot_state_observed_at': state['observed_at'],
             'uninstall_pause_clear': state['uninstall_pause_clear'], 'assignments': output}
 

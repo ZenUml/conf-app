@@ -19,6 +19,12 @@ class Enrollment(unittest.TestCase):
         self.assertEqual(result, plan(data(), NOW))
         self.assertEqual(result['assignments'][0]['kv_key'], 'welcome:pilot:v1:example')
         self.assertEqual(result['assignments'][0]['status'], 'proposed')
+    def test_expiry_normalizes_offset_and_microseconds(self):
+        value = data()
+        value['candidates'][0]['expires_at'] = '2026-02-01T05:30:00.123987+05:30'
+        self.assertEqual(plan(value, NOW)['assignments'][0]['kv_value']['expires_at'],
+                         '2026-02-01T00:00:00.123Z')
+
     def test_unknown_and_pause_fail_closed(self):
         value = data(); del value['candidates'][0]['checks']['not_old_experiment']
         self.assertEqual(plan(value, NOW)['assignments'][0]['status'], 'ineligible_or_unknown')

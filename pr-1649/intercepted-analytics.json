@@ -160,7 +160,7 @@
       "cloud_id": "fixture-cloud",
       "user_account_id": "fixture-member",
       "welcome_close_method": "close_button",
-      "welcome_visible_ms": 58,
+      "welcome_visible_ms": 54,
       "welcome_interacted": false,
       "client_domain": "fixture",
       "product_type": "lite"
@@ -210,7 +210,7 @@
       "cloud_id": "fixture-cloud",
       "user_account_id": "fixture-member",
       "welcome_close_method": "escape",
-      "welcome_visible_ms": 107,
+      "welcome_visible_ms": 79,
       "welcome_interacted": true,
       "client_domain": "fixture",
       "product_type": "lite"

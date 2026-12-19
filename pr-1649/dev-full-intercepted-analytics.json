@@ -1,0 +1,137 @@
+[
+  {
+    "event": "welcome_shown",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_tab_changed",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_tab": "drawio",
+      "welcome_selection": "Preview · draw.io",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_tab_changed",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_tab": "openapi",
+      "welcome_selection": "Preview · OpenAPI",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_gallery_clicked",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_gallery_viewed",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_return_visit": false,
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "payment_to_shipping",
+      "welcome_selection": "Gallery · From payment to shipping",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "one_login_two_apps",
+      "welcome_selection": "Gallery · One login, two apps",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "store_services",
+      "welcome_selection": "Gallery · How store services interact",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "look_up_order",
+      "welcome_selection": "Gallery · Look up an order",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "order_openapi",
+      "welcome_selection": "Gallery · Look up an order · OpenAPI docs",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "order_status",
+      "welcome_selection": "Gallery · Order status changes",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  },
+  {
+    "event": "welcome_example_opened",
+    "properties": {
+      "welcome_experiment": "lite-welcome-v1",
+      "welcome_arm": "welcome",
+      "welcome_source": "welcome",
+      "welcome_example": "product_release",
+      "welcome_selection": "Gallery · Plan a product release",
+      "product_type": "lite"
+    },
+    "verifiedTestSiteAndAccount": true
+  }
+]

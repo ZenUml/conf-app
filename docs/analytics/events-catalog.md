@@ -606,6 +606,34 @@ Other properties: `feature_area: "entry_point"`, `surface` (`macro_icon`, `route
 
 **Full-fidelity source:** D1 `MacroIconRequest` keeps every insert-menu request (cap 20,000 rows a day) with site, variant, coarse browser and city.
 
+## App page
+
+The app's page in the Confluence Apps menu ("ZenUML Lite" on Lite, "ZenUML" on Full; `confluence:globalPage`, route `zenuml-dashboard`) and the admin Get Started page (`confluence:globalSettings`) render one component, `src/components/GetStarted/GetStarted.vue`. Diagramly and AsyncAPI do not ship the page. Helper: `src/utils/analytics/appPage.ts`. All three events are sent at full rate (`OCTOBER_RETAINED_EVENTS`): the page had 72 visits from 50 users in 30 days (2026-12), so the three together stay under 1,000 a month.
+
+Shared properties on every `app_page_*` event:
+
+| Property | Values | Source |
+|---|---|---|
+| `feature_area` | `app_page` | |
+| `entry_point_surface` | `apps_page`, `admin_get_started` | Forge `extension.type` |
+| `surface` | `dashboard` (Apps page), `get_started` (admin) | same vocabulary as `entry_point_exposed` |
+| `app_page_layout` | `get_started` (the onboarding page), `workspace` (the usage-and-diagrams page behind its flag) | the component that rendered |
+| `usage_state` | `over_limit`, `within_limit` (Lite), `no_limit` (Full), `unknown` (lookup failed or slower than 3 s) | `/api/plan-usage` |
+| `over_limit_space_count`, `site_macro_count` | numbers, Lite only, omitted when unknown | `/api/plan-usage` |
+| `is_site_admin` | boolean, omitted when unknown or anonymous | `/wiki/rest/api/user/memberof` as the user, group regex of `src/createDemoPage.js` |
+| `has_own_diagrams` | boolean, omitted when unknown or anonymous | CQL `contributor = currentUser()` over the variant's diagram types, `limit=1` |
+| `product_type` | `lite`, `full` | auto-injected; this is the variant |
+
+| Event | When | Extra properties |
+|---|---|---|
+| `app_page_viewed` | once per mount, after the facts above load or 3 s pass | none |
+| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; a section seen before `app_page_viewed` is sent right after it | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
+| `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
+
+Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
+
+**Internal traffic:** filter on `is_internal_client_domain = "false"` like every other browser event; it is derived from `client_domain`, which these events carry.
+
 ## Tenant activity (D1 only)
 
 ### `page_updated`

@@ -2,14 +2,15 @@
 """Adapt a private audited site manifest and per-site raw Mixpanel JSONL exports."""
 import argparse
 import json
-from welcome_outcomes import domain
+from welcome_outcomes import content_id, domain
 
 
 def prepare(manifest):
     out = []
     for site in manifest['sites']:
         host = domain(site['site'])
-        sample_ids = set(site.get('sample_ccids', []))
+        sample_ids = {content_id(value) for value in site.get('sample_ccids', [])}
+        if None in sample_ids: raise ValueError('invalid sample content ID')
         events = []
         with open(site['export_file']) as f:
             for line in f:
@@ -20,9 +21,9 @@ def prepare(manifest):
                 from datetime import datetime, timezone
                 e = {'event': row['event'], 'time': datetime.fromtimestamp(p['time'], timezone.utc).isoformat(),
                      'surface': p.get('surface'), 'user_account_id': p.get('user_account_id'),
-                     'ccid': p.get('custom_content_id'), 'page_id': p.get('page_id'),
+                     'ccid': content_id(p.get('custom_content_id')), 'page_id': p.get('page_id'),
                      'unknown_product': p.get('product_type') is None}
-                if row['event'] == 'macro_create_succeeded' and e['surface'] != 'viewer':
+                if row['event'] == 'macro_create_succeeded' and e['surface'] == 'editor':
                     if p.get('product_type') != 'lite' or site.get('sample_evidence_complete') is not True or not e['ccid']:
                         e['real_user_create'] = None
                     else:

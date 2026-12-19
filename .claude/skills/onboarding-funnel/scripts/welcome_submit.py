@@ -14,9 +14,13 @@ from welcome_outcomes import EXPERIMENT, domain, reject_test_host
 def records_for(document):
     if document.get('dry_run') is not True or not isinstance(document.get('sites'), list):
         raise ValueError('expected outcome dry run')
-    records, keys = [], set()
+    records, keys, sites = [], set(), set()
     for site in document['sites']:
         host = domain(site['site'])
+        if host in sites:
+            raise ValueError('duplicate site')
+        sites.add(host)
+        windows, arm = set(), None
         for row in site['records']:
             p = row['properties']
             if (row['event'] != 'welcome_site_outcome' or p['distinct_id'] != 'site:' + host
@@ -26,6 +30,11 @@ def records_for(document):
                     or type(p['welcome_converted']) is not int or p['welcome_converted'] not in (0, 1)
                     or p['product_type'] != 'lite' or type(p['time']) is not int):
                 raise ValueError('invalid record')
+            window = p['welcome_window']
+            if window in windows or (arm is not None and p['welcome_arm'] != arm):
+                raise ValueError('duplicate window or conflicting arms')
+            windows.add(window)
+            arm = p['welcome_arm']
             key = p['$insert_id']
             if not isinstance(key, str) or not key.startswith('wo-') or len(key) != 35 or key in keys:
                 raise ValueError('invalid or duplicate insert id')
@@ -34,6 +43,9 @@ def records_for(document):
                 raise ValueError('unexpected property')
             keys.add(key)
             records.append(row)
+        unknown_windows = [item['window'] for item in site.get('unknown', [])]
+        if len(unknown_windows) != len(set(unknown_windows)) or windows.intersection(unknown_windows):
+            raise ValueError('conflicting unknown window')
     return records
 
 

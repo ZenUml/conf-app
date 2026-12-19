@@ -34,8 +34,19 @@ def reject_test_host(host):
         raise ValueError('test or example site cannot be submitted')
 
 
+def content_id(value):
+    """Normalize integer and string content IDs; reject ambiguous JSON types."""
+    if type(value) is int and value > 0:
+        return str(value)
+    if isinstance(value, str):
+        value = value.strip()
+        if value and value.lower() not in ('null', 'none', 'undefined') and not value.lower().startswith('unknown'):
+            return value
+    return None
+
+
 def known_user(value):
-    return isinstance(value, str) and bool(value.strip()) and not value.lower().startswith('unknown')
+    return isinstance(value, str) and bool(value.strip()) and not value.strip().lower().startswith('unknown')
 
 
 def calculate(site, events, now):
@@ -58,11 +69,15 @@ def calculate(site, events, now):
             unknown.append({'window': window, 'reason': 'incomplete_export'})
             continue
         relevant = [e for e in events if start <= instant(e['time']) < end]
-        if any(e.get('unknown_product') for e in relevant):
+        create_events = [e for e in relevant if e['event'] == 'macro_create_succeeded']
+        # Viewer writes are background persistence; only editor creates count.
+        if any(e.get('surface') not in ('editor', 'viewer') for e in create_events):
+            unknown.append({'window': window, 'reason': 'create_surface_unknown'})
+            continue
+        creates = [e for e in create_events if e.get('surface') == 'editor']
+        if any(e.get('unknown_product') for e in creates):
             unknown.append({'window': window, 'reason': 'product_missing'})
             continue
-        creates = [e for e in relevant if e['event'] == 'macro_create_succeeded' and e.get('surface') != 'viewer']
-        # Classification is supplied by a verified source; absence cannot mean non-sample.
         if any(type(e.get('real_user_create')) is not bool for e in creates):
             unknown.append({'window': window, 'reason': 'unclassified_create'})
             continue
@@ -73,18 +88,28 @@ def calculate(site, events, now):
         if window == 'first_create_7d':
             converted = bool(creates)
         else:
-            views = [e for e in relevant if e['event'] == 'macro_viewed' and e.get('surface') == 'viewer']
-            if any(not known_user(e.get('user_account_id')) or not e.get('ccid') for e in creates):
+            if any(content_id(e.get('ccid')) is None for e in creates):
                 unknown.append({'window': window, 'reason': 'create_identity_missing'})
-                continue
-            if creates and any(not known_user(e.get('user_account_id')) or not e.get('ccid') for e in views):
-                unknown.append({'window': window, 'reason': 'view_identity_missing'})
                 continue
             creators = {}
             for e in sorted(creates, key=lambda x: instant(x['time'])):
-                creators.setdefault(e['ccid'], e)
-            converted = any(v['ccid'] in creators and v['user_account_id'] != creators[v['ccid']]['user_account_id']
-                            and instant(v['time']) >= instant(creators[v['ccid']]['time']) for v in views)
+                creators.setdefault(content_id(e['ccid']), e)
+            views = [e for e in relevant if e['event'] == 'macro_viewed']
+            valid_views = [v for v in views if v.get('surface') == 'viewer'
+                           and not v.get('unknown_product') and known_user(v.get('user_account_id'))
+                           and content_id(v.get('ccid')) is not None]
+            converted = any(content_id(v['ccid']) in creators
+                            and v['user_account_id'].strip() != creators[content_id(v['ccid'])]['user_account_id'].strip()
+                            and instant(v['time']) >= instant(creators[content_id(v['ccid'])]['time'])
+                            for v in valid_views)
+            if creates and not converted and any(
+                v.get('surface') not in ('viewer', 'editor') or
+                (v.get('surface') == 'viewer' and (v.get('unknown_product') or
+                 not known_user(v.get('user_account_id')) or content_id(v.get('ccid')) is None))
+                for v in views
+            ):
+                unknown.append({'window': window, 'reason': 'view_evidence_incomplete'})
+                continue
         key = f"{EXPERIMENT}|{site['installation_id']}|{window}"
         insert_id = 'wo-' + hashlib.sha256(key.encode()).hexdigest()[:32]
         results.append({'event': 'welcome_site_outcome', 'properties': {

@@ -20,7 +20,7 @@ class Preparation(unittest.TestCase):
             return {'event': event, 'properties': {'time': int(datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp()),
                     'client_domain': 'example', 'product_type': 'lite', **props}}
         with tempfile.NamedTemporaryFile(mode='w') as f:
-            for row in [raw('macro_create_succeeded', '2026-01-05', user_account_id='a', custom_content_id='sample', surface='editor'),
+            for row in [raw('macro_create_succeeded', '2026-01-05', user_account_id='a', custom_content_id=123, surface='editor'),
                         raw('macro_create_succeeded', '2026-01-05', user_account_id='a', custom_content_id='real', surface='editor'),
                         raw('macro_viewed', '2026-01-06', user_account_id='b', custom_content_id='real', surface='viewer')]:
                 f.write(json.dumps(row) + '\n')
@@ -28,9 +28,10 @@ class Preparation(unittest.TestCase):
             coverage = {'complete': True, 'from': '2026-01-01T00:00:00Z', 'until': '2026-02-01T00:00:00Z'}
             site = {'site': 'example', 'installation_id': 'fixture', 'installed_at': '2026-01-01T00:00:00Z',
                     'baseline_at': '2026-01-04T00:00:00Z', 'experiment': 'lite-welcome-v1', 'arm': 'control',
-                    'sample_evidence_complete': True, 'sample_ccids': ['sample'], 'export_file': f.name,
+                    'sample_evidence_complete': True, 'sample_ccids': ['123'], 'export_file': f.name,
                     'coverage': {'first_create_7d': coverage, 'colleague_view_14d': coverage}}
             adapted = prepare_outcomes({'sites': [site]})['sites'][0]
+            self.assertFalse(adapted['events'][0]['real_user_create'])
             records, unknown = calculate(adapted, adapted['events'], instant('2026-02-01T00:00:00Z'))
             self.assertEqual([x['properties']['welcome_converted'] for x in records], [1, 1])
             self.assertEqual(unknown, [])

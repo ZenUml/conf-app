@@ -22,7 +22,7 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(len(calculate(cohort(), [], datetime(2026, 1, 5, tzinfo=timezone.utc))[1]), 2)
 
     def test_same_diagram_different_person(self):
-        events = [event('macro_create_succeeded', '2026-01-05T00:00:00Z', real_user_create=True),
+        events = [event('macro_create_succeeded', '2026-01-05T00:00:00Z', surface='editor', real_user_create=True),
                   event('macro_viewed', '2026-01-06T00:00:00Z', user='b', surface='viewer')]
         results, _ = calculate(cohort(), events, NOW)
         self.assertEqual([r['properties']['welcome_converted'] for r in results], [1, 1])
@@ -36,6 +36,34 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(len(calculate(cohort(), [create], NOW)[1]), 2)
         site = cohort(); site['coverage']['colleague_view_14d']['complete'] = False
         self.assertEqual(calculate(site, [], NOW)[1][0]['reason'], 'incomplete_export')
+
+    def test_surface_unknown_is_not_zero_or_create(self):
+        for surface in (None, '', ' ', 'other'):
+            c = event('macro_create_succeeded', '2026-01-05T00:00:00Z', surface=surface, real_user_create=True)
+            results, unknown = calculate(cohort(), [c], NOW)
+            self.assertEqual(results, [])
+            self.assertEqual([u['reason'] for u in unknown], ['create_surface_unknown'] * 2)
+            c['surface'] = 'editor'
+            v = event('macro_viewed', '2026-01-06T00:00:00Z', user='b', surface=surface)
+            results, unknown = calculate(cohort(), [c, v], NOW)
+            self.assertEqual([r['properties']['welcome_window'] for r in results], ['first_create_7d'])
+            self.assertEqual(unknown[0]['reason'], 'view_evidence_incomplete')
+
+    def test_positive_survives_unrelated_incomplete_view(self):
+        c = event('macro_create_succeeded', '2026-01-05T00:00:00Z', ccid=42, surface='editor', real_user_create=True)
+        good = event('macro_viewed', '2026-01-06T00:00:00Z', user='b', ccid='42', surface='viewer')
+        bad = event('macro_viewed', '2026-01-07T00:00:00Z', user=None, ccid=None, surface='viewer')
+        records, unknown = calculate(cohort(), [c, good, bad], NOW)
+        self.assertEqual([r['properties']['welcome_converted'] for r in records], [1, 1])
+        self.assertEqual(unknown, [])
+        records, unknown = calculate(cohort(), [c, bad], NOW)
+        self.assertEqual(unknown[0]['reason'], 'view_evidence_incomplete')
+
+    def test_invalid_id_does_not_join(self):
+        for value in (True, 4.2, '', '   ', None):
+            c = event('macro_create_succeeded', '2026-01-05T00:00:00Z', ccid=value, surface='editor', real_user_create=True)
+            _, unknown = calculate(cohort(), [c], NOW)
+            self.assertEqual(unknown[0]['reason'], 'create_identity_missing')
 
     def test_identity_stable_and_site_scoped(self):
         records, _ = calculate(cohort(), [], NOW)

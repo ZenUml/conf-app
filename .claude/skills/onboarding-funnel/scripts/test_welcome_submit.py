@@ -15,6 +15,24 @@ class Submission(unittest.TestCase):
         bad = copy.deepcopy(result); bad['sites'][0]['records'].append(copy.deepcopy(records[0]))
         with self.assertRaises(ValueError): records_for(bad)
 
+    def test_duplicate_sites_windows_arms_and_unknown_conflicts(self):
+        records, _ = calculate(cohort(), [], NOW)
+        doc = {'dry_run': True, 'sites': [{'site': 'example', 'records': records, 'unknown': []}]}
+        bad = copy.deepcopy(doc)
+        bad['sites'].append(copy.deepcopy(bad['sites'][0]))
+        with self.assertRaisesRegex(ValueError, 'duplicate site'): records_for(bad)
+        bad = copy.deepcopy(doc)
+        duplicate = copy.deepcopy(bad['sites'][0]['records'][0])
+        duplicate['properties']['$insert_id'] = 'wo-' + 'a' * 32
+        bad['sites'][0]['records'].append(duplicate)
+        with self.assertRaisesRegex(ValueError, 'duplicate window'): records_for(bad)
+        bad = copy.deepcopy(doc)
+        bad['sites'][0]['records'][1]['properties']['welcome_arm'] = 'welcome'
+        with self.assertRaisesRegex(ValueError, 'conflicting arms'): records_for(bad)
+        bad = copy.deepcopy(doc)
+        bad['sites'][0]['unknown'] = [{'window': 'first_create_7d', 'reason': 'incomplete'}]
+        with self.assertRaisesRegex(ValueError, 'conflicting unknown'): records_for(bad)
+
 
 class ImportResponse(unittest.TestCase):
     def test_strict_response_and_partial_failure(self):

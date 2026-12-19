@@ -945,6 +945,16 @@ export type AnalyticsProperties = {
   // app_page_action_clicked `getting_started_toggle` / `help_toggle`: the
   // section is open after the click.
   is_expanded?: boolean;
+  // App page A/B test (src/utils/appPageExperiment.ts). `app_page_arm` is the
+  // half the site is assigned to by its cloudId, on every Lite and Full event
+  // (so downstream conversions split by it too), whether or not the test runs
+  // for the site. `is_app_page_experiment_on` (app_page_* events on the Apps
+  // page) says whether it ran on this load: the flag app-page-workspace-enabled
+  // was on for the site and no dev override applied. Compare new_page vs
+  // old_page among rows with is_app_page_experiment_on = true; the page that
+  // actually rendered is `app_page_layout`.
+  app_page_arm?: 'new_page' | 'old_page';
+  is_app_page_experiment_on?: boolean;
   // app_page_* events: the site's Lite usage when the page loaded.
   // 'no_limit' on Full; 'unknown' when the usage lookup failed or was slow.
   usage_state?: 'over_limit' | 'within_limit' | 'no_limit' | 'unknown';

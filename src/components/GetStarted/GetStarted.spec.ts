@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 vi.mock('@/utils/window', () => ({ trackEvent: vi.fn() }))
-vi.mock('@/model/globals/forgeGlobal', () => ({ openUrl: vi.fn() }))
+vi.mock('@/model/globals/forgeGlobal', () => ({ default: { forgeContext: { cloudId: 'cloud-a' } }, openUrl: vi.fn() }))
 const tracker = { setFacts: vi.fn(), viewed: vi.fn(), sectionShown: vi.fn(), actionClicked: vi.fn() }
 const observeAppPageSections = vi.fn((_root: HTMLElement, _cb: (s: string) => void) => () => {})
 vi.mock('@/utils/analytics/appPage', () => ({
@@ -15,6 +15,7 @@ import { trackEvent } from '@/utils/window'
 import { openUrl } from '@/model/globals/forgeGlobal'
 import { createAppPageTracker, trackAppPageViewed } from '@/utils/analytics/appPage'
 import GetStarted from './GetStarted.vue'
+import { appPageArm } from '@/utils/appPageArm'
 
 describe('GetStarted analytics', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -49,7 +50,7 @@ describe('GetStarted analytics', () => {
   it('keeps the legacy docs event, and the never-bound create methods are gone', async () => {
     const w = mount(GetStarted)
     await w.findAll('a').find((a) => a.text().includes('View Documentation'))!.trigger('click')
-    expect(trackEvent).toHaveBeenCalledWith('', 'get_started_view_docs', 'forge_get_started')
+    expect(trackEvent).toHaveBeenCalledWith('', 'get_started_view_docs', 'forge_get_started', { app_page_arm: appPageArm('cloud-a') })
     expect((w.vm as any).createSequenceDiagram).toBeUndefined()
     expect((w.vm as any).createFirstDiagram).toBeUndefined()
   })

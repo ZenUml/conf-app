@@ -15,6 +15,7 @@ import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface
 import { decideSample, isStoppedInPreviewBuild } from "./eventSampling";
 import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
+import { currentAppPageArm } from "@/utils/appPageArm";
 import {
   isNovemberReplayBudgetActive,
   isOctoberReplayBudgetActive,
@@ -601,6 +602,18 @@ interface TrackTransportOptions {
   send_immediately: true;
 }
 
+// The app page A/B half of this site (utils/appPageExperiment.ts), on every
+// Lite and Full event, so conversions that happen elsewhere (a macro created
+// in the editor, a Bundle checkout) split by the half too. A pure function of
+// the cloudId: no lookup, and the same on every iframe of the site.
+function appPageArmProps(callerProps: AnalyticsProperties): Pick<AnalyticsProperties, "app_page_arm"> {
+  if (callerProps.app_page_arm) return { app_page_arm: callerProps.app_page_arm };
+  const product = normalizeProductType(import.meta.env.PRODUCT_TYPE);
+  if (product !== "lite" && product !== "full") return {};
+  const arm = currentAppPageArm();
+  return arm ? { app_page_arm: arm } : {};
+}
+
 export async function _awaitableTrackAnalyticsEvent(
   eventName: AnalyticsEventName,
   callerProps: AnalyticsProperties,
@@ -640,6 +653,7 @@ export async function _awaitableTrackAnalyticsEvent(
         callerProps.confluence_space ?? getSpaceKey() ?? "unknown_space",
       macro_uuid: callerProps.macro_uuid ?? (await _getMacroUuid()),
       product_type: callerProps.product_type ?? normalizeProductType(import.meta.env.PRODUCT_TYPE),
+      ...appPageArmProps(callerProps),
       environment_type:
         callerProps.environment_type ??
         forgeGlobal.forgeContext?.environmentType ??

@@ -18,6 +18,7 @@ import {
 import { getSessionReplayConfig } from "./sessionReplayFlags";
 import { startClarityReplay } from "./clarityReplay";
 import { normalizeProductType } from "./productType";
+import { appPageArm } from "@/utils/appPageArm";
 import { getCurrentPageMarkers } from "./demoPageStatus";
 import { EVENT_SAMPLE_RATES } from "./eventSampling";
 import type { AnalyticsProperties } from "./types";
@@ -132,6 +133,19 @@ describe("trackAnalyticsEvent — identity resolution", () => {
       expect.objectContaining({
         product_type: normalizeProductType(import.meta.env.PRODUCT_TYPE),
       })
+    );
+  });
+
+  it("stamps the site's app page A/B half on Lite and Full events, so conversions split by it", async () => {
+    // @ts-ignore
+    window.globals = mockGlobals;
+    vi.mocked(forgeGlobal).forgeContext = { localId: "macro-abc", cloudId: "cloud-a" } as any;
+
+    await _awaitableTrackAnalyticsEvent("viewer_source_opened", { feature_area: "macro", surface: "viewer" });
+
+    expect(mixpanel.track).toHaveBeenCalledWith(
+      "viewer_source_opened",
+      expect.objectContaining({ app_page_arm: appPageArm("cloud-a") })
     );
   });
 

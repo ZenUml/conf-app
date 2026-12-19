@@ -6,6 +6,7 @@ import { getPlanUsage, type PlanUsage } from '@/apis/planUsage'
 import { isViewerSiteAdmin } from '@/utils/siteAdmin'
 import { withDeadline } from '@/lib/withTimeout'
 import { trackAnalyticsEvent } from './trackAnalyticsEvent'
+import { currentAppPageAssignment } from '@/utils/appPageExperiment'
 import type { AnalyticsProperties } from './types'
 
 /**
@@ -147,6 +148,14 @@ export interface AppPageTracker {
   actionClicked(action: AppPageAction, section: AppPageSection, extra?: Partial<AnalyticsProperties>): void
 }
 
+// Whether the A/B test ran for this site on this load (the flag was on and no
+// override). Omitted on the admin Get Started page, which never takes part.
+// The half itself, `app_page_arm`, is added to every event in trackAnalyticsEvent.
+function experimentProps(): Partial<AnalyticsProperties> {
+  const assignment = currentAppPageAssignment()
+  return assignment ? { is_app_page_experiment_on: assignment.experimentOn } : {}
+}
+
 export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLayout): AppPageTracker {
   let facts: AppPageFacts | null = null
   let viewedSent = false
@@ -162,6 +171,7 @@ export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLay
       surface: surface === 'apps_page' ? 'dashboard' : 'get_started',
       entry_point_surface: surface,
       app_page_layout: layout,
+      ...experimentProps(),
       ...(facts
         ? {
             usage_state: facts.usageState,

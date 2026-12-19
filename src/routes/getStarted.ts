@@ -4,6 +4,7 @@ import { trackEvent } from '@/utils/window';
 import globals from '@/model/globals';
 import { trackEntryPointExposed } from '@/utils/analytics/entryPointExposed';
 import { currentAppPageSurface } from '@/utils/analytics/appPage';
+import { isAppPageWorkspaceEnabled } from '@/apis/aiTitleFeatureFlag';
 
 export async function handleGetStartedRoute() {
   try {
@@ -24,8 +25,16 @@ export async function handleGetStartedRoute() {
       version: '2025.04'
     });
     
+    // The Apps-menu page of Lite and Full shows the redesigned page behind
+    // app-page-workspace-enabled (off by default). The admin Get Started page
+    // keeps the onboarding page. Bounded wait; any failure shows the old page.
+    const product = import.meta.env.PRODUCT_TYPE;
+    const workspace = surface === 'apps_page' && (product === 'lite' || product === 'full')
+      && await isAppPageWorkspaceEnabled().catch(() => false);
+    const root = workspace ? (await import('@/components/AppPage/AppPage.vue')).default : GetStarted;
+
     // Create and mount the Vue app
-    const app = createApp(GetStarted);
+    const app = createApp(root);
     
     // Mount to the app container
     const container = document.getElementById('app');

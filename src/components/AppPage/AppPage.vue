@@ -407,6 +407,11 @@ function onMcpCopied(target: AgentLinkMcpCopyTarget, ok: boolean, client: McpCli
    dialog is pushed down to the button by the overlay's top padding. */
 .mcp-layer { position: fixed; inset: 0; z-index: 10; }
 .mcp-layer :deep(.connect-mcp-overlay) { padding-top: var(--mcp-top); background: rgba(9, 30, 66, 0.54); }
+/* Wider than the macro's own 520px dialog: the page has the room, and at 720px
+   the `claude mcp add` command, the server URL and the client tabs fit on one
+   line each. Narrow iframes keep 16px on each side. Scoped here, so the viewer's
+   dialog is unchanged. */
+.mcp-layer :deep(.connect-mcp-dialog) { width: min(720px, calc(100% - 32px)); }
 @media (prefers-reduced-motion: reduce) { .disclosure__chev { transition: none; } }
 
 /* Narrow: one column, in the order of the 375 frame (usage, create, recent, AI). */

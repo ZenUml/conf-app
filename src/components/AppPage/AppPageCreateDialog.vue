@@ -132,7 +132,7 @@ function close(source: CreateDialogCloseSource) {
 .overlay { position: fixed; inset: 0; background: rgba(9, 30, 66, 0.54); z-index: 10; }
 .dialog {
   position: absolute; left: 50%; transform: translateX(-50%);
-  width: min(600px, calc(100% - 32px)); box-sizing: border-box;
+  width: min(680px, calc(100% - 32px)); box-sizing: border-box;
   background: #fff; border-radius: 8px; padding: 24px; box-shadow: 0 8px 24px rgba(9, 30, 66, 0.25);
 }
 .dialog__head { display: flex; justify-content: space-between; align-items: center; }

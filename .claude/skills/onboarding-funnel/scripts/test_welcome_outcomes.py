@@ -40,6 +40,7 @@ class Outcomes(unittest.TestCase):
     def test_identity_stable_and_site_scoped(self):
         records, _ = calculate(cohort(), [], NOW)
         self.assertEqual(records[0]['properties']['distinct_id'], 'site:example.atlassian.net')
+        self.assertEqual(records[0]['properties']['client_domain'], 'example')
         self.assertEqual(records, calculate(cohort(), [], NOW)[0])
         self.assertNotEqual(records[0]['properties']['$insert_id'], records[1]['properties']['$insert_id'])
 

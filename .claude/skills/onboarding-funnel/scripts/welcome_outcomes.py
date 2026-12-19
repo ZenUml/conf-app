@@ -78,7 +78,7 @@ def calculate(site, events, now):
         key = f"{EXPERIMENT}|{site['installation_id']}|{window}"
         insert_id = 'wo-' + hashlib.sha256(key.encode()).hexdigest()[:32]
         results.append({'event': 'welcome_site_outcome', 'properties': {
-            'distinct_id': 'site:' + host, '$insert_id': insert_id,
+            'distinct_id': 'site:' + host, 'client_domain': host.removesuffix('.atlassian.net'), '$insert_id': insert_id,
             'time': int(end.timestamp()), 'welcome_experiment': EXPERIMENT,
             'welcome_arm': site['arm'], 'welcome_window': window,
             'welcome_converted': int(converted), 'product_type': 'lite'}})

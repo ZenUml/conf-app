@@ -19,6 +19,7 @@ def records_for(document):
         for row in site['records']:
             p = row['properties']
             if (row['event'] != 'welcome_site_outcome' or p['distinct_id'] != 'site:' + host
+                    or p['client_domain'] != host.removesuffix('.atlassian.net')
                     or p['welcome_experiment'] != EXPERIMENT or p['welcome_arm'] not in ('welcome', 'control')
                     or p['welcome_window'] not in ('first_create_7d', 'colleague_view_14d')
                     or type(p['welcome_converted']) is not int or p['welcome_converted'] not in (0, 1)
@@ -27,7 +28,7 @@ def records_for(document):
             key = p['$insert_id']
             if not isinstance(key, str) or not key.startswith('wo-') or len(key) != 35 or key in keys:
                 raise ValueError('invalid or duplicate insert id')
-            if set(p) != {'distinct_id', '$insert_id', 'time', 'welcome_experiment', 'welcome_arm',
+            if set(p) != {'distinct_id', 'client_domain', '$insert_id', 'time', 'welcome_experiment', 'welcome_arm',
                           'welcome_window', 'welcome_converted', 'product_type'}:
                 raise ValueError('unexpected property')
             keys.add(key)

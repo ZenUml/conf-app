@@ -1,6 +1,7 @@
 // src/utils/analytics/types.ts
 
 import type { ProductType } from "./productType";
+import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
   FeatureArea,
   TitleDraftLookupStatus,
@@ -926,6 +927,37 @@ export type AnalyticsProperties = {
   exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
   // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
   exposure_cycle_start?: string;
+  // app_page_* events (src/utils/analytics/appPage.ts). The entry is
+  // `entry_point_surface` ('apps_page' | 'admin_get_started'); the variant is
+  // `product_type`. `app_page_layout` names the design that rendered.
+  app_page_layout?: 'get_started' | 'workspace';
+  // app_page_section_shown / app_page_action_clicked: the section scrolled
+  // into view, or the section the clicked control sits in.
+  app_page_section?: AppPageSection;
+  // app_page_action_clicked: which control.
+  app_page_action?: AppPageAction;
+  // app_page_action_clicked on the recent-diagrams card: which tab
+  // ('mine' = the viewer contributed; 'site' = anything the viewer can read).
+  // Also on app_page_section_shown for `recent`: the tab it opened on.
+  recent_tab?: 'mine' | 'site';
+  // app_page_action_clicked `create_dialog_closed`: how the create dialog closed.
+  create_dialog_close_source?: 'done' | 'close_button' | 'escape' | 'overlay';
+  // app_page_action_clicked `getting_started_toggle` / `help_toggle`: the
+  // section is open after the click.
+  is_expanded?: boolean;
+  // app_page_* events: the site's Lite usage when the page loaded.
+  // 'no_limit' on Full; 'unknown' when the usage lookup failed or was slow.
+  usage_state?: 'over_limit' | 'within_limit' | 'no_limit' | 'unknown';
+  // app_page_* events (Lite): spaces over the per-space limit, and the site's
+  // stored diagram total, from /api/plan-usage. Omitted when unknown.
+  over_limit_space_count?: number;
+  site_macro_count?: number;
+  // app_page_* events and plan_usage_viewed: the viewer is in a site or
+  // Confluence admin group (src/utils/siteAdmin.ts). Omitted when unknown.
+  is_site_admin?: boolean;
+  // app_page_* events: the viewer contributed to at least one diagram on this
+  // site (CQL `contributor = currentUser()`). Omitted when unknown.
+  has_own_diagrams?: boolean;
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';

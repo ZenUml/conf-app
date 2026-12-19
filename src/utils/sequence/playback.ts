@@ -49,9 +49,11 @@ export function stepLabel(step: HTMLElement | undefined): string {
   const message = directChild(step, 'message');
   const name = message?.querySelector('.name');
   const text = (name?.textContent ?? message?.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const from = step.dataset.source ?? step.dataset.origin ?? '';
-  const to = step.dataset.target ?? step.dataset.to ?? '';
-  const route = from && to ? `${from} → ${to}` : '';
+  // Core names the implicit caller of a first message `_STARTER_`; it has no label.
+  const shown = (name: string | undefined) => (name && name !== '_STARTER_' ? name : '');
+  const from = shown(step.dataset.source ?? step.dataset.origin);
+  const to = shown(step.dataset.target ?? step.dataset.to);
+  const route = from && to ? `${from} → ${to}` : to ? `→ ${to}` : '';
   return [route, text].filter(Boolean).join(': ');
 }
 

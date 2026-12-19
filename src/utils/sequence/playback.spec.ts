@@ -58,6 +58,14 @@ describe('sequence playback', () => {
     expect(root.hasAttribute(PLAYBACK_ACTIVE_ATTR)).toBe(false);
   });
 
+  it('leaves out the implicit starter participant', () => {
+    const step = document.createElement('div');
+    step.dataset.source = '_STARTER_';
+    step.dataset.target = 'Client';
+    step.innerHTML = '<div class="message"><div class="name">createOrder()</div></div>';
+    expect(stepLabel(step)).toBe('→ Client: createOrder()');
+  });
+
   it('computes step state', () => {
     expect([0, 1, 2].map((i) => stepState(i, 1))).toEqual(['done', 'current', 'future']);
   });

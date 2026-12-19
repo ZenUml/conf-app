@@ -10,11 +10,20 @@
  * - `clarity.identify(accountId)` names the session by the viewer's Atlassian
  *   account id (an opaque id, not a name or email). The Clarity SDK hashes it
  *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
- *   the raw account id and hashes it to match. No friendly name and no site URL
- *   is sent (only the subdomain tag below). Anonymous viewers (no account id) stay unidentified.
- * - Custom tags (clarityTags.ts) name the variant, surface, diagram type,
- *   release and the site's atlassian.net subdomain (`client_domain`, the same
- *   value Mixpanel carries), never a user id, title or diagram content.
+ *   the raw account id and hashes it to match. No name or email is sent.
+ *   Anonymous viewers (no account id) stay unidentified.
+ * - Each recording is labelled (custom tags, clarityTags.ts) with the app
+ *   variant (`product_type`), the app screen (`mode`, plus `surface` and
+ *   `moduleKey`), the diagram type (`macro_type`), whether the site is ours
+ *   (`site_type`), the Confluence site's atlassian.net subdomain
+ *   (`client_domain`, e.g. `acme`) and the release (`app_version`). Labels never
+ *   hold a user id, page title, diagram content or full URL. Drop
+ *   `client_domain` with CLARITY_SEND_CLIENT_DOMAIN below.
+ * - Clarity's own page metadata also carries the Confluence site origin
+ *   (e.g. https://acme.atlassian.net/) as the iframe's referrer, and the
+ *   iframe URL (the Atlassian CDN address, whose Forge context names the site
+ *   hostname). No page path or page title reaches it: the recorded document is
+ *   the app iframe, titled "ZenUML Forge Addon".
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.
@@ -45,8 +54,8 @@ import {
 import { normalizeProductType } from "./productType";
 
 // Whether recordings carry the `client_domain` tag (the site's atlassian.net
-// subdomain). Pending an owner decision against the Marketplace privacy text,
-// which says no site URL is sent; set to false to stop sending it.
+// subdomain). Kept by owner decision (2026-12-19); the Marketplace Privacy &
+// Security text must name it before a release sends it. False stops it.
 export const CLARITY_SEND_CLIENT_DOMAIN = true;
 
 const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);

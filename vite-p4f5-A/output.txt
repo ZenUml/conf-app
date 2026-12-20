@@ -1,0 +1,18 @@
+BEFORE
+forge-console { vite: '8.0.12', rolldown: '1.0.0' }
+local-crm { vite: '8.0.12', rolldown: '1.0.0' }
+✖ forge-console uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (3.220875ms)
+✖ local-crm uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (0.349208ms)
+{"info":0,"low":39,"moderate":173,"high":122,"critical":8}
+
+AFTER
+forge-console { vite: '8.3.8', rolldown: '1.2.19' }
+local-crm { vite: '8.3.8', rolldown: '1.2.19' }
+✔ forge-console uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (2.572ms)
+✔ local-crm uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (0.278959ms)
+{"info":0,"low":38,"moderate":168,"high":121,"critical":7}
+
+✓ built in 222ms
+✓ built in 181ms
+      Tests  29 passed (29)
+No test files found, exiting with code 1

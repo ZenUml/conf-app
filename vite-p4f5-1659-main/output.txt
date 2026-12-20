@@ -1,0 +1,34 @@
+BEFORE   main f15ff3a16   |   same five installed-version checks
+. { vitest: '2.1.9', vite: '5.4.21' }
+forge-console { vitest: '2.1.9', vite: '5.4.21' }
+local-crm { vitest: '2.1.9', vite: '5.4.21' }
+ℹ pass 2
+ℹ fail 3
+{"info":0,"low":38,"moderate":168,"high":121,"critical":7}
+
+AFTER    #1659 55c78c05a   |   frozen workspace lock
+forge-console { vite: '8.3.8', rolldown: '1.2.19' }
+local-crm { vite: '8.3.8', rolldown: '1.2.19' }
+. { vitest: '3.2.7', vite: '7.3.8' }
+forge-console { vitest: '3.2.7', vite: '7.3.8' }
+local-crm { vitest: '3.2.7', vite: '7.3.8' }
+ℹ pass 5
+ℹ fail 0
+{"info":0,"low":36,"moderate":155,"high":119,"critical":3}
+
+pnpm test:unit    |    shards 1 to 4, one worker
+      Tests  2227 passed (2227)
+      Tests  2834 passed | 3 skipped (2837)
+      Tests  3630 passed (3630)
+      Tests  3451 passed (3451)
+
+core-bench    |    independent audits, Vite 5.4.21 then 6.4.6
+{"info":0,"low":1,"moderate":7,"high":1,"critical":1}
+{"info":0,"low":0,"moderate":0,"high":0,"critical":0}
+diagrams tested: 3
+identical output: 3/3
+
+Identical read-only traces on both versions    |    v=new, t=65s
+stop await z.render ["plantuml-wrapper",[]]
+stop await z.render ["block-comment",["plantuml-wrapper"]]
+sample 45000 { children: 2, done: false, output: false }

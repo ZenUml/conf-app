@@ -1,0 +1,9 @@
+stop await z.render ["plantuml-wrapper",[]]
+parser: line 3:0 no viable alternative at input 'method()\n@enduml'
+parser: line 3:0 extraneous input '@enduml' expecting <EOF>
+stop const html = ["plantuml-wrapper",[]]
+stop await z.render ["block-comment",["plantuml-wrapper"]]
+parser: line 1:0 mismatched input '/' expecting {<EOF>, TITLE, '<<', '[', '<', '{', 'true', 'false
+sample 5000 { children: 2, done: false, output: false }
+sample 15000 { children: 2, done: false, output: false }
+sample 45000 { children: 2, done: false, output: false }

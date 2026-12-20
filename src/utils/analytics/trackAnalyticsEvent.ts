@@ -54,6 +54,11 @@ const DEMO_PAGE_TELEMETRY_TIMED_OUT = Symbol("demo_page_telemetry_timed_out");
 // hundred ms) so ordinary iframes keep their flag-driven replay, and well below
 // the point where an iframe is likely to be torn down.
 export const SESSION_REPLAY_CONFIG_TIMEOUT_MS = 3000;
+// The app's own page (Apps menu) and the admin Get Started page wait less:
+// their first events are the A/B test's denominator, sent in the first second
+// of a visit, and a visitor who leaves for Plan and usage within 3 s used to
+// take them along (2026-12-20). A late flag only costs that iframe its replay.
+export const APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS = 500;
 const SESSION_REPLAY_CONFIG_TIMED_OUT = Symbol("session_replay_config_timed_out");
 const REPLAY_OFF = { percent: 0, source: "off" as const };
 // Distinct from REPLAY_OFF so session_replay_source separates "the flag said
@@ -65,14 +70,14 @@ const REPLAY_TIMEOUT = { percent: 0, source: "timeout" as const };
 // with source 'timeout', and the timer is
 // cleared on every path. If the real answer arrives after the timeout it is
 // ignored (no re-init), so replay for that iframe stays off.
-async function _resolveSessionReplayConfig(): Promise<{
+async function _resolveSessionReplayConfig(timeoutMs: number = SESSION_REPLAY_CONFIG_TIMEOUT_MS): Promise<{
   config: Awaited<ReturnType<typeof getSessionReplayConfig>>;
   timedOut: boolean;
 }> {
   try {
     const config = await withDeadline(
       getSessionReplayConfig(),
-      SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+      timeoutMs,
       SESSION_REPLAY_CONFIG_TIMED_OUT,
     );
     if (config === SESSION_REPLAY_CONFIG_TIMED_OUT) {
@@ -301,6 +306,30 @@ function _startExplicitReplay(
   }
 }
 
+// mixpanel-browser sends its queued batch with sendBeacon when the document
+// turns hidden, and on `pagehide` only when the page goes into the back/forward
+// cache (ev.persisted). A Forge iframe that Confluence removes (the user opens
+// another page or app) can unload without either, and its last ~5 s of queued
+// events stayed in localStorage until that iframe origin loaded again. Flush on
+// every pagehide too. Best-effort: the batcher is internal API, so any shape
+// change makes this a no-op rather than an error.
+let _pageHideFlushInstalled = false;
+function _flushQueueOnPageHide(): void {
+  if (_pageHideFlushInstalled || typeof window === "undefined") return;
+  _pageHideFlushInstalled = true;
+  const flush = () => {
+    try {
+      (mixpanel as any).request_batchers?.events?.flush?.({ unloading: true });
+    } catch {
+      // telemetry only
+    }
+  };
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
+}
+
 function _initMixpanel(): Promise<void> {
   if (!_initPromise) {
     const startedAt = performance.now();
@@ -347,6 +376,11 @@ function _initMixpanel(): Promise<void> {
         forgeContext?.extension?.modal?.macroMode === "title-draft";
       const isFeedbackDialog =
         forgeContext?.extension?.modal?.macroMode === "feedback";
+      const extensionType = forgeContext?.extension?.type;
+      const isAppPage =
+        (extensionType === "confluence:globalPage" && !isPlanUsagePage) ||
+        extensionType === "confluence:globalSettings";
+      const replayTimeoutMs = isAppPage ? APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS : SESSION_REPLAY_CONFIG_TIMEOUT_MS;
       let replayConfigTimedOut = false;
       // NOTE (#707): this short-circuit runs before _resolveSessionReplayConfig,
       // so the bounded flag wait below is inactive while the October budget
@@ -368,7 +402,7 @@ function _initMixpanel(): Promise<void> {
         ? { percent: 100, source: "plan_usage_page" as const }
         : isFullscreen
         ? _fullscreenReplayConfig()
-        : await _resolveSessionReplayConfig().then((resolved) => {
+        : await _resolveSessionReplayConfig(replayTimeoutMs).then((resolved) => {
             replayConfigTimedOut = resolved.timedOut;
             return resolved.config;
           });
@@ -394,6 +428,7 @@ function _initMixpanel(): Promise<void> {
         recorder_src: MIXPANEL_RECORDER_SRC,
       });
       mixpanel.register({ analytics_init_ms: performance.now() - startedAt });
+      _flushQueueOnPageHide();
       // Stamp every event with the resolved rate + why, so the throttle and
       // targeting can be confirmed live in Mixpanel.
       mixpanel.register({
@@ -416,7 +451,7 @@ function _initMixpanel(): Promise<void> {
           surface: "iframe_bootstrap",
           module_key: moduleKey,
           reason: "session_replay_config_timeout",
-          timeout_ms: SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+          timeout_ms: replayTimeoutMs,
         });
       }
     })();
@@ -809,6 +844,7 @@ export async function registerAnalyticsSuperProperties(
 
 export function _resetForTesting(): void {
   _initPromise = null;
+  _pageHideFlushInstalled = false;
   _identified = false;
   _authoringReplayDraw = null;
   _firstAuthoringReplayStarted = false;

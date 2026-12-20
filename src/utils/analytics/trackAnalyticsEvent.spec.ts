@@ -11,6 +11,7 @@ import {
   _resetForTesting,
   startClarityReplayFor,
   SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+  APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS,
   trackAnalyticsEvent,
   trackAnalyticsEventBeforeUnload,
   trackBeforeCommit,
@@ -36,6 +37,7 @@ vi.mock("./mixpanelClient", () => ({
     start_session_recording: vi.fn(),
     stop_session_recording: vi.fn(),
     get_session_recording_properties: vi.fn(),
+    request_batchers: { events: { flush: vi.fn() } },
   },
 }));
 
@@ -268,6 +270,32 @@ describe("trackAnalyticsEvent", () => {
     expect(mixpanel.register).toHaveBeenCalledWith(expect.objectContaining({
       session_replay_percent: 100, session_replay_source: 'feedback_dialog',
     }));
+  });
+
+  it('on the app page, waits at most APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS for the replay flag, then sends the event', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.mocked(forgeGlobal).forgeContext = { localId: 'app-page', moduleKey: 'zenuml-dashboard-page', extension: { type: 'confluence:globalPage' } } as any;
+    vi.mocked(getSessionReplayConfig).mockImplementation(() => new Promise(() => {}));
+    const sent = _awaitableTrackAnalyticsEvent('app_page_viewed', { feature_area: 'app_page', surface: 'dashboard' });
+    await vi.advanceTimersByTimeAsync(APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS);
+    await sent;
+    vi.useRealTimers();
+    expect(APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS).toBeLessThan(SESSION_REPLAY_CONFIG_TIMEOUT_MS);
+    expect(mixpanel.track).toHaveBeenCalledWith('app_page_viewed', expect.objectContaining({ surface: 'dashboard' }));
+    expect(mixpanel.register).toHaveBeenCalledWith(expect.objectContaining({ session_replay_source: 'timeout' }));
+  });
+
+  it('flushes the queued batch with sendBeacon on every pagehide and when the iframe turns hidden', async () => {
+    await _awaitableTrackAnalyticsEvent('viewer_source_opened', viewerEventProperties);
+    const flush = (mixpanel as any).request_batchers.events.flush as ReturnType<typeof vi.fn>;
+    flush.mockClear();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(flush).toHaveBeenCalledWith({ unloading: true });
+    flush.mockClear();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(flush).toHaveBeenCalledWith({ unloading: true });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   });
 
   it('points the async replay recorder at our bundled copy', async () => {

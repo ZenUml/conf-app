@@ -1,0 +1,25 @@
+BEFORE  |  Vitest dependency paths
+. { vitest: '2.1.9', vite: '5.4.21' }
+forge-console { vitest: '2.1.9', vite: '5.4.21' }
+local-crm { vitest: '2.1.9', vite: '5.4.21' }
+✖ . Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (3.086333ms)
+✖ forge-console Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (0.639125ms)
+✖ local-crm Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (0.278667ms)
+{"info":0,"low":38,"moderate":168,"high":121,"critical":7}
+
+AFTER   |  combined installed dependency checks
+forge-console { vite: '8.3.8', rolldown: '1.2.19' }
+local-crm { vite: '8.3.8', rolldown: '1.2.19' }
+✔ forge-console uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (2.274959ms)
+✔ local-crm uses patched Vite and Rolldown (GHSA-p4f5-76q4-ffq7) (0.307958ms)
+. { vitest: '3.2.7', vite: '7.3.8' }
+forge-console { vitest: '3.2.7', vite: '7.3.8' }
+local-crm { vitest: '3.2.7', vite: '7.3.8' }
+✔ . Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (2.419667ms)
+✔ forge-console Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (0.572917ms)
+✔ local-crm Vitest resolves patched Vite (GHSA-p4f5-76q4-ffq7) (0.241542ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+{"info":0,"low":36,"moderate":155,"high":119,"critical":3}

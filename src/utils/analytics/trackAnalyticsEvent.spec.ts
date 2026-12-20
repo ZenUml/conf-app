@@ -668,7 +668,7 @@ describe("trackAnalyticsEvent", () => {
       "diagram_audience_registration_succeeded",
       "png_export_state_changed",
     ] as const)("December 2026: browser %s keeps 10%% of its current 10%% (final 0.01), failures untouched", async (name) => {
-      const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T03:00:00Z"));
+      vi.mocked(Date.now).mockReturnValue(Date.parse("2026-12-10T03:00:00Z"));
       const rnd = vi.spyOn(Math, "random");
       try {
         const props = { feature_area: "diagram_impact", surface: "viewer" } as any;
@@ -690,7 +690,6 @@ describe("trackAnalyticsEvent", () => {
         for (const [, p] of failed) expect(p).not.toHaveProperty("sample_rate");
       } finally {
         rnd.mockRestore();
-        now.mockRestore();
       }
     });
 

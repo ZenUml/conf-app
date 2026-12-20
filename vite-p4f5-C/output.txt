@@ -1,0 +1,24 @@
+BEFORE  |  node check-vite.mjs
+core-bench Vite 5.4.21
+Error: Expected Vite >=6.4.6 <7 for core-bench
+{"info":0,"low":1,"moderate":7,"high":1,"critical":1}
+
+AFTER   |  node check-vite.mjs
+core-bench Vite 6.4.6
+{"info":0,"low":0,"moderate":0,"high":0,"critical":0}
+
+reps=2  n=3  (median across reps)
+
+mode        ver   core      wall_ms   per-diagram median   per-diagram max
+──────────────────────────────────────────────────────────────────────────────
+serial      old   3.47.5        129                  43               49
+serial      new   3.50.1         83                  31               36
+serial      v4    4.2.0          82                  31               36
+concurrent  old   3.47.5        125                  99              110
+concurrent  new   3.50.1         80                  64               69
+concurrent  v4    4.2.0          95                  78               82
+diagrams tested: 3
+identical output: 3/3
+html differs:     0
+threw on 3.50.1 only: 0   threw on 4.2.0 only: 0
+parse errors on 3.50.1 only: 0   on 4.2.0 only: 0

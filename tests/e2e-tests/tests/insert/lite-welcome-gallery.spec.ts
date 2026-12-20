@@ -57,10 +57,25 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
 
   const welcome = await frameWithHeading(page, prefix, 'Welcome to ZenUML Lite');
   await expect(welcome.getByRole('tab', { name: 'Mermaid', selected: true })).toBeVisible();
+  const previewLayout = () => welcome.getByRole('tablist').evaluate(tabs => {
+    const dialog = tabs.closest('section')!;
+    const panelId = tabs.querySelector('[aria-selected="true"]')!.getAttribute('aria-controls')!;
+    const panel = document.getElementById(panelId)!;
+    const row = tabs.getBoundingClientRect();
+    const card = panel.getBoundingClientRect();
+    return {
+      tabTop: row.top, tabHeight: row.height, cardTop: card.top, cardHeight: card.height,
+      dialogHeight: dialog.getBoundingClientRect().height,
+    };
+  });
+  const mermaid = await previewLayout();
   await welcome.getByRole('tab', { name: 'draw.io' }).click();
   await expect(welcome.getByRole('heading', { name: 'Storefront architecture' })).toBeVisible();
+  const drawio = await previewLayout();
   await welcome.getByRole('tab', { name: 'OpenAPI' }).click();
   await expect(welcome.getByRole('heading', { name: 'Order API reference' })).toBeVisible();
+
+  expect({ drawio, openapi: await previewLayout() }).toEqual({ drawio: mermaid, openapi: mermaid });
 
   await welcome.getByRole('button', { name: 'View more diagrams' }).click();
   await page.waitForURL(gallery);

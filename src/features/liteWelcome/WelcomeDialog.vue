@@ -135,5 +135,13 @@ h2 { font-weight: 700; font-size: 20px; letter-spacing: -.02em; line-height: 1.2
 .rule.end { width: 82%; margin: 15px 0 3px; }
 .macro { border: 2px solid #1c6deb; border-radius: 6px; overflow: hidden; }
 .macro header { display: flex; justify-content: space-between; color: #0754a3; font-size: 13px; font-weight: 700; background: #e8f1fd; padding: 5px 8px; }
-.macro-body { padding: 7px; min-height: 106px; display: grid; align-content: center; }
+/* Reserve the same 420 × 118 drawing area for both SVG previews and the API rows. */
+.macro-body {
+  box-sizing: content-box;
+  aspect-ratio: 420 / 118;
+  padding: 7px;
+  min-height: 106px;
+  display: grid;
+  align-content: center;
+}
 </style>

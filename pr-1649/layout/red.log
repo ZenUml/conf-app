@@ -1,0 +1,41 @@
+Running 1 test using 1 worker
+
+
+
+
+
+  ✘  1 [insert] › tests/insert/lite-welcome-gallery.spec.ts:30:5 › Lite welcome opens every gallery example, returns to the page and stays closed on refresh @test:page-actions @variant:lite @page-banner @modal @route @openapi @feature:lite-welcome @interface:page-banner @interface:welcome-dialog @interface:diagram-gallery @scenario:lite-welcome:page-banner @scenario:lite-welcome:welcome-dialog @scenario:lite-welcome:diagram-gallery (3.0s)
+
+
+  1) [insert] › tests/insert/lite-welcome-gallery.spec.ts:30:5 › Lite welcome opens every gallery example, returns to the page and stays closed on refresh @test:page-actions @variant:lite @page-banner @modal @route @openapi @feature:lite-welcome @interface:page-banner @interface:welcome-dialog @interface:diagram-gallery @scenario:lite-welcome:page-banner @scenario:lite-welcome:welcome-dialog @scenario:lite-welcome:diagram-gallery 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 3
+    + Received  + 3
+
+    @@ -5,12 +5,12 @@
+          "dialogHeight": 460,
+          "tabHeight": 42.5,
+          "tabTop": 69.40625,
+        },
+        "openapi": Object {
+    -     "cardHeight": 277.671875,
+    -     "cardTop": 130.90625,
+    +     "cardHeight": 262.5,
+    +     "cardTop": 138.5,
+          "dialogHeight": 460,
+          "tabHeight": 42.5,
+    -     "tabTop": 69.40625,
+    +     "tabTop": 77,
+        },
+      }
+
+      76 |   await expect(welcome.getByRole('heading', { name: 'Order API reference' })).toBeVisible();
+      77 |
+    > 78 |   expect({ drawio, openapi: await previewLayout() }).toEqual({ drawio: mermaid, openapi: mermaid });
+         |                                                      ^
+      79 |
+      80 |   await welcome.getByRole('button', { name: 'View more diagrams' }).click();
+      81 |   await page.waitForURL(gallery);
+        at tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts:78:54

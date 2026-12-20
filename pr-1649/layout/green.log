@@ -1,0 +1,9 @@
+Running 1 test using 1 worker
+
+
+
+
+
+  ✓  1 [insert] › tests/insert/lite-welcome-gallery.spec.ts:30:5 › Lite welcome opens every gallery example, returns to the page and stays closed on refresh @test:page-actions @variant:lite @page-banner @modal @route @openapi @feature:lite-welcome @interface:page-banner @interface:welcome-dialog @interface:diagram-gallery @scenario:lite-welcome:page-banner @scenario:lite-welcome:welcome-dialog @scenario:lite-welcome:diagram-gallery (4.2s)
+
+  1 passed (4.8s)

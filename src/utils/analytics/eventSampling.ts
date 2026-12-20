@@ -509,6 +509,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "app_page_viewed",
   "app_page_section_shown",
   "app_page_action_clicked",
+  // At most one per app_page_viewed (2026-12-20): the same volume as the view.
+  "app_page_context_loaded",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",

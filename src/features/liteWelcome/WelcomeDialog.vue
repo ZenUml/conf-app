@@ -37,8 +37,8 @@
         <div class="macro">
           <header>{{ previews[tab].macro }}<span aria-hidden="true">✎</span></header>
           <div class="macro-body">
-            <OrderApi v-if="tab === 'openapi'" compact />
-            <ExampleFigure v-else :diagram="tab === 'mermaid' ? welcomeFlowchart : welcomeArchitecture" />
+            <WelcomeOperations v-if="tab === 'openapi'" />
+            <WelcomeFigure v-else :diagram="tab === 'mermaid' ? welcomeFlowchart : welcomeArchitecture" />
           </div>
         </div>
         <div class="rule end" aria-hidden="true"></div>
@@ -49,9 +49,9 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import ExampleFigure from './ExampleFigure.vue'
-import OrderApi from './OrderApi.vue'
-import { welcomeArchitecture, welcomeFlowchart } from './diagrams'
+import WelcomeFigure from './WelcomeFigure.vue'
+import WelcomeOperations from './WelcomeOperations.vue'
+import { welcomeArchitecture, welcomeFlowchart } from './welcomePreviews'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import mermaidLogo from '@/components/InsertHint/logos/mermaid.svg'
 import drawioLogo from '@/components/InsertHint/logos/drawio.svg'

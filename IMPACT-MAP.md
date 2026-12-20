@@ -1245,11 +1245,11 @@
 
 **交互面**：`page-banner` G（已发布页面，现有提示先判定；关闭或未命中不得留空白宿主）；`welcome-dialog` G（默认 Mermaid，手动切换、关闭与图库交接）；`diagram-gallery` ●（来自欢迎可返回原文，Apps 和其他独立入口可直接浏览）。
 
-**契约与边界**：弹窗使用 Forge 站点允许规则、可信 FIT 标识、KV 有效的试点分组和 D1 原子 claim。控制组保留 Insert Hint。图库为只读静态示例，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
+**契约与边界**：弹窗使用 Forge 站点允许规则、可信 FIT 标识、KV 有效的试点分组和 D1 原子 claim。控制组保留 Insert Hint。图库用宏的渲染器读取随包发布的 Mermaid 源码、draw.io XML、ZenUML DSL 和 OpenAPI 规范。缩略图与放大视图共用渲染节点。Swagger UI 禁用试调和远程校验。示例不调用 AI，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
 
 **验收矩阵**：`lite-welcome × page-banner` 测欢迎、控制、未分组、已保存、竞争标签页、异常与其他提示；`lite-welcome × welcome-dialog` 测键盘和鼠标切换、关闭及图库交接；`lite-welcome × diagram-gallery` 测独立进入、放大、OpenAPI、返回及隔日回访。宿主配对回归沿用 `csat × page-banner`、`paywall × page-banner`，Insert Hint 的编辑态回归使用现有 Storybook 和单元测试。Storybook、Forge Tunnel、CI staging 依序记录 UI 证据，FIT/KV/并发等用端点契约测试补充。
 
-**定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，从文档上的欢迎弹窗手动切换到图库，逐一打开六个示例和订单 OpenAPI 文档，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、候选内容和一次 claim，真实平台与后端的验证状态见 PR。
+**定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，从文档上的欢迎弹窗手动切换到图库，逐一验证六张卡片的渲染器输出与放大前后节点身份，检查 Swagger UI 的 GET、POST、路径参数和试调禁用，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、候选内容和一次 claim，真实平台与后端的验证状态见 PR。
 
 ## 跨 Feature 的共同边界
 

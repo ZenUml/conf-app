@@ -9,13 +9,6 @@
       v-for="[x, y, w, h, tone] in diagram.groups" :key="x"
       :x="x" :y="y" :width="w" :height="h" rx="12" :class="tone" opacity=".65"
     />
-    <g v-if="timeline" class="grid">
-      <path d="M5 6H414V190H5Z M76 6V190 M154 6V190 M232 6V190 M310 6V190 M388 6V190 M5 38H414 M5 75H414 M5 112H414 M5 149H414" />
-    </g>
-    <rect
-      v-for="[x, y, width, tone] in diagram.bars" :key="x"
-      :x="x" :y="y" :width="width" :height="timeline ? 16 : 137" rx="3" :class="tone"
-    />
     <path
       v-for="[line, dashed] in diagram.lines" :key="line"
       :d="line" class="connector" :stroke-dasharray="dashed ? '4 3' : undefined" :marker-end="`url(#${marker})`"
@@ -35,9 +28,9 @@
 
 <script setup lang="ts">
 import { useId } from 'vue'
-import type { ExampleDiagram } from './diagrams'
+import type { ExampleDiagram } from './welcomePreviews'
 
-defineProps<{ diagram: ExampleDiagram; timeline?: boolean }>()
+defineProps<{ diagram: ExampleDiagram }>()
 const marker = `gallery-arrow-${useId()}`
 </script>
 
@@ -58,5 +51,4 @@ g:is(.blue, .purple, .green, .gold, .neutral) :is(rect, ellipse, path) {
 }
 g:is(.blue, .purple, .green, .gold, .neutral) text { fill: var(--label); }
 .connector { fill: none; stroke: #647891; stroke-width: 1.7; }
-.grid path { fill: none; stroke: #d5e1e6; stroke-width: 1; }
 </style>

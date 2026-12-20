@@ -1,0 +1,38 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Order API", "version": "1.0", "description": "Read-only example. No requests are sent." },
+  "paths": {
+    "/orders/{id}": {
+      "get": {
+        "tags": ["Orders"], "summary": "Get order",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "example": 42 } }
+        ],
+        "responses": {
+          "200": { "description": "Order found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } }
+        }
+      }
+    },
+    "/orders": {
+      "post": {
+        "tags": ["Orders"], "summary": "Create order",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["productId", "quantity"],
+            "properties": { "productId": { "type": "integer", "example": 7 }, "quantity": { "type": "integer", "example": 1 } }
+          } } }
+        },
+        "responses": {
+          "201": { "description": "Order created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } }
+        }
+      }
+    }
+  },
+  "components": { "schemas": {
+    "Order": { "type": "object", "properties": {
+      "id": { "type": "integer", "example": 42 },
+      "status": { "type": "string", "example": "shipped" }
+    } }
+  } }
+}

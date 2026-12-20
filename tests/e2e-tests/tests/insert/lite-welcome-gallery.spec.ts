@@ -5,8 +5,12 @@ import { PageCreator } from '../../utils/page-creator.js';
 
 const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
 const examples = [
-  'From payment to shipping', 'One login, two apps', 'How store services interact',
-  'Look up an order', 'Order status changes', 'Plan a product release',
+  ['From payment to shipping', 'svg.flowchart .node'],
+  ['One login, two apps', 'svg.flowchart .node'],
+  ['How store services interact', 'svg g[transformOrigin] text'],
+  ['Look up an order', '.sequence-diagram .participant'],
+  ['Order status changes', 'svg.statediagram .node'],
+  ['Plan a product release', 'svg[aria-roledescription="gantt"] .task'],
 ];
 
 test.use({ serviceWorkers: 'block' });
@@ -81,15 +85,27 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   await page.waitForURL(gallery);
   const galleryFrame = await frameWithHeading(page, prefix, 'ZenUML Diagram Gallery');
   await expect(galleryFrame.getByRole('listitem')).toHaveCount(examples.length);
-  for (const title of examples) {
+  for (const [title, output] of examples) {
     const card = galleryFrame.getByRole('button', { name: new RegExp(title) });
+    const drawing = card.locator(output).first();
+    await expect(drawing).toBeVisible({ timeout: 20000 });
+    const originalNode = await drawing.elementHandle();
     await card.click();
     const dialog = galleryFrame.getByRole('dialog', { name: title, exact: true });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('img')).toBeVisible();
+    const enlarged = dialog.locator(output).first();
+    await expect(enlarged).toBeVisible();
+    expect(await enlarged.evaluate((node, original) => node === original, originalNode)).toBe(true);
     if (title === 'Look up an order') {
       await dialog.getByRole('button', { name: 'OpenAPI docs', exact: true }).click();
-      await expect(dialog.getByText('Path parameters', { exact: true })).toBeVisible();
+      const get = dialog.locator('.swagger-ui .opblock-get');
+      await expect(get).toContainText('/orders/{id}');
+      await expect(dialog.locator('.swagger-ui .opblock-post')).toContainText('/orders');
+      await get.locator('.opblock-summary-control').click();
+      await expect(get.locator('.parameters')).toContainText('id');
+      await expect(dialog.getByRole('button', { name: 'Try it out' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Sequence', exact: true }).click();
+      await expect(enlarged).toBeVisible();
     }
     await dialog.getByRole('button', { name: 'Close example', exact: true }).press('Escape');
     await expect(dialog).toBeHidden();

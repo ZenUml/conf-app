@@ -113,7 +113,7 @@ export async function installLocalWelcomeHost(context: BrowserContext, target: T
   await context.route(url => url.origin === target.origin && url.pathname.startsWith(assets + '/') && url.pathname.endsWith('.html'),
     route => route.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html><div id="app"></div>
+      body: `<!doctype html><base href="/"><div id="app"></div>
         <script>
           const gallery = location.pathname.endsWith('/gallery.html');
           const modal = location.pathname.endsWith('/modal.html');

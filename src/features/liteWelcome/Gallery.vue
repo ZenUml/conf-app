@@ -11,8 +11,10 @@
     <ul class="cards">
       <li v-for="card in cards" :key="card.id">
         <button class="card" type="button" @click="open(card.id, $event)">
-          <div class="thumbnail" :class="card.color">
-            <ExampleFigure :diagram="galleryDiagrams[card.id]" :timeline="card.id === 'product_release'" />
+          <div class="thumbnail" :class="card.color" aria-hidden="true">
+            <Teleport :to="stage" :disabled="current !== card.id">
+              <GalleryDiagram :card="card.id" />
+            </Teleport>
           </div>
           <div class="caption">
             <div class="card-title">{{ galleryTitles[card.id] }}</div>
@@ -23,34 +25,30 @@
       </li>
     </ul>
     <dialog ref="detail" class="detail" aria-labelledby="detail-title" @close="reset" @keydown.esc.prevent.stop="detail?.close()">
-      <template v-if="current">
-        <header class="detail-header">
-          <h2 id="detail-title">{{ galleryTitles[current] }}</h2>
-          <div v-if="current === 'look_up_order'" class="doc-toggle" role="group" aria-label="Example format">
-            <button type="button" :aria-pressed="!showApi" @click="showSequence">Sequence</button>
-            <button type="button" :aria-pressed="showApi" @click="showOpenApi">OpenAPI docs</button>
-          </div>
-          <button ref="exampleClose" class="close" type="button" aria-label="Close example" @click="detail?.close()">×</button>
-        </header>
-        <OrderApi v-if="showApi" />
-        <div v-else class="large-figure">
-          <ExampleFigure :diagram="galleryDiagrams[current]" :timeline="current === 'product_release'" />
+      <header v-if="current" class="detail-header">
+        <h2 id="detail-title">{{ galleryTitles[current] }}</h2>
+        <div v-if="current === 'look_up_order'" class="doc-toggle" role="group" aria-label="Example format">
+          <button type="button" :aria-pressed="!showApi" @click="showSequence">Sequence</button>
+          <button type="button" :aria-pressed="showApi" @click="showOpenApi">OpenAPI docs</button>
         </div>
-        <footer><button class="secondary" type="button" @click="detail?.close()">← Gallery</button></footer>
-      </template>
+        <button ref="exampleClose" class="close" type="button" aria-label="Close example" @click="detail?.close()">×</button>
+      </header>
+      <div v-show="!showApi" ref="stage" class="large-figure"></div>
+      <GalleryApi v-if="showApi" />
+      <footer><button class="secondary" type="button" @click="detail?.close()">← Gallery</button></footer>
     </dialog>
   </main>
 </template>
 
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import ExampleFigure from './ExampleFigure.vue'
-import OrderApi from './OrderApi.vue'
-import { galleryDiagrams } from './diagrams'
+import GalleryDiagram from './GalleryDiagram.vue'
+import GalleryApi from './GalleryApi.vue'
 import { galleryTitles, type GalleryCard, type WelcomeExample } from './events'
 
 defineProps<{ canReturn?: boolean; error?: string }>()
 const emit = defineEmits<{ example: [WelcomeExample]; return: [] }>()
+const stage = ref<HTMLElement>()
 const detail = ref<HTMLDialogElement>()
 const exampleClose = ref<HTMLButtonElement>()
 const current = ref<GalleryCard>()
@@ -58,12 +56,12 @@ const showApi = ref(false)
 let opener: HTMLElement | null = null
 
 const cards = [
-  { id: 'payment_to_shipping', topic: 'Business', kind: 'Flowchart', color: 'blue' },
-  { id: 'one_login_two_apps', topic: 'Identity', kind: 'Sign-in flow', color: 'purple' },
-  { id: 'store_services', topic: 'Systems', kind: 'Architecture diagram', color: 'green' },
-  { id: 'look_up_order', topic: 'API', kind: 'Sequence diagram · OpenAPI docs', color: 'purple' },
-  { id: 'order_status', topic: 'Orders', kind: 'State diagram', color: 'blue' },
-  { id: 'product_release', topic: 'Planning', kind: 'Gantt chart', color: 'green' },
+  { id: 'payment_to_shipping', topic: 'Business', kind: 'Mermaid flowchart', color: 'blue' },
+  { id: 'one_login_two_apps', topic: 'Identity', kind: 'Mermaid flowchart', color: 'purple' },
+  { id: 'store_services', topic: 'Systems', kind: 'draw.io architecture diagram', color: 'green' },
+  { id: 'look_up_order', topic: 'API', kind: 'ZenUML sequence diagram · OpenAPI docs', color: 'purple' },
+  { id: 'order_status', topic: 'Orders', kind: 'Mermaid state diagram', color: 'blue' },
+  { id: 'product_release', topic: 'Planning', kind: 'Mermaid Gantt chart', color: 'green' },
 ] as const
 
 async function open(id: GalleryCard, event: MouseEvent) {
@@ -113,7 +111,7 @@ button:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
 .blue { --thumbnail: #f4f8fd; --tag: #e8f1ff; --ink: #164b8c; }
 .purple { --thumbnail: #f9f7fd; --tag: #eee7fc; --ink: #563598; }
 .green { --thumbnail: #f3faf9; --tag: #d9f1eb; --ink: #075d53; }
-.thumbnail { background: var(--thumbnail); padding: 10px; }
+.thumbnail { height: 185px; background: var(--thumbnail); padding: 10px; }
 .caption { position: relative; min-height: 67px; padding: 11px 31px 11px 13px; color: #42526e; font-size: 13px; border-top: 1px solid #e2e9f2; }
 .card-title { font-size: 17px; font-weight: 700; color: #172b4d; margin-bottom: 7px; }
 .tag { display: inline-block; border-radius: 3px; padding: 1px 6px; margin-right: 5px; background: var(--tag); color: var(--ink); font-size: 12px; }
@@ -127,6 +125,6 @@ button:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
 .doc-toggle { display: flex; padding: 3px; background: #eaf0f7; border-radius: 6px; white-space: nowrap; }
 .doc-toggle button { padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: #344563; font-size: 14px; }
 .doc-toggle button[aria-pressed="true"] { background: #fff; color: #0055ba; font-weight: 650; }
-.large-figure { background: #f5f8fc; padding: 16px; border-radius: 7px; }
+.large-figure { height: min(390px, 50vh); background: #f5f8fc; padding: 16px; border-radius: 7px; }
 footer { display: flex; justify-content: flex-end; padding-top: 16px; }
 </style>

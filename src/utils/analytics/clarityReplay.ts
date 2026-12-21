@@ -1,7 +1,7 @@
 /**
  * Microsoft Clarity session replay for the editor and fullscreen iframes, and
- * for the page-banner iframe while it shows the insert hint (the banner asks
- * for it with `surface: "insert_hint"`; other banners are never recorded).
+ * for the insert hint and Lite welcome while they are visible. Both opt in
+ * explicitly from their own iframe.
  *
  * Privacy contract (stated on the Marketplace Privacy & Security tab):
  * - `content: false` masks all text and images, so diagram source, titles and
@@ -69,11 +69,13 @@ interface ClarityLike {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
-export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint";
+export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint" | "welcome";
 
 export interface ClarityReplayDeps {
   /** Set by a host that knows it should be recorded (the insert-hint banner). */
   surface?: ClarityReplaySurface;
+  /** Prevent a closing modal from starting or sending a first replay packet. */
+  signal?: AbortSignal;
   getForgeContext?: () => Promise<ForgeContextLike | undefined>;
   /** Build variant; defaults to the PRODUCT_TYPE the bundle was built for. */
   productType?: string;
@@ -241,6 +243,7 @@ function identifiableAccountId(context: ForgeContextLike): string | undefined {
 }
 
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
+  const { signal } = deps;
   let context: ForgeContextLike | undefined;
   try {
     context = await (deps.getForgeContext ?? (getContext as () => Promise<ForgeContextLike | undefined>))();
@@ -249,7 +252,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   }
   const surface = deps.surface ?? clarityReplaySurface(context);
   // No cloudId: a standalone or local build, not a Confluence iframe.
-  if (!context?.cloudId || !surface) return { outcome: "skipped_surface" };
+  if (!context?.cloudId || !surface || signal?.aborted) return { outcome: "skipped_surface" };
   if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
     return { outcome: "skipped_variant" };
   }
@@ -259,19 +262,23 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
   if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
 
+  if (signal?.aborted) return { outcome: "skipped_surface" };
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
   const geo = await getGeoAnswer(deps.fetchGeo ?? defaultFetchGeo, storage);
   if (geo === "timeout") return { outcome: "skipped_timeout" };
   if (geo === "unreachable") return { outcome: "skipped_unreachable" };
   if (geo !== "allow") return { outcome: "skipped_geo" };
 
+  if (signal?.aborted) return { outcome: "skipped_surface" };
   try {
     const clarity = await (deps.loadClarity ?? defaultLoadClarity)();
+    if (signal?.aborted) return { outcome: "skipped_surface" };
     clarity.start({
       projectId: CLARITY_PROJECT_ID,
       upload: `${CLARITY_PROXY}/clarity/collect`,
       track: false,
       content: false,
+      ...(signal ? { allowFirstUpload: () => !signal.aborted } : {}),
     });
     clarity.set("surface", surface);
     if (siteType) clarity.set("site_type", siteType);

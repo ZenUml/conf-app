@@ -7,6 +7,7 @@ import { WELCOME_EXPERIMENT } from './pilot'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import { createGalleryHandoff, rememberWelcomeShown, welcomeIdentity } from './navigation'
 import { readModalExposure, saveModalExposure } from './modalExposure'
+import { createWelcomeReplay } from './welcomeReplay'
 
 export async function mountWelcome() {
   const context = await getContext()
@@ -26,6 +27,7 @@ export async function mountWelcome() {
     welcome_experiment: WELCOME_EXPERIMENT, welcome_arm: 'welcome', cloud_id: identity.cloudId, user_account_id: identity.accountId,
   } as const
   const state = reactive({ busy: false, error: '' })
+  const replay = createWelcomeReplay()
   let shownAt: number | undefined
   let interacted = false
 
@@ -38,6 +40,7 @@ export async function mountWelcome() {
   }
   const close = async (options: { method: WelcomeClose } | { gallery: string }) => {
     if (state.busy) return
+    replay.close()
     if (document.visibilityState === 'visible') show()
     state.busy = true
     state.error = ''
@@ -94,4 +97,5 @@ export async function mountWelcome() {
   }
   document.addEventListener('visibilitychange', observe)
   observe()
+  void replay.observe(container)
 }

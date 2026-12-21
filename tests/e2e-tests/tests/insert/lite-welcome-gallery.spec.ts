@@ -84,8 +84,18 @@ test('Lite welcome opens when someone else created the diagram, shows the galler
   const tab = welcome.getByRole('tab', { selected: true });
   const primary = welcome.getByRole('button', { name: 'View more diagrams' });
   const close = welcome.getByRole('button', { name: 'Close welcome' });
-  await close.focus();
-  for (const [key, target] of [['Tab', tab], ['Tab', primary], ['Shift+Tab', tab], ['Shift+Tab', close]] as const) {
+  const title = welcome.getByRole('heading', { name: 'Welcome to ZenUML Lite', exact: true });
+  await expect(title).toBeFocused();
+  for (const key of ['Space', 'Enter']) {
+    await page.keyboard.press(key);
+    await expect(title).toBeVisible();
+    await expect(title).toBeFocused();
+    await expect(page).toHaveURL(original);
+  }
+  for (const [key, target] of [
+    ['Shift+Tab', tab], ['Tab', primary], ['Tab', close], ['Tab', tab],
+    ['Tab', primary], ['Shift+Tab', tab], ['Shift+Tab', close],
+  ] as const) {
     await page.keyboard.press(key);
     expect.soft(await target.evaluate(el => el === document.activeElement && el.matches(':focus-visible')
       && getComputedStyle(el).outlineStyle !== 'none'), key).toBe(true);
@@ -95,6 +105,13 @@ test('Lite welcome opens when someone else created the diagram, shows the galler
     const iframe = await welcome.frameElement();
     for (const width of [648, 904, 950]) {
       await iframe.evaluate((el, w) => { if (el instanceof HTMLIFrameElement) el.style.width = w + 'px'; }, width);
+      await title.focus();
+      await page.keyboard.press('Tab');
+      await expect(primary).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(tab).toBeFocused();
       for (const name of ['Mermaid', 'draw.io', 'OpenAPI']) {
         await welcome.getByRole('tab', { name }).click();
         const panel = welcome.getByRole('tabpanel');

@@ -29,6 +29,7 @@ beforeEach(() => {
   migrate('0013_add_analytics_platform.sql');
   migrate('0049_macro_dashboard_coverage.sql');
   migrate('0050_macro_dashboard_isolation.sql');
+  migrate('0051_macro_dashboard_receipt_time.sql');
 });
 
 afterEach(() => {
@@ -59,7 +60,7 @@ async function ingest(
       headers: { Authorization: 'Bearer synthetic-fit' },
       body: JSON.stringify({
         eventType: 'macro_dashboard_batch',
-        events: options.events ?? [{ eventType, idempotencyKey: key }],
+        events: options.events ?? [{ eventType, idempotencyKey: key, occurredAt: new Date().toISOString() }],
         cloudId: 'spoof-site', atlassianId: 'spoof-user', addonKey: 'spoof-product',
         eventCreatedDate: '2000-01-01T00:00:00Z',
       }),
@@ -87,7 +88,7 @@ describe('dashboard macro ingest', () => {
   });
 
   it('writes a bounded batch with one D1 statement and can disable writes independently', async () => {
-    const events = ['macro_viewed', 'macro_save_succeeded'].map(eventType => ({ eventType, idempotencyKey }));
+    const events = ['macro_viewed', 'macro_save_succeeded'].map(eventType => ({ eventType, idempotencyKey, occurredAt: now }));
     const prepare = vi.spyOn(db, 'prepare');
     expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
       { events, disabled: 'true' })).status).toBe(204);
@@ -103,10 +104,10 @@ describe('dashboard macro ingest', () => {
   it('returns 500 when the D1 write fails', async () => {
     sqlite.exec('DROP TABLE MacroDashboardEvent');
     expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
-      { events: [{ eventType: 'macro_viewed', idempotencyKey }] })).status).toBe(500);
+      { events: [{ eventType: 'macro_viewed', idempotencyKey, occurredAt: now }] })).status).toBe(500);
   });
 
-  it.each(products)('uses only the verified FIT for %s and the server clock', async (appId, product) => {
+  it.each(products)('uses only the verified FIT for %s', async (appId, product) => {
     expect((await ingest('macro_viewed', appId, 'fit-user')).status).toBe(200);
     expect(facts()).toEqual([{
       event: 'macro_viewed', occurredAt: now,
@@ -138,6 +139,26 @@ describe('dashboard macro ingest', () => {
     sqlite.exec('DELETE FROM MacroDashboardEvent');
     expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardFirstIngest LIMIT 1').get())
       .toEqual({ firstVerifiedIngestAt: earlier });
+  });
+
+  it('keeps the occurrence time and uses server receipt time for the watermark', async () => {
+    const event = { eventType: 'macro_viewed', idempotencyKey, occurredAt: '2026-12-18T13:00:00.000Z' };
+    const send = (occurredAt: string) =>
+      ingest('macro_viewed', products[0][0], undefined, idempotencyKey, undefined, { events: [{ ...event, occurredAt }] });
+    expect((await send('2026-12-18T12:59:59.999Z')).status).toBe(400);
+    expect((await send(event.occurredAt)).status).toBe(200);
+    expect(facts()[0]).toMatchObject({ occurredAt: event.occurredAt });
+    expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardFirstIngest LIMIT 1').get())
+      .toEqual({ firstVerifiedIngestAt: now });
+  });
+
+  it('rejects a previously accepted receipt after retention removed its UUID', async () => {
+    const event = { eventType: 'macro_viewed', idempotencyKey, occurredAt: now };
+    expect((await ingest('macro_viewed', products[0][0], undefined, idempotencyKey, undefined, { events: [event] })).status).toBe(200);
+    sqlite.exec('DELETE FROM MacroDashboardEvent');
+    vi.setSystemTime(45 * 86_400_000 + Date.parse(now));
+    expect((await ingest('macro_viewed', products[0][0], undefined, idempotencyKey, undefined, { events: [event] })).status).toBe(400);
+    expect(facts()).toEqual([]);
   });
 
   it('rejects an invalid idempotency key and an unmapped app', async () => {

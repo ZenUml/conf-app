@@ -21,7 +21,7 @@ vi.mock('@/model/globals/forgeGlobal', () => ({ default: forgeGlobal }));
 
 const KEY = 'f441afe4-ac39-4f22-9043-1c17d08bc437';
 const START = Date.parse('2026-12-20T12:00:00.000Z');
-const receipt = { eventType: 'macro_viewed', idempotencyKey: KEY };
+const receipt = { eventType: 'macro_viewed', idempotencyKey: KEY, occurredAt: new Date(START).toISOString() };
 
 async function loadFrame() {
   vi.resetModules();
@@ -34,6 +34,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
   localStorage.clear();
+  forgeGlobal.forgeContext.localId = 'test-macro';
+  forgeGlobal.forgeContext.extension.content.id = 'test-page';
   callRemote.mockReset();
   callRemote.mockResolvedValue(undefined);
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(KEY);
@@ -76,6 +78,95 @@ describe('dashboard page queue recovery', () => {
       events: [receipt],
     });
     expect(crypto.randomUUID).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits an outage to one POST from 100 waiting iframes on the same site', async () => {
+    const locks = new Map<string, Promise<unknown>>();
+    vi.stubGlobal('navigator', { locks: { request: (key: string, callback: () => unknown) => {
+      const claim = (locks.get(key) ?? Promise.resolve()).then(callback);
+      locks.set(key, claim.catch(() => undefined));
+      return claim;
+    } } });
+    let keyCounter = 0;
+    vi.mocked(crypto.randomUUID).mockImplementation(() => `00000000-0000-4000-8000-${String(++keyCounter).padStart(12, '0')}`);
+    const frames = [];
+    for (let i = 0; i < 100; i += 1) frames.push(await loadFrame());
+    callRemote.mockRejectedValue(new Error('Remote offline'));
+    for (const [i, frame] of frames.entries()) {
+      forgeGlobal.forgeContext.localId = `macro-${i}`;
+      frame.captureMacroDashboardEvent('macro_viewed');
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(callRemote).toHaveBeenCalledTimes(1);
+    expect(callRemote.mock.calls[0][2].events).toHaveLength(50);
+
+    forgeGlobal.forgeContext.extension.content.id = 'second-page';
+    forgeGlobal.forgeContext.localId = 'second-page-macro';
+    const second = await loadFrame();
+    second.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(callRemote).toHaveBeenCalledTimes(1);
+    second.captureMacroDashboardEvent('macro_save_succeeded');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callRemote).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(START + 602_000);
+    forgeGlobal.forgeContext.extension.content.id = 'test-page';
+    forgeGlobal.forgeContext.localId = 'macro-0';
+    const probe = await loadFrame();
+    callRemote.mockResolvedValue(undefined);
+    probe.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callRemote).toHaveBeenCalledTimes(2);
+    expect(callRemote.mock.calls[1][2]).toEqual(callRemote.mock.calls[0][2]);
+
+    probe.frameDocument.visibilityState = 'hidden';
+    probe.frameDocument.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callRemote).toHaveBeenCalledTimes(2);
+
+    const returned = await loadFrame();
+    returned.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callRemote).toHaveBeenCalledTimes(3);
+    expect(callRemote.mock.calls[2][2].events).toHaveLength(50);
+  });
+
+  it.each([
+    ['2026-10-04T12:59:55.000Z', true],
+    ['2026-10-04T13:00:00.000Z', false],
+  ])('checks the Sydney expiry boundary at %s across daylight saving', async (revisitAt, retained) => {
+    const capturedAt = '2026-10-02T14:05:00.000Z'; // 00:05 Saturday in Sydney.
+    vi.setSystemTime(Date.parse(capturedAt));
+    const first = await loadFrame();
+    first.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.clearAllTimers();
+    vi.setSystemTime(Date.parse(revisitAt));
+    vi.mocked(crypto.randomUUID).mockReturnValue('b3b29ae6-c7d4-4f8f-8da7-584476a46023');
+    const returned = await loadFrame();
+    returned.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    const sent = callRemote.mock.calls.flatMap(([, , body]) => body.events);
+    expect(sent.some(event => event.idempotencyKey === KEY)).toBe(retained);
+  });
+
+  it('drops a queued view on revisit 45 days after the iframe was destroyed', async () => {
+    const first = await loadFrame();
+    first.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.clearAllTimers();
+    vi.setSystemTime(START + 45 * 86_400_000);
+    const replacementKey = 'b3b29ae6-c7d4-4f8f-8da7-584476a46023';
+    vi.mocked(crypto.randomUUID).mockReturnValue(replacementKey);
+    const returned = await loadFrame();
+    returned.captureMacroDashboardEvent('macro_viewed');
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(callRemote).toHaveBeenCalledOnce();
+    expect(callRemote.mock.calls[0][2].events.map((e: { idempotencyKey: string }) => e.idempotencyKey))
+      .toEqual([replacementKey]);
   });
 
   it('flushes on hide and a later visit finds the receipt acknowledged', async () => {

@@ -477,7 +477,7 @@ describe("trackRenderTime view_of_day", () => {
     const calls = vi.mocked(callRemote).mock.calls;
     expect(calls[3]).toEqual([
       "/forge-user-behavior", "POST",
-      { eventType: "macro_dashboard_batch", events: [{ eventType: "macro_viewed", idempotencyKey: expect.any(String) }] },
+      { eventType: "macro_dashboard_batch", events: [{ eventType: "macro_viewed", idempotencyKey: expect.any(String), occurredAt: "2026-12-20T13:00:00.000Z" }] },
     ]);
     expect(calls[3][2].events[0].idempotencyKey).not.toBe(calls[0][2].events[0].idempotencyKey);
   });

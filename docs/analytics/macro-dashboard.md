@@ -3,9 +3,11 @@
 The Forge Remote POST to `/forge-user-behavior` accepts
 `eventType: "macro_dashboard_batch"` and an `events` list of 1–50 entries.
 Each entry carries one of `macro_viewed`, `macro_create_succeeded` and
-`macro_save_succeeded`, plus a UUID v4 `idempotencyKey`. The server uses the
-verified FIT for cloud ID, product, account and the observed site name. Its
-UTC receive time applies to every entry in the batch. Anonymous accounts
+`macro_save_succeeded`, plus a UUID v4 `idempotencyKey` and the original UTC
+`occurredAt` timestamp with milliseconds. The server uses the verified FIT
+for cloud ID, product, account and the site name observed at ingest.
+It rejects batches with any receipt more than 48 hours older than server
+receive time and caps future timestamps at receive time. Anonymous accounts
 are NULL, and the dashboard feed omits account fields for every row.
 
 Only this FIT route inserts into `MacroDashboardEvent`. The D1 statement
@@ -32,7 +34,7 @@ and accepts 1–500. URL-encode `nextCursor` when sending it as `cursor` on
 the next request. Keep the other arguments fixed when paging. A null
 cursor ends the page sequence.
 
-Event rows are ordered by ascending UTC receive time and row ID. Rows at the end
+Event rows are ordered by ascending UTC occurrence time and row ID. Rows at the end
 boundary are excluded. Convert `eventTime` to `Australia/Sydney` on the
 board and deduplicate by site, local date and event. `siteName` comes from
 the verified FIT at receive time and uses the analytics client-domain
@@ -100,10 +102,19 @@ The browser claims one view per site, macro instance and Sydney day under
 an origin-scoped Web Lock. Iframes in the same browser storage partition
 share a debounced queue scoped to site, page and account. Each drain sends
 chunks of at most 50; a page with a second wave of lazy renders can drain
-again. A hidden page attempts an immediate flush. Unacknowledged view
-receipts stay in the page queue and resume when a macro on that page
-renders again, even if it already claimed today's view. Retries reuse the
-original event UUID so D1 inserts it at most once. A save dispatches a
-one-item batch before the editor can exit. Capture still depends on a
-stable macro ID, browser storage and a live Forge iframe. Certification
-describes the observed deployment and ingest window.
+again. A hidden page attempts an immediate flush. An editor success queues
+its receipt and starts a flush immediately. Receipts stay queued until
+acknowledged and can be picked up on a later render on the same page.
+Retries reuse the original timestamp and UUID.
+
+A failed POST sets a 10-minute cooldown for all frames on that site in
+the same storage partition. There is no retry timer for the cooldown.
+The next eligible render or hide sends at most one batch. Other already
+mounted frames skip delivery after that probe, and later loads can resume
+normal delivery after a successful probe.
+
+A queued event expires when the Sydney day after it occurred ends, or
+when it reaches the server's 48-hour age limit. Expired receipts are
+discarded when the queue is accessed. Counts on the board are a lower
+bound, including for verified coverage. Outages, closed pages, browser
+storage limits and expired receipts can reduce the observed count.

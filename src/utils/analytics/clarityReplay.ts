@@ -7,11 +7,9 @@
  * - `content: false` masks all text and images, so diagram source, titles and
  *   rendered labels never leave the browser.
  * - `track: false` sets no Clarity cookies and denies ad/analytics storage.
- * - `clarity.identify(accountId)` names the session by the viewer's Atlassian
- *   account id (an opaque id, not a name or email). The Clarity SDK hashes it
- *   (SHA-256) in the browser, so Clarity stores only the hash; its dashboard filter takes
- *   the raw account id and hashes it to match. No friendly name and no site URL
- *   is sent. Anonymous viewers (no account id) stay unidentified.
+ * - The Clarity package patch omits browsing-context metadata and account hints.
+ *   `clarity.identify(accountId)` emits the SHA-256 account hash. Anonymous
+ *   viewers stay unidentified.
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.

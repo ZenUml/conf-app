@@ -239,7 +239,8 @@
       "keytar"
     ],
     "patchedDependencies": {
-      "mermaid@12.4.1": "patches/mermaid@12.4.1.patch"
+      "mermaid@12.4.1": "patches/mermaid@12.4.1.patch",
+      "clarity-js@0.8.77": "patches/clarity-js@0.8.77.patch"
     }
   }
 }

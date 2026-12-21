@@ -314,6 +314,8 @@ jobs:
         run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
+      - name: Verify Clarity recording metadata in isolated Chromium
+        run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.clarity-replay.config.ts
       # The only tests that run the real Mermaid highlight runtime in a browser.
       # They skip silently without MERMAID_HIGHLIGHTS_* inputs, so this command
       # resolves Playwright and the Mermaid bundle from the install above and

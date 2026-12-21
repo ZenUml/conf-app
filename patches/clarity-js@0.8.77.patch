@@ -1,0 +1,214 @@
+diff --git a/build/clarity.js b/build/clarity.js
+index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb104ecfed 100644
+--- a/build/clarity.js
++++ b/build/clarity.js
+@@ -691,10 +691,9 @@ function set(variable, value) {
+     var values = typeof value === "string" /* Constant.String */ ? [value] : value;
+     log$2(variable, values);
+ }
+-function identify(userId, sessionId, pageId, userHint) {
++function identify(userId, sessionId, pageId) {
+     if (sessionId === void 0) { sessionId = null; }
+     if (pageId === void 0) { pageId = null; }
+-    if (userHint === void 0) { userHint = null; }
+     return __awaiter(this, void 0, void 0, function () {
+         var output;
+         var _a;
+@@ -704,13 +703,9 @@ function identify(userId, sessionId, pageId, userHint) {
+                     _a = {};
+                     return [4 /*yield*/, sha256(userId)];
+                 case 1:
+-                    output = (_a.userId = _b.sent(), _a.userHint = userHint || redact(userId), _a);
++                    output = (_a.userId = _b.sent(), _a);
+                     // By default, hash custom userId using SHA256 algorithm on the client to preserve privacy
+                     log$2("userId" /* Constant.UserId */, [output.userId]);
+-                    // Optional non-identifying name for the user
+-                    // If name is not explicitly provided, we automatically generate a redacted version of the userId
+-                    log$2("userHint" /* Constant.UserHint */, [output.userHint]);
+-                    log$2("userType" /* Constant.UserType */, [detect(userId)]);
+                     // Log sessionId and pageId if provided
+                     if (sessionId) {
+                         log$2("sessionId" /* Constant.SessionId */, [sessionId]);
+@@ -3041,7 +3036,6 @@ function num$1(input, scale) {
+ var IGNORE_ATTRIBUTES = ["title", "alt", "onload", "onfocus", "onerror", "data-drupal-form-submit-last", "aria-label", "integrity", "crossorigin"];
+ var newlineRegex = /[\r\n]+/g;
+ function processNode (node, source, timestamp) {
+-    var _a;
+     var child = null;
+     // Do not track this change if we are attempting to remove a node before discovering it
+     if (source === 2 /* Source.ChildListRemove */ && has$1(node) === false) {
+@@ -3152,9 +3146,6 @@ function processNode (node, source, timestamp) {
+                     if (key && "content" /* Constant.Content */ in attributes) {
+                         var content = attributes["content" /* Constant.Content */];
+                         switch (attributes[key]) {
+-                            case "og:title" /* Constant.ogTitle */:
+-                                log(20 /* Dimension.MetaTitle */, content);
+-                                break;
+                             case "og:type" /* Constant.ogType */:
+                                 log(19 /* Dimension.MetaType */, content);
+                                 break;
+@@ -3165,20 +3156,11 @@ function processNode (node, source, timestamp) {
+                     }
+                     break;
+                 case "HEAD":
+-                    var head = { tag: tag, attributes: attributes };
+-                    var l = insideFrame && ((_a = node.ownerDocument) === null || _a === void 0 ? void 0 : _a.location) ? node.ownerDocument.location : location;
+-                    head.attributes["*B" /* Constant.Base */] = l.protocol + "//" + l.host + l.pathname;
+-                    domFn(node, parent, head, source);
++                    // Keep the snapshot head without exporting its browsing context.
++                    domFn(node, parent, { tag: tag, attributes: attributes }, source);
+                     break;
+                 case "BASE":
+-                    // Override the auto detected base path to explicit value specified in this tag
+-                    var baseHead = get$1(node.parentElement);
+-                    if (baseHead) {
+-                        // We create "a" element so we can generate protocol and hostname for relative paths like "/path/"
+-                        var a = document.createElement("a");
+-                        a.href = attributes["href"];
+-                        baseHead.data.attributes["*B" /* Constant.Base */] = a.protocol + "//" + a.host + a.pathname;
+-                    }
++                case "TITLE":
+                     break;
+                 case "STYLE":
+                     var styleData = { tag: tag, attributes: attributes, value: getStyleValue(element) };
+@@ -5260,8 +5242,6 @@ function start$8() {
+     var ua = navigator && "userAgent" in navigator ? navigator.userAgent : "" /* Constant.Empty */;
+     var timezone = (_c = (typeof Intl !== 'undefined' && ((_b = (_a = Intl === null || Intl === void 0 ? void 0 : Intl.DateTimeFormat()) === null || _a === void 0 ? void 0 : _a.resolvedOptions()) === null || _b === void 0 ? void 0 : _b.timeZone))) !== null && _c !== void 0 ? _c : '';
+     var timezoneOffset = "" + new Date().getTimezoneOffset();
+-    var ancestorOrigins = window.location.ancestorOrigins ? Array.from(window.location.ancestorOrigins).toString() : '';
+-    var title = document && document.title ? document.title : "" /* Constant.Empty */;
+     electron = ua.indexOf("Electron" /* Constant.Electron */) > 0 ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
+     // Populate ids for this page
+     var s = session();
+@@ -5273,16 +5253,12 @@ function start$8() {
+     config$2.upload = config$2.track && typeof config$2.upload === "string" /* Constant.String */ && s.upload && s.upload.length > "https://" /* Constant.HTTPS */.length ? s.upload : config$2.upload;
+     // Log page metadata as dimensions
+     log(0 /* Dimension.UserAgent */, ua);
+-    log(3 /* Dimension.PageTitle */, title);
+-    log(1 /* Dimension.Url */, url$1(location.href, !!electron));
+-    log(2 /* Dimension.Referrer */, document.referrer);
+     log(15 /* Dimension.TabId */, tab());
+     log(16 /* Dimension.PageLanguage */, document.documentElement.lang);
+     log(17 /* Dimension.DocumentDirection */, document.dir);
+     log(26 /* Dimension.DevicePixelRatio */, "" + window.devicePixelRatio);
+     log(28 /* Dimension.Dob */, "" + u.dob);
+     log(29 /* Dimension.CookieVersion */, "" + u.version);
+-    log(33 /* Dimension.AncestorOrigins */, ancestorOrigins);
+     log(34 /* Dimension.Timezone */, timezone);
+     log(35 /* Dimension.TimezoneOffset */, timezoneOffset);
+     log(38 /* Dimension.GlobalPrivacyControl */, "" + !!(navigator && navigator["globalPrivacyControl"]));
+@@ -5609,7 +5585,6 @@ function envelope(last) {
+     data$1.upload = last && "sendBeacon" in navigator ? 1 /* Upload.Beacon */ : 0 /* Upload.Async */;
+     data$1.end = last ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
+     data$1.applicationPlatform = 0 /* ApplicationPlatform.WebApp */;
+-    data$1.url = url$1(location.href, false, true);
+     return [
+         data$1.version,
+         data$1.sequence,
+diff --git a/build/clarity.module.js b/build/clarity.module.js
+index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0e407c773 100644
+--- a/build/clarity.module.js
++++ b/build/clarity.module.js
+@@ -689,10 +689,9 @@ function set(variable, value) {
+     var values = typeof value === "string" /* Constant.String */ ? [value] : value;
+     log$2(variable, values);
+ }
+-function identify(userId, sessionId, pageId, userHint) {
++function identify(userId, sessionId, pageId) {
+     if (sessionId === void 0) { sessionId = null; }
+     if (pageId === void 0) { pageId = null; }
+-    if (userHint === void 0) { userHint = null; }
+     return __awaiter(this, void 0, void 0, function () {
+         var output;
+         var _a;
+@@ -702,13 +701,9 @@ function identify(userId, sessionId, pageId, userHint) {
+                     _a = {};
+                     return [4 /*yield*/, sha256(userId)];
+                 case 1:
+-                    output = (_a.userId = _b.sent(), _a.userHint = userHint || redact(userId), _a);
++                    output = (_a.userId = _b.sent(), _a);
+                     // By default, hash custom userId using SHA256 algorithm on the client to preserve privacy
+                     log$2("userId" /* Constant.UserId */, [output.userId]);
+-                    // Optional non-identifying name for the user
+-                    // If name is not explicitly provided, we automatically generate a redacted version of the userId
+-                    log$2("userHint" /* Constant.UserHint */, [output.userHint]);
+-                    log$2("userType" /* Constant.UserType */, [detect(userId)]);
+                     // Log sessionId and pageId if provided
+                     if (sessionId) {
+                         log$2("sessionId" /* Constant.SessionId */, [sessionId]);
+@@ -3039,7 +3034,6 @@ function num$1(input, scale) {
+ var IGNORE_ATTRIBUTES = ["title", "alt", "onload", "onfocus", "onerror", "data-drupal-form-submit-last", "aria-label", "integrity", "crossorigin"];
+ var newlineRegex = /[\r\n]+/g;
+ function processNode (node, source, timestamp) {
+-    var _a;
+     var child = null;
+     // Do not track this change if we are attempting to remove a node before discovering it
+     if (source === 2 /* Source.ChildListRemove */ && has$1(node) === false) {
+@@ -3150,9 +3144,6 @@ function processNode (node, source, timestamp) {
+                     if (key && "content" /* Constant.Content */ in attributes) {
+                         var content = attributes["content" /* Constant.Content */];
+                         switch (attributes[key]) {
+-                            case "og:title" /* Constant.ogTitle */:
+-                                log(20 /* Dimension.MetaTitle */, content);
+-                                break;
+                             case "og:type" /* Constant.ogType */:
+                                 log(19 /* Dimension.MetaType */, content);
+                                 break;
+@@ -3163,20 +3154,11 @@ function processNode (node, source, timestamp) {
+                     }
+                     break;
+                 case "HEAD":
+-                    var head = { tag: tag, attributes: attributes };
+-                    var l = insideFrame && ((_a = node.ownerDocument) === null || _a === void 0 ? void 0 : _a.location) ? node.ownerDocument.location : location;
+-                    head.attributes["*B" /* Constant.Base */] = l.protocol + "//" + l.host + l.pathname;
+-                    domFn(node, parent, head, source);
++                    // Keep the snapshot head without exporting its browsing context.
++                    domFn(node, parent, { tag: tag, attributes: attributes }, source);
+                     break;
+                 case "BASE":
+-                    // Override the auto detected base path to explicit value specified in this tag
+-                    var baseHead = get$1(node.parentElement);
+-                    if (baseHead) {
+-                        // We create "a" element so we can generate protocol and hostname for relative paths like "/path/"
+-                        var a = document.createElement("a");
+-                        a.href = attributes["href"];
+-                        baseHead.data.attributes["*B" /* Constant.Base */] = a.protocol + "//" + a.host + a.pathname;
+-                    }
++                case "TITLE":
+                     break;
+                 case "STYLE":
+                     var styleData = { tag: tag, attributes: attributes, value: getStyleValue(element) };
+@@ -5258,8 +5240,6 @@ function start$8() {
+     var ua = navigator && "userAgent" in navigator ? navigator.userAgent : "" /* Constant.Empty */;
+     var timezone = (_c = (typeof Intl !== 'undefined' && ((_b = (_a = Intl === null || Intl === void 0 ? void 0 : Intl.DateTimeFormat()) === null || _a === void 0 ? void 0 : _a.resolvedOptions()) === null || _b === void 0 ? void 0 : _b.timeZone))) !== null && _c !== void 0 ? _c : '';
+     var timezoneOffset = "" + new Date().getTimezoneOffset();
+-    var ancestorOrigins = window.location.ancestorOrigins ? Array.from(window.location.ancestorOrigins).toString() : '';
+-    var title = document && document.title ? document.title : "" /* Constant.Empty */;
+     electron = ua.indexOf("Electron" /* Constant.Electron */) > 0 ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
+     // Populate ids for this page
+     var s = session();
+@@ -5271,16 +5251,12 @@ function start$8() {
+     config$2.upload = config$2.track && typeof config$2.upload === "string" /* Constant.String */ && s.upload && s.upload.length > "https://" /* Constant.HTTPS */.length ? s.upload : config$2.upload;
+     // Log page metadata as dimensions
+     log(0 /* Dimension.UserAgent */, ua);
+-    log(3 /* Dimension.PageTitle */, title);
+-    log(1 /* Dimension.Url */, url$1(location.href, !!electron));
+-    log(2 /* Dimension.Referrer */, document.referrer);
+     log(15 /* Dimension.TabId */, tab());
+     log(16 /* Dimension.PageLanguage */, document.documentElement.lang);
+     log(17 /* Dimension.DocumentDirection */, document.dir);
+     log(26 /* Dimension.DevicePixelRatio */, "" + window.devicePixelRatio);
+     log(28 /* Dimension.Dob */, "" + u.dob);
+     log(29 /* Dimension.CookieVersion */, "" + u.version);
+-    log(33 /* Dimension.AncestorOrigins */, ancestorOrigins);
+     log(34 /* Dimension.Timezone */, timezone);
+     log(35 /* Dimension.TimezoneOffset */, timezoneOffset);
+     log(38 /* Dimension.GlobalPrivacyControl */, "" + !!(navigator && navigator["globalPrivacyControl"]));
+@@ -5607,7 +5583,6 @@ function envelope(last) {
+     data$1.upload = last && "sendBeacon" in navigator ? 1 /* Upload.Beacon */ : 0 /* Upload.Async */;
+     data$1.end = last ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
+     data$1.applicationPlatform = 0 /* ApplicationPlatform.WebApp */;
+-    data$1.url = url$1(location.href, false, true);
+     return [
+         data$1.version,
+         data$1.sequence,

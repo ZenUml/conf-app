@@ -300,13 +300,11 @@
 
 **契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
-**四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较，标题和展示类型各计一次。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 复核、切换标签或返回都保留编辑。用户可在[确认框](src/features/diffViewer/DiscardDialog.vue)取消、放弃当前类型或放弃整份文档的改动。[放弃](src/components/Header/Header.vue#L278)只更新编辑器和草稿，发布沿用原流程。Graph、OpenAPI、AsyncAPI Studio、Embed 使用独立宿主。
+**四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较。标题变化单独显示一行，Document Type 变化不计入差异。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 打开居中弹窗，左右对照源码。单类型不显示标签，多类型只显示有改动的图类型，标签沿用编辑器配色。需要纵向滚动的源码对照在右侧显示变更滚动条，每处变更标记可直接跳转到对应行，滑块带动左右两栏同步滚动。内容完整可见时隐藏滚动条。可在各变更行点 Undo 累积选择。预览期间保留编辑器源码和草稿，点一次 Confirm changes 才写回所有选中行和更新计数。Esc 先清空待确认选择，再次按 Esc 则关闭复核。Discard changes… 默认只取消正在查看的图，用户可改选所有图并确认。发布仍在编辑器中进行。Graph、AsyncAPI Studio、Embed 使用独立宿主。
 
-**OpenAPI 单文档复核** 由独立的 [React Header](src/components/react/Header.tsx) 接入[同一复核界面](src/features/diffViewer/OpenApiDocumentChanges.tsx)。比较当前 YAML 或 JSON 与上次保存的原文。连续改动计为一处，源码中的 `info.title` 同步到标题时只计一次。返回编辑器和取消放弃均保留内容。确认放弃后，源码、标题和预览恢复至上次保存的状态，清除本次编辑的草稿，不发布。新建文档和加载失败时不提供放弃操作。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
+**OpenAPI 单文档复核** 由独立的 [React Header](src/components/react/Header.tsx) 接入[同一复核界面](src/features/diffViewer/OpenApiDocumentChanges.tsx)。比较当前 YAML 或 JSON 与上次保存的原文。源码中的 `info.title` 同步到标题时只计一次。单文档无类型标签，支持同一批量 Undo、右侧变更滚动条和独立的取消确认。关闭复核前未确认的 Undo 选择不会写入源码或草稿。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
 
-**单处撤销** 适用于以上四种 DSL 及 OpenAPI。悬停任一侧的连续改动块或键盘聚焦时，在右侧首行显示 Undo。撤销一处后留在复核页，可恢复刚撤销的一处，其他块和标签不变。恢复最后一处后回到无改动的编辑器。无法精确对齐、待同步、保存中或本地草稿未就绪时禁止单处撤销。草稿写入失败保留当前编辑。
-
-[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、连续多行、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
+[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供复核示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。NOT RUN 表示尚未完成现场验证。
 
 | 交互面 | Lite | Full | Diagramly | AsyncAPI | DSL |
 | --- | --- | --- | --- | --- | --- |
@@ -314,9 +312,9 @@
 | editing × fullscreen-editor | NOT RUN | NOT RUN | NOT RUN | N/A | Sequence、Mermaid、PlantUML、Markdown |
 | editing × openapi-editor | NOT RUN | NOT RUN | NOT RUN | NOT RUN | OpenAPI 单文档 |
 
-[sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 只声明 `editing × fullscreen-editor`。它断言 Sequence 单标签的初始状态、复核、返回、取消和确认恢复。原生编辑器、多标签、文档属性、草稿重开、无写请求和其余三种 DSL 仍缺少对应的现场断言。
+[sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 声明 `editing × fullscreen-editor`，覆盖 Sequence 单类型对照、撤销与取消范围、长文档标记跳转和双栏同步滚动，以及短文档隐藏变更滚动条。原生编辑器、文档属性、草稿重开和其余 DSL 仍需对应现场验证。
 
-[openapi-edit:5](tests/e2e-tests/tests/fullscreen/openapi-edit.spec.ts) 覆盖单文档源码比较、返回、保留、确认放弃、撤销后原文及对应草稿状态。矩阵仅记录正式 Confluence 用例的执行情况。[OpenAPI Storybook](src/components/react/SwaggerEditor.stories.ts) 可独立复核 YAML、JSON 和新建状态。
+[openapi-edit:5](tests/e2e-tests/tests/fullscreen/openapi-edit.spec.ts) 覆盖单文档源码比较、无类型标签、草稿保留、长文档标记跳转和双栏同步滚动。矩阵仅记录正式 Confluence 用例的执行情况。[OpenAPI Storybook](src/components/react/SwaggerEditor.stories.ts) 可独立复核 YAML、JSON 和新建状态。
 
 **页面编辑权限（#1604）**：编辑已有宏内容只对能编辑宿主页面的人开放。概念只有一个：`src/features/titleDraft/canEdit.ts` 的页面编辑权限，三态 yes／no／unknown，问的是宿主页面（或博客文章）的 id，不是宏内容自己的 id。
 - `inline-viewer`：每次页面加载问一次（有缓存的 yes 也问，同步间隔内也问）；同一页面的多个宏、后台同步和 Connect MCP 按钮测试共用这一次请求（Web Lock + 本次加载的答案，`zenuml.canEditPage:` 前缀）。Edit（行内与 More 里的）、内联改名和同步状态都跟随这一次的答案：上次加载缓存的 yes 先立即显示 Edit，再跟随新答案；新答案 no 时 Edit 与改名在同一视图里消失并替换缓存的 yes；无 accountId（匿名）时不显示；检查失败（unknown）照常显示。没有缓存时 Edit 最多等 1.5 秒；之后显示，但答案未返回时点击 Edit 或改名会等答案：yes 或检查失败打开，no 移除按钮并显示 "You don't have permission to edit this page…"，读者不会因答案未返回而打开编辑器。
@@ -949,7 +947,7 @@
 
 **保存失败提示入口（ADR-0013 5.9 R1）**：`local-first-sync-enabled` 打开时，Publish 被拒绝的提示有 "Send feedback" 按钮，发 EventBus `open-feedback`，由已安装的 FeedbackHost 打开同一个对话框；没有反馈宿主时不显示该按钮。验证状态：单元测试覆盖（`FeedbackHost.spec.ts`、`saveFailureNotice.spec.ts`）。
 
-**编辑器右下角的避让**（F02、F14、F59） 在 `fullscreen-editor` 和 `openapi-editor` 打开全屏改动复核时，[FeedbackHost.vue:150](src/features/feedback/FeedbackHost.vue#L150) 隐藏圆形反馈按钮，给 Publish 和 Publish all 留出空间。`editor` 和 `openapi-editor` 展开语法错误详情时也会[隐藏按钮](src/features/feedback/FeedbackHost.vue#L151)。退出复核后，只有错误详情仍然可见时才继续隐藏。收起错误栏、修正错误或打开 AI Chat 隐藏错误栏后，按钮恢复。已在 Diagramly 开发环境用 Sequence 和 OpenAPI 验证复核、错误栏与 AI Chat 的切换。其他变体尚未现场核验。
+**编辑器右下角的避让**（F02、F14、F59） 在 `fullscreen-editor` 和 `openapi-editor` 打开改动复核弹窗时，[FeedbackHost.vue:150](src/features/feedback/FeedbackHost.vue#L150) 隐藏圆形反馈按钮，避免遮挡弹窗。`editor` 和 `openapi-editor` 展开语法错误详情时也会[隐藏按钮](src/features/feedback/FeedbackHost.vue#L151)。退出复核后，只有错误详情仍然可见时才继续隐藏。收起错误栏、修正错误或打开 AI Chat 隐藏错误栏后，按钮恢复。已在 Diagramly 开发环境用 Sequence 和 OpenAPI 验证复核、错误栏与 AI Chat 的切换。其他变体尚未现场核验。
 
 **触发入口位置**：`feedbackSurfaceForContext` 判为 `editor` 的宿主（`editor`、`fullscreen-editor`，以及其中的 `graph-editor`、`openapi-editor`、`asyncapi-editor` 和 Workspace 文字编辑器）显示右下角 32px 圆形按钮：悬停或聚焦不展开，不做首次自动展开，悬停只显示 “Send feedback” 提示。位置来自 `feedbackDock.ts` 写在文档根上的 CSS 变量：`right = var(--zenuml-feedback-right, 16px)`，`bottom = max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px))`。`graph-editor` 由 ForgeGraphEditor 按模式设置：Diagram 放在底部页脚栏（right 52／bottom 0），Board 放在缩放条上方（right 16／bottom 64），卸载时清除。MCP promo 卡片占同一角时（Workspace 的新图卡片、EditorMcpPromo 的卡片），按钮抬到卡片上方 12px；graph 的卡片不在该角，不抬升。查看器的 More 打开期间，右缘标签隐藏以免遮挡菜单，关闭即恢复；编辑器圆形按钮不参与此规则（#1614，`tests/ui-details/header-more-fit.spec.ts`）。其余宿主（`inline-viewer`、`fullscreen-viewer`、`page-editor-preview`、`embedded-viewer`、`dashboard`、`get-started`、`plan-usage`、`admin-demo`、`api-dashboard`、`api-document-viewer`）及 `export-workspace` 保留右缘可展开标签和首次提示。对话框、`feedback_report_opened` 事件和本行矩阵标记不变。
 

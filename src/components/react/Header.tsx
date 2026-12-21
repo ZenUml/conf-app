@@ -371,10 +371,8 @@ const Component = ({
           saved={isNew || loadFailed ? null : saved}
           isNew={isNew && !loadFailed}
           saving={isSaving}
-          publishDisabled={!title || loadFailed}
           draftReady={draftReady}
           restore={restoreSaved}
-          onPublish={handleSaveAndExit}
           review={review}
         />
         {parseError && (

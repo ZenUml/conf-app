@@ -9,20 +9,19 @@
   </div>
   <Teleport to="body">
     <CodeDiff v-if="viewing && result" v-show="!confirming" read-only
-      :selected-rows="canEdit && tab?.aligned ? selection.get(tab.key) ?? emptySelection : undefined"
-      :applying="!canEdit" @toggle-undo="toggleUndo"
+      :can-revert="canEdit && !!tab?.aligned"
+      :applying="!canEdit" @revert="revert"
       :original-code="tab?.before ?? ''" :repaired-code="tab?.after ?? ''" :aligned-diff="tab?.aligned ?? emptyDiff"
-      :view-key="tab?.key" :context="diagram.title || 'Untitled diagram'" :context-suffix="contextSuffix"
+      :view-key="tab?.key" :context="(preview?.title ?? diagram.title) || 'Untitled diagram'" :context-suffix="contextSuffix"
       left-label="Last saved" right-label="Your edits"
-      @dismiss="dismiss">
+      @dismiss="close">
       <template #header-actions>
-        <button v-if="pendingLines" type="button" class="confirm" data-testid="confirm-changes"
+        <button v-if="preview" type="button" class="confirm" data-testid="confirm-changes"
           :disabled="!canEdit" @click="applyUndo">Confirm changes</button>
       </template>
       <template #column-actions>
-        <span v-if="pendingLines" role="status" class="pending-lines">·&nbsp; {{ pendingLines }} {{ pendingLines === 1 ? 'line' : 'lines' }} pending</span>
         <button ref="discardButton" type="button" class="discard" data-testid="discard-changes"
-          :disabled="!canEdit || pendingLines > 0" @click="requestDiscard">Discard changes…</button>
+          :disabled="!canEdit || !!preview" @click="requestDiscard">Discard changes…</button>
       </template>
       <template v-if="tab && result.tabs.length > 1" #tabs>
         <TabSwitcher class="review-tabs" aria-label="Review by type"
@@ -35,10 +34,10 @@
         </div>
         <div v-if="pendingSync" class="review-info">Changes are protected while a local copy is pending sync.</div>
       </template>
-      <template v-if="result.title" #document-title>
+      <template v-if="remaining?.title" #document-title>
         <div class="title-comparison">
-          <div>Title: {{ result.title.before }}</div>
-          <div>Title: {{ result.title.after }}</div>
+          <div>Title: {{ remaining.title.before }}</div>
+          <div>Title: {{ remaining.title.after }}</div>
         </div>
       </template>
       <template v-if="tab && !tab.aligned" #comparison>
@@ -63,7 +62,7 @@ import type { AnalyticsProperties } from '@/utils/analytics/types'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import TabSwitcher from '@/components/TabSwitcher/TabSwitcher.vue'
 import DiscardDialog from './DiscardDialog.vue'
-import { discardPatch, undoPatch, type UndoSelection, type DiscardScope, compare, sameSnapshot, snapshot, summary, type Comparison, type ReviewKey, type Snapshot } from './document'
+import { discardPatch, undoPatch, restoredTab, type DiscardScope, compare, sameSnapshot, snapshot, summary, type Comparison, type ReviewKey, type Snapshot } from './document'
 
 const props = defineProps<{
   diagram: Snapshot
@@ -78,33 +77,40 @@ const entry = ref<HTMLButtonElement>()
 const discardButton = ref<HTMLButtonElement>()
 const confirming = ref(false)
 const error = ref('')
-const emptySelection = new Set<number>()
-const selection = ref<UndoSelection>(new Map())
-const pendingLines = computed(() => [...selection.value.values()].reduce((sum, rows) => sum + rows.size, 0))
+// Accumulate source edits, never row indexes. The next selection is always
+// relative to the newly aligned preview, not the document behind the dialog.
+const preview = shallowRef<Partial<Snapshot>>()
 const canEdit = computed(() => !props.saving && !props.isNew && !!props.baseline && props.draftReady && !props.pendingSync)
 const emptyDiff = { rows: [], blocks: [] }
 const result = shallowRef<Comparison>()
 const pending = ref(false)
 const viewing = ref(false)
 const selected = ref<ReviewKey>()
-const tab = computed(() => result.value?.tabs.find(t => t.key === selected.value) ?? result.value?.tabs[0])
+let compared: Snapshot | undefined
+const remaining = computed(() => preview.value && props.baseline && compared
+  ? compare(props.baseline, { ...compared, ...preview.value }) : result.value)
+// Keep the original tabs in place until confirmation, including a restored
+// source with zero changes. Only the remaining tabs contribute to the total.
+const reviewTabs = computed(() => result.value?.tabs.map(original =>
+  remaining.value?.tabs.find(t => t.key === original.key) ?? restoredTab(original)
+) ?? [])
+const tab = computed(() => reviewTabs.value.find(t => t.key === selected.value) ?? reviewTabs.value[0])
 const status = computed(() => {
   if (props.isNew) return 'New diagram'
   if (!props.baseline) return 'Changes unavailable'
   if (pending.value) return 'Calculating changes…'
   return 'No changes'
 })
-const tabOptions = computed(() => result.value?.tabs.map(item => ({
+const tabOptions = computed(() => reviewTabs.value.map(item => ({
   value: item.key, label: item.label, count: item.count ?? '–',
-})) ?? [])
+})))
 const contextSuffix = computed(() => {
-  if (!result.value) return ''
-  const type = result.value.tabs.length === 1 ? result.value.tabs[0].label + ' · ' : ''
-  return ' · ' + type + summary(result.value)
+  if (!remaining.value) return ''
+  const type = reviewTabs.value.length === 1 ? reviewTabs.value[0].label + ' · ' : ''
+  return ' · ' + type + summary(remaining.value)
 })
 let timer: ReturnType<typeof setTimeout> | undefined
 let reviewed: Snapshot | undefined
-let compared: Snapshot | undefined
 let expected: Snapshot | undefined
 let failureReported = false
 let openedAt = 0
@@ -148,10 +154,10 @@ watch([() => props.baseline, () => snapshot(props.diagram)], ([saved, current], 
   // invalidate row indexes, even if the same number of changes remains.
   if (viewing.value && expected && saved === previous?.[0] && sameSnapshot(expected, current)) {
     expected = undefined
+    preview.value = undefined
     calculate()
     reviewed = compared
-    selected.value = tab.value?.key
-    if (result.value?.count === 0) close('close')
+    if (!result.value?.tabs.some(t => t.key === selected.value)) close('close')
     return
   }
   if (viewing.value) close('close')
@@ -175,14 +181,6 @@ function open() {
   noteDocumentReview('opened', macroType.value)
   track('diff_review_opened', { entry_point: 'editor_document_status' })
 }
-function dismiss(source: 'back' | 'escape' | 'close') {
-  if (source === 'escape' && pendingLines.value) {
-    selection.value.clear()
-    error.value = ''
-    return
-  }
-  close(source)
-}
 function close(source: 'back' | 'escape' | 'close' | 'discard') {
   if (!viewing.value) return
   track('diff_review_closed', { diff_close_source: source, duration_ms: Date.now() - openedAt })
@@ -190,37 +188,37 @@ function close(source: 'back' | 'escape' | 'close' | 'discard') {
   confirming.value = false
   error.value = ''
   expected = undefined
-  selection.value.clear()
+  preview.value = undefined
 }
 function select(key: ReviewKey) {
   if (selected.value === key) return
   selected.value = key
   track('diff_review_navigated', { diff_navigation: 'tab_switch' })
 }
-function toggleUndo(index: number) {
+function revert(indexes: number[]) {
   const active = tab.value
-  if (!canEdit.value || confirming.value || !active?.aligned?.rows[index]?.hasChange) return
-  const rows = selection.value.get(active.key) ?? new Set<number>()
-  if (!rows.delete(index)) rows.add(index)
-  selection.value.set(active.key, rows)
+  if (!canEdit.value || confirming.value || !active?.aligned || !indexes.length || !props.baseline || !compared || !remaining.value) return
+  const { rows } = active.aligned
+  if (!indexes.every(i => rows[i]?.hasChange)) return
+  const current = { ...compared, ...preview.value }
+  const patch = undoPatch(props.baseline, current, remaining.value, new Map([[active.key, new Set(indexes)]]))
+  preview.value = { ...preview.value, ...patch }
   error.value = ''
 }
 function applyUndo() {
-  if (!canEdit.value || !props.baseline || !compared || !result.value || !pendingLines.value || confirming.value) return
+  if (!canEdit.value || !compared || !preview.value || !remaining.value || confirming.value || expected) return
   if (!sameSnapshot(compared, props.diagram)) return close('close')
-  const patch = undoPatch(props.baseline, compared, result.value, selection.value)
-  expected = { ...compared, ...patch }
-  if (!props.restore(patch, compare(props.baseline, expected).count !== 0)) {
+  expected = { ...compared, ...preview.value }
+  if (!props.restore(preview.value, remaining.value.count !== 0)) {
     expected = undefined
     error.value = 'Could not update the local draft. Your edits are still here.'
     return
   }
-  selection.value.clear()
   error.value = ''
   nextTick(() => discardButton.value?.focus({ preventScroll: true }))
 }
 function requestDiscard() {
-  if (!canEdit.value || pendingLines.value) return
+  if (!canEdit.value || preview.value) return
   error.value = ''
   confirming.value = true
   track('diff_discard_requested', { entry_point: 'review_edits_header' })
@@ -271,7 +269,6 @@ button:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .discard { margin-left: auto; color: #ae2e24; padding: 6px 4px; font-weight: 500; white-space: nowrap; }
 .discard:enabled:hover { text-decoration: underline; }
 .discard:disabled { color: #8695ac; opacity: 1; }
-.pending-lines { color: #0052cc; font-weight: 500; white-space: nowrap; }
 .review-info[role=alert] { color: #ae2e24; }
 .review-tabs { height: 48px; }
 .review-tabs :deep([aria-selected=true]) { font-weight: 600; }

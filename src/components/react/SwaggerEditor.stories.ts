@@ -101,3 +101,18 @@ export const ScrollbarMarkers = editorStory(false, orderApi, orderApi
   .replace('summary: List orders', 'summary: List submitted orders')
   .replace('summary: List packages', 'summary: List packages\n      description: Includes packages that are waiting for pickup.')
   .replace('      deprecated: true\n', ''))
+
+const orders = `openapi: 3.0.3
+info: { title: Orders API, version: '1.0' }
+paths:
+  /orders:
+    get:
+      responses:
+        '200':
+          description: OK
+      x-cache: true`
+
+export const BlockRevert = editorStory(false, orders, orders
+  .replace('/orders:', '/order:')
+  .replace('      responses:', '      summary: List orders\n      operationId: listOrders\n      tags: [Orders]\n      responses:')
+  .replace('\n      x-cache: true', ''))

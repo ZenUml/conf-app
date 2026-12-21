@@ -423,10 +423,11 @@ describe("trackRenderTime view_of_day", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let timestamp = Date.parse("2026-12-20T12:59:59Z");
     vi.mocked(Date.now).mockImplementation(() => timestamp);
-    let lock = Promise.resolve();
-    vi.stubGlobal("navigator", { locks: { request: (_key: string, claim: () => void) => {
-      const secured = lock.then(claim);
-      lock = secured.then(() => undefined);
+    const locks = new Map<string, Promise<void>>();
+    const lockKey = "zenuml.dashboardViews:site-batch";
+    vi.stubGlobal("navigator", { locks: { request: (key: string, claim: () => unknown) => {
+      const secured = (locks.get(key) ?? Promise.resolve()).then(claim);
+      locks.set(key, secured.then(() => undefined));
       return secured;
     } } });
     try {
@@ -437,7 +438,7 @@ describe("trackRenderTime view_of_day", () => {
         };
         trackRenderTime("mermaid", true);
       }
-      await lock;
+      await locks.get(lockKey);
       timestamp += 2_050;
       await vi.runAllTimersAsync();
       expect(callRemote).toHaveBeenCalledTimes(2);

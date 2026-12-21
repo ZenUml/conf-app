@@ -100,8 +100,10 @@ The browser claims one view per site, macro instance and Sydney day under
 an origin-scoped Web Lock. Iframes in the same browser storage partition
 share a debounced queue scoped to site, page and account. Each drain sends
 chunks of at most 50; a page with a second wave of lazy renders can drain
-again. A save dispatches a one-item batch before the editor can exit. A missing stable macro ID,
-unavailable browser storage or a failed request can leave an individual
-view unreported. A request can also be lost if the iframe closes before
-Forge dispatches it. Certification describes the observed deployment and
-ingest window; it cannot guarantee delivery from every browser.
+again. A hidden page attempts an immediate flush. Unacknowledged view
+receipts stay in the page queue and resume when a macro on that page
+renders again, even if it already claimed today's view. Retries reuse the
+original event UUID so D1 inserts it at most once. A save dispatches a
+one-item batch before the editor can exit. Capture still depends on a
+stable macro ID, browser storage and a live Forge iframe. Certification
+describes the observed deployment and ingest window.

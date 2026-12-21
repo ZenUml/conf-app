@@ -3,8 +3,8 @@ import { MACRO_DASHBOARD_BATCH, MACRO_DASHBOARD_BATCH_LIMIT, type MacroDashboard
 import { callRemote } from '@/utils/requestUtil';
 
 const sydneyDate = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', dateStyle: 'short' });
-const DEBOUNCE_MS = 1_000;
-const MAX_WAIT_MS = 3_000;
+const DEBOUNCE_MS = 2_000;
+const MAX_WAIT_MS = 4_000;
 const QUEUE_TTL_MS = 30_000;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 

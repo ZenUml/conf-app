@@ -72,6 +72,34 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
       dialogHeight: dialog.getBoundingClientRect().height,
     };
   });
+  const tab = welcome.getByRole('tab', { selected: true });
+  const primary = welcome.getByRole('button', { name: 'View more diagrams' });
+  const close = welcome.getByRole('button', { name: 'Close welcome' });
+  await close.focus();
+  for (const [key, target] of [['Tab', tab], ['Tab', primary], ['Shift+Tab', tab], ['Shift+Tab', close]] as const) {
+    await page.keyboard.press(key);
+    expect.soft(await target.evaluate(el => el === document.activeElement && el.matches(':focus-visible')
+      && getComputedStyle(el).outlineStyle !== 'none'), key).toBe(true);
+  }
+  // Forge caps the 950 px dialog at viewport width minus 120 px.
+  if (local) {
+    const iframe = await welcome.frameElement();
+    for (const width of [648, 904, 950]) {
+      await iframe.evaluate((el, w) => { el.style.width = w + 'px'; }, width);
+      for (const name of ['Mermaid', 'draw.io', 'OpenAPI']) {
+        await welcome.getByRole('tab', { name }).click();
+        const clipped = await welcome.getByRole('tabpanel').evaluate(panel => {
+          const macro = panel.querySelector('.macro')!.getBoundingClientRect();
+          const preview = panel.querySelector('.figure, .operations')!.getBoundingClientRect();
+          return preview.right > macro.right || preview.left < macro.left || preview.bottom > macro.bottom
+            || [...panel.querySelectorAll('.operation, .operation *')].some(el => el.scrollWidth > el.clientWidth + 1)
+            || document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth;
+        });
+        expect.soft(clipped, name + ' at ' + width).toBe(false);
+      }
+    }
+    await welcome.getByRole('tab', { name: 'Mermaid' }).click();
+  }
   const mermaid = await previewLayout();
   await welcome.getByRole('tab', { name: 'draw.io' }).click();
   await expect(welcome.getByRole('heading', { name: 'Storefront architecture' })).toBeVisible();
@@ -107,10 +135,21 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     await expect(enlarged).toBeVisible();
     expect(await enlarged.evaluate((node, original) => node === original, originalNode)).toBe(true);
     if (title === 'Look up an order') {
+      expect.soft(await dialog.locator('.theme-clean-light').count()).toBeGreaterThan(0);
+      let release!: () => void;
+      const blocked = new Promise<void>(resolve => { release = resolve; });
+      if (local) await page.route(/swagger-ui.*[.]js/, async route => {
+        await blocked;
+        await route.continue();
+      });
       await dialog.getByRole('button', { name: 'OpenAPI docs', exact: true }).click();
+      const loading = dialog.getByRole('status');
+      if (local) await expect.soft(loading).toHaveText('Loading API documentation…', { timeout: 1500 });
+      release();
       const get = dialog.locator('.swagger-ui .opblock-get');
       await expect(get).toContainText('/orders/{id}');
       await expect(dialog.locator('.swagger-ui .opblock-post')).toContainText('/orders');
+      await expect(loading).toBeHidden();
       await get.locator('.opblock-summary-control').click();
       await expect(get.locator('.parameters')).toContainText('id');
       await expect(dialog.getByRole('button', { name: 'Try it out' })).toHaveCount(0);

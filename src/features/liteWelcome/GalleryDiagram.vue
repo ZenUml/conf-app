@@ -51,7 +51,7 @@ onMounted(async () => {
       if (!canvas.value) return
       configureDiagramFonts(ZenUml)
       const sequence = new ZenUml(host)
-      await sequence.render(source, { theme: 'theme-default', stickyOffset: false })
+      await sequence.render(source, { theme: 'theme-clean-light', stickyOffset: false })
       if (!canvas.value) return
     }
 

@@ -366,6 +366,8 @@ export default defineConfig(({ command }) => ({
   zenumlCoreClosureGuard(),
   {
     name: 'prefetch-manifest',
+    // Read the final graph after Vite removes JS stubs for CSS-only imports.
+    enforce: 'post',
     apply: 'build',
     generateBundle(_options, bundle) {
       const FAMILIES = {

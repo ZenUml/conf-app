@@ -1,5 +1,5 @@
 <template>
-  <section class="welcome" aria-labelledby="welcome-title">
+  <section class="welcome" aria-labelledby="welcome-title" @keydown.tab="wrapFocus">
     <div class="copy">
       <h1 id="welcome-title">Welcome to ZenUML Lite</h1>
       <p>Your team added ZenUML to Confluence.</p>
@@ -8,7 +8,7 @@
         In the page editor, type <span class="command" aria-label="/ZenUML"><kbd>/</kbd><kbd>ZenUML</kbd></span>
         and choose a macro.
       </p>
-      <button class="primary" type="button" :disabled="busy" @click="$emit('gallery')">
+      <button ref="galleryButton" class="primary" type="button" :disabled="busy" @click="$emit('gallery')">
         View more diagrams <span aria-hidden="true">→</span>
       </button>
       <p class="where">Go to Apps → ZenUML Diagram Gallery anytime.</p>
@@ -30,7 +30,7 @@
       </div>
       <div
         v-for="tab in tabs" :id="`preview-panel-${tab}`" :key="tab" v-show="selected === tab"
-        class="paper" role="tabpanel" :aria-labelledby="`preview-tab-${tab}`" tabindex="0"
+        class="paper" role="tabpanel" :aria-labelledby="`preview-tab-${tab}`"
       >
         <h2>{{ previews[tab].title }}</h2>
         <div class="rule start" aria-hidden="true"></div>
@@ -63,6 +63,7 @@ const emit = defineEmits<{
   dismiss: [WelcomeClose]
   gallery: []
 }>()
+const galleryButton = ref<HTMLButtonElement>()
 const closeButton = ref<HTMLButtonElement>()
 const tabs = ['mermaid', 'drawio', 'openapi'] as const
 const selected = ref<WelcomeTab>(props.initialTab ?? 'mermaid')
@@ -92,6 +93,17 @@ function navigateTabs(event: KeyboardEvent) {
   document.getElementById(`preview-tab-${tabs[next]}`)?.focus()
 }
 
+// Keep Tab inside the modal iframe, including at its two document boundaries.
+function wrapFocus(event: KeyboardEvent) {
+  const tab = document.getElementById(`preview-tab-${selected.value}`)
+  const first = galleryButton.value
+  if (!first || !tab || props.busy) return
+  if (event.target !== (event.shiftKey ? first : tab)) return
+  event.preventDefault()
+  const destination = event.shiftKey ? tab : first
+  destination.focus()
+}
+
 function escape(event: KeyboardEvent) {
   if (event.key === 'Escape' && !props.busy) {
     event.preventDefault()
@@ -100,7 +112,7 @@ function escape(event: KeyboardEvent) {
   }
 }
 onMounted(() => {
-  closeButton.value?.focus()
+  closeButton.value?.focus({ preventScroll: true })
   window.addEventListener('keydown', escape)
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', escape))
@@ -116,7 +128,7 @@ p { margin: 0 0 14px; color: #344563; }
 kbd { display: inline-block; background: #f2f6fc; border: 1px solid #adbed5; border-radius: 6px; padding: 1px 10px; box-shadow: 0 2px 0 #c9d6e5; color: #173659; font: 700 18px/1.6 system-ui, sans-serif; }
 kbd:first-child { color: #0055ba; background: #e5effe; font-size: 20px; }
 button { font: inherit; cursor: pointer; }
-button:focus-visible, [tabindex]:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
+button:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
 .primary { color: white; background: #0c66e4; border: 0; border-radius: 7px; padding: 10px 15px; font-weight: 650; }
 .primary:hover { background: #0055ba; }
 .primary span { margin-left: 7px; }
@@ -137,11 +149,31 @@ h2 { font-weight: 700; font-size: 20px; letter-spacing: -.02em; line-height: 1.2
 .macro header { display: flex; justify-content: space-between; color: #0754a3; font-size: 13px; font-weight: 700; background: #e8f1fd; padding: 5px 8px; }
 /* Reserve the same 420 × 118 drawing area for both SVG previews and the API rows. */
 .macro-body {
+  /* Set width first so min-height cannot widen the drawing beyond its frame. */
   box-sizing: content-box;
+  --inset: 7px;
+  width: calc(100% - 2 * var(--inset));
+  grid-template-columns: minmax(0, 1fr);
   aspect-ratio: 420 / 118;
-  padding: 7px;
+  padding: var(--inset);
   min-height: 106px;
   display: grid;
   align-content: center;
+}
+@media (max-width: 880px) {
+  .copy { padding: 20px; }
+  .welcome { font-size: 15px; line-height: 1.4; }
+  h1 { margin-bottom: 16px; }
+  .instruction { margin: 16px 0; }
+  .examples { padding-inline: 12px; }
+  .paper { padding: 12px; }
+  .tabs button { font-size: 14px; gap: 4px; }
+  h2 { font-size: 18px; }
+}
+@media (max-width: 599px) {
+  .welcome { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .copy { padding: 20px; }
+  h1 { padding-right: 30px; }
+  .examples { position: static; padding-block: 16px; gap: 12px; }
 }
 </style>

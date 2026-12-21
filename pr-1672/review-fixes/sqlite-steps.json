@@ -1,0 +1,86 @@
+{
+  "before": [
+    {
+      "case": "sparse product / one result",
+      "rows": 1,
+      "vm_steps": 18000205,
+      "plan": [
+        "SEARCH AnalyticsEventFact USING INDEX idx_analytics_fact_date (eventDate>? AND eventDate<?)"
+      ]
+    },
+    {
+      "case": "sparse product / empty page",
+      "rows": 0,
+      "vm_steps": 14000035,
+      "plan": [
+        "SEARCH AnalyticsEventFact USING INDEX idx_analytics_fact_date (eventDate>? AND eventDate<?)"
+      ]
+    },
+    {
+      "case": "deep page after row 900,000",
+      "rows": 101,
+      "vm_steps": 9902848,
+      "plan": [
+        "SEARCH AnalyticsEventFact USING INDEX idx_analytics_fact_date (eventDate>? AND eventDate<?)"
+      ]
+    },
+    {
+      "case": "coverage / 100,000 future intervals",
+      "rows": 0,
+      "vm_steps": 900061,
+      "plan": [
+        "SEARCH MacroDashboardCompleteInterval USING INDEX idx_macro_dashboard_coverage_end (product=? AND completeUntil>?)"
+      ]
+    }
+  ],
+  "after": [
+    {
+      "case": "sparse product / one result",
+      "rows": 1,
+      "vm_steps": 139,
+      "plan": [
+        "MERGE (UNION ALL)",
+        "LEFT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt=? AND id>?)",
+        "RIGHT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt>? AND occurredAt<?)"
+      ]
+    },
+    {
+      "case": "sparse product / empty page",
+      "rows": 0,
+      "vm_steps": 38,
+      "plan": [
+        "MERGE (UNION ALL)",
+        "LEFT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt=? AND id>?)",
+        "RIGHT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt>? AND occurredAt<?)"
+      ]
+    },
+    {
+      "case": "deep page after row 900,000",
+      "rows": 101,
+      "vm_steps": 1946,
+      "plan": [
+        "MERGE (UNION ALL)",
+        "LEFT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt=? AND id>?)",
+        "RIGHT",
+        "SEARCH MacroDashboardEvent USING INDEX idx_macro_dashboard_events_page (product=? AND occurredAt>? AND occurredAt<?)"
+      ]
+    },
+    {
+      "case": "coverage / 100,000 future intervals",
+      "rows": 0,
+      "vm_steps": 170,
+      "plan": [
+        "MERGE (UNION ALL)",
+        "LEFT",
+        "SEARCH MacroDashboardCoverageInterval USING INDEX idx_macro_dashboard_coverage_start (product=? AND completeFrom=? AND id>?)",
+        "RIGHT",
+        "SEARCH MacroDashboardCoverageInterval USING INDEX idx_macro_dashboard_coverage_start (product=? AND completeFrom>? AND completeFrom<?)"
+      ]
+    }
+  ]
+}

@@ -924,6 +924,8 @@ export type AnalyticsEventName =
   | "ai_repair_requested"
   | "ai_repair_succeeded"
   | "ai_repair_failed"
+  // Explicitly closing a failed attempt is separate from declining a valid suggestion.
+  | "ai_repair_failure_dismissed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
   // Pasted-code repair funnel. Eligible is recorded once per qualifying real
@@ -933,6 +935,10 @@ export type AnalyticsEventName =
   // source hashes or backend job identifiers may be sent.
   | "ai_repair_paste_eligible"
   | "ai_repair_suggestion_shown"
+  // Compact reminder (automatic or reopened) and explicit full-size review.
+  | "ai_repair_preview_shown"
+  | "ai_repair_preview_closed"
+  | "ai_repair_preview_opened"
   | "ai_repair_cancelled"
   | "ai_repair_diff_opened"
   | "ai_repair_diff_navigated"

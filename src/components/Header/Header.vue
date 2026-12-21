@@ -39,7 +39,6 @@
         <QuestionMarkCircleIcon class="w-4 h-4" />
         <span class="editor-action-label">Help</span>
       </button>
-      <EditorRepairSettings />
       <div class="h-5 w-px bg-gray-300"></div>
       <div class="relative group/save">
         <publish-button
@@ -91,7 +90,6 @@ import { reloadViewer } from "@/utils/loadFailedRetry";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
-import EditorRepairSettings from '@/features/autoRepair/EditorRepairSettings.vue';
 import DiagramTitleInput from "@/components/Header/DiagramTitleInput.vue";
 import DocumentChanges from "@/features/diffViewer/DocumentChanges.vue";
 import { snapshot } from "@/features/diffViewer/document";
@@ -135,7 +133,6 @@ export default {
   emits: ["toggle-ai-chat", "template-gallery-visibility"],
   components: {
     DocumentChanges,
-    EditorRepairSettings,
     PublishButton,
     TabSwitcher,
     DiagramTitleInput,
@@ -762,12 +759,6 @@ export default {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 .document-info .document-title { height: 24px; max-width: 100%; margin-left: -9px; }
-
-/* The development viewer toolbar is z-50. Raising only the popover inside
-   the header's stacking context still leaves the switch behind that bar. */
-.toolbar:has(.repair-settings-popover) {
-  z-index: 60;
-}
 
 .notch {
   position: relative;

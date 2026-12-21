@@ -1,0 +1,12 @@
+
+ ⛅️ wrangler 4.60.0 (update available 4.176.2)
+──────────────────────────────────────────────
+Total Upload: 39.83 KiB / gzip: 10.40 KiB
+Your Worker has access to the following bindings:
+Binding                                                                            Resource                  
+env.DB (conf-zenuml-prod)                                                          D1 Database               
+env.MACRO_DASHBOARD_ROUTE_DATASET ("macro_dashboard_route_prod")                   Environment Variable      
+env.MACRO_DASHBOARD_ANALYTICS_ACCOUNT_ID ("8d5fc7ce04adc5096f52485cce7d7b3d")      Environment Variable      
+env.ANALYTICS_FACT_RETENTION_DAYS ("45")                                           Environment Variable      
+
+--dry-run: exiting now.

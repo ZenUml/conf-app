@@ -1,0 +1,25 @@
+<mxfile>
+  <diagram id="shop" name="Storefront">
+    <mxGraphModel grid="0" page="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="browser" value="Browser" style="rounded=1;fillColor=#E9F2FF;strokeColor=#85B8FF;fontFamily=Plex;fontSize=15;fontColor=#164780;" vertex="1" parent="1">
+          <mxGeometry x="0" y="12" width="84" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="gateway" value="Gateway" style="rounded=1;fillColor=#F3F0FF;strokeColor=#B8ACF6;fontFamily=Plex;fontSize=15;fontColor=#5E4DB2;" vertex="1" parent="1">
+          <mxGeometry x="110" y="12" width="84" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="api" value="Order API" style="rounded=1;fillColor=#F3F0FF;strokeColor=#B8ACF6;fontFamily=Plex;fontSize=15;fontColor=#5E4DB2;" vertex="1" parent="1">
+          <mxGeometry x="220" y="12" width="90" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="db" value="Orders" style="shape=cylinder;fillColor=#DCFFF1;strokeColor=#4BCE97;fontFamily=Plex;fontSize=15;fontColor=#216E4E;" vertex="1" parent="1">
+          <mxGeometry x="336" y="0" width="72" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="a" parent="1" source="browser" target="gateway" edge="1" style="strokeColor=#62748E;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="b" parent="1" source="gateway" target="api" edge="1" style="strokeColor=#62748E;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="c" parent="1" source="api" target="db" edge="1" style="strokeColor=#62748E;"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

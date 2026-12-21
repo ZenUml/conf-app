@@ -20,7 +20,7 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
     if (!identity || !extension || isHostPageInEditor(context) || welcomeAttempted(identity)
       || document.visibilityState !== 'visible') return false
     const returnPath = originalPagePath(extension.location, extension.content?.id)
-    const galleryPath = buildAppPageUrl(WELCOME_GALLERY_ROUTE)
+    const galleryPath = buildAppPageUrl(WELCOME_GALLERY_ROUTE, context)
     if (!returnPath || !galleryPath) return false
 
     const pilot = await readWelcomePilot()

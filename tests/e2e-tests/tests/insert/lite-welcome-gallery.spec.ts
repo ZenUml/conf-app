@@ -88,11 +88,15 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
       await iframe.evaluate((el, w) => { el.style.width = w + 'px'; }, width);
       for (const name of ['Mermaid', 'draw.io', 'OpenAPI']) {
         await welcome.getByRole('tab', { name }).click();
-        const clipped = await welcome.getByRole('tabpanel').evaluate(panel => {
+        const panel = welcome.getByRole('tabpanel');
+        await expect(panel.locator('img')).toBeVisible();
+        await panel.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+        const clipped = await panel.evaluate(panel => {
           const macro = panel.querySelector('.macro')!.getBoundingClientRect();
-          const preview = panel.querySelector('.figure, .operations')!.getBoundingClientRect();
+          const image = panel.querySelector('img');
+          if (!image?.complete || !image.naturalWidth) return true;
+          const preview = image.getBoundingClientRect();
           return preview.right > macro.right || preview.left < macro.left || preview.bottom > macro.bottom
-            || [...panel.querySelectorAll('.operation, .operation *')].some(el => el.scrollWidth > el.clientWidth + 1)
             || document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth;
         });
         expect.soft(clipped, name + ' at ' + width).toBe(false);

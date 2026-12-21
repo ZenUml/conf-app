@@ -321,6 +321,8 @@ jobs:
       # it, and this job ends long before the staging E2E that runs beside it.
       - name: Run the Mermaid highlight runtime tests in Chromium
         run: pnpm test:mermaid-highlights
+      - name: Compare welcome previews with the product renderers
+        run: pnpm test:welcome-previews
       - name: Run preview specs against a local Vite dev server
         # Server and tests share ONE step so the server cannot outlive or
         # predecease them: a background process started in an earlier step is

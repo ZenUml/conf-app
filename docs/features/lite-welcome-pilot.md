@@ -8,6 +8,10 @@ The authenticated Pages route `/api/welcome-pilot` reads the assignment by verif
 
 D1 uses a unique admission per experiment, cloud ID and account ID. The claim precedes opening the Forge modal so a failed or interrupted open can use up that person's opportunity. A lost response, another tab or another device cannot reopen it. Only visible content starts exposure analytics. Close the flag or remove the KV assignment to halt new admissions. Existing claim rows can stay in D1 after rollback. There is no backfill or Confluence write.
 
+## Welcome previews
+
+The dialog loads only the selected PNG. The gallery still renders live. To change a preview, edit `previews/checkout.mmd`, `previews/storefront.drawio` or the gallery’s shared `orders.openapi.json` under `src/features/liteWelcome`. Install the locked dependencies and Playwright Chromium, then run `pnpm build:welcome-previews`. Review and commit the images and manifest together. Lite builds check the input and image hashes. `pnpm test:welcome-previews` renders again with the bundled Plex font and compares pixels in Chromium. The OpenAPI capture includes just the two collapsed operations from the read-only gallery viewer.
+
 ## Reporting
 
 Filter the six events to Lite, production, `welcome_experiment = lite-welcome-v1`, and the real pilot cohort and dates. Use `cloud_id` and the existing account identifier together for participant counts. `welcome_arm` is `welcome`, `control` or `unassigned`. Use distinct sites for site-level outcomes. Keep the existing `macro_create_started` and `macro_create_succeeded` definitions and exclude `surface = viewer` from the create-success conversion. Count first and second distinct creators on each site with the operations data. A participant's gallery activity does not indicate diagram creation.

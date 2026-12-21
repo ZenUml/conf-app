@@ -1,0 +1,14 @@
+{
+  "versions": {
+    "@playwright/test": "1.59.1",
+    "sharp": "0.34.5",
+    "mermaid": "12.4.1",
+    "swagger-ui": "5.32.1"
+  },
+  "inputs": "9645db0c69b67547b372fd715adeddbb5127ca7a3eff7a30655009191a02cea7",
+  "images": {
+    "mermaid": "7d149e4121e8697bb628ddf8af6f5b8b46929502bd63b33cef86cd8b84a2354c",
+    "drawio": "c885f2f276f0dedeb896787dc98adade7195f34da9a27b7d730407e6fa4358fe",
+    "openapi": "ca45b9d48d6a34065fb47e827073f8bed158f398616b754c8aff3e39eee1d2d5"
+  }
+}

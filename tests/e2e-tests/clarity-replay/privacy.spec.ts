@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Frame, type Page } from '@playwright/test';
 import { gunzipSync } from 'node:zlib';
 
-const surfaces = ['editor', 'fullscreen', 'insert_hint'] as const;
+const surfaces = ['editor', 'fullscreen', 'insert_hint', 'welcome'] as const;
 type Surface = typeof surfaces[number];
 type FrameName = Surface | 'banner';
 
@@ -62,14 +62,18 @@ async function startFixture(
       const forgeContext = {
         cloudId: 'fixture-cloud', accountId: account,
         siteUrl: 'https://synthetic-tenant.atlassian.net', environmentType: 'PRODUCTION',
-        extension: { modal: { macroMode: name } },
+        extension: {
+          modal: name === 'welcome'
+            ? { macroMode: 'lite-welcome', displayKey: 'fixture', returnPath: parentPath, galleryPath: '/wiki/apps/gallery' }
+            : { macroMode: name },
+        },
         // Disable Mixpanel's own replay independently of the Clarity surface.
         moduleKey: 'zenuml-page-banner',
       };
       return route.fulfill({
         contentType: 'text/html',
         body: `<!doctype html><title>${title}</title><meta property="og:title" content="${ogTitle}">
-        <main><p>${body}</p><p>${diagram}</p><img src="${imagePath}" alt="${imageAlt}"></main>
+        <div id="app"></div><main><p>${body}</p><p>${diagram}</p><img src="${imagePath}" alt="${imageAlt}"></main>
         <script type="module">
           import globals from '/src/model/globals/forgeGlobal.ts';
           import { startClarityReplayFor, trackBeforeCommit } from '/src/utils/analytics/trackAnalyticsEvent.ts';
@@ -86,6 +90,10 @@ async function startFixture(
             }));
           }
           if (${explicit}) startClarityReplayFor(${JSON.stringify(name)});
+          if (${name === 'welcome'}) {
+            const { mountWelcome } = await import('/src/features/liteWelcome/modalEntry.ts');
+            await mountWelcome();
+          }
           void window.sendReplayProbe('initial-' + ${JSON.stringify(name)});
         </script>`,
       });
@@ -184,18 +192,23 @@ for (const surface of surfaces) {
   });
 }
 
-for (const second of ['banner', 'fullscreen', 'insert_hint'] as const) {
-  test(`editor and ${second} events use only replay metadata from their own iframe`, async ({ context, page, baseURL }) => {
-    const fixture = await startFixture(context, page, baseURL!, ['editor', second]);
+const pairs = [
+  ['editor', 'banner'], ['editor', 'fullscreen'], ['editor', 'insert_hint'],
+  ['welcome', 'banner'], ['welcome', 'editor'],
+] as const;
+
+for (const [first, second] of pairs) {
+  test(`${first} and ${second} events use only replay metadata from their own iframe`, async ({ context, page, baseURL }) => {
+    const fixture = await startFixture(context, page, baseURL!, [first, second]);
     await expect.poll(() => fixture.events.has('initial-' + second)).toBe(true);
-    await expect.poll(() => fixture.packets.has('editor')).toBe(true);
-    const editorPacket = fixture.packets.get('editor')![0];
+    await expect.poll(() => fixture.packets.has(first)).toBe(true);
+    const firstPacket = fixture.packets.get(first)![0];
     const ids = (packet: ClarityPacket) => ({
       clarity_replay_outcome: 'started',
       clarity_session_id: packet.e[6],
       clarity_replay_url: `https://clarity.microsoft.com/player/${packet.e[4]}/${packet.e[5]}/${packet.e[6]}/`,
     });
-    expect(await fixture.probe('editor', 'editor-probe')).toMatchObject(ids(editorPacket));
+    expect(await fixture.probe(first, 'first-probe')).toMatchObject(ids(firstPacket));
     if (second === 'banner') {
       const banner = await fixture.probe(second, 'banner-probe');
       expect(fixture.packets.has(second)).toBe(false);
@@ -205,9 +218,9 @@ for (const second of ['banner', 'fullscreen', 'insert_hint'] as const) {
     } else {
       await expect.poll(() => fixture.packets.has(second)).toBe(true);
       const secondPacket = fixture.packets.get(second)![0];
-      expect(secondPacket.e[6]).not.toBe(editorPacket.e[6]);
+      expect(secondPacket.e[6]).not.toBe(firstPacket.e[6]);
       expect(await fixture.probe(second, 'second-probe')).toMatchObject(ids(secondPacket));
-      expect(await fixture.probe('editor', 'editor-again')).toMatchObject(ids(editorPacket));
+      expect(await fixture.probe(first, 'first-again')).toMatchObject(ids(firstPacket));
     }
   });
 }

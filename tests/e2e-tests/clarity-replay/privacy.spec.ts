@@ -61,7 +61,7 @@ async function startFixture(
       const explicit = name === 'insert_hint';
       const forgeContext = {
         cloudId: 'fixture-cloud', accountId: account,
-        siteUrl: 'https://synthetic-tenant.atlassian.net', environmentType: 'PRODUCTION',
+        siteUrl: 'https://example-tenant.atlassian.net', environmentType: 'PRODUCTION',
         extension: {
           modal: name === 'welcome'
             ? { macroMode: 'lite-welcome', displayKey: 'fixture', returnPath: parentPath, galleryPath: '/wiki/apps/gallery' }

@@ -27,6 +27,9 @@ const examples = [
 test.use({ serviceWorkers: 'block' });
 if (local) test.use({ storageState: { cookies: [], origins: [] } });
 
+// Confluence can take several seconds to attach a new Forge iframe after the URL changes.
+const forgeFrameTimeout = 35000;
+
 async function frameWithHeading(page: Page, path: string, name: string): Promise<Frame> {
   let result: Frame | undefined;
   await expect.poll(async () => {
@@ -38,7 +41,7 @@ async function frameWithHeading(page: Page, path: string, name: string): Promise
       }
     }
     return false;
-  }, { timeout: 35000, message: `Find "${name}" in the chosen Forge install` }).toBe(true);
+  }, { timeout: forgeFrameTimeout, message: `Find "${name}" in the chosen Forge install` }).toBe(true);
   return result!;
 }
 
@@ -204,12 +207,12 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   const closedBeforeReturn = calls.closedBanners;
   await galleryFrame.getByRole('button', { name: 'Back to page' }).click();
   await page.waitForURL(original);
-  await expect.poll(() => calls.closedBanners).toBeGreaterThan(closedBeforeReturn);
+  await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBeGreaterThan(closedBeforeReturn);
   const closedBeforeReload = calls.closedBanners;
   await page.reload();
   await page.waitForURL(original);
   // Observe this load's banner finish before asserting absence.
-  await expect.poll(() => calls.closedBanners).toBeGreaterThan(closedBeforeReload);
+  await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBeGreaterThan(closedBeforeReload);
   expect(calls.claims).toBe(1);
   for (const frame of page.frames().filter(frame => frame.url().includes(prefix))) {
     await expect(frame.getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeHidden();

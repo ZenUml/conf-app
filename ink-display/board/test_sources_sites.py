@@ -138,7 +138,7 @@ class Cohorts(unittest.TestCase):
         out = run(self.installs, licences=self.lic)
         by = {r["name"]: r for r in out["rows"]}
         self.assertEqual((by["alpha"]["seats"], by["alpha"]["product"]), ("85", "LITE"))
-        self.assertEqual((by["gamma"]["product"], by["gamma"]["seats"]), ("FULL", ""))
+        self.assertEqual((by["gamma"]["product"], by["gamma"]["seats"]), ("LITE", ""))
         self.assertEqual(by["delta"]["product"], "LITE")  # product from the install's app
         self.assertFalse(by["old"]["recent"])
 
@@ -343,12 +343,12 @@ class MigrationOrReinstall(unittest.TestCase):
         got = sites.install_dates([pair], records)
         self.assertTrue(got[0]["migrated"])
 
-    def test_a_licence_of_another_app_does_not_make_a_migration(self):
+    def test_the_install_row_shows_the_new_app_even_with_a_licence_for_another_app(self):
         pairs = [seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "FULL"),
                  seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "LITE")]
         out = self.fetch(pairs, [self.rec("example-grow.atlassian.net", "2026-04-10", key=LITE)])
         self.assertEqual(out["cohorts"]["now"]["installed"], 1)  # the Lite pair moved; the new Full app counts the site
-        self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("example-grow", "LITE")])
+        self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("example-grow", "FULL")])
 
     def test_no_licence_behaves_as_before(self):
         got = sites.install_dates([seen("a.atlassian.net", "2026-11-03T21:00:00Z", "2026-11-02T21:00:00Z")], [])

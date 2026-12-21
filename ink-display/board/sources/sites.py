@@ -165,7 +165,7 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
         at, product, kind = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
         rows.append({
-            "product": (info.product or product) if kind == "install" else product,
+            "product": product,
             "name": key,
             "place": info.place,
             "seats": marketplace.fmt_seats(info.seats),

@@ -260,7 +260,7 @@
     "kind": "install"
    },
    {
-    "product": "BOTH",
+    "product": "FULL",
     "name": "wingtip-labs",
     "seats": "191",
     "recent": true,
@@ -281,7 +281,7 @@
     "kind": "install"
    },
    {
-    "product": "BOTH",
+    "product": "FULL",
     "name": "humongous-ag",
     "seats": "36",
     "recent": false,

@@ -155,7 +155,7 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
 - Side tabs: x 0..40, fill 0x22, label white 24 bold rotated -90°, letter spacing 3.
   The sites section's tab reads NEW CUSTOMERS (data key stays `sites`).
 - New-customers rows show the site name, confirmed event, licence region and country shortcode (e.g.
-  `Americas / US`), and seat count. The latest event per site wins. Rows from the older cache can keep their
+  `Americas / US`), and seat count. The product badge refers to the latest event displayed for the site. Rows from the older cache can keep their
   name and licence details until the first refresh. The renderer ignores old activity markers and commercial
   totals while the service refreshes that cache.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.

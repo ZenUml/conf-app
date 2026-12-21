@@ -1,7 +1,7 @@
 import { createApp } from 'vue';
 import globals from '@/model/globals';
 import { deriveUnplacedIdentity, isUnplacedBannerCandidate } from '@/utils/byline/unplacedMarker';
-import { higherPriorityBannerPending } from '@/utils/banners/priority';
+import { higherPriorityBannerPending, resolveHigherPriorityBanner } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
@@ -9,8 +9,8 @@ import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
- * iframe per page; this host decides existing priority synchronously from
- * localStorage. At CSAT priority it checks for a return prompt, with a
+ * iframe per page. The host checks local targeting and confirms a paywall
+ * candidate with the server before giving it the slot. At CSAT priority it checks for a return prompt, with a
  * targeted survey as the fallback after the existing banners.
  * Because the priority is
  * resolved in one place, the banners never need to coordinate across iframes
@@ -38,10 +38,8 @@ import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
  * its banner re-arms itself on the next load. Deferring it costs nothing;
  * deferring either of the others loses the moment.
  *
- * decidePageBanner() depends only on cheap localStorage predicates, so
- * forgeIndex can run it on the hot path (every page load) to decide whether to
- * try the survey fallback. The heavy banner components load lazily — only when a
- * banner will actually show — inside handlePageBannerRoute().
+ * Local predicates keep the common path cheap. Only a paywall candidate
+ * triggers a status request. Banner components load lazily after selection.
  */
 export type PageBannerChoice =
   | 'paywall'
@@ -66,13 +64,12 @@ export type PageBannerChoice =
  * `paywall` and `paywall-admin` mount the same component; they are separate
  * choices so the caller knows WHICH gate admitted it.
  */
-export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
+export function decidePageBanner(now: number = Date.now(), higher = higherPriorityBannerPending(now)): PageBannerChoice {
   // The same question the unplaced module asks itself, from the same reads —
   // see utils/banners/priority.ts for why it is asked twice rather than
   // implied by this cascade. forgeIndex awaits maybeProbeSpaceAdmin() BEFORE
   // calling this, so on the load that first resolves admin status the verdict
   // is already written: an admin sees the banner on that same load.
-  const higher = higherPriorityBannerPending(now);
   if (higher) return higher;
   // Candidate, not verdict: this reads only the marker the byline left behind
   // (utils/byline/unplacedMarker.ts). The component pays for the page ADF read
@@ -86,6 +83,11 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
   return 'none';
 }
 
+export async function resolvePageBanner(now = Date.now()) {
+  const { choice, confirmedSpaceKey } = await resolveHigherPriorityBanner(now);
+  return { choice: decidePageBanner(now, choice), confirmedSpaceKey };
+}
+
 /**
  * Mount the chosen banner. Each component keeps its own authoritative gate —
  * notably CsatBanner re-runs the async suppression check (checkStateOfCSAT) and
@@ -97,6 +99,7 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
 export async function handlePageBannerRoute(
   choice: Exclude<PageBannerChoice, 'none'>,
   now: number = Date.now(),
+  confirmedSpaceKey?: string,
 ): Promise<PageBannerChoice> {
   const effective = choice;
 
@@ -112,10 +115,13 @@ export async function handlePageBannerRoute(
   // the audience, and the unplaced source because working it out in the
   // component would cost a property read on the very path that has no property.
   const MOUNTS: Record<Exclude<PageBannerChoice, 'none'>, () => Promise<{ component: unknown; props?: object }>> = {
-    paywall: async () => ({ component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default }),
+    paywall: async () => ({
+      component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default,
+      props: { confirmedSpaceKey },
+    }),
     'paywall-admin': async () => ({
       component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default,
-      props: { isSpaceAdmin: true },
+      props: { isSpaceAdmin: true, confirmedSpaceKey },
     }),
     'team-share': async () => ({ component: (await import('@/components/TeamShare/TeamShareBanner.vue')).default }),
     csat: async () => ({

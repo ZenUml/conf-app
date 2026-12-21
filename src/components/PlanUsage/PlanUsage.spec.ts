@@ -57,12 +57,12 @@ async function mountPage(body: unknown) {
 describe('PlanUsage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(getSpaceStatuses).mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true } })
+    vi.mocked(getSpaceStatuses).mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false } })
     forgeGlobal.forgeContext = undefined
   })
 
   it('offers checkout only for confirmed unpaid rows, including the exact limit and personal spaces', async () => {
-    vi.mocked(getSpaceStatuses).mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true }, '~abc123': { isPaid: false, decisionKnown: true }, PAID: { isPaid: true, decisionKnown: true }, USER: { isPaid: true, decisionKnown: false }, UNKNOWN: { isPaid: false, decisionKnown: false } })
+    vi.mocked(getSpaceStatuses).mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false }, '~abc123': { isPaid: false, decisionKnown: true, paywallExempt: false }, PAID: { isPaid: true, decisionKnown: true }, USER: { isPaid: true, decisionKnown: false }, UNKNOWN: { isPaid: false, decisionKnown: false } })
     const w = await mountPage(usageBody({ overLimitSpaces: [{ spaceKey: 'ENG', macroCount: 143 }, { spaceKey: '~abc123', macroCount: 100 }, { spaceKey: 'PAID', macroCount: 400 }, { spaceKey: 'USER', macroCount: 400 }, { spaceKey: 'UNKNOWN', macroCount: 143 }] }))
     expect(w.findAll('.space-purchase button')).toHaveLength(2)
     expect(w.findAll('.license-state').map(x => x.text())).toEqual(['Covered by a paid license', 'Covered by a paid license', 'License status unavailable'])
@@ -244,6 +244,15 @@ describe('PlanUsage', () => {
     const w = await mountPage(usageBody())
     await w.get('[data-testid="plan-usage-view-locations"]').trigger('click')
     expect(w.get('[data-testid="locations-stub"]').text()).toBe('ENG:118|131')
+  })
+
+  it('keeps counts and suppresses purchase guidance for a server-exempt site', async () => {
+    vi.mocked(getSpaceStatuses).mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: true } })
+    const wrapper = await mountPage(usageBody())
+    expect(wrapper.text()).toContain('118 / 100')
+    expect(wrapper.text()).toContain('Exempt from the Lite limit')
+    expect(wrapper.find('[data-testid="plan-usage-purchase-help"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="plan-usage-request-full"]').exists()).toBe(false)
   })
 
   it('shows the stats row, the over-limit table and the upgrade block with the approved copy', async () => {

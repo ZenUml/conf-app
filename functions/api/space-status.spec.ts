@@ -196,12 +196,12 @@ describe('space-status enforcement', () => {
   }
 
   beforeEach(() => {
-    vi.mocked(validateContextToken).mockResolvedValue({ ...fit(), forgeAppId: LITE } as any);
+    vi.mocked(validateContextToken).mockResolvedValue({ ...fit(), forgeAppId: LITE, environmentType: 'staging' } as any);
   });
 
   it('no policy key: body has no enforcement key', async () => {
     const body = await readEnforced({ policyRaw: null });
-    expect(body).toEqual({ isPaid: false, decisionKnown: true });
+    expect(body).toEqual({ isPaid: false, decisionKnown: true, paywallExempt: false });
     expect('enforcement' in body).toBe(false);
   });
   it('watermark in force, count 2282, no licence: enforcement on', async () => {
@@ -239,7 +239,7 @@ describe('space-status enforcement', () => {
     expect(covered.enforcement).toBeUndefined();
     expect(covered.isPaid).toBe(true);
     vi.mocked(validateContextToken).mockResolvedValue({
-      cloudId: 'site-a', payload: { principal: 'user-b', context: { cloudId: 'site-a' } }, forgeAppId: LITE,
+      cloudId: 'site-a', payload: { principal: 'user-b', context: { cloudId: 'site-a' } }, forgeAppId: LITE, environmentType: 'staging',
     } as any);
     expect((await readEnforced({ kv })).enforcement?.stage).toBe('watermark');
   });
@@ -256,5 +256,52 @@ describe('space-status enforcement', () => {
   it('example 13: not the Lite app: absent', async () => {
     vi.mocked(validateContextToken).mockResolvedValue({ ...fit(), forgeAppId: 'full-app-id' } as any);
     expect(await readEnforced()).toEqual({ isPaid: false, decisionKnown: true });
+  });
+});
+
+
+describe('Lite warning exemption', () => {
+  const cloudId = '10000000-0000-0000-0000-000000000001';
+  const LITE = '8ad26115-211f-4216-971b-0540f606303d';
+
+  function liteContext(snapshot: string | null, exemptions = '{}') {
+    vi.mocked(validateContextToken).mockResolvedValueOnce({ ...fit(cloudId), forgeAppId: LITE, environmentType: 'production' } as any);
+    const database = db();
+    database.first.mockResolvedValue({ clientDomain: 'example-tenant.atlassian.net' });
+    const ctx = context({ database });
+    ctx.env.KV_FEATURE_FLAGS = { get: vi.fn(async (key: string) => {
+      if (key === 'PAYWALL_EXEMPTIONS') return exemptions;
+      if (key === 'paywall:full-marketplace:v1') return snapshot;
+      return null;
+    }) };
+    return ctx;
+  }
+
+  it('returns an explicit exemption for a previously unpaid site now on the manual list', async () => {
+    const response = await onRequest(liteContext(null, '{"*":true}'));
+    expect(await response.json()).toMatchObject({ paywallExempt: true });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('honors a site exemption when Marketplace coverage is unavailable', async () => {
+    const response = await onRequest(liteContext(null, '{"example-tenant":true}'));
+    expect(await response.json()).toMatchObject({ paywallExempt: true });
+  });
+
+  it.each([true, false])('returns a current decision for Marketplace cover %s', async covered => {
+    const ctx = liteContext(JSON.stringify({ checkedAt: Date.now(), cloudIds: covered ? [cloudId] : [] }));
+    // The paid rail is a confirmed miss. D1 still resolves the manual-list identity.
+    ctx.env.DB.prepare.mockImplementation((sql: string) => ({
+      bind: () => ({ first: async () => sql.includes('SELECT 1 FROM ForgeInstallation') ? null : { clientDomain: 'example-tenant' } }),
+    }));
+    const response = await onRequest(ctx);
+    expect(await response.json()).toMatchObject({ isPaid: false, decisionKnown: true, paywallExempt: covered });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('omits an exemption decision when a production snapshot is unavailable', async () => {
+    const response = await onRequest(liteContext(null));
+    expect(await response.json()).not.toHaveProperty('paywallExempt');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 });

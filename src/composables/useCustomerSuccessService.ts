@@ -35,6 +35,7 @@ const customerSuccessServiceEnabled = ref<boolean>(false)
 const spacePaidStatus = ref<boolean>(false)
 // The recovery gate needs a positive unpaid verdict; an outage is not unpaid.
 const spacePaidStatusKnown = ref(false)
+const serverPaywallExempt = ref<boolean | undefined>(undefined)
 // Which grant satisfied spacePaidStatus — 'user_license' (per-requester
 // extension), 'space_license' (whole-space extension or a paid plan), or
 // 'paid_rail' (D1 ForgeInstallation trial-window suppression — see
@@ -56,7 +57,7 @@ let spaceKeyLoaded = false;
 export function useCustomerSuccessService() {
   const actionRequired = computed(() => {
     if (!globals.apWrapper.isLite()) return false
-    if (spacePaidStatus.value) return false
+    if (!spacePaidStatusKnown.value || serverPaywallExempt.value !== false || spacePaidStatus.value) return false
     return macrosCreated.value >= WARNING_THRESHOLD && customerSuccessServiceEnabled.value
   })
 
@@ -241,6 +242,7 @@ export function useCustomerSuccessService() {
       const response = await callRemote(`/api/space-status?spaceKey=${encodeURIComponent(spaceKey)}`, 'GET')
 
       if (response && typeof response.isPaid === 'boolean') {
+        serverPaywallExempt.value = typeof response.paywallExempt === 'boolean' ? response.paywallExempt : undefined
         spacePaidStatus.value = response.isPaid
         spacePaidStatusKnown.value = response.decisionKnown === true && !response.error
         spacePaidSource.value = response.isPaid ? response.source : undefined
@@ -262,9 +264,8 @@ export function useCustomerSuccessService() {
 
   // Paywall page-banner targeting (Phase 3 redesign). Persist a per-space marker
   // so the global page-banner iframe — which has no live macro context — can
-  // decide visibility on a LATER page load purely from localStorage, no backend
-  // call (CSAT-style cross-load signal). Single-writer: only the macro iframe
-  // writes this key. Lite-only; Full/Diagramly spaces are unrestricted.
+  // find candidates on a later page load, even on a page without a macro.
+  // The banner checks the server before showing. Only a Lite macro writes this key.
   // Identity is derived via the shared helper (getClientDomain + getSpaceKey) so
   // the macro-side write and banner-side read produce byte-identical keys.
   function persistTargetingMarker() {
@@ -290,6 +291,10 @@ export function useCustomerSuccessService() {
         loadSpacePaidStatus(),
         loadSpaceKey(),
       ]);
+      if (serverPaywallExempt.value === true) {
+        policySource.value = 'exemption';
+        customerSuccessServiceEnabled.value = false;
+      }
       persistTargetingMarker();
     })().finally(() => { initializing = null })
     return initializing
@@ -328,6 +333,7 @@ export function useCustomerSuccessService() {
   customerSuccessServiceEnabled.value = false
   spacePaidStatus.value = false
   spacePaidStatusKnown.value = false
+  serverPaywallExempt.value = undefined
   spacePaidSource.value = undefined
   siteEnforcement.value = null
   liteLicenceInactive.value = null

@@ -78,7 +78,7 @@ function typeMatch(spaceId: string, suffix: string): string {
 
 function installStubs(overrides: Array<{ match: string; status?: number; body: any }> = []) {
   resetStubResponses()
-  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }]
+  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }]
   stubResponses.confluence = [
     ...overrides,
     { match: '/api/v2/spaces?keys=', body: { results: [{ id: '301', key: 'ENG', name: 'Engineering' }, { id: '302', key: 'OPS', name: 'Operations' }] } },
@@ -139,7 +139,7 @@ export const FullscreenContact: Story = {
   name: 'Fullscreen use — contact support',
   beforeEach: () => {
     forgeGlobal.forgeContext = { extension: { location: 'https://example.atlassian.net/wiki/apps/app/env/zenuml-plan-usage?source=fullscreen_recovery&space_key=ENG&scenes=present,discuss&page_id=123' } } as any
-    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
+    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
       state: 'not_requested', serverNow: '2026-10-24T00:00:00Z', policyVersion: 'fullscreen-contact-v1',
     } } }]
   },
@@ -155,7 +155,7 @@ export const FullscreenExistingRequest: Story = {
   name: 'Fullscreen use — existing request',
   beforeEach: () => {
     forgeGlobal.forgeContext = { extension: { location: 'https://example.atlassian.net/wiki/apps/app/env/zenuml-plan-usage?source=fullscreen_recovery&space_key=ENG&request=untrusted&scenes=present' } } as any
-    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
+    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
       state: 'expired', serverNow: '2026-10-24T00:00:00Z', policyVersion: 'fullscreen-contact-v1',
       request: { id: 'FS-EXAMPLE-001', scenarios: ['inspect_details'], note: '', email: 'reader@example.com', createdAt: '2026-10-01T00:00:00Z', mailState: 'queued' },
       grant: { id: 'grant-example', activatedAt: '2026-10-01T00:00:00Z', expiresAt: '2026-10-08T00:00:00Z' },
@@ -172,7 +172,7 @@ export const FullscreenOrdinarySpace: Story = {
   name: 'Fullscreen use — ordinary space despite old grant',
   beforeEach: () => {
     forgeGlobal.forgeContext = { extension: { location: 'https://example.atlassian.net/wiki/apps/app/env/zenuml-plan-usage?source=fullscreen_recovery&space_key=OPS&page_id=123' } } as any
-    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
+    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }, { match: '/api/fullscreen-recovery', body: { snapshot: {
       state: 'disabled', serverNow: '2026-10-24T00:00:00Z', policyVersion: 'fullscreen-contact-v1',
       request: { id: 'FS-EXAMPLE-001', scenarios: ['inspect_details'], note: '', email: 'reader@example.com', createdAt: '2026-10-01T00:00:00Z' },
       grant: { id: 'grant-example', activatedAt: '2026-10-01T00:00:00Z', expiresAt: '2026-10-08T00:00:00Z' },
@@ -308,8 +308,8 @@ export const SpacePurchases: Story = {
   name: 'Space purchases — mixed paid and unpaid',
   beforeEach: () => {
     stubResponses.remote = [{ match: '/api/space-status', body: { statuses: {
-      ENG: { isPaid: false, decisionKnown: true }, OPS: { isPaid: false, decisionKnown: true },
-      '~abc123': { isPaid: false, decisionKnown: true }, PAID: { isPaid: true, decisionKnown: true },
+      ENG: { isPaid: false, decisionKnown: true, paywallExempt: false }, OPS: { isPaid: false, decisionKnown: true, paywallExempt: false },
+      '~abc123': { isPaid: false, decisionKnown: true, paywallExempt: false }, PAID: { isPaid: true, decisionKnown: true },
       USER: { isPaid: true, decisionKnown: false }, UNKNOWN: { isPaid: false, decisionKnown: false },
     } } }]
     const restore = stubFetch({ ...usage, totalMacros: 1506, overLimitSpaces: [

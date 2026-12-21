@@ -64,7 +64,7 @@ function bodies(rows: Row[]) {
 function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
-  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }]
+  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
     { match: '/user/memberof', body: { results: [{ name: opts.admin ? 'site-admins' : 'confluence-users' }] } },

@@ -60,8 +60,17 @@ async function mountPage(opts: { productType?: string; usage?: unknown; mine?: u
 describe('AppPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true } })
+    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false } })
     loadSiteWeekStats.mockResolvedValue({ created: 12, updated: 48, mostActiveSpace: 'ENG' })
+  })
+
+  it('suppresses the warning and upgrade prompts when the site is server-exempt', async () => {
+    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: true } })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="app-page-over-limit-ENG"]').text()).toContain('Exempt from the Lite limit')
+    expect(wrapper.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('new diagrams are blocked')
+    expect(wrapper.find('[data-testid="app-page-request-full"]').exists()).toBe(false)
   })
 
   it('Lite over the limit: usage first, purchase and Request Full on the first screen', async () => {

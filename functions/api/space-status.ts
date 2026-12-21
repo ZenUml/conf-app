@@ -4,6 +4,7 @@ import { captureError } from '../utils/sentry';
 import { licenseKey, type SpaceLicenseRecord } from './space-license';
 import { json } from '../OkResponse';
 import { resolveEnforcement, type SpaceEnforcement } from '../service/paywallEnforcement';
+import { resolveLitePaywallExemption } from '../service/litePaywallExemption';
 import { readLiteLicenceInactive, type LiteLicenceInactiveRecord } from '../service/liteLicenceInactive';
 
 interface Env {
@@ -23,6 +24,7 @@ export interface SpaceStatusResponse {
   decisionKnown: boolean;
   source?: 'user_license' | 'space_license' | 'paid_rail';
   enforcement?: SpaceEnforcement;
+  paywallExempt?: boolean;
   /** Lite only (item 236): this site's free subscription was cancelled. */
   liteLicenceInactive?: LiteLicenceInactiveRecord;
 }
@@ -46,10 +48,8 @@ async function withLiteLicenceInactive(response: Response, record: LiteLicenceIn
 }
 
 // Atlassian's Forge trial is 30 days; +15 days buffer for install-to-decision
-// lag. Long-term paid Full/Diagramly tenants are handled by explicit
-// PAYWALL_EXEMPTIONS entries (see the paywall skill), NOT by this query —
-// this suppression is deliberately time-boxed so it can never substitute for
-// a real license check on an old install.
+// lag. This fallback covers recent installations even before the daily
+// Marketplace export reflects them. Full Marketplace coverage is separate.
 //
 // Caveat (verified against Atlassian's own docs, not assumed): ForgeInstallation.createdAt
 // (functions/utils/dbUtils.ts upsertForgeInstallation) is overwritten to "now" on EVERY
@@ -109,13 +109,15 @@ const PRIVATE_CACHE_5MIN = { 'Cache-Control': 'private, max-age=300' };
  */
 async function notPaidOrPaidRail(
   env: Env, cloudId: string, forgeAppId: string | undefined, spaceKey: string,
+  paywallExempt: boolean | undefined,
 ): Promise<Response> {
   const paidRail = await checkPaidRail(env.DB, cloudId);
   if (paidRail) {
     return json(paidRail, { status: 200, headers: PRIVATE_CACHE_5MIN });
   }
   const decisionKnown = paidRail === null;
-  const enforcement = decisionKnown ? await resolveEnforcement(env, { cloudId, forgeAppId, spaceKey }) : null;
+  const enforcement = decisionKnown && paywallExempt === false
+    ? await resolveEnforcement(env, { cloudId, forgeAppId, spaceKey }) : null;
   return json({ isPaid: false, decisionKnown, ...(enforcement ? { enforcement } : {}) }, {
     status: 200, headers: decisionKnown ? PRIVATE_CACHE_5MIN : NO_STORE,
   });
@@ -169,7 +171,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     // query param would let any user claim another user's accountId.
     const rawAccountId = payload?.payload?.principal;
     const accountId = typeof rawAccountId === 'string' && rawAccountId ? rawAccountId : undefined;
-    const liteLicenceInactive = cloudId && payload.forgeAppId === LITE_APP_ID
+    const isLite = payload.forgeAppId === LITE_APP_ID;
+    const liteLicenceInactive = cloudId && isLite
       ? readLiteLicenceInactive(env.KV_FEATURE_FLAGS, cloudId)
       : Promise.resolve(null);
     const batchKeys = url.searchParams.getAll('spaceKey');
@@ -178,14 +181,20 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         return json({ error: 'invalid_space_keys' }, { status: 400, headers: NO_STORE });
       }
       if (!cloudId) return json({ error: 'missing_cloud_id' }, { status: 400, headers: NO_STORE });
-      const paidRail = await checkPaidRail(env.DB, cloudId);
+      const [paidRail, paywallExempt] = await Promise.all([
+        checkPaidRail(env.DB, cloudId),
+        isLite
+          ? resolveLitePaywallExemption(env, { cloudId, forgeAppId: LITE_APP_ID, environmentType: payload.environmentType })
+          : undefined,
+      ]);
       const statuses = await Promise.all([...new Set(batchKeys)].map(async spaceKey => {
         // Authentication was validated above. Reuse its result for the batch.
-        const response = await resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey, { value: paidRail });
-        return [spaceKey, await response.json()];
+        const response = await resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey, paywallExempt, { value: paidRail });
+        const status = await response.json() as SpaceStatusResponse;
+        return [spaceKey, { ...status, paywallExempt }];
       }));
       const record = await liteLicenceInactive;
-      return json({ statuses: Object.fromEntries(statuses), ...(record ? { liteLicenceInactive: record } : {}) }, { headers: NO_STORE });
+      return json({ statuses: Object.fromEntries(statuses), ...(record && paywallExempt !== true ? { liteLicenceInactive: record } : {}) }, { headers: NO_STORE });
     }
     const spaceKey = url.searchParams.get('spaceKey') || undefined;
 
@@ -197,11 +206,18 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       );
     }
 
+    const paywallExempt = isLite
+      ? await resolveLitePaywallExemption(env, { cloudId, forgeAppId: LITE_APP_ID, environmentType: payload.environmentType })
+      : undefined;
     const [response, record] = await Promise.all([
-      resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey),
+      resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey, paywallExempt),
       liteLicenceInactive,
     ]);
-    return await withLiteLicenceInactive(response, record);
+    if (!isLite) return response;
+    const status = await response.json() as SpaceStatusResponse;
+    return json({ ...status, paywallExempt, ...(record && paywallExempt !== true ? { liteLicenceInactive: record } : {}) }, {
+      status: response.status, headers: NO_STORE,
+    });
   } catch (error) {
     console.error('Error checking space status:', error);
     captureError(error);
@@ -214,7 +230,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   }
 };
 
-async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string | undefined, forgeAppId: string | undefined, spaceKey: string, paidRail?: { value: SpaceStatusResponse | null | undefined }): Promise<Response> {
+async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string | undefined, forgeAppId: string | undefined, spaceKey: string, paywallExempt?: boolean, paidRail?: { value: SpaceStatusResponse | null | undefined }): Promise<Response> {
   try {
     if (!env.SPACE_LICENSE_KV) {
       console.error('SPACE_LICENSE_KV binding not configured');
@@ -245,7 +261,7 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
       if (paidRail) {
         return json(paidRail.value || { isPaid: false, decisionKnown: paidRail.value === null }, { headers: NO_STORE });
       }
-      return await notPaidOrPaidRail(env, cloudId, forgeAppId, spaceKey);
+      return await notPaidOrPaidRail(env, cloudId, forgeAppId, spaceKey, paywallExempt);
     }
 
     const record = JSON.parse(licenseRaw) as SpaceLicenseRecord;
@@ -273,7 +289,7 @@ async function resolveSpaceStatus(env: Env, cloudId: string, accountId: string |
     if (paidRail) {
       return json(paidRail.value || { isPaid: false, decisionKnown: paidRail.value === null }, { headers: NO_STORE });
     }
-    return await notPaidOrPaidRail(env, cloudId, forgeAppId, spaceKey);
+    return await notPaidOrPaidRail(env, cloudId, forgeAppId, spaceKey, paywallExempt);
   } catch (error) {
     captureError(error);
     return json({ isPaid: false, decisionKnown: false, error: 'internal_error', message: 'Internal Server Error' }, { status: 500, headers: NO_STORE });

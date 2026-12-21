@@ -41,7 +41,7 @@
             </button>
           </div>
           <div class="stat stat--divided">
-            <div class="stat-value" :class="{ 'stat-value--warn': overLimitSpaces.length > 0 }">{{ overLimitSpaces.length }}</div>
+            <div class="stat-value" :class="{ 'stat-value--warn': anyPurchasable }">{{ overLimitSpaces.length }}</div>
             <div class="stat-label">Spaces over the Lite limit of {{ macrosLimit }}</div>
           </div>
         </section>
@@ -49,7 +49,7 @@
 
         <template v-if="overLimitSpaces.length">
           <h2 class="section-title">Spaces over the limit</h2>
-          <p class="purchase-help" data-testid="plan-usage-purchase-help">Unlock one space by card. Checkout opens in a new tab<template v-if="!showBundleOffer">: ${{ ENTERPRISE_BUNDLE_ANNUAL_COST }} per space per year, plus tax where applicable</template>. No Confluence admin needed.</p>
+          <p v-if="anyPurchasable" class="purchase-help" data-testid="plan-usage-purchase-help">Unlock one space by card. Checkout opens in a new tab<template v-if="!showBundleOffer">: ${{ ENTERPRISE_BUNDLE_ANNUAL_COST }} per space per year, plus tax where applicable</template>. No Confluence admin needed.</p>
           <BundleBlackFridayOffer v-if="showBundleOffer" />
           <p v-if="paidLookupFailed" class="purchase-help" role="status">We couldn’t check paid access. Purchase options are unavailable for now.</p>
           <table class="space-table">
@@ -69,7 +69,7 @@
                     <span v-else class="space-price">${{ ENTERPRISE_BUNDLE_ANNUAL_COST }}/yr/space</span>
                     <button type="button" class="btn btn-secondary" :aria-label="`Unlock this space: ${s.spaceKey}`" @click="purchaseSpace(s)">Unlock this space</button>
                   </template>
-                  <span v-else class="license-state">{{ paidLoading ? 'Checking license…' : paidStatuses[s.spaceKey]?.isPaid === true ? 'Covered by a paid license' : 'License status unavailable' }}</span>
+                  <span v-else class="license-state">{{ licenseLabel(s.spaceKey) }}</span>
                   </div>
                 </td>
               </tr>
@@ -78,7 +78,7 @@
         </template>
         <p v-else class="muted">No spaces are currently over the Lite limit.</p>
 
-        <section class="upgrade-block">
+        <section v-if="!allOverLimitSpacesExempt" class="upgrade-block">
           <h2 class="section-title">{{ fullscreenSource ? 'Explore a plan for your Fullscreen use' : 'Upgrade to Full' }}</h2>
           <p v-if="fullscreenSource" class="upgrade-copy">
             Review the Full plan on Atlassian Marketplace and ask your team to confirm whether it fits this use.
@@ -202,7 +202,20 @@ let isSiteAdmin: boolean | null = null
 const paidStatuses = ref<Record<string, PaidStatus>>({})
 const paidLoading = ref(true)
 const paidLookupFailed = ref(false)
-const canPurchase = (spaceKey: string) => !paidLoading.value && paidStatuses.value[spaceKey]?.isPaid === false && paidStatuses.value[spaceKey]?.decisionKnown === true
+function canPurchase(spaceKey: string): boolean {
+  const status = paidStatuses.value[spaceKey];
+  return !paidLoading.value && status?.isPaid === false && status.decisionKnown === true && status.paywallExempt === false;
+}
+const anyPurchasable = computed(() => overLimitSpaces.value.some(s => canPurchase(s.spaceKey)))
+const allOverLimitSpacesExempt = computed(() => overLimitSpaces.value.length > 0
+  && overLimitSpaces.value.every(s => paidStatuses.value[s.spaceKey]?.paywallExempt === true));
+
+function licenseLabel(spaceKey: string): string {
+  if (paidLoading.value) return 'Checking license…';
+  const status = paidStatuses.value[spaceKey];
+  if (status?.paywallExempt === true) return 'Exempt from the Lite limit';
+  return status?.isPaid === true ? 'Covered by a paid license' : 'License status unavailable';
+}
 
 async function loadPaidStatuses() {
   try {
@@ -210,7 +223,7 @@ async function loadPaidStatuses() {
       paidStatuses.value = await getSpaceStatuses(overLimitSpaces.value.map(s => s.spaceKey))
       paidLookupFailed.value = overLimitSpaces.value.every(s => {
         const status = paidStatuses.value[s.spaceKey]
-        return !status || (status.isPaid !== true && status.decisionKnown !== true)
+        return !status || (status.isPaid !== true && status.paywallExempt !== true && (status.decisionKnown !== true || status.paywallExempt !== false))
       })
     }
   } catch { paidLookupFailed.value = true }

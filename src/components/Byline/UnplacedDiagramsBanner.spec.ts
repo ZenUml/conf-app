@@ -25,7 +25,9 @@ vi.mock('@/utils/byline/unplacedProperty', async (importOriginal) => ({
 
 // The cross-iframe half of the banner priority order.
 const higherPriorityBannerPending = vi.hoisted(() => vi.fn(() => null as string | null));
-vi.mock('@/utils/banners/priority', () => ({ higherPriorityBannerPending }));
+vi.mock('@/utils/banners/priority', () => ({
+  resolveHigherPriorityBanner: async () => ({ choice: higherPriorityBannerPending() }),
+}));
 
 // The shared place-then-reload step. Its ordering (record rewritten before the
 // reload, note withdrawn when the reload fails) is covered in placeDiagram.spec.

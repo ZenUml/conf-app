@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
+import { decidePageBanner, resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
 import globals from '@/model/globals'
 import { callRemote } from '@/utils/requestUtil'
 import { shouldShowPaywallBanner, deriveWarningBannerIdentity } from '@/utils/paywall/warningBanner'
@@ -357,7 +357,7 @@ describe('handlePageBannerRoute — paywall audiences', () => {
 
   it('mounts the author banner without space-admin props', async () => {
     await expect(handlePageBannerRoute('paywall')).resolves.toBe('paywall')
-    expect(createdWith).toBeUndefined()
+    expect(createdWith).toEqual({ confirmedSpaceKey: undefined })
   })
 
   it('tells the unplaced banner which store admitted it', async () => {
@@ -428,5 +428,39 @@ describe('"What\'s new" — lowest-priority page-banner slot', () => {
     await expect(handlePageBannerRoute('whats-new')).resolves.toBe('none')
     expect(mountSpy).not.toHaveBeenCalled()
     expect(viewClose).toHaveBeenCalledOnce()
+  })
+})
+
+
+describe('server-confirmed page banner', () => {
+  beforeEach(() => {
+    identity.mockReturnValue(IDENTITY)
+    paywall.mockReturnValue(true)
+    csat.mockReturnValue(true)
+    csatSuppressed.mockReturnValue(false)
+    vi.mocked(callRemote).mockReset()
+  })
+
+  it('rechecks on each page load and preserves the next eligible banner', async () => {
+    vi.mocked(callRemote)
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: false })
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: true })
+    expect(await resolvePageBanner()).toEqual({ choice: 'paywall', confirmedSpaceKey: 'ENG' })
+    expect(await resolvePageBanner()).toEqual({ choice: 'csat', confirmedSpaceKey: undefined })
+    expect(callRemote).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the slot available when the lookup fails or exceeds its deadline', async () => {
+    vi.mocked(callRemote).mockRejectedValueOnce(new Error('offline'))
+    expect((await resolvePageBanner()).choice).toBe('csat')
+    vi.useFakeTimers()
+    try {
+      vi.mocked(callRemote).mockReturnValueOnce(new Promise(() => {}))
+      const choice = resolvePageBanner()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect((await choice).choice).toBe('csat')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

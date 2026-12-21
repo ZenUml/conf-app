@@ -380,6 +380,8 @@ describe('useCustomerSuccessService - paywall policy source (lite-paywall-defaul
   it('default_on warns at 85 macros in an unpaid space (below the block threshold)', async () => {
     const getFeatureFlags = (await import('@/apis/featureFlags')).default
     vi.mocked(getFeatureFlags).mockResolvedValue({ PAYWALL_EXEMPT: false })
+    const { callRemote } = await import('@/utils/requestUtil')
+    vi.mocked(callRemote).mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: false })
     localStorage.mockMacroCount = '85'
 
     const { useCustomerSuccessService } = await import('./useCustomerSuccessService')

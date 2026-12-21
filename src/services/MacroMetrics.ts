@@ -8,6 +8,10 @@ import { callRemote } from "@/utils/requestUtil";
 import { isSamplePageDiagramRaw } from "@/utils/samplePageContent";
 import { MACROS_LIMIT } from "@/utils/paywall/macrosLimit";
 
+// The banner already loads the collector. Share its sample predicate with the
+// lazy welcome check without preloading a separate sample chunk on every page.
+export { isSamplePageDiagramRaw };
+
 export interface IMacroMetrics {
   space: string;
   total: number;

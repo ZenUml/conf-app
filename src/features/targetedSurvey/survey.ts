@@ -1,4 +1,3 @@
-import { parseWelcomePilot } from '../liteWelcome/pilot';
 import { getContext } from '@/model/globals/forgeGlobal';
 import { callRemote } from '@/utils/requestUtil';
 import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker';
@@ -53,8 +52,9 @@ export async function loadTargetedSurvey(): Promise<TargetedSurveyCandidate | 'w
     const raw = await withinDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS);
     const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!validSurvey(body?.survey)) {
-      return import.meta.env.PRODUCT_TYPE === 'lite' && parseWelcomePilot(body?.WELCOME_PILOT)?.arm === 'welcome'
-        ? 'welcome' : null;
+      if (import.meta.env.PRODUCT_TYPE !== 'lite' || !body?.WELCOME_PILOT) return null;
+      const { parseWelcomePilot } = await import('../liteWelcome/pilot');
+      return parseWelcomePilot(body.WELCOME_PILOT)?.arm === 'welcome' ? 'welcome' : null;
     }
     const survey = body.survey;
     const terminalKey = surveyTerminalKey(context.cloudId, context.accountId, survey.uuid, survey.revision);

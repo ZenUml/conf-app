@@ -1,5 +1,4 @@
 import { createApp } from 'vue';
-import GetStarted from '@/components/GetStarted/GetStarted.vue';
 import { trackEvent } from '@/utils/window';
 import globals from '@/model/globals';
 import { trackEntryPointExposed } from '@/utils/analytics/entryPointExposed';
@@ -31,7 +30,10 @@ export async function handleGetStartedRoute() {
     const product = import.meta.env.PRODUCT_TYPE;
     const workspace = surface === 'apps_page' && (product === 'lite' || product === 'full')
       && await isAppPageWorkspaceEnabled().catch(() => false);
-    const root = workspace ? (await import('@/components/AppPage/AppPage.vue')).default : GetStarted;
+    // Neither global page belongs in the shared banner or gallery entry.
+    const root = workspace
+      ? (await import('@/components/AppPage/AppPage.vue')).default
+      : (await import('@/components/GetStarted/GetStarted.vue')).default;
 
     // Create and mount the Vue app
     const app = createApp(root);

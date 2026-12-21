@@ -1,4 +1,4 @@
-import { isSamplePageDiagramRaw } from '@/utils/samplePageContent'
+import { isSamplePageDiagramRaw } from '@/services/MacroMetrics'
 import { requestConfluence } from '@forge/bridge'
 import { WELCOME_CANDIDATE_LIMIT } from './pilot'
 

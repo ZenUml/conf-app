@@ -33,15 +33,21 @@
         </div>
         <button ref="exampleClose" class="close" type="button" aria-label="Close example" @click="detail?.close()">×</button>
       </header>
-      <div v-show="!showApi" ref="stage" class="large-figure"></div>
+      <div v-show="!showApi" ref="viewport" class="viewport" :tabindex="scrollable ? 0 : undefined"
+        :aria-label="scrollable ? 'Scroll diagram' : undefined" @scroll="measureScroll">
+        <div ref="stage" class="large-figure"></div>
+      </div>
       <GalleryApi v-if="showApi" />
-      <footer><button class="secondary" type="button" @click="detail?.close()">← Gallery</button></footer>
+      <footer>
+        <span v-if="!showApi && moreBelow" class="scroll-hint">Scroll for more ↓</span>
+        <button class="secondary" type="button" @click="detail?.close()">← Gallery</button>
+      </footer>
     </dialog>
   </main>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
 import GalleryDiagram from './GalleryDiagram.vue'
 import GalleryApi from './GalleryApi.vue'
 import { galleryTitles, type GalleryCard, type WelcomeExample } from './events'
@@ -49,7 +55,40 @@ import { galleryTitles, type GalleryCard, type WelcomeExample } from './events'
 defineProps<{ canReturn?: boolean; error?: string }>()
 const emit = defineEmits<{ example: [WelcomeExample]; return: [] }>()
 const stage = ref<HTMLElement>()
+const viewport = ref<HTMLElement>()
+const scrollable = ref(false)
+const moreBelow = ref(false)
 const detail = ref<HTMLDialogElement>()
+let visibleArea: IntersectionObserver | undefined
+let size: ResizeObserver | undefined
+
+function measureScroll() {
+  const el = viewport.value
+  if (!el) return
+  scrollable.value = el.scrollHeight > el.clientHeight + 1
+  moreBelow.value = el.scrollHeight > el.clientHeight + el.scrollTop + 1
+}
+
+// The Forge global-page iframe can be taller than the Confluence viewport.
+// Only the intersecting rectangle is available across the origin boundary.
+function fitDetail(dialog: HTMLDialogElement) {
+  visibleArea = new IntersectionObserver(([entry]) => {
+    const { top, height } = entry.intersectionRect
+    if (!height) return
+    dialog.style.setProperty('--center', (top + height / 2) + 'px')
+    dialog.style.setProperty('--available', Math.floor(height * 0.94) + 'px')
+  }, { threshold: Array.from({ length: 101 }, (_, n) => n / 100) })
+  visibleArea.observe(document.documentElement)
+  size = new ResizeObserver(measureScroll)
+  size.observe(viewport.value!)
+  size.observe(stage.value!)
+}
+
+function stopMeasuring() {
+  visibleArea?.disconnect()
+  size?.disconnect()
+}
+onBeforeUnmount(stopMeasuring)
 const exampleClose = ref<HTMLButtonElement>()
 const current = ref<GalleryCard>()
 const showApi = ref(false)
@@ -71,7 +110,9 @@ async function open(id: GalleryCard, event: MouseEvent) {
   await nextTick()
   detail.value?.showModal()
   if (detail.value?.open) {
-    exampleClose.value?.focus()
+    viewport.value!.scrollTop = 0
+    fitDetail(detail.value)
+    exampleClose.value?.focus({ preventScroll: true })
     emit('example', id)
   }
 }
@@ -89,6 +130,7 @@ function showOpenApi() {
 }
 
 function reset() {
+  stopMeasuring()
   current.value = undefined
   showApi.value = false
   opener?.focus()
@@ -119,6 +161,17 @@ button:focus-visible { outline: 2px solid #0055ba; outline-offset: 3px; }
 .secondary, .close { background: #fff; color: #344563; border: 1px solid #bdcadd; border-radius: 5px; padding: 6px 11px; white-space: nowrap; }
 .secondary:hover, .close:hover { background: #edf4fe; }
 .detail { padding: 24px; border: 1px solid #d4deeb; border-radius: 13px; color: inherit; width: min(780px, 85%); max-height: 85vh; box-sizing: border-box; }
+.detail[open] {
+  display: flex;
+  flex-direction: column;
+  inset-block: var(--center, 50%) auto;
+  margin-block: 0;
+  transform: translateY(-50%);
+  max-height: min(94vh, var(--available, 94vh));
+}
+.viewport { overflow: auto; min-height: 0; }
+.viewport:focus-visible { outline: 2px solid #0055ba; outline-offset: 2px; }
+.scroll-hint { margin-right: auto; align-self: center; font-size: 14px; color: #44546f; }
 .detail::backdrop { background: #152d4db3; }
 .detail-header { align-items: center; }
 .detail-header h2 { flex: 1; }

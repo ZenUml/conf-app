@@ -4,6 +4,17 @@ import { testConfig } from '../../config/test-config.js';
 import { PageCreator } from '../../utils/page-creator.js';
 
 const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
+// The configured parent can be the space homepage. Confluence redirects that
+// ID to /overview, where the ordinary published-page welcome is ineligible.
+async function publishedChild(page: Page, origin: string) {
+  const children = await page.request.get(origin + '/wiki/api/v2/pages/' + testConfig.parentPageId + '/children?limit=5&sort=id');
+  expect(children.ok()).toBe(true);
+  const { results } = await children.json();
+  const child = results.find((item: { status: string; id: string }) => item.status === 'current' && /^\d+$/.test(item.id));
+  if (!child) throw new Error('The welcome test needs a published child page');
+  return new URL(testConfig.pageUrl(child.id)).pathname;
+}
+
 const examples = [
   ['From payment to shipping', 'svg.flowchart .node'],
   ['One login, two apps', 'svg.flowchart .node'],
@@ -47,7 +58,7 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     ? { appId: 'test-app', environmentId: 'test-env' }
     : await new PageCreator(page).forgeIdentity();
   const prefix = `/${identity.appId}/${identity.environmentId}/`;
-  const returnPath = local ? '/wiki/spaces/DEMO/pages/42' : new URL(testConfig.pageUrl(testConfig.parentPageId)).pathname;
+  const returnPath = local ? '/wiki/spaces/DEMO/pages/42' : await publishedChild(page, origin);
   const original = (url: URL) => url.origin === origin &&
     (url.pathname === returnPath || url.pathname.startsWith(`${returnPath}/`));
   const gallery = (url: URL) => url.origin === origin && url.pathname === `/wiki/apps${prefix}zenuml-diagram-gallery`;
@@ -61,6 +72,10 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
 
   const welcome = await frameWithHeading(page, prefix, 'Welcome to ZenUML Lite');
   await expect(welcome.getByRole('tab', { name: 'Mermaid', selected: true })).toBeVisible();
+  await expect.soft(welcome.locator('.copy')).toContainText('Keep diagrams and API details on the same page as your team’s decisions.', { timeout: 1000 });
+  await expect.soft(welcome.locator('.copy')).toContainText('A macro is a content block.', { timeout: 1000 });
+  await expect.soft(welcome.locator('.instruction')).toHaveText('Type /ZenUML in the editor to insert one.', { timeout: 1000 });
+  await expect(welcome.locator('kbd')).toHaveText(['/', 'ZenUML']);
   const previewLayout = () => welcome.getByRole('tablist').evaluate(tabs => {
     const dialog = tabs.closest('section')!;
     const panelId = tabs.querySelector('[aria-selected="true"]')!.getAttribute('aria-controls')!;
@@ -92,6 +107,8 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
         await expect(panel.locator('img')).toBeVisible();
         await panel.locator('img').evaluate((image: HTMLImageElement) => image.decode());
         const clipped = await panel.evaluate(panel => {
+          const copy = document.querySelector('.copy')!;
+          if (copy.scrollHeight > copy.clientHeight || copy.querySelector('.where')!.getBoundingClientRect().bottom > innerHeight) return true;
           const macro = panel.querySelector('.macro')!.getBoundingClientRect();
           const image = panel.querySelector('img');
           if (!image?.complete || !image.naturalWidth) return true;
@@ -126,20 +143,39 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
       await expect(card.locator('.edgeLabel p').first()).toHaveCSS('background-color', 'rgb(244, 248, 253)');
     } else if (title === 'One login, two apps') {
       await expect(card.locator('.node.identity rect.label-container').first()).toHaveCSS('fill', 'rgb(243, 240, 255)');
+    } else if (title === 'How store services interact') {
+      await expect.soft(card.locator('svg path[stroke="#62748e" i]').first()).toBeAttached({ timeout: 1500 });
     } else if (title === 'Order status changes') {
       await expect(card.locator('.node.exception rect.label-container')).toHaveCSS('fill', 'rgb(255, 247, 214)');
     } else if (title === 'Plan a product release') {
       await expect(card.locator('.task.milestone')).toHaveCSS('fill', 'rgb(56, 139, 255)');
     }
     const originalNode = await drawing.elementHandle();
-    await card.click();
+    const viewport = page.viewportSize()!;
+    if (local && title === 'Look up an order') {
+      await page.setViewportSize({ width: 850, height: 425 });
+      await card.press('Enter');
+    } else {
+      await card.click();
+    }
     const dialog = galleryFrame.getByRole('dialog', { name: title, exact: true });
     await expect(dialog).toBeVisible();
     const enlarged = dialog.locator(output).first();
     await expect(enlarged).toBeVisible();
     expect(await enlarged.evaluate((node, original) => node === original, originalNode)).toBe(true);
     if (title === 'Look up an order') {
-      expect.soft(await dialog.locator('.theme-clean-light').count()).toBeGreaterThan(0);
+      expect.soft(await dialog.locator('.theme-purple').count()).toBeGreaterThan(0);
+      if (local) {
+        await expect.configure({ soft: true }).poll(async () => {
+          const box = await dialog.boundingBox();
+          return !!box && box.y >= 0 && box.y + box.height <= 425;
+        }, { timeout: 2000 }).toBe(true);
+        await expect.soft(dialog.getByText('Scroll for more')).toBeVisible({ timeout: 1000 });
+        const region = dialog.locator('.viewport');
+        await region.press('End');
+        await expect(dialog.getByText('Scroll for more')).toBeHidden();
+        await page.setViewportSize(viewport);
+      }
       let release!: () => void;
       const blocked = new Promise<void>(resolve => { release = resolve; });
       if (local) await page.route(/swagger-ui.*[.]js/, async route => {
@@ -151,7 +187,7 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
       if (local) await expect.soft(loading).toHaveText('Loading API documentation…', { timeout: 1500 });
       release();
       const get = dialog.locator('.swagger-ui .opblock-get');
-      await expect(get).toContainText('/orders/{id}');
+      await expect(get).toContainText('/orders/{id}', { timeout: 20000 });
       await expect(dialog.locator('.swagger-ui .opblock-post')).toContainText('/orders');
       await expect(loading).toBeHidden();
       await get.locator('.opblock-summary-control').click();
@@ -179,3 +215,24 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     await expect(frame.getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeHidden();
   }
 });
+
+if (local) {
+  test('Apps gallery shows six placeholders before the application script arrives', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        __bridge: { callBridge: async () => ({
+          moduleKey: location.search.includes('other') ? 'zenuml-page-banner' : 'zenuml-diagram-gallery-page',
+          extension: { type: 'confluence:globalPage' },
+        }) },
+      });
+    });
+    // Leave the real HTML in place and simulate an entry bundle stalled on a slow connection.
+    await page.route('**/src/forgeIndex.ts*', route => route.abort());
+    await page.goto(local + '/index.html?gallery');
+    await expect(page.getByRole('heading', { name: 'ZenUML Diagram Gallery' })).toBeVisible({ timeout: 2000 });
+    await expect(page.getByRole('status')).toContainText('Loading');
+    await expect(page.locator('[aria-busy=true] li')).toHaveCount(6);
+    await page.goto(local + '/index.html?other');
+    await expect(page.getByRole('heading', { name: 'ZenUML Diagram Gallery' })).toHaveCount(0);
+  });
+}

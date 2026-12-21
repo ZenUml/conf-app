@@ -77,6 +77,15 @@ export const onRequestPost: PagesFunction<Env, string, ForgeRequestData> = async
   try {
     const pilot = await readPilot(env, fit)
     if (pilot?.arm !== 'welcome') return json({ claimed: false }, { headers: NO_STORE })
+    // A retry can recover only its own lost reply. Legacy clients without a
+    // token keep the original one-shot semantics (NULL never equals NULL).
+    const text = await request.text()
+    const body = text ? JSON.parse(text) : null
+    const attemptId = body?.attemptId ?? null
+    if (attemptId !== null && (typeof attemptId !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(attemptId))) {
+      return json({ claimed: false }, { status: 400, headers: NO_STORE })
+    }
     // Rows are indexed by cloudId and appId. The mirror stores Forge UUIDs
     // even though SQLite gives appId integer affinity for legacy Connect rows.
     // Sample diagrams are created in Confluence and may be mirrored later.
@@ -101,8 +110,8 @@ export const onRequestPost: PagesFunction<Env, string, ForgeRequestData> = async
     // Admit once across tabs and devices. Also reject a user diagram inserted
     // after the bounded mirror check or a sample version we did not check.
     const result = await env.DB.prepare(`
-      INSERT OR IGNORE INTO LiteWelcomeClaim (experiment, cloudId, accountId)
-      SELECT ?1, ?2, ?3
+      INSERT INTO LiteWelcomeClaim (experiment, cloudId, accountId, attemptId)
+      SELECT ?1, ?2, ?3, ?6
       WHERE NOT EXISTS (
         SELECT 1 FROM CustomContent AS content WHERE cloudId = ?2 AND appId = ?4
         AND NOT EXISTS (
@@ -111,7 +120,9 @@ export const onRequestPost: PagesFunction<Env, string, ForgeRequestData> = async
           AND json_extract(sample.value, '$.version') = content.latestVersionNumber
         )
       )
-    `).bind(WELCOME_EXPERIMENT, fit.cloudId, fit.accountId, fit.forgeAppId, JSON.stringify(samples)).run()
+      ON CONFLICT (experiment, cloudId, accountId) DO UPDATE SET attemptId = excluded.attemptId
+      WHERE LiteWelcomeClaim.attemptId = excluded.attemptId
+    `).bind(WELCOME_EXPERIMENT, fit.cloudId, fit.accountId, fit.forgeAppId, JSON.stringify(samples), attemptId).run()
     if (!result.success) throw new Error('Welcome claim failed')
     return json({ claimed: result.meta.changes === 1 }, { headers: NO_STORE })
   } catch {

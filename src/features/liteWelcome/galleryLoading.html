@@ -1,0 +1,23 @@
+<!-- Inlined in the Lite entry so the gallery can paint before Vue or a renderer arrives. -->
+<template id="gallery-loading">
+  <main aria-busy="true" style="max-width:1250px;margin:auto;padding:32px 28px;color:#172b4d;font:16px/1.5 system-ui,sans-serif">
+    <h1 style="margin:0;font-size:30px;font-weight:750;line-height:1.25;letter-spacing:-.02em">ZenUML Diagram Gallery</h1>
+    <p role="status" style="margin:10px 0 28px;color:#42526e">Loading examples…</p>
+    <ul aria-hidden="true" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:19px;margin:0;padding:0;list-style:none">
+      <li style="height:260px;border:1px solid #d4deeb;border-radius:12px;background:linear-gradient(#f4f8fd 70%,white 70%)"></li>
+    </ul>
+  </main>
+</template>
+<script>
+  // This optional early hint uses the same context call as @forge/bridge.
+  // Never overwrite Vue if context is late. The app handles unavailable bridges.
+  (async () => {
+    const context = await window.__bridge?.callBridge('getContext')
+    const root = document.getElementById('app')
+    if (context?.moduleKey !== 'zenuml-diagram-gallery-page' || context.extension?.modal?.macroMode || root?.hasChildNodes()) return
+    const shell = document.getElementById('gallery-loading').content.cloneNode(true)
+    const list = shell.querySelector('ul')
+    while (list.children.length < 6) list.append(list.firstElementChild.cloneNode())
+    root?.append(shell)
+  })().catch(() => {})
+</script>

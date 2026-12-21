@@ -39,6 +39,7 @@ function context(options: Partial<typeof fit> = {}, userToken = true) {
 beforeEach(() => {
   db = new DatabaseSync(':memory:')
   db.exec(readFileSync('functions/migrations/0047_lite_welcome_claim.sql', 'utf8'))
+  db.exec(readFileSync('functions/migrations/0048_lite_welcome_attempt.sql', 'utf8'))
   db.exec(`CREATE TABLE CustomContent (
     contentId TEXT, appId INTEGER NOT NULL, cloudId TEXT NOT NULL,
     pageId TEXT, latestVersionNumber INTEGER NOT NULL DEFAULT 1, body TEXT
@@ -92,6 +93,31 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await claim('user-b')).toEqual({ claimed: true })
     mirrorDiagram('user-diagram', '41', { title: 'Fixture diagram' })
     expect(await claim('user-c')).toEqual({ claimed: false })
+  })
+
+  it('accepts an empty POST body from the previous Forge build once', async () => {
+    const claim = () => {
+      const ctx = context()
+      ctx.request = new Request(ctx.request, { method: 'POST', body: '' })
+      return onRequestPost(ctx as never).then(r => r.json())
+    }
+    expect(await claim()).toEqual({ claimed: true })
+    expect(await claim()).toEqual({ claimed: false })
+  })
+
+  it('replays only the same pending attempt after a lost response, rechecking saved content', async () => {
+    const attemptId = crypto.randomUUID()
+    const claim = async (id: string) => {
+      const ctx = context()
+      ctx.request = new Request(ctx.request, { method: 'POST', body: JSON.stringify({ attemptId: id }) })
+      return (await onRequestPost(ctx as never)).json()
+    }
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(await claim(crypto.randomUUID())).toEqual({ claimed: false })
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(1)
+    mirrorDiagram('new', '42', { title: 'Saved between loads' })
+    expect(await claim(attemptId)).toEqual({ claimed: false })
   })
 
   it('admits only original install samples and compares Forge UUIDs as stored', async () => {

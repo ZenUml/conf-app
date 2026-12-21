@@ -1,5 +1,6 @@
 <template>
   <div ref="frame" class="drawing" role="img" :aria-label="galleryTitles[card]">
+    <span v-if="loading" class="loading">Loading diagram…</span>
     <div v-if="!failed" ref="canvas" class="canvas" :class="examples[card].renderer" aria-hidden="true" inert></div>
     <span v-else>Could not load this diagram.</span>
   </div>
@@ -14,6 +15,7 @@ const props = defineProps<{ card: GalleryCard }>()
 const frame = ref<HTMLElement>()
 const canvas = ref<HTMLElement>()
 const failed = ref(false)
+const loading = ref(true)
 const id = `gallery-${useId()}`
 let observer: ResizeObserver | undefined
 let destroyGraph: (() => void) | undefined
@@ -51,7 +53,7 @@ onMounted(async () => {
       if (!canvas.value) return
       configureDiagramFonts(ZenUml)
       const sequence = new ZenUml(host)
-      await sequence.render(source, { theme: 'theme-clean-light', stickyOffset: false })
+      await sequence.render(source, { theme: 'theme-purple', stickyOffset: false })
       if (!canvas.value) return
     }
 
@@ -66,6 +68,8 @@ onMounted(async () => {
     observer.observe(host)
   } catch {
     failed.value = true
+  } finally {
+    loading.value = false
   }
 })
 onBeforeUnmount(() => {
@@ -76,6 +80,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .drawing { width: 100%; height: 100%; display: grid; place-items: center; grid-template: 100% / 100%; overflow: hidden; }
+.loading, .canvas { grid-area: 1 / 1; }
+.loading { font-size: 14px; color: #44546f; }
 .canvas { width: max-content; pointer-events: none; }
 /* GraphViewer needs a non-zero parent width before it can measure the XML. */
 .drawio { min-width: 540px; }

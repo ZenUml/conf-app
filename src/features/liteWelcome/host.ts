@@ -6,7 +6,7 @@ import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker'
 import { readUnplacedProperty } from '@/utils/byline/unplacedProperty'
 import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
-import { originalPagePath, rememberWelcomeAttempt, welcomeAttempted, welcomeIdentity } from './navigation'
+import { originalPagePath, welcomeAttempted, welcomeIdentity } from './navigation'
 import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
 import { readWelcomePilot, requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
 import { hasOnlyInstallSamples } from './savedContent'
@@ -39,8 +39,7 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
     ])
     if (property?.status !== 'absent' || !listings.every(Boolean)
       || document.visibilityState !== 'visible') return false
-    if (!await requestWelcomeClaim()) return false
-    rememberWelcomeAttempt(identity)
+    if (!await requestWelcomeClaim(identity)) return false
     if (document.visibilityState !== 'visible') return false
 
     const displayKey = crypto.randomUUID()

@@ -3,10 +3,11 @@
     <div class="copy">
       <h1 id="welcome-title">Welcome to ZenUML Lite</h1>
       <p>Your team added ZenUML to Confluence.</p>
-      <p>Create flowcharts, sequence diagrams, and architecture diagrams, or add OpenAPI docs.</p>
+      <p>Keep diagrams and API details on the same page as your team’s decisions.</p>
+      <p>A macro is a content block.</p>
       <p class="instruction">
-        In the page editor, type <span class="command" aria-label="/ZenUML"><kbd>/</kbd><kbd>ZenUML</kbd></span>
-        and choose a macro.
+        Type <span class="command" aria-label="/ZenUML"><kbd>/</kbd><kbd>ZenUML</kbd></span>
+        in the editor to insert one.
       </p>
       <button ref="galleryButton" class="primary" type="button" :disabled="busy" @click="$emit('gallery')">
         View more diagrams <span aria-hidden="true">→</span>

@@ -19,16 +19,16 @@
         <mxCell id="orders" value="Orders" style="shape=cylinder;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=17;" vertex="1" parent="1">
           <mxGeometry x="410" y="145" width="110" height="84" as="geometry"/>
         </mxCell>
-        <mxCell id="read" value="Read" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;fontSize=15;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="gateway" target="catalog">
+        <mxCell id="read" value="Read" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;fontSize=15;labelBackgroundColor=#f3faf9;strokeColor=#62748e;fontColor=#344563;" edge="1" parent="1" source="gateway" target="catalog">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="buy" value="Buy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;fontSize=15;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="gateway" target="order">
+        <mxCell id="buy" value="Buy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;fontSize=15;labelBackgroundColor=#f3faf9;strokeColor=#62748e;fontColor=#344563;" edge="1" parent="1" source="gateway" target="order">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="lookup" edge="1" parent="1" source="catalog" target="products">
+        <mxCell id="lookup" style="strokeColor=#62748e;" edge="1" parent="1" source="catalog" target="products">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="save" edge="1" parent="1" source="order" target="orders">
+        <mxCell id="save" style="strokeColor=#62748e;" edge="1" parent="1" source="order" target="orders">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>

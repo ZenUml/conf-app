@@ -95,6 +95,18 @@ export function welcomeAttempted(identity: WelcomeIdentity): boolean {
   }
 }
 
-export function rememberWelcomeAttempt(identity: WelcomeIdentity) {
-  try { localStorage.setItem(scopedKey(identity, 'attempted'), '1') } catch { /* D1 owns the claim. */ }
+// Serialize the pending attempt across same-origin tabs. Different browsers
+// have different random IDs, so only the D1 winner can recover a late reply.
+export async function claimOnce(identity: WelcomeIdentity, submit: (attemptId: string) => Promise<boolean>) {
+  if (!navigator.locks) return false
+  const key = scopedKey(identity, 'attempted')
+  return navigator.locks.request(key, { ifAvailable: true }, async lock => {
+    if (!lock || document.visibilityState !== 'visible' || welcomeAttempted(identity)) return false
+    const attemptId = localStorage.getItem(key) ?? crypto.randomUUID()
+    localStorage.setItem(key, attemptId)
+    if (!await submit(attemptId) || document.visibilityState !== 'visible') return false
+    // Replace the token before opening so no other tab can replay the reply.
+    localStorage.setItem(key, '1')
+    return true
+  })
 }

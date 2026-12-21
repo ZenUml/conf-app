@@ -4,7 +4,8 @@
     "modalRemained": true,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       }
     ],
     "ui": [],
@@ -15,7 +16,8 @@
     "modalRemained": true,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       }
     ],
     "ui": [],
@@ -26,13 +28,15 @@
     "modalRemained": false,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       },
       {
         "event": "welcome_dismissed",
         "method": "close_button_pointer",
-        "visibleMs": 250,
-        "interacted": false
+        "visibleMs": 203,
+        "interacted": false,
+        "addresses": []
       }
     ],
     "ui": [
@@ -49,13 +53,15 @@
     "modalRemained": false,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       },
       {
         "event": "welcome_dismissed",
         "method": "close_button_keyboard",
-        "visibleMs": 235,
-        "interacted": false
+        "visibleMs": 202,
+        "interacted": false,
+        "addresses": []
       }
     ],
     "ui": [
@@ -72,13 +78,15 @@
     "modalRemained": false,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       },
       {
         "event": "welcome_dismissed",
         "method": "escape",
-        "visibleMs": 239,
-        "interacted": false
+        "visibleMs": 186,
+        "interacted": false,
+        "addresses": []
       }
     ],
     "ui": [],
@@ -89,13 +97,15 @@
     "modalRemained": false,
     "events": [
       {
-        "event": "welcome_shown"
+        "event": "welcome_shown",
+        "addresses": []
       },
       {
         "event": "welcome_dismissed",
         "method": "host_close",
-        "visibleMs": 248,
-        "interacted": false
+        "visibleMs": 225,
+        "interacted": false,
+        "addresses": []
       }
     ],
     "ui": [],

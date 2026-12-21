@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
-import {writeFileSync,readFileSync} from 'node:fs'
+import {writeFileSync} from 'node:fs'
 
 const [root, out, ...only] = process.argv.slice(2)
 const require=createRequire(pathToFileURL(root+'/tests/e2e-tests/package.json'))
@@ -31,7 +31,7 @@ async function probe(name, act, delayIO=0){
       for(const entry of payload(request)){
         if(!entry?.event?.startsWith('welcome_'))continue
         const p=entry.properties??{}
-        events.push({event:entry.event,method:p.welcome_close_method,visibleMs:p.welcome_visible_ms,interacted:p.welcome_interacted})
+        events.push({event:entry.event,method:p.welcome_close_method,visibleMs:p.welcome_visible_ms,interacted:p.welcome_interacted,addresses:Object.keys(p).filter(k=>/url|referrer|pathname|^[$]host$/i.test(k))})
       }
       const origin=request.headers().origin??'*'
       await route.fulfill({status:request.method()==='OPTIONS'?204:200,body:request.method()==='OPTIONS'?'':'1',
@@ -135,7 +135,7 @@ try{
   await probe('immediate-Enter',({page})=>page.keyboard.press('Enter'))
   await probe('immediate-Space',({page})=>page.keyboard.press('Space'))
   await probe('mouse-X',({close})=>close.click())
-  await probe('tab-then-X',async({page,f,out})=>{
+  await probe('tab-then-X',async({page,f})=>{
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
     const onClose=await f.getByRole('button',{name:'Close welcome'}).evaluate(el=>el===document.activeElement)

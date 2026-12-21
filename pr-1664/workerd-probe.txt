@@ -1,0 +1,5 @@
+Listed control: GET allowed; HTTP 200; JSON parses 1; R2 objects 1.
+Explicit comma: GET denied; HTTP 200 domain_not_allowed; JSON parses 0.
+Current Forge: GET 1; source reads 0; POSTs 0.
+Legacy Forge: source reads 1; POSTs 1; receiver JSON parses 0.
+R2 objects after change: 1 retained synthetic control; 0 new objects.

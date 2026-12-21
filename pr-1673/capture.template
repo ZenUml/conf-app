@@ -1,0 +1,37 @@
+async page=>{
+ const which='WHICH', port='PORT'
+ const modal=page.locator('.code-diff-dialog')
+ const actions=modal.locator('.row-action button')
+ const out=[]
+ const shot=async kind=>{
+   await page.mouse.move(10,10)
+   await modal.screenshot({path:'DIR/evidence/'+kind+'-'+which+'.png'})
+   out.push([kind,await modal.locator('.context').innerText(),await actions.count()])
+ }
+ const go=async id=>page.goto('http://localhost:'+port+'/iframe.html?id=editor-diagram-'+id+'&viewMode=story',{timeout:60000})
+ await go('documentchanges--four-tabs')
+ await page.getByTestId('document-review').click({timeout:50000})
+ await modal.getByRole('tab',{name:'Sequence 1'}).click()
+ await actions.first().click()
+ await shot('diagram')
+ await go('swaggereditor--saved-document')
+ const src=page.locator('.ace_content').first()
+ await src.waitFor({timeout:40000})
+ await page.getByText('No changes',{exact:true}).waitFor()
+ await src.click()
+ await page.keyboard.press('ControlOrMeta+Home')
+ await page.keyboard.insertText('# Operations\n# Order collection\n# Submit an order\n# Cancel an order\n')
+ await page.getByTestId('document-review').click()
+ await modal.waitFor()
+ await shot('api-block')
+ const cells=modal.getByTestId('code-diff-right-pane').locator('.code-row')
+ if(which==='before'){
+   await actions.nth(1).click()
+   await actions.nth(2).click()
+ }else{
+   await cells.nth(1).locator('code').dragTo(cells.nth(2).locator('code'))
+   await modal.getByRole('button',{name:/Revert 2 lines/}).click()
+ }
+ await shot('api-range')
+ return out
+}

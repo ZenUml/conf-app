@@ -1,0 +1,17 @@
+Candidate 3465164b16ed9e92c09962adb51ed46d3f00e82a
+pnpm lint, Diagramly build and local Vitest run succeeded. 12220 tests passed and 3 were skipped.
+Storybook observations from isolated desktop checks follow. A separate repeat confirmation against an existing story draft hit the protective local-draft warning. A fresh browser context confirmed the expected flow.
+1440x900
+[{"mermaid":"3 > 2 > 1, Esc > 3, confirm > 2","tabs":[" Sequence 1"," PlantUML 1"]},{"markers":"3 > 3 > 2 > 1","tops":[[1100,1100],[1100,1100]]},{"openapi":"YAML 3 > 3 > 2 > 0"}]
+{"counts":["Orders API\n· OpenAPI · 2 changes","Orders API\n· OpenAPI · 1 change","Orders API\n· OpenAPI · 0 changes"],"exactRestore":true}
+{"first":{"pane":[487,487],"rail":1,"marks":[["Line 7 · Modified",46]],"thumb":0},"hidden":true,"return":{"pane":[487,487],"rail":1,"marks":[["Line 7 · Modified",46]],"thumb":0}}
+{"marks":["Line 7 · Modified","Line 42 · Modified","Line 73 · Modified"],"middle":[931,931],"last":[1581,1581],"home":[0,0],"drag":[374,374],"wheel":[464,464],"nav":"3 / 3","hidden":true,"restored":3}
+1728x1117
+[{"mermaid":"3 > 2 > 1, Esc > 3, confirm > 2","tabs":[" Sequence 1"," PlantUML 1"]},{"markers":"3 > 3 > 2 > 1","tops":[[1100,1100],[1100,1100]]},{"openapi":"YAML 3 > 3 > 2 > 0"}]
+{"counts":["Orders API\n· OpenAPI · 2 changes","Orders API\n· OpenAPI · 1 change","Orders API\n· OpenAPI · 0 changes"],"exactRestore":true}
+{"first":{"pane":[487,487],"rail":1,"marks":[["Line 7 · Modified",46]],"thumb":0},"hidden":true,"return":{"pane":[487,487],"rail":1,"marks":[["Line 7 · Modified",46]],"thumb":0}}
+{"marks":["Line 7 · Modified","Line 42 · Modified","Line 73 · Modified"],"middle":[931,931],"last":[1581,1581],"home":[0,0],"drag":[374,374],"wheel":[464,464],"nav":"3 / 3","hidden":true,"restored":3}
+
+Diagramly Forge tunnel observations
+Document review on e96e22fdb. OpenAPI cancellation and confirmation exercised with synthetic changes. An existing diagram draft was left untouched.
+AI Repair on e96e22fdb plus patch d7e278f6ec4555e797dde8f4ad53741e9e55c4a300511700263c55061d7cd718, committed as 608f3d44a. The short OpenAPI repair displayed a 22px rail for lines 1 through 5. Clicking the marker did not apply the fix. Preview hid the map, View changes restored it, and closing then undoing the input left No changes. No test document was published.

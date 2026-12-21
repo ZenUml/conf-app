@@ -55,6 +55,15 @@ class StoreTest(unittest.TestCase):
         self.store.save("sites", {"funnel": {"now": [4, None, None, None, 0]}, "rows": []}, T0)
         self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=1)))
 
+    def test_loading_a_legacy_sites_cache_clears_unverified_activity(self):
+        data = {"funnel": {"now": [4, 2, 1, 1, 0], "before": [2, None, None, None, 0]},
+                "rows": [{"name": "example-site", "steps": [True, True, True, True, False]}]}
+        self.store.save("sites", data, T0)
+        loaded = self.store.load("sites")
+        self.assertEqual(loaded["funnel"]["now"], [4, None, None, None, None])
+        self.assertEqual(loaded["funnel"]["before"], [2, None, None, None, None])
+        self.assertEqual(loaded["rows"][0]["steps"], [True, None, None, None, None])
+
     def test_design_table_states_the_sites_interval(self):
         design = (Path(__file__).parent / "DESIGN.md").read_text()
         row = next(line for line in design.splitlines() if line.startswith("| sites |"))

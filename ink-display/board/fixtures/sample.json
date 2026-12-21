@@ -250,6 +250,22 @@
   ]
  },
  "sites": {
+  "funnel": {
+   "now": [
+    7,
+    6,
+    5,
+    3,
+    0
+   ],
+   "before": [
+    5,
+    2,
+    2,
+    0,
+    0
+   ]
+  },
   "rows": [
    {
     "product": "LITE",
@@ -257,61 +273,93 @@
     "place": "EMEA / DE",
     "seats": "1,918",
     "recent": true,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     true,
+     false
+    ]
    },
    {
-    "product": "FULL",
+    "product": "BOTH",
     "name": "wingtip-labs",
     "seats": "191",
     "recent": true,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     true,
+     false
+    ]
    },
    {
     "product": "LITE",
     "name": "litware",
     "seats": "101",
     "recent": true,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     true,
+     false
+    ]
    },
    {
     "product": "LITE",
     "name": "blue-yonder-group",
     "seats": "85",
     "recent": true,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     true,
+     false
+    ]
    },
    {
-    "product": "FULL",
+    "product": "BOTH",
     "name": "humongous-ag",
     "seats": "36",
     "recent": false,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     false,
+     false
+    ]
    },
    {
     "product": "LITE",
     "name": "relecloud",
     "seats": "9",
     "recent": false,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     false,
+     false,
+     false
+    ]
    },
    {
     "product": "LITE",
     "name": "team-swe",
     "seats": "6",
     "recent": false,
-    "kind": "install"
+    "steps": [
+     true,
+     true,
+     true,
+     true,
+     false
+    ]
    }
-  ],
-  "cohorts": {
-   "now": {
-    "installed": 7,
-    "commercial": 0
-   },
-   "before": {
-    "installed": 5,
-    "commercial": 0
-   }
-  }
+  ]
  },
  "revenue": {
   "d30": "$2,316",

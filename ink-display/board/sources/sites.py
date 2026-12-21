@@ -152,8 +152,11 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
             if known and (commercial_complete or not cohort) else None,
         }
 
+    first = first_installs(installs)
+    observed_apps = {(row["site"], row["product"]) for row in installs
+                     if row.get("site") and not _internal(row["site"]) and not row.get("migrated")}
     events = {key: (r["at"].astimezone(SYDNEY), r["product"], "install")
-              for key, r in first_installs(installs).items()}
+              for key, r in first.items()}
     for key, st in (starts or {}).items():
         at = dt.datetime.combine(st["date"], dt.time(), tzinfo=SYDNEY)
         if key not in events or at > events[key][0]:
@@ -164,15 +167,19 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
     for key in newest:
         at, product, kind = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
+        installed = True if (key, product) in observed_apps else None
+        commercial = True if info.paid else False if commercial_complete else None
         rows.append({
             "product": product,
-            "name": key,
+            "name": key if kind == "install" else f"{key} {kind}",
             "place": info.place,
             "seats": marketplace.fmt_seats(info.seats),
-            "kind": kind,
+            "steps": [installed, None, None, None, commercial],
             "recent": windows["now"][0] <= at.date() <= today,
         })
-    out = {"cohorts": counts, "rows": rows,
+    funnel = {name: [metrics["installed"], None, None, None, metrics["commercial"]]
+              for name, metrics in counts.items()}
+    out = {"funnel": funnel, "rows": rows, "forge_marketplace_only": True,
            "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
     if not covered(tracked_since, today - dt.timedelta(days=ROW_DAYS - 1)):
         out["tracked_since"] = f"{tracked_since.astimezone(SYDNEY):%d %b}".upper() if tracked_since else "—"

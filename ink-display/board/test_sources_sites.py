@@ -95,19 +95,19 @@ class BaselineGap(unittest.TestCase):
     def test_a_window_that_starts_before_the_baseline_is_unknown(self):
         baseline = dt.datetime(2026, 11, 6, 9, 0, tzinfo=UTC)  # first read today: no window is covered
         out = run([], tracked_since=baseline)
-        self.assertEqual(out["cohorts"], {"now": {"installed": None, "commercial": None}, "before": {"installed": None, "commercial": None}})
+        self.assertEqual(out["funnel"], {"now": [None, None, None, None, None], "before": [None, None, None, None, None]})
         self.assertEqual(out["tracked_since"], "06 NOV")
 
     def test_this_week_is_known_once_the_baseline_is_older_than_its_first_day(self):
         baseline = dt.datetime(2026, 10, 30, 12, 0, tzinfo=UTC)  # 30 Oct 23:00 Sydney, before 31 Oct 00:00
         out = run([inst("new.atlassian.net", "2026-11-02T00:00:00.000Z")], tracked_since=baseline)
-        self.assertEqual(out["cohorts"]["now"], {"installed": 1, "commercial": 0})
-        self.assertEqual(out["cohorts"]["before"], {"installed": None, "commercial": None})
+        self.assertEqual(out["funnel"]["now"], [1, None, None, None, 0])
+        self.assertEqual(out["funnel"]["before"], [None, None, None, None, None])
         self.assertEqual(out["tracked_since"], "30 OCT")
 
     def test_no_successful_read_of_some_app_yet_is_unknown(self):
         out = run([], tracked_since=None)
-        self.assertEqual(out["cohorts"]["now"], {"installed": None, "commercial": None})
+        self.assertEqual(out["funnel"]["now"], [None, None, None, None, None])
         self.assertEqual(out["tracked_since"], "—")
 
     def test_a_ledger_older_than_the_row_window_drops_the_label(self):
@@ -118,7 +118,7 @@ class BaselineGap(unittest.TestCase):
         out = sites.build([], marketplace.index(recs), TODAY,
                           starts=sites.licence_starts(recs, TODAY - dt.timedelta(59), TODAY),
                           tracked_since=dt.datetime(2026, 11, 6, 9, 0, tzinfo=UTC))
-        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp"])
+        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp trial"])
 
 
 class Cohorts(unittest.TestCase):
@@ -131,8 +131,8 @@ class Cohorts(unittest.TestCase):
 
     def test_cohort_counts(self):
         out = run(self.installs, licences=self.lic)
-        self.assertEqual(out["cohorts"]["now"], {"installed": 4, "commercial": 1})  # alpha has an active commercial licence
-        self.assertEqual(out["cohorts"]["before"], {"installed": 1, "commercial": 0})  # old: the inactive licence is excluded
+        self.assertEqual(out["funnel"]["now"], [4, None, None, None, 1])  # alpha has an active commercial licence
+        self.assertEqual(out["funnel"]["before"], [1, None, None, None, 0])  # old: the inactive licence is excluded
 
     def test_row_fields(self):
         out = run(self.installs, licences=self.lic)
@@ -164,11 +164,11 @@ class Cohorts(unittest.TestCase):
         out = run(installs)
         self.assertEqual([(r["name"], r["recent"]) for r in out["rows"]],
                          [("new", True), ("old1", False), ("old2", False)])
-        self.assertEqual((out["cohorts"]["now"]["installed"], out["cohorts"]["before"]["installed"]), (1, 0))
+        self.assertEqual((out["funnel"]["now"][0], out["funnel"]["before"][0]), (1, 0))
 
     def test_no_installs_gives_zero_counts(self):
         out = run([])
-        self.assertEqual(out["cohorts"], {"now": {"installed": 0, "commercial": 0}, "before": {"installed": 0, "commercial": 0}})
+        self.assertEqual(out["funnel"], {"now": [0, None, None, None, 0], "before": [0, None, None, None, 0]})
         self.assertEqual(out["rows"], [])
         self.assertEqual(out["window_labels"], ["31 OCT–06 NOV", "24 OCT–30 OCT"])
 
@@ -192,14 +192,14 @@ class LicenceStarts(unittest.TestCase):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
         out = sites.build([newer], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]],
-                         [("examplecorp", "FULL", True), ("fresh", "LITE", True)])
+                         [("examplecorp trial", "FULL", True), ("fresh", "LITE", True)])
 
     def test_licence_row_has_seats_and_confirmed_event(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-03", tier="50 Users")]
         out = sites.build([], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
         row = out["rows"][0]
-        self.assertEqual((row["seats"], row["kind"]), ("50", "trial"))
-        self.assertNotIn("steps", row)
+        self.assertEqual((row["seats"], row["name"]), ("50", "examplecorp trial"))
+        self.assertEqual(row["steps"], [None, None, None, None, False])
 
     def test_renewal_does_not_appear(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2025-05-01", kind="COMMERCIAL", latestMaintenanceStartDate="2026-11-05")]
@@ -233,7 +233,7 @@ class LicenceStarts(unittest.TestCase):
         installs = [inst("examplecorp.atlassian.net", "2026-10-20T00:00:00.000Z")]
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
         out = sites.build(installs, marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
-        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp"])
+        self.assertEqual([r["name"] for r in out["rows"]], ["examplecorp trial"])
 
     def test_install_newer_than_the_trial_keeps_the_install_row(self):
         installs = [inst("examplecorp.atlassian.net", "2026-11-05T00:00:00.000Z")]
@@ -244,28 +244,28 @@ class LicenceStarts(unittest.TestCase):
     def test_old_trial_row_is_not_recent(self):
         recs = [eval_rec("examplecorp.atlassian.net", "2026-10-10")]
         out = sites.build([], marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
-        self.assertEqual([(r["name"], r["recent"]) for r in out["rows"]], [("examplecorp", False)])
+        self.assertEqual([(r["name"], r["recent"]) for r in out["rows"]], [("examplecorp trial", False)])
 
     def test_cohort_ignores_licence_starts(self):
         installs = [inst("fresh.atlassian.net", "2026-11-02T00:00:00.000Z")]
         recs = [eval_rec("examplecorp.atlassian.net", "2026-11-05")]
         plain = sites.build(installs, {}, TODAY, tracked_since=EARLY)
         with_trial = sites.build(installs, marketplace.index(recs), TODAY, starts=self.starts(recs), tracked_since=EARLY)
-        self.assertEqual(with_trial["cohorts"], plain["cohorts"])
+        self.assertEqual(with_trial["funnel"], plain["funnel"])
 
     def test_fetch_shows_a_trial_on_an_installed_app(self):
         out = sites.fetch(forge=forge(), licenses=lambda: [eval_rec("examplecorp.atlassian.net", "2026-11-05")], now=NOW)
-        self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]], [("examplecorp", "FULL", True)])
-        self.assertEqual(out["cohorts"]["now"], {"installed": 0, "commercial": 0})
+        self.assertEqual([(r["name"], r["product"], r["recent"]) for r in out["rows"]], [("examplecorp trial", "FULL", True)])
+        self.assertEqual(out["funnel"]["now"], [0, None, None, None, 0])
 
 
 class Fetch(unittest.TestCase):
     def test_fetch_wires_runners_and_windows(self):
         out = sites.fetch(forge=forge(seen("new.atlassian.net", "2026-11-02T00:00:00Z", "2026-11-01T00:00:00Z")),
                           licenses=lambda: [lic("new.atlassian.net", tier="12 Users")], now=NOW)
-        self.assertEqual(out["cohorts"]["now"], {"installed": 1, "commercial": 0})
+        self.assertEqual(out["funnel"]["now"], [1, None, None, None, 0])
         self.assertEqual(out["rows"], [{"product": "LITE", "name": "new", "place": "", "seats": "12",
-                                         "kind": "install", "recent": True}])
+                                         "steps": [True, None, None, None, False], "recent": True}])
         self.assertNotIn("partial", out)
 
     def test_sites_reads_no_d1(self):
@@ -286,15 +286,15 @@ class Fetch(unittest.TestCase):
                           licenses=lambda: [], now=NOW)
         self.assertTrue(out["partial"])
         self.assertIn("asyncapi", out["install_error"])
-        self.assertEqual(out["cohorts"]["now"], {"installed": None, "commercial": None})
+        self.assertEqual(out["funnel"]["now"], [None, None, None, None, None])
 
     def test_an_unmatched_commercial_licence_with_no_hostname_makes_the_count_unknown(self):
         pair = seen("new.atlassian.net", "2026-11-02T00:00:00Z")
         unmatchable = lic("", FULL, kind="COMMERCIAL")
         out = sites.fetch(forge=forge(pair), licenses=lambda: [unmatchable], now=NOW)
         self.assertTrue(out["commercial_incomplete"])
-        self.assertEqual(out["cohorts"]["now"], {"installed": 1, "commercial": None})
-        self.assertEqual(out["cohorts"]["before"], {"installed": 0, "commercial": 0})
+        self.assertEqual(out["funnel"]["now"], [1, None, None, None, None])
+        self.assertEqual(out["funnel"]["before"], [0, None, None, None, 0])
 
 
 class MigrationOrReinstall(unittest.TestCase):
@@ -316,15 +316,15 @@ class MigrationOrReinstall(unittest.TestCase):
                    self.rec("example-moved-earlier.atlassian.net", "2026-04-10"),
                    self.rec("example-recent.atlassian.net", "2026-11-01")]  # 4 days before first seen: new
         out = self.fetch(pairs, records)
-        self.assertEqual(out["cohorts"], {"now": {"installed": 2, "commercial": 0}, "before": {"installed": 0, "commercial": 0}})
+        self.assertEqual(out["funnel"], {"now": [2, None, None, None, 0], "before": [0, None, None, None, 0]})
         self.assertEqual(sorted(r["name"] for r in out["rows"]), ["example-new", "example-recent"])
 
     def test_boundary_is_more_than_7_sydney_days_before_the_previous_read(self):
         pair = seen("example-edge.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-04T20:00:00Z")  # both 5 Nov Sydney
         seven = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-29")])
         eight = self.fetch([pair], [self.rec("example-edge.atlassian.net", "2026-10-28")])
-        self.assertEqual(seven["cohorts"]["now"]["installed"], 1)
-        self.assertEqual(eight["cohorts"]["now"]["installed"], 0)
+        self.assertEqual(seven["funnel"]["now"][0], 1)
+        self.assertEqual(eight["funnel"]["now"][0], 0)
         self.assertEqual(eight["rows"], [])
 
     def test_a_licence_started_inside_a_long_read_gap_is_not_a_migration(self):
@@ -347,7 +347,7 @@ class MigrationOrReinstall(unittest.TestCase):
         pairs = [seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "FULL"),
                  seen("example-grow.atlassian.net", "2026-11-04T21:00:00Z", "2026-11-03T21:00:00Z", "LITE")]
         out = self.fetch(pairs, [self.rec("example-grow.atlassian.net", "2026-04-10", key=LITE)])
-        self.assertEqual(out["cohorts"]["now"]["installed"], 1)  # the Lite pair moved; the new Full app counts the site
+        self.assertEqual(out["funnel"]["now"][0], 1)  # the Lite pair moved; the new Full app counts the site
         self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("example-grow", "FULL")])
 
     def test_no_licence_behaves_as_before(self):
@@ -356,7 +356,7 @@ class MigrationOrReinstall(unittest.TestCase):
 
 
 class NewCustomersRegression(unittest.TestCase):
-    def test_refresh_uses_only_forge_and_marketplace_even_when_mixpanel_times_out(self):
+    def test_refresh_keeps_the_original_five_steps_when_mixpanel_times_out(self):
         from sources import mpapi
 
         pairs = [seen(f"example-current-{i}.atlassian.net", "2026-12-18T03:00:00Z") for i in range(4)]
@@ -367,12 +367,12 @@ class NewCustomersRegression(unittest.TestCase):
         with mock.patch.object(mpapi, "export", side_effect=TimeoutError("The read operation timed out")) as export:
             out = sites.fetch(forge=forge(*pairs), licenses=lambda: records, now=now)
         export.assert_not_called()
-        self.assertEqual(out["cohorts"], {
-            "now": {"installed": 4, "commercial": 0},
-            "before": {"installed": 2, "commercial": 0},
+        self.assertEqual(out["funnel"], {
+            "now": [4, None, None, None, 0],
+            "before": [2, None, None, None, 0],
         })
         self.assertNotIn("partial", out)
-        self.assertTrue(all(row["kind"] == "install" and "steps" not in row for row in out["rows"]))
+        self.assertTrue(all(row["steps"] == [True, None, None, None, False] for row in out["rows"]))
 
 
 if __name__ == "__main__":

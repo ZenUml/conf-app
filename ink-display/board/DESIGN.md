@@ -12,7 +12,7 @@ standalone drawing helpers remain available, not on the screen.
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
 | SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
-| NEW CUSTOMERS | 563 | 330 | two seven-day install cohorts; up to five latest observed site events over 60 Sydney days |
+| NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
 | GCP + MIXPANEL | 1732 | 140 | left half: GCP cost summary (2x2 TODAY/YESTERDAY/month/credit, 14-day USD bars); right half: Mixpanel monthly event burn-down |
@@ -41,12 +41,12 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
   `query(first_day, last_day, internal_ids) -> {date: count}`.
   A cell whose data has `sample: true` prints SAMPLE in its corner.
 
-The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
-Installed and Active commercial counts for two seven-day Sydney calendar windows, including today in the
-current window. Installed counts each site once at its earliest qualifying new app install. Active commercial
-counts sites in each cohort with at least one active commercial licence for a tracked app in the current
-Marketplace export. Both cohorts use the same current licence snapshot. The panel states that it does not
-track macro activity. The latest-sites list can fill from older installs and licence starts.
+The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS keeps the
+five original steps, legend and bars for two seven-day Sydney windows, including today in the current window.
+Installed counts each site at its earliest qualifying new app install. Commercial counts sites in each cohort
+with an active commercial licence in the current Marketplace export. The two cohorts share the same licence
+snapshot. Opened, Created and Active 3d+ stay unknown because the source has no verified macro activity.
+The latest site rows keep their five stage squares and can fill from older installations and licence starts.
 The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
 including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
 table and source timestamps. Up to five VMs use that one table. Six to ten VMs use two
@@ -120,11 +120,12 @@ Real customer names never go in the repo: tests and fixtures use fictional names
 // credits: checked_at is the dashboard observation time, never the local file poll time
 {"status": "PENDING", "checked_at": "2026-11-13T07:36:00+11:00",
  "requested_amount": "$10,000", "applied_date": "12 Nov 2026"}
-// sites: counts by install cohort and recent observed events, newest first
-{"cohorts": {"now": {"installed": 7, "commercial": 0}, "before": {"installed": 5, "commercial": 0}},
+// sites: five existing step slots; the three macro activity steps are unknown
+{"funnel": {"now": [7, null, null, null, 0], "before": [5, null, null, null, 0]},
+ "forge_marketplace_only": true,
  "window_labels": ["31 OCT–06 NOV", "24 OCT–30 OCT"],
  "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85",
-           "kind": "install", "recent": true}]}  // kind: install, trial, or paid (first commercial term)
+           "steps": [true, null, null, null, false], "recent": true}]}
 // revenue
 {"d30": "$2,316", "d90": "$9,494",
  "rows": [{"product": "FULL", "name": "acme", "amount": "$23.20", "date": "8 Nov", "type": "Renewal", "seats": "40 users"}]}  // up to 10, newest first
@@ -149,10 +150,10 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
 - Draw with Pillow directly. Text is placed by baseline: anchors `ls`, `ms`, `rs`.
 - Side tabs: x 0..40, fill 0x22, label white 24 bold rotated -90°, letter spacing 3.
   The sites section's tab reads NEW CUSTOMERS (data key stays `sites`).
-- New-customers rows show the site name, confirmed event, licence region and country shortcode (e.g.
-  `Americas / US`), and seat count. The product badge refers to the latest event displayed for the site. Rows from the older cache can keep their
-  name and licence details until the first refresh. The renderer ignores old activity markers and commercial
-  totals while the service refreshes that cache.
+- New-customers rows keep the five existing squares. A filled square is a confirmed stage, an outline is
+  a known negative and an outline with a dash is unknown. A trial or first commercial term can appear
+  before a matching app installation is observed in the Forge ledger. The product badge refers to the
+  app for the displayed event, with site-level region and seats from Marketplace.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
 - Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,

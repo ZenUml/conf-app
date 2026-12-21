@@ -107,21 +107,30 @@ Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": 
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads
 `<LABEL> STALE`.
 
-The board reads a private `~/.local/share/remarkable-board/macro-activity.json` snapshot. It contains
-`coverage_start` (Sydney date), `observed_through` (timestamp with UTC offset) and `sites`, a map from each
-queried Forge site key to its observed Sydney days and original macro event names. Include a site with an
-empty map only when collection covered that site and found no events. A historical import may populate it
-once. The current window is as of the snapshot when it includes the capture day. On later days, positive
-observations still count for a row within its window, while uncovered counts and stages show the original
-unknown state. A partial import must not replace an already verified snapshot.
+The board reads the audited historical `~/.local/share/remarkable-board/macro-activity.json` snapshot.
+It holds only covered site keys, Sydney dates and original event names, plus its coverage start and observed
+cutoff. A separately audited `macro-activity-bridge.json` can extend each product from that cutoff to its
+verified rollout boundary. The bridge cannot claim coverage for omitted products or sites.
 
-A first-party producer needs the original event name, occurrence timestamp, trusted site identity (Forge
-cloud ID plus the canonical hostname and any dated aliases) and an idempotency key. Copy at the original
-emit points in the client, including the existing macro-view sampling decisions, without waiting for the
-Mixpanel SDK or changing the behavior that triggers the event. The producer must declare which app
-variants, site identities and time intervals were actually covered before the board can show zero. Installation
-renames must resolve to the date-appropriate site alias during aggregation. Upstream collection and rollout
-are separate changes.
+The hourly sites refresh also reads the first-party [macro dashboard API](../../docs/analytics/macro-dashboard.md).
+The production board uses the owner's authorized read-only Keychain helper installed at
+`~/.local/share/remarkable-board/bin/macro-dashboard-keychain`. Its `read` output goes only to the board
+process and supplies the Bearer header over HTTPS. The board does not follow redirects or read Mixpanel.
+It reads Diagramly, Lite and Full from their verified rollout floors. AsyncAPI has no live source. Requests
+use UTC half-open slices of at most seven days and follow every cursor. An event read can include receipts
+that arrived late, so the refresh revisits the last 48 hours. The board caps requests at 45 days of retention.
+
+The owner's local `macro-feed.json` stores the last successful product snapshots atomically with private
+permissions. A failed read, invalid response or incomplete page preserves that product's previous event and
+coverage data. Each product retains `read_through` (request end) and `complete_through` (API's global
+`lastCompleteAt`) as distinct facts in the local section cache. A watermark alone never certifies a site.
+Only verified intervals for the site's cloud ID count, including their gaps and rollout/retention boundaries.
+The bridge and live events are unioned by site, Sydney day and event name, so overlap cannot count twice.
+
+All original behavior totals for a cohort require full coverage for every site and product in its scope.
+Where coverage is still being established, the existing dashes remain and the cache records
+`collecting_uncertified`. A positively observed event or three distinct activity dates may still mark a
+right-hand site stage. An empty response or an unsupported product does not supply a zero.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.
 

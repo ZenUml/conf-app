@@ -2,7 +2,7 @@
   <div
     ref="dialog"
     class="code-diff-overlay"
-    :class="{ 'read-only': readOnly }"
+    :class="{ 'read-only': readOnly, 'has-preview': !!$slots.preview }"
     role="dialog"
     aria-modal="true"
     :aria-label="title"
@@ -12,7 +12,7 @@
     <section class="code-diff-dialog" :class="{ compact: readOnly && !rows.length && !$slots.comparison }">
       <header class="dialog-header">
         <div class="heading">
-          <h2 :title="readOnly ? title : undefined">{{ title }}</h2>
+          <h2 :title="readOnly ? title : undefined"><slot name="titleIcon" />{{ title }}</h2>
           <p v-if="context" class="context" :title="readOnly ? context + contextSuffix : undefined">
             <span>{{ context }}</span>{{ contextSuffix }}
           </p>
@@ -20,7 +20,7 @@
         <div v-if="$slots.tabs" class="dialog-tabs"><slot name="tabs" /></div>
         <div class="header-actions">
           <slot name="header-actions" />
-          <nav v-if="!readOnly && blocks.length > 1" class="change-nav" aria-label="Changed sections">
+          <nav v-if="!readOnly && !previewActive && blocks.length > 1" class="change-nav" aria-label="Changed sections">
             <button type="button" aria-label="Previous change" @click="navigate(-1)"><ArrowUpIcon /></button>
             <span aria-live="polite">{{ currentBlock + 1 }} / {{ blocks.length }}</span>
             <button type="button" aria-label="Next change" @click="navigate(1)"><ArrowDownIcon /></button>
@@ -29,7 +29,8 @@
         </div>
       </header>
 
-      <main class="diff-body">
+      <slot v-if="previewActive" name="preview" />
+      <main v-show="!previewActive" :inert="previewActive" class="diff-body">
         <slot name="summary" />
         <div class="column-headings">
           <div><span class="column-label">{{ leftLabel }}</span></div>
@@ -95,7 +96,8 @@
       </main>
 
       <footer v-if="!readOnly" class="dialog-footer">
-        <button class="back-button" type="button" @click="close('back')">Back to editing</button>
+        <button v-if="!$slots.preview" class="back-button" type="button" @click="close('back')">Back to editing</button>
+        <slot name="feedback" />
         <button class="apply-button" type="button" :disabled="applying" @click="emit('apply')">{{ applyLabel }}</button>
       </footer>
     </section>
@@ -119,6 +121,7 @@ const props = withDefaults(defineProps<{
   applyLabel?: string
   applying?: boolean
   readOnly?: boolean
+  previewActive?: boolean
   alignedDiff?: AlignedDiff
   viewKey?: string
   selectedRows?: ReadonlySet<number>
@@ -476,6 +479,12 @@ onBeforeUnmount(() => {
   previousFocus?.focus({ preventScroll: true })
 })
 watch(diff, () => nextTick(refreshLayout))
+watch(() => props.previewActive, async active => {
+  if (active) return
+  await nextTick()
+  refreshLayout()
+  revealBlock(currentBlock.value)
+})
 watch([leftPane, rightPane], ([left, right], previous) => {
   for (const pane of previous) if (pane) resizeObserver?.unobserve(pane)
   for (const pane of [left, right]) if (pane) resizeObserver?.observe(pane)
@@ -570,6 +579,13 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .apply-button { border: 1px solid #2563eb; background: #2563eb; color: white; }
 .apply-button:hover { background: #1d4ed8; }
 .apply-button:disabled { cursor: wait; opacity: .6; }
+.has-preview { z-index: 10010; }
+.has-preview .code-diff-dialog { height: min(680px, 100%); border-radius: 12px; box-shadow: 0 12px 36px #091e4240; }
+.has-preview .dialog-header { align-items: center; gap: 16px; padding: 16px 22px; border-bottom: 1px solid #dbe1e8; }
+.has-preview .heading { min-width: 0; margin-right: auto; }
+.has-preview h2 { display: flex; gap: 8px; align-items: center; font-size: 20px; color: #172b4d; }
+.has-preview .context { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #42526e; }
+.has-preview .apply-button { margin-left: auto; min-width: 128px; }
 
 .code-diff-overlay.read-only {
   background: rgb(9 30 66 / 43%);

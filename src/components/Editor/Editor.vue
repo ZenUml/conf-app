@@ -10,7 +10,7 @@
 <script setup>
 import {EditorView} from '@codemirror/view'
 import {DiagramType} from "@/model/Diagram/Diagram";
-import { getCodeFromDiagram, getDiagramConfig, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
+import { getCodeFromDiagram, getStoreUpdateAction } from "@/model/Diagram/DiagramTypeConfig";
 import {EditorState} from '@codemirror/state';
 import { closeCompletion } from '@codemirror/autocomplete';
 import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExtensions} from "./extensions";
@@ -43,7 +43,9 @@ const diagramType = computed(() => store.state.diagram.diagramType);
 
 const code = computed(() => getCodeFromDiagram(store.state.diagram, diagramType.value))
 
+let syncingStoreSource = false;
 const onEditorCodeChange = (newCode) => {
+  if (syncingStoreSource) return;
   store.dispatch(getStoreUpdateAction(diagramType.value), newCode);
 }
 
@@ -108,41 +110,35 @@ function initialState() {
   });
 }
 
-function switchBuffer({ preserve }) {
+function switchBuffer() {
   // Sequence's pending autocomplete timer reads the active EditorState.
   // Cancel it before swapping in a language without a completion field.
   closeCompletion(cmView.value);
-  if (preserve) states.set(visibleType, cmView.value.state);
+  states.set(visibleType, cmView.value.state);
   visibleType = diagramType.value;
   const cached = states.get(visibleType);
   states.delete(visibleType);
   cmView.value.setState(cached?.doc.toString() === code.value ? cached : initialState());
 }
 
-const unsubscribe = store.subscribe(({ type, payload }) => {
-  if (type !== 'restoreReviewedChanges' || !cmView.value) return;
-  const restored = kind => getDiagramConfig(kind)?.dataField in payload;
-  for (const kind of states.keys()) {
-    if (restored(kind)) states.delete(kind);
-  }
-  if (restored(visibleType)) switchBuffer({ preserve: false });
-});
-
 watch([code, diagramType], ([newVal, kind]) => {
   if (!cmView.value) return;
   if (kind !== visibleType) {
-    switchBuffer({ preserve: true });
+    switchBuffer();
     return;
   }
   if (newVal === cmView.value.state.doc.toString()) return
 
-  cmView.value.dispatch({
-    changes: {
-      from: 0,
-      to: cmView.value.state.doc.length,
-      insert: newVal
-    }
-  })
+  // A restored missing buffer displays as empty. Do not echo that display
+  // value back to the store and turn an absent buffer into an edit.
+  syncingStoreSource = true;
+  try {
+    cmView.value.dispatch({
+      changes: { from: 0, to: cmView.value.state.doc.length, insert: newVal },
+    });
+  } finally {
+    syncingStoreSource = false;
+  }
 })
 
 onMounted(() => {
@@ -163,7 +159,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  unsubscribe();
   states.clear();
   // Cancel the debounced validation function to avoid memory leaks
   validationRevision += 1;

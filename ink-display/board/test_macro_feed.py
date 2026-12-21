@@ -53,6 +53,20 @@ class MacroFeedTest(unittest.TestCase):
         data["asyncapi"]["coverage"][0] = {**coverage, "start": "2026-12-21T13:00:01Z"}
         self.assertEqual(feed.steps(SITE, target, target), [None, None, None])
 
+    def test_widened_scope_refetches_missing_history_for_the_same_sites(self):
+        now = time("2026-12-28T14:00:00Z")
+        cloud_sites = {SITE: CLOUD}
+        old = {"sites": cloud_sites, "queried_from": "2026-12-26T00:00:00Z",
+               "queried_through": "2026-12-28T13:00:00Z", "events": []}
+        calls = []
+
+        def request(params):
+            calls.append(params)
+            return {"rows": [], "nextCursor": None, "firstVerifiedIngestAt": None, "lastCompleteAt": None}
+
+        macro_feed.fetch_product("lite", old, now, dt.date(2026, 12, 23), cloud_sites, request)
+        self.assertEqual(calls[0]["start"], "2026-12-22T13:00:00.000Z")
+
     def test_refresh_reads_all_pages_and_keeps_last_good_product_after_failure(self):
         now = time("2026-12-22T00:00:00Z")
         failed = False

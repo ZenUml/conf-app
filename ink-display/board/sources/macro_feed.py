@@ -27,6 +27,7 @@ PRODUCT_START = {
 PRODUCTS = (*PRODUCT_START, "asyncapi")
 SEVEN_DAYS = dt.timedelta(days=7)
 RECEIPT_LOOKBACK = dt.timedelta(hours=48)
+EVENT_RETENTION = dt.timedelta(days=45)
 
 
 class FeedError(RuntimeError):
@@ -111,13 +112,13 @@ def ranges(start, end):
 
 
 def fetch_product(product, old, now, first_day, sites, request):
-    start = max(time(PRODUCT_START[product]), midnight(first_day), now - dt.timedelta(days=45))
+    start = max(time(PRODUCT_START[product]), midnight(first_day), now - EVENT_RETENTION)
     if start >= now:
         return old
     cloud_ids = set(sites.values()) - {None}
     recent = start
     events = {}
-    if old and old["sites"] == sites:
+    if old and old["sites"] == sites and time(old["queried_from"]) <= start:
         recent = max(start, min(now, time(old["queried_through"])) - RECEIPT_LOOKBACK)
         events = {r["eventId"]: r for r in old["events"] if start <= time(r["eventTime"]) < recent}
 
@@ -220,9 +221,10 @@ class Activity:
             if bridge_end and site in self.bridge.get("sites", []):
                 spans.append((time(self.bridge["start"]), time(bridge_end)))
             if cloud:
-                spans.extend((time(row["start"]), time(row["end"]))
+                retention_floor = self.now - EVENT_RETENTION
+                spans.extend((max(retention_floor, time(row["start"])), time(row["end"]))
                              for row in self.feed.get(product, {}).get("coverage", [])
-                             if row["cloudId"] == cloud)
+                             if row["cloudId"] == cloud and time(row["end"]) > retention_floor)
             if not covers(spans, begin, cutoff):
                 return False
         return True

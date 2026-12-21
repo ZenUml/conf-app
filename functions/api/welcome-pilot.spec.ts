@@ -1,0 +1,195 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import type { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onRequestPost } from './welcome-pilot'
+import { onRequestGet } from './targeted-survey'
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
+
+const LITE = '8ad26115-211f-4216-971b-0540f606303d'
+const welcome = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-09-01T00:00:00Z' }
+let db: DatabaseSync
+let kv: Map<string, string>
+const fit = {
+  cloudId: 'site-a', accountId: 'user-a', forgeAppId: LITE,
+  invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net',
+}
+
+function context(options: Partial<typeof fit> = {}, userToken = true) {
+  return {
+    request: new Request('https://test.example/api/welcome-pilot?client=untrusted', {
+      method: 'POST', body: JSON.stringify({ attemptId: crypto.randomUUID() }),
+      headers: userToken ? { 'x-forge-oauth-user': 'test-user-token' } : {},
+    }),
+    data: { forgeContext: { ...fit, ...options } },
+    env: {
+      KV_FEATURE_FLAGS: { get: async (key: string) => kv.get(key) },
+      DB: {
+        prepare: (sql: string) => ({
+          bind: (...values: Array<string | number>) => ({
+            run: async () => ({ success: true, meta: { changes: db.prepare(sql).run(...values).changes } }),
+            first: async () => db.prepare(sql).get(...values),
+            all: async () => ({ success: true, results: db.prepare(sql).all(...values) }),
+          }),
+        }),
+      },
+    },
+  }
+}
+
+beforeEach(() => {
+  db = new DatabaseSync(':memory:')
+  db.exec(readFileSync('functions/migrations/0047_lite_welcome_claim.sql', 'utf8'))
+  db.exec(readFileSync('functions/migrations/0048_lite_welcome_attempt.sql', 'utf8'))
+  db.exec(`CREATE TABLE CustomContent (
+    contentId TEXT, appId INTEGER NOT NULL, cloudId TEXT NOT NULL,
+    pageId TEXT, latestVersionNumber INTEGER NOT NULL DEFAULT 1, body TEXT
+  )`)
+  db.exec('CREATE INDEX idx_custom_content_cloud_id ON CustomContent (cloudId, appId)')
+  db.exec('CREATE TABLE AtlassianInstance (cloudId TEXT PRIMARY KEY, clientDomain TEXT)')
+  db.exec('CREATE TABLE ForgeInstallation (cloudId TEXT, appId TEXT, createdAt TEXT)')
+  kv = new Map([
+    ['PAYWALL_EXEMPTIONS', '{}'],
+    ['welcome:pilot:v1:example', JSON.stringify(welcome)],
+    ['insert-hint:site:example', JSON.stringify({ products: ['lite'], cloud_id: 'site-a', start: '2026-01-01', source: 'first-touch' })],
+  ])
+})
+afterEach(() => db.close())
+
+function mirrorDiagram(id: string, pageId: string, raw: unknown) {
+  db.prepare('INSERT INTO CustomContent (contentId, appId, cloudId, pageId, body) VALUES (?, ?, ?, ?, ?)')
+    .run(id, LITE, 'site-a', pageId, JSON.stringify({ raw: { value: JSON.stringify(raw), representation: 'raw' } }))
+}
+
+describe('Lite welcome pilot endpoint', () => {
+  it('returns only the filtered assignment for a signed-in Lite installation', async () => {
+    kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, extra: 'unrelated' }))
+    const response = await onRequestGet(context() as never)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ survey: null, WELCOME_PILOT: welcome })
+    expect(await (await onRequestGet(context({}, false) as never)).json()).toEqual({ survey: null })
+    expect((await onRequestPost(context({}, false) as never)).status).toBe(403)
+    expect(await (await onRequestGet(context({ forgeAppId: 'full' }) as never)).json()).toEqual({ survey: null })
+  })
+
+  it('makes one KV read with no assignment and never leaks an expired arm', async () => {
+    const ctx = context()
+    kv.delete('welcome:pilot:v1:example')
+    const keys: string[] = []
+    ctx.env.KV_FEATURE_FLAGS.get = async key => { keys.push(key); return kv.get(key) }
+    const get = async () => (await onRequestGet(ctx as never)).json()
+    expect(await get()).toEqual({ survey: null })
+    expect(keys).toEqual(['welcome:pilot:v1:example'])
+    kv.set(keys[0], JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
+    expect(await get()).toEqual({ survey: null })
+  })
+
+  it('skips a late assignment without claiming and tries again on the next page', async () => {
+    const ctx = context()
+    const get = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
+    let finishRead!: (value: string) => void
+    const lateAssignment = new Promise<string>(resolve => { finishRead = resolve })
+    get.mockReturnValueOnce(lateAssignment)
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    finishRead(JSON.stringify(welcome))
+    await lateAssignment
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
+    expect(await (await onRequestGet(ctx as never)).json()).toMatchObject({ WELCOME_PILOT: welcome })
+    expect(await (await onRequestPost(ctx as never)).json()).toEqual({ claimed: true })
+  })
+
+  it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
+    const claim = (options?: Partial<typeof fit>) => onRequestPost(context(options) as never).then(r => r.json())
+    expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false })
+    expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false })
+    kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
+    expect(await claim()).toEqual({ claimed: false })
+    kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2099-02-30T00:00:00Z' }))
+    expect(await claim()).toEqual({ claimed: false })
+    kv.set('welcome:pilot:v1:example', JSON.stringify(welcome))
+    kv.delete('insert-hint:site:example')
+    expect(await claim()).toEqual({ claimed: false })
+  })
+
+  it('does not query D1 or KV for a missing FIT site URL', async () => {
+    const ctx = context({ siteUrl: undefined })
+    const dbRead = vi.spyOn(ctx.env.DB, 'prepare')
+    const kvRead = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    expect(dbRead).not.toHaveBeenCalled()
+    expect(kvRead).not.toHaveBeenCalled()
+  })
+
+  it.each(['trial', 'paid', 'exempt', 'unknown'])('suppresses a new Full %s both at lookup and claim', async state => {
+    const lookup = async () => (await onRequestGet(context() as never)).json()
+    expect(await lookup()).toMatchObject({ WELCOME_PILOT: welcome })
+    if (state === 'exempt') kv.set('PAYWALL_EXEMPTIONS', '{"example":true}')
+    else if (state === 'unknown') kv.delete('PAYWALL_EXEMPTIONS')
+    else db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId,
+      'd9e4002b-120b-426b-834b-402a4a5adce7', state === 'trial' ? new Date().toISOString() : '2020-01-01')
+    const claim = await (await onRequestPost(context() as never)).json()
+    expect({ lookup: await lookup(), claim }).toEqual({ lookup: { survey: null }, claim: { claimed: false } })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
+  })
+
+  for (const full of ['d9e4002b-120b-426b-834b-402a4a5adce7', 'ari:cloud:ecosystem::app/d9e4002b-120b-426b-834b-402a4a5adce7']) {
+    it.each([false, true])(`rejects Full ${full} arriving immediately before INSERT (retry=%s)`, async retry => {
+      const ctx = context()
+      if (retry) {
+        const first = { ...ctx, request: ctx.request.clone() }
+        expect(await (await onRequestPost(first as never)).json()).toEqual({ claimed: true })
+      }
+      const prepare = ctx.env.DB.prepare
+      ctx.env.DB.prepare = sql => {
+        if (sql.includes('INSERT INTO LiteWelcomeClaim')) {
+          db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId, full, new Date().toISOString())
+        }
+        return prepare(sql)
+      }
+      const response = await onRequestPost(ctx as never)
+      expect(response.status).toBe(200)
+      expect(db.prepare('SELECT COUNT(*) AS n FROM ForgeInstallation').get()?.n).toBe(1)
+      expect(await response.json()).toEqual({ claimed: false })
+      expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(Number(retry))
+    })
+  }
+
+  it('admits at most one concurrent request per user even when the site has a saved diagram', async () => {
+    mirrorDiagram('user-diagram', '41', { title: 'Fixture diagram' })
+    const claim = (accountId: string) => onRequestPost(context({ accountId }) as never).then(r => r.json())
+    const results = await Promise.all([claim('user-a'), claim('user-a'), claim('user-a')])
+    expect(results.filter(r => r.claimed)).toHaveLength(1)
+    expect(await claim('user-b')).toEqual({ claimed: true })
+  })
+
+  it.each(['', '{}', 'null', '{', '{"attemptId":"bad"}'])('requires an attempt UUID for POST %j', async body => {
+    const ctx = context()
+    ctx.request = new Request(ctx.request, { method: 'POST', body })
+    expect((await onRequestPost(ctx as never)).status).toBe(400)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
+  })
+
+  it('replays only the same pending attempt after a lost response, even if a diagram was saved in the meantime', async () => {
+    const attemptId = crypto.randomUUID()
+    const claim = async (id: string) => {
+      const ctx = context()
+      ctx.request = new Request(ctx.request, { method: 'POST', body: JSON.stringify({ attemptId: id }) })
+      return (await onRequestPost(ctx as never)).json()
+    }
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(await claim(crypto.randomUUID())).toEqual({ claimed: false })
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(1)
+    mirrorDiagram('new', '42', { title: 'Saved between loads' })
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(await claim(crypto.randomUUID())).toEqual({ claimed: false })
+  })
+
+  it('returns the control assignment but never admits a control user', async () => {
+    const control = { ...welcome, arm: 'control' }
+    kv.set('welcome:pilot:v1:example', JSON.stringify(control))
+    expect(await (await onRequestGet(context() as never)).json()).toEqual({ survey: null, WELCOME_PILOT: control })
+    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false })
+  })
+})

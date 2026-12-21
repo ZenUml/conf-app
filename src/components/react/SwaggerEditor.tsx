@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import Header, { type OpenApiDocumentProps } from "@/components/react/Header";
-import { OpenApiRepairSuggestion } from '@/features/autoRepair/OpenApiRepairSurfaces';
 import AIChatPanel from "@/components/react/AIChatPanel";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import store from "@/model/store2";
@@ -158,7 +157,6 @@ const Component = (documentProps: OpenApiDocumentProps) => {
           id="swagger-editor"
           style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}
         />
-        {!showAIChat && <OpenApiRepairSuggestion />}
         {!showAIChat && (
           <button
             type="button"

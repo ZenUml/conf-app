@@ -23,7 +23,6 @@ import macroMetrics from "@/services/MacroMetrics";
 import store from './model/store2'
 
 import Example from "./utils/sequence/Example";
-import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
@@ -111,8 +110,6 @@ async function initializeCriticalPath() {
   // DrawIO + entry bundle eval, everything between __macroLoadStart and here).
   renderPerf.markAppEntry();
 
-  await initForgeContext();
-
   // Modals opened from a globalPage / spacePage keep the parent's
   // extension.type but populate extension.modal with the openModal
   // context. For asyncapi modals opened from the dashboard, we want
@@ -123,6 +120,15 @@ async function initializeCriticalPath() {
   // extension.modal (when there isn't a real modal) doesn't have it.
   const context = await initForgeContext();
   const isOpenedModal = !!context.extension?.modal?.macroMode;
+
+  if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
+    const { mountWelcome } = await import('@/features/liteWelcome/modalEntry');
+    await mountWelcome().catch(async () => {
+      const { view } = await import('@forge/bridge');
+      await view.close().catch(() => {});
+    });
+    return { macroData: null, feedbackHandled: true };
+  }
 
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
@@ -150,6 +156,7 @@ async function initializeCriticalPath() {
     if (context.moduleKey === 'diagramly-admin-create-demo-page') {
       await handleCreateDemoPageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };
@@ -159,10 +166,15 @@ async function initializeCriticalPath() {
   // route this to the existing getStarted UI, except the new Plan-and-usage
   // entry (moduleKey-discriminated, same pattern as the byline entries below).
   if (!isOpenedModal && context.extension?.type === 'confluence:globalPage') {
-    if (context.moduleKey === 'zenuml-plan-usage-page') {
+    if (import.meta.env.PRODUCT_TYPE === 'lite' && context.moduleKey === 'zenuml-diagram-gallery-page') {
+      const { mountGallery } = await import('@/features/liteWelcome/galleryRoute');
+      await mountGallery(context);
+      return { macroData: null, feedbackHandled: true };
+    } else if (context.moduleKey === 'zenuml-plan-usage-page') {
       const { handlePlanUsageRoute } = await import('./routes/planUsage');
       await handlePlanUsageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };
@@ -286,11 +298,16 @@ async function initializeCriticalPath() {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the
       // existing banners decline their slot, so it never delays their display.
-      if (await maybeHandleTargetedSurvey(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
+      const offer = await maybeHandleTargetedSurvey();
+      if (offer === 'survey') return { macroData: null };
       // Last, because it is the only one that may keep the iframe open with
       // nothing visible: the flag it shows needs this iframe for its buttons.
       const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
       if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
+      if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
+        const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
+        if (await maybeOpenLiteWelcome()) return { macroData: null };
+      }
       // Idle renderer prefetch (EAG-64): the banner mounts on every page —
       // including pages with no macros — making it the only surface that can
       // warm the renderer-bundle cache for macro-free browsing. Gated by a

@@ -182,8 +182,12 @@ describe("eventSampling", () => {
         "ai_repair_requested",
         "ai_repair_succeeded",
         "ai_repair_failed",
+        "ai_repair_failure_dismissed",
         "ai_repair_applied",
         "ai_repair_dismissed",
+        "ai_repair_preview_shown",
+        "ai_repair_preview_closed",
+        "ai_repair_preview_opened",
       ];
 
       for (const name of names) {

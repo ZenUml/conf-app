@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "lite_welcome"
   | "diff_viewer"
   | "macro"
   | "macro_count"
@@ -163,6 +164,8 @@ export type HighlightDismissStage = "question" | "reason";
 export type HighlightDismissCause = "close" | "timeout" | "turn_off";
 
 export type Surface =
+  | "welcome_dialog"
+  | "diagram_gallery"
   // conf-app#368: on macro_viewed, `viewer`-vs-`editor` comes from
   // ApWrapper2.isDisplayMode(). Builds before 2026-07-19 stamped the native
   // macro-config surface (insert / edit-params dialog) as `viewer`, so
@@ -921,6 +924,8 @@ export type AnalyticsEventName =
   | "ai_repair_requested"
   | "ai_repair_succeeded"
   | "ai_repair_failed"
+  // Explicitly closing a failed attempt is separate from declining a valid suggestion.
+  | "ai_repair_failure_dismissed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
   // Pasted-code repair funnel. Eligible is recorded once per qualifying real
@@ -930,6 +935,10 @@ export type AnalyticsEventName =
   // source hashes or backend job identifiers may be sent.
   | "ai_repair_paste_eligible"
   | "ai_repair_suggestion_shown"
+  // Compact reminder (automatic or reopened) and explicit full-size review.
+  | "ai_repair_preview_shown"
+  | "ai_repair_preview_closed"
+  | "ai_repair_preview_opened"
   | "ai_repair_cancelled"
   | "ai_repair_diff_opened"
   | "ai_repair_diff_navigated"
@@ -1118,6 +1127,14 @@ export type AnalyticsEventName =
   // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
   // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
   | "page_editor_opened"
+  // Lite welcome and read-only gallery. A live, visible dialog counts once
+  // per participant. Gallery views and example choices are bounded client-side.
+  | "welcome_shown"
+  | "welcome_tab_changed"
+  | "welcome_gallery_clicked"
+  | "welcome_dismissed"
+  | "welcome_gallery_viewed"
+  | "welcome_example_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.
@@ -2491,7 +2508,7 @@ export type AnalyticsEventName =
   // `app_page_layout`, `usage_state`, and when known `is_site_admin`,
   // `has_own_diagrams`, `over_limit_space_count`, `site_macro_count`
   // (src/utils/analytics/appPage.ts). The variant is `product_type`.
-  // `app_page_viewed` fires once per mount, after those facts load or 3 s.
+  // `app_page_viewed` fires once per mount, at mount (see below).
   // `app_page_section_shown` fires once per section per mount when the
   // section first scrolls into view (`app_page_section`).
   // `app_page_action_clicked` fires on every control (`app_page_action`,
@@ -2509,7 +2526,12 @@ export type AnalyticsEventName =
   // says whether the test ran on that load (utils/appPageExperiment.ts).
   | "app_page_viewed"
   | "app_page_section_shown"
-  | "app_page_action_clicked";
+  | "app_page_action_clicked"
+  // From 2026-12-20 app_page_viewed is sent at mount, without the facts above
+  // (it used to wait up to 3 s for them and lost visitors who left first).
+  // `app_page_context_loaded` follows once per mount when the facts load or
+  // 3 s pass, carrying them; section and click events carry them once known.
+  | "app_page_context_loaded";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;

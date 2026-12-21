@@ -1,10 +1,12 @@
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
+import { liteMember, readAssignment, readPilot, type WelcomeEnv } from '../service/welcomePilot';
+import { hasForgeUserToken } from '../utils/forgeUserToken';
+import { withDeadline } from '../../src/lib/withTimeout';
 
-interface Env {
+interface Env extends WelcomeEnv {
   SPACE_LICENSE_KV: KVNamespace;
-  DB: D1Database;
 }
 
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
@@ -89,11 +91,21 @@ async function eligible(env: Env, fit: ForgeRequestContext, excludeTerminal = fa
   return survey;
 }
 
-export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ env, data }) => {
+export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
-    const survey = await eligible(env, data.forgeContext, true);
-    return json({ survey: survey ? {
+    const fit = data.forgeContext;
+    // Overlap the KV reads. A match never waits. An empty response gives
+    // already queued KV completions until the next timer turn, then skips
+    // this page. Only a positive assignment gets a verification budget.
+    const assignment = liteMember(fit) && hasForgeUserToken(request)
+      ? readAssignment(env, fit).catch(() => null) : null;
+    const survey = await eligible(env, fit, true);
+    const record = !survey && assignment ? await withDeadline(assignment, 0, null) : null;
+    const pilot = record
+      ? await withDeadline(readPilot(env, fit, record), 500, null).catch(() => null)
+      : null;
+    return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,
       revision: survey.revision,
       expiresAt: survey.expiresAt,

@@ -41,9 +41,9 @@ export interface AppPageFacts {
   hasOwnDiagrams: boolean | null
 }
 
-// Upper bound on how long app_page_viewed waits for the facts above. The page
-// itself never waits for them; only the event does, so a slow lookup costs a
-// segment (`unknown` / omitted), not the event.
+// Upper bound on how long app_page_context_loaded waits for the facts above.
+// Neither the page nor app_page_viewed waits for them; a slow lookup costs a
+// segment (`unknown` / omitted), not an event.
 export const APP_PAGE_FACTS_DEADLINE_MS = 3000
 
 export function currentAppPageSurface(): AppPageSurface {
@@ -141,7 +141,7 @@ export type AppPageAction =
   | 'help_toggle'
 
 export interface AppPageTracker {
-  /** Records the facts that later events carry. */
+  /** Records the facts that later events carry, and reports them once (app_page_context_loaded). */
   setFacts(facts: AppPageFacts): void
   viewed(): void
   sectionShown(section: AppPageSection, extra?: Partial<AnalyticsProperties>): void
@@ -159,11 +159,8 @@ function experimentProps(): Partial<AnalyticsProperties> {
 export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLayout): AppPageTracker {
   let facts: AppPageFacts | null = null
   let viewedSent = false
+  let contextSent = false
   const sectionsSent = new Set<AppPageSection>()
-  // The first section is on screen at mount, before the facts load. Held
-  // until app_page_viewed is sent, so every section event carries the same
-  // segmentation as the view (seen on lite-dev: `hero` arrived without it).
-  const pendingSections: Array<() => void> = []
 
   function props(extra: Partial<AnalyticsProperties> = {}): AnalyticsProperties {
     return {
@@ -188,19 +185,23 @@ export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLay
   return {
     setFacts(next) {
       facts = next
+      if (contextSent) return
+      contextSent = true
+      trackAnalyticsEvent('app_page_context_loaded', props())
     },
+    // Sent at mount, before any lookup: a visitor who leaves within the first
+    // seconds (for example straight on to Plan and usage) still counts. Until
+    // 2026-12-20 it waited up to 3 s for the facts, and those visitors were
+    // lost, more of them in the new_page half, whose facts load slower.
     viewed() {
       if (viewedSent) return
       viewedSent = true
       trackAnalyticsEvent('app_page_viewed', props())
-      pendingSections.splice(0).forEach((send) => send())
     },
     sectionShown(section, extra) {
       if (sectionsSent.has(section)) return
       sectionsSent.add(section)
-      const send = () => trackAnalyticsEvent('app_page_section_shown', props({ app_page_section: section, ...extra }))
-      if (viewedSent) send()
-      else pendingSections.push(send)
+      trackAnalyticsEvent('app_page_section_shown', props({ app_page_section: section, ...extra }))
     },
     actionClicked(action, section, extra) {
       trackAnalyticsEvent('app_page_action_clicked', props({ app_page_section: section, app_page_action: action, ...extra }))
@@ -209,18 +210,19 @@ export function createAppPageTracker(surface: AppPageSurface, layout: AppPageLay
 }
 
 /**
- * Loads the facts (bounded by APP_PAGE_FACTS_DEADLINE_MS) and sends
- * app_page_viewed. A deadline miss sends the event without them.
+ * Sends app_page_viewed now, then app_page_context_loaded once the facts
+ * load or APP_PAGE_FACTS_DEADLINE_MS passes (with whatever is known). Later
+ * section and click events carry the facts too. A late answer still reaches
+ * the events after it.
  */
 export async function trackAppPageViewed(
   tracker: AppPageTracker,
   facts: Promise<AppPageFacts> = loadAppPageFacts(),
   productType: string | undefined = import.meta.env.PRODUCT_TYPE,
 ): Promise<void> {
+  tracker.viewed()
   const loaded = await withDeadline(facts, APP_PAGE_FACTS_DEADLINE_MS, null).catch(() => null)
   tracker.setFacts(loaded ?? { isSiteAdmin: null, usageState: productType === 'lite' ? 'unknown' : 'no_limit', hasOwnDiagrams: null })
-  tracker.viewed()
-  // A late answer still segments the section and click events that follow.
   if (!loaded) void facts.then((f) => tracker.setFacts(f)).catch(() => {})
 }
 

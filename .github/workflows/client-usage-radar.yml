@@ -1,0 +1,69 @@
+name: Client usage radar
+
+# Weekly alert on large usage changes at the biggest client sites
+# (.claude/skills/client-health/scripts/usage_radar.py). Posts to
+# #github-notifications through the error radar's webhook.
+#
+# The result names real clients and this repository's logs are public: every
+# step here prints only --quiet's client-free summary, and nothing is uploaded.
+#
+# It examines the last complete Monday-to-Sunday UTC week, so a scheduled run
+# that starts hours late still reports the same week.
+
+on:
+  schedule:
+    - cron: '43 0 * * 1'
+  workflow_dispatch:
+    inputs:
+      week:
+        description: 'Any UTC day of the week to examine (YYYY-MM-DD); empty = last complete week'
+        required: false
+        type: string
+      post:
+        description: 'Post the result to Slack'
+        required: false
+        default: false
+        type: boolean
+  # A change to the detector replays recent weeks against live data. Never posts.
+  pull_request:
+    paths:
+      - '.github/workflows/client-usage-radar.yml'
+      - '.claude/skills/client-health/scripts/usage_radar.py'
+      - '.claude/skills/client-health/scripts/test_usage_radar.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-usage-radar-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    # Forks get no secrets, so the replay could only fail there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unit tests
+        run: python3 -m unittest discover -s .claude/skills/client-health/scripts -p 'test_usage_radar.py'
+      - name: Replay recent weeks
+        if: github.event_name == 'pull_request'
+        env:
+          MIXPANEL_SA_USER: ${{ secrets.MIXPANEL_SA_USER || vars.MIXPANEL_SA_USER }}
+          MIXPANEL_SA_SECRET: ${{ secrets.MIXPANEL_SA_SECRET }}
+        run: python3 .claude/skills/client-health/scripts/usage_radar.py --quiet --backtest 6
+      - name: Detect and post
+        if: github.event_name != 'pull_request'
+        env:
+          MIXPANEL_SA_USER: ${{ secrets.MIXPANEL_SA_USER || vars.MIXPANEL_SA_USER }}
+          MIXPANEL_SA_SECRET: ${{ secrets.MIXPANEL_SA_SECRET }}
+          SLACK_USAGE_RADAR_WEBHOOK: ${{ secrets.SLACK_ERROR_RADAR_WEBHOOK }}
+          WEEK: ${{ inputs.week }}
+          POST: ${{ github.event_name == 'schedule' || inputs.post }}
+        run: |
+          args=(--quiet)
+          if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
+          if [ "$POST" = "true" ]; then args+=(--post); fi
+          python3 .claude/skills/client-health/scripts/usage_radar.py "${args[@]}"

@@ -53,13 +53,22 @@ describe('app page analytics', () => {
     expect(currentAppPageSurface()).toBe('admin_get_started')
   })
 
-  it('sends one view carrying entry, layout and every known fact', async () => {
+  it('sends the view at once, before any fact loads, then one context event with the facts', async () => {
+    let resolve!: (f: AppPageFacts) => void
+    const pending = new Promise<AppPageFacts>((r) => { resolve = r })
     const t = createAppPageTracker('apps_page', 'get_started')
-    await trackAppPageViewed(t, Promise.resolve(OVER_LIMIT), 'lite')
-    t.viewed()
+    const done = trackAppPageViewed(t, pending, 'lite')
+    // Nothing awaited yet: a visitor who leaves now is already counted.
     expect(tracked()).toEqual([[
       'app_page_viewed',
-      {
+      { feature_area: 'app_page', surface: 'dashboard', entry_point_surface: 'apps_page', app_page_layout: 'get_started' },
+    ]])
+    resolve(OVER_LIMIT)
+    await done
+    t.viewed()
+    expect(tracked()).toEqual([
+      ['app_page_viewed', expect.anything()],
+      ['app_page_context_loaded', {
         feature_area: 'app_page',
         surface: 'dashboard',
         entry_point_surface: 'apps_page',
@@ -69,23 +78,23 @@ describe('app page analytics', () => {
         has_own_diagrams: false,
         over_limit_space_count: 2,
         site_macro_count: 8144,
-      },
-    ]])
+      }],
+    ])
   })
 
   it('omits unknown facts instead of sending null', async () => {
     const t = createAppPageTracker('admin_get_started', 'get_started')
     await trackAppPageViewed(t, Promise.resolve({ isSiteAdmin: null, usageState: 'no_limit', hasOwnDiagrams: null }), 'full')
-    expect(tracked()[0][1]).toEqual({
+    expect(tracked()[1]).toEqual(['app_page_context_loaded', {
       feature_area: 'app_page',
       surface: 'get_started',
       entry_point_surface: 'admin_get_started',
       app_page_layout: 'get_started',
       usage_state: 'no_limit',
-    })
+    }])
   })
 
-  it('sends the view at the deadline without facts, and later events carry the late facts', async () => {
+  it('sends the context event at the deadline without facts, once, and later events carry the late facts', async () => {
     vi.useFakeTimers()
     let resolve!: (f: AppPageFacts) => void
     const slow = new Promise<AppPageFacts>((r) => { resolve = r })
@@ -93,29 +102,24 @@ describe('app page analytics', () => {
     const done = trackAppPageViewed(t, slow, 'lite')
     await vi.advanceTimersByTimeAsync(APP_PAGE_FACTS_DEADLINE_MS)
     await done
-    expect(tracked()[0][1]).toMatchObject({ usage_state: 'unknown' })
-    expect(tracked()[0][1]).not.toHaveProperty('is_site_admin')
+    expect(tracked().map(([name]) => name)).toEqual(['app_page_viewed', 'app_page_context_loaded'])
+    expect(tracked()[1][1]).toMatchObject({ usage_state: 'unknown' })
+    expect(tracked()[1][1]).not.toHaveProperty('is_site_admin')
     resolve(OVER_LIMIT)
     await vi.runAllTimersAsync()
     t.actionClicked('docs', 'resources')
-    expect(tracked()[1]).toEqual(['app_page_action_clicked', expect.objectContaining({
-      app_page_action: 'docs', app_page_section: 'resources', usage_state: 'over_limit', is_site_admin: true,
-    })])
+    expect(tracked().map(([name]) => name)).toEqual(['app_page_viewed', 'app_page_context_loaded', 'app_page_action_clicked'])
+    expect(tracked()[2][1]).toMatchObject({ app_page_action: 'docs', app_page_section: 'resources', usage_state: 'over_limit', is_site_admin: true })
   })
 
-  it('holds sections seen before the view, then sends them after it with the facts', async () => {
+  it('sends a section seen before the view at once, not held behind the facts', () => {
     const t = createAppPageTracker('apps_page', 'get_started')
     t.sectionShown('hero')
-    expect(tracked()).toEqual([])
-    await trackAppPageViewed(t, Promise.resolve(OVER_LIMIT), 'lite')
-    expect(tracked().map(([name]) => name)).toEqual(['app_page_viewed', 'app_page_section_shown'])
-    expect(tracked()[1][1]).toMatchObject({ app_page_section: 'hero', usage_state: 'over_limit', is_site_admin: true })
+    expect(tracked()).toEqual([['app_page_section_shown', expect.objectContaining({ app_page_section: 'hero' })]])
   })
 
   it('sends each section once per mount', () => {
     const t = createAppPageTracker('apps_page', 'get_started')
-    t.viewed()
-    vi.mocked(trackAnalyticsEvent).mockReset()
     t.sectionShown('hero')
     t.sectionShown('hero')
     t.sectionShown('resources')

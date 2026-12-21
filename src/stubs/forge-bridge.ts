@@ -20,6 +20,7 @@ export const view = {
   getContext: async () => null,
   submit: async (_opts: any) => {},
   close: async () => {},
+  onClose: async (_callback: () => Promise<void>) => {},
 }
 
 // The real router and Modal methods return Promises and app code chains on them

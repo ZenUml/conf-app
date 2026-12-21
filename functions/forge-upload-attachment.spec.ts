@@ -79,6 +79,20 @@ describe('forge-upload-attachment', () => {
     });
   }
 
+  it('does not let a delayed Mermaid save replace a newer source', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/custom-content/') ? Response.json({
+        body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'newer' }) } },
+      }) : Response.json({ status: 'current' }));
+    const response = await onRequest({
+      request: makeRequest({ ...basePayload, attachmentName: 'zenuml-202.png',
+        attachmentId: 'att303', versionNumber: 2, hash: 'deadbeef|mermaid|itxt:v1' }),
+      data: FORGE_DATA,
+    } as any);
+    expect(fetchMock.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+    expect(await readJson(response)).toMatchObject({ ok: false, status: 409 });
+  });
+
   it('uploads a NEW attachment as the app and returns the parsed id', async () => {
     routeFetch({
       read: fetchResponse(200, '{}'),

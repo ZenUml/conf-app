@@ -31,7 +31,9 @@
     "test:insert:diagramly:prod": "cd tests/e2e-tests && pnpm test:insert:diagramly:prod",
     "build:full": "pnpm run build:studio && PRODUCT_TYPE=full vite build --mode production && pnpm run build:mcp-app",
     "build:full:watch": "PRODUCT_TYPE=full vite build --watch",
-    "build:lite": "pnpm run build:studio && PRODUCT_TYPE=lite vite build && pnpm run build:mcp-app",
+    "build:welcome-previews": "node scripts/welcome-previews/generate.mjs",
+    "test:welcome-previews": "node scripts/welcome-previews/generate.mjs --check",
+    "build:lite": "node scripts/welcome-previews/check.mjs && pnpm run build:studio && PRODUCT_TYPE=lite vite build && pnpm run build:mcp-app",
     "build:diagramly": "PRODUCT_TYPE=diagramly vite build && pnpm run build:mcp-app",
     "storybook": "PRODUCT_TYPE=lite storybook dev -p 6006",
     "build-storybook": "PRODUCT_TYPE=lite storybook build",
@@ -170,7 +172,7 @@
     "@types/pako": "2.0.4",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-v8": "3.2.7",
     "@vue/test-utils": "2.2.10",
     "concurrently": "^8.2.2",
     "jison": "^0.4.18",
@@ -178,11 +180,12 @@
     "oxlint": "1.94.0",
     "portless": "^0.15.6",
     "rollup-plugin-visualizer": "^6.0.5",
+    "sharp": "0.34.5",
     "storybook": "^10.6.10",
     "tailwind-scrollbar": "^3.0.5",
     "vite": "^8.3.8",
     "vite-plugin-node-polyfills": "^0.27.0",
-    "vitest": "^2.1.9",
+    "vitest": "3.2.7",
     "vue-tsc": "~3.3.14",
     "wrangler": "^4.59.1"
   },
@@ -236,7 +239,8 @@
       "keytar"
     ],
     "patchedDependencies": {
-      "mermaid@12.4.1": "patches/mermaid@12.4.1.patch"
+      "mermaid@12.4.1": "patches/mermaid@12.4.1.patch",
+      "clarity-js@0.8.77": "patches/clarity-js@0.8.77.patch"
     }
   }
 }

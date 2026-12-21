@@ -1,3 +1,4 @@
+import { captureMacroDashboardEvent } from '@/utils/analytics/captureMacroDashboardEvent';
 import {Diagram, DiagramType} from "@/model/Diagram/Diagram";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import type { MacroTypeValue } from "@/utils/analytics/catalog";
@@ -76,10 +77,10 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
   // Update in place only for an existing custom-content diagram. A page copy
   // (isCopy) keeps the SOURCE id but must create a fresh record, never
   // overwrite the original.
-  const customContent: any =
-    diagram?.source === 'custom-content' && diagram?.id && !diagram?.isCopy
-      ? await apWrapper.saveCustomContentV2(diagram.id, diagram)
-      : await apWrapper.createCustomContentV2(diagram);
+  const existingContentId = diagram.source === 'custom-content' && !diagram.isCopy ? diagram.id : undefined;
+  const customContent = existingContentId
+    ? await apWrapper.saveCustomContentV2(existingContentId, diagram)
+    : await apWrapper.createCustomContentV2(diagram);
 
   // conf-app#320 boundary invariant: never treat a save as successful without a
   // usable id. createCustomContentV2/updateCustomContentV2 now throw on an
@@ -130,6 +131,8 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
     // may already have fired.
     markEditorSaved();
 
+    // An attempted update can fork or recreate the custom content and return a new ID.
+    captureMacroDashboardEvent(savedId === existingContentId ? "macro_save_succeeded" : "macro_create_succeeded");
     if (isNew) {
       trackAnalyticsEvent("macro_create_succeeded", {
         feature_area: "macro",

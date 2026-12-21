@@ -298,6 +298,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // December 2026: only the stable 10% user cohort sends it
   // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
   "page_editor_opened",
+  ...(import.meta.env.PRODUCT_TYPE === "lite" ? [
+    "welcome_shown",
+    "welcome_tab_changed",
+    "welcome_gallery_clicked",
+    "welcome_dismissed",
+    "welcome_gallery_viewed",
+    "welcome_example_opened",
+  ] : []),
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
@@ -442,6 +450,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_requested",
   "ai_repair_succeeded",
   "ai_repair_failed",
+  // At most one explicit dismissal per failed attempt, a subset of ai_repair_failed.
+  "ai_repair_failure_dismissed",
   "ai_repair_applied",
   "ai_repair_dismissed",
   // Editor only. One eligibility event per large paste, at most one preview
@@ -450,6 +460,9 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // every render. Keep these counts comparable with the repair lifecycle.
   "ai_repair_paste_eligible",
   "ai_repair_suggestion_shown",
+  "ai_repair_preview_shown",
+  "ai_repair_preview_closed",
+  "ai_repair_preview_opened",
   "ai_repair_cancelled",
   "ai_repair_diff_opened",
   "ai_repair_diff_navigated",
@@ -509,6 +522,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "app_page_viewed",
   "app_page_section_shown",
   "app_page_action_clicked",
+  // At most one per app_page_viewed (2026-12-20): the same volume as the view.
+  "app_page_context_loaded",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",

@@ -1,5 +1,6 @@
 // src/utils/analytics/types.ts
 
+import type { WelcomeEventProperties } from "@/features/liteWelcome/events";
 import type { ProductType } from "./productType";
 import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
@@ -361,8 +362,13 @@ export type AnalyticsProperties = {
   repair_source_revision?: number;
   auto_repair_enabled?: boolean;
   repair_feature_enabled?: boolean;
-  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared' | 'user_cancelled';
+  repair_preview_source?: 'automatic' | 'hover';
+  repair_preview_close_reason?: 'close_button' | 'escape' | 'outside' | 'pointer_leave' | 'enlarge';
+  repair_review_source?: 'thumbnail' | 'bar' | 'switch';
+  repair_review_path?: 'direct' | 'preview' | 'diff' | 'both';
   repair_dismiss_reason?: 'dismiss_button';
+  error_bar_minimized?: boolean;
   paste_lines?: number;
   repair_change_count?: number;
   repair_change_index?: number;
@@ -971,6 +977,17 @@ export type AnalyticsProperties = {
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
+  welcome_experiment?: WelcomeEventProperties["welcome_experiment"];
+  welcome_arm?: WelcomeEventProperties["welcome_arm"];
+  welcome_tab?: WelcomeEventProperties["welcome_tab"];
+  welcome_source?: WelcomeEventProperties["welcome_source"];
+  welcome_example?: WelcomeEventProperties["welcome_example"];
+  welcome_selection?: WelcomeEventProperties["welcome_selection"];
+  welcome_visible_ms?: number;
+  welcome_interacted?: boolean;
+  welcome_close_method?: WelcomeEventProperties["welcome_close_method"];
+  welcome_return_visit?: boolean;
+
   // page_editor_opened: ISO start of this account's 30-day cycle on this site.
   editor_cycle_start?: string;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from

@@ -21,7 +21,8 @@ function sourceFiles(): string[] {
   return execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx' 'src/**/*.vue' 'src/**/*.js' 'src/*.ts' 'src/*.js'", { cwd: ROOT })
     .toString()
     .split('\n')
-    .filter((f) => f && !/\.(spec|test|stories)\.[jt]sx?$/.test(f));
+    // git ls-files still lists locally removed components until the deletion is staged.
+    .filter((f) => f && !/\.(spec|test|stories)\.[jt]sx?$/.test(f) && fs.existsSync(path.join(ROOT, f)));
 }
 
 function usages(): { emit: Set<string>; listen: Set<string> } {

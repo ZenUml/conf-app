@@ -17,9 +17,8 @@ const ExtendedStore: StoreOptions<RootState> = {
     updateCode2(state: any, payload: any) {
       state.diagram.code = payload
     },
-    // Apply a reviewed patch as one transition. Calling updateDiagramType
-    // would also initialize Markdown and could reintroduce discarded text.
-    restoreReviewedChanges(state: RootState, patch: Partial<Snapshot>) {
+    // Apply the entire review patch together without initializing a new tab.
+    restoreReviewedChanges(state: RootState, patch: Partial<Omit<Snapshot, 'diagramType'>>) {
       Object.assign(state.diagram, patch)
     },
     updateMermaidCode(state: any, payload: any) {

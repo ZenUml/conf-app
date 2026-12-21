@@ -88,10 +88,15 @@ describe('Lite welcome pilot endpoint', () => {
   it('skips a late assignment without claiming and tries again on the next page', async () => {
     const ctx = context()
     const get = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
-    get.mockImplementationOnce(() => new Promise(() => {}))
+    let finishRead!: (value: string) => void
+    const lateAssignment = new Promise<string>(resolve => { finishRead = resolve })
+    get.mockReturnValueOnce(lateAssignment)
     expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    finishRead(JSON.stringify(welcome))
+    await lateAssignment
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
     expect(await (await onRequestGet(ctx as never)).json()).toMatchObject({ WELCOME_PILOT: welcome })
+    expect(await (await onRequestPost(ctx as never)).json()).toEqual({ claimed: true })
   })
 
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {

@@ -14,7 +14,7 @@ Switching tabs after confirmation or a Forge failure to open the dialog can cons
 
 ## Stop admissions
 
-Deleting the site's assignment is the only operator control for stopping new welcomes. First stop the enrollment workflow from writing that site again. For production, set `SITE` to the verified lowercase subdomain without the hostname suffix. Run from the repository root.
+Deleting the site's assignment stops new admissions only. Exposure records already saved in a visitor's browser can still attribute later gallery visits to the pilot. Deletion does not erase those records or past events. First stop the enrollment workflow from writing that site again. For production, set `SITE` to the verified lowercase subdomain without the hostname suffix. Run from the repository root.
 
 ```sh
 pnpm exec wrangler kv key delete "welcome:pilot:v1:${SITE:?set the site subdomain}" --binding KV_FEATURE_FLAGS --config wrangler-prod.toml --env production --remote

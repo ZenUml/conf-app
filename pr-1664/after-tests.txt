@@ -1,0 +1,6 @@
+ ✓ src/forgeIndex.publishDraftCommit.spec.ts (3 tests) 2091ms
+ ✓ functions/forge-page-capture.spec.ts (20 tests) 21ms
+ ✓ functions/forge-custom-content.spec.ts (13 tests) 16ms
+ ✓ src/page-capture.spec.js (9 tests) 23ms
+ Test Files  4 passed (4)
+      Tests  45 passed (45)

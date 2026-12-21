@@ -1,0 +1,15 @@
+× forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is undefined 4ms
+     → expected true to be false // Object.is equality
+× forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is "" 1ms
+     → expected true to be false // Object.is equality
+× forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is " \t\n" 0ms
+     → expected true to be false // Object.is equality
+× forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is " , " 1ms
+     → expected true to be false // Object.is equality
+FAIL  functions/forge-page-capture.spec.ts > forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is undefined
+FAIL  functions/forge-page-capture.spec.ts > forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is ""
+FAIL  functions/forge-page-capture.spec.ts > forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is " \t\n"
+FAIL  functions/forge-page-capture.spec.ts > forge-page-capture onRequest > rejects authenticated POST without reading the body when the list is " , "
+AssertionError: expected true to be false // Object.is equality
+ Test Files  1 failed (1)
+      Tests  4 failed | 16 passed (20)

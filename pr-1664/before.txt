@@ -1,0 +1,7 @@
+Authenticated POST • synthetic fixture • da5c63b7c
+Configuration          HTTP   Body consumed   JSON calls   R2 writes   Response reason
+Missing                200    true            1            0           domain_not_allowed
+Empty                  200    true            1            0           domain_not_allowed
+Whitespace only        200    true            1            0           domain_not_allowed
+Separators only        200    true            1            0           domain_not_allowed
+Listed site            200    true            1            1           stored: true

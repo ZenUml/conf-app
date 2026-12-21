@@ -9,7 +9,7 @@ import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { originalPagePath, welcomeAttempted, welcomeIdentity } from './navigation'
 import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
 import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
-import { hasOnlyInstallSamples } from './savedContent'
+import { hasNoCreatedDiagrams } from './creatorEligibility'
 import { readModalExposure } from './modalExposure'
 
 export async function maybeOpenLiteWelcome(): Promise<boolean> {
@@ -24,18 +24,13 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
     if (!returnPath || !galleryPath) return false
 
     await globals.apWrapper.initializeContext()
-    const types = globals.apWrapper.getMacroContentTypes()
-    if (!types.length) return false
-    // Only shortlisted sites get these bounded reads. V2 returns the small
-    // custom-content candidates, including each sample marker and parent ID.
-    // No Confluence page body is needed.
     const unplaced = deriveUnplacedIdentity()
     if (!unplaced) return false
-    const [property, ...listings] = await Promise.all([
+    const [property, noCreatedDiagrams] = await Promise.all([
       withDeadline(readUnplacedProperty(unplaced.pageId), WELCOME_DEADLINE_MS, null),
-      ...types.map(type => withDeadline(hasOnlyInstallSamples(type), WELCOME_DEADLINE_MS, false)),
+      withDeadline(hasNoCreatedDiagrams(globals.apWrapper.buildTypesClauseFilter()), WELCOME_DEADLINE_MS, false),
     ])
-    if (property?.status !== 'absent' || !listings.every(Boolean)
+    if (property?.status !== 'absent' || !noCreatedDiagrams
       || document.visibilityState !== 'visible') return false
     if (!await requestWelcomeClaim(identity)) return false
     if (document.visibilityState !== 'visible') return false

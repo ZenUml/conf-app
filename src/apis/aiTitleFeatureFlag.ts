@@ -1,6 +1,5 @@
 import { FeatureFlags, type FeatureFlagUser, type ForgeFeatureFlagConfig } from '@forge/bridge'
 import forgeGlobal, { getContext } from '@/model/globals/forgeGlobal'
-import { WELCOME_ROLLOUT_FLAG } from '@/features/liteWelcome/pilot'
 import getFeatureFlagsForCurrentDomain from '@/apis/featureFlags'
 
 const AI_CHAT_FLAG_ID = 'ai-chat-enabled'
@@ -216,16 +215,6 @@ async function newInstallProducts(): Promise<string[] | null> {
     // Storage unavailable: fine, ask again next time.
   }
   return products
-}
-
-/** Low-cost site allowlist and kill switch for the Lite welcome pilot. */
-export async function isLiteWelcomeEnabled(): Promise<boolean> {
-  if (!forgeGlobal.isForge || import.meta.env.PRODUCT_TYPE !== 'lite') return false
-  try {
-    return await (await getFeatureFlagsClient()).checkFlag(WELCOME_ROLLOUT_FLAG, false) === true
-  } catch {
-    return false
-  }
 }
 
 export function resetFeatureFlagsForTests(): void {

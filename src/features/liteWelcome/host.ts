@@ -8,7 +8,7 @@ import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { originalPagePath, welcomeAttempted, welcomeIdentity } from './navigation'
 import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
-import { readWelcomePilot, requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
+import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
 import { hasOnlyInstallSamples } from './savedContent'
 import { readModalExposure } from './modalExposure'
 
@@ -23,8 +23,6 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
     const galleryPath = buildAppPageUrl(WELCOME_GALLERY_ROUTE, context)
     if (!returnPath || !galleryPath) return false
 
-    const pilot = await readWelcomePilot()
-    if (pilot?.arm !== 'welcome') return false
     await globals.apWrapper.initializeContext()
     const types = globals.apWrapper.getMacroContentTypes()
     if (!types.length) return false

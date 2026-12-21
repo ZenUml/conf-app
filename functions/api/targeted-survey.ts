@@ -1,10 +1,12 @@
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
+import { liteMember, readPilot, type WelcomeEnv } from '../service/welcomePilot';
+import { hasForgeUserToken } from '../utils/forgeUserToken';
+import { withDeadline } from '../../src/lib/withTimeout';
 
-interface Env {
+interface Env extends WelcomeEnv {
   SPACE_LICENSE_KV: KVNamespace;
-  DB: D1Database;
 }
 
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
@@ -89,11 +91,19 @@ async function eligible(env: Env, fit: ForgeRequestContext, excludeTerminal = fa
   return survey;
 }
 
-export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ env, data }) => {
+export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
-    const survey = await eligible(env, data.forgeContext, true);
-    return json({ survey: survey ? {
+    // Reuse the existing authenticated lookup. A slow or broken assignment
+    // must never consume the survey's 2.5 s budget or suppress its result.
+    const fit = data.forgeContext;
+    const [survey, pilot] = await Promise.all([
+      eligible(env, fit, true),
+      liteMember(fit) && hasForgeUserToken(request)
+        ? withDeadline(readPilot(env, fit), 500, null).catch(() => null)
+        : null,
+    ]);
+    return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,
       revision: survey.revision,
       expiresAt: survey.expiresAt,

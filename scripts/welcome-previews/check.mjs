@@ -7,7 +7,7 @@ export const font = 'node_modules/@zenuml/core/dist/fonts/IBMPlexSans-Regular-La
 export const names = ['mermaid', 'drawio', 'openapi']
 const files = [
   'scripts/welcome-previews/render.js', 'scripts/welcome-previews/generate.mjs',
-  dir + '/checkout.mmd', dir + '/storefront.drawio',
+  'src/features/liteWelcome/examples/shipping.mmd', 'src/features/liteWelcome/store.drawio',
   'src/features/liteWelcome/GalleryApi.vue', 'src/features/liteWelcome/orders.openapi.json',
   'src/utils/mermaid/renderMermaid.ts', 'src/utils/mermaid/loadMermaid.ts', 'src/utils/mermaid/mermaidConfig.ts',
   'src/utils/drawio/loadDrawioViewer.ts', 'public/drawio/js/viewer-static.min.js',

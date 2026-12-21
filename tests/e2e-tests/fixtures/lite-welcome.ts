@@ -5,22 +5,25 @@ interface Target {
   appId: string;
   environmentId: string;
   local?: boolean;
+  unassigned?: boolean;
+  survey?: boolean;
 }
 
 const experiment = 'lite-welcome-v1';
 
 /** Scope the SDK response fixture to one app install in the test browser. */
 export async function installWelcomeFixture(context: BrowserContext, target: Target) {
-  const calls = { claims: 0, closedBanners: 0 };
-  await context.exposeBinding('recordLiteWelcomeFixture', ({ frame }, kind: 'claim' | 'close') => {
+  const calls = { claims: 0, closedBanners: 0, lookups: 0 };
+  await context.exposeBinding('recordLiteWelcomeFixture', ({ frame }, kind: 'claim' | 'close' | 'lookup') => {
     const url = new URL(frame.url());
     if (!url.pathname.startsWith(`/${target.appId}/${target.environmentId}/`)) return false;
+    if (kind === 'lookup') { calls.lookups++; return true; }
     if (kind === 'claim') return ++calls.claims === 1;
     calls.closedBanners++;
     return true;
   });
 
-  await context.addInitScript(({ origin, appId, environmentId, local, experiment }) => {
+  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, experiment }) => {
     if (window === window.top || !Array.from(location.ancestorOrigins).includes(origin)
       || !location.pathname.startsWith(`/${appId}/${environmentId}/`)
       || (local ? location.origin !== origin : !location.hostname.endsWith('.atlassian-dev.net'))) return;
@@ -29,15 +32,18 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
     type Call = (operation: string, payload?: Payload) => Promise<unknown>;
     const root = globalThis as typeof globalThis & {
       __bridge?: { callBridge: Call };
-      recordLiteWelcomeFixture(kind: 'claim' | 'close'): Promise<boolean>;
+      recordLiteWelcomeFixture(kind: 'claim' | 'close' | 'lookup'): Promise<boolean>;
     };
     let bridge: { callBridge: Call } | undefined;
     const response = (body: unknown) => ({ success: true, payload: { status: 200, headers: {}, body } });
     const listing = { status: 200, headers: { 'content-type': 'application/json' }, body: '{"results":[]}' };
-    // Match the installed @forge/bridge evaluator's flag-name lookup format.
-    const flag = String(Array.from('lite-welcome-pilot-enabled').reduce((hash, char) =>
-      (hash * 33 + char.charCodeAt(0)) >>> 0, 5381));
     let isBanner = false;
+    let submissionAttempts = 0;
+    const invitation = survey ? {
+      uuid: '71861d63-dc0b-4a75-8a04-724711577d70', revision: 1, expiresAt: '2099-01-01T00:00:00Z',
+      title: 'Help improve ZenUML', question: 'Which areas need work?',
+      options: [{ id: 'editing', label: 'Editing' }, { id: 'display', label: 'Display' }],
+    } : null;
 
     Object.defineProperty(root, '__bridge', {
       configurable: true,
@@ -52,15 +58,27 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
               isBanner = result?.moduleKey === 'zenuml-page-banner' && !result.extension?.modal?.macroMode;
               return result;
             }
-            if (operation === 'initFeatureFlags') return { feature_flags: { [flag]: { value: true } } };
+            if (operation === 'initFeatureFlags') return { feature_flags: {} };
             if (operation === 'trackFeatureFlagEvent') return true;
             if (operation === 'invoke' && payload?.invokeType === 'ui-remote-fetch') {
               // Keep all Remote writes from this test install in the fixture.
               const path = new URL(payload.path ?? '/', origin).pathname;
-              if (path !== '/api/welcome-pilot') return response({});
-              return payload.method === 'POST'
-                ? response({ claimed: await root.recordLiteWelcomeFixture('claim') })
-                : response({ WELCOME_PILOT: { arm: 'welcome', experiment, expires_at: '2099-01-01T00:00:00Z' } });
+              if (path === '/api/targeted-survey' && payload.method === 'GET') {
+                await root.recordLiteWelcomeFixture('lookup');
+                if (unassigned) return response({ survey: null });
+                return response({ survey: invitation, WELCOME_PILOT: { arm: 'welcome', experiment, expires_at: '2099-01-01T00:00:00Z' } });
+              }
+              if (survey && path === '/api/targeted-survey') {
+                if (payload.method === 'PUT') return response({
+                  claimed: true, claimToken: '8cf98cab-47a4-44cf-afce-b8f969a29b10', leaseMs: 15000,
+                });
+                if (payload.method === 'PATCH') return response({ ok: true });
+                if (payload.method === 'POST') return response({ ok: ++submissionAttempts > 1 });
+              }
+              if (path === '/api/welcome-pilot' && payload.method === 'POST') {
+                return response({ claimed: await root.recordLiteWelcomeFixture('claim') });
+              }
+              return response({});
             }
             if (operation === 'fetchProduct') {
               const method = (payload?.fetchRequestInit?.method ?? 'GET').toUpperCase();
@@ -141,4 +159,16 @@ export async function installLocalWelcomeHost(context: BrowserContext, target: T
         <script type="module" src="/src/forgeIndex.ts"></script>`,
     }),
   );
+}
+
+// The configured parent can be the space homepage. Confluence redirects that
+// ID to /overview, where the ordinary published-page welcome is ineligible.
+export async function publishedChild(page: import('@playwright/test').Page, origin: string) {
+  const { testConfig } = await import('../config/test-config.js');
+  const children = await page.request.get(origin + '/wiki/api/v2/pages/' + testConfig.parentPageId + '/children?limit=5&sort=id');
+  if (!children.ok()) throw new Error('Could not find published pages: ' + children.status());
+  const { results } = await children.json();
+  const child = results.find((item: { status: string; id: string }) => item.status === 'current' && /^\d+$/.test(item.id));
+  if (!child) throw new Error('The page banner test needs a published child page');
+  return new URL(testConfig.pageUrl(child.id)).pathname;
 }

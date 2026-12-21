@@ -1,75 +1,13 @@
-import { parseWelcomePilot, WELCOME_CANDIDATE_LIMIT, WELCOME_EXPERIMENT } from '../../src/features/liteWelcome/pilot'
+import { WELCOME_CANDIDATE_LIMIT, WELCOME_EXPERIMENT } from '../../src/features/liteWelcome/pilot'
 import { json } from '../OkResponse'
-import { insertHintAutoKey } from '../service/insertHintAuto'
-import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate'
+import { liteMember, readPilot, type WelcomeEnv } from '../service/welcomePilot'
+import type { ForgeRequestData } from '../utils/authenticate'
 import { isSamplePageDiagramRaw } from '../../src/utils/samplePageContent'
 import { requireForgeUserToken } from '../utils/forgeUserToken'
 
-interface Env {
-  KV_FEATURE_FLAGS: KVNamespace
-  DB: D1Database
-}
-
-const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d'
 const NO_STORE = { 'Cache-Control': 'no-store' }
-const DAY_MS = 86_400_000
 
-function siteSubdomain(siteUrl?: string): string | undefined {
-  if (!siteUrl) return undefined
-  try {
-    const url = new URL(siteUrl)
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined
-    return /^([a-z0-9][a-z0-9-]*)\.atlassian\.net$/.exec(url.hostname)?.[1]
-  } catch {
-    return undefined
-  }
-}
-
-async function readPilot(env: Env, fit: ForgeRequestContext & { cloudId: string }) {
-  // Both sources are tied to the verified FIT. The D1 mapping handles extension
-  // invocations that carry the installation but omit siteUrl.
-  let site = siteSubdomain(fit.siteUrl)
-  if (!site && !fit.siteUrl) {
-    const row = await env.DB.prepare('SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ?1')
-      .bind(fit.cloudId).first<{ clientDomain: string }>()
-    if (row?.clientDomain) site = siteSubdomain(`https://${row.clientDomain}`)
-  }
-  if (!site) return null
-  const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
-  const pilot = raw && parseWelcomePilot(JSON.parse(raw))
-  if (!pilot) return null
-
-  // The operational tool checks team size, page editors, prior saves and
-  // cohort assignment. Recheck the first-touch record on every admission.
-  const auto = await env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))
-  if (!auto) return null
-  const { products, cloud_id, start, source } = JSON.parse(auto)
-  const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
-  return cloud_id === fit.cloudId && source === 'first-touch'
-    && Array.isArray(products) && products.includes('lite')
-    && Date.now() - startMs >= 3 * DAY_MS ? pilot : null
-}
-
-function liteMember(fit: ForgeRequestContext | undefined): fit is ForgeRequestContext & {
-  accountId: string; cloudId: string
-} {
-  return fit?.forgeAppId === LITE_APP_ID && fit.invocationSource === 'frontend' && !!fit.cloudId && !!fit.accountId
-}
-
-export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
-  const token = requireForgeUserToken(request)
-  if (token instanceof Response) return token
-  const fit = data.forgeContext
-  if (!liteMember(fit)) return json({}, { headers: NO_STORE })
-  try {
-    const pilot = await readPilot(env, fit)
-    return json(pilot ? { WELCOME_PILOT: pilot } : {}, { headers: NO_STORE })
-  } catch {
-    return json({}, { status: 503, headers: NO_STORE })
-  }
-}
-
-export const onRequestPost: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
+export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> = async ({ request, env, data }) => {
   const token = requireForgeUserToken(request)
   if (token instanceof Response) return token
   const fit = data.forgeContext

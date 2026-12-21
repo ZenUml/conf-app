@@ -1,20 +1,9 @@
 import { test, expect, type Frame, type Page } from '../../fixtures/mixpanel-test.js';
-import { installLocalWelcomeHost, installWelcomeFixture } from '../../fixtures/lite-welcome.js';
+import { installLocalWelcomeHost, installWelcomeFixture, publishedChild } from '../../fixtures/lite-welcome.js';
 import { testConfig } from '../../config/test-config.js';
 import { PageCreator } from '../../utils/page-creator.js';
 
 const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
-// The configured parent can be the space homepage. Confluence redirects that
-// ID to /overview, where the ordinary published-page welcome is ineligible.
-async function publishedChild(page: Page, origin: string) {
-  const children = await page.request.get(origin + '/wiki/api/v2/pages/' + testConfig.parentPageId + '/children?limit=5&sort=id');
-  expect(children.ok()).toBe(true);
-  const { results } = await children.json();
-  const child = results.find((item: { status: string; id: string }) => item.status === 'current' && /^\d+$/.test(item.id));
-  if (!child) throw new Error('The welcome test needs a published child page');
-  return new URL(testConfig.pageUrl(child.id)).pathname;
-}
-
 const examples = [
   ['From payment to shipping', 'svg.flowchart .node'],
   ['One login, two apps', 'svg.flowchart .node'],
@@ -103,7 +92,7 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   if (local) {
     const iframe = await welcome.frameElement();
     for (const width of [648, 904, 950]) {
-      await iframe.evaluate((el, w) => { el.style.width = w + 'px'; }, width);
+      await iframe.evaluate((el, w) => { if (el instanceof HTMLIFrameElement) el.style.width = w + 'px'; }, width);
       for (const name of ['Mermaid', 'draw.io', 'OpenAPI']) {
         await welcome.getByRole('tab', { name }).click();
         const panel = welcome.getByRole('tabpanel');
@@ -124,12 +113,13 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     }
     await welcome.getByRole('tab', { name: 'Mermaid' }).click();
   }
+  await expect.soft(welcome.getByRole('tabpanel').locator('h2')).toHaveText('From payment to shipping', { timeout: 500 });
   const mermaid = await previewLayout();
   await welcome.getByRole('tab', { name: 'draw.io' }).click();
-  await expect(welcome.getByRole('heading', { name: 'Storefront architecture' })).toBeVisible();
+  await expect.soft(welcome.getByRole('tabpanel').locator('h2')).toHaveText('How store services interact', { timeout: 500 });
   const drawio = await previewLayout();
   await welcome.getByRole('tab', { name: 'OpenAPI' }).click();
-  await expect(welcome.getByRole('heading', { name: 'Order API reference' })).toBeVisible();
+  await expect.soft(welcome.getByRole('tabpanel').locator('h2')).toHaveText('Look up an order', { timeout: 500 });
 
   expect({ drawio, openapi: await previewLayout() }).toEqual({ drawio: mermaid, openapi: mermaid });
 
@@ -220,6 +210,18 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
 });
 
 if (local) {
+  test('an unassigned Lite page uses the existing survey lookup and never claims', async ({ context, page }) => {
+    const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, unassigned: true };
+    const path = '/wiki/spaces/DEMO/pages/42';
+    const calls = await installWelcomeFixture(context, target);
+    await installLocalWelcomeHost(context, target, path);
+    await page.goto(local + path);
+    await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBe(1);
+    expect(calls.lookups).toBe(1);
+    expect(calls.claims).toBe(0);
+    await expect(page.locator('.modal')).toHaveCount(0);
+  });
+
   test('Apps gallery shows six placeholders before the application script arrives', async ({ page }) => {
     await page.addInitScript(() => {
       Object.assign(window, {

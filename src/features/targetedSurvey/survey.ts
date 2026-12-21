@@ -1,3 +1,4 @@
+import { parseWelcomePilot, type WelcomePilot } from '../liteWelcome/pilot';
 import { getContext } from '@/model/globals/forgeGlobal';
 import { callRemote } from '@/utils/requestUtil';
 import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker';
@@ -41,19 +42,31 @@ function validSurvey(value: unknown): value is PublicSurvey {
       && typeof o.label === 'string' && o.label.length > 0 && o.label.length <= 80);
 }
 
+// The Apps gallery also reads this endpoint for attribution, without running
+// the survey's page checks. No cached state survives a navigation.
+export async function readBannerOffers() {
+  try {
+    const raw = await withinDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS);
+    const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return {
+      survey: body?.survey,
+      pilot: import.meta.env.PRODUCT_TYPE === 'lite' ? parseWelcomePilot(body?.WELCOME_PILOT) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Called only after the existing synchronous page-banner priorities say none. */
-export async function loadTargetedSurvey(): Promise<TargetedSurveyCandidate | null> {
+export async function loadTargetedSurvey(onPilot?: (pilot: WelcomePilot) => void): Promise<TargetedSurveyCandidate | null> {
   if (import.meta.env.PRODUCT_TYPE !== 'full' && import.meta.env.PRODUCT_TYPE !== 'lite') return null;
   try {
     const context = await getContext();
     if (typeof context?.cloudId !== 'string' || !context.cloudId
       || typeof context?.accountId !== 'string' || !context.accountId) return null;
 
-    // invokeRemote is not abortable. A timed-out result is ignored; only this
-    // race's winner is allowed to mount a banner.
-    const raw = await withinDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS);
-    if (!raw) return null;
-    const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const body = await readBannerOffers();
+    if (body?.pilot) onPilot?.(body.pilot);
     if (!validSurvey(body?.survey)) return null;
     const survey = body.survey;
     const terminalKey = surveyTerminalKey(context.cloudId, context.accountId, survey.uuid, survey.revision);

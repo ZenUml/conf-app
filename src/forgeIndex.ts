@@ -299,12 +299,13 @@ async function initializeCriticalPath() {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the
       // existing banners decline their slot, so it never delays their display.
-      if (await maybeHandleTargetedSurvey(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
+      let welcomePilot: import('./features/liteWelcome/pilot').WelcomePilot | undefined;
+      if (await maybeHandleTargetedSurvey(import.meta.env.PRODUCT_TYPE, pilot => { welcomePilot = pilot; })) return { macroData: null };
       // Last, because it is the only one that may keep the iframe open with
       // nothing visible: the flag it shows needs this iframe for its buttons.
       const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
       if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
-      if (import.meta.env.PRODUCT_TYPE === 'lite') {
+      if (import.meta.env.PRODUCT_TYPE === 'lite' && welcomePilot?.arm === 'welcome') {
         const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
         if (await maybeOpenLiteWelcome()) return { macroData: null };
       }

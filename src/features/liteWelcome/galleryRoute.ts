@@ -6,7 +6,7 @@ import Gallery from './Gallery.vue'
 import { galleryTitles, type WelcomeExample } from './events'
 import { claimGalleryVisit, readGalleryEntry, welcomeIdentity } from './navigation'
 import { WELCOME_EXPERIMENT } from './pilot'
-import { readWelcomePilot } from './transport'
+import { readBannerOffers } from '../targetedSurvey/survey'
 
 interface GalleryContext {
   cloudId?: string
@@ -28,7 +28,7 @@ export async function mountGallery(context: GalleryContext) {
     cloud_id: identity?.cloudId,
     user_account_id: identity?.accountId,
   })
-  const pilot = identity && entry.source !== 'welcome' ? readWelcomePilot() : null
+  const pilot = identity && entry.source !== 'welcome' ? readBannerOffers().then(offers => offers?.pilot) : null
   const measured = new Set<WelcomeExample>()
   createApp({
     setup: () => () => h(Gallery, {

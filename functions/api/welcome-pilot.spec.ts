@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { onRequestGet, onRequestPost } from './welcome-pilot'
+import { onRequestPost } from './welcome-pilot'
+import { onRequestGet } from './targeted-survey'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -63,9 +64,22 @@ describe('Lite welcome pilot endpoint', () => {
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, extra: 'unrelated' }))
     const response = await onRequestGet(context() as never)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ WELCOME_PILOT: welcome })
-    expect((await onRequestGet(context({}, false) as never)).status).toBe(403)
-    expect(await (await onRequestGet(context({ forgeAppId: 'full' }) as never)).json()).toEqual({})
+    expect(await response.json()).toEqual({ survey: null, WELCOME_PILOT: welcome })
+    expect(await (await onRequestGet(context({}, false) as never)).json()).toEqual({ survey: null })
+    expect((await onRequestPost(context({}, false) as never)).status).toBe(403)
+    expect(await (await onRequestGet(context({ forgeAppId: 'full' }) as never)).json()).toEqual({ survey: null })
+  })
+
+  it('makes one KV read with no assignment and never leaks an expired arm', async () => {
+    const ctx = context()
+    kv.delete('welcome:pilot:v1:example')
+    const keys: string[] = []
+    ctx.env.KV_FEATURE_FLAGS.get = async key => { keys.push(key); return kv.get(key) }
+    const get = async () => (await onRequestGet(ctx as never)).json()
+    expect(await get()).toEqual({ survey: null })
+    expect(keys).toEqual(['welcome:pilot:v1:example'])
+    kv.set(keys[0], JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
+    expect(await get()).toEqual({ survey: null })
   })
 
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
@@ -83,7 +97,7 @@ describe('Lite welcome pilot endpoint', () => {
 
   it('uses the indexed installation identity fallback when siteUrl is absent', async () => {
     db.exec("INSERT INTO AtlassianInstance VALUES ('site-a', 'example.atlassian.net')")
-    expect(await (await onRequestGet(context({ siteUrl: undefined }) as never)).json()).toEqual({ WELCOME_PILOT: welcome })
+    expect(await (await onRequestGet(context({ siteUrl: undefined }) as never)).json()).toEqual({ survey: null, WELCOME_PILOT: welcome })
   })
 
   it('admits at most one concurrent request per user and suppresses new viewers after a saved diagram', async () => {
@@ -141,7 +155,7 @@ describe('Lite welcome pilot endpoint', () => {
   it('returns the control assignment but never admits a control user', async () => {
     const control = { ...welcome, arm: 'control' }
     kv.set('welcome:pilot:v1:example', JSON.stringify(control))
-    expect(await (await onRequestGet(context() as never)).json()).toEqual({ WELCOME_PILOT: control })
+    expect(await (await onRequestGet(context() as never)).json()).toEqual({ survey: null, WELCOME_PILOT: control })
     expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false })
   })
 })

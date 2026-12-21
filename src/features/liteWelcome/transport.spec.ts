@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readWelcomePilot, requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
+import { requestWelcomeClaim } from './transport'
 import { welcomeAttempted } from './navigation'
 
 const remote = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/requestUtil', () => ({ callRemote: remote }))
-vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isLiteWelcomeEnabled: async () => true }))
 const member = { cloudId: 'site', accountId: 'member' }
 
 beforeEach(() => {
@@ -19,16 +18,6 @@ afterEach(() => {
 })
 
 describe('slow welcome admission', () => {
-  it('can read eligibility on a later page after a slow GET without spending a claim', async () => {
-    const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' }
-    remote.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({ WELCOME_PILOT: pilot })
-    const result = readWelcomePilot()
-    await vi.advanceTimersByTimeAsync(WELCOME_DEADLINE_MS + 1)
-    expect(await result).toBeNull()
-    expect(await readWelcomePilot()).toEqual(pilot)
-    expect(remote.mock.calls).toEqual([['/api/welcome-pilot'], ['/api/welcome-pilot']])
-  })
-
   it('recovers a committed POST with a lost reply on the next load and never displays twice', async () => {
     let owner: string | undefined
     remote.mockImplementation((_path, _method, body) => {

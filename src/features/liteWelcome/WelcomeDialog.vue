@@ -52,7 +52,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import mermaidPreview from './previews/mermaid.png?no-inline'
 import drawioPreview from './previews/drawio.png?no-inline'
 import openapiPreview from './previews/openapi.png?no-inline'
-import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
+import { galleryTitles, welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import mermaidLogo from '@/components/InsertHint/logos/mermaid.svg'
 import drawioLogo from '@/components/InsertHint/logos/drawio.svg'
 import openapiLogo from '@/components/InsertHint/logos/swagger.svg'
@@ -69,16 +69,16 @@ const tabs = ['mermaid', 'drawio', 'openapi'] as const
 const selected = ref<WelcomeTab>(props.initialTab ?? 'mermaid')
 const previews = {
   mermaid: {
-    src: mermaidPreview, alt: 'Ship paid orders and put unpaid orders on hold.',
-    icon: mermaidLogo, title: 'How orders are processed', macro: 'Diagram · Mermaid',
+    src: mermaidPreview, alt: 'Ship paid orders that are in stock. Backorder the rest.',
+    icon: mermaidLogo, title: galleryTitles.payment_to_shipping, macro: 'Diagram · Mermaid',
   },
   drawio: {
-    src: drawioPreview, alt: 'The browser calls the gateway and order API. Orders are stored in the database.',
-    icon: drawioLogo, title: 'Storefront architecture', macro: 'Graph · draw.io',
+    src: drawioPreview, alt: 'The gateway routes requests to Catalog and Order API, backed by Products and Orders.',
+    icon: drawioLogo, title: galleryTitles.store_services, macro: 'Graph · draw.io',
   },
   openapi: {
     src: openapiPreview, alt: 'GET /orders/{id} retrieves an order. POST /orders creates one.',
-    icon: openapiLogo, title: 'Order API reference', macro: 'OpenAPI / Swagger',
+    icon: openapiLogo, title: galleryTitles.look_up_order, macro: 'OpenAPI / Swagger',
   },
 }
 
@@ -156,7 +156,7 @@ h2 { font-weight: 700; font-size: 20px; letter-spacing: -.02em; line-height: 1.2
 .rule.end { width: 82%; margin: 15px 0 3px; }
 .macro { border: 2px solid #1c6deb; border-radius: 6px; overflow: hidden; }
 .macro header { display: flex; justify-content: space-between; color: #0754a3; font-size: 13px; font-weight: 700; background: #e8f1fd; padding: 5px 8px; }
-/* Reserve the same 420 × 118 drawing area for both SVG previews and the API rows. */
+/* Reserve the same 420 × 118 drawing area for all three rendered previews. */
 .macro-body img { display: block; width: 100%; height: auto; }
 .macro-body {
   /* Set width first so min-height cannot widen the drawing beyond its frame. */

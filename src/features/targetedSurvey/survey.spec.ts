@@ -26,6 +26,23 @@ describe('targeted survey page-banner eligibility', () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
+  it('shares one GET with welcome even when there is no survey', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_PILOT: pilot });
+    const receive = vi.fn();
+    expect(await loadTargetedSurvey(receive)).toBeNull();
+    expect(receive).toHaveBeenCalledWith(pilot);
+    expect(boundary.remote.mock.calls).toEqual([['/api/targeted-survey', 'GET']]);
+    receive.mockClear();
+    boundary.remote.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ survey: null });
+    expect(await loadTargetedSurvey(receive)).toBeNull();
+    expect(await loadTargetedSurvey(receive)).toBeNull();
+    expect(receive).not.toHaveBeenCalled();
+    expect((await loadTargetedSurvey(receive))?.survey).toEqual(survey);
+    expect(receive).not.toHaveBeenCalled();
+  });
+
   it('offers a matching survey in Lite and Full, but not Diagramly', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     expect((await loadTargetedSurvey())?.survey).toEqual(survey);
@@ -66,8 +83,11 @@ describe('targeted survey page-banner eligibility', () => {
   it('bounds an unavailable backend and ignores late eligibility', async () => {
     vi.useFakeTimers();
     boundary.remote.mockReturnValue(new Promise(() => {}));
-    const result = loadTargetedSurvey();
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const receive = vi.fn();
+    const result = loadTargetedSurvey(receive);
     await vi.advanceTimersByTimeAsync(2500);
     expect(await result).toBeNull();
+    expect(receive).not.toHaveBeenCalled();
   });
 });

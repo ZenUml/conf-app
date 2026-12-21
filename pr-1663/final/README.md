@@ -1,0 +1,14 @@
+# Isolated Lite warning validation
+
+Candidate `eae8888aa`, Lite Storybook on December 21, 2026, using a fresh named browser session. The fixtures use invented customer and space metadata. `Login flow` is a static SVG from `src/components/Viewer/LicenseNotice.stories.ts` passed to the real `GenericViewer`. The SVG itself does not exercise Mermaid or perform a login request.
+
+| Surface | Ordinary at 1440 × 900 | Exempt at 1440 × 900 | Ordinary at 1728 × 1117 | Exempt at 1728 × 1117 |
+|---|---|---|---|---|
+| Page banner with a stale 120-diagram marker | [Visible](banner-ordinary-1440x900.png) | [Closed after response](banner-exempt-1440x900.png) | [Visible](banner-ordinary-1728x1117.png) | [Closed after response](banner-exempt-1728x1117.png) |
+| Inline viewer | [Watermark visible](viewer-ordinary-1440x900.png) | [Diagram clear](viewer-exempt-1440x900.png) | [Watermark visible](viewer-ordinary-1728x1117.png) | [Diagram clear](viewer-exempt-1728x1117.png) |
+| Dashboard | [Warning and purchase](dashboard-ordinary-1440x900.png) | [Neutral count](dashboard-exempt-1440x900.png) | [Warning and purchase](dashboard-ordinary-1728x1117.png) | [Neutral count](dashboard-exempt-1728x1117.png) |
+| Plan and usage | [Purchase available](plan-ordinary-1440x900.png) | [License status and neutral count](plan-exempt-1440x900.png) | [Purchase available](plan-ordinary-1728x1117.png) | [License status and neutral count](plan-exempt-1728x1117.png) |
+
+Capture by running `pnpm storybook --no-open` and opening each story at `/iframe.html?id=<id>&viewMode=story`. Use `page-banner-paywallwarningbanner--space-admin` and `page-banner-paywallwarningbanner--stale-marker-exempt-site` for the banner, `viewer-licensenotice--lite-limit-reached-2282` and `viewer-licensenotice--lite-limit-exempt` for the viewer, `get-started-apppage--lite-over-limit` and `get-started-apppage--lite-over-limit-exempt` for Dashboard, and `plan-and-usage-planusage--default` and `plan-and-usage-planusage--exempt-over-limit` for Plan and usage. Await the status or visible control before capturing. For the exempt banner the console shows the sandbox status request and `view.close()`, and the empty screenshot records the resolved result. The first reproduction and pre-fix regression results are in the [baseline notes](../README.md).
+
+The real Forge bridge and Marketplace export were not exercised by Storybook. Storybook reported missing metrics and analytics stubs for the viewer. The fixture rendered and the licence-status path completed in both viewer cases. The development environment was confirmed installed on the internal PR test site, but the browser current-user endpoint returned 403 from the two existing profiles and did not match the Forge CLI account. Live Tunnel and staging assertions remain blocked. No tunnel or test browser for this task was left running.

@@ -2,6 +2,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
+import { getRepairSession } from "@/features/autoRepair/session";
 
 vi.mock("@/components/react/Header", async () => {
   const ReactModule = await import("react");
@@ -131,6 +133,25 @@ describe("SwaggerEditor AI Chat integration", () => {
       feature_area: "macro", surface: "editor", macro_type: "openapi",
       code_panel_trigger: "panel_button", interaction_state,
     })));
+  });
+
+  it("leaves the Swagger panes uncovered when a repair candidate arrives", async () => {
+    const workspace = container.querySelector(".swagger-editor-workspace")!;
+    const swagger = workspace.querySelector("#swagger-editor");
+    expect(swagger).not.toBeNull();
+    const before = workspace.innerHTML;
+    const session = getRepairSession(store);
+    try {
+      session.state.candidate = "openapi: 3.0.0\ninfo:\n  title: Fixed";
+      session.state.phase = "ready";
+      await nextTick();
+
+      expect(workspace.querySelector("#swagger-editor")).toBe(swagger);
+      expect(workspace.innerHTML).toBe(before);
+      expect(store.state.diagram.code).toContain("Original");
+    } finally {
+      session.dispose();
+    }
   });
 
   it("keeps the normal editor's collapsed state independent of the chat toggle", () => {

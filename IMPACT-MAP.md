@@ -69,7 +69,7 @@
 | SP | `source-panel` — 只读源码面板 | 通用查看器的独立源码面板；与可编辑源代码区分开。 | [src/components/Viewer/ViewSourcePanel.vue:1](src/components/Viewer/ViewSourcePanel.vue#L1) |
 | SEP | `syntax-error-panel` — 语法诊断面板 | 错误展示、修复入口与异种 DSL 提示所在区域。 | [src/components/SyntaxErrorBox.vue:29](src/components/SyntaxErrorBox.vue#L29) |
 | ACP | `ai-chat-panel` — AI Chat 侧栏 | Vue/React 两个宿主实现；与 Diagramly Aide 分开。 | [src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243) |
-| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 只读双栏源码差异、逐处定位与整份修复应用。 | [src/components/CodeDiff/CodeDiff.vue:7](src/components/CodeDiff/CodeDiff.vue#L7) |
+| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 在修复预览与双栏源码差异之间切换，逐处定位并应用整份修复。 | [src/components/CodeDiff/CodeDiff.vue:7](src/components/CodeDiff/CodeDiff.vue#L7) |
 | EX | `export-workspace` — PNG 导出工作区 | 预览、背景、标注、水印、下载与剪贴板。 | [src/components/ExportModal/ExportWorkspace.vue:2](src/components/ExportModal/ExportWorkspace.vue#L2) |
 | CMD | `connect-mcp-dialog` — Connect MCP 设置框 | 复制 MCP 接入命令、URL 和带上下文的 prompt。 | [src/components/AgentLink/ConnectMcpDialog.vue:1](src/components/AgentLink/ConnectMcpDialog.vue#L1) |
 | RC | `fullscreen-recovery` — Fullscreen 恢复申请界面 | 申请、开启临时访问、剩余期限与后续请求；嵌套于 FV 的 RecoveryHost 或 PU 的 fullscreen_request 视图，Lite 独立策略。 | [src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1) |
@@ -467,7 +467,7 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●；`openapi-editor` ●；`syntax-error-panel` ●；`external-agent` G。
 
-**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认展开，最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：Diagramly 开发环境观察到 Mermaid 和 OpenAPI 最小化效果，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
+**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认显示行号和摘要，点击可展开完整错误。最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：新版 Mermaid 摘要和最小化已在 Storybook 观察，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
 
 **代码证据**：[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/SyntaxErrorBox.vue:40](src/components/SyntaxErrorBox.vue#L40)；[functions/agent-link/parseDsl.ts:13](functions/agent-link/parseDsl.ts#L13)；[functions/agent-link/parseDsl.ts:69](functions/agent-link/parseDsl.ts#L69)。
 
@@ -489,11 +489,11 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`syntax-error-panel` ↗；`ai-repair-dialog` ●。
 
-**契约与边界**：ZenUML、Mermaid、PlantUML 和 OpenAPI 共用 `ai-repair-enabled`。错误持续后可以手动请求。粘贴至少 10 行或 500 个字符且自动修复偏好开启时，当前版本最多自动请求一次。偏好默认开启，可在 Help 旁的设置里关闭。请求会向现有修复服务发送当前源码和错误。错误栏直接启动修复，AI Chat 仍有独立入口。Graph、Markdown 和 AsyncAPI Studio 不接入。
+**契约与边界**：ZenUML、Mermaid、PlantUML 和 OpenAPI 共用 `ai-repair-enabled`。错误持续后可以手动请求。粘贴至少 10 行或 500 个字符且自动修复偏好开启时，当前版本最多自动请求一次。偏好默认开启，在展开的错误栏切换 Auto repair。最小化时隐藏空闲操作，保留修复进度、结果和撤销。Cancel 只取消本次请求。请求会向现有修复服务发送当前源码和错误。错误栏直接启动修复，AI Chat 仍有独立入口。Graph、Markdown 和 AsyncAPI Studio 不接入。
 
-候选通过校验并渲染后展示预览。用户可忽略、查看双栏源码差异或明确应用。应用后可撤销，发布另行操作。继续编辑、切换图表类型或更换文档会丢弃过期结果。**验证状态**：Diagramly 开发环境观察到 Mermaid 与 OpenAPI 候选和差异。编辑冲突与迟到响应由单元测试覆盖。未在各变体实测所有图种。
+失败后可点 Retry 重试，或点 Dismiss 恢复原有 AI Repair 入口，最小化时仅保留错误图标。同一次粘贴不会再次自动请求。关闭失败提示单独记录为 `ai_repair_failure_dismissed`。候选校验和渲染成功后，在错误栏上方展示缩略图，保留主图。自动提醒持续显示，关闭后悬停 Preview 可临时查看小图，点击 Preview 直接打开大图。放大预览和双栏差异可双向切换。关闭保留建议，Dismiss 放弃建议，Apply fix 才写回。应用后可撤销，发布另行操作。继续编辑、切换图表类型或更换文档会丢弃过期结果。**验证状态**：Storybook 已验证 Mermaid 和 Sequence 缩略图、放大和双向切换。Diagramly 开发隧道实测已有 Sequence 宏的手动修复、十行粘贴自动修复、最小化、应用和撤销。Mixpanel 开发事件已核对会话关联。单元测试覆盖提醒保留、悬停、点击入口、编辑冲突和迟到响应。其他图种及 Staging 仍需实测。
 
-**代码证据**：[src/components/Editor/Editor.vue:84](src/components/Editor/Editor.vue#L84)、[src/forge-swagger-editor.ts:444](src/forge-swagger-editor.ts#L444)、[src/features/autoRepair/session.ts:128](src/features/autoRepair/session.ts#L128)、[src/features/autoRepair/RepairSuggestion.vue:6](src/features/autoRepair/RepairSuggestion.vue#L6)、[src/components/SyntaxErrorBox.vue:32](src/components/SyntaxErrorBox.vue#L32)。
+**代码证据**：[src/components/Editor/Editor.vue:84](src/components/Editor/Editor.vue#L84)、[src/forge-swagger-editor.ts:444](src/forge-swagger-editor.ts#L444)、[src/features/autoRepair/session.ts:128](src/features/autoRepair/session.ts#L128)、[src/features/autoRepair/RepairSuggestion.vue:21](src/features/autoRepair/RepairSuggestion.vue#L21)、[src/components/CodeDiff/CodeDiff.vue:29](src/components/CodeDiff/CodeDiff.vue#L29)、[src/components/SyntaxErrorBox.vue:32](src/components/SyntaxErrorBox.vue#L32)。
 
 <a id="f17"></a>
 ### F17 · AI 修改宏内容 — `ai-chat`
@@ -1243,11 +1243,11 @@
 
 **交互面**：`page-banner` G（已发布页面，现有提示先判定；关闭或未命中不得留空白宿主）；`welcome-dialog` G（默认 Mermaid，手动切换、关闭与图库交接）；`diagram-gallery` ●（来自欢迎可返回原文，所有 Lite 站点均可直接浏览，与 targeted-survey 无依赖，其他产品不带此入口）。
 
-**契约与边界**：弹窗复用定向调查 GET，依据可信 FIT 标识、有效站点 KV 分组和 D1 原子 claim。无分组时只增加一次 KV 读取，不增加前端请求和桥接调用。缺站点地址不回查 D1。资格和领取均排除 Full 安装和豁免站点。领取及同编号重试在写入语句内复核两种 Full 标识。图库直访仅在本浏览器有本站本账号已展示的实验分组时记录欢迎事件，否则不写访问标记。删除站点分配只停止新准入，既有展示记录仍可归因。查询超时下页重试，领取回包丢失时仅同一浏览器凭原尝试编号重试，跨标签页互斥。控制组保留 Insert Hint。弹窗按页签加载由 Mermaid、GraphViewer 和 Swagger UI 生成的静态图。构建校验源码和产物摘要，CI 重新渲染比图。图库用宏的渲染器读取随包发布的 Mermaid 源码、draw.io XML、ZenUML DSL 和 OpenAPI 规范。缩略图与放大视图共用渲染节点。Swagger UI 禁用试调和远程校验。示例不调用 AI，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
+**契约与边界**：弹窗复用定向调查 GET，依据可信 FIT 标识、有效站点 KV 分组和 D1 原子 claim。无分组时只增加一次 KV 读取，不增加前端请求和桥接调用。缺站点地址不回查 D1。资格和领取均排除 Full 安装和豁免站点。领取及同编号重试在写入语句内复核两种 Full 标识。拿到欢迎分组后才用当前用户身份以 CQL creator 查询各 Lite 自定义内容类型，最多返回一条。当前用户创建且可见的非自动示例阻止弹窗；查询失败、超时或不完整不领取，下页重试。后端领取不按保存图筛站。图库直访仅在本浏览器有本站本账号已展示的实验分组时记录欢迎事件，否则不写访问标记。删除站点分配只停止新准入，既有展示记录仍可归因。查询超时下页重试，领取回包丢失时仅同一浏览器凭原尝试编号重试，跨标签页互斥。控制组保留 Insert Hint。弹窗按页签加载由 Mermaid、GraphViewer 和 Swagger UI 生成的静态图。构建校验源码和产物摘要，CI 重新渲染比图。图库用宏的渲染器读取随包发布的 Mermaid 源码、draw.io XML、ZenUML DSL 和 OpenAPI 规范。缩略图与放大视图共用渲染节点。Swagger UI 禁用试调和远程校验。示例不调用 AI，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
 
-**验收矩阵**：`lite-welcome × page-banner` 测欢迎、控制、未分组、已保存、竞争标签页、异常与其他提示；`lite-welcome × welcome-dialog` 测键盘和鼠标切换、关闭及图库交接；`lite-welcome × diagram-gallery` 测独立进入、放大、OpenAPI、返回及隔日回访。宿主配对回归包括 `targeted-survey × page-banner`、`csat × page-banner`、`paywall × page-banner`，Insert Hint 的编辑态回归使用现有 Storybook 和单元测试。Storybook、Forge Tunnel、CI staging 依序记录 UI 证据，FIT/KV/并发等用端点契约测试补充。
+**验收矩阵**：`lite-welcome × page-banner` 测欢迎、控制、未分组零 creator 查询、自建或仅编辑他人图、自动示例、查询失败恢复、竞争标签页及其他提示；`lite-welcome × welcome-dialog` 测键盘和鼠标切换、关闭及图库交接；`lite-welcome × diagram-gallery` 测独立进入、放大、OpenAPI、返回及隔日回访。宿主配对回归包括 `targeted-survey × page-banner`、`csat × page-banner`、`paywall × page-banner`，Insert Hint 的编辑态回归使用现有 Storybook 和单元测试。Storybook、Forge Tunnel、CI staging 依序记录 UI 证据，FIT/KV/并发等用端点契约测试补充。
 
-**定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，在本地宿主按 Forge 实测的 648、904、950 像素宽检查三个预览是否完整，验证定稿文案和键盘焦点循环。阻断图库组件时检查六卡骨架，普通入口不加载模板；验证真实双标签页互斥、空名单和图库直访不查问卷，SDK 最终载荷检查 X、Esc 和宿主关闭事件均无地址属性，缩放时检查可视区域内滚动提示。从文档上的欢迎弹窗手动切换到图库，逐一验证六张卡片的渲染器输出与放大前后节点身份，检查 Swagger UI 加载提示、GET、POST、路径参数和试调禁用，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、候选内容和一次 claim，真实平台与后端的验证状态见 PR。
+**定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，在本地宿主按 Forge 实测的 648、904、950 像素宽检查三个预览是否完整，验证定稿文案和键盘焦点循环。阻断图库组件时检查六卡骨架，普通入口不加载模板；验证真实双标签页互斥、空名单和图库直访不查问卷，SDK 最终载荷检查 X、Esc 和宿主关闭事件均无地址属性，缩放时检查可视区域内滚动提示。从文档上的欢迎弹窗手动切换到图库，逐一验证六张卡片的渲染器输出与放大前后节点身份，检查 Swagger UI 加载提示、GET、POST、路径参数和试调禁用，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、Confluence creator 响应及一次 claim，真实平台与后端的验证状态见 PR。
 
 ## 跨 Feature 的共同边界
 

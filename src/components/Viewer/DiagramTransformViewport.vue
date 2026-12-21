@@ -85,6 +85,8 @@ export default {
       type: Boolean,
       default: false,
     },
+    /** Re-fit and centre a preview when it moves between differently sized hosts. */
+    centerOnFit: Boolean,
   },
   data() {
     return {
@@ -170,16 +172,16 @@ export default {
       this.fitScale = Math.max(0.1, Math.min(1, byWidth, byHeight));
 
       // A new diagram starts fitted rather than inheriting the last one's zoom.
-      if (reset) {
+      if (reset || this.centerOnFit) {
         this.userZoom = 1;
-        this.panX = 0;
-        this.panY = 0;
+        this.panX = this.centerOnFit ? (boxWidth - width * this.fitScale) / 2 : 0;
+        this.panY = this.centerOnFit ? (boxHeight - height * this.fitScale) / 2 : 0;
       }
       if (this.sizeToContent) {
         viewport.style.height = `${height * this.fitScale}px`;
       }
       this.userZoom = clampScale(this.userZoom, this.userZoomLimits);
-      if (reset) this.captureAlign();
+      if (reset || this.centerOnFit) this.captureAlign();
       this.applyTransform();
       // No-op outside Fullscreen; see fullscreenZoomSummary.ts. A re-fit before
       // the first zoom moves the opening scale; after it, rebase does nothing.

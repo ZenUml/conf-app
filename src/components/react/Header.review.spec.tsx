@@ -12,7 +12,6 @@ import store from '@/model/store2'
 
 vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isAiChatEnabled: async () => false }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: vi.fn() }))
-vi.mock('@/features/autoRepair/OpenApiRepairSurfaces', () => ({ OpenApiRepairSettings: () => null }))
 vi.mock('@/components/react/OpenApiTitleInput', () => ({ default: () => null }))
 vi.mock('@/utils/closeGuard', () => ({ setupCloseGuard: () => () => {} }))
 

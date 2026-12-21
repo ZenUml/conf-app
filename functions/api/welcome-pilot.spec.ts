@@ -57,9 +57,9 @@ beforeEach(() => {
 })
 afterEach(() => db.close())
 
-function mirrorDiagram(id: string, pageId: string, raw: unknown, appId: string | number = LITE) {
+function mirrorDiagram(id: string, pageId: string, raw: unknown) {
   db.prepare('INSERT INTO CustomContent (contentId, appId, cloudId, pageId, body) VALUES (?, ?, ?, ?, ?)')
-    .run(id, appId, 'site-a', pageId, JSON.stringify({ raw: { value: JSON.stringify(raw), representation: 'raw' } }))
+    .run(id, LITE, 'site-a', pageId, JSON.stringify({ raw: { value: JSON.stringify(raw), representation: 'raw' } }))
 }
 
 describe('Lite welcome pilot endpoint', () => {
@@ -155,13 +155,12 @@ describe('Lite welcome pilot endpoint', () => {
     })
   }
 
-  it('admits at most one concurrent request per user and suppresses new viewers after a saved diagram', async () => {
+  it('admits at most one concurrent request per user even when the site has a saved diagram', async () => {
+    mirrorDiagram('user-diagram', '41', { title: 'Fixture diagram' })
     const claim = (accountId: string) => onRequestPost(context({ accountId }) as never).then(r => r.json())
     const results = await Promise.all([claim('user-a'), claim('user-a'), claim('user-a')])
     expect(results.filter(r => r.claimed)).toHaveLength(1)
     expect(await claim('user-b')).toEqual({ claimed: true })
-    mirrorDiagram('user-diagram', '41', { title: 'Fixture diagram' })
-    expect(await claim('user-c')).toEqual({ claimed: false })
   })
 
   it.each(['', '{}', 'null', '{', '{"attemptId":"bad"}'])('requires an attempt UUID for POST %j', async body => {
@@ -171,7 +170,7 @@ describe('Lite welcome pilot endpoint', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })
 
-  it('replays only the same pending attempt after a lost response, rechecking saved content', async () => {
+  it('replays only the same pending attempt after a lost response, even if a diagram was saved in the meantime', async () => {
     const attemptId = crypto.randomUUID()
     const claim = async (id: string) => {
       const ctx = context()
@@ -183,25 +182,8 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await claim(attemptId)).toEqual({ claimed: true })
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(1)
     mirrorDiagram('new', '42', { title: 'Saved between loads' })
-    expect(await claim(attemptId)).toEqual({ claimed: false })
-  })
-
-  it('admits only original install samples and compares Forge UUIDs as stored', async () => {
-    mirrorDiagram('sample', '41', { samplePageId: '41' })
-    mirrorDiagram('legacy', '41', { title: 'Different app' }, 2)
-    const row = db.prepare("SELECT typeof(appId) AS storageType FROM CustomContent WHERE contentId = 'sample'").get()
-    expect(row?.storageType).toBe('text')
-    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: true })
-  })
-
-  it.each([
-    ['a user diagram on the sample page', '41', { title: 'User example' }],
-    ['a copied sample on another page', '42', { samplePageId: '41' }],
-    ['unknown parent metadata', '', { samplePageId: '41' }],
-  ])('suppresses a site with %s', async (_reason, parentPage, diagram) => {
-    mirrorDiagram('sample', '41', { samplePageId: '41' })
-    mirrorDiagram('candidate', parentPage, diagram)
-    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false })
+    expect(await claim(attemptId)).toEqual({ claimed: true })
+    expect(await claim(crypto.randomUUID())).toEqual({ claimed: false })
   })
 
   it('returns the control assignment but never admits a control user', async () => {

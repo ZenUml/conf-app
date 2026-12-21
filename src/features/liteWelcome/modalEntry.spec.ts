@@ -1,10 +1,10 @@
 import { view } from '@forge/bridge'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getContext } from '@/model/globals/forgeGlobal'
-import { startClarityReplayFor } from '@/utils/analytics/trackAnalyticsEvent'
+import { startClarityReplayFor, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { mountWelcome } from './modalEntry'
 
-vi.mock('@forge/bridge', () => ({ view: { close: vi.fn().mockResolvedValue(undefined) } }))
+vi.mock('@forge/bridge', () => ({ view: { close: vi.fn().mockResolvedValue(undefined), onClose: vi.fn().mockResolvedValue(undefined) } }))
 vi.mock('@/model/globals/forgeGlobal', () => ({ getContext: vi.fn() }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   startClarityReplayFor: vi.fn(),
@@ -38,6 +38,7 @@ beforeEach(() => {
   class TestObserver {
     observe = vi.fn()
     disconnect = vi.fn()
+    takeRecords = vi.fn()
 
     constructor(callback: IntersectionObserverCallback) {
       onIntersection = callback
@@ -45,6 +46,7 @@ beforeEach(() => {
     }
   }
   vi.stubGlobal('IntersectionObserver', TestObserver)
+  vi.stubGlobal('IntersectionObserverEntry', class { get isVisible() { return true } })
 })
 
 afterEach(() => {
@@ -61,7 +63,7 @@ describe('Clarity replay in the Lite welcome modal', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
-    const intersecting = [{ isIntersecting: true }] as IntersectionObserverEntry[]
+    const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as IntersectionObserverEntry[]
     onIntersection([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
@@ -72,7 +74,9 @@ describe('Clarity replay in the Lite welcome modal', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     onIntersection(intersecting, observer)
     onIntersection(intersecting, observer)
-    expect(startClarityReplayFor).toHaveBeenCalledExactlyOnceWith('welcome')
+    expect(startClarityReplayFor).toHaveBeenCalledExactlyOnceWith('welcome', expect.any(AbortSignal))
+    expect(trackBeforeCommit).toHaveBeenCalledTimes(1)
+    expect(trackBeforeCommit).toHaveBeenCalledWith('welcome_shown', expect.any(Object))
   })
 
   it('does not request replay when the welcome context is invalid', async () => {

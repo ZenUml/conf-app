@@ -42,13 +42,17 @@ async function startFixture(
   page: Page,
   base: string,
   names: FrameName[],
-  { legacy = false, collectorReply = '', retryFirst = false } = {},
+  { legacy = false, collectorReply = '', retryFirst = false, welcomeStyle = '', waitForGeo }: {
+    legacy?: boolean; collectorReply?: string; retryFirst?: boolean; welcomeStyle?: string; waitForGeo?: Promise<void>;
+  } = {},
 ) {
   const parent = new URL(base);
   parent.hostname = 'parent-probe.localhost';
   parent.pathname = parentPath;
   const packets = new Map<string, ClarityPacket[]>();
   const events = new Map<string, ProbeEvent>();
+  const welcomeEvents: string[] = [];
+  const welcomeRequests: string[] = [];
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -57,7 +61,7 @@ async function startFixture(
         contentType: 'text/html',
         headers: { 'referrer-policy': 'unsafe-url' },
         body: names.map(name =>
-          `<iframe name="${name}" src="${base}/replay-frame/${name}?probe=${query}" width="450" height="110"></iframe>`,
+          `<iframe name="${name}" style="${name === 'welcome' ? welcomeStyle : ''}" src="${base}/replay-frame/${name}?probe=${query}" width="450" height="110"></iframe>`,
         ).join(''),
       });
     }
@@ -87,8 +91,11 @@ async function startFixture(
           if (e.message.includes('DIAGNOSTIC_PROBE')) window.errorProbe = { source: e.filename, stack: e.error.stack };
         });</script>
         <script type="module">
+          import { view } from '/src/stubs/forge-bridge.ts';
           import globals from '/src/model/globals/forgeGlobal.ts';
           import { startClarityReplayFor, trackBeforeCommit } from '/src/utils/analytics/trackAnalyticsEvent.ts';
+          view.onClose = async handler => { window.triggerHostClose = handler; };
+          view.close = async payload => { window.requestedClose = payload; };
           globals.isLite = true;
           globals.forgeContext = ${JSON.stringify(forgeContext)};
           globals.zenumlRemoteBaseUrl = 'https://flags.example.invalid';
@@ -123,7 +130,11 @@ async function startFixture(
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><text>SVG_TEXT_PROBE</text></svg>',
       });
     }
-    if (url.origin === base) return route.continue();
+    const fromWelcome = () => { try { return request.frame().name() === 'welcome'; } catch { return false; } };
+    if (url.origin === base) {
+      if (/\/clarity(?:-js|\.module)/.test(url.pathname) && fromWelcome()) welcomeRequests.push('SDK');
+      return route.continue();
+    }
 
     const headers = {
       'access-control-allow-origin': base,
@@ -133,14 +144,22 @@ async function startFixture(
     };
     if (request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     if (url.origin === 'https://flags.example.invalid' && url.pathname === '/feature-flags') {
+      if (fromWelcome()) welcomeRequests.push('opt-out');
       return route.fulfill({ headers, json: { CLARITY_OPT_OUT: false } });
     }
     if (url.origin === 'https://stats.zenuml.com') {
-      if (url.pathname === '/clarity/allow') return route.fulfill({ headers, json: { allow: true } });
+      if (url.pathname === '/clarity/allow') {
+        if (fromWelcome()) {
+          welcomeRequests.push('geo');
+          await waitForGeo;
+        }
+        return route.fulfill({ headers, json: { allow: true } });
+      }
       if (url.pathname === '/clarity/collect' && request.method() === 'POST') {
         const bytes = request.postDataBuffer()!;
         const content = bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes;
         const name = request.frame().name();
+        if (name === 'welcome') welcomeRequests.push('POST');
         const captured = packets.get(name) ?? [];
         captured.push(JSON.parse(content.toString()));
         packets.set(name, captured);
@@ -155,7 +174,8 @@ async function startFixture(
       const data = new URLSearchParams(request.postData() ?? url.search).get('data');
       if (data) {
         const decoded = JSON.parse(/^[\[{]/.test(data) ? data : Buffer.from(data, 'base64').toString());
-        for (const { properties } of [decoded].flat()) {
+        for (const { event, properties } of [decoded].flat()) {
+          if (fromWelcome() && event?.startsWith('welcome_')) welcomeEvents.push(event);
           if (properties?.replay_probe) events.set(properties.replay_probe, properties);
         }
       }
@@ -177,7 +197,7 @@ async function startFixture(
     await expect.poll(() => events.has(key), { timeout: 5000 }).toBe(true);
     return events.get(key)!;
   }
-  return { parent: parent.href, parentImage: parent.origin + parentImagePath, frames, packets, events, probe };
+  return { parent: parent.href, parentImage: parent.origin + parentImagePath, frames, packets, events, probe, welcomeEvents, welcomeRequests };
 }
 
 function assertCleanPackets(packets: ClarityPacket[], windowUrl: string, referrer: string) {
@@ -499,4 +519,110 @@ test('first event removes replay fields saved by an older build', async ({ conte
   expect(first.clarity_session_id).toBeUndefined();
   expect(first.clarity_replay_url).toBeUndefined();
   expect(first.clarity_replay_outcome).not.toBe('started');
+});
+
+for (const scenario of ['transparent', 'offscreen Escape'] as const) {
+  test(`unseen welcome does not report exposure or start replay: ${scenario}`, async ({ context, page, baseURL }) => {
+    const transparent = scenario === 'transparent';
+    const fixture = await startFixture(context, page, baseURL!, ['welcome'], {
+      welcomeStyle: transparent ? 'opacity:0' : 'position:fixed;top:2500px',
+    });
+    const frame = fixture.frames.get('welcome')!;
+    const hostIframe = page.locator('iframe[name="welcome"]');
+    await expect(frame.getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeAttached();
+    if (transparent) {
+      await expect(hostIframe).toHaveCSS('opacity', '0');
+      await expect(hostIframe).toBeInViewport();
+    } else {
+      await expect(hostIframe).not.toBeInViewport();
+      await hostIframe.evaluate(el => (el as HTMLElement).focus({ preventScroll: true }));
+      await frame.locator('#welcome-title').evaluate(el => (el as HTMLElement).focus({ preventScroll: true }));
+      await expect.poll(() => hostIframe.evaluate(el => document.activeElement === el)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => frame.evaluate(() =>
+        (window as unknown as { requestedClose?: { method: string } }).requestedClose?.method)).toBe('escape');
+      await expect(hostIframe).not.toBeInViewport();
+      // Forge may still retain the iframe during close. Make an observer update
+      // possible during that interval and leave the iframe attached.
+      await hostIframe.evaluate(el => { (el as HTMLElement).style.top = '0'; });
+    }
+    await page.waitForTimeout(750);
+    expect.soft(fixture.welcomeEvents, 'Mixpanel exposure or dismissal').toEqual([]);
+    expect.soft(fixture.welcomeRequests, 'opt-out/geo/SDK/collector activity').toEqual([]);
+    expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+  });
+}
+
+test('welcome closed while the geo check is pending does not load the recorder', async ({ context, page, baseURL }) => {
+  let releaseGeo!: () => void;
+  const fixture = await startFixture(context, page, baseURL!, ['welcome'], {
+    waitForGeo: new Promise<void>(resolve => { releaseGeo = resolve; }),
+  });
+  const frame = fixture.frames.get('welcome')!;
+  try {
+    await expect.poll(() => fixture.welcomeRequests).toContain('geo');
+    await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+    await frame.getByRole('button', { name: 'Close welcome' }).click();
+    await expect.poll(() => frame.evaluate(() =>
+      (window as unknown as { requestedClose?: { method: string } }).requestedClose?.method)).toBe('close_button_pointer');
+  } finally {
+    releaseGeo();
+  }
+  await page.waitForTimeout(750);
+  expect(fixture.welcomeRequests).toEqual(['opt-out', 'geo']);
+  expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+});
+
+for (const method of ['close_button_pointer', 'close_button_keyboard', 'escape', 'host_close']) {
+  test(`${method} drops the first replay upload even when the SDK is already compressing it`, async ({ context, page, baseURL }) => {
+    await context.addInitScript(() => {
+      if (!location.pathname.endsWith('/replay-frame/welcome')) return;
+      const compression = Response.prototype.arrayBuffer;
+      const gate = new Promise<void>(resolve => {
+        Object.assign(window, { releaseCompression: resolve });
+      });
+      Response.prototype.arrayBuffer = async function () {
+        if (this.url) return compression.call(this);
+        Object.assign(window, { compressingReplay: true });
+        await gate;
+        return compression.call(this);
+      };
+    });
+    const fixture = await startFixture(context, page, baseURL!, ['welcome']);
+    const frame = fixture.frames.get('welcome')!;
+    await frame.waitForFunction(() => 'compressingReplay' in window);
+    expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+    if (method === 'host_close') {
+      await frame.evaluate(async () =>
+        (window as unknown as { triggerHostClose: () => Promise<void> }).triggerHostClose());
+    } else {
+      const close = frame.getByRole('button', { name: 'Close welcome' });
+      if (method === 'close_button_pointer') await close.click();
+      if (method === 'close_button_keyboard') await close.press('Enter');
+      if (method === 'escape') await frame.locator('#welcome-title').press('Escape');
+      await expect.poll(() => frame.evaluate(() =>
+        (window as unknown as { requestedClose?: { method: string } }).requestedClose?.method)).toBe(method);
+    }
+    await frame.evaluate(() => (window as unknown as { releaseCompression: () => void }).releaseCompression());
+    await page.waitForTimeout(750);
+    expect(fixture.welcomeEvents).toEqual(method === 'host_close'
+      ? ['welcome_shown'] : ['welcome_shown', 'welcome_dismissed']);
+    expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+  });
+}
+
+test('welcome begins exposure once after a transparent host makes it visible', async ({ context, page, baseURL }) => {
+  const fixture = await startFixture(context, page, baseURL!, ['welcome'], { welcomeStyle: 'opacity:0' });
+  const iframe = page.locator('iframe[name="welcome"]');
+  await fixture.probe('welcome', 'while-transparent');
+  expect(fixture.welcomeRequests).toEqual([]);
+  expect(fixture.welcomeEvents).toEqual([]);
+  await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+  await expect.poll(() => fixture.packets.get('welcome')?.length ?? 0).toBeGreaterThan(0);
+  await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '0'; });
+  await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
+  await fixture.probe('welcome', 'after-reveal');
+  expect(fixture.welcomeEvents).toEqual(['welcome_shown']);
+  expect(fixture.welcomeRequests.filter(request => request === 'opt-out')).toEqual(['opt-out']);
 });

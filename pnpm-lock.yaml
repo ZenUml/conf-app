@@ -29,7 +29,7 @@ overrides:
 
 patchedDependencies:
   clarity-js@0.8.77:
-    hash: 1da8fdb91411a5d45172d42857e1991162c575b134514418198252267af48148
+    hash: 852365da37fe0f6c172e2c0744d6996cfb18358bf952aa86fa618427a4324f89
     path: patches/clarity-js@0.8.77.patch
   mermaid@12.4.1:
     hash: 8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4
@@ -143,7 +143,7 @@ importers:
         version: 10.7.0(postcss@8.5.33)
       clarity-js:
         specifier: 0.8.77
-        version: 0.8.77(patch_hash=1da8fdb91411a5d45172d42857e1991162c575b134514418198252267af48148)
+        version: 0.8.77(patch_hash=852365da37fe0f6c172e2c0744d6996cfb18358bf952aa86fa618427a4324f89)
       clipboard:
         specifier: ^2.0.11
         version: 2.0.11
@@ -16589,7 +16589,7 @@ snapshots:
     dependencies:
       jsonlint: 1.6.0
 
-  clarity-js@0.8.77(patch_hash=1da8fdb91411a5d45172d42857e1991162c575b134514418198252267af48148): {}
+  clarity-js@0.8.77(patch_hash=852365da37fe0f6c172e2c0744d6996cfb18358bf952aa86fa618427a4324f89): {}
 
   classnames@2.5.1: {}
 

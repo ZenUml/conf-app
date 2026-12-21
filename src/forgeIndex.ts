@@ -23,7 +23,6 @@ import macroMetrics from "@/services/MacroMetrics";
 import store from './model/store2'
 
 import Example from "./utils/sequence/Example";
-import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
@@ -157,6 +156,7 @@ async function initializeCriticalPath() {
     if (context.moduleKey === 'diagramly-admin-create-demo-page') {
       await handleCreateDemoPageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };
@@ -174,6 +174,7 @@ async function initializeCriticalPath() {
       const { handlePlanUsageRoute } = await import('./routes/planUsage');
       await handlePlanUsageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };

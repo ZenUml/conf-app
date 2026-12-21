@@ -229,6 +229,46 @@ test('Lite welcome opens when someone else created the diagram, shows the galler
 });
 
 if (local) {
+  test('Space on the welcome title keeps an overflowing preview in place', async ({ context, page }) => {
+    const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true };
+    const path = '/wiki/spaces/DEMO/pages/42';
+    await installWelcomeFixture(context, target);
+    await installLocalWelcomeHost(context, target, path);
+    await page.goto(local + path);
+
+    const welcome = page.frameLocator('.modal');
+    const title = welcome.getByRole('heading', { name: 'Welcome to ZenUML Lite', exact: true });
+    await expect(title).toBeFocused();
+    const probe = await title.evaluateHandle(heading => {
+      const dialog = heading.closest('section')!;
+      const tabs = dialog.querySelector('[role="tablist"]')!;
+      const preview = dialog.querySelector('#preview-panel-mermaid')!;
+      // Reproduce the measured CI content height inside the 460 px iframe.
+      dialog.style.minHeight = '478.1875px';
+      const snapshot = () => ({
+        scrollY: window.scrollY,
+        tabsTop: tabs.getBoundingClientRect().top,
+        previewTop: preview.getBoundingClientRect().top,
+      });
+      const before = snapshot();
+      const samples: ReturnType<typeof snapshot>[] = [];
+      window.addEventListener('scroll', () => samples.push(snapshot()));
+      return { before, samples, snapshot, overflow: document.documentElement.scrollHeight - innerHeight };
+    });
+    const { before, overflow } = await probe.evaluate(({ before, overflow }) => ({ before, overflow }));
+    expect(overflow).toBeGreaterThan(0);
+    expect(before.scrollY).toBe(0);
+
+    await page.keyboard.press('Space');
+    const positions = await probe.evaluate(async ({ samples, snapshot }) => {
+      // Include intermediate scroll events during Chromium's Space animation.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return [...samples, snapshot()];
+    });
+    expect(positions).toEqual(positions.map(() => before));
+    await expect(title).toBeFocused();
+  });
+
   test('an unassigned Lite page uses the existing survey lookup and never claims', async ({ context, page }) => {
     const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, unassigned: true };
     const path = '/wiki/spaces/DEMO/pages/42';

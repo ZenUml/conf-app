@@ -1,7 +1,7 @@
 <template>
   <section class="welcome" aria-labelledby="welcome-title" @keydown.tab="wrapFocus">
     <div class="copy">
-      <h1 id="welcome-title" ref="title" tabindex="-1">Welcome to ZenUML Lite</h1>
+      <h1 id="welcome-title" ref="title" tabindex="-1" @keydown.space.prevent>Welcome to ZenUML Lite</h1>
       <p>Your team added ZenUML to Confluence.</p>
       <p>Keep diagrams and API details on the same page as your team’s decisions.</p>
       <p>A macro is a content block.</p>

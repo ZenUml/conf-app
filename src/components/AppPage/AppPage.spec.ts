@@ -67,7 +67,9 @@ describe('AppPage', () => {
   it('suppresses the warning and upgrade prompts when the site is server-exempt', async () => {
     getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: true } })
     const wrapper = await mountPage()
-    expect(wrapper.get('[data-testid="app-page-over-limit-ENG"]').text()).toContain('Exempt from the Lite limit')
+    const space = wrapper.get('[data-testid="app-page-over-limit-ENG"]')
+    expect(space.text()).toContain('Exempt from the Lite limit')
+    expect(space.classes()).not.toContain('space--warn')
     expect(wrapper.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('new diagrams are blocked')
     expect(wrapper.find('[data-testid="app-page-request-full"]').exists()).toBe(false)

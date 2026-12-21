@@ -251,6 +251,8 @@ describe('PlanUsage', () => {
     const wrapper = await mountPage(usageBody())
     expect(wrapper.text()).toContain('118 / 100')
     expect(wrapper.text()).toContain('Exempt from the Lite limit')
+    expect(wrapper.get('.purchase-heading').text()).toBe('License status')
+    expect(wrapper.get('.space-count').classes()).not.toContain('space-count--warn')
     expect(wrapper.find('[data-testid="plan-usage-purchase-help"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="plan-usage-request-full"]').exists()).toBe(false)
   })

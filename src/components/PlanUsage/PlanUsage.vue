@@ -53,11 +53,11 @@
           <BundleBlackFridayOffer v-if="showBundleOffer" />
           <p v-if="paidLookupFailed" class="purchase-help" role="status">We couldn’t check paid access. Purchase options are unavailable for now.</p>
           <table class="space-table">
-            <thead><tr><th>Space</th><th class="num">Diagrams / limit</th><th class="purchase-heading">Unlock one space</th></tr></thead>
+            <thead><tr><th>Space</th><th class="num">Diagrams / limit</th><th class="purchase-heading">{{ anyPurchasable ? 'Unlock one space' : 'License status' }}</th></tr></thead>
             <tbody>
               <tr v-for="s in overLimitSpaces" :key="s.spaceKey">
                 <td class="space-key">{{ s.spaceKey }}</td>
-                <td class="num space-count">{{ s.macroCount.toLocaleString() }} / {{ macrosLimit.toLocaleString() }}</td>
+                <td class="num space-count" :class="{ 'space-count--warn': canPurchase(s.spaceKey) }">{{ s.macroCount.toLocaleString() }} / {{ macrosLimit.toLocaleString() }}</td>
                 <td class="space-purchase">
                   <div class="space-purchase-content">
                   <template v-if="canPurchase(s.spaceKey) && checkoutOpened[s.spaceKey]">
@@ -482,7 +482,8 @@ table.space-table { width: 720px; max-width: 100%; border-collapse: collapse; ta
 .license-state { color: var(--pu-text-low); font-size: 12px; font-weight: 400; }
 .checkout-opened { display: inline-flex; align-items: center; gap: 6px; color: var(--pu-text-low); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .checkout-opened-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--pu-primary); }
-.space-count { color: var(--pu-warning); font-variant-numeric: tabular-nums; }
+.space-count { font-variant-numeric: tabular-nums; }
+.space-count--warn { color: var(--pu-warning); }
 
 .upgrade-copy { color: var(--pu-text-low); max-width: 560px; margin: 0 0 16px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }

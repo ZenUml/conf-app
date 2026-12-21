@@ -29,7 +29,7 @@
       </div>
 
       <ul class="spaces">
-        <li v-for="s in shownOverLimit" :key="s.spaceKey" class="space space--over" :class="{ 'space--paid': isPaid(s.spaceKey) }" :data-testid="`app-page-over-limit-${s.spaceKey}`">
+        <li v-for="s in shownOverLimit" :key="s.spaceKey" class="space space--over" :class="{ 'space--warn': canPurchase(s.spaceKey) }" :data-testid="`app-page-over-limit-${s.spaceKey}`">
           <div class="space__text">
             <div class="space__key">{{ s.spaceKey }}</div>
             <div class="space__count">
@@ -138,12 +138,6 @@ function canPurchase(spaceKey: string): boolean {
   return !paidLoading.value && status?.isPaid === false && status?.decisionKnown === true && status.paywallExempt === false
 }
 
-// A space covered by a paid license is over the Lite count but not blocked:
-// say so instead of the warning (seen on lite-dev, where both over-limit
-// spaces are paid).
-function isPaid(spaceKey: string): boolean {
-  return !paidLoading.value && paidStatuses.value[spaceKey]?.isPaid === true
-}
 const anyPurchasable = computed(() => shownOverLimit.value.some((s) => canPurchase(s.spaceKey)))
 
 function licenseLabel(spaceKey: string): string {
@@ -205,8 +199,8 @@ async function purchase(space: { spaceKey: string; macroCount: number }) {
 }
 .space__text { min-width: 0; flex: 1; }
 .space__key { font-weight: 600; }
-.space__count b { color: var(--ap-warning); font-weight: 600; }
-.space--paid .space__count b { color: var(--ap-text-high); }
+.space__count b { color: var(--ap-text-high); font-weight: 600; }
+.space--warn .space__count b { color: var(--ap-warning); }
 .space__count .muted { font-size: 12px; }
 .space__action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .price { font-size: 12px; color: var(--ap-text-low); }

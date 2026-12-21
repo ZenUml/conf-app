@@ -1,0 +1,32 @@
+import { requestConfluence } from '@forge/bridge'
+import { isSamplePageDiagramRaw } from '@/services/MacroMetrics'
+
+interface CreatorSearchResults {
+  results?: Array<{ content?: { id?: unknown } }>
+  size?: number
+  totalSize?: number
+  _links?: { next?: string }
+}
+
+/** Run as the signed-in viewer and only after a site has a welcome assignment. */
+export async function hasNoCreatedDiagrams(typesClause: string): Promise<boolean> {
+  if (!typesClause) return false
+  const cql = `(${typesClause}) and creator = currentUser()`
+  const params = new URLSearchParams({ cql, limit: '1', includeArchivedSpaces: 'true' })
+  const response = await requestConfluence(`/wiki/rest/api/search?${params}`)
+  if (!response.ok) return false
+  const search: CreatorSearchResults | null = await response.json()
+  const hasNext = search?._links?.next || /rel\s*=\s*"?next\b/i.test(response.headers.get('link') ?? '')
+  if (!Array.isArray(search?.results) || search.results.length > 1
+    || search.size !== search.results.length || search.totalSize !== search.size
+    || hasNext) return false
+  if (search.results.length === 0) return true
+
+  // Only a sole install sample can turn a hit into a definitive "no".
+  const id = search.results[0]?.content?.id
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) return false
+  const detail = await requestConfluence(`/wiki/api/v2/custom-content/${id}?body-format=raw`)
+  if (!detail.ok) return false
+  const content = await detail.json()
+  return content?.id === id && isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId)
+}

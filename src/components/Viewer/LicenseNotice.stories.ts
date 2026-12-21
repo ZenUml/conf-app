@@ -165,7 +165,7 @@ export const ActiveLicenseOverridesLegacyFree = legacyFreeStory({ active: true, 
 // `effects.watermark`. Needs the default `storybook` script (PRODUCT_TYPE=lite);
 // under a Full build these stories correctly render no Lite notice.
 // Counts are invented.
-function siteEnforcementStory(count: number, stage: 'notice' | 'watermark'): Story {
+function siteEnforcementStory(count: number, stage: 'notice' | 'watermark' | 'exempt'): Story {
   return {
     decorators: [() => {
       configureStory()
@@ -176,8 +176,8 @@ function siteEnforcementStory(count: number, stage: 'notice' | 'watermark'): Sto
       globals.apWrapper.getCurrentSpace = async () => ({ key: 'DOCS' })
       ;(useCustomerSuccessService as any).__resetForTests()
       stubResponses.remote.push({ match: '/api/space-status', body: {
-        isPaid: false, decisionKnown: true,
-        enforcement: { stage, effectiveAt: '2026-12-08T00:00:00Z', count, limit: 100,
+        isPaid: false, decisionKnown: true, paywallExempt: stage === 'exempt',
+        enforcement: stage === 'exempt' ? undefined : { stage, effectiveAt: '2026-12-08T00:00:00Z', count, limit: 100,
           effects: { datedBanner: true, watermark: stage === 'watermark', blockCreate: false, requestEdit: false } },
       } })
       return { template: '<story />' }
@@ -186,6 +186,7 @@ function siteEnforcementStory(count: number, stage: 'notice' | 'watermark'): Sto
   }
 }
 
+export const LiteLimitExempt = siteEnforcementStory(2282, 'exempt')
 export const LiteLimitReached2282 = siteEnforcementStory(2282, 'watermark')
 export const LiteLimitReachedAtThreshold150 = siteEnforcementStory(150, 'watermark')
 export const LiteNoticeStageNoWatermark = siteEnforcementStory(2282, 'notice')

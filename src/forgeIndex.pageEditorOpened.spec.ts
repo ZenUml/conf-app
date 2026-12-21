@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   maybeSendPageEditorOpened: vi.fn(),
   maybeSendFirstSeenPing: vi.fn(),
-  decidePageBanner: vi.fn(),
+  resolvePageBanner: vi.fn(),
   context: {} as any,
 }));
 
@@ -34,7 +34,7 @@ vi.mock('@/utils/paywall/spaceAdminProbe', () => ({
 vi.mock('@/utils/firstSeen/firstSeenPing', () => ({ maybeSendFirstSeenPing: h.maybeSendFirstSeenPing }));
 vi.mock('@/utils/pageEditorOpened', () => ({ maybeSendPageEditorOpened: h.maybeSendPageEditorOpened }));
 vi.mock('./routes/pageBanner', () => ({
-  decidePageBanner: h.decidePageBanner,
+  resolvePageBanner: h.resolvePageBanner,
   handlePageBannerRoute: vi.fn(async () => undefined),
   maybeHandleCsatReply: vi.fn(async () => false),
   maybeHandleTargetedSurvey: vi.fn(async () => false),
@@ -58,15 +58,15 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.maybeSendPageEditorOpened.mockImplementation(async () => {
       h.order.push('editorOpened');
     });
-    h.decidePageBanner.mockReset();
-    h.decidePageBanner.mockImplementation(() => {
+    h.resolvePageBanner.mockReset();
+    h.resolvePageBanner.mockImplementation(async () => {
       h.order.push('decide');
-      return 'none';
+      return { choice: 'none' };
     });
     h.context = { moduleKey: 'zenuml-page-banner', extension: { type: 'confluence:pageBanner' } };
   });
 
-  it('attempts the event after the first-seen ping and before decidePageBanner()', async () => {
+  it('attempts the event after the first-seen ping and before resolvePageBanner()', async () => {
     const { default: initialized } = await import('@/forgeIndex');
     await initialized;
     expect(h.maybeSendPageEditorOpened).toHaveBeenCalledTimes(1);

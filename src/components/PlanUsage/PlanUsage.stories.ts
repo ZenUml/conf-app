@@ -134,6 +134,19 @@ const meta: Meta<typeof PlanUsage> = {
   },
 }
 
+export const ExemptOverLimit: Story = {
+  name: 'Exempt over-limit site',
+  beforeEach: () => {
+    stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: true } }]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Exempt from the Lite limit')).toBeVisible()
+    await expect(canvas.queryByTestId('plan-usage-purchase-help')).toBeNull()
+    await expect(canvas.queryByTestId('plan-usage-request-full')).toBeNull()
+  },
+}
+
 /** Fullscreen entry carries the source space, page and use-case enums. The request status comes from the Forge-authenticated API. */
 export const FullscreenContact: Story = {
   name: 'Fullscreen use — contact support',

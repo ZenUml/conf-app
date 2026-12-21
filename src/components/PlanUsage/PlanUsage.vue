@@ -78,7 +78,7 @@
         </template>
         <p v-else class="muted">No spaces are currently over the Lite limit.</p>
 
-        <section v-if="!allOverLimitSpacesExempt" class="upgrade-block">
+        <section v-if="!overLimitSpaces.length || (!paidLoading && !allOverLimitSpacesExempt)" class="upgrade-block">
           <h2 class="section-title">{{ fullscreenSource ? 'Explore a plan for your Fullscreen use' : 'Upgrade to Full' }}</h2>
           <p v-if="fullscreenSource" class="upgrade-copy">
             Review the Full plan on Atlassian Marketplace and ask your team to confirm whether it fits this use.

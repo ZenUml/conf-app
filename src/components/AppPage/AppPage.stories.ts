@@ -61,10 +61,10 @@ function bodies(rows: Row[]) {
   }))
 }
 
-function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean }) {
+function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
-  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }]
+  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } }]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
     { match: '/user/memberof', body: { results: [{ name: opts.admin ? 'site-admins' : 'confluence-users' }] } },
@@ -127,6 +127,17 @@ export const LiteOverLimit: Story = {
     await expect(canvas.getByTestId('app-page-request-full')).toBeVisible()
     await expect(await canvas.findByText('Checkout flow')).toBeVisible()
     await expect(canvas.getByTestId('app-page-tab-mine')).toHaveAttribute('aria-selected', 'true')
+  },
+}
+
+export const LiteOverLimitExempt: Story = {
+  name: 'Lite — exempt over-limit site',
+  beforeEach: () => install({ usage: OVER_LIMIT, mine: MINE, exempt: true }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Exempt from the Lite limit')).toBeVisible()
+    await expect(canvas.queryByTestId('app-page-usage-badge')).toBeNull()
+    await expect(canvas.queryByTestId('app-page-request-full')).toBeNull()
   },
 }
 

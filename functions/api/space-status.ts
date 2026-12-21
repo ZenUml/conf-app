@@ -172,6 +172,9 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const rawAccountId = payload?.payload?.principal;
     const accountId = typeof rawAccountId === 'string' && rawAccountId ? rawAccountId : undefined;
     const isLite = payload.forgeAppId === LITE_APP_ID;
+    const readExemption = () => cloudId && isLite
+      ? resolveLitePaywallExemption(env, { cloudId, forgeAppId: LITE_APP_ID, environmentType: payload.environmentType })
+      : Promise.resolve(undefined);
     const liteLicenceInactive = cloudId && isLite
       ? readLiteLicenceInactive(env.KV_FEATURE_FLAGS, cloudId)
       : Promise.resolve(null);
@@ -183,9 +186,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       if (!cloudId) return json({ error: 'missing_cloud_id' }, { status: 400, headers: NO_STORE });
       const [paidRail, paywallExempt] = await Promise.all([
         checkPaidRail(env.DB, cloudId),
-        isLite
-          ? resolveLitePaywallExemption(env, { cloudId, forgeAppId: LITE_APP_ID, environmentType: payload.environmentType })
-          : undefined,
+        readExemption(),
       ]);
       const statuses = await Promise.all([...new Set(batchKeys)].map(async spaceKey => {
         // Authentication was validated above. Reuse its result for the batch.
@@ -200,15 +201,14 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
     if (!cloudId || !spaceKey) {
       console.log('space-status: missing cloudId or spaceKey', { cloudId, spaceKey });
+      const [paywallExempt, record] = await Promise.all([readExemption(), liteLicenceInactive]);
       return withLiteLicenceInactive(
-        json({ isPaid: false, decisionKnown: false }, { status: 200, headers: NO_STORE }),
-        await liteLicenceInactive,
+        json({ isPaid: false, decisionKnown: false, paywallExempt }, { status: 200, headers: NO_STORE }),
+        paywallExempt === true ? null : record,
       );
     }
 
-    const paywallExempt = isLite
-      ? await resolveLitePaywallExemption(env, { cloudId, forgeAppId: LITE_APP_ID, environmentType: payload.environmentType })
-      : undefined;
+    const paywallExempt = await readExemption();
     const [response, record] = await Promise.all([
       resolveSpaceStatus(env, cloudId, accountId, payload.forgeAppId, spaceKey, paywallExempt),
       liteLicenceInactive,

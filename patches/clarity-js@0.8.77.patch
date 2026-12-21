@@ -1,8 +1,36 @@
 diff --git a/build/clarity.js b/build/clarity.js
-index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb104ecfed 100644
+index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..97e9b0e0ac9a46207ecad529e82248270aae74c9 100644
 --- a/build/clarity.js
 +++ b/build/clarity.js
-@@ -691,10 +691,9 @@ function set(variable, value) {
+@@ -242,27 +242,6 @@ function text$1(value, hint, privacy, mangle, type) {
+     }
+     return value;
+ }
+-function url$1(input, electron, truncate) {
+-    if (electron === void 0) { electron = false; }
+-    if (truncate === void 0) { truncate = false; }
+-    var result = input;
+-    // Replace the URL for Electron apps so we don't send back file:/// URL
+-    if (electron) {
+-        result = "https://" /* Data.Constant.HTTPS */ + "Electron" /* Data.Constant.Electron */;
+-    }
+-    else {
+-        var drop_1 = config$2.drop;
+-        if (drop_1 && drop_1.length > 0 && input && input.indexOf("?") > 0) {
+-            var _a = input.split("?"), path = _a[0], query = _a[1];
+-            var swap_1 = "*na*" /* Data.Constant.Dropped */;
+-            result = path + "?" + query.split("&").map(function (p) { return drop_1.some(function (x) { return p.indexOf(x + "=") === 0; }) ? (p.split("=")[0] + "=" + swap_1) : p; }).join("&");
+-        }
+-    }
+-    if (truncate) {
+-        result = result.substring(0, maxUrlLength);
+-    }
+-    return result;
+-}
+ function mangleText(value) {
+     var trimmed = value.trim();
+     if (trimmed.length > 0) {
+@@ -691,10 +670,9 @@ function set(variable, value) {
      var values = typeof value === "string" /* Constant.String */ ? [value] : value;
      log$2(variable, values);
  }
@@ -14,7 +42,7 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
      return __awaiter(this, void 0, void 0, function () {
          var output;
          var _a;
-@@ -704,13 +703,9 @@ function identify(userId, sessionId, pageId, userHint) {
+@@ -704,13 +682,9 @@ function identify(userId, sessionId, pageId, userHint) {
                      _a = {};
                      return [4 /*yield*/, sha256(userId)];
                  case 1:
@@ -29,7 +57,16 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
                      // Log sessionId and pageId if provided
                      if (sessionId) {
                          log$2("sessionId" /* Constant.SessionId */, [sessionId]);
-@@ -3041,7 +3036,6 @@ function num$1(input, scale) {
+@@ -1259,7 +1233,7 @@ function handler$4(event, root, evt) {
+                 reaction: reaction(t),
+                 context: context(a),
+                 text: textInfo.text,
+-                link: a ? a.href : null,
++                link: null,
+                 hash: null,
+                 trust: evt.isTrusted ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */,
+                 isFullText: textInfo.isFullText,
+@@ -3041,7 +3015,6 @@ function num$1(input, scale) {
  var IGNORE_ATTRIBUTES = ["title", "alt", "onload", "onfocus", "onerror", "data-drupal-form-submit-last", "aria-label", "integrity", "crossorigin"];
  var newlineRegex = /[\r\n]+/g;
  function processNode (node, source, timestamp) {
@@ -37,7 +74,7 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
      var child = null;
      // Do not track this change if we are attempting to remove a node before discovering it
      if (source === 2 /* Source.ChildListRemove */ && has$1(node) === false) {
-@@ -3152,9 +3146,6 @@ function processNode (node, source, timestamp) {
+@@ -3152,9 +3125,6 @@ function processNode (node, source, timestamp) {
                      if (key && "content" /* Constant.Content */ in attributes) {
                          var content = attributes["content" /* Constant.Content */];
                          switch (attributes[key]) {
@@ -47,7 +84,7 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
                              case "og:type" /* Constant.ogType */:
                                  log(19 /* Dimension.MetaType */, content);
                                  break;
-@@ -3165,20 +3156,11 @@ function processNode (node, source, timestamp) {
+@@ -3165,20 +3135,11 @@ function processNode (node, source, timestamp) {
                      }
                      break;
                  case "HEAD":
@@ -71,7 +108,89 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
                      break;
                  case "STYLE":
                      var styleData = { tag: tag, attributes: attributes, value: getStyleValue(element) };
-@@ -5260,8 +5242,6 @@ function start$8() {
+@@ -4021,7 +3982,7 @@ function encode$3 (type, ts) {
+                         cTarget = metadata$1(entry.data.target, entry.event, entry.data.text);
+                         tokens = [entry.time, entry.event];
+                         cHash = cTarget.hash ? cTarget.hash.join("." /* Constant.Dot */) : "" /* Constant.Empty */;
+-                        tokens.push(cTarget.id, entry.data.x, entry.data.y, entry.data.eX, entry.data.eY, entry.data.button, entry.data.reaction, entry.data.context, text$1(entry.data.text, "click", cTarget.privacy), url$1(entry.data.link), cHash, entry.data.trust, entry.data.isFullText, entry.data.w, entry.data.h, entry.data.tag, entry.data.class, entry.data.id, entry.data.source);
++                        tokens.push(cTarget.id, entry.data.x, entry.data.y, entry.data.eX, entry.data.eY, entry.data.button, entry.data.reaction, entry.data.context, text$1(entry.data.text, "click", cTarget.privacy), entry.data.link, cHash, entry.data.trust, entry.data.isFullText, entry.data.w, entry.data.h, entry.data.tag, entry.data.class, entry.data.id, entry.data.source);
+                         queue(tokens);
+                         track$2(entry.time, entry.event, cHash, entry.data.x, entry.data.y, entry.data.reaction, entry.data.context);
+                     }
+@@ -4610,21 +4571,11 @@ function response(payload) {
+                     config$2.action(parts[1]);
+                 }
+                 break;
+-            case "EXTRACT" /* Constant.Extract */:
+-                if (parts.length > 1) {
+-                    trigger$2(parts[1]);
+-                }
+-                break;
+             case "SIGNAL" /* Constant.Signal */:
+                 if (parts.length > 1) {
+                     signalsEvent(parts[1]);
+                 }
+                 break;
+-            case "MODULE" /* Constant.Module */:
+-                if (parts.length > 1) {
+-                    event(parts[1]);
+-                }
+-                break;
+             case "SNAPSHOT" /* Constant.Snapshot */:
+                 config$2.lean = false; // Disable lean mode to ensure we can send playback information to server.
+                 break;
+@@ -4637,49 +4588,15 @@ function response(payload) {
+     }
+ }
+
+-var history$3 = {};
+-var data$8;
+-function start$g() {
+-    bind(window, "error", handler);
+-    history$3 = {};
+-}
+-function handler(error) {
+-    var e = error["error"] || error;
+-    // While rare, it's possible for code to fail repeatedly during the lifetime of the same page
+-    // In those cases, we only want to log the failure first few times and not spam logs with redundant information.
+-    if (!(e.message in history$3)) {
+-        history$3[e.message] = 0;
+-    }
+-    if (history$3[e.message]++ >= 5 /* Setting.ScriptErrorLimit */) {
+-        return true;
+-    }
+-    // Send back information only if the handled error has valid information
+-    if (e && e.message) {
+-        data$8 = {
+-            message: e.message,
+-            line: error["lineno"],
+-            column: error["colno"],
+-            stack: e.stack,
+-            source: error["filename"]
+-        };
+-        encode$2(31 /* Event.ScriptError */);
+-    }
+-    return true;
+-}
+-
+ function encode$2 (type) {
+     return __awaiter(this, void 0, void 0, function () {
+         var tokens;
+         return __generator(this, function (_a) {
+             tokens = [time(), type];
+             switch (type) {
+-                case 31 /* Event.ScriptError */:
+-                    tokens.push(data$8.message, data$8.line, data$8.column, data$8.stack, url$1(data$8.source));
+-                    queue(tokens);
+-                    break;
+                 case 33 /* Event.Log */:
+                     if (data$7) {
+-                        tokens.push(data$7.code, data$7.name, data$7.message, data$7.stack, data$7.severity);
++                        tokens.push(data$7.code, null, null, null, data$7.severity);
+                         queue(tokens, false);
+                     }
+                     break;
+@@ -5260,8 +5177,6 @@ function start$8() {
      var ua = navigator && "userAgent" in navigator ? navigator.userAgent : "" /* Constant.Empty */;
      var timezone = (_c = (typeof Intl !== 'undefined' && ((_b = (_a = Intl === null || Intl === void 0 ? void 0 : Intl.DateTimeFormat()) === null || _a === void 0 ? void 0 : _a.resolvedOptions()) === null || _b === void 0 ? void 0 : _b.timeZone))) !== null && _c !== void 0 ? _c : '';
      var timezoneOffset = "" + new Date().getTimezoneOffset();
@@ -80,7 +199,7 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
      electron = ua.indexOf("Electron" /* Constant.Electron */) > 0 ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
      // Populate ids for this page
      var s = session();
-@@ -5273,16 +5253,12 @@ function start$8() {
+@@ -5273,16 +5188,12 @@ function start$8() {
      config$2.upload = config$2.track && typeof config$2.upload === "string" /* Constant.String */ && s.upload && s.upload.length > "https://" /* Constant.HTTPS */.length ? s.upload : config$2.upload;
      // Log page metadata as dimensions
      log(0 /* Dimension.UserAgent */, ua);
@@ -97,7 +216,7 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
      log(34 /* Dimension.Timezone */, timezone);
      log(35 /* Dimension.TimezoneOffset */, timezoneOffset);
      log(38 /* Dimension.GlobalPrivacyControl */, "" + !!(navigator && navigator["globalPrivacyControl"]));
-@@ -5609,7 +5585,6 @@ function envelope(last) {
+@@ -5609,7 +5520,6 @@ function envelope(last) {
      data$1.upload = last && "sendBeacon" in navigator ? 1 /* Upload.Beacon */ : 0 /* Upload.Async */;
      data$1.end = last ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
      data$1.applicationPlatform = 0 /* ApplicationPlatform.WebApp */;
@@ -105,11 +224,74 @@ index 83addc19a314dd385ceb85fae9ea0c3bd73f5684..0d0ab62faf8f71bac5f1b98ca8f9c2eb
      return [
          data$1.version,
          data$1.sequence,
+@@ -5853,7 +5763,6 @@ function restart() {
+
+ function start$4() {
+     start$F();
+-    start$g();
+     start$f();
+ }
+ function stop$4() {
+@@ -6092,7 +6001,6 @@ function process(entries) {
+                 break;
+             case "resource" /* Constant.Resource */:
+                 var name_1 = entry.name;
+-                log(4 /* Dimension.NetworkHosts */, host(name_1));
+                 if (name_1 === config$2.upload || name_1 === config$2.fallback) {
+                     max(28 /* Metric.UploadTime */, entry.duration);
+                 }
+@@ -6132,18 +6040,7 @@ function stop$2() {
+     }
+     observer = null;
+     resetInteractions();
+-    anchorCache = null;
+ }
+-// Cached anchor element for optimal performance & memory management
+-var anchorCache = null;
+-function host(url) {
+-    if (!anchorCache) {
+-        anchorCache = document.createElement("a");
+-    }
+-    anchorCache.href = url;
+-    return anchorCache.host;
+-}
+-
+ function start$1() {
+     reset();
+     start$2();
 diff --git a/build/clarity.module.js b/build/clarity.module.js
-index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0e407c773 100644
+index 4339425d1f0b1950ca18c7933a0d349207ce35eb..d12ed1ea4e0b0b6335b61bc76d601f59f5cf89bb 100644
 --- a/build/clarity.module.js
 +++ b/build/clarity.module.js
-@@ -689,10 +689,9 @@ function set(variable, value) {
+@@ -240,27 +240,6 @@ function text$1(value, hint, privacy, mangle, type) {
+     }
+     return value;
+ }
+-function url$1(input, electron, truncate) {
+-    if (electron === void 0) { electron = false; }
+-    if (truncate === void 0) { truncate = false; }
+-    var result = input;
+-    // Replace the URL for Electron apps so we don't send back file:/// URL
+-    if (electron) {
+-        result = "https://" /* Data.Constant.HTTPS */ + "Electron" /* Data.Constant.Electron */;
+-    }
+-    else {
+-        var drop_1 = config$2.drop;
+-        if (drop_1 && drop_1.length > 0 && input && input.indexOf("?") > 0) {
+-            var _a = input.split("?"), path = _a[0], query = _a[1];
+-            var swap_1 = "*na*" /* Data.Constant.Dropped */;
+-            result = path + "?" + query.split("&").map(function (p) { return drop_1.some(function (x) { return p.indexOf(x + "=") === 0; }) ? (p.split("=")[0] + "=" + swap_1) : p; }).join("&");
+-        }
+-    }
+-    if (truncate) {
+-        result = result.substring(0, maxUrlLength);
+-    }
+-    return result;
+-}
+ function mangleText(value) {
+     var trimmed = value.trim();
+     if (trimmed.length > 0) {
+@@ -689,10 +668,9 @@ function set(variable, value) {
      var values = typeof value === "string" /* Constant.String */ ? [value] : value;
      log$2(variable, values);
  }
@@ -121,7 +303,7 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
      return __awaiter(this, void 0, void 0, function () {
          var output;
          var _a;
-@@ -702,13 +701,9 @@ function identify(userId, sessionId, pageId, userHint) {
+@@ -702,13 +680,9 @@ function identify(userId, sessionId, pageId, userHint) {
                      _a = {};
                      return [4 /*yield*/, sha256(userId)];
                  case 1:
@@ -136,7 +318,16 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
                      // Log sessionId and pageId if provided
                      if (sessionId) {
                          log$2("sessionId" /* Constant.SessionId */, [sessionId]);
-@@ -3039,7 +3034,6 @@ function num$1(input, scale) {
+@@ -1257,7 +1231,7 @@ function handler$4(event, root, evt) {
+                 reaction: reaction(t),
+                 context: context(a),
+                 text: textInfo.text,
+-                link: a ? a.href : null,
++                link: null,
+                 hash: null,
+                 trust: evt.isTrusted ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */,
+                 isFullText: textInfo.isFullText,
+@@ -3039,7 +3013,6 @@ function num$1(input, scale) {
  var IGNORE_ATTRIBUTES = ["title", "alt", "onload", "onfocus", "onerror", "data-drupal-form-submit-last", "aria-label", "integrity", "crossorigin"];
  var newlineRegex = /[\r\n]+/g;
  function processNode (node, source, timestamp) {
@@ -144,7 +335,7 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
      var child = null;
      // Do not track this change if we are attempting to remove a node before discovering it
      if (source === 2 /* Source.ChildListRemove */ && has$1(node) === false) {
-@@ -3150,9 +3144,6 @@ function processNode (node, source, timestamp) {
+@@ -3150,9 +3123,6 @@ function processNode (node, source, timestamp) {
                      if (key && "content" /* Constant.Content */ in attributes) {
                          var content = attributes["content" /* Constant.Content */];
                          switch (attributes[key]) {
@@ -154,7 +345,7 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
                              case "og:type" /* Constant.ogType */:
                                  log(19 /* Dimension.MetaType */, content);
                                  break;
-@@ -3163,20 +3154,11 @@ function processNode (node, source, timestamp) {
+@@ -3163,20 +3133,11 @@ function processNode (node, source, timestamp) {
                      }
                      break;
                  case "HEAD":
@@ -178,7 +369,89 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
                      break;
                  case "STYLE":
                      var styleData = { tag: tag, attributes: attributes, value: getStyleValue(element) };
-@@ -5258,8 +5240,6 @@ function start$8() {
+@@ -4019,7 +3980,7 @@ function encode$3 (type, ts) {
+                         cTarget = metadata$1(entry.data.target, entry.event, entry.data.text);
+                         tokens = [entry.time, entry.event];
+                         cHash = cTarget.hash ? cTarget.hash.join("." /* Constant.Dot */) : "" /* Constant.Empty */;
+-                        tokens.push(cTarget.id, entry.data.x, entry.data.y, entry.data.eX, entry.data.eY, entry.data.button, entry.data.reaction, entry.data.context, text$1(entry.data.text, "click", cTarget.privacy), url$1(entry.data.link), cHash, entry.data.trust, entry.data.isFullText, entry.data.w, entry.data.h, entry.data.tag, entry.data.class, entry.data.id, entry.data.source);
++                        tokens.push(cTarget.id, entry.data.x, entry.data.y, entry.data.eX, entry.data.eY, entry.data.button, entry.data.reaction, entry.data.context, text$1(entry.data.text, "click", cTarget.privacy), entry.data.link, cHash, entry.data.trust, entry.data.isFullText, entry.data.w, entry.data.h, entry.data.tag, entry.data.class, entry.data.id, entry.data.source);
+                         queue(tokens);
+                         track$2(entry.time, entry.event, cHash, entry.data.x, entry.data.y, entry.data.reaction, entry.data.context);
+                     }
+@@ -4608,21 +4569,11 @@ function response(payload) {
+                     config$2.action(parts[1]);
+                 }
+                 break;
+-            case "EXTRACT" /* Constant.Extract */:
+-                if (parts.length > 1) {
+-                    trigger$2(parts[1]);
+-                }
+-                break;
+             case "SIGNAL" /* Constant.Signal */:
+                 if (parts.length > 1) {
+                     signalsEvent(parts[1]);
+                 }
+                 break;
+-            case "MODULE" /* Constant.Module */:
+-                if (parts.length > 1) {
+-                    event(parts[1]);
+-                }
+-                break;
+             case "SNAPSHOT" /* Constant.Snapshot */:
+                 config$2.lean = false; // Disable lean mode to ensure we can send playback information to server.
+                 break;
+@@ -4635,49 +4586,15 @@ function response(payload) {
+     }
+ }
+
+-var history$3 = {};
+-var data$8;
+-function start$g() {
+-    bind(window, "error", handler);
+-    history$3 = {};
+-}
+-function handler(error) {
+-    var e = error["error"] || error;
+-    // While rare, it's possible for code to fail repeatedly during the lifetime of the same page
+-    // In those cases, we only want to log the failure first few times and not spam logs with redundant information.
+-    if (!(e.message in history$3)) {
+-        history$3[e.message] = 0;
+-    }
+-    if (history$3[e.message]++ >= 5 /* Setting.ScriptErrorLimit */) {
+-        return true;
+-    }
+-    // Send back information only if the handled error has valid information
+-    if (e && e.message) {
+-        data$8 = {
+-            message: e.message,
+-            line: error["lineno"],
+-            column: error["colno"],
+-            stack: e.stack,
+-            source: error["filename"]
+-        };
+-        encode$2(31 /* Event.ScriptError */);
+-    }
+-    return true;
+-}
+-
+ function encode$2 (type) {
+     return __awaiter(this, void 0, void 0, function () {
+         var tokens;
+         return __generator(this, function (_a) {
+             tokens = [time(), type];
+             switch (type) {
+-                case 31 /* Event.ScriptError */:
+-                    tokens.push(data$8.message, data$8.line, data$8.column, data$8.stack, url$1(data$8.source));
+-                    queue(tokens);
+-                    break;
+                 case 33 /* Event.Log */:
+                     if (data$7) {
+-                        tokens.push(data$7.code, data$7.name, data$7.message, data$7.stack, data$7.severity);
++                        tokens.push(data$7.code, null, null, null, data$7.severity);
+                         queue(tokens, false);
+                     }
+                     break;
+@@ -5258,8 +5175,6 @@ function start$8() {
      var ua = navigator && "userAgent" in navigator ? navigator.userAgent : "" /* Constant.Empty */;
      var timezone = (_c = (typeof Intl !== 'undefined' && ((_b = (_a = Intl === null || Intl === void 0 ? void 0 : Intl.DateTimeFormat()) === null || _a === void 0 ? void 0 : _a.resolvedOptions()) === null || _b === void 0 ? void 0 : _b.timeZone))) !== null && _c !== void 0 ? _c : '';
      var timezoneOffset = "" + new Date().getTimezoneOffset();
@@ -187,7 +460,7 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
      electron = ua.indexOf("Electron" /* Constant.Electron */) > 0 ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
      // Populate ids for this page
      var s = session();
-@@ -5271,16 +5251,12 @@ function start$8() {
+@@ -5271,16 +5186,12 @@ function start$8() {
      config$2.upload = config$2.track && typeof config$2.upload === "string" /* Constant.String */ && s.upload && s.upload.length > "https://" /* Constant.HTTPS */.length ? s.upload : config$2.upload;
      // Log page metadata as dimensions
      log(0 /* Dimension.UserAgent */, ua);
@@ -204,7 +477,7 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
      log(34 /* Dimension.Timezone */, timezone);
      log(35 /* Dimension.TimezoneOffset */, timezoneOffset);
      log(38 /* Dimension.GlobalPrivacyControl */, "" + !!(navigator && navigator["globalPrivacyControl"]));
-@@ -5607,7 +5583,6 @@ function envelope(last) {
+@@ -5607,7 +5518,6 @@ function envelope(last) {
      data$1.upload = last && "sendBeacon" in navigator ? 1 /* Upload.Beacon */ : 0 /* Upload.Async */;
      data$1.end = last ? 1 /* BooleanFlag.True */ : 0 /* BooleanFlag.False */;
      data$1.applicationPlatform = 0 /* ApplicationPlatform.WebApp */;
@@ -212,3 +485,38 @@ index 4339425d1f0b1950ca18c7933a0d349207ce35eb..e251ab7f74e055af1b88295537cc83e0
      return [
          data$1.version,
          data$1.sequence,
+@@ -5851,7 +5761,6 @@ function restart() {
+
+ function start$4() {
+     start$F();
+-    start$g();
+     start$f();
+ }
+ function stop$4() {
+@@ -6090,7 +5999,6 @@ function process(entries) {
+                 break;
+             case "resource" /* Constant.Resource */:
+                 var name_1 = entry.name;
+-                log(4 /* Dimension.NetworkHosts */, host(name_1));
+                 if (name_1 === config$2.upload || name_1 === config$2.fallback) {
+                     max(28 /* Metric.UploadTime */, entry.duration);
+                 }
+@@ -6130,18 +6038,7 @@ function stop$2() {
+     }
+     observer = null;
+     resetInteractions();
+-    anchorCache = null;
+ }
+-// Cached anchor element for optimal performance & memory management
+-var anchorCache = null;
+-function host(url) {
+-    if (!anchorCache) {
+-        anchorCache = document.createElement("a");
+-    }
+-    anchorCache.href = url;
+-    return anchorCache.host;
+-}
+-
+ function start$1() {
+     reset();
+     start$2();

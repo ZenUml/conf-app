@@ -359,11 +359,11 @@ class NewCustomersRegression(unittest.TestCase):
     def test_refresh_uses_only_forge_and_marketplace_even_when_mixpanel_times_out(self):
         from sources import mpapi
 
-        pairs = [seen(f"current-{i}.atlassian.net", "2026-12-18T03:00:00Z") for i in range(4)]
-        pairs += [seen(f"earlier-{i}.atlassian.net", "2026-12-11T03:00:00Z") for i in range(2)]
+        pairs = [seen(f"example-current-{i}.atlassian.net", "2026-12-18T03:00:00Z") for i in range(4)]
+        pairs += [seen(f"example-earlier-{i}.atlassian.net", "2026-12-11T03:00:00Z") for i in range(2)]
         now = dt.datetime(2026, 12, 21, 17, tzinfo=SYDNEY)
-        records = [lic("current-0.atlassian.net"),
-                   lic("earlier-0.atlassian.net", FULL, kind="COMMERCIAL", status="inactive")]
+        records = [lic("example-current-0.atlassian.net"),
+                   lic("example-earlier-0.atlassian.net", FULL, kind="COMMERCIAL", status="inactive")]
         with mock.patch.object(mpapi, "export", side_effect=TimeoutError("The read operation timed out")) as export:
             out = sites.fetch(forge=forge(*pairs), licenses=lambda: records, now=now)
         export.assert_not_called()

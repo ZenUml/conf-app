@@ -69,6 +69,55 @@ describe('CodeDiff', () => {
     wrapper.unmount()
   })
 
+  it('aligns short repair markers with their rows without showing an unusable thumb', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'old\nkeep\nend', repairedCode: 'new\nkeep\nfixed', previewActive: true,
+    } })
+    const pane = wrapper.get<HTMLElement>('[data-testid="code-diff-right-pane"]')
+    setMetrics(pane.element, { clientHeight: 480, scrollHeight: 480 })
+    Object.defineProperties(pane.get('.code-row').element, { offsetHeight: { value: 28 }, offsetTop: { value: 12 } })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false })
+    await flushPromises()
+    const marks = wrapper.findAll<HTMLElement>('.change-marker-button')
+    expect(marks.map(mark => mark.attributes('aria-label'))).toEqual(['Line 1 · Modified', 'Line 3 · Modified'])
+    expect(marks[0].element.style.top).toBe('12px')
+    expect(wrapper.find('.minimap-viewport').exists()).toBe(false)
+    await marks[1].trigger('click')
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(wrapper.emitted('navigate')).toEqual([[1]])
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    await wrapper.setProps({ previewActive: true })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false, repairedCode: 'old\nkeep\nend' })
+    await flushPromises()
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('jumps to a repair block in both panes and scrolls the rail by the repair row height', async () => {
+    const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
+    const after = [...before]
+    after[0] = 'changed'
+    after[35] = 'fixed'
+    const wrapper = mount(CodeDiff, { props: { originalCode: before.join('\n'), repairedCode: after.join('\n') } })
+    const panes = wrapper.findAll<HTMLElement>('.code-pane')
+    for (const pane of panes) {
+      setMetrics(pane.element, { clientHeight: 400, scrollHeight: 2040 })
+      Object.defineProperties(pane.findAll('.code-row')[35].element, { offsetTop: { value: 992 }, offsetHeight: { value: 28 } })
+    }
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    await wrapper.get('[aria-label="Line 36 · Modified"]').trigger('click')
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([806, 806])
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    await wrapper.get('.minimap').trigger('wheel', { deltaMode: 1, deltaY: 1 })
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([834, 834])
+    expect(wrapper.find('.row-action').exists()).toBe(false)
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('maps changed blocks to the right source lines and centers both panes without applying anything', async () => {
     const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
     const after = [...before]

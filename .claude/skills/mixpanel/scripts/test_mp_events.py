@@ -123,7 +123,34 @@ class DatesAndRequests(unittest.TestCase):
                                           "MIXPANEL_API_SECRET": "also fake"}), patch.object(sys, "stderr", StringIO()):
             self.assertEqual(mp.main(), 1)
             opener.assert_not_called()
-            self.assertEqual(sys.stderr.getvalue(), "Keychain denied\n")
+            self.assertEqual(sys.stderr.getvalue(), "DATA_MISSING [credentials] Keychain denied\n")
+
+
+    def test_count_distinguishes_failure_from_successful_empty_export(self):
+        argv = ["mp_query.py", "count", "--event", "synthetic", "--start", "2026-12-08",
+                "--end", "2026-12-08", "--format", "json"]
+        for response, label in (
+            (mp.HTTPError("private", 401, "private", {}, BytesIO()), "HTTP 401"),
+            (mp.HTTPError("private", 403, "private", {}, BytesIO()), "HTTP 403"),
+            (mp.HTTPError("private", 429, "private", {}, BytesIO()), "HTTP 429"),
+            (mp.URLError("private"), "URLError"),
+            (BytesIO(b"private"), "Invalid Raw Export JSON"),
+            (raw_response([]), None),
+        ):
+            with self.subTest(label=label), patch.object(sys, "argv", argv), \
+                    patch.object(mp, "credentials", return_value=("synthetic", "fake")), \
+                    patch.object(mp, "get", side_effect=[response]), \
+                    patch.object(sys, "stderr", StringIO()), redirect_stdout(StringIO()) as out:
+                status = mp.main()
+                if label:
+                    self.assertEqual(status, 1)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn(label, sys.stderr.getvalue())
+                    self.assertNotIn("private", sys.stderr.getvalue())
+                else:
+                    self.assertEqual(status, 0)
+                    self.assertEqual(json.loads(out.getvalue())["count"], 0)
+                    self.assertEqual(sys.stderr.getvalue(), "")
 
 
 class NormalizationAndAudit(unittest.TestCase):

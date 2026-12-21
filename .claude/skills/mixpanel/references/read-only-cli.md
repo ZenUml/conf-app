@@ -47,7 +47,12 @@ Owner handoff via 任盈盈:
    the role and Keychain retrieval are verified, run one bounded Raw read and one
    Query read with a known populated event. The Raw probe discards row contents.
    A scheduler that runs while the login keychain is locked still needs its own
-   verification. A failed retrieval exits nonzero.
+   verification. A failed retrieval writes `DATA_MISSING [credentials]` to stderr and exits 1.
+Report missing data and stop. Never substitute zero or retry with another identity.
+HTTP errors include the status code. Transport failures include the exception type.
+Malformed or incomplete responses also exit nonzero. Discard any partial stream.
+Only a successful `count` (exit 0) with an explicit count of 0 establishes zero
+matching rows for that request. Check the event and filters before using it as a KPI.
 
 ```bash
 env -i HOME="$HOME" PATH=/usr/bin:/bin /usr/bin/python3 -B "$MP" auth-status </dev/null

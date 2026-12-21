@@ -110,8 +110,15 @@ def get(args, mode, params, auth):
         Request(url, headers=headers, method="GET"), timeout=180)
 
 
+def required_credentials():
+    try:
+        return credentials()
+    except (RuntimeError, OSError) as exc:
+        raise RuntimeError(f"DATA_MISSING [credentials] {exc}") from None
+
+
 def auth_header():
-    username, secret = credentials()
+    username, secret = required_credentials()
     return "Basic " + base64.b64encode(f"{username}:{secret}".encode()).decode("ascii")
 
 
@@ -322,7 +329,7 @@ def main():
     args = parser().parse_args()
     try:
         if args.command == "auth-status":
-            credentials()
+            required_credentials()
             print("SA_Local_Query: noninteractive Keychain read OK (role and API unverified).")
             return 0
         if args.command == "query":

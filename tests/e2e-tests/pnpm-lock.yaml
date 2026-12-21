@@ -15,6 +15,12 @@ importers:
       '@playwright/test':
         specifier: ^1.59.1
         version: 1.59.1
+      clarity-decode:
+        specifier: 0.8.77
+        version: 0.8.77
+      clarity-visualize:
+        specifier: 0.8.77
+        version: 0.8.77
       dotenv:
         specifier: ^16.6.1
         version: 16.6.1
@@ -29,6 +35,15 @@ packages:
     resolution: {integrity: sha512-PG6q63nQg5c9rIi4/Z5lR5IVF7yU5MqmKaPOe0HSc0O2cX1fPi96sUQu5j7eo4gKCkB2AnNGoWt7y4/Xx3Kcqg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  clarity-decode@0.8.77:
+    resolution: {integrity: sha512-rf0CDasxuI67SRQ0N44J8te1aAu1hmO3iPDatRIQrKzISZuEkjukg557ByhAdFRKZPbNev1lxFTZTqj2jmAE4w==}
+
+  clarity-js@0.8.78:
+    resolution: {integrity: sha512-XVvMUX1NvtWpmiaeJ0UAmeaqiw6gcAr8Mrrw2wu+IqVag0CBY9J2BrzX0j4Rm+WGIgAWYve9CPel17JqVNOnbw==}
+
+  clarity-visualize@0.8.77:
+    resolution: {integrity: sha512-CN4HXa7ea93V1CEhxCDuzaPnmZo8hdPwIj6lTTQ1moYPePN/5temlB/+nUOZmCl0Fzq+MO9GaEOsymde6cdF1Q==}
 
   dotenv@16.6.1:
     resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
@@ -59,6 +74,16 @@ snapshots:
   '@playwright/test@1.59.1':
     dependencies:
       playwright: 1.59.1
+
+  clarity-decode@0.8.77:
+    dependencies:
+      clarity-js: 0.8.78
+
+  clarity-js@0.8.78: {}
+
+  clarity-visualize@0.8.77:
+    dependencies:
+      clarity-decode: 0.8.77
 
   dotenv@16.6.1: {}
 

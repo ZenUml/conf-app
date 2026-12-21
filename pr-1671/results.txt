@@ -1,0 +1,48 @@
+ Test Files  682 passed | 1 skipped (683)
+      Tests  12267 passed | 3 skipped (12270)
+   Duration  104.17s (transform 14.98s, setup 8.38s, collect 39.14s, tests 336.82s, environment 3.91s, prepare 1.41s)
+Type errors: 618 now, 708 in the baseline.
+No file has more type errors than the baseline.
+before idle Syntax error AI Repair Copy error Copy for AI Parse error on line 7: Expected ':' after Database.
+before failed Syntax error AI Repair Copy error Copy for AI Parse error on line 7: Expected ':' after Database. Couldn’t prepare a fix. You can try AI Repair or continue editing.
+before ready Syntax error A fix is ready to preview Copy error Copy for AI Parse error on line 7: Expected ':' after Database.
+before changes Syntax error A fix is ready to preview Copy error Copy for AI Parse error on line 7: Expected ':' after Database.
+after idle Syntax error · Line 7 Expected ':' after Database. AI Repair Auto repair Copy error Copy for AI
+after failed Syntax error · Line 7 Expected ':' after Database. Couldn’t prepare a fix Retry Dismiss Auto repair Copy error Copy for AI
+after dismissed Syntax error · Line 7 Expected ':' after Database. AI Repair Auto repair Copy error Copy for AI
+after compact Couldn’t prepare a fix Retry Dismiss
+after restored 
+retry recovered
+after ready Syntax error · Line 7 Expected ':' after Database. AI fix ready Preview AI Repair preview Database API User Database API User Order processing Place order Save order Order saved
+after preview Syntax error · Line 7 Expected ':' after Database. AI fix ready Preview View changes Apply fix Dismiss Copy error Copy for AI
+after changes Syntax error · Line 7 Expected ':' after Database. AI fix ready Preview View changes Apply fix Dismiss Copy error Copy for AI
+preview, switch, apply, undo verified
+
+Forge Tunnel on Diagramly, 93b25580e, existing Sequence editor.
+Test code A->B.request() {
+Focused excerpts from live UI snapshots at 1440 × 900 and 1728 × 1117
+  Syntax error · Line 1
+  Couldn’t prepare a fix
+  button "Retry"
+  button "Dismiss"
+  switch "Auto repair" [checked]
+After pressing Enter on Dismiss
+  Syntax error · Line 1
+  button "AI Repair" [active]
+  switch "Auto repair" [checked]
+Minimize while failed and press Enter on Dismiss
+  button "Show error details" [active]
+Successful job in the same editor, first opened at 1440 × 900
+  AI fix ready
+  button "Preview"
+  region "AI Repair preview" (272 × 196)
+  button "View changes"
+  button "Apply fix"
+Preview → View changes → Preview at both desktop sizes
+  dialog "AI Repair preview", Preview [pressed]
+  dialog "Review changes", View changes [pressed], Original code, Repaired code
+  dialog "AI Repair preview", Preview [pressed]
+Mixpanel HTTP 200, matching repair_session_id on ai_repair_requested,
+ai_repair_failed and ai_repair_failure_dismissed. error_bar_minimized was false.
+Failed jobs used a temporary network block in the verification tab. Successful job was live.
+No publishing or changes to the saved diagram.

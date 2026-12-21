@@ -1,11 +1,12 @@
 import { OkResponse, response } from "./OkResponse";
-import { mixpanelTrack } from "./service/mixpanelService";
 import { captureError } from "./utils/sentry";
 import { getAuthorizationHeader } from "./utils/requestUtils";
 import { validateContextToken } from "./utils/authenticate";
 import { ForgeUserBehaviorEventBody, mapForgeUserBehaviorEvent } from "./service/forgeUserBehavior";
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain, upsertAtlassianInstance } from "./utils/dbUtils";
 import { normalizeMappedAnalyticsEvent, recordAnalyticsEvent } from "./utils/analytics";
+import { MACRO_DASHBOARD_EVENTS } from "../src/lib/macroDashboardEvents";
+import { ingestMacroDashboardEvent } from "./service/macroDashboardIngest";
 import { D1Database } from "@cloudflare/workers-types";
 
 interface Env {
@@ -44,6 +45,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     return response(405, "Method Not Allowed");
   }
 
+  const receivedAt = new Date().toISOString();
   try {
     const jwt = getAuthorizationHeader(request);
     if (!jwt) {
@@ -57,7 +59,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     }
 
     const forgeContext = await validateContextToken(jwt, allowedForgeAppIds);
-    const body = await request.json() as ForgeUserBehaviorEventBody;
+    const body = await request.json() as ForgeUserBehaviorEventBody & { idempotencyKey?: unknown };
+    const dashboardEvent = MACRO_DASHBOARD_EVENTS.find((name) => name === body.eventType);
+    if (dashboardEvent) {
+      return await ingestMacroDashboardEvent(env.DB, forgeContext, dashboardEvent, body.idempotencyKey, receivedAt);
+    }
+    if (body.eventType !== "app_first_seen" && body.eventType !== "avi:confluence:updated:page") {
+      return OkResponse({ ignored: true });
+    }
 
     // M1 kill switch — before the upsert and the mapper, after auth. The
     // client treats { disabled: true } as success-for-throttle (writes its
@@ -100,8 +109,6 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     const canonicalEvent = normalizeMappedAnalyticsEvent(analyticsEvent as unknown as Record<string, unknown>, 'forge');
     recordAnalyticsEvent({ waitUntil }, env, canonicalEvent, analyticsEvent as unknown as Record<string, unknown>);
 
-    // Comment out the actual Mixpanel tracking for now to avoid sending data which incur costs during testing. We can enable it once we're ready to track real events.
-    // waitUntil(mixpanelTrack(analyticsEvent, MIXPANEL_TOKEN_FORGE_USER_BEHAVIOUR));
     return OkResponse();
   } catch (error) {
     console.error("Error in forge-user-behavior:", error);

@@ -335,6 +335,8 @@
 
 **契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
 
+**New Customers 看板采集**：正文成功创建或更新，以及作者后台同步实际写入后，异步记录 D1 事件。Embed 选择已有文档时，以宏配置提交成功计一次保存。该记录使用独立的 Forge Remote 调用。保存流程和 Mixpanel 事件照常执行。现场验证见 PR。
+
 本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`；受 Forge 开关 `local-first-sync-enabled` 控制，关闭时等于发布 2；读取带标记宏和同步已存在副本的代码不受开关控制，决定见 ADR-0013 5.8）：
 - 写正文的短暂失败（裸 `Not Found` + 宿主页不可达、429、5xx、网络失败、bridge 超时）静默重试 3 次（2/4/8 s，约 15 s），只显示 `Publishing…`；4xx 校验错误不重试。
 - 仍失败时 Publish 照样生效：先同步写本地副本（`zenuml.sync.<cloudId>.dk:<draftKey>` 或 `cc:<contentId>`，记录作者 accountId 和基线版本）并读回，再提交宏（新建：`view.submit({draftKey})`，不写 id、不写 uuid；不可提交的界面：`view.close()`），提交之后不再做事。只有本地副本写不进去才不关闭并打断（P3，ADR-0013 5.9 P3a：编辑器顶部的持续提示 "Not saved anywhere yet"，Publish again / Copy code / Keep editing）。宏配置已指向内容（副本或旧 uuid 宏）时不会改写成带标记的宏（会让其他人看到的内容消失，P4），编辑器保持打开并显示中性一行。每次创建前都按 draftKey 查找；查找失败或找到不同内容时不盲目创建，而是提交宏、保留本地副本，由后台同步解决（Publish 从不被拒绝）。查找失败时查看器显示加载失败并重试，不当作“没找到”。冲突是独立状态（tooltip “Newer version on Confluence” / “Someone published this diagram after your change. Open it to keep yours or theirs.”），打开编辑器时左下角的冲突提示用 Use my changes / Keep published / Not now（ADR-0013 5.9 C1、C2），提供副本时不覆盖正在输入的草稿。后台写回前重新读副本，副本已更新就不动它（superseded）。未绑定宏的备份 PNG 以找到的内容 id 命名，导出在宿主页按 draftKey 查找。探测证明缺 "Add attachments" 权限（E1）时同样提交并关闭，状态 Failed。其他 4xx（400、403、413、422、容器不存在的 404）是拒绝（E2）：不提交，编辑器保持打开，显示 Refused 提示 "Confluence didn't accept this version"（Copy code / Send feedback / Keep editing；草稿写不进去时改为 P3a）；后台遇到这类回答时状态 Refused，tooltip "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback."，不再重试（ADR-0013 5.9 R1、R2）。Graph 编辑器没有代码面板，提示里没有 Copy code。byline 编辑器没有宏可提交：保持打开，显示发布 2 的中性一行。
@@ -1143,6 +1145,8 @@
 **交互面**：`inline-viewer` A。
 
 **契约与边界**：事件不是渲染成功证明；OpenAPI 内容失败也可上报，时序需等内容加载结算。Graph／OpenAPI 的 fetch_ms 归实际读取方，正文读取与异步 PNG 附件工作分开。现有测试检查一次事件、product_type、duration_ms、fetch_ms 及 custom_content_fetch_ms，不等于检查图像可见。这里只登记已追踪的内联宿主，其他宿主不因引用同一个 helper 自动扩列。非空 Mermaid／Draw.io 内联图在首个可测布局时记录 `initial_scale_ratio`（1 = 原尺寸），不含后续缩放或全屏、嵌入、编辑预览，不改抽样。
+
+**New Customers 看板采集**：在 Mixpanel 重复浏览抽样之前，按浏览器、站点、宏实例和 Sydney 日领取一次 D1 浏览上报。服务端用已验证的 FIT 归因，按服务端 UTC 接收时间写入。浏览器渲染和保存无须等待采集。测试覆盖 Sydney 日切、允许事件、身份归因和幂等；线上覆盖以 [只读接口与水位](docs/analytics/macro-dashboard.md) 为准。
 
 **SDK 加载边界**：所有 Mixpanel 调用都经 `mixpanelClient.ts` 的唯一 SDK 实例（async-modules 加载器，不含回放录制器）；`trackAnalyticsEvent.ts` 与旧版 `window.ts` 两处 `mixpanel.init` 共用它。改动这层（SDK 入口、init 配置）时，iframe 启动由 `@smoke` 覆盖，事件经 SDK 发出由本 Feature 的 `fetch-phase-telemetry.spec.ts` 覆盖（PR #1265 的选择依据）。会话回放录制器改为在录制开始时才以同源 `<script>` 加载（`recorder_src`）：这条按需加载路径（如 `feedback-report` × `feedback-dialog` 强制录制）没有注册的 E2E 覆盖，只在 lite-stg 手动验证过（2026-11-21：录制器 200、无 CSP 报错、`/record` 上传 200）。
 

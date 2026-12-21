@@ -4,8 +4,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { measureCacheState, trackRenderTime } from "./trackRenderTime";
 import { trackAnalyticsEvent } from "./trackAnalyticsEvent";
 import { getRenderIdentity } from "./renderIdentity";
+import { callRemote } from "@/utils/requestUtil";
 import forgeGlobal from "@/model/globals/forgeGlobal";
 import { setDiagramFontState, _resetDiagramFontStateForTesting } from "@/utils/fonts/diagramFontState";
+
+vi.mock("@/utils/requestUtil", () => ({ callRemote: vi.fn(async () => "OK") }));
 
 vi.mock("./trackAnalyticsEvent", () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -411,7 +414,39 @@ describe("trackRenderTime view_of_day", () => {
   afterEach(() => {
     delete (window as { __macroLoadStart?: number }).__macroLoadStart;
     forgeGlobal.forgeContext = originalContext;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("captures one D1 view per Sydney day, site and macro before Mixpanel repeat sampling", async () => {
+    vi.stubGlobal("navigator", { locks: { request: async (_key: string, claim: () => boolean) => claim() } });
+    const now = vi.mocked(Date.now);
+    now.mockReturnValue(Date.parse("2026-12-20T12:59:59Z"));
+    const render = async (cloudId: string, localId: string, display = true) => {
+      forgeGlobal.forgeContext = { ...originalContext, cloudId, localId };
+      trackRenderTime("mermaid", display);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    await render("site-a", "macro-a");
+    await render("site-a", "macro-a", false);
+    await render("site-a", "macro-b");
+    await render("site-b", "macro-a");
+    expect(callRemote).toHaveBeenCalledTimes(3);
+    vi.mocked(trackAnalyticsEvent).mockClear();
+
+    // In December Sydney crosses midnight at 13:00 UTC. UTC remains unchanged.
+    now.mockReturnValue(Date.parse("2026-12-20T13:00:00Z"));
+    await render("site-a", "macro-a");
+    await render("site-a", "macro-a");
+    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+    expect(callRemote).toHaveBeenCalledTimes(4);
+    const calls = vi.mocked(callRemote).mock.calls;
+    expect(calls[3]).toEqual([
+      "/forge-user-behavior", "POST",
+      { eventType: "macro_viewed", idempotencyKey: expect.any(String) },
+    ]);
+    expect(calls[3][2].idempotencyKey).not.toBe(calls[0][2].idempotencyKey);
   });
 
   it("sends the first render of the day unsampled, marked first", () => {

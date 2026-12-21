@@ -98,6 +98,32 @@ describe('Editor', () => {
     expect(view.state.doc.toString()).toBe('saved')
   })
 
+  it('isolates undo on tab switches and forgets only discarded buffers', async () => {
+    store.commit('updateCode2', 'first')
+    store.commit('updateMermaidCode', 'saved')
+    const wrapper = shallowMount(Editor, { global: { plugins: [store] } })
+    const view = (wrapper.vm as any).cmView
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(undo(view)).toBe(false)
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    await nextTick()
+    store.commit('restoreReviewedChanges', { mermaidCode: 'saved' })
+    expect(undo(view)).toBe(true)
+    expect(store.state.diagram.code).toBe('first')
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(view.state.doc.toString()).toBe('saved')
+    expect(undo(view)).toBe(false)
+    view.dispatch({ changes: { from: 5, insert: ' again' } })
+    store.commit('restoreReviewedChanges', { mermaidCode: 'saved' })
+    await nextTick()
+    expect(undo(view)).toBe(false)
+    expect(view.state.doc.toString()).toBe('saved')
+  })
+
   it('updates the visible source after review without recreating a missing buffer', async () => {
     store.commit('updateDiagramType', DiagramType.Markdown)
     store.commit('updateMarkdownCode', '# Draft')
@@ -107,6 +133,7 @@ describe('Editor', () => {
     store.commit('restoreReviewedChanges', { markdownCode: undefined })
     await nextTick()
     expect(view.state.doc.toString()).toBe('')
+    expect(undo(view)).toBe(false)
     expect(store.state.diagram.markdownCode).toBeUndefined()
     expect(store.state.diagram.diagramType).toBe(DiagramType.Markdown)
 

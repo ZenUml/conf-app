@@ -174,7 +174,6 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
     await expect(confirm).toHaveCount(0);
     await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// review-first');
     await expect(right).toContainText('// review-last');
-    await expect(review.getByTestId('code-diff-minimap-track')).toBeHidden();
 
     await test.step('preview two selected lines, toggle one, then cancel without writing', async () => {
       const first = undo('// review-first');
@@ -224,6 +223,9 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
       await editMermaid();
       await entry.click();
       await expect(review.getByRole('tab', { name: /Mermaid/ })).toHaveAttribute('aria-selected', 'true');
+
+      // Only the short Mermaid example fits without scrolling.
+      await expect(review.getByTestId('code-diff-minimap-track')).toBeHidden();
 
       const discard = review.getByTestId('discard-changes');
       const currentType = frame.locator('input[type="radio"][value="current_type"]');

@@ -84,6 +84,23 @@ describe('forge-page-capture onRequest', () => {
     await expect(check.json()).resolves.toEqual({ allowed: false });
   });
 
+  it.each([undefined, '', ' \t\n', ' , '])('rejects authenticated POST without reading the body when the list is %j', async (allowlist) => {
+    const env = { ...makeEnv(), PAGE_CAPTURE_ALLOWED_DOMAINS: allowlist };
+    if (allowlist === undefined) delete env.PAGE_CAPTURE_ALLOWED_DOMAINS;
+    const request = makeRequest(makePayload());
+    const parseBody = vi.spyOn(request, 'json');
+
+    const result = await onRequest({ request, env } as any);
+
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toEqual({ stored: false, reason: 'domain_not_allowed' });
+    expect(request.bodyUsed).toBe(false);
+    expect(parseBody).not.toHaveBeenCalled();
+    expect(env.DB.prepare).not.toHaveBeenCalled();
+    expect(env.EVENT_BUCKET.head).not.toHaveBeenCalled();
+    expect(env.EVENT_BUCKET.put).not.toHaveBeenCalled();
+  });
+
   it('denies check and storage when the site lookup fails', async () => {
     const env = makeEnv();
     env.DB.prepare.mockImplementation(() => { throw new Error('lookup unavailable'); });

@@ -1,0 +1,9 @@
+host_close welcome_shown undefined []
+host_close welcome_dismissed host_close []
+host_close count 1
+close_button welcome_shown undefined []
+close_button welcome_dismissed close_button []
+close_button count 1
+escape welcome_shown undefined []
+escape welcome_dismissed escape []
+escape count 1

@@ -42,19 +42,20 @@ function validSurvey(value: unknown): value is PublicSurvey {
 }
 
 /** Called only after the existing synchronous page-banner priorities say none. */
-export async function loadTargetedSurvey(): Promise<TargetedSurveyCandidate | null> {
+export async function loadTargetedSurvey(): Promise<TargetedSurveyCandidate | 'welcome' | null> {
   if (import.meta.env.PRODUCT_TYPE !== 'full' && import.meta.env.PRODUCT_TYPE !== 'lite') return null;
   try {
     const context = await getContext();
     if (typeof context?.cloudId !== 'string' || !context.cloudId
       || typeof context?.accountId !== 'string' || !context.accountId) return null;
 
-    // invokeRemote is not abortable. A timed-out result is ignored; only this
-    // race's winner is allowed to mount a banner.
     const raw = await withinDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS);
-    if (!raw) return null;
     const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!validSurvey(body?.survey)) return null;
+    if (!validSurvey(body?.survey)) {
+      if (import.meta.env.PRODUCT_TYPE !== 'lite' || !body?.WELCOME_PILOT) return null;
+      const { parseWelcomePilot } = await import('../liteWelcome/pilot');
+      return parseWelcomePilot(body.WELCOME_PILOT)?.arm === 'welcome' ? 'welcome' : null;
+    }
     const survey = body.survey;
     const terminalKey = surveyTerminalKey(context.cloudId, context.accountId, survey.uuid, survey.revision);
     if (isSurveyTerminal(terminalKey)) return null;

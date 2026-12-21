@@ -47,6 +47,7 @@ test-results/
 !public/image/*.png
 !public/drawio/**/*.png
 !docs/adr/*-assets/*.png
+!src/features/liteWelcome/previews/*.png
 .harness/
 .worktrees/
 .worktree/

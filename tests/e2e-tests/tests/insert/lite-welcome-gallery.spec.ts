@@ -89,6 +89,16 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     const card = galleryFrame.getByRole('button', { name: new RegExp(title) });
     const drawing = card.locator(output).first();
     await expect(drawing).toBeVisible({ timeout: 20000 });
+    if (title === 'From payment to shipping') {
+      await expect(card.locator('.node.success rect.label-container')).toHaveCSS('fill', 'rgb(220, 255, 241)');
+      await expect(card.locator('.edgeLabel p').first()).toHaveCSS('background-color', 'rgb(244, 248, 253)');
+    } else if (title === 'One login, two apps') {
+      await expect(card.locator('.node.identity rect.label-container').first()).toHaveCSS('fill', 'rgb(243, 240, 255)');
+    } else if (title === 'Order status changes') {
+      await expect(card.locator('.node.exception rect.label-container')).toHaveCSS('fill', 'rgb(255, 247, 214)');
+    } else if (title === 'Plan a product release') {
+      await expect(card.locator('.task.milestone')).toHaveCSS('fill', 'rgb(56, 139, 255)');
+    }
     const originalNode = await drawing.elementHandle();
     await card.click();
     const dialog = galleryFrame.getByRole('dialog', { name: title, exact: true });

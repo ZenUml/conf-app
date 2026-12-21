@@ -1,5 +1,5 @@
 import { requestConfluence } from '@forge/bridge'
-import { isSamplePageDiagramRaw } from '@/utils/samplePageContent'
+import { isSamplePageDiagramRaw } from '@/services/MacroMetrics'
 
 interface CreatorSearchResults {
   results?: Array<{ content?: { id?: unknown } }>

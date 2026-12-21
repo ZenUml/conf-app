@@ -45,7 +45,10 @@ The independent CUSTOMERS section and Figma review notes are not displayed. NEW 
 five original steps, legend and bars for two seven-day Sydney windows, including today in the current window.
 Installed counts each site at its earliest qualifying new app install. Commercial counts sites in each cohort
 with an active commercial licence in the current Marketplace export. The two cohorts share the same licence
-snapshot. Opened, Created and Active 3d+ stay unknown because the source has no verified macro activity.
+snapshot. Opened and Created count sites with the original `macro_viewed` and `macro_create_succeeded`
+events, respectively. Active 3d+ counts sites with any view, successful create or successful save on three
+different Sydney calendar days. The previous cohort stops at its own end date. Each latest-site row starts
+on the original install observation interval's earliest day, or the displayed Marketplace start date.
 The latest site rows keep their five stage squares and can fill from older installations and licence starts.
 The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
 including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
@@ -104,6 +107,22 @@ Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": 
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads
 `<LABEL> STALE`.
 
+The board reads a private `~/.local/share/remarkable-board/macro-activity.json` snapshot. It contains
+`coverage_start` (Sydney date), `observed_through` (timestamp with UTC offset) and `sites`, a map from each
+queried Forge site key to its observed Sydney days and original macro event names. Include a site with an
+empty map only when collection covered that site and found no events. A historical import may populate it
+once. The current window is as of the snapshot when it includes the capture day. On later days, positive
+observations still count for a row within its window, while uncovered counts and stages show the original
+unknown state. A partial import must not replace an already verified snapshot.
+
+A first-party producer needs the original event name, occurrence timestamp, trusted site identity (Forge
+cloud ID plus the canonical hostname and any dated aliases) and an idempotency key. Copy at the original
+emit points in the client, including the existing macro-view sampling decisions, without waiting for the
+Mixpanel SDK or changing the behavior that triggers the event. The producer must declare which app
+variants, site identities and time intervals were actually covered before the board can show zero. Installation
+renames must resolve to the date-appropriate site alias during aggregation. Upstream collection and rollout
+are separate changes.
+
 Real customer names never go in the repo: tests and fixtures use fictional names.
 
 ## Section data (the contract between sources and layout)
@@ -120,7 +139,7 @@ Real customer names never go in the repo: tests and fixtures use fictional names
 // credits: checked_at is the dashboard observation time, never the local file poll time
 {"status": "PENDING", "checked_at": "2026-11-13T07:36:00+11:00",
  "requested_amount": "$10,000", "applied_date": "12 Nov 2026"}
-// sites: five existing step slots; the three macro activity steps are unknown
+// sites: five existing step slots; null marks an unverified result
 {"funnel": {"now": [7, null, null, null, 0], "before": [5, null, null, null, 0]},
  "forge_marketplace_only": true,
  "window_labels": ["31 OCT–06 NOV", "24 OCT–30 OCT"],

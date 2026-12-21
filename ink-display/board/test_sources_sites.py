@@ -375,5 +375,53 @@ class NewCustomersRegression(unittest.TestCase):
         self.assertTrue(all(row["steps"] == [True, None, None, None, False] for row in out["rows"]))
 
 
+class ActivityBackfillRegression(unittest.TestCase):
+    def test_snapshot_restores_the_original_windows_and_distinct_sydney_days(self):
+        from sources import macro_activity
+
+        today = dt.date(2026, 12, 21)
+        snapshot = macro_activity.parse({
+            "coverage_start": "2026-12-08",
+            "observed_through": "2026-12-21T18:00:00+11:00",
+            "sites": {
+                "example-recent": {
+                    "2026-12-15": ["macro_viewed", "macro_viewed", "macro_save_succeeded"],
+                    "2026-12-16": ["macro_save_succeeded"],
+                    "2026-12-17": ["macro_create_succeeded"],
+                },
+                "example-earlier": {"2026-12-15": ["macro_viewed"]},
+                "example-quiet": {"2026-12-18": ["macro_save_succeeded", "macro_save_succeeded"]},
+            },
+        })
+        installs = [
+            inst("example-recent.atlassian.net", "2026-12-14T13:00:00Z"),
+            inst("example-earlier.atlassian.net", "2026-12-13T13:00:00Z"),
+            inst("example-quiet.atlassian.net", "2026-12-17T13:00:00Z"),
+        ]
+        board = sites.build(installs, {}, today, tracked_since=EARLY, activity=snapshot)
+        self.assertEqual(board["funnel"], {"now": [2, 1, 1, 1, 0], "before": [1, 0, 0, 0, 0]})
+        rows = {row["name"]: row["steps"] for row in board["rows"]}
+        self.assertEqual(rows["example-earlier"], [True, True, False, False, False])
+        self.assertEqual(rows["example-recent"], [True, True, True, True, False])
+        self.assertEqual(rows["example-quiet"], [True, False, False, False, False])
+
+    def test_missing_scope_or_uncovered_days_do_not_become_zeros(self):
+        from sources import macro_activity
+
+        snapshot = macro_activity.parse({
+            "coverage_start": "2026-12-09",
+            "observed_through": "2026-12-21T18:00:00+11:00",
+            "sites": {"example-known": {"2026-12-20": ["macro_viewed"]}},
+        })
+        known = inst("example-known.atlassian.net", "2026-12-19T13:00:00Z")
+        unknown = inst("example-unknown.atlassian.net", "2026-12-19T13:00:00Z")
+        board = sites.build([known, unknown], {}, dt.date(2026, 12, 22), tracked_since=EARLY, activity=snapshot)
+        self.assertEqual(board["funnel"]["now"][1:4], [None, None, None])
+        self.assertEqual(board["rows"][0]["steps"][1:4], [None, None, None])
+        self.assertEqual(board["rows"][1]["steps"][1:4], [True, None, None])
+        self.assertEqual(snapshot.steps("example-known", dt.date(2026, 12, 8), dt.date(2026, 12, 14)),
+                         [None, None, None])
+
+
 if __name__ == "__main__":
     unittest.main()

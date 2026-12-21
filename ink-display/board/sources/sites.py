@@ -26,7 +26,7 @@ Baseline gap: a window that starts before the ledger's baseline has an unknown c
 
 Installed counts the deduplicated sites in each install cohort. Commercial counts those sites with an
 active COMMERCIAL licence for any tracked app in the current Marketplace export. Both cohorts use the same
-licence snapshot. Neither source observes macro opens, creates, or days active.
+licence snapshot. A separate private snapshot provides the original macro event evidence and coverage.
 
 The latest observed site events include Forge installs, trial starts (EVALUATION latestEvaluationStartDate)
 and first commercial terms (COMMERCIAL maintenanceStartDate, not the latest renewal). The newest event
@@ -37,7 +37,7 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from . import forge_installs, marketplace
+from . import forge_installs, macro_activity, marketplace
 
 SYDNEY = ZoneInfo("Australia/Sydney")
 MAX_ROWS = 7
@@ -98,7 +98,7 @@ def install_dates(installs: list[dict], records: list[dict]) -> list[dict]:
         at = dt.datetime.combine(days[-1], dt.time(), tzinfo=SYDNEY) if days and days[-1] < seen.date() else seen
         first = earliest.get((r["site"], r["product"]))
         migrated = first is not None and (lo - first).days > MIGRATION_DAYS  # lo: the previous read's day
-        out.append({**r, "at": at, "migrated": migrated})
+        out.append({**r, "at": at, "since": days[-1] if days else lo, "migrated": migrated})
     return out
 
 
@@ -136,17 +136,22 @@ def covered(tracked_since: dt.datetime | None, first_day: dt.date) -> bool:
 
 def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None = None,
           tracked_since: dt.datetime | None = None, *, installs_complete: bool = True,
-          commercial_complete: bool = True) -> dict:
+          commercial_complete: bool = True, activity: macro_activity.Snapshot | None = None) -> dict:
     windows = {
         "now": (today - dt.timedelta(days=6), today),
         "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7)),
     }
     cohorts = new_sites(installs, windows)
     counts = {}
-    for name, (start, _) in windows.items():
+    for name, (start, end) in windows.items():
         known = installs_complete and covered(tracked_since, start)
         cohort = cohorts[name]
+        behavior = [None] * 3
+        if known and activity is not None:
+            columns = list(zip(*(activity.steps(key, start, end) for key in cohort)))
+            behavior = [None if None in column else sum(column) for column in columns] if columns else [0] * 3
         counts[name] = {
+            "behavior": behavior,
             "installed": len(cohort) if known else None,
             "commercial": sum(1 for key in cohort if key in lic and lic[key].paid)
             if known and (commercial_complete or not cohort) else None,
@@ -155,43 +160,52 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
     first = first_installs(installs)
     observed_apps = {(row["site"], row["product"]) for row in installs
                      if row.get("site") and not _internal(row["site"]) and not row.get("migrated")}
-    events = {key: (r["at"].astimezone(SYDNEY), r["product"], "install")
-              for key, r in first.items()}
+    events = {}
+    for key, install in first.items():
+        at = install["at"].astimezone(SYDNEY)
+        events[key] = (at, install["product"], "install", install.get("since") or at.date())
     for key, st in (starts or {}).items():
         at = dt.datetime.combine(st["date"], dt.time(), tzinfo=SYDNEY)
         if key not in events or at > events[key][0]:
-            events[key] = (at, st["product"], st["kind"])
+            events[key] = (at, st["product"], st["kind"], st["date"])
 
     newest = sorted(events, key=lambda k: (events[k][0], k), reverse=True)[:MAX_ROWS]
     rows = []
     for key in newest:
-        at, product, kind = events[key]
+        at, product, kind, since = events[key]
         info = lic.get(key, marketplace.SiteLicenses())
         installed = True if (key, product) in observed_apps else None
         commercial = True if info.paid else False if commercial_complete else None
+        behavior = activity.steps(key, since, today) if activity is not None else [None] * 3
         rows.append({
             "product": product,
             "name": key if kind == "install" else f"{key} {kind}",
             "place": info.place,
             "seats": marketplace.fmt_seats(info.seats),
-            "steps": [installed, None, None, None, commercial],
+            "steps": [installed, *behavior, commercial],
             "recent": windows["now"][0] <= at.date() <= today,
         })
-    funnel = {name: [metrics["installed"], None, None, None, metrics["commercial"]]
+    funnel = {name: [metrics["installed"], *metrics["behavior"], metrics["commercial"]]
               for name, metrics in counts.items()}
-    out = {"funnel": funnel, "rows": rows, "forge_marketplace_only": True,
+    out = {"funnel": funnel, "rows": rows, "forge_marketplace_only": True, "activity_snapshot_checked": True,
            "window_labels": [f"{start:%d %b}–{end:%d %b}".upper() for start, end in windows.values()]}
     if not covered(tracked_since, today - dt.timedelta(days=ROW_DAYS - 1)):
         out["tracked_since"] = f"{tracked_since.astimezone(SYDNEY):%d %b}".upper() if tracked_since else "—"
     if not commercial_complete:
         out["commercial_incomplete"] = True
+    if activity is not None:
+        out["activity_observed_through"] = activity.observed_through.isoformat()
     return out
 
 
-def fetch(forge=None, licenses=None, now: dt.datetime | None = None) -> dict:
-    """Read the Forge install ledger and Marketplace licence export."""
+def fetch(forge=None, licenses=None, now: dt.datetime | None = None, activity_loader=macro_activity.load) -> dict:
+    """Read the install ledger, licence export and private macro activity snapshot."""
     forge = forge or forge_installs.observe
-    today = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY).date()
+    now = (now or dt.datetime.now(SYDNEY)).astimezone(SYDNEY)
+    today = now.date()
+    activity = activity_loader()
+    if activity is not None and activity.observed_through > now:
+        activity = None
     seen = forge()
     records = marketplace.load_records(licenses)
     lic = marketplace.index(records)
@@ -202,7 +216,7 @@ def fetch(forge=None, licenses=None, now: dt.datetime | None = None) -> dict:
         for r in records
     )
     out = build(install_dates(seen["installs"], records), lic, today, starts, seen["tracked_since"],
-                installs_complete=not seen["errors"], commercial_complete=not missing_host)
+                installs_complete=not seen["errors"], commercial_complete=not missing_host, activity=activity)
     if seen["errors"]:
         out.update(partial=True, install_error="; ".join(f"{k}: {v}" for k, v in sorted(seen["errors"].items()))[:200])
     return out

@@ -88,7 +88,7 @@ class Store:
         if record is None:
             return True
         if (name == "sites" and isinstance(record[1], dict)
-                and ("funnel" in record[1] or "cohorts" in record[1]) and not record[1].get("forge_marketplace_only")):
+                and ("funnel" in record[1] or "cohorts" in record[1]) and not record[1].get("activity_snapshot_checked")):
             return True  # replace the retired cache schema on the first refresh
         age = (now - record[0]).total_seconds()
         partial = isinstance(record[1], dict) and record[1].get("partial")

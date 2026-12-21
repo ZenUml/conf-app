@@ -23,3 +23,9 @@ LIMIT 10;
 ```
 
 This was a signed-in Lite PR-slot probe. The tests exercise anonymous FIT handling, four product IDs, history across a site rename, paging, and gap behavior with SQLite fixtures. The PR-slot reader returns `dashboard_reader_unconfigured` until its separate Pages read secret is provisioned. Neither production nor customer-facing site coverage was modified.
+
+## Independent Forge development environment
+
+The [PR development re-run](https://github.com/ZenUml/conf-app/actions/runs/50751426379/attempts/2) installed Lite Forge version 2.0.0 in `pr-1672`. On the independent test site at 1728 × 1117, create **OpenAPI / Swagger Lite - pr-1672 (Dev)**, change the sample's title to **PR 1672 independent OpenAPI**, and publish the macro and page. The published page renders the changed title and the sample `GET /users` operation. The browser sent create and view relays to the regular staging Pages backend, which still reported baseline `261353e19`. The D1 evidence above therefore comes from the shared PR slot, which also runs the candidate backend. [Independent published OpenAPI screenshot](independent-openapi.png)
+
+The shared [Lite pipeline](https://github.com/ZenUml/conf-app/actions/runs/50751426490) and [selected E2E child run](https://github.com/ZenUml/conf-app/actions/runs/50753156192) passed on the authorized candidate.

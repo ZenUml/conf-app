@@ -136,8 +136,8 @@ describe('dashboard reader', () => {
   });
 
   it('pages across UTC dates and preserves the site name at ingest', async () => {
-    await ingest('macro_viewed', products[0][0], 'fit-user', idempotencyKey, 'https://original-name.atlassian.net/wiki');
-    await ingest('macro_save_succeeded', products[0][0], 'fit-user', idempotencyKey, 'https://renamed.atlassian.net/wiki');
+    await ingest('macro_viewed', products[0][0], 'fit-user', idempotencyKey, 'https://example-original.atlassian.net/wiki');
+    await ingest('macro_save_succeeded', products[0][0], 'fit-user', idempotencyKey, 'https://example-renamed.atlassian.net/wiki');
     await ingest('macro_viewed', products[1][0], 'fit-user');
     vi.setSystemTime(new Date('2026-12-21T00:00:00Z'));
     await ingest('macro_create_succeeded');
@@ -147,13 +147,13 @@ describe('dashboard reader', () => {
     const page = await first.json();
     expect(page.rows).toEqual([{
       event: 'macro_viewed', eventTime: now, product: 'lite', cloudId: 'fit-site',
-      siteName: 'original-name', eventId: expect.any(String),
+      siteName: 'example-original', eventId: expect.any(String),
     }]);
     const next = await read(query + '&cursor=' + encodeURIComponent(page.nextCursor));
     const last = await next.json();
     expect(last).toEqual({ rows: [{
       event: 'macro_save_succeeded', eventTime: now, product: 'lite', cloudId: 'fit-site',
-      siteName: 'renamed', eventId: expect.any(String),
+      siteName: 'example-renamed', eventId: expect.any(String),
     }], nextCursor: null });
     expect(last.rows[0].eventId).not.toBe(page.rows[0].eventId);
 

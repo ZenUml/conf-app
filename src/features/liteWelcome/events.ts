@@ -20,7 +20,7 @@ export type WelcomeTab = keyof typeof welcomeTabs
 export type WelcomeExample = keyof typeof galleryTitles
 export type GalleryCard = Exclude<WelcomeExample, 'order_openapi'>
 export type WelcomeSource = 'welcome' | 'direct'
-export type WelcomeClose = 'close_button' | 'escape' | 'host_close'
+export type WelcomeClose = 'close_button_pointer' | 'close_button_keyboard' | 'escape' | 'host_close'
 
 export interface WelcomeEventProperties {
   welcome_experiment: typeof WELCOME_EXPERIMENT

@@ -134,8 +134,9 @@ uncovered if any of these checks trips:
   `product_type`, bucketed by event timestamp. [Mixpanel Raw Export](https://docs.mixpanel.com/reference/raw-event-export)
 - The write handler reported capture disabled during the hour (HTTP 204).
 
-The structured Cron log `macro_dashboard_coverage` lists the product, UTC
-hour, reasons and counts for every skipped hour. It also lists hours
+The production Cron Worker stores its report in Workers Logs. Filter for
+`macro_dashboard_coverage` to find the product, UTC hour, reasons and
+counts for every skipped hour. It also lists hours
 without authenticated route samples. The 5xx check can only evaluate
 requests with a recorded product and status. That signal begins when the
 instrumented Pages backend reaches production and does not include edge

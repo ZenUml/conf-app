@@ -34,7 +34,7 @@ async function frameWithHeading(page: Page, path: string, name: string): Promise
   return result!;
 }
 
-test('Lite welcome opens every gallery example, returns to the page and stays closed on refresh', { tag: [
+test('Lite welcome opens when someone else created the diagram, shows the gallery and stays closed on refresh', { tag: [
   '@test:page-actions', '@variant:lite', '@page-banner', '@modal', '@route', '@openapi',
   '@feature:lite-welcome', '@interface:page-banner', '@interface:welcome-dialog', '@interface:diagram-gallery',
   '@scenario:lite-welcome:page-banner', '@scenario:lite-welcome:welcome-dialog', '@scenario:lite-welcome:diagram-gallery',
@@ -55,7 +55,7 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     (url.pathname === returnPath || url.pathname.startsWith(`${returnPath}/`));
   const gallery = (url: URL) => url.origin === origin && url.pathname === `/wiki/apps${prefix}zenuml-diagram-gallery`;
 
-  const target = { ...identity, origin, local: !!local };
+  const target = { ...identity, origin, local: !!local, savedDiagram: 'other' as const };
   const calls = await installWelcomeFixture(context, target);
   if (local) await installLocalWelcomeHost(context, target, returnPath);
   expect(returnPath).toMatch(/\/\d+$/);
@@ -63,6 +63,8 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   await page.waitForURL(original);
 
   const welcome = await frameWithHeading(page, prefix, 'Welcome to ZenUML Lite');
+  expect(calls.creatorSearches).toBe(1);
+  expect(calls.listingReads).toBe(0);
   await expect(welcome.getByRole('tab', { name: 'Mermaid', selected: true })).toBeVisible();
   await expect.soft(welcome.locator('.copy')).toContainText('Keep diagrams and API details on the same page as your team’s decisions.', { timeout: 1000 });
   await expect.soft(welcome.locator('.copy')).toContainText('A macro is a content block.', { timeout: 1000 });
@@ -218,9 +220,53 @@ if (local) {
     await page.goto(local + path);
     await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBe(1);
     expect(calls.lookups).toBe(1);
+    expect(calls.creatorSearches).toBe(0);
+    expect(calls.diagramReads).toBe(0);
+    expect(calls.listingReads).toBe(0);
     expect(calls.claims).toBe(0);
     await expect(page.locator('.modal')).toHaveCount(0);
   });
+
+  for (const [savedDiagram, shouldShow, expectedDetail] of [
+    ['own', false, 1],
+    ['edited', true, 0],
+    ['sample', true, 1],
+  ] as const) {
+    test(`creator lookup handles ${savedDiagram} diagrams before claiming`, async ({ page, context }) => {
+      const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, savedDiagram };
+      const path = '/wiki/spaces/DEMO/pages/42';
+      const calls = await installWelcomeFixture(context, target);
+      await installLocalWelcomeHost(context, target, path);
+      await page.goto(local + path);
+      if (shouldShow) {
+        await expect(page.frameLocator('.modal').getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeVisible();
+      } else {
+        await expect.poll(() => calls.closedBanners).toBe(1);
+        await expect(page.locator('.modal')).toHaveCount(0);
+      }
+      expect(calls.creatorSearches).toBe(1);
+      expect(calls.diagramReads).toBe(expectedDetail);
+      expect(calls.claims).toBe(Number(shouldShow));
+    });
+  }
+
+  for (const creatorFailure of ['error', 'incomplete', 'timeout'] as const) {
+    test(`creator lookup ${creatorFailure} leaves the claim available on reload`, async ({ page, context }) => {
+      const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, creatorFailure };
+      const path = '/wiki/spaces/DEMO/pages/42';
+      const calls = await installWelcomeFixture(context, target);
+      await installLocalWelcomeHost(context, target, path);
+      await page.goto(local + path);
+      await expect.poll(() => calls.closedBanners).toBe(1);
+      expect(calls.creatorSearches).toBe(1);
+      expect(calls.claims).toBe(0);
+      await expect(page.locator('.modal')).toHaveCount(0);
+      await page.reload();
+      await expect(page.frameLocator('.modal').getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeVisible();
+      expect(calls.creatorSearches).toBe(2);
+      expect(calls.claims).toBe(1);
+    });
+  }
 
   test('ordinary entry does not ship the gallery or call the bridge before bootstrap', async ({ page }) => {
     await page.addInitScript(() => {

@@ -2,9 +2,9 @@
   <header class="toolbar header bg-[#F1F3F4] px-6 grid items-center gap-3 relative z-10 h-12">
     <div class="document-info flex flex-col items-start min-w-0">
       <DiagramTitleInput ref="titleInput" class="document-title" />
-      <DocumentChanges ref="changes" :baseline="reviewBaseline" :diagram="$store.state.diagram"
-        :is-new="reviewNew" :saving="isSaving" :publish-disabled="isPublishDisabled"
-        :draft-ready="draftReady" :pending-sync="pendingSync" :restore="restoreChanges" @publish="saveAndExit()" />
+      <DocumentChanges ref="changes" :baseline="reviewBaseline" :diagram="reviewDiagram"
+        :is-new="reviewNew" :saving="isSaving" :pending-sync="pendingSync"
+        :draft-ready="draftReady" :restore="restoreChanges" />
     </div>
     <div class="notch">
       <TabSwitcher
@@ -39,7 +39,6 @@
         <QuestionMarkCircleIcon class="w-4 h-4" />
         <span class="editor-action-label">Help</span>
       </button>
-      <EditorRepairSettings />
       <div class="h-5 w-px bg-gray-300"></div>
       <div class="relative group/save">
         <publish-button
@@ -91,7 +90,6 @@ import { reloadViewer } from "@/utils/loadFailedRetry";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
-import EditorRepairSettings from '@/features/autoRepair/EditorRepairSettings.vue';
 import DiagramTitleInput from "@/components/Header/DiagramTitleInput.vue";
 import DocumentChanges from "@/features/diffViewer/DocumentChanges.vue";
 import { snapshot } from "@/features/diffViewer/document";
@@ -135,7 +133,6 @@ export default {
   emits: ["toggle-ai-chat", "template-gallery-visibility"],
   components: {
     DocumentChanges,
-    EditorRepairSettings,
     PublishButton,
     TabSwitcher,
     DiagramTitleInput,
@@ -151,6 +148,7 @@ export default {
       reviewNew,
       reviewBaseline: !reviewNew && opened && !opened.loadError && !opened.legacyLoadBlocked && !opened.snapshotFallback
         ? snapshot(opened) : null,
+      markdownSeed: undefined,
       draftReady: false,
       // ADR-0013 release 3 (local-first-sync-enabled). Unknown = OFF = release 2.
       localFirstOn: false,
@@ -172,6 +170,16 @@ export default {
     DiagramType() {
       return DiagramType;
     },
+    reviewDiagram() {
+      const diagram = this.$store.state.diagram;
+      // Opening Markdown can populate its buffer without an edit. Ignore the
+      // untouched seed in review only, keeping the real buffer for publishing.
+      if (this.markdownSeed !== undefined && this.reviewBaseline?.markdownCode === undefined
+          && diagram.markdownCode === this.markdownSeed) {
+        return { ...snapshot(diagram), markdownCode: undefined };
+      }
+      return diagram;
+    },
     diagramType: {
       get() {
         return this.$store.state.diagram.diagramType;
@@ -191,12 +199,10 @@ export default {
             is_new_macro: isNewMacro,
           });
         }
-        const seededFromMermaid = value === DiagramType.Markdown
-          && fromMacroType === DiagramType.Mermaid
-          && this.$store.state.diagram.markdownCode === undefined
-          && !!this.$store.state.diagram.mermaidCode;
+        const firstMarkdown = value === DiagramType.Markdown && this.$store.state.diagram.markdownCode === undefined;
         this.updateDiagramType(value);
-        if (seededFromMermaid) trackAnalyticsEvent('markdown_seeded_from_mermaid', {
+        if (firstMarkdown) this.markdownSeed = this.$store.state.diagram.markdownCode;
+        if (firstMarkdown && fromMacroType === DiagramType.Mermaid && this.markdownSeed) trackAnalyticsEvent('markdown_seeded_from_mermaid', {
           feature_area: 'content', surface: 'editor', macro_type: 'markdown',
         });
         // Save user's tab preference to localStorage
@@ -273,16 +279,20 @@ export default {
     isUnsavedDraft(draft) {
       if (this._publishCommitting) return false;
       const content = draftContentSignature(draft);
-      return draft.keepTitle || (content !== this._originalContent && content !== this._savedContent);
+      return draft.keepTitle || (content !== this._originalContent && content !== this._savedContent
+        && content !== this._reviewRestoredContent);
     },
     restoreChanges(patch, hasRemaining) {
-      if (this.isSaving || !this.reviewBaseline || this.pendingSync || !this.draftReady) return false;
+      if (this.isSaving || this._publishCommitting || !this.reviewBaseline || this.pendingSync || !this.draftReady) return false;
       const next = { ...this.$store.state.diagram, ...patch };
+      const nextDraft = this.currentDraft(next);
       const keepTitle = hasRemaining && (next.title || '') !== (this.reviewBaseline.title || '');
-      const draft = hasRemaining ? this.currentDraft(next) : null;
-      if (draft && keepTitle) draft.keepTitle = true;
-      if (!this._draftSaver.replaceAfterReview(draft)) return false;
+      if (keepTitle) nextDraft.keepTitle = true;
+      if (!this._draftSaver.replaceAfterReview(hasRemaining ? nextDraft : null)) return false;
       this._keepTitle = keepTitle;
+      // A clean review can keep a different active type or a display-only
+      // Markdown seed. Do not recreate the draft from those differences.
+      this._reviewRestoredContent = hasRemaining ? null : draftContentSignature(nextDraft);
       if ('title' in patch) this.$refs.titleInput?.cancelGeneration?.();
       this.$store.commit('restoreReviewedChanges', patch);
       dismissSaveFailureNotice();
@@ -631,6 +641,7 @@ export default {
     // launched modal can stay open, so resetting here matters.)
     this._onPublished = () => {
       this._keepTitle = false;
+      this._reviewRestoredContent = null;
       this.reviewBaseline = this._publishing || snapshot(this.$store.state.diagram);
       this.reviewNew = false;
       this._originalContent = draftContentSignature(this.currentDraft(this.reviewBaseline));
@@ -748,12 +759,6 @@ export default {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 .document-info .document-title { height: 24px; max-width: 100%; margin-left: -9px; }
-
-/* The development viewer toolbar is z-50. Raising only the popover inside
-   the header's stacking context still leaves the switch behind that bar. */
-.toolbar:has(.repair-settings-popover) {
-  z-index: 60;
-}
 
 .notch {
   position: relative;

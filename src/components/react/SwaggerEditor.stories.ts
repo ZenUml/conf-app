@@ -18,7 +18,7 @@ const meta = {
 } satisfies Meta
 export default meta
 
-function editorStory(withError: boolean, savedSource?: string): StoryObj<typeof meta> {
+function editorStory(withError: boolean, savedSource?: string, currentSource?: string): StoryObj<typeof meta> {
   return {
     render: () => ({
       setup() {
@@ -31,7 +31,7 @@ function editorStory(withError: boolean, savedSource?: string): StoryObj<typeof 
         onMounted(() => {
           const diagram = createOpenApiEditorState()
           if (savedSource) {
-            diagram.id = 'storybook-openapi'
+            diagram.id = currentSource ? 'storybook-openapi-scrollbar-markers' : 'storybook-openapi'
             diagram.code = savedSource
           }
           if (withError) diagram.code += '\npaths: {}'
@@ -46,6 +46,7 @@ function editorStory(withError: boolean, savedSource?: string): StoryObj<typeof 
           window.editor = SwaggerEditorBundle({ dom_id: '#swagger-editor', presets: [], plugins: [editorSourcePlugin] })
           window.updateSpec(diagram.code ?? '')
           window.specListeners.push(code => store.dispatch('updateCode2', code))
+          if (currentSource !== undefined) window.updateSpec(currentSource)
           errorBox = createApp(SyntaxErrorBox).use(store)
           errorBox.mount(host.value!.querySelector('#syntax-error-box')!)
         })
@@ -69,3 +70,34 @@ export const SavedDocument = editorStory(false, 'openapi: 3.0.3\ninfo:\n  title:
 export const SavedJson = editorStory(false, JSON.stringify({
   openapi: '3.0.3', info: { title: 'Orders API', version: '1.0.0' }, paths: {},
 }, null, 2))
+
+const orderEndpoints = [
+  ['orders', 'List orders'],
+  ['customers', 'List customers'],
+  ['items', 'List order items'],
+  ['reservations', 'List stock reservations'],
+  ['payments', 'List payment authorisations'],
+  ['packages', 'List packages'],
+  ['shipments', 'List shipments'],
+  ['tracking-events', 'List tracking events'],
+  ['receipts', 'List receipts'],
+  ['packing-slips', 'List archived packing slips'],
+  ['returns', 'List returns'],
+]
+const orderApi = `openapi: 3.0.3
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+` + orderEndpoints.map(([path, summary]) => `  /${path}:
+    get:
+      summary: ${summary}
+      operationId: list_${path.replaceAll('-', '_')}${path === 'packing-slips' ? '\n      deprecated: true' : ''}
+      responses:
+        '200':
+          description: Successful response`).join('\n')
+
+export const ScrollbarMarkers = editorStory(false, orderApi, orderApi
+  .replace('summary: List orders', 'summary: List submitted orders')
+  .replace('summary: List packages', 'summary: List packages\n      description: Includes packages that are waiting for pickup.')
+  .replace('      deprecated: true\n', ''))

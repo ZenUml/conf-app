@@ -275,7 +275,9 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
       await expect(source).not.toContainText('%% review-mermaid');
       await expect(source).toContainText('%% keep-mermaid');
 
-      await revert('%% keep-mermaid').click();
+      // An existing final newline can put the block action one row above the marker.
+      await expect(rowWithText('%% keep-mermaid')).toBeVisible();
+      await right.getByRole('button', { name: /^Revert \d+ lines?\b/ }).click();
       await confirm.click();
       await expect(review).toBeHidden();
       await expect(source).not.toContainText('%% keep-mermaid');

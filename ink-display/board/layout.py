@@ -318,69 +318,58 @@ def draw_fullscreen(c: Canvas, data, top, stale=False):
     c.text(COL2, top + 450, checked_text(data) + (" · CACHE STALE" if stale else ""), 20, fill=GRAY)
 
 
-FUNNEL_FIRST, FUNNEL_PITCH = 92, 52  # five funnel steps: bar rows 52 px apart (was 64)
-SITE_ROWS = 5  # latest sites on the right (was 7)
+SITE_ROWS = 5
 
 
 def draw_sites(c: Canvas, data, top):
     data = data or {}
-    lb = top + 46
     current, previous = data.get("window_labels", ("THIS WEEK", "WEEK BEFORE"))
-    c.rect(L, lb - 15, 32, 14)
-    c.text(L + 42, lb, current, 24)
-    lx = L + 66 + tlen(current, 24)
-    c.rect(lx, lb - 8, 32, 5, fill=0x77)
-    c.text(lx + 42, lb, previous, 24)
-    funnel = data.get("funnel") or {}
-    now, before = list(funnel.get("now") or []), list(funnel.get("before") or [])
-    steps = ["1 Installed", "2 Opened", "3 Created", "4 Active 3d+", "5 Commercial"]
-    x0 = 230
-    peak = max([1] + [v for v in now + before if v is not None])
-    unit = 270 / peak
-    for j, label in enumerate(steps):
-        b = top + FUNNEL_FIRST + j * FUNNEL_PITCH
-        n = now[j] if j < len(now) else 0
-        p = before[j] if j < len(before) else 0
-        c.text(L, b, label, 24)
-        if n is None:  # unknown: the Mixpanel call failed
-            c.text(550, b, "—", 24, fill=GRAY)
-            continue
-        if n:
-            c.rect(x0, b - 19, n * unit, 16)
-        if p:
-            c.rect(x0, b + 1, p * unit, 5, fill=0x77)
-        if j == 0:
-            text = str(n)
-        elif n and now and now[0]:
-            text = f"{n} ({round(100 * n / now[0])}%)"
-        else:
-            text = str(n)
-        c.text(550, b, fit(text, 24, bool(n), 140), 24, bool(n), fill=0 if n else GRAY)
-    box, gap = 24, 8
-    bx0 = R - 5 * box - 4 * gap
+    windows = (("now", current, 392), ("before", previous, DIV - 24))
+    cohorts = data.get("cohorts")
+    if cohorts is None:
+        # The previous release's cache can be served until the next source refresh.
+        legacy = data.get("funnel", {})
+        cohorts = {}
+        for name, _, _ in windows:
+            values = legacy.get(name) or []
+            cohorts[name] = {"installed": values[0] if values and not data.get("install_error") else None}
+
+    for _, label, x in windows:
+        c.text(x, top + 46, label, 22, True, anchor="rs")
+    c.hline(L, DIV - 24, top + 60)
+    for offset, label, metric in ((107, "Installed", "installed"), (170, "Active commercial", "commercial")):
+        c.text(L, top + offset, label, 28)
+        for name, _, x in windows:
+            value = cohorts.get(name, {}).get(metric)
+            c.text(x, top + offset, "—" if value is None else str(value), 36, True, anchor="rs",
+                   fill=GRAY if value is None else 0)
+    c.text(L, top + 213, "Commercial status from current Marketplace export", 21, fill=GRAY)
+    c.text(L, top + 242, "Macro activity not tracked here", 21, fill=GRAY)
+    coverage = None
+    if data.get("install_error"):
+        coverage = "Forge read incomplete"
+    elif data.get("commercial_incomplete"):
+        coverage = "Some commercial licences lack a site hostname"
+    elif "cohorts" not in data:
+        coverage = "Waiting for refreshed install and licence data"
+    elif any(cohorts.get(name, {}).get("installed") is None for name, _, _ in windows):
+        coverage = "Install history does not cover both periods"
+    if coverage:
+        c.text(L, top + 271, coverage, 21, fill=GRAY)
+
     rows = list(data.get("rows") or [])[:SITE_ROWS]
-    since = data.get("tracked_since")  # install ledger younger than 60 days: the list starts at its baseline
-    c.text(COL2, top + 32, f"{f'SINCE {since}' if since else '60 DAYS'} / {len(rows)} LATEST SITES", 20, True)
-    for j in range(5):
-        c.text(bx0 + j * 32 + 12, top + 32, str(j + 1), 20, True, anchor="ms")
+    since = data.get("tracked_since")
+    heading = f"SINCE {since}" if since and since != "—" else "60 DAYS" if not since else "PARTIAL HISTORY"
+    c.text(COL2, top + 32, f"{heading} / {len(rows)} LATEST SITES", 20, True)
+    event_labels = {"install": "Install observed", "trial": "Trial started", "paid": "First commercial term"}
     for i, row in enumerate(rows):
         b = top + 68 + i * 52
         c.badge(COL2, b, row.get("product", ""))
         nx = COL2 + BADGE + 14
-        c.text(nx, b, fit(row.get("name", ""), 24, True, bx0 - 24 - nx), 24, True)
+        c.text(nx, b, fit(row.get("name", ""), 24, True, R - nx), 24, True)
         seats = f"{row['seats']} seats" if row.get("seats") else "seats —"
-        detail = " · ".join(v for v in (row.get("place"), seats) if v)
-        c.text(nx, b + 24, fit(detail, 20, False, bx0 - 24 - nx), 20)
-        reached = list(row.get("steps") or [])
-        for j in range(5):
-            x = bx0 + j * (box + gap)
-            if j < len(reached) and reached[j]:
-                c.rect(x, b - 22, box, box)
-            elif j < len(reached) and reached[j] is None:  # unknown: outline with a dash
-                c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
-                c.rect(x + 6, b - 11, box - 12, 3)
-            else:
-                c.rect(x, b - 22, box, box, fill=255, outline=0, width=1)
+        detail = " · ".join(v for v in (event_labels.get(row.get("kind")), row.get("place"), seats) if v)
+        c.text(nx, b + 24, fit(detail, 20, False, R - nx), 20)
     c.vline(DIV, top + 22, top + SECTIONS["sites"][2] - 22)
 
 

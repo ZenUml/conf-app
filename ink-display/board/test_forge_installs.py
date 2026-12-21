@@ -336,8 +336,9 @@ class SeededFirstPass(Base):
         live = cli(lite=[row(f"{n}.atlassian.net") for n in "afbcde"])
         now = dt.datetime(2026, 11, 6, 20, 0, tzinfo=sydney)  # this week 31 Oct..6 Nov, before 24..30 Oct
         out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache),
-                          mixpanel=lambda spec: [], licenses=lambda: [], now=now, previous=lambda: None)
-        self.assertEqual(out["funnel"], {"now": [3, 0, 0, 0, 0], "before": [1, 0, 0, 0, 0]})
+                          licenses=lambda: [], now=now)
+        self.assertEqual(out["cohorts"],
+                         {"now": {"installed": 3, "commercial": 0}, "before": {"installed": 1, "commercial": 0}})
         self.assertEqual([r["name"] for r in out["rows"]], ["e", "d", "c", "b", "f"])
         self.assertNotIn("tracked_since", out)
 

@@ -11,8 +11,13 @@ standalone drawing helpers remain available, not on the screen.
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
+<<<<<<< HEAD
 | SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
 | NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
+=======
+| SIGNALS | 210 | 353 | 需要你介入的客户 on the left when actionable or degraded; otherwise FIGMAMCP and DIAGRAMLY both use full-height cells |
+| NEW CUSTOMERS | 563 | 330 | two seven-day install cohorts; up to five latest observed site events over 60 Sydney days |
+>>>>>>> e4f300fef (fix(board): source new customers from Forge and Marketplace)
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
 | GCP + MIXPANEL | 1732 | 140 | left half: GCP cost summary (2x2 TODAY/YESTERDAY/month/credit, 14-day USD bars); right half: Mixpanel monthly event burn-down |
@@ -42,8 +47,11 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
   A cell whose data has `sample: true` prints SAMPLE in its corner.
 
 The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
-numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)
-and two-line rows (name, then place/seats); the independent list can fill from older installs.
+Installed and Active commercial counts for two seven-day Sydney calendar windows, including today in the
+current window. Installed counts each site once at its earliest qualifying new app install. Active commercial
+counts sites in each cohort with at least one active commercial licence for a tracked app in the current
+Marketplace export. Both cohorts use the same current licence snapshot. The panel states that it does not
+track macro activity. The latest-sites list can fill from older installs and licence starts.
 The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
 including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
 table and source timestamps. Up to five VMs use that one table. Six to ten VMs use two
@@ -95,7 +103,7 @@ Mac (launchd, port 8766)                          reMarkable 2
 | mixpanel | 1 h | Mixpanel Query API, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
-| sites | 1 h | `forge install list --json` for Lite, Full, Diagramly and AsyncAPI, the four read at the same time (20 to 26 s measured, at most the 60 s CLI timeout, on the one refresh loop; production only; a (site, app) pair is new when absent from every earlier successful read, kept in the private ledger `~/.local/share/remarkable-board/forge-installs.json`; with no ledger yet it is seeded from the forge-installs skill snapshots in `~/.claude/cache/forge-installs`, oldest first; without them the first read is a baseline, so windows before it show dashes and the list reads "SINCE <date>") + Marketplace licence export (trial and purchase rows, install dates) + one Mixpanel Export per pass (Opened, Created, Active 3d+ only; when it fails those steps are unknown, drawn as a dash, or kept from the last saved section, and the rest still shows). Not in the Mixpanel cooldown group: it catches its own Mixpanel failure. |
+| sites | 1 h | `forge install list --json` for Lite, Full, Diagramly and AsyncAPI, the four read at the same time (20 to 26 s measured, at most the 60 s CLI timeout, on the one refresh loop; production only; a (site, app) pair is new when absent from every earlier successful read, kept in the private ledger `~/.local/share/remarkable-board/forge-installs.json`; with no ledger yet it is seeded from the forge-installs skill snapshots in `~/.claude/cache/forge-installs`, oldest first; without them the first read is a baseline, so windows before it show dashes and the list reads "SINCE <date>") + Marketplace licence export (install dates, trial and first commercial term events, and active commercial cohort counts). An incomplete Forge read hides the cohort counts while keeping the latest known events. An active commercial licence without a hostname makes the commercial counts unknown for nonempty cohorts. |
 
 Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": iso, "data": {...}}`.
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads
@@ -117,9 +125,11 @@ Real customer names never go in the repo: tests and fixtures use fictional names
 // credits: checked_at is the dashboard observation time, never the local file poll time
 {"status": "PENDING", "checked_at": "2026-11-13T07:36:00+11:00",
  "requested_amount": "$10,000", "applied_date": "12 Nov 2026"}
-// sites: funnel steps Installed, Opened, Created, Active 3d+, Paid; up to 6 rows: newest new sites of the last 14 days, newest first
-{"funnel": {"now": [7, 6, 5, 3, 0], "before": [5, 2, 2, 0, 0]},
- "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85", "steps": [true, true, true, false, false], "recent": true}]}   // steps = Installed, Opened, Created, Active 3d+, Paid reached since install; recent = new in the last 7 days; place is region plus the country shortcode, "" when missing or Unknown
+// sites: counts by install cohort and recent observed events, newest first
+{"cohorts": {"now": {"installed": 7, "commercial": 0}, "before": {"installed": 5, "commercial": 0}},
+ "window_labels": ["31 OCT–06 NOV", "24 OCT–30 OCT"],
+ "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85",
+           "kind": "install", "recent": true}]}  // kind: install, trial, or paid (first commercial term)
 // revenue
 {"d30": "$2,316", "d90": "$9,494",
  "rows": [{"product": "FULL", "name": "acme", "amount": "$23.20", "date": "8 Nov", "type": "Renewal", "seats": "40 users"}]}  // up to 10, newest first
@@ -144,9 +154,10 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
 - Draw with Pillow directly. Text is placed by baseline: anchors `ls`, `ms`, `rs`.
 - Side tabs: x 0..40, fill 0x22, label white 24 bold rotated -90°, letter spacing 3.
   The sites section's tab reads NEW CUSTOMERS (data key stays `sites`).
-- New-customers rows: five squares per row, one per funnel step (Installed, Opened, Created, Active 3d+, Paid),
-  black when the site reached that step. A gray dashed line (8 on, 6 off, 2 px) above the first row older than 7 days; no label.
-- After a customer name, the licence region and the country shortcode (`Americas / US`, `EMEA / UK`), then the seat count. Place is 24 regular black; seats stay 24 bold black and are never shortened. A missing or `Unknown` place is omitted. An unmapped country name is kept in full. When the row is tight, the name keeps about half the remaining width and the place takes the rest.
+- New-customers rows show the site name, confirmed event, licence region and country shortcode (e.g.
+  `Americas / US`), and seat count. The latest event per site wins. Rows from the older cache can keep their
+  name and licence details until the first refresh. The renderer ignores old activity markers and commercial
+  totals while the service refreshes that cache.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
 - Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,

@@ -51,6 +51,10 @@ class StoreTest(unittest.TestCase):
             self.assertFalse(self.store.due("sites", T0 + timedelta(seconds=3599)))
             self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=3600)))
 
+    def test_legacy_sites_cache_refreshes_before_its_hourly_deadline(self):
+        self.store.save("sites", {"funnel": {"now": [4, None, None, None, 0]}, "rows": []}, T0)
+        self.assertTrue(self.store.due("sites", T0 + timedelta(seconds=1)))
+
     def test_design_table_states_the_sites_interval(self):
         design = (Path(__file__).parent / "DESIGN.md").read_text()
         row = next(line for line in design.splitlines() if line.startswith("| sites |"))

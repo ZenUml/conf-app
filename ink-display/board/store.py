@@ -18,7 +18,7 @@ INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 
 STALE_FACTOR = 3
 PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
-COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}  # sites catches its own Mixpanel failure
+COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}
 COOLDOWN_SECONDS = 15 * 60
 COOLDOWN_MAX_SECONDS = 60 * 60
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"
@@ -66,6 +66,8 @@ class Store:
         record = self._read(name)
         if record is None:
             return True
+        if name == "sites" and isinstance(record[1], dict) and "funnel" in record[1]:
+            return True  # replace the retired cache schema on the first refresh
         age = (now - record[0]).total_seconds()
         partial = isinstance(record[1], dict) and record[1].get("partial")
         return age >= (min(INTERVALS[name], PARTIAL_RETRY_SECONDS) if partial else INTERVALS[name])

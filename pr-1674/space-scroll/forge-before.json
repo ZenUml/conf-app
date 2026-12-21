@@ -1,0 +1,117 @@
+{
+  "iframeWidth": 950,
+  "before": {
+    "scrollY": 0,
+    "innerHeight": 460,
+    "scrollHeight": 478,
+    "tabsTop": 78.5,
+    "previewTop": 140
+  },
+  "end": {
+    "scrollY": 18,
+    "innerHeight": 460,
+    "scrollHeight": 478,
+    "tabsTop": 60.5,
+    "previewTop": 122
+  },
+  "positions": [
+    {
+      "scrollY": 1,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 77.5,
+      "previewTop": 139
+    },
+    {
+      "scrollY": 2,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 76.5,
+      "previewTop": 138
+    },
+    {
+      "scrollY": 3,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 75.5,
+      "previewTop": 137
+    },
+    {
+      "scrollY": 4,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 74.5,
+      "previewTop": 136
+    },
+    {
+      "scrollY": 6,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 72.5,
+      "previewTop": 134
+    },
+    {
+      "scrollY": 7,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 71.5,
+      "previewTop": 133
+    },
+    {
+      "scrollY": 9,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 69.5,
+      "previewTop": 131
+    },
+    {
+      "scrollY": 11,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 67.5,
+      "previewTop": 129
+    },
+    {
+      "scrollY": 12,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 66.5,
+      "previewTop": 128
+    },
+    {
+      "scrollY": 14,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 64.5,
+      "previewTop": 126
+    },
+    {
+      "scrollY": 15,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 63.5,
+      "previewTop": 125
+    },
+    {
+      "scrollY": 16,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 62.5,
+      "previewTop": 124
+    },
+    {
+      "scrollY": 17,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 61.5,
+      "previewTop": 123
+    },
+    {
+      "scrollY": 18,
+      "innerHeight": 460,
+      "scrollHeight": 478,
+      "tabsTop": 60.5,
+      "previewTop": 122
+    }
+  ]
+}

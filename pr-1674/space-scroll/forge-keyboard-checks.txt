@@ -1,0 +1,10 @@
+{"label":"after","iframeWidth":950,"before":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"end":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"positions":[]}
+Focus cycle and activation passed: Escape
+{"label":"after","iframeWidth":950,"before":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"end":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"positions":[]}
+Focus cycle and activation passed: Space
+{"label":"after","iframeWidth":950,"before":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"end":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"positions":[]}
+Focus cycle and activation passed: Enter
+{"label":"after","iframeWidth":950,"before":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"end":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"positions":[]}
+Focus cycle and activation passed: gallery-Space
+{"label":"after","iframeWidth":950,"before":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"end":{"scrollY":0,"innerHeight":460,"scrollHeight":478,"tabsTop":78.5,"previewTop":140},"positions":[]}
+Focus cycle and activation passed: gallery-Enter

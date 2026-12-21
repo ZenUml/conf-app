@@ -1,0 +1,48 @@
+[
+  {
+    "name": "immediate-Enter",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "close_button",
+        "visibleMs": 95,
+        "interacted": false
+      }
+    ],
+    "ui": [
+      {
+        "action": "button-click",
+        "trusted": true,
+        "detail": 0
+      }
+    ],
+    "closeInitiallyFocused": true
+  },
+  {
+    "name": "immediate-Space",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "close_button",
+        "visibleMs": 178,
+        "interacted": false
+      }
+    ],
+    "ui": [
+      {
+        "action": "button-click",
+        "trusted": true,
+        "detail": 0
+      }
+    ],
+    "closeInitiallyFocused": true
+  }
+]

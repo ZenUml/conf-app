@@ -1,0 +1,104 @@
+[
+  {
+    "name": "immediate-Enter",
+    "modalRemained": true,
+    "events": [
+      {
+        "event": "welcome_shown"
+      }
+    ],
+    "ui": [],
+    "closeInitiallyFocused": false
+  },
+  {
+    "name": "immediate-Space",
+    "modalRemained": true,
+    "events": [
+      {
+        "event": "welcome_shown"
+      }
+    ],
+    "ui": [],
+    "closeInitiallyFocused": false
+  },
+  {
+    "name": "mouse-X",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "close_button_pointer",
+        "visibleMs": 250,
+        "interacted": false
+      }
+    ],
+    "ui": [
+      {
+        "action": "button-click",
+        "trusted": true,
+        "detail": 1
+      }
+    ],
+    "closeInitiallyFocused": false
+  },
+  {
+    "name": "tab-then-X",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "close_button_keyboard",
+        "visibleMs": 235,
+        "interacted": false
+      }
+    ],
+    "ui": [
+      {
+        "action": "button-click",
+        "trusted": true,
+        "detail": 0
+      }
+    ],
+    "closeInitiallyFocused": false
+  },
+  {
+    "name": "Escape-in-iframe",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "escape",
+        "visibleMs": 239,
+        "interacted": false
+      }
+    ],
+    "ui": [],
+    "closeInitiallyFocused": false
+  },
+  {
+    "name": "host-closes",
+    "modalRemained": false,
+    "events": [
+      {
+        "event": "welcome_shown"
+      },
+      {
+        "event": "welcome_dismissed",
+        "method": "host_close",
+        "visibleMs": 248,
+        "interacted": false
+      }
+    ],
+    "ui": [],
+    "closeInitiallyFocused": false
+  }
+]

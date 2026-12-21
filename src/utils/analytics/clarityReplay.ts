@@ -1,7 +1,7 @@
 /**
  * Microsoft Clarity session replay for the editor and fullscreen iframes, and
- * for the page-banner iframe while it shows the insert hint (the banner asks
- * for it with `surface: "insert_hint"`; other banners are never recorded).
+ * for the insert hint and Lite welcome while they are visible. Both opt in
+ * explicitly from their own iframe.
  *
  * Privacy contract (stated on the Marketplace Privacy & Security tab):
  * - `content: false` masks all text and images, so diagram source, titles and
@@ -71,7 +71,7 @@ interface ClarityLike {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
-export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint";
+export type ClarityReplaySurface = "editor" | "fullscreen" | "insert_hint" | "welcome";
 
 export interface ClarityReplayDeps {
   /** Set by a host that knows it should be recorded (the insert-hint banner). */

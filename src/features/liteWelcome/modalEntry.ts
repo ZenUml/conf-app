@@ -1,7 +1,7 @@
 import { view } from '@forge/bridge'
 import { createApp, h, nextTick, reactive } from 'vue'
 import { getContext } from '@/model/globals/forgeGlobal'
-import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
+import { startClarityReplayFor, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import WelcomeDialog from './WelcomeDialog.vue'
 import { WELCOME_EXPERIMENT } from './pilot'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
@@ -34,6 +34,7 @@ export async function mountWelcome() {
     shownAt = Date.now()
     rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
+    startClarityReplayFor('welcome')
     void trackBeforeCommit('welcome_shown', telemetry)
   }
   const close = async (options: { method: WelcomeClose } | { gallery: string }) => {

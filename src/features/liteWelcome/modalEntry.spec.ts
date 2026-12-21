@@ -1,0 +1,85 @@
+import { view } from '@forge/bridge'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getContext } from '@/model/globals/forgeGlobal'
+import { startClarityReplayFor } from '@/utils/analytics/trackAnalyticsEvent'
+import { mountWelcome } from './modalEntry'
+
+vi.mock('@forge/bridge', () => ({ view: { close: vi.fn().mockResolvedValue(undefined) } }))
+vi.mock('@/model/globals/forgeGlobal', () => ({ getContext: vi.fn() }))
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
+  startClarityReplayFor: vi.fn(),
+  trackBeforeCommit: vi.fn(),
+}))
+vi.mock('./WelcomeDialog.vue', () => ({
+  default: { template: '<div role="dialog">Welcome</div>' },
+}))
+
+const validContext = {
+  cloudId: 'cloud',
+  accountId: 'account',
+  extension: {
+    modal: {
+      macroMode: 'lite-welcome',
+      returnPath: '/wiki/spaces/EX/pages/123',
+      galleryPath: '/wiki/apps/gallery',
+      displayKey: 'display',
+    },
+  },
+}
+
+let onIntersection: IntersectionObserverCallback
+let observer: IntersectionObserver
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  document.body.innerHTML = '<div id="app"></div>'
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  vi.mocked(getContext).mockResolvedValue(validContext as Awaited<ReturnType<typeof getContext>>)
+  class TestObserver {
+    observe = vi.fn()
+    disconnect = vi.fn()
+
+    constructor(callback: IntersectionObserverCallback) {
+      onIntersection = callback
+      observer = this as unknown as IntersectionObserver
+    }
+  }
+  vi.stubGlobal('IntersectionObserver', TestObserver)
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('Clarity replay in the Lite welcome modal', () => {
+  it('opens before replay starts and requests it once on visible exposure', async () => {
+    await mountWelcome()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(startClarityReplayFor).not.toHaveBeenCalled()
+
+    const intersecting = [{ isIntersecting: true }] as IntersectionObserverEntry[]
+    onIntersection([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)
+    expect(startClarityReplayFor).not.toHaveBeenCalled()
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    onIntersection(intersecting, observer)
+    expect(startClarityReplayFor).not.toHaveBeenCalled()
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    onIntersection(intersecting, observer)
+    onIntersection(intersecting, observer)
+    expect(startClarityReplayFor).toHaveBeenCalledExactlyOnceWith('welcome')
+  })
+
+  it('does not request replay when the welcome context is invalid', async () => {
+    vi.mocked(getContext).mockResolvedValue(undefined)
+    await mountWelcome()
+    expect(view.close).toHaveBeenCalledOnce()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(startClarityReplayFor).not.toHaveBeenCalled()
+  })
+})

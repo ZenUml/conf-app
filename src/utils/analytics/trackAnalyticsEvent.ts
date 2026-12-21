@@ -746,7 +746,7 @@ function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityRepla
 
 /**
  * Asks for a Clarity recording of an iframe that is not recorded by default
- * (the insert-hint page banner). Same flag and geo gates; never throws.
+ * (the insert hint or Lite welcome). Same flag and geo gates; never throws.
  */
 export function startClarityReplayFor(surface: ClarityReplaySurface): void {
   void startClarityReplay({ surface })

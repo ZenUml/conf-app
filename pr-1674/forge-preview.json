@@ -1,0 +1,60 @@
+[
+  {
+    "exactPrEnvironment": true,
+    "forgeFrameWidth": 904,
+    "headingFocus": true,
+    "enterLeavesOpen": true,
+    "spaceLeavesOpen": true,
+    "tabCycle": true,
+    "input": "Escape",
+    "closed": true,
+    "closeMs": 358,
+    "calls": {
+      "claims": 1,
+      "closedBanners": 1,
+      "lookups": 1,
+      "creatorSearches": 1,
+      "diagramReads": 0,
+      "listingReads": 0
+    }
+  },
+  {
+    "exactPrEnvironment": true,
+    "forgeFrameWidth": 904,
+    "headingFocus": true,
+    "enterLeavesOpen": true,
+    "spaceLeavesOpen": true,
+    "tabCycle": true,
+    "input": "X",
+    "closed": true,
+    "closeMs": 379,
+    "calls": {
+      "claims": 1,
+      "closedBanners": 1,
+      "lookups": 1,
+      "creatorSearches": 1,
+      "diagramReads": 0,
+      "listingReads": 0
+    }
+  },
+  {
+    "exactPrEnvironment": true,
+    "viewportWidth": 768,
+    "forgeFrameWidth": 648,
+    "headingFocus": true,
+    "enterLeavesOpen": true,
+    "spaceLeavesOpen": true,
+    "tabCycle": true,
+    "input": "keyboard-X",
+    "closed": true,
+    "closeMs": 366,
+    "calls": {
+      "claims": 1,
+      "closedBanners": 1,
+      "lookups": 1,
+      "creatorSearches": 1,
+      "diagramReads": 0,
+      "listingReads": 0
+    }
+  }
+]

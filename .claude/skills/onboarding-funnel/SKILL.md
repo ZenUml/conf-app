@@ -58,3 +58,40 @@ Exclusions, printed with their reason:
 - AsyncAPI Forge sites send the same `macro_*` events with `product_type=asyncapi` (seen 2026-12-07). Older Connect-runtime AsyncAPI events are Title-Case and are not counted.
 - Mixpanel and D1 can disagree about creates (a site can have diagrams in D1 and no `macro_create_succeeded`). Nodes 3-6 use Mixpanel only.
 - Nodes 5-6 cannot be a Mixpanel funnel: funnel `countType` is `unique` / `total` / `session` per `distinct_id` (one user), and node 5 needs a second user on the same diagram. Nodes 3-4 per tenant would need the license start in Mixpanel, for example a `client_domain` lookup table; that is not built. Do not edit board 11632768 (historical snapshot).
+
+## Welcome pilot: private operator workflow
+
+No command runs on a schedule. Keep inputs and outputs outside the repository; they contain tenant identifiers. Do not use synthetic fixtures with production credentials. `--apply` is the only mode that writes. Follow the owner’s existing authorization and review the private evidence before a real run. Stop on an uninstall within seven days of first display, or when its status is unknown; do not resume until the owner decides. Follow the current, approved pilot protocol for that check.
+
+Enrollment: create a private CSV with columns `site,installation_id,installed_at,observed_at,expires_at,evidence_ref` plus each check named by `CHECKS` in `welcome_enrollment.py`. Check values are `yes`, `no`, or `unknown`; the evidence reference must point to a private per-site audit. Use Marketplace and first-touch candidates, Forge install snapshots, lifecycle evidence and site-specific page-edit counts, prior insert-hint assignment records, and sample-page evidence. Confirm no reinstall, no old experiment, 3 distinct page editors in the previous seven days, no saved user diagram, an active eligible Lite team site and an installation at least 3 days old. A missing result is unknown, not yes. Forge snapshot differences only bound uninstall time; missing snapshots cannot prove no uninstall. Record source times and observation intervals. The seed and complete current pilot ledger belong in a separate private JSON file with `randomization_seed` (32 random bytes as lowercase hex) and `pilot_state` (`complete`, `uninstall_pause_clear`, `observed_at`, `assignments`). Keep the seed and ledger immutable across reruns; never reassign an existing site.
+
+```bash
+S=.claude/skills/onboarding-funnel/scripts
+python3 "$S/welcome_prepare.py" /private/candidates.csv /private/pilot.json > /private/input.json
+python3 "$S/welcome_enrollment.py" /private/input.json --as-of "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /private/plan.json
+```
+
+The plan is a proposal, with a fixed baseline, assignment and KV value; its expiry is UTC `YYYY-MM-DDTHH:mm:ss.SSSZ`, with input offsets converted to UTC and sub-millisecond precision truncated. KV validation rejects other expiry formats; keep it with the evidence. The welcome arm is capped at three, including existing assignments. Before applying, collect a complete current JSON object of `welcome:pilot:v1:` keys and values as `/private/snapshot.json`, review it against the ledger, and reconfirm installation and uninstall evidence. Configure Cloudflare account, scoped API token and the intended namespace via `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `WELCOME_KV_NAMESPACE_ID`. The dry run reads the bounded pilot prefix and compares the entire snapshot. Use `--apply` only within the owner’s existing authorization:
+
+```bash
+python3 "$S/welcome_kv.py" snapshot > /private/snapshot.json
+python3 "$S/welcome_kv.py" apply /private/plan.json /private/snapshot.json
+python3 "$S/welcome_kv.py" apply /private/plan.json /private/snapshot.json --apply
+python3 "$S/welcome_kv.py" rollback /private/plan.json /private/snapshot.json
+python3 "$S/welcome_kv.py" rollback /private/plan.json /private/snapshot.json --apply
+```
+
+The operator must serialize all pilot writers: Cloudflare KV does not offer compare-and-swap and snapshots can be eventually consistent. The tool compares before each write and refuses mismatches; this does not close a concurrent-writer race. Re-read after propagation, record the result privately, and investigate any partial operation. Rollback only removes matching values written by the proposal and refuses unrelated changes. Failed reads, stale evidence, expired assignment, pause and over-cap block application. A test/example hostname is blocked on apply, but this name check is not proof of customer eligibility.
+
+For outcomes, make a private manifest with `sites`; each site carries the fixed assignment, installation time, baseline, sample CCID list and `sample_evidence_complete`, a per-site raw Mixpanel JSONL `export_file`, and the `coverage` objects for each window. Derive sample IDs using sample-page records, page IDs and the site audit; only attest completeness when those sources actually cover the site. Do not assume an entire sample page is a sample diagram. Coverage requires an independently checked complete export spanning the full window. The adapter checks every event's site, uses Lite events, normalizes integer and string content IDs, and leaves unknown product or sample classification unknown. Only `editor` creates and `viewer` views count; unknown surfaces that could affect the outcome are unknown, while a confirmed colleague view is not invalidated by an unrelated incomplete view.
+
+```bash
+python3 "$S/welcome_prepare_outcomes.py" /private/manifest.json > /private/outcome-input.json
+python3 "$S/welcome_outcomes.py" /private/outcome-input.json --as-of 2026-12-31T00:00:00Z > /private/outcomes.json
+python3 "$S/welcome_submit.py" /private/outcomes.json
+python3 "$S/welcome_submit.py" /private/outcomes.json --apply
+```
+
+The first window is `[baseline, baseline+7d)`; the second is `[installation, installation+14d)`. Emit only mature windows with full coverage. A complete site with no creates is zero; incomplete data, unclassified creates, or relevant missing identities are unknown. The second outcome needs a later viewer of the same diagram and a different known creator. The first daily view per browser is sent; repeat sampling can miss a second person using the same browser. The result is the observable rate, not proof that no colleague viewed a diagram.
+
+`welcome_submit.py` uses the existing `site:<full-domain>` identity, bare `client_domain`, stable installation/experiment/window insert IDs and the existing project-token authentication without identify or profile writes. It uses Mixpanel strict import, checks the returned imported count and failed records, and stops on partial failure; retry only after reviewing the reported failure because valid records from a failed batch may already have been ingested. It sets `ip=0` to avoid IP enrichment. It prints a SHA-256 digest of the input for reference; it does not verify that digest against an approval, and `--apply` is the write switch. Before sending, it rejects repeated sites or site-window records, conflicting arms, and a window appearing as both known and unknown. It never creates an automation. Import deduplication uses event, timestamp, distinct ID and insert ID; changing those produces a new event. Verify the target project and event records before using `--apply`.

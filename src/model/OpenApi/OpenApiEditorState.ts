@@ -11,13 +11,14 @@ import { mapOpenErrorToLoadError } from '@/utils/viewerLoadOutcome';
  * OpenApiExample. Keep that visible spec and its type in Vuex as well so
  * consumers such as SyntaxErrorBox/AIRepair read the actual editor content.
  */
-export function createOpenApiEditorState(doc?: Diagram): Diagram {
+export function createOpenApiEditorState(doc?: Diagram, isNew = !doc?.id): Diagram {
+  const source = doc?.code ?? '';
   return {
     ...(doc ?? NULL_DIAGRAM),
     diagramType: DiagramType.OpenApi,
     // Figma 01.05: a saved document that did not load is not a new macro, so
     // it gets no example spec.
-    code: doc?.loadError ? '' : (doc?.code || OpenApiExample),
+    code: doc?.loadError ? '' : (isNew && !source ? OpenApiExample : source),
   };
 }
 
@@ -59,7 +60,7 @@ export interface OpenApiEditorBaseline {
  * preserving empty strings and whitespace; if there is no string title it
  * leaves the loaded diagram title alone.
  */
-export function captureOpenApiEditorBaseline(diagram: Diagram): OpenApiEditorBaseline {
+export function captureOpenApiEditorBaseline(diagram: Pick<Diagram, 'code' | 'title'>): OpenApiEditorBaseline {
   const code = diagram.code ?? '';
   let title = diagram.title ?? '';
 

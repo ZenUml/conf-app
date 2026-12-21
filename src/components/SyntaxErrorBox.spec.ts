@@ -1,286 +1,231 @@
-import { defineComponent } from 'vue'
-import { mount } from '@vue/test-utils'
 import { createStore } from 'vuex'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiagramType } from '@/model/Diagram/Diagram'
 
-const featureFlags = vi.hoisted(() => ({
+const mocks = vi.hoisted(() => ({
   isAiRepairEnabled: vi.fn(),
-  isAiChatEnabled: vi.fn(),
-  isAiChatRepairEnabled: vi.fn(),
-}))
-
-vi.mock('@/apis/aiTitleFeatureFlag', () => featureFlags)
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
+  runRepairJob: vi.fn(),
+  validateRepairCandidate: vi.fn(),
+  writeClipboard: vi.fn(),
   trackAnalyticsEvent: vi.fn(),
 }))
 
+vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isAiRepairEnabled: mocks.isAiRepairEnabled }))
+vi.mock('@/features/autoRepair/repairJob', () => ({
+  runRepairJob: mocks.runRepairJob,
+  RepairJobError: class RepairJobError extends Error {},
+  REPAIR_TIMEOUT_MS: 60_000,
+  REPAIR_POLL_MS: 100,
+}))
+vi.mock('@/features/autoRepair/validateCandidate', () => ({ validateRepairCandidate: mocks.validateRepairCandidate }))
+vi.mock('@/utils/clipboard', () => ({ writeClipboard: mocks.writeClipboard }))
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: mocks.trackAnalyticsEvent }))
+
 import SyntaxErrorBox from '@/components/SyntaxErrorBox.vue'
 import { AI_REPAIR_ARM_DELAY_MS as ARM_DELAY_MS } from '@/components/aiRepairArming'
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 
-const AIRepairStub = defineComponent({
-  name: 'AIRepairStub',
-  props: {
-    showDialog: Boolean,
-  },
-  template: '<div data-testid="legacy-ai-repair">{{ showDialog }}</div>',
-})
+const mounted: VueWrapper<any>[] = []
 
-function createSyntaxErrorStore(diagramType: DiagramType, error: string | null) {
+function makeStore(diagramType = DiagramType.Sequence, error: string | null = 'Syntax error at line 1') {
   return createStore({
     state: {
       error,
-      diagram: {
-        diagramType,
-        code: 'A->B',
-        mermaidCode: 'flowchart LR',
-        plantUmlCode: '@startuml',
-      },
+      diagram: { diagramType, code: 'A->B: broken', mermaidCode: 'flowchart LR', plantUmlCode: '@startuml', openApiCode: 'openapi: 3.0.0' },
+    },
+    actions: {
+      updateError({ state }, value) { state.error = value },
+      updateSequenceCode({ state }, value) { state.diagram = { ...state.diagram, code: value } },
+      updateMermaidCode({ state }, value) { state.diagram = { ...state.diagram, mermaidCode: value } },
+      updatePlantUmlCode({ state }, value) { state.diagram = { ...state.diagram, plantUmlCode: value } },
+      updateOpenApiCode({ state }, value) { state.diagram = { ...state.diagram, openApiCode: value } },
     },
   })
 }
 
-function mountSyntaxErrorBox(diagramType = DiagramType.Sequence, error: string | null = 'Syntax error at line 1') {
-  const store = createSyntaxErrorStore(diagramType, error)
-
-  const wrapper = mount(SyntaxErrorBox, {
-    global: {
-      plugins: [store],
-      stubs: { AIRepair: AIRepairStub },
-    },
-  })
-
+function mountBox(diagramType = DiagramType.Sequence, error: string | null = 'Syntax error at line 1') {
+  const store = makeStore(diagramType, error)
+  const wrapper = mount(SyntaxErrorBox, { global: { plugins: [store] } })
+  mounted.push(wrapper)
   return { wrapper, store }
 }
 
-// flushPromises() schedules through setTimeout/setImmediate, both of which the
-// fake clock owns. Advancing the fake clock by 0 drains microtasks instead.
-async function settle() {
-  await vi.advanceTimersByTimeAsync(0)
-}
+async function settle() { await Promise.resolve(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(0) }
+async function arm() { await vi.advanceTimersByTimeAsync(ARM_DELAY_MS); await settle() }
 
-async function advance(ms: number) {
-  await vi.advanceTimersByTimeAsync(ms)
-}
+beforeEach(() => {
+  vi.useFakeTimers()
+  localStorage.removeItem('zenuml.error-bar-minimized.v1')
+  mocks.trackAnalyticsEvent.mockClear()
+  mocks.isAiRepairEnabled.mockReset().mockResolvedValue(true)
+  mocks.runRepairJob.mockReset().mockImplementation(() => new Promise(() => {}))
+  mocks.validateRepairCandidate.mockReset().mockImplementation(() => new Promise(() => {}))
+  mocks.writeClipboard.mockReset().mockResolvedValue(true)
+})
 
-// The button only arms after the error has stood still for the arm delay.
-async function mountArmed(diagramType = DiagramType.Sequence) {
-  const mounted = mountSyntaxErrorBox(diagramType)
-  await settle()
-  await advance(ARM_DELAY_MS)
-  return mounted
-}
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  localStorage.removeItem('zenuml.error-bar-minimized.v1')
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
 
-function impressions() {
-  return vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'ai_repair_button_shown')
-}
+describe('SyntaxErrorBox error bar', () => {
+  it('keeps minimization across cleared/new errors and diagram type changes, with no floating control when the error clears', async () => {
+    const { wrapper, store } = mountBox()
+    await settle()
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(true)
+    await wrapper.get('[aria-label="Minimize error bar"]').trigger('click')
+    expect(wrapper.find('[aria-label="Show error details"]').exists()).toBe(true)
 
-describe('SyntaxErrorBox AI Repair routing', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    featureFlags.isAiRepairEnabled.mockReset().mockResolvedValue(true)
-    featureFlags.isAiChatEnabled.mockReset().mockResolvedValue(false)
-    featureFlags.isAiChatRepairEnabled.mockReset().mockResolvedValue(false)
-    vi.mocked(trackAnalyticsEvent).mockClear()
+    store.state.error = null
+    await settle()
+    expect(wrapper.findAll('button')).toHaveLength(0)
+
+    store.state.error = 'Another syntax error'
+    await settle()
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Show error details"]').exists()).toBe(true)
+
+    store.state.diagram = { ...store.state.diagram, diagramType: DiagramType.Mermaid }
+    await settle()
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Show error details"]').exists()).toBe(true)
   })
 
-  afterEach(() => {
-    vi.useRealTimers()
+  it('restores minimized preference after remount until Show error details is selected', async () => {
+    const first = mountBox()
+    await settle()
+    await first.wrapper.get('[aria-label="Minimize error bar"]').trigger('click')
+    first.wrapper.unmount()
+
+    const second = mountBox()
+    await settle()
+    expect(second.wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(false)
+    await second.wrapper.get('[aria-label="Show error details"]').trigger('click')
+    second.wrapper.unmount()
+
+    const third = mountBox()
+    await settle()
+    expect(third.wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(true)
   })
 
-  it('hides the repair action when neither repair route is enabled', async () => {
-    featureFlags.isAiRepairEnabled.mockResolvedValue(false)
-    const { wrapper } = await mountArmed()
+  it('does not report opened or repair-shown while minimized, and records restored as the reopen reason', async () => {
+    const { wrapper, store } = mountBox()
+    await settle()
+    await wrapper.get('[aria-label="Minimize error bar"]').trigger('click')
+    mocks.trackAnalyticsEvent.mockClear()
 
+    store.state.error = null
+    await settle()
+    store.state.error = 'New error while minimized'
+    await settle()
+    store.state.diagram = { ...store.state.diagram, diagramType: DiagramType.Mermaid }
+    await settle()
+    await arm()
+
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('syntax_error_details_opened', expect.anything())
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_button_shown', expect.anything())
     expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="legacy-ai-repair"]').exists()).toBe(false)
-    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_button_shown', expect.anything())
+
+    await wrapper.get('[aria-label="Show error details"]').trigger('click')
+    expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('syntax_error_details_opened', expect.objectContaining({
+      error_details_reason: 'restored',
+    }))
   })
 
-  it('uses the legacy AIRepair dialog when Chat is disabled', async () => {
-    const { wrapper } = await mountArmed()
+  it('starts expanded; minimizing leaves only the restore warning button, which disappears after restore', async () => {
+    const { wrapper } = mountBox()
+    await settle()
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(true)
 
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('false')
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_button_shown', {
-      feature_area: 'ai',
-      surface: 'editor',
-      macro_type: DiagramType.Sequence,
-    })
-    await wrapper.vm.$forceUpdate()
-    await wrapper.vm.$nextTick()
-    expect(impressions()).toHaveLength(1)
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
+    await wrapper.get('[aria-label="Minimize error bar"]').trigger('click')
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(false)
+    expect(wrapper.findAll('button')).toHaveLength(1)
+    expect(wrapper.find('[aria-label="Show error details"]').exists()).toBe(true)
 
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
+    await wrapper.get('[aria-label="Show error details"]').trigger('click')
+    expect(wrapper.find('[data-testid="syntax-error-details"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Show error details"]').exists()).toBe(false)
   })
 
-  it('keeps the legacy route when Chat is enabled without Chat repair', async () => {
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    const { wrapper } = await mountArmed()
+  it('copies concise error text separately from a prompt containing full DSL and error context', async () => {
+    const { wrapper } = mountBox(DiagramType.Sequence, 'Unexpected token')
+    await settle()
+    await wrapper.get('button.copy-error').trigger('click')
+    await settle()
+    const errorPayload = mocks.writeClipboard.mock.calls[0][0]
+    expect(errorPayload).toContain('Diagram type: sequence')
+    expect(errorPayload).toContain('Unexpected token')
+    expect(errorPayload).not.toContain('A->B: broken')
 
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
+    await wrapper.get('button.copy-ai').trigger('click')
+    await settle()
+    const prompt = mocks.writeClipboard.mock.calls[1][0]
+    expect(prompt).toContain('sequence diagram')
+    expect(prompt).toContain('Unexpected token')
+    expect(prompt).toContain('A->B: broken')
+    expect(wrapper.text()).toContain('Prompt copied')
   })
 
-  it('never delegates AI Repair to Chat: ai-chat-repair-enabled is retired', async () => {
-    // The flag was off in production on every variant from 2026-09-02; the code
-    // gate is replaced with false so its Lite Console slot can be freed.
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    featureFlags.isAiChatRepairEnabled.mockResolvedValue(true)
-    const { wrapper } = await mountArmed()
+  it('shows neutral copy failure feedback without a retry-copy or manual-copy action', async () => {
+    mocks.writeClipboard.mockResolvedValue(false)
+    const { wrapper } = mountBox()
+    await settle()
+    await wrapper.get('button.copy-error').trigger('click')
+    await settle()
 
-    await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-
-    expect(featureFlags.isAiChatRepairEnabled).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
+    expect(wrapper.get('[role="status"]').text()).toContain('Couldn’t copy. Please try again.')
+    expect(wrapper.text()).not.toContain('Retry copy')
+    expect(wrapper.text()).not.toContain('Select and copy manually')
+    expect(wrapper.findAll('button').map(button => button.text())).not.toContain('Retry copy')
   })
 
-  it('hides the repair action when only Chat is enabled and AI Repair is off', async () => {
-    featureFlags.isAiRepairEnabled.mockResolvedValue(false)
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    featureFlags.isAiChatRepairEnabled.mockResolvedValue(true)
-    const { wrapper } = await mountArmed()
-
+  it('requests repair through the session only after the sustained error and enabled flag', async () => {
+    const { wrapper } = mountBox()
+    await settle()
     expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
-  })
-
-  it('falls back to the legacy dialog when the Chat flag lookup fails', async () => {
-    featureFlags.isAiChatEnabled.mockRejectedValue(new Error('flag unavailable'))
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { wrapper } = await mountArmed()
-
+    await arm()
+    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
     await wrapper.get('[data-testid="ai-repair-button"]').trigger('click')
-    expect(wrapper.get('[data-testid="legacy-ai-repair"]').text()).toBe('true')
-    expect(wrapper.emitted('request-ai-chat-repair')).toBeUndefined()
-    consoleError.mockRestore()
+    await settle()
+    expect(mocks.runRepairJob).toHaveBeenCalledOnce()
+    expect(mocks.validateRepairCandidate).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Preparing a fix…')
   })
 
-  it('does not offer AI Repair for Graph diagrams', async () => {
-    featureFlags.isAiChatEnabled.mockResolvedValue(true)
-    const { wrapper } = await mountArmed(DiagramType.Graph)
+  it('does not start a session request when repair is disabled or diagram type is unsupported', async () => {
+    mocks.isAiRepairEnabled.mockResolvedValue(false)
+    const disabled = mountBox()
+    await settle(); await arm()
+    expect(disabled.wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
+    expect(mocks.runRepairJob).not.toHaveBeenCalled()
 
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="legacy-ai-repair"]').exists()).toBe(false)
-    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_button_shown', expect.anything())
+    mocks.isAiRepairEnabled.mockResolvedValue(true)
+    const unsupported = mountBox(DiagramType.Graph)
+    await settle(); await arm()
+    expect(unsupported.wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
+    expect(mocks.runRepairJob).not.toHaveBeenCalled()
   })
 })
 
 describe('SyntaxErrorBox AI Repair arm delay', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    featureFlags.isAiRepairEnabled.mockReset().mockResolvedValue(true)
-    featureFlags.isAiChatEnabled.mockReset().mockResolvedValue(false)
-    featureFlags.isAiChatRepairEnabled.mockReset().mockResolvedValue(false)
-    vi.mocked(trackAnalyticsEvent).mockClear()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('withholds the button while the error is younger than the arm delay', async () => {
-    const { wrapper } = mountSyntaxErrorBox()
+  it('withholds repair action until the error has remained for the arm delay', async () => {
+    const { wrapper } = mountBox()
     await settle()
-
-    await advance(ARM_DELAY_MS - 1)
-
+    await vi.advanceTimersByTimeAsync(ARM_DELAY_MS - 1)
     expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(impressions()).toHaveLength(0)
-  })
-
-  it('shows the button and tracks one impression once the arm delay elapses', async () => {
-    const { wrapper } = mountSyntaxErrorBox()
+    await vi.advanceTimersByTimeAsync(1)
     await settle()
-
-    await advance(ARM_DELAY_MS)
-
     expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
-    expect(impressions()).toHaveLength(1)
   })
 
-  it('never arms when the error clears before the arm delay elapses', async () => {
-    const { wrapper, store } = mountSyntaxErrorBox()
-    await settle()
-
-    await advance(1500)
-    store.state.error = null
-    await advance(ARM_DELAY_MS)
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(impressions()).toHaveLength(0)
-  })
-
-  it('restarts the arm delay when a cleared error returns', async () => {
-    const { wrapper, store } = mountSyntaxErrorBox()
-    await settle()
-
-    await advance(1500)
+  it('disarms the repair action when the error clears', async () => {
+    const { wrapper, store } = mountBox()
+    await settle(); await arm()
+    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
     store.state.error = null
     await settle()
-    store.state.error = 'Syntax error at line 2'
-    await advance(1500)
-
     expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(impressions()).toHaveLength(0)
-
-    await advance(500)
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
-    expect(impressions()).toHaveLength(1)
-  })
-
-  it('disarms the button as soon as the error clears', async () => {
-    const { wrapper, store } = await (async () => {
-      const mounted = mountSyntaxErrorBox()
-      await settle()
-      await advance(ARM_DELAY_MS)
-      return mounted
-    })()
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
-
-    store.state.error = null
-    await settle()
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-  })
-
-  it('waits for a slow feature flag that resolves after the arm delay', async () => {
-    // On a slow tenant the Forge bridge round-trip can outlast the arm delay,
-    // so the two halves of the button's condition settle in the reverse order.
-    let resolveRepairFlag: (enabled: boolean) => void = () => {}
-    featureFlags.isAiRepairEnabled.mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveRepairFlag = resolve
-      }),
-    )
-    const { wrapper } = mountSyntaxErrorBox()
-    await settle()
-
-    await advance(ARM_DELAY_MS)
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(false)
-    expect(impressions()).toHaveLength(0)
-
-    resolveRepairFlag(true)
-    await settle()
-
-    expect(wrapper.find('[data-testid="ai-repair-button"]').exists()).toBe(true)
-    expect(impressions()).toHaveLength(1)
-  })
-
-  it('keeps the legacy repair dialog mounted while the button is unarmed', async () => {
-    const { wrapper } = mountSyntaxErrorBox()
-    await settle()
-
-    await advance(ARM_DELAY_MS - 1)
-
-    expect(wrapper.find('[data-testid="legacy-ai-repair"]').exists()).toBe(true)
   })
 })

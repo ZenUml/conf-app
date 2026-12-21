@@ -303,7 +303,7 @@ so the timeout path becomes active on 2026-11-01 UTC for flag-driven iframes.
 
 | Event | Means | Key props / gotcha |
 |---|---|---|
-| `macro_viewed` | macro rendered on a page | `macro_type`, `client_domain`, `product_type`, `duration_ms`, `cache_state`. All viewers emit it, including graph (fixed by PR #224 — `ForgeGraphViewer.vue` calls `trackRenderTime('graph', …)` in `renderViewer()`; verified in code 2026-07-18). `macro_type='unknown'` signals failure **only** for sequence/mermaid/plantuml — graph/openapi/embed hardcode it. |
+| `macro_viewed` | macro rendered on a page | `macro_type`, `client_domain`, `product_type`, `duration_ms`, `cache_state`. All viewers emit it, including graph. `initial_scale_ratio` is present on non-empty inline Mermaid and Draw.io views with a measured first layout (1 = natural size, before user zoom). Graph render tracking was fixed by PR #224 — `ForgeGraphViewer.vue` calls `trackRenderTime('graph', …)` in `renderViewer()`; verified in code 2026-07-18. `macro_type='unknown'` signals failure **only** for sequence/mermaid/plantuml — graph/openapi/embed hardcode it. |
 | `macro_create_succeeded` | new macro saved | `macro_type`, `client_domain` |
 | `macro_save_succeeded` | existing macro saved | `macro_type`, `client_domain` |
 | `macro_save_failed` | save failed | failure fields |

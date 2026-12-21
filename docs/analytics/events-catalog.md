@@ -25,6 +25,25 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 | `app_commit` | string | Auto: build-time `VITE_APP_COMMIT` env var |
 | `is_demo_page` | boolean | Auto on `macro_*` events: Confluence page property `diagramly-demo-page` lookup (cached per page) |
 
+## Document diff single-change restore
+
+### `diff_change_undone` / `diff_change_reapplied` / `diff_change_restore_failed`
+
+Undo and Redo each emit one event on success. Redo uses `diff_change_reapplied` and `diff_action=reapply` for continuity with existing reports. A failed restore emits one failure event. These are full-rate events. Hover and repeated clicks while an operation is pending emit no events.
+
+| Property | Notes |
+|---|---|
+| `diff_review_type` | DSL/OpenAPI review type or `properties` |
+| `diff_action` | `undo` or `reapply` |
+| `diff_change_kind` | `addition` / `removal` / `replacement` / `property` |
+| `diff_change_index` | 1-based position of the change in the review |
+| `diff_change_count` | Total changes in the review |
+| `diff_remaining_count` | Successful restore only; include when reliably known |
+| `diff_failure_kind` | Failed restore only; reuse the registered restore failure classification |
+| `diff_close_source` | `undo` when a successful undo closes review |
+
+These events leave `diff_discarded` as the journey-level signal for successful bulk discard. Do not collect source text, titles, or property values. The [DiffViewer board](https://mixpanel.com/project/3373228/view/3879592/app/boards#id=11703749) separates external production usage from development checks.
+
 ---
 
 ## December 2026 emergency sampling
@@ -105,6 +124,7 @@ Measured before the change: `searchDiagramsForge` 333 info and 4 error in the 24
 | `space_admin_count` | Count of space admins resolved for the current space (only on `macro_viewed`) |
 | `license_active` | Full only. Forge `license.active` at render time. Absent on other variants, on staging and development (Forge returns no license there), and when Forge supplies no boolean. A Mixpanel breakdown groups absent values under `false`, so filter `product_type = full` and treat earlier Full events as unknown. Observed 2026-11-03..08 against the Marketplace license of 33 customer sites (a correlation, not a documented Forge rule): `true` = paid (21 sites), evaluation (2) or no Marketplace match (1), so `true` does not mean paid; `false` = an inactive commercial license (1); absent = an active `LEGACY_FREE` license (8) |
 | `content_state` | Body classification at render time (#113), by `classifyContentState()` in `src/utils/analytics/contentState.ts`: `"default"` (body equals the bundled starter for the type), `"authored"` (anything else), `"empty"` (type-specific body field null, undefined or whitespace-only). A `custom_content_id` that was once `authored` and is now `empty` is a high-confidence wipe. **Where `empty` is observable:** every body-carrying type reports it, because the viewers' empty-body branches still send `macro_viewed` (with the verdict, once per mount, and without attempting a render): `sequence`, `openapi`, `asyncapi` on their normal path; `mermaid`, `graph` and `markdown` (empty string) from the empty branch; `plantuml` from its loaded body, including direct fetch, SWR cache and revalidation: the existing example fallback still renders, but runtime-only metadata preserves the original empty verdict. Whitespace-only bodies also report `empty`: Mermaid keeps its existing empty branch; PlantUML and Graph report before their existing validation/parsing, even when that path rejects the body; Markdown renders normally and reads `empty` on that path. The empty-branch event fires only for a document that loaded with an empty body of the viewer's own type (`isLoadedEmptyBody`); a never-loaded shell emits nothing. Absent when the load failed or the diagram never loaded (no verdict, never `empty`). `graph` `default` = a byte match of the empty-canvas seed (lzutf8 bodies are decompressed first); it is best-effort and rarely reached, because the editor saves DrawIO's own re-serialised `payload.xml`, not the seed string, so a blank canvas saved through the editor reads `authored`. `embed` has no body of its own: the referenced document's own type component classifies the referenced body |
+| `initial_scale_ratio` | Rendered-to-natural scale at the first measurable layout of a non-empty inline Mermaid or Draw.io diagram, before any user zoom. `1` means natural size. Absent for other diagram types, Fullscreen, embedded views, editor previews, and unmeasurable layouts. No change to sampling. |
 | `layout_wait_ms` | Mermaid only. Wall time the viewer waited for a measurable SVG text layout after `mermaid.render()` threw `svg element not in render tree` (collapsed or hidden macro). Absent when no wait happened. Included in `duration_ms`; exclude present values from render-time percentiles (#706) |
 
 ---
@@ -585,6 +605,54 @@ Other properties: `feature_area: "entry_point"`, `surface` (`macro_icon`, `route
 **Volume:** about 200 `insert_menu` a day (D1 had 130-190 Lite sites and 1-7 Diagramly sites a weekday, 2026-11-30..12-07); browser surfaces at most ~9,000 a month (`homepage_feed_viewed` was 904 rows at 10% in 30 days, before the 30-day dedupe). Under ~15,000 a month in total.
 
 **Full-fidelity source:** D1 `MacroIconRequest` keeps every insert-menu request (cap 20,000 rows a day) with site, variant, coarse browser and city.
+
+## App page
+
+The app's page in the Confluence Apps menu ("ZenUML Lite" on Lite, "ZenUML" on Full; `confluence:globalPage`, route `zenuml-dashboard`) and the admin Get Started page (`confluence:globalSettings`) render one component, `src/components/GetStarted/GetStarted.vue`. Diagramly and AsyncAPI do not ship the page. Helper: `src/utils/analytics/appPage.ts`. All three events are sent at full rate (`OCTOBER_RETAINED_EVENTS`): the page had 72 visits from 50 users in 30 days (2026-12), so the three together stay under 1,000 a month.
+
+Shared properties on every `app_page_*` event:
+
+| Property | Values | Source |
+|---|---|---|
+| `feature_area` | `app_page` | |
+| `entry_point_surface` | `apps_page`, `admin_get_started` | Forge `extension.type` |
+| `surface` | `dashboard` (Apps page), `get_started` (admin) | same vocabulary as `entry_point_exposed` |
+| `app_page_layout` | `get_started` (the onboarding page), `workspace` (the usage-and-diagrams page behind its flag) | the component that rendered |
+| `usage_state` | `over_limit`, `within_limit` (Lite), `no_limit` (Full), `unknown` (lookup failed or slower than 3 s) | `/api/plan-usage` |
+| `over_limit_space_count`, `site_macro_count` | numbers, Lite only, omitted when unknown | `/api/plan-usage` |
+| `is_site_admin` | boolean, omitted when unknown or anonymous | `/wiki/rest/api/user/memberof` as the user, group regex of `src/createDemoPage.js` |
+| `has_own_diagrams` | boolean, omitted when unknown or anonymous | CQL `contributor = currentUser()` over the variant's diagram types, `limit=1` |
+| `product_type` | `lite`, `full` | auto-injected; this is the variant |
+
+| Event | When | Extra properties |
+|---|---|---|
+| `app_page_viewed` | once per mount, **at mount** (from 2026-12-20; before that it waited up to 3 s for the facts and lost visitors who left first). Carries no facts | none |
+| `app_page_context_loaded` | once per mount, when the facts above load or 3 s pass; carries them (`usage_state` and, when known, the others). Its absence after a view means the visitor left within those seconds | none |
+| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; sent at once (facts included once known) | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
+| `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
+
+**Redesigned page (`app_page_layout: workspace`).** Shown on the Apps-menu page of Lite and Full when the Forge flag `app-page-workspace-enabled` is on (off by default; the admin Get Started page never switches). Component `src/components/AppPage/AppPage.vue`.
+
+| Event | Extra values |
+|---|---|
+| `app_page_section_shown` | `app_page_section`: `header`, `usage` (Lite), `recent`, `start`, `use_with_ai`, `getting_started`, `help`; `site_stats` when the admin-only last-7-days row renders |
+| `app_page_action_clicked` | `app_page_action`: `create` (the "Create a diagram" button), `create_type` and `example` (carry `macro_type`), `create_dialog_tab`, `copy_example` (`macro_type`, `outcome`), `watch_video`, `create_dialog_closed` (`create_dialog_close_source`: `done`, `close_button`, `escape`, `overlay`), `recent_diagram` (`recent_tab`: `mine` / `site`, `macro_type`), `recent_tab`, `view_locations`, `open_plan_usage`, `unlock_space`, `request_full`, `marketplace`, `compare_plans`, `connect_ai`, `getting_started_toggle` / `help_toggle` (`is_expanded`), `docs`, `video`, `community`, `report_issue` |
+
+Downstream events keep their own names: `paywall_bundle_cta_clicked` from the usage block carries `entry_point_surface: apps_page` (checkout surface stays `plan_usage`, same price); Request Full and "View all diagram locations" open Plan and usage, whose `plan_usage_viewed` (and `request_full_guide_shown`) then carry `entry_point_surface: apps_page`; "Use with AI" sends `agent_link_mcp_dialog_opened` / `_copied` / `_closed` with `mcp_button_placement: app_page`.
+
+**A/B test (from 2026-12-19, owner decision).** Half of the sites see the redesigned page and half keep the old one, at the same time. Code: `src/utils/appPageExperiment.ts`, `src/utils/appPageArm.ts`.
+
+- **Halves:** FNV-1a hash of `app-page-workspace-ab-v1:<cloudId>`, even = `new_page`, odd = `old_page`. A site is always in the same half, for every user, in Lite and in Full. Changing the salt reshuffles everyone; only for a new experiment.
+- **Switch:** the Forge flag `app-page-workspace-enabled` (Lite and Full each have their own) only decides whether the test runs for a site. Off or absent: everyone sees the old page. Sites that take no experimental features are kept out by a rule on that flag that serves `false` to them (their names stay in the Developer Console, not in this public repo).
+- **Properties:** `app_page_arm` (`new_page` / `old_page`) is stamped on **every** Lite and Full event that goes through `trackAnalyticsEvent`, and on `get_started_route_accessed`, `get_started_page_view` and `get_started_view_docs`, so downstream conversions (Bundle checkout, Plan and usage, MCP dialog, macro creates) split by half too. It is the assignment, present even while the test is off. `is_app_page_experiment_on` on the Apps-page `app_page_*` events says whether the test ran on that load (flag on for the site and no dev override). The page actually shown is `app_page_layout`.
+- **Comparing:** filter `is_app_page_experiment_on = true` on the page events, then break down by `app_page_arm`. For conversions elsewhere, break down by `app_page_arm` and limit to sites that viewed the Apps page while the test ran (or to the test's date range), excluding the sites on the flag's exclusion rule by `client_domain`.
+- **Denominator:** count visits with `get_started_route_accessed` (`entry_point_surface = apps_page`), broken down by `app_page_arm`. It is sent immediately in the route, before the page is chosen, by the same code in both halves. Before 2026-12-20 `app_page_viewed` waited up to 3 s for the facts (longer to load in `new_page`), so it missed visitors who left quickly, more of them in `new_page`; do not use it as the denominator for that period.
+- **Delivery:** analytics on the Apps and Get Started pages waits at most 500 ms for the session-replay flag (`APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS`; 3 s elsewhere), and the queued Mixpanel batch is sent with sendBeacon on every `pagehide` and when the iframe turns hidden (`trackAnalyticsEvent.ts`), so a Forge iframe that Confluence removes still sends its last events.
+- **All back to the old page:** turn the flag off in the Developer Console (each app). No deploy needed.
+
+Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
+
+**Internal traffic:** filter on `is_internal_client_domain = "false"` like every other browser event; it is derived from `client_domain`, which these events carry.
 
 ## Tenant activity (D1 only)
 

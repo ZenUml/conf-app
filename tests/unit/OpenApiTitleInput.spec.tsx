@@ -55,7 +55,6 @@ describe('OpenApiTitleInput', () => {
         <OpenApiTitleInput
           title={title}
           spec={SPEC}
-          parseError={null}
           onTitleChange={onTitleChange}
         />,
       )

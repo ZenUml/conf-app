@@ -61,6 +61,8 @@ import {
   resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
   isDiagramCommentsEnabled,
+  resolveAppPageWorkspaceSwitch,
+  APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS,
 } from './aiTitleFeatureFlag'
 import { getSessionReplayConfig, resetSessionReplayFlagsForTests } from '@/utils/analytics/sessionReplayFlags'
 
@@ -401,6 +403,54 @@ describe('isLocalFirstSyncEnabled', () => {
     await expect(isLocalFirstSyncEnabled()).resolves.toBe(false);
   });
 });
+
+describe('resolveAppPageWorkspaceSwitch', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'PRODUCTION' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    localStorage.clear()
+  })
+
+  it('reads the Forge app-page-workspace-enabled flag with a false default', async () => {
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('on')
+    expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('app-page-workspace-enabled', false)
+    resetFeatureFlagsForTests()
+    featureFlagsState.nextValue = false
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
+  })
+
+  it('is off when the lookup fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    featureFlagsState.checkError = new Error('flag service unavailable')
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
+    consoleError.mockRestore()
+  })
+
+  it('is off when the flag does not answer in time', async () => {
+    vi.useFakeTimers()
+    const { FeatureFlags } = await import('@forge/bridge')
+    vi.mocked(FeatureFlags).mockImplementationOnce(() => ({ initialize: () => new Promise(() => {}), checkFlag: vi.fn(), shutdown: vi.fn() }) as any)
+    const answer = resolveAppPageWorkspaceSwitch()
+    await vi.advanceTimersByTimeAsync(APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)
+    await expect(answer).resolves.toBe('off')
+    vi.useRealTimers()
+  })
+
+  it('reports the localStorage override on staging only', async () => {
+    featureFlagsState.nextValue = false
+    localStorage.setItem('zenuml.appPageWorkspace', 'on')
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
+    forgeState.context = { ...forgeState.context, environmentType: 'STAGING' }
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_on')
+    localStorage.setItem('zenuml.appPageWorkspace', 'off')
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_off')
+  })
+})
 
 describe('isDiagramCommentsEnabled (no request of its own)', () => {
   beforeEach(() => {

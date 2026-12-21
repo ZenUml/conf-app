@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import Header from "@/components/react/Header";
+import Header, { type OpenApiDocumentProps } from "@/components/react/Header";
+import { OpenApiRepairSuggestion } from '@/features/autoRepair/OpenApiRepairSurfaces';
 import AIChatPanel from "@/components/react/AIChatPanel";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import store from "@/model/store2";
+import "@/assets/code-panel-toggle.css";
 
-interface Props {
-  saveAndExit: VoidFunction;
-}
-const Component = ({ saveAndExit }: Props) => {
+const Component = (documentProps: OpenApiDocumentProps) => {
   const [showAIChat, setShowAIChat] = useState(false);
-  const [showCodeEditor, setShowCodeEditor] = useState(true);
+  const [codePanelOpen, setCodePanelOpen] = useState(true);
+  const [chatCodeOpen, setChatCodeOpen] = useState(false);
+  const showCodeEditor = showAIChat ? chatCodeOpen : codePanelOpen;
+  const codePanelLabel = codePanelOpen ? "Hide code panel" : "Show code panel";
   const [syntaxError, setSyntaxError] = useState(() => store.state.error?.toString() || "");
   const [currentCode, setCurrentCode] = useState(() => store.state.diagram.code || "");
   const [diagramlyDiagramId, setDiagramlyDiagramId] = useState(
@@ -41,10 +43,21 @@ const Component = ({ saveAndExit }: Props) => {
     });
   };
 
+  const toggleCodePanel = () => {
+    setCodePanelOpen(!codePanelOpen);
+    trackAnalyticsEvent("editor_code_panel_toggled", {
+      feature_area: "macro",
+      surface: "editor",
+      macro_type: "openapi",
+      code_panel_trigger: "panel_button",
+      interaction_state: codePanelOpen ? "hidden" : "shown",
+    });
+  };
+
   const toggleAIChat = () => {
+    setChatCodeOpen(false);
     setShowAIChat((current) => {
       const next = !current;
-      setShowCodeEditor(!next);
       const sessionDurationMs = aiChatOpenedAtRef.current
         ? Math.max(0, Date.now() - aiChatOpenedAtRef.current)
         : 0;
@@ -66,7 +79,6 @@ const Component = ({ saveAndExit }: Props) => {
   const closeAIChat = () => {
     if (!showAIChat) return;
     setShowAIChat(false);
-    setShowCodeEditor(true);
     trackAnalyticsEvent("ai_chat_closed", {
       feature_area: "ai",
       surface: "editor",
@@ -93,7 +105,7 @@ const Component = ({ saveAndExit }: Props) => {
         }
         return true;
       });
-      setShowCodeEditor(false);
+      setChatCodeOpen(false);
       setSyntaxRepairRequestId((current) => current + 1);
     };
 
@@ -107,7 +119,7 @@ const Component = ({ saveAndExit }: Props) => {
     <div style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <div style={{ flexShrink: 0 }}>
         <Header
-          saveAndExit={saveAndExit}
+          {...documentProps}
           aiChatOpen={showAIChat}
           onToggleAiChat={toggleAIChat}
         />
@@ -127,7 +139,7 @@ const Component = ({ saveAndExit }: Props) => {
               diagramTitle={store.state.diagram.title || ""}
               diagramlyDiagramId={diagramlyDiagramId}
               onClose={closeAIChat}
-              onToggleCode={() => setShowCodeEditor((current) => !current)}
+              onToggleCode={() => setChatCodeOpen((current) => !current)}
               onApplyCode={(code) => store.dispatch("updateCode2", code)}
               onDiagramlyDiagramBound={bindDiagramlyDiagram}
             />
@@ -146,6 +158,25 @@ const Component = ({ saveAndExit }: Props) => {
           id="swagger-editor"
           style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}
         />
+        {!showAIChat && <OpenApiRepairSuggestion />}
+        {!showAIChat && (
+          <button
+            type="button"
+            className="code-panel-toggle"
+            data-testid="code-panel-toggle"
+            aria-label={codePanelLabel}
+            aria-expanded={codePanelOpen}
+            aria-controls="editor-wrapper"
+            title={codePanelLabel}
+            onClick={toggleCodePanel}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path transform={codePanelOpen ? undefined : "rotate(180 12 12)"}
+                d="m18.75 4.5-7.5 7.5 7.5 7.5m-6-15L5.25 12l7.5 7.5" />
+            </svg>
+          </button>
+        )}
       </div>
       <div id="syntax-error-box" style={{
         display: showAIChat ? 'none' : 'block',

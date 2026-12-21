@@ -2,7 +2,8 @@ import SwaggerEditorBundle from 'swagger-editor'
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import "swagger-editor/dist/swagger-editor.css";
 import "./assets/swagger-editor.css";
-import SpecListener from './utils/spec-listener'
+import { editorSourcePlugin } from './utils/openapi/editorSource'
+import type { PublishReview } from '@/utils/analytics/types'
 
 import React from 'react';
 import { flushSync } from 'react-dom';
@@ -35,7 +36,8 @@ import uuidv4 from '@/utils/uuid';
 import { computed, createApp, defineComponent, h } from 'vue';
 import EditorMcpPromo from '@/components/AgentLink/EditorMcpPromo.vue';
 import SyntaxErrorBox from "@/components/SyntaxErrorBox.vue";
-import { validateOpenApiSpecForStore } from '@/utils/openapi/validate';
+import { validateOpenApiSpec } from '@/utils/openapi/validate';
+import { getRepairSession } from '@/features/autoRepair/session';
 import { debounce } from 'lodash';
 import { tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
@@ -82,12 +84,14 @@ let isDashboardEdit = false;
 // load cannot be saved at all (doc.loadError, Figma 01.05).
 let dashboardEditDocLoaded = false;
 
-const debouncedValidateOpenApi = debounce(async (spec: string) => {
+let openApiValidationRevision = 0;
+const debouncedValidateOpenApi = debounce(async (spec: string, revision: number) => {
   if (!spec) {
     store.dispatch('updateError', null);
     return;
   }
-  await validateOpenApiSpecForStore(spec, store, 'updateError');
+  const result = await validateOpenApiSpec(spec);
+  if (revision === openApiValidationRevision && store.state.diagram.code === spec) store.dispatch('updateError', result.error);
 }, 1000);
 
 let swaggerReactMounted = false;
@@ -137,14 +141,14 @@ function bootstrapSwaggerUi(mountEl: HTMLElement | null) {
   // this shell creates, so the concurrent root must commit before bootstrap.
   flushSync(() => {
     createRoot(mountEl).render(
-      React.createElement(SwaggerEditor as any, { saveAndExit: saveOpenApiAndExit }),
+      React.createElement(SwaggerEditor, { saveAndExit: saveOpenApiAndExit, initial: editorBaseline, isNew: isNewOpenApi }),
     );
   });
 
   const editor = SwaggerEditorBundle({
     dom_id: '#swagger-editor',
     presets: [],
-    plugins: [SpecListener],
+    plugins: [editorSourcePlugin],
   });
 
   // eslint-disable-next-line
@@ -152,7 +156,7 @@ function bootstrapSwaggerUi(mountEl: HTMLElement | null) {
   window.editor = editor;
 }
 
-async function saveOpenApiAndExit() {
+async function saveOpenApiAndExit(review?: PublishReview) {
   // Start the publish-latency clock at the save-handler entry (≈ the Publish
   // click in react/Header.tsx). Stopped at the redirect below.
   markPublishClicked();
@@ -191,7 +195,7 @@ async function saveOpenApiAndExit() {
   let id: string;
   try {
     // @ts-ignore
-    id = await saveToPlatform(window.diagram);
+    id = await saveToPlatform(window.diagram, undefined, review);
   } catch (error) {
     // Figma 01.05: the saved document did not load; its warning is already on
     // screen. Release the Publish spinner and stop.
@@ -363,7 +367,7 @@ async function initializeMacro() {
     });
   }
 
-  const mountEditorDocument = async () => {
+  const mountEditorDocument = async (mountEl: HTMLElement | null) => {
     if (openApiDocumentHydrated) {
       return;
     }
@@ -396,7 +400,7 @@ async function initializeMacro() {
     // Swagger renders OpenApiExample for a new macro. Mirror that visible spec
     // (and the OpenAPI type) into Vuex so SyntaxErrorBox/AIRepair does not read
     // an empty code value from the Unknown sentinel diagram.
-    const editorDiagram = createOpenApiEditorState(doc);
+    const editorDiagram = createOpenApiEditorState(doc, isNewOpenApi);
     // Store plain strings before Vuex, Swagger's spec listeners, and React's
     // title synchronization can mutate this same diagram object.
     editorBaseline = captureOpenApiEditorBaseline(editorDiagram);
@@ -406,6 +410,9 @@ async function initializeMacro() {
     // macros must share this initialized object too, otherwise their title is
     // visible in React but absent from the custom-content save payload.
     window.diagram = editorDiagram;
+    // Start the React header and draft saver with the actual document id and
+    // baseline. Swagger's built-in sample is never a version of this document.
+    bootstrapSwaggerUi(mountEl);
 
     // Telemetry: existing macro (customContentId set) loaded with an empty
     // spec. Wipe-precursor signal aligned with the cross-editor event in
@@ -425,9 +432,20 @@ async function initializeMacro() {
 
     // Initialize spec listeners for validation and store sync
     window.specListeners = window.specListeners || [];
+    let pastedInput: { text: string; before: string; at: number } | null = null;
+    document.getElementById('swagger-editor')?.addEventListener('paste', (event) => {
+      const paste = event as ClipboardEvent;
+      if (!paste.clipboardData || !(event.target as HTMLElement)?.closest('.ace_editor')) return;
+      pastedInput = { text: paste.clipboardData.getData('text/plain'), before: store.state.diagram.code || '', at: Date.now() };
+    }, true);
     window.specListeners.push((spec: string) => {
       store.dispatch('updateCode2', spec);
-      debouncedValidateOpenApi(spec);
+      openApiValidationRevision++;
+      store.dispatch('updateError', null);
+      debouncedValidateOpenApi(spec, openApiValidationRevision);
+      const paste = pastedInput;
+      pastedInput = null;
+      if (paste && Date.now() - paste.at < 1000 && paste.before !== spec) getRepairSession(store).recordPaste(paste.text);
     });
     store.dispatch('updateError', null);
     store.subscribe((mutation, state) => {
@@ -483,7 +501,7 @@ async function initializeMacro() {
     // Trigger initial validation after a short delay to ensure everything is set up
     setTimeout(() => {
       if (window.specContent) {
-        debouncedValidateOpenApi(window.specContent);
+        debouncedValidateOpenApi(window.specContent, openApiValidationRevision);
       }
     }, 300); // Using 300ms to ensure everything is properly set up
   };
@@ -493,16 +511,14 @@ async function initializeMacro() {
     content: SwaggerForgeEditorShell,
     contentProps: {
       onMountedBootstrap: async () => {
-        bootstrapSwaggerUi(document.getElementById('openapi-bootstrap-root'));
-        await mountEditorDocument();
+        await mountEditorDocument(document.getElementById('openapi-bootstrap-root'));
       },
     },
     macroKind: 'openapi',
     customContentId,
   });
   if (!paywalled) {
-    bootstrapSwaggerUi(document.getElementById('app'));
-    await mountEditorDocument();
+    await mountEditorDocument(document.getElementById('app'));
   }
 }
 

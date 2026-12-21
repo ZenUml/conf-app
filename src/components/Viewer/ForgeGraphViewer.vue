@@ -84,6 +84,7 @@ export default {
       pageCount: 0,
       graphRendered: false,
       emptyViewReported: false,
+      initialScaleCaptured: false,
       wheelZoomHandler: null,
       unbindPinch: null,
       // Until the reader zooms or pans, the opening view is whatever GraphViewer's
@@ -254,9 +255,20 @@ export default {
         // Classify the XML that was rendered (effectiveGraphXml honours the
         // `graphXml` prop and the Board document), not just store.graphXml.
         if (!emptyBody) {
+          // GraphViewer fits synchronously when its container has width. A
+          // natural-size drawing stays at 1, unlike SVG pan/zoom's relative zoom.
+          const view = this.graphViewer.graph?.view;
+          const bounds = view?.graphBounds;
+          let initialScale;
+          if (!this.initialScaleCaptured && container.offsetWidth > 0
+            && (bounds?.width > 0 || bounds?.height > 0)) {
+            initialScale = view.scale;
+            this.initialScaleCaptured = true;
+          }
           trackRenderTime(
             'graph', this.$store.getters.isDisplayMode, 'live_render', 'none',
             viewContentState({ ...diagram, graphXml: this.effectiveGraphXml }, DiagramType.Graph),
+            undefined, initialScale,
           );
         }
         // Graph emits no 'diagramLoaded' (that event belongs to the text-DSL
@@ -264,8 +276,8 @@ export default {
         // opens the export dialog, so the dialog's first capture is of a
         // painted diagram rather than an empty container.
         EventBus.$emit('viewerRenderSettled', 'graph');
-        if (!emptyBody && !diagram?.loadError) reportDiagramReady(container, 'graph');
         this.loadExternalIcons(container);
+        if (!emptyBody && !diagram?.loadError) reportDiagramReady(container, 'graph', this.effectiveGraphXml);
       } catch (e) {
         this.graphRendered = false;
         console.error('ForgeGraphViewer: GraphViewer init failed:', e);

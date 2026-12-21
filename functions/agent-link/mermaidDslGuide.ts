@@ -167,6 +167,23 @@ problem, not a shape problem. Do NOT downgrade it to a plain \`X["..."]\`
 rectangle to make it parse — that silently deletes information the diagram
 was using the shape to convey, which the minimal-edit contract forbids.
 
+### 11. No raw \`;\` in \`sequenceDiagram\` text — use a comma or \`#59;\`
+Mermaid sequence diagrams end a statement at \`;\`, so the rest of a message
+or note after it is read as a new statement and the diagram fails to parse.
+It is the most common parse error in Mermaid sequence edits.
+Write a comma instead, or \`#59;\` where a semicolon must appear:
+\`\`\`
+%% WRONG: parse error
+sequenceDiagram
+  A->>B: validate token; refresh session
+\`\`\`
+\`\`\`
+%% right: a comma, or #59; which renders as ;
+sequenceDiagram
+  A->>B: validate token, refresh session
+  A->>B: validate token#59; refresh session
+\`\`\`
+
 ## Notes
 - Comments start with \`%%\`.
 - Node shapes: \`A[rect]\`, \`A(round)\`, \`A{diamond}\`, \`A((circle))\` — but any

@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "diff_viewer"
   | "macro"
   | "macro_count"
   | "ai"
@@ -48,7 +49,11 @@ export type FeatureArea =
   // activation artifact, not a macro lifecycle step.
   | "sample_page"
   // entry_point_exposed: a surface that offers our macros was shown.
-  | "entry_point";
+  | "entry_point"
+  // app_page_*: the app's own page in the Confluence Apps menu and the admin
+  // Get Started page (one component, GetStarted.vue). Its own area: it
+  // measures a destination page, not a macro lifecycle step.
+  | "app_page";
 
 /** What the draft lookup found for this page. */
 export type TitleDraftLookupStatus = "pending" | "ready" | "no_diagram";
@@ -92,6 +97,7 @@ export type MagicFailureReason =
  * `event_label` `toPng_failed` and `toPng_timeout`. Both keep their name and
  * label, so existing dashboards still count them.
  *
+ *   capture_target  the capture element was missing or could not be inspected
  *   external_icons  the Graph icon proxy did not finish or failed
  *   dom_to_svg      html-to-image could not serialise the node
  *   inline_images   an `<image>` in the capture SVG could not be embedded
@@ -110,6 +116,7 @@ export type MagicFailureReason =
  * `unknown` and the other fields are still sent.
  */
 export type CaptureFailureStage =
+  | "capture_target"
   | "external_icons"
   | "dom_to_svg"
   | "inline_images"
@@ -209,6 +216,8 @@ export type Surface =
   | "iframe_bootstrap";
 
 export type EntryPoint =
+  | "editor_document_status"
+  | "review_edits_header"
   | "page_view"
   | "macro_toolbar"
   | "page_editor"
@@ -529,6 +538,8 @@ export type SessionReplayStartCallOutcome =
  *                     no cookies, no account id).
  * `skipped_surface` — not an editor or fullscreen iframe, or no Confluence site.
  * `skipped_variant` — Full or AsyncAPI (only Lite and Diagramly record).
+ * `skipped_internal` — one of our own sites, or a staging or development
+ *                     Forge environment.
  * `skipped_opt_out` — the site or account opted out via support, or the
  *                     opt-out lookup gave no clear answer.
  * `skipped_geo`     — the Worker at stats.zenuml.com answered and did not say
@@ -543,6 +554,7 @@ export type ClarityReplayOutcome =
   | "started"
   | "skipped_surface"
   | "skipped_variant"
+  | "skipped_internal"
   | "skipped_opt_out"
   | "skipped_geo"
   | "skipped_timeout"
@@ -578,6 +590,19 @@ export type FeedbackDismissReason = "close_button" | "cancel_button" | "escape";
 export type FeedbackHandoffOutcome = "opened" | "blocked" | "failed";
 
 export type AnalyticsEventName =
+  // DSL and OpenAPI review: explicit user actions and comparison/restore outcomes.
+  | "diff_review_opened"
+  | "diff_review_navigated"
+  | "diff_review_closed"
+  | "diff_comparison_failed"
+  | "diff_discard_requested"
+  | "diff_discard_cancelled"
+  | "diff_discard_confirmed"
+  | "diff_discard_succeeded"
+  | "diff_discard_failed"
+  | "diff_change_undone"
+  | "diff_change_reapplied"
+  | "diff_change_restore_failed"
   // Markdown: debounced document render starts/completes in editor or viewer.
   // Properties: feature_area=content, macro_type=markdown, source_length,
   // markdown_mermaid_blocks, markdown_failed_blocks. Never include source.
@@ -589,6 +614,8 @@ export type AnalyticsEventName =
   // create/edit/publish lifecycle events track persistence outcomes.
   | "markdown_seeded_from_mermaid"
   // macro_viewed: sequence renders also carry diagram_font=plex|fallback (hosted IBM Plex Sans loaded before first render).
+  // Non-empty inline Mermaid and Draw.io also carry initial_scale_ratio,
+  // measured at first layout (1 = natural size), before user zoom.
   | "macro_viewed"
   // Both authoring-start events apply the same iframe-level replay sample before
   // the event is sent. Editor entries must emit the event from the iframe that owns the
@@ -690,6 +717,8 @@ export type AnalyticsEventName =
   // They are present only where the editor-mutation session runs (the
   // sequence/mermaid/plantuml CodeMirror editor); graph/openapi/embed have no
   // input hook yet, so ABSENT means "not instrumented", never "no input".
+  // For edits with reviewable changes, diff_review_used and diff_discarded
+  // describe the whole journey, including sessions closed without publishing.
   | "macro_authoring_ended"
   // Fires when the shared DSL editor's selected type tab changes. `from` and
   // `to` capture the observed UI action; `macro_type` repeats the destination
@@ -898,6 +927,24 @@ export type AnalyticsEventName =
   | "ai_repair_failed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
+  // Pasted-code repair funnel. Eligible is recorded once per qualifying real
+  // paste, including preference/flag-off cases. Existing lifecycle events carry
+  // repair_trigger + repair_session_id; succeeded now means validated preview
+  // ready, not merely a COMPLETED backend job. No source, prompt, error text,
+  // source hashes or backend job identifiers may be sent.
+  | "ai_repair_paste_eligible"
+  | "ai_repair_suggestion_shown"
+  | "ai_repair_cancelled"
+  | "ai_repair_diff_opened"
+  | "ai_repair_diff_navigated"
+  | "ai_repair_undone"
+  | "ai_repair_auto_setting_changed"
+  // Error-bar details: opened distinguishes default display from restore;
+  // minimized is explicit intent. Copy reports one terminal outcome per click,
+  // distinguishing error-only text from an AI prompt with the full matching DSL.
+  | "syntax_error_details_opened"
+  | "syntax_error_details_minimized"
+  | "syntax_error_copied"
   // Fullscreen Mermaid Magic: requested on manual click or automatic default,
   // succeeded only after the prepared SVG is visible, failed on validation or
   // render rejection, restored on an explicit Original click. All use
@@ -2457,7 +2504,40 @@ export type AnalyticsEventName =
   | "plan_usage_locations_loaded"
   | "plan_usage_locations_load_failed"
   | "plan_usage_locations_filtered"
-  | "plan_usage_locations_page_clicked";
+  | "plan_usage_locations_page_clicked"
+  // The app's page (Apps menu -> "ZenUML Lite" / "ZenUML", a
+  // confluence:globalPage) and the admin Get Started page
+  // (confluence:globalSettings) render one component. Before these events
+  // the page sent only get_started_route_accessed, whose page_type could not
+  // tell the two apart, and no click event at all. Every app_page_* event
+  // carries `entry_point_surface` (apps_page / admin_get_started),
+  // `app_page_layout`, `usage_state`, and when known `is_site_admin`,
+  // `has_own_diagrams`, `over_limit_space_count`, `site_macro_count`
+  // (src/utils/analytics/appPage.ts). The variant is `product_type`.
+  // `app_page_viewed` fires once per mount, at mount (see below).
+  // `app_page_section_shown` fires once per section per mount when the
+  // section first scrolls into view (`app_page_section`).
+  // `app_page_action_clicked` fires on every control (`app_page_action`,
+  // plus the `app_page_section` it sits in).
+  // The redesigned page (`app_page_layout: workspace`, flag
+  // app-page-workspace-enabled) sends the same three events with its own
+  // sections and actions (appPage.ts AppPageSection / AppPageAction), plus
+  // `recent_tab`, `macro_type`, `create_dialog_close_source`, `is_expanded`
+  // where they apply. Its downstream clicks keep their own events and add
+  // `entry_point_surface: apps_page` (paywall_bundle_cta_clicked,
+  // plan_usage_viewed and request_full_guide_shown after its deep links) or
+  // `mcp_button_placement: app_page` (agent_link_mcp_dialog_*).
+  // A/B test (2026-12-19): `app_page_arm` (the site's half, from its cloudId)
+  // is on every Lite/Full event; `is_app_page_experiment_on` on these events
+  // says whether the test ran on that load (utils/appPageExperiment.ts).
+  | "app_page_viewed"
+  | "app_page_section_shown"
+  | "app_page_action_clicked"
+  // From 2026-12-20 app_page_viewed is sent at mount, without the facts above
+  // (it used to wait up to 3 s for them and lost visitors who left first).
+  // `app_page_context_loaded` follows once per mount when the facts load or
+  // 3 s pass, carrying them; section and click events carry them once known.
+  | "app_page_context_loaded";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;
@@ -2686,7 +2766,11 @@ export type AgentLinkMcpButtonPlacement =
   | "homepage_feed"
   | "fullscreen_card"
   | "editor_new_diagram"
-  | "editor_tip";
+  | "editor_tip"
+  // The "Use with AI" card and header button on the redesigned app page
+  // (app_page_layout workspace). Denominator: app_page_section_shown
+  // `use_with_ai`.
+  | "app_page";
 
 // How the button showed: 'hover' = only on hover or focus, like the other
 // inline header actions; 'always' = visible at rest (Fullscreen headers, and
@@ -2697,13 +2781,16 @@ export type AgentLinkMcpButtonReveal = "always" | "hover";
 // on every agent_link_mcp_* event GenericViewer sends: button_shown,
 // dialog_opened/_copied/_closed, client_selected, install_clicked,
 // promo_dismissed). Accounts split 50/50 by a stable hash
-// (mcpButtonExperiment.ts), so a person sees one arm on every page and site.
+// (mcpButtonExperiment.ts, removed), so a person saw one arm on every page and site.
 // 'control' = the button as before: labelled "MCP", revealed on hover inline.
 // 'outcome_label' = labelled "Use with AI", and kept visible at rest inline
 // for viewers who can edit the diagram (they then report
 // `mcp_button_reveal: 'always'`). Read: dialog opens per viewer-day of
 // agent_link_mcp_button_shown, by arm. Viewers without an account (anonymous)
 // get 'control'.
+// ENDED 2026-12-12: no measurable difference after two weeks (opens 1.70% vs
+// 1.61% of exposed viewers); the owner kept the outcome label for everyone.
+// The property is no longer sent; the type stays for reading old rows.
 export type AgentLinkMcpButtonVariant = "control" | "outcome_label";
 
 // How a Connect MCP dialog connects the agent: 'headless' = the agent signs

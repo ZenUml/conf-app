@@ -1,4 +1,4 @@
-// sequence-edit:0..6 — Edit flow for an existing Diagram (Sequence) macro.
+// sequence-edit:0..7 — Edit flow for an existing Diagram (Sequence) macro.
 // Each test seeds the macro by running the create+publish flow, then opens
 // the Edit modal. This is intentionally stateful within a test (not across
 // tests) — Confluence pages are heavyweight to set up.
@@ -132,5 +132,64 @@ test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant
       const keys = await listDraftKeys(viewer);
       expect(keys.filter(isNewDiagramDraft)).toEqual([]);
     });
+  });
+});
+
+// Keep the review assertions on their actual editing surface; they do not
+// assert publishing, inline-viewer behavior, or the other shared DSL tabs.
+test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor'] }, () => {
+  test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
+  test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
+
+  test('sequence-edit:7 — review preserves edits and confirmed discard restores saved source', async ({ page }) => {
+    await insertAndPublishMacro(page, 'sequence', { title: `seq-review-${Date.now()}` });
+    await openEditModal(page, 'sequence');
+    const frame = modalContentFrame(page, 'edit');
+    const source = frame.locator('.cm-content, .CodeMirror').first();
+    const status = frame.locator('.document-status');
+    const feedback = frame.getByTestId('feedback-trigger');
+    await expect(feedback).toBeVisible();
+    await expect(source).toBeVisible();
+    await expect(source).not.toHaveText('');
+    await expect(status).toHaveText('No changes');
+    const original = await source.textContent();
+
+    await dirtyEditor(page, 'sequence');
+    await expect(source).not.toHaveText(original ?? '');
+    const edited = await source.textContent();
+    await frame.locator('button[data-testid="document-review"]').click();
+    const review = frame.locator('.code-diff-overlay');
+    await expect(review).toBeVisible();
+    await expect(feedback).toBeHidden();
+    await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
+    await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// dirty');
+    const undo = review.getByTestId('undo-change');
+    await expect(undo).toHaveCount(1);
+    await review.getByTestId('code-diff-left-pane').locator('.current-change').first().hover();
+    await expect(undo).toHaveCSS('opacity', '1');
+    await undo.click();
+    await expect(review).toBeHidden();
+    await expect(status).toHaveText('No changes');
+    await expect(source).toHaveText(original ?? '');
+
+    await dirtyEditor(page, 'sequence');
+    await expect(source).toHaveText(edited ?? '');
+    await frame.getByTestId('document-review').click();
+    await review.getByRole('button', { name: 'Back to editing', exact: true }).click();
+    await expect(review).toBeHidden();
+    await expect(feedback).toBeVisible();
+    await expect(source).toHaveText(edited ?? '');
+
+    await frame.locator('button[data-testid="document-review"]').click();
+    await review.getByRole('button', { name: 'Discard all changes', exact: true }).click();
+    await frame.getByRole('button', { name: 'Keep changes', exact: true }).click();
+    await expect(review).toBeVisible();
+    await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
+
+    await review.getByRole('button', { name: 'Discard all changes', exact: true }).click();
+    await frame.getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await expect(review).toBeHidden();
+    await expect(source).toHaveText(original ?? '');
+    await expect(status).toHaveText('No changes');
   });
 });

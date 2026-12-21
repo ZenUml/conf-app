@@ -40,6 +40,7 @@ export const AUTHENTICATED_PATHS = [
   '/graph-icon-proxy',
   '/api/diagram-impact',
   '/api/feedback-report',
+  '/api/csat-followup',
   '/api/fullscreen-recovery',
   '/api/targeted-survey',
   // Conversion queue endpoints re-verify the FIT themselves, but the claim
@@ -138,7 +139,10 @@ export const authMiddleware: PagesFunction<Env, string, ForgeRequestData> = asyn
     if (AUTHENTICATED_PATHS.some(path => path === '/api/fullscreen-recovery'
       ? pathname === path || pathname === `${path}/`
       : pathname.startsWith(path))) {
-      const response = await authenticate({request, env, data});
+      // The CSAT lookup runs on ordinary page loads. Verify its FIT without
+      // writing the already-observed site on every read.
+      const csatLookup = request.method === 'GET' && pathname.startsWith('/api/csat-followup');
+      const response = await authenticate({ request, env, data, observeSite: !csatLookup });
       if(response.status !== 200) {
         return isDeeplinkTicket ? withDeeplinkTicketCors(response) : response;
       }

@@ -776,6 +776,28 @@ describe('Mermaid fullscreen viewport controls', () => {
     });
   });
 
+  it.each([0.3, 1])('reports the initial inline Mermaid scale %s once before zoom', async (scale) => {
+    const rect = vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 400, height: 200,
+    } as DOMRect);
+    panZoomInstanceMock.getSizes.mockReturnValue({
+      realZoom: scale, width: 400, height: 200, viewBox: { width: 800, height: 600 },
+    });
+    try {
+      const wrapper = mount(Mermaid, { global: { plugins: [store] } });
+      const views = () => vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'macro_viewed');
+      await vi.waitFor(() => expect(views()).toHaveLength(1));
+      expect(views()[0][1]).toMatchObject({ macro_type: 'mermaid', initial_scale_ratio: scale });
+      await wrapper.get('[aria-label="Zoom in"]').trigger('click');
+      expect(views()).toHaveLength(1);
+    } finally {
+      rect.mockRestore();
+      panZoomInstanceMock.getSizes.mockReturnValue({
+        realZoom: 0.5, width: 400, height: 300, viewBox: { width: 800, height: 600 },
+      });
+    }
+  });
+
   it('adds viewport controls to an inline diagram without fullscreen sizing', async () => {
     vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue({
       width: 400, height: 200,

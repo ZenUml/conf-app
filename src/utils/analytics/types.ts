@@ -1,6 +1,7 @@
 // src/utils/analytics/types.ts
 
 import type { ProductType } from "./productType";
+import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
   FeatureArea,
   TitleDraftLookupStatus,
@@ -134,7 +135,31 @@ export type RepairSyntaxErrorKind =
   | 'plantuml_frame'
   | 'other';
 
+/** Sent with macro_save_succeeded for reviewed DSLs and standalone OpenAPI. */
+export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
+
 export type AnalyticsProperties = {
+  // Document diff. Track bounded actions and counts only, never diagram text,
+  // names, property values or local draft identifiers.
+  /** The specific version submitted for publishing was reviewed. */
+  diff_reviewed?: boolean;
+  /** Terminal edit session only. Omitted unless a reviewable change existed. */
+  diff_review_used?: boolean;
+  /** At least one discard succeeded during the same eligible edit session. */
+  diff_discarded?: boolean;
+  diff_change_count?: number;
+  diff_tab_count?: number;
+  diff_review_type?: MacroTypeValue | "properties";
+  diff_action?: "undo" | "reapply";
+  diff_change_kind?: "addition" | "removal" | "replacement" | "property";
+  diff_tab_change_count?: number;
+  diff_navigation?: "previous" | "next" | "tab_switch";
+  diff_change_index?: number;
+  diff_close_source?: "back" | "escape" | "close" | "publish" | "discard" | "keep_changes" | "undo";
+  diff_discard_scope?: "current_type" | "all";
+  diff_discard_count?: number;
+  diff_remaining_count?: number;
+  diff_failure_kind?: "comparison_limit" | "baseline_changed" | "restore_failed" | "draft_update_failed";
   /** Fullscreen contact recovery. Identifiers are opaque; no email or free text. */
   feature?: 'fullscreen' | 'edit';
   policy_version?: 'fullscreen-contact-v1' | 'edit-contact-v1';
@@ -330,6 +355,21 @@ export type AnalyticsProperties = {
   poll_interval_ms?: number;
   timeout_budget_ms?: number;
   poll_count?: number;
+  /** Pasted-code repair experiment; opaque client id, never the backend job id. */
+  repair_session_id?: string;
+  repair_trigger?: 'manual' | 'paste';
+  repair_source_revision?: number;
+  auto_repair_enabled?: boolean;
+  repair_feature_enabled?: boolean;
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_dismiss_reason?: 'dismiss_button';
+  paste_lines?: number;
+  repair_change_count?: number;
+  repair_change_index?: number;
+  error_details_reason?: 'default' | 'restored';
+  error_copy_target?: 'error' | 'ai_prompt';
+  error_copy_outcome?: 'copied' | 'failed' | 'stale';
+  error_copy_prompt_version?: 'v1';
   backend_duration_ms?: number;
   backend_llm_duration_ms?: number;
   repair_attempts?: number;
@@ -899,6 +939,47 @@ export type AnalyticsProperties = {
   exposure_window?: 'site_variant_utc_day' | 'account_site_30d';
   // entry_point_exposed (browser): ISO start of this account's 30-day cycle.
   exposure_cycle_start?: string;
+  // app_page_* events (src/utils/analytics/appPage.ts). The entry is
+  // `entry_point_surface` ('apps_page' | 'admin_get_started'); the variant is
+  // `product_type`. `app_page_layout` names the design that rendered.
+  app_page_layout?: 'get_started' | 'workspace';
+  // app_page_section_shown / app_page_action_clicked: the section scrolled
+  // into view, or the section the clicked control sits in.
+  app_page_section?: AppPageSection;
+  // app_page_action_clicked: which control.
+  app_page_action?: AppPageAction;
+  // app_page_action_clicked on the recent-diagrams card: which tab
+  // ('mine' = the viewer contributed; 'site' = anything the viewer can read).
+  // Also on app_page_section_shown for `recent`: the tab it opened on.
+  recent_tab?: 'mine' | 'site';
+  // app_page_action_clicked `create_dialog_closed`: how the create dialog closed.
+  create_dialog_close_source?: 'done' | 'close_button' | 'escape' | 'overlay';
+  // app_page_action_clicked `getting_started_toggle` / `help_toggle`: the
+  // section is open after the click.
+  is_expanded?: boolean;
+  // App page A/B test (src/utils/appPageExperiment.ts). `app_page_arm` is the
+  // half the site is assigned to by its cloudId, on every Lite and Full event
+  // (so downstream conversions split by it too), whether or not the test runs
+  // for the site. `is_app_page_experiment_on` (app_page_* events on the Apps
+  // page) says whether it ran on this load: the flag app-page-workspace-enabled
+  // was on for the site and no dev override applied. Compare new_page vs
+  // old_page among rows with is_app_page_experiment_on = true; the page that
+  // actually rendered is `app_page_layout`.
+  app_page_arm?: 'new_page' | 'old_page';
+  is_app_page_experiment_on?: boolean;
+  // app_page_* events: the site's Lite usage when the page loaded.
+  // 'no_limit' on Full; 'unknown' when the usage lookup failed or was slow.
+  usage_state?: 'over_limit' | 'within_limit' | 'no_limit' | 'unknown';
+  // app_page_* events (Lite): spaces over the per-space limit, and the site's
+  // stored diagram total, from /api/plan-usage. Omitted when unknown.
+  over_limit_space_count?: number;
+  site_macro_count?: number;
+  // app_page_* events and plan_usage_viewed: the viewer is in a site or
+  // Confluence admin group (src/utils/siteAdmin.ts). Omitted when unknown.
+  is_site_admin?: boolean;
+  // app_page_* events: the viewer contributed to at least one diagram on this
+  // site (CQL `contributor = currentUser()`). Omitted when unknown.
+  has_own_diagrams?: boolean;
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
@@ -1266,6 +1347,9 @@ export type AnalyticsProperties = {
   // subtract it (or exclude present values) in percentile work. `waited_ms` (on
   // viewer_render_deferred / viewer_render_abandoned): the wait so far / in total.
   layout_wait_ms?: number;
+  // macro_viewed: first fitted display scale of a non-empty inline Mermaid or
+  // Draw.io diagram, before user zoom. 1 is natural size.
+  initial_scale_ratio?: number;
   waited_ms?: number;
   // Strict (no-margin) top-level-viewport intersection at first observation.
   // The direct client-side measure of "was this macro on screen at boot".
@@ -1449,7 +1533,8 @@ export type AnalyticsProperties = {
   mcp_button_placement?: AgentLinkMcpButtonPlacement;
   mcp_button_reveal?: AgentLinkMcpButtonReveal;
   // The viewer-header Connect MCP button test arm (catalog.ts
-  // AgentLinkMcpButtonVariant), on every GenericViewer agent_link_mcp_* event.
+  // AgentLinkMcpButtonVariant). Sent 2026-11-28..2026-12-12 on every
+  // GenericViewer agent_link_mcp_* event; no longer sent (test ended).
   mcp_button_variant?: AgentLinkMcpButtonVariant;
   // AA — headless MCP tool usage (agent_link_mcp_tool_called /
   // _initialized). `mcp_tool` is the tool name from the server's own list
@@ -1496,8 +1581,10 @@ export type AnalyticsProperties = {
   // person on the team testing a connector looks the same.
   internal_probe?: boolean;
   // Render endpoint: true when the request comes from a known internet
-  // scanner (clientInfo `internet-census-mcp-scanner`, or a CensysInspect
-  // User-Agent), decided server-side (mcpAnalytics.ts isKnownBot). Separate
+  // scanner or MCP directory crawler (clientInfo such as
+  // `internet-census-mcp-scanner` or `pluginfast-mcp-directory`, or a
+  // CensysInspect User-Agent), decided server-side (mcpAnalytics.ts
+  // isKnownBot). Separate
   // from `internal_probe`, which marks our own traffic.
   is_bot?: boolean;
   // Headless `_tool_called`: how the call's session was found

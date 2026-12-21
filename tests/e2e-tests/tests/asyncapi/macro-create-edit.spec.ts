@@ -106,9 +106,9 @@ test.describe('AsyncAPI macro create + edit', { tag: ['@test:asyncapi-macro-crea
       // "Embed AsyncAPI Spec"; substring matching alone could pick the embed
       // macro, so exclude it explicitly.
       const dialog = page.locator('[role="dialog"]:visible');
-      const combobox = dialog.getByRole('combobox').first();
-      await combobox.click();
-      await combobox.fill('asyncapi');
+      const searchField = editorPage.insertBrowserSearch();
+      await searchField.click();
+      await searchField.fill('asyncapi');
       const option = dialog
         .locator('[role="option"], [role="gridcell"] button')
         .filter({ hasText: 'AsyncAPI Spec' })

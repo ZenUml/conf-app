@@ -452,6 +452,36 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_failed",
   "ai_repair_applied",
   "ai_repair_dismissed",
+  // Editor only. One eligibility event per large paste, at most one preview
+  // and cancellation per attempt, and one event per explicit interaction.
+  // Default error details open once per visible error episode, never on
+  // every render. Keep these counts comparable with the repair lifecycle.
+  "ai_repair_paste_eligible",
+  "ai_repair_suggestion_shown",
+  "ai_repair_cancelled",
+  "ai_repair_diff_opened",
+  "ai_repair_diff_navigated",
+  // Opt-in review: one open/close pair, one navigation event per deliberate
+  // step, 2–3 events per discard dialog, and one event per successful or failed
+  // single-change restore. No separate click, scroll, hover or typing event.
+  // Comparison failure is deduplicated per editor session.
+  "diff_review_opened",
+  "diff_review_navigated",
+  "diff_review_closed",
+  "diff_comparison_failed",
+  "diff_discard_requested",
+  "diff_discard_cancelled",
+  "diff_discard_confirmed",
+  "diff_discard_succeeded",
+  "diff_discard_failed",
+  "diff_change_undone",
+  "diff_change_reapplied",
+  "diff_change_restore_failed",
+  "ai_repair_undone",
+  "ai_repair_auto_setting_changed",
+  "syntax_error_details_opened",
+  "syntax_error_details_minimized",
+  "syntax_error_copied",
   // Connect MCP discovery denominator. Deduplicated to one per viewer per
   // UTC day in the viewer, so it stays low-volume at full rate.
   "agent_link_mcp_button_shown",
@@ -478,12 +508,17 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "editor_template_gallery_opened",
   "editor_template_applied",
   "get_started_route_accessed",
-  "get_started_create_embed",
-  "get_started_create_first_diagram",
-  "get_started_create_graph",
-  "get_started_create_mermaid",
-  "get_started_create_openapi",
-  "get_started_create_sequence",
+  // The app's page and the admin Get Started page (2026-12-18), rate 1. The
+  // page had 72 get_started_route_accessed rows in 30 days (50 users, 2026-12);
+  // a visit sends one app_page_viewed, at most four app_page_section_shown and
+  // a click or two, so well under 1,000 a month (<0.1% of the 1M cap). Full
+  // rate because the redesign is judged by a before/after comparison on about
+  // 50 visitors a month; a 10% sample would leave five.
+  "app_page_viewed",
+  "app_page_section_shown",
+  "app_page_action_clicked",
+  // At most one per app_page_viewed (2026-12-20): the same volume as the view.
+  "app_page_context_loaded",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",

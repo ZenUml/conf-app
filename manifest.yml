@@ -381,15 +381,14 @@ modules:
         - avi:forge:installed:app
         - avi:forge:upgraded:app
     - key: remote-page-behavior-trigger
-      endpoint: remote-page-behavior-endpoint
+      function: pageBehaviorFn
       events:
         # avi:confluence:viewed:page removed 2026-06-06: it fired on every page
         # view across the whole tenant (~98% of all Forge invocations, ~98% of
         # billed Functions-compute GB-seconds) only to record low-value,
         # Confluence-wide page_viewed telemetry in D1 (not used for macro
         # engagement — Mixpanel macro_viewed is the source of truth). The
-        # cloudId->domain AtlassianInstance upsert side-effect still runs on
-        # avi:confluence:updated:page below. See GitHub issue / Forge usage alert.
+        # Forward only the metadata used by page-update analytics.
         - avi:confluence:updated:page
     - key: page-content-capture-trigger
       function: pageCaptureFn
@@ -478,13 +477,6 @@ modules:
       remote: connect
       route:
         path: /forge-installed
-      auth:
-        appSystemToken:
-          enabled: true
-    - key: remote-page-behavior-endpoint
-      remote: connect
-      route:
-        path: /forge-user-behavior
       auth:
         appSystemToken:
           enabled: true
@@ -771,6 +763,8 @@ modules:
     # simply unused there (and could be stripped too).
     - key: asyncApiExportMacro
       handler: asyncapi-export.handler
+    - key: pageBehaviorFn
+      handler: page-behavior.handler
     - key: pageCaptureFn
       handler: page-capture.handler
     - key: createDemoPage

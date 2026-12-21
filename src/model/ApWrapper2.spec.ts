@@ -2094,6 +2094,11 @@ describe('ApWrapper2', () => {
       expect(cql).toMatch(/order by lastmodified desc$/);
     });
 
+    it('narrows to the viewer\'s own diagrams with mine', () => {
+      expect(wrapper.buildDiagramSearchCql({ mine: true })).toContain(' and contributor = currentUser()');
+      expect(wrapper.buildDiagramSearchCql({})).not.toContain('contributor');
+    });
+
     it('neutralizes the closing quote so a query cannot break out of the text ~ "..." value', () => {
       const cql = wrapper.buildDiagramSearchCql({ query: 'a" or type="x' });
       // The query survives only as a single quoted literal — the injected `"`
@@ -2275,6 +2280,29 @@ describe('ApWrapper2', () => {
           lastModified: '2026-07-01T00:00:00Z',
         },
       ]);
+    });
+
+    it('withLastUpdater expands the history and returns who saved last and when', async () => {
+      let requestedUrl = '';
+      vi.mocked(forgeRequest).mockImplementation(async (url: string) => {
+        if (url.startsWith('/wiki/rest/api/search')) {
+          requestedUrl = url;
+          return {
+            results: [{
+              content: { id: '502', space: { key: 'OPS' }, history: { lastUpdated: { by: { displayName: 'Jordan Lee' } } } },
+              lastModified: '2026-12-17T00:00:00Z',
+              friendlyLastModified: 'Yesterday',
+            }],
+          };
+        }
+        return { id: '502', title: 'Release flowchart', pageId: '901', body: { raw: { value: JSON.stringify({ diagramType: 'mermaid' }) } } };
+      });
+
+      const hits = await wrapper.searchDiagramsForge({ mine: true, withLastUpdater: true });
+
+      expect(requestedUrl).toContain('expand=content.space,content.history.lastUpdated');
+      expect(decodeURIComponent(requestedUrl)).toContain('contributor = currentUser()');
+      expect(hits[0]).toMatchObject({ contentId: '502', lastUpdatedBy: 'Jordan Lee', friendlyLastModified: 'Yesterday' });
     });
 
     it('returns [] and swallows the error when the search call fails', async () => {

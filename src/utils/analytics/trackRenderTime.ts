@@ -68,6 +68,9 @@ export function measureCacheState(): {
 // (`renderer`) and whether a GitHub C4 URL include was rewritten to the hosted
 // C4 library (`includeRewritten`). The PlantUML viewer passes it, every other
 // caller leaves it absent.
+//
+// `initialScaleRatio` is measured by the renderer at its first layout,
+// before the inline viewer reacts to zoom. Other hosts omit it from the event.
 export function trackRenderTime(
   macroType: MacroTypeValue,
   isDisplayMode: boolean,
@@ -75,6 +78,7 @@ export function trackRenderTime(
   cacheSource: CacheSource = 'none',
   contentState?: ContentState,
   plantuml?: { renderer: PlantUmlRenderer; includeRewritten?: boolean },
+  initialScaleRatio?: number | null,
 ): void {
   const t0 = window.__macroLoadStart;
   if (typeof t0 !== 'number') return;
@@ -103,6 +107,13 @@ export function trackRenderTime(
   // budget window or user cohort cuts it further
   // (macroViewedSamplingRule.spec.ts).
   const sampleRate = viewOfDay === 'repeat' ? MACRO_VIEWED_REPEAT_SAMPLE_RATE : 1;
+  const context = forgeGlobal.forgeContext;
+  const reportInitialScale = isDisplayMode && !context?.extension?.modal
+    && !context?.moduleKey?.startsWith('zenuml-embed-macro')
+    && (macroType === 'mermaid' || macroType === 'graph')
+    && (contentState === 'authored' || contentState === 'default')
+    && typeof initialScaleRatio === 'number' && Number.isFinite(initialScaleRatio)
+    && initialScaleRatio > 0;
   trackAnalyticsEvent('macro_viewed', {
     feature_area: 'macro',
     surface,
@@ -115,6 +126,7 @@ export function trackRenderTime(
     ...getLicenseTelemetry(),
     ...(plantuml !== undefined ? { plantuml_renderer: plantuml.renderer } : {}),
     ...(plantuml?.includeRewritten ? { plantuml_include_rewritten: true } : {}),
+    ...(reportInitialScale ? { initial_scale_ratio: initialScaleRatio } : {}),
     duration_ms,
     cache_state: cacheState,
     ...(transferBytes !== undefined ? { transfer_bytes: transferBytes } : {}),

@@ -28,8 +28,9 @@ import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
+import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
@@ -232,10 +233,8 @@ async function initializeCriticalPath() {
   // Lite hard limit, effective paywall policy is on, and the user recently
   // authored a macro or administers the space. When existing banners decline,
   // Lite and Full check one bounded targeted-survey lookup before closing.
-  // Diagramly and AsyncAPI still close without that lookup. One module +
-  // central priority means the banners never coordinate across iframes (no
-  // defer). decidePageBanner() touches only cheap local predicates; the survey
-  // lookup runs after they decline.
+  // Diagramly and AsyncAPI close without the targeted lookup. All variants
+  // check for a pending CSAT return when the shared CSAT slot is available.
   // (Routed by moduleKey, not extension.type, because the pageBanner extension
   // carries no macro config to discriminate on.)
   // The unplaced-diagram banner. A SEPARATE pageBanner module from the host
@@ -286,7 +285,11 @@ async function initializeCriticalPath() {
     // view.close() aborts in-flight requests. Never throws.
     await maybeSendPageEditorOpened();
 
-    const choice = decidePageBanner();
+    let choice = decidePageBanner();
+    // On the app's own page the redesigned usage block replaces the paywall
+    // strip (utils/banners/appPageYield.ts). Lookup only on that page.
+    if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
+    if (await maybeHandleCsatReply(choice)) return { macroData: null };
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the
@@ -408,6 +411,15 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // openapi/graph/embed. The load block below is therefore gated on isSequence.
   // See src/utils/macroEntryRouting.ts.
   const isSequence = isSequenceFamilyEntry(context.moduleKey, context.extension.modal?.diagramType);
+  if (isSequence) {
+    // Dedicated viewers own their backup lifecycle. Only the inline
+    // sequence family still uses the legacy render event.
+    EventBus.$on('diagramLoaded', (code: string, diagramType: DiagramType) => {
+      setTimeout(async () => {
+        await createAttachment(code, diagramType);
+      }, 1500);
+    });
+  }
   // The `modal?.diagramType` arms exist for modals opened from a NON-macro
   // surface — the Lite byline modal opens a diagram with
   // `moduleKey: 'zenuml-byline-diagrams'`, so every moduleKey test here misses
@@ -1000,15 +1012,17 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     wipePrecursorActiveFieldEmpty = !activeField;
   }
 
+  const editable = await isEditorMode();
+  // A viewer example is not part of the saved source. In particular, opening
+  // an existing document must not turn a missing/empty tab into a new edit.
   // Backfill default PlantUML DSL for existing diagrams created before PlantUML
   // support. `doc` is only populated for the sequence family above; non-sequence
   // types leave it undefined (the dedicated entry loads their doc), so guard.
-  if (doc && !doc.plantUmlCode) {
+  if (!editable && doc && !doc.plantUmlCode) {
     doc = withPlantUmlViewerFallback(doc);
   }
 
   // Start journey tracking for editor mode
-  const editable = await isEditorMode();
   if (editable) {
     // Prime the release-3 flag now, so Publish never waits on it (review B2).
     void isLocalFirstSyncEnabled();
@@ -1156,6 +1170,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       }
     };
 
+    // Capture before seeding an unsynced copy or restoring a browser draft.
+    // Keep this outside the document body (which gets serialized on Publish).
+    const savedDiagram = editable && doc && !doc.isNew && !doc.loadError && !(flaggedMacro.flagged && !flaggedMacro.foundId)
+      && !doc.legacyLoadBlocked && !doc.snapshotFallback && (doc.id || doc.source === DataSource.ContentProperty || doc.source === DataSource.ContentPropertyOld)
+      ? { ...doc } : null;
+    let pendingSync = false;
     // Editor paywall: mount Workspace under PaywallGate so the iframe is
     // never blank; save remains gated in the persistence layer.
     if (editable) {
@@ -1166,7 +1186,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // @ts-ignore - doc may be a partial spread type; matches the happy-path mount below
         doc: doc ?? NULL_DIAGRAM,
         content: Workspace,
-        contentProps: { autoResize: !fullscreenMode },
+        contentProps: { autoResize: !fullscreenMode, savedDiagram },
         macroKind,
         customContentId,
         // The gated path returns before the ordinary post-mount telemetry
@@ -1189,6 +1209,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         loadedVersion: loadedCustomContentVersion(customContentId),
       });
       doc = seed.doc as Diagram;
+      pendingSync = !!seed.seeded;
       if (seed.seeded === 'conflict' && seed.copy && customContentId) {
         offerLocalCopyThroughRestoreBanner(`edit:${customContentId}`, context?.cloudId, seed.copy);
       }
@@ -1227,7 +1248,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     : (await import("@/components/DiagramPortal.vue")).default;
 
     //@ts-ignore
-    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode });
+    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode, ...(editable && { savedDiagram, pendingSync }) });
     if (!editable) publishDiagramAttribution(diagramAttribution);
 
     if (editable) {
@@ -1410,12 +1431,6 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     trackEvent(JSON.stringify(errorDetails), 'create_attachment' + diagramType, 'error');
   }
 }
-
-EventBus.$on('diagramLoaded', async (code: string, diagramType: DiagramType) => {
-  setTimeout(async () => {
-    await createAttachment(code, diagramType);
-  }, 1500);
-});
 
 EventBus.$on('edit', async () => {
   const context = await initForgeContext();

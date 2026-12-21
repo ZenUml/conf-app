@@ -105,6 +105,45 @@ describe("SwaggerEditor AI Chat integration", () => {
     });
   }
 
+  it("collapses just the source pane and restores the same editor and error bar", () => {
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="code-panel-toggle"]')!;
+    const workspace = container.querySelector(".swagger-editor-workspace")!;
+    const swagger = container.querySelector("#swagger-editor");
+    const errorBar = container.querySelector("#syntax-error-box")!;
+    act(() => store.commit("updateError", "Invalid YAML"));
+
+    expect(toggle.getAttribute("aria-label")).toBe("Hide code panel");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    act(() => Simulate.click(toggle));
+    expect(workspace.classList.contains("code-editor-hidden")).toBe(true);
+    expect(toggle.getAttribute("aria-label")).toBe("Show code panel");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("#syntax-error-box")).toBe(errorBar);
+    expect(store.state.error).toBe("Invalid YAML");
+
+    act(() => Simulate.click(toggle));
+    expect(workspace.classList.contains("code-editor-hidden")).toBe(false);
+    expect(container.querySelector("#swagger-editor")).toBe(swagger);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(store.state.diagram.code).toContain("Original");
+    const events = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === "editor_code_panel_toggled");
+    expect(events.map(([, props]) => props)).toEqual(["hidden", "shown"].map(interaction_state => ({
+      feature_area: "macro", surface: "editor", macro_type: "openapi",
+      code_panel_trigger: "panel_button", interaction_state,
+    })));
+  });
+
+  it("keeps the normal editor's collapsed state independent of the chat toggle", () => {
+    const toggle = () => container.querySelector('[data-testid="code-panel-toggle"]');
+    act(() => Simulate.click(toggle()!));
+    openChat();
+    expect(toggle()).toBeNull();
+    act(() => Simulate.click(container.querySelector('[data-testid="chat-toggle-code"]')!));
+    act(() => Simulate.click(container.querySelector('[data-testid="chat-close"]')!));
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === "editor_code_panel_toggled")).toHaveLength(1);
+  });
+
   it("mounts Chat while retaining Swagger state and supports code visibility", () => {
     openChat();
 

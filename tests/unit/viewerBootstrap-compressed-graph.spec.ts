@@ -30,7 +30,7 @@ describe('publishLoadedDiagram — legacy compressed graph normalization', () =>
 
     publishLoadedDiagram(doc);
 
-    expect(store.state.diagram.graphXml.startsWith('<mxGraphModel')).toBe(true);
+    expect(store.state.diagram.graphXml?.startsWith('<mxGraphModel')).toBe(true);
     expect(store.state.diagram.graphXml).toBe(SAMPLE_XML);
     expect(store.state.diagram.compressed).toBe(false);
   });

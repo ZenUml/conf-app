@@ -1,0 +1,318 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DefineComponent } from 'vue'
+import CodeDiffSfc from './CodeDiff.vue'
+import { buildDiffRows } from './diffRows'
+
+// Vue Test Utils 2.2 predates the Vue compiler's inferred slot types.
+const CodeDiff = CodeDiffSfc as unknown as DefineComponent<InstanceType<typeof CodeDiffSfc>['$props']>
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+type Metrics = Partial<Record<'scrollHeight' | 'clientHeight' | 'scrollWidth' | 'clientWidth' | 'scrollTop' | 'scrollLeft', number>>
+function setMetrics(element: HTMLElement, metrics: Metrics) {
+  for (const [key, value] of Object.entries(metrics)) {
+    Object.defineProperty(element, key, { configurable: true, writable: true, value })
+  }
+}
+
+describe('CodeDiff', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('targets a whole aligned block from either pane and leaves other diff consumers read-only', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'a\nb\nkeep\nend', repairedCode: 'x\ny\nz\nkeep\nnew',
+    } })
+    expect(wrapper.find('.undo-change').exists()).toBe(false)
+    await wrapper.setProps({ canUndo: true, fullscreen: true })
+    const buttons = wrapper.findAll('.undo-change')
+    expect(buttons).toHaveLength(2)
+    expect(wrapper.find('.undo-target').exists()).toBe(false)
+    await wrapper.findAll('.code-row')[2].trigger('mouseenter')
+    expect(wrapper.findAll('.undo-target')).toHaveLength(6)
+    expect(wrapper.findAll('.undo-target .undo-change')).toHaveLength(1)
+    await wrapper.get('.code-columns').trigger('mouseleave')
+    expect(wrapper.find('.undo-target').exists()).toBe(false)
+    await buttons[1].trigger('focus')
+    expect(wrapper.findAll('.undo-target')).toHaveLength(2)
+    await buttons[1].trigger('click')
+    expect(wrapper.emitted('undo')).toEqual([[1]])
+    wrapper.unmount()
+  })
+
+  it('keeps equal horizontal maximum offsets and syncs exact scroll positions', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'a'.repeat(10), repairedCode: 'b'.repeat(100) } })
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    const right = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollTop: 300, scrollWidth: 1040, clientWidth: 200, scrollLeft: 400 })
+    setMetrics(right, { scrollHeight: 1000, clientHeight: 100, scrollTop: 0, scrollWidth: 1000, clientWidth: 160, scrollLeft: 0 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.code-content')[0].attributes('style')).toContain('128px')
+    expect(wrapper.findAll('.code-content')[1].attributes('style')).toContain('88px')
+    await wrapper.get('[data-testid="code-diff-left-pane"]').trigger('scroll')
+    expect(right.scrollTop).toBe(300)
+    expect(right.scrollLeft).toBe(400)
+    wrapper.unmount()
+  })
+
+  it('uses the rail track bounds for click and drag scrolling', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const pane = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    setMetrics(pane, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 200 })
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 240 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('[data-testid="code-diff-minimap-track"]').element as HTMLElement
+    track.getBoundingClientRect = () => ({ top: 10, bottom: 210, left: 0, right: 40, width: 40, height: 200, x: 0, y: 10, toJSON() {} })
+
+    const down = new Event('pointerdown', { bubbles: true }) as PointerEvent
+    Object.defineProperties(down, { clientY: { value: 110 }, pointerId: { value: 1 } })
+    track.dispatchEvent(down)
+    expect(pane.scrollTop).toBe(450)
+    expect(left.scrollTop).toBe(450)
+
+    const move = new Event('pointermove') as PointerEvent
+    Object.defineProperties(move, { clientY: { value: 160 }, pointerId: { value: 1 } })
+    window.dispatchEvent(move)
+    expect(pane.scrollTop).toBe(675)
+    expect(left.scrollTop).toBe(675)
+    window.dispatchEvent(new Event('pointerup'))
+    wrapper.unmount()
+  })
+
+  it('keeps the last continuous minimap drag position when moves arrive in one frame', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const right = wrapper.get('[data-testid="code-diff-right-pane"]').element as HTMLElement
+    const left = wrapper.get('[data-testid="code-diff-left-pane"]').element as HTMLElement
+    setMetrics(right, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 200 })
+    setMetrics(left, { scrollHeight: 1000, clientHeight: 100, scrollWidth: 300, clientWidth: 240 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('[data-testid="code-diff-minimap-track"]').element as HTMLElement
+    track.getBoundingClientRect = () => ({ top: 10, bottom: 210, left: 0, right: 40, width: 40, height: 200, x: 0, y: 10, toJSON() {} })
+
+    const pointer = (type: string, clientY: number) => {
+      const event = new Event(type, { bubbles: true }) as PointerEvent
+      Object.defineProperties(event, { clientY: { value: clientY }, pointerId: { value: 2 } })
+      return event
+    }
+    track.dispatchEvent(pointer('pointerdown', 50))
+    window.dispatchEvent(pointer('pointermove', 100))
+    window.dispatchEvent(pointer('pointermove', 170))
+    expect(right.scrollTop).toBe(720)
+    expect(left.scrollTop).toBe(720)
+
+    // The mirrored scroll event is consumed as an echo; it cannot roll the
+    // source pane back to an earlier drag position.
+    left.dispatchEvent(new Event('scroll'))
+    expect(right.scrollTop).toBe(720)
+    expect(left.scrollTop).toBe(720)
+    window.dispatchEvent(new Event('pointerup'))
+    wrapper.unmount()
+  })
+
+  it('keeps the selected change even when both end changes share the maximum scroll position', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'first\na\nb\nc\nd\ne\nf\nlast',
+      repairedCode: 'first\na\nb\nc\nD\ne\nf\nLAST',
+    } })
+    const panes = wrapper.findAll('.code-pane')
+    for (const pane of panes) {
+      setMetrics(pane.element as HTMLElement, { scrollHeight: 240, clientHeight: 180 })
+      pane.findAll('.code-row').forEach((row, index) => {
+        Object.defineProperty(row.element, 'offsetTop', { value: 28 * index })
+      })
+    }
+    const next = wrapper.get<HTMLButtonElement>('[aria-label="Next change"]')
+    await next.trigger('click')
+    for (const pane of panes) {
+      expect(pane.element.scrollTop).toBe(60)
+      await pane.trigger('scroll')
+    }
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(wrapper.get('.current-change code').text()).toBe('last')
+    await next.trigger('click')
+    expect(wrapper.get('.change-nav').text()).toContain('1 / 2')
+    await wrapper.get('[aria-label="Previous change"]').trigger('click')
+    expect(wrapper.emitted('navigate')).toEqual([[1], [0], [1]])
+    expect(wrapper.emitted('step')).toEqual([['next', 1], ['next', 0], ['previous', 1]])
+    wrapper.unmount()
+  })
+
+  it('keeps the grab point when dragging the minimap thumb', async () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new' } })
+    const panes = wrapper.findAll('.code-pane')
+    for (const pane of panes) setMetrics(pane.element as HTMLElement, { scrollHeight: 1000, clientHeight: 100, scrollTop: 450 })
+    window.dispatchEvent(new Event('resize'))
+    await wrapper.vm.$nextTick()
+    const track = wrapper.get('.minimap-track').element
+    const thumb = wrapper.get('.minimap-viewport').element
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 200))
+    vi.spyOn(thumb, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 90, 40, 20))
+    const pointer = (type: string, y: number) => {
+      const event = new Event(type, { bubbles: true })
+      Object.defineProperties(event, { clientY: { value: y }, pointerId: { value: 3 } })
+      return event
+    }
+    thumb.dispatchEvent(pointer('pointerdown', 92))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([450, 450])
+    window.dispatchEvent(pointer('pointermove', 112))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([550, 550])
+    window.dispatchEvent(pointer('pointercancel', 112))
+    window.dispatchEvent(pointer('pointermove', 152))
+    expect(panes.map(p => p.element.scrollTop)).toEqual([550, 550])
+    wrapper.unmount()
+  })
+
+  it('disables Apply while an apply is in progress', async () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'old', repairedCode: 'new', applying: true } })
+    const button = wrapper.get('.apply-button')
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    await button.trigger('click')
+    expect(wrapper.emitted('apply')).toBeUndefined()
+  })
+
+  it('renders separate removal and addition markers and grey padding for unequal changes', () => {
+    const wrapper = mount(CodeDiff, { props: { originalCode: 'a\nb\nc\n', repairedCode: 'a\nx\ny\nc\n' } })
+    expect(wrapper.findAll('.removed-row')).toHaveLength(1)
+    expect(wrapper.findAll('.added-row')).toHaveLength(2)
+    expect(wrapper.findAll('.padding-row')).toHaveLength(1)
+    expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('−')
+    expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('+')
+  })
+
+  it('places fullscreen review controls around the column headings', () => {
+    const wrapper = mount(CodeDiff, {
+      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true, context: 'Document title' },
+      slots: {
+        tabs: '<button type="button">Mermaid</button>',
+        summary: '<p class="properties">Title changed</p>',
+        'right-action': '<button type="button">Discard changes</button>',
+        comparison: '<div class="plain-text">Raw comparison</div>',
+      },
+    })
+    expect(wrapper.classes()).toContain('fullscreen')
+    expect(wrapper.get('.context').attributes('title')).toBe('Document title')
+    expect(wrapper.get('.dialog-tabs button').text()).toBe('Mermaid')
+    expect(wrapper.get('.column-headings .right-action button').text()).toBe('Discard changes')
+    expect(wrapper.get('.column-headings').attributes('aria-hidden')).toBeUndefined()
+    expect(Array.from(wrapper.get('.diff-body').element.children, element => element.className))
+      .toEqual(['properties', 'column-headings', 'plain-text'])
+    wrapper.unmount()
+  })
+
+  it('renders a supplied alignment and preserves the default modal when fullscreen is omitted', () => {
+    const wrapper = mount(CodeDiff, {
+      props: { originalCode: '', repairedCode: '', alignedDiff: buildDiffRows('before', 'after') },
+    })
+    expect(wrapper.classes()).not.toContain('fullscreen')
+    expect(wrapper.findAll('.code-row code').map(row => row.text())).toEqual(['before', 'after'])
+    wrapper.unmount()
+  })
+
+  it('restores both panes and the selected change for unchanged views while keeping focus', async () => {
+    const wrapper = mount(CodeDiff, {
+      attachTo: document.body,
+      props: {
+        originalCode: 'first\nb\nc\nd\ne\nlast',
+        repairedCode: 'FIRST\nb\nc\nd\ne\nLAST',
+        viewKey: 'sequence',
+        fullscreen: true,
+      },
+    })
+    const panes = wrapper.findAll('.code-pane')
+    const [left, right] = panes.map(pane => pane.element as HTMLElement)
+    for (const pane of panes) {
+      setMetrics(pane.element as HTMLElement, { scrollHeight: 300, clientHeight: 80 })
+      pane.findAll('.code-row').forEach((row, index) => {
+        Object.defineProperty(row.element, 'offsetTop', { value: 28 * index })
+      })
+    }
+    const next = wrapper.get<HTMLButtonElement>('[aria-label="Next change"]')
+    next.element.focus()
+    left.scrollLeft = 64
+    await panes[0].trigger('scroll')
+    await next.trigger('click')
+    const sequenceTop = left.scrollTop
+    expect(sequenceTop).toBeGreaterThan(0)
+    expect(right.scrollLeft).toBe(64)
+    expect(right.scrollTop).toBe(sequenceTop)
+
+    await wrapper.setProps({ viewKey: 'mermaid', repairedCode: 'START\nb\nc\nd\ne\nEND' })
+    await flushPromises()
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft]).toEqual([0, 0, 0, 0])
+    expect(wrapper.get('.change-nav').text()).toContain('1 / 2')
+    expect(document.activeElement).toBe(next.element)
+    right.scrollLeft = 25
+    await panes[1].trigger('scroll')
+    expect(left.scrollLeft).toBe(25)
+
+    await wrapper.setProps({ viewKey: 'sequence', repairedCode: 'FIRST\nb\nc\nd\ne\nLAST' })
+    await flushPromises()
+    for (const pane of panes) await pane.trigger('scroll')
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft])
+      .toEqual([sequenceTop, sequenceTop, 64, 64])
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(document.activeElement).toBe(next.element)
+
+    await wrapper.setProps({ viewKey: 'mermaid', repairedCode: 'UPDATED\nb\nc\nd\ne\nlast' })
+    await flushPromises()
+    expect([left.scrollTop, right.scrollTop, left.scrollLeft, right.scrollLeft]).toEqual([0, 0, 0, 0])
+    expect(document.activeElement).toBe(wrapper.get('.close-button').element)
+    wrapper.unmount()
+  })
+
+  it('reports each dismissal source and prevents Escape from leaving the dialog', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const ancestorKeydown = vi.fn()
+    host.addEventListener('keydown', ancestorKeydown)
+    const wrapper = mount(CodeDiff, {
+      attachTo: host,
+      props: { originalCode: 'old', repairedCode: 'new' },
+    })
+    const close = wrapper.get('.close-button')
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    close.element.dispatchEvent(escape)
+    expect(escape.defaultPrevented).toBe(true)
+    expect(ancestorKeydown).not.toHaveBeenCalled()
+    await close.trigger('click')
+    await wrapper.get('.back-button').trigger('click')
+    expect(wrapper.emitted('dismiss')).toEqual([['escape'], ['close'], ['back']])
+    expect(wrapper.emitted('close')).toEqual([[], [], []])
+    wrapper.unmount()
+    host.remove()
+  })
+
+  it('wraps keyboard focus through the fullscreen controls and restores focus on dismissal', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const wrapper = mount(CodeDiff, {
+      attachTo: document.body,
+      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true },
+      slots: { tabs: '<button type="button" class="review-tab">Mermaid</button>' },
+    })
+    const tab = wrapper.get<HTMLButtonElement>('.review-tab')
+    const apply = wrapper.get<HTMLButtonElement>('.apply-button')
+    expect(document.activeElement).toBe(wrapper.get('.close-button').element)
+    tab.element.focus()
+    await tab.trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(apply.element)
+    await apply.trigger('keydown', { key: 'Tab' })
+    expect(document.activeElement).toBe(tab.element)
+    wrapper.unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+})

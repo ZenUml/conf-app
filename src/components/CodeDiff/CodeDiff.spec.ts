@@ -38,6 +38,86 @@ describe('CodeDiff', () => {
     wrapper.unmount()
   })
 
+  it('selects saved deletions across blocks, ignoring common rows', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: 'a\nb\nc\nkeep\nd\ne\nf\n', repairedCode: 'keep\nnew\n', canRevert: true,
+    } })
+    const left = wrapper.findAll('.code-pane')[0].findAll('.code-row')
+    await left[2].trigger('pointerdown', { button: 0, pointerId: 3 })
+    await left[5].trigger('pointerover', { pointerId: 3 })
+    window.dispatchEvent(new Event('pointerup'))
+    expect(wrapper.findAll('.selected-row')).toHaveLength(3)
+    expect(wrapper.get('.selected-lines').text()).toContain('3 changed lines selected')
+    await wrapper.get('[data-testid="review-undo-2"]').trigger('click')
+    expect(wrapper.emitted('revert')).toEqual([[[2, 4, 5]]])
+    await left[0].trigger('pointerdown', { button: 0, pointerId: 4 })
+    await left[3].trigger('pointerdown', { button: 0, pointerId: 5 })
+    expect(wrapper.find('.selected-lines').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('supports keyboard ranges and clears the transient selection on changing documents', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: 'keep\n', repairedCode: 'a\nb\nc\nkeep\n', canRevert: true,
+    } })
+    const action = wrapper.get('.row-action button')
+    await action.trigger('keydown', { key: 'ArrowDown', shiftKey: true })
+    expect(action.text()).toBe('Revert 2 lines')
+    await wrapper.setProps({ repairedCode: 'different\nkeep\n', viewKey: 'openapi' })
+    expect(wrapper.find('.selected-lines').exists()).toBe(false)
+    expect(wrapper.get('.row-action button').text()).toBe('Revert 1 line')
+    wrapper.unmount()
+  })
+
+  it('aligns short repair markers with their rows without showing an unusable thumb', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'old\nkeep\nend', repairedCode: 'new\nkeep\nfixed', previewActive: true,
+    } })
+    const pane = wrapper.get<HTMLElement>('[data-testid="code-diff-right-pane"]')
+    setMetrics(pane.element, { clientHeight: 480, scrollHeight: 480 })
+    Object.defineProperties(pane.get('.code-row').element, { offsetHeight: { value: 28 }, offsetTop: { value: 12 } })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false })
+    await flushPromises()
+    const marks = wrapper.findAll<HTMLElement>('.change-marker-button')
+    expect(marks.map(mark => mark.attributes('aria-label'))).toEqual(['Line 1 · Modified', 'Line 3 · Modified'])
+    expect(marks[0].element.style.top).toBe('12px')
+    expect(wrapper.find('.minimap-viewport').exists()).toBe(false)
+    await marks[1].trigger('click')
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(wrapper.emitted('navigate')).toEqual([[1]])
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    await wrapper.setProps({ previewActive: true })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false, repairedCode: 'old\nkeep\nend' })
+    await flushPromises()
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('jumps to a repair block in both panes and scrolls the rail by the repair row height', async () => {
+    const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
+    const after = [...before]
+    after[0] = 'changed'
+    after[35] = 'fixed'
+    const wrapper = mount(CodeDiff, { props: { originalCode: before.join('\n'), repairedCode: after.join('\n') } })
+    const panes = wrapper.findAll<HTMLElement>('.code-pane')
+    for (const pane of panes) {
+      setMetrics(pane.element, { clientHeight: 400, scrollHeight: 2040 })
+      Object.defineProperties(pane.findAll('.code-row')[35].element, { offsetTop: { value: 992 }, offsetHeight: { value: 28 } })
+    }
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    await wrapper.get('[aria-label="Line 36 · Modified"]').trigger('click')
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([806, 806])
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    await wrapper.get('.minimap').trigger('wheel', { deltaMode: 1, deltaY: 1 })
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([834, 834])
+    expect(wrapper.find('.row-action').exists()).toBe(false)
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('maps changed blocks to the right source lines and centers both panes without applying anything', async () => {
     const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
     const after = [...before]
@@ -45,7 +125,7 @@ describe('CodeDiff', () => {
     after.splice(66, 1)
     after.splice(35, 0, 'inserted')
     const wrapper = mount(CodeDiff, { props: {
-      readOnly: true, originalCode: before.join('\n'), repairedCode: after.join('\n'), selectedRows: new Set([5]),
+      readOnly: true, originalCode: before.join('\n'), repairedCode: after.join('\n'), canRevert: true,
     } })
     const panes = wrapper.findAll<HTMLElement>('.code-pane')
     for (const pane of panes) setMetrics(pane.element, { scrollHeight: 2500, clientHeight: 400 })
@@ -59,7 +139,7 @@ describe('CodeDiff', () => {
     await marks[1].trigger('click')
     expect(panes.map(pane => pane.element.scrollTop)).toEqual([1017, 1017])
     expect(wrapper.emitted('apply')).toBeUndefined()
-    expect(wrapper.emitted('toggleUndo')).toBeUndefined()
+    expect(wrapper.emitted('revert')).toBeUndefined()
     await wrapper.get('.minimap-viewport').trigger('keydown', { key: 'Home' })
     expect(panes.map(pane => pane.element.scrollTop)).toEqual([0, 0])
     for (const pane of panes) setMetrics(pane.element, { scrollHeight: 400 })

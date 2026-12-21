@@ -8,12 +8,14 @@
     :aria-label="title"
     tabindex="-1"
     @keydown="onKeydown"
+    @pointerdown="startRange"
+    @pointerover="extendRange"
   >
     <section class="code-diff-dialog" :class="{ compact: readOnly && !rows.length && !$slots.comparison }">
       <header class="dialog-header">
         <div class="heading">
           <h2 :title="readOnly ? title : undefined"><slot name="titleIcon" />{{ title }}</h2>
-          <p v-if="context" class="context" :title="readOnly ? context + contextSuffix : undefined">
+          <p v-if="context" class="context" :aria-live="readOnly ? 'polite' : undefined" :title="readOnly ? context + contextSuffix : undefined">
             <span>{{ context }}</span>{{ contextSuffix }}
           </p>
         </div>
@@ -34,7 +36,11 @@
         <slot name="summary" />
         <div class="column-headings">
           <div><span class="column-label">{{ leftLabel }}</span></div>
-          <div><span class="column-label">{{ rightLabel }}</span><slot name="column-actions" /></div>
+          <div>
+            <span class="column-label">{{ rightLabel }}</span>
+            <span v-if="selectionLabel" role="status" class="selected-lines">·&nbsp; {{ selectionLabel }}</span>
+            <slot name="column-actions" />
+          </div>
         </div>
         <slot name="document-title" />
         <slot name="comparison">
@@ -42,7 +48,7 @@
             <div ref="leftPane" data-testid="code-diff-left-pane" class="code-pane" :tabindex="readOnly ? 0 : undefined" :role="readOnly ? 'region' : undefined" :aria-label="readOnly ? leftLabel : undefined" @scroll="syncScroll('left')">
               <div class="code-content" :style="leftCanvasStyle">
                 <div v-for="row in rows" :key="`left-${row.index}`" :ref="(el) => setRowRef('left', row.index, el)"
-                  class="code-row" :class="rowClasses(row, 'left')">
+                  :data-diff-row="canRevert ? row.index : undefined" class="code-row" :class="rowClasses(row, 'left')">
                   <span class="line-number"><span class="change-marker">{{ row.originalPresent && row.hasChange ? '−' : '' }}</span><span>{{ row.originalLineNumber ?? '' }}</span></span>
                   <code v-if="highlights.has(row.index)"><span v-for="(part, i) in highlights.get(row.index)?.left"
                     :key="i" :class="{ 'changed-text': part.added || part.removed }">{{ part.value }}</span></code>
@@ -54,19 +60,18 @@
               <div ref="rightPane" data-testid="code-diff-right-pane" class="code-pane" :tabindex="readOnly ? 0 : undefined" :role="readOnly ? 'region' : undefined" :aria-label="readOnly ? rightLabel : undefined" @scroll="syncScroll('right')">
                 <div class="code-content" :style="canvasStyle">
                   <div v-for="row in rows" :key="`right-${row.index}`" :ref="(el) => setRowRef('right', row.index, el)"
-                    class="code-row" :class="rowClasses(row, 'right')">
-                    <span class="line-number"><span class="change-marker">{{ row.repairedPresent && row.hasChange && !selectedRows?.has(row.index) ? '+' : '' }}</span><span>{{ previewNumbers[row.index] ?? '' }}</span></span>
-                    <code v-if="selectedRows?.has(row.index)" :class="{ 'pending-removal': !row.originalPresent }">{{ displayLine(row.originalPresent ? row.original : row.repaired) }}</code>
-                    <code v-else-if="highlights.has(row.index)"><span v-for="(part, i) in highlights.get(row.index)?.right"
+                    :data-diff-row="canRevert ? row.index : undefined" class="code-row" :class="rowClasses(row, 'right')">
+                    <span class="line-number"><span class="change-marker">{{ row.repairedPresent && row.hasChange ? '+' : '' }}</span><span>{{ row.repairedLineNumber ?? '' }}</span></span>
+                    <code v-if="highlights.has(row.index)"><span v-for="(part, i) in highlights.get(row.index)?.right"
                       :key="i" :class="{ 'changed-text': part.added || part.removed }">{{ part.value }}</span></code>
                     <code v-else>{{ displayLine(row.repaired) }}</code>
-                    <span v-if="selectedRows && row.hasChange" class="row-action">
+                    <span v-if="actions[row.index]" class="row-action">
                       <button type="button" :data-testid="'review-undo-' + row.index" :disabled="applying"
-                        :aria-pressed="selectedRows.has(row.index)"
-                        :aria-label="row.repairedPresent ? 'Undo change on line ' + row.repairedLineNumber : 'Undo deletion of saved line ' + row.originalLineNumber"
-                        @click="emit('toggleUndo', row.index)">
-                        <CheckIcon v-if="selectedRows.has(row.index)" class="check-icon" />
-                        <template v-else><ArrowUturnLeftIcon /><span>Undo</span></template>
+                        :aria-label="actions[row.index].description"
+                        :title="actions[row.index].description"
+                        :class="{ expanded: actions[row.index].selected || actions[row.index].indexes.length > 1 }"
+                        @keydown="moveRange($event, row.index)" @click="revert(row.index)">
+                        <ArrowUturnLeftIcon /><span>{{ actions[row.index].label }}</span>
                       </button>
                     </span>
                   </div>
@@ -74,20 +79,14 @@
               </div>
               <div v-if="showMinimap" class="minimap" role="group" aria-label="Change map" @wheel="wheelMap">
                 <div ref="minimapTrack" data-testid="code-diff-minimap-track" class="minimap-track" @pointerdown="startMinimapDrag">
-                  <template v-if="readOnly">
-                    <button v-for="mark in markers" :key="mark.index" type="button"
-                      class="change-marker-button" :class="{ 'hint-below': mark.hintBelow }" :style="mark.style"
-                      :aria-label="mark.label" @pointerdown.stop="startMinimapDrag"
-                      @click="jumpToMarker($event, mark.index)">
-                      <i v-if="mark.hasRemoval" class="removed-tick" />
-                      <i v-if="mark.hasAddition" class="added-tick" />
-                    </button>
-                  </template>
-                  <template v-else>
-                    <i v-for="block in blocks.filter((item) => item.hasRemoval)" :key="`removed-${block.index}`" class="minimap-tick removed-tick" :style="tickStyle(block)" />
-                    <i v-for="block in blocks.filter((item) => item.hasAddition)" :key="`added-${block.index}`" class="minimap-tick added-tick" :style="tickStyle(block)" />
-                  </template>
-                  <button class="minimap-viewport" type="button" aria-label="Scroll through changes" :style="viewportStyle" @pointerdown.stop="startMinimapDrag" @keydown="scrollMap" />
+                  <button v-for="mark in markers" :key="mark.index" type="button"
+                    class="change-marker-button" :class="{ 'hint-below': mark.hintBelow }" :style="mark.style"
+                    :aria-label="mark.label" @pointerdown.stop="startMinimapDrag"
+                    @click="jumpToMarker($event, mark.index)">
+                    <i v-if="mark.hasRemoval" class="removed-tick" />
+                    <i v-if="mark.hasAddition" class="added-tick" />
+                  </button>
+                  <button v-if="scrollable" class="minimap-viewport" type="button" aria-label="Scroll through changes" :style="viewportStyle" @pointerdown.stop="startMinimapDrag" @keydown="scrollMap" />
                 </div>
               </div>
             </div>
@@ -105,10 +104,11 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowUturnLeftIcon, CheckIcon, ArrowDownIcon, ArrowUpIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { ArrowUturnLeftIcon, ArrowDownIcon, ArrowUpIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { diffWordsWithSpace } from 'diff'
-import { buildDiffRows, type AlignedDiff, type DiffBlock, type DiffRow } from './diffRows'
+import { useRevertSelection } from './useRevertSelection'
+import { buildDiffRows, type AlignedDiff, type DiffRow } from './diffRows'
 
 const props = withDefaults(defineProps<{
   originalCode: string
@@ -124,7 +124,7 @@ const props = withDefaults(defineProps<{
   previewActive?: boolean
   alignedDiff?: AlignedDiff
   viewKey?: string
-  selectedRows?: ReadonlySet<number>
+  canRevert?: boolean
 }>(), {
   title: 'Review changes',
   context: '',
@@ -134,6 +134,7 @@ const props = withDefaults(defineProps<{
   applyLabel: 'Apply Code',
   applying: false,
   readOnly: false,
+  canRevert: false,
 })
 
 type DismissSource = 'back' | 'escape' | 'close'
@@ -148,7 +149,7 @@ interface ViewPosition {
 }
 
 const emit = defineEmits<{
-  toggleUndo: [index: number]
+  revert: [indexes: number[]]
   close: []
   apply: []
   navigate: [index: number]
@@ -165,7 +166,7 @@ const rightRows = new Map<number, Element>()
 const activeSide = ref<ScrollSide>('left')
 const scrollRatio = ref(0)
 const currentBlock = ref(0)
-const layout = shallowRef({ leftWidth: 0, rightWidth: 0, clientHeight: 0, scrollHeight: 0 })
+const layout = shallowRef({ leftWidth: 0, rightWidth: 0, clientHeight: 0, scrollHeight: 0, rowHeight: 0, rowTop: 0 })
 let resizeObserver: ResizeObserver | undefined
 let previousFocus: HTMLElement | null = null
 let drag: { pointerId: number; y: number; scrollTop: number; scale: number } | null = null
@@ -193,15 +194,19 @@ const highlights = computed(() => {
   }
   return result
 })
-const previewNumbers = computed(() => {
-  let line = 0
-  return rows.value.map(row => {
-    const present = props.selectedRows?.has(row.index) ? row.originalPresent : row.repairedPresent
-    return present ? ++line : null
+const { selected, selectionLabel, actions, startRange, extendRange, clearRange, moveRange } =
+  useRevertSelection(diff, rightPane, () => props.canRevert)
+function revert(index: number) {
+  const action = actions.value[index]
+  if (!action || props.applying) return
+  clearRange()
+  emit('revert', action.indexes)
+  nextTick(() => {
+    if (document.activeElement === document.body) rightPane.value?.focus({ preventScroll: true })
   })
-})
+}
 // Match the sticky line-number column plus the code's end padding.
-const gutter = computed(() => props.selectedRows ? 182 : props.readOnly ? 100 : 88)
+const gutter = computed(() => props.canRevert ? 240 : props.readOnly ? 100 : 88)
 const canvasStyle = computed(() => ({ minWidth: `calc(${longestLine.value}ch + ${gutter.value}px)` }))
 const leftCanvasStyle = computed(() => {
   // The right pane shares its column with a dedicated minimap rail. Measure
@@ -210,14 +215,18 @@ const leftCanvasStyle = computed(() => {
   const spacer = Math.max(0, layout.value.leftWidth - layout.value.rightWidth)
   return { minWidth: `calc(${longestLine.value}ch + ${gutter.value + spacer}px)` }
 })
-const showMinimap = computed(() => layout.value.clientHeight > 0 &&
-  layout.value.scrollHeight > layout.value.clientHeight + 1 && (!props.readOnly || blocks.value.length > 0))
+const scrollable = computed(() => layout.value.scrollHeight > layout.value.clientHeight + 1)
+const showMinimap = computed(() => !props.previewActive && blocks.value.length > 0 &&
+  layout.value.clientHeight > 0 && (!props.readOnly || scrollable.value))
 
 // Use aligned rows for positions, but the source line numbers users see for labels.
 // A deletion only exists on the left. A replacement can have different lengths.
 const markers = computed(() => {
-  const height = layout.value.clientHeight
-  const unit = height / Math.max(1, rows.value.length)
+  const { clientHeight: height, rowTop, rowHeight } = layout.value
+  // A short repair fits in the pane. Align its marks with the actual rows
+  // instead of stretching a handful of lines across the entire track.
+  const unit = scrollable.value ? height / Math.max(1, rows.value.length) : rowHeight
+  const inset = scrollable.value ? 0 : rowTop
   return blocks.value.map(block => {
     const { index, startRow, endRow, hasAddition, hasRemoval } = block
     const kind = hasAddition ? (hasRemoval ? 'Modified' : 'Added') : 'Deleted'
@@ -227,7 +236,7 @@ const markers = computed(() => {
     while (last > startRow && rows.value[last][field] === null) last--
     const line = last === startRow ? 'Line ' + first : 'Lines ' + first + '–' + rows.value[last][field]
     const size = Math.min(height, Math.max(4, (endRow - startRow + 1) * unit))
-    const top = Math.max(0, Math.min(height - size, (startRow + endRow + 1) * unit / 2 - size / 2))
+    const top = Math.max(0, Math.min(height - size, inset + (startRow + endRow + 1) * unit / 2 - size / 2))
     // Expand sparse ticks into easy targets without covering adjacent changes.
     const gapBefore = startRow - (blocks.value[index - 1]?.endRow ?? -1) - 1
     const gapAfter = (blocks.value[index + 1]?.startRow ?? rows.value.length) - endRow - 1
@@ -240,7 +249,7 @@ const markers = computed(() => {
 const viewportStyle = computed(() => {
   const { clientHeight, scrollHeight } = layout.value
   if (scrollHeight <= 0) return { top: '0%', height: '100%' }
-  const minimum = props.readOnly ? Math.min(100, 18 / clientHeight * 100) : 4
+  const minimum = Math.min(100, 18 / clientHeight * 100)
   const height = Math.max(minimum, (clientHeight / scrollHeight) * 100)
   return { top: `${scrollRatio.value * (100 - height)}%`, height: `${height}%` }
 })
@@ -252,7 +261,7 @@ function setRowRef(side: ScrollSide, index: number, element: Element | Component
 }
 function displayLine(value: string) { return value.replace(/\r?\n$/, '') || ' ' }
 function rowClass(row: DiffRow, side: ScrollSide) {
-  if (side === 'right' && props.selectedRows?.has(row.index)) return 'pending-row'
+  if (side === 'right' && selected.value.has(row.index)) return 'selected-row'
   if (!row.hasChange) return ''
   const present = side === 'left' ? row.originalPresent : row.repairedPresent
   if (!present) return 'padding-row'
@@ -323,19 +332,16 @@ function navigate(direction: -1 | 1) {
   emit('navigate', index)
   emit('step', direction === -1 ? 'previous' : 'next', index)
 }
-function tickStyle(block: DiffBlock) {
-  const count = Math.max(rows.value.length, 1)
-  return { top: `${(block.startRow / count) * 100}%`, height: `${Math.max(0.7, ((block.endRow - block.startRow + 1) / count) * 100)}%` }
-}
 let dragged = false
 function jumpToMarker(event: MouseEvent, index: number) {
   if (event.detail && dragged) return
   revealBlock(index, true)
+  if (!props.readOnly) emit('navigate', index)
 }
 function wheelMap(event: WheelEvent) {
-  if (!props.readOnly || !rightPane.value || event.ctrlKey || !event.deltaY) return
+  if (!scrollable.value || !rightPane.value || event.ctrlKey || !event.deltaY) return
   event.preventDefault()
-  const unit = event.deltaMode === 1 ? 34 : event.deltaMode === 2 ? rightPane.value.clientHeight : 1
+  const unit = event.deltaMode === 1 ? layout.value.rowHeight : event.deltaMode === 2 ? rightPane.value.clientHeight : 1
   rightPane.value.scrollTop += event.deltaY * unit
   syncScroll('right', true)
 }
@@ -344,6 +350,7 @@ function startMinimapDrag(event: PointerEvent) {
   const pane = rightPane.value
   if (!track || !pane || drag || event.button > 0) return
   dragged = false
+  if (!scrollable.value) return
   const rect = track.getBoundingClientRect()
   const thumbHeight = track.querySelector('.minimap-viewport')?.getBoundingClientRect().height ?? 0
   const travel = rect.height - thumbHeight
@@ -380,7 +387,7 @@ function stopMinimapDrag() {
 function scrollMap(event: KeyboardEvent) {
   const pane = rightPane.value
   if (!pane) return
-  const line = props.readOnly ? 34 : 28
+  const line = layout.value.rowHeight
   const offsets: Record<string, number> = {
     ArrowUp: -line, ArrowDown: line, PageUp: -pane.clientHeight, PageDown: pane.clientHeight,
     Home: -pane.scrollHeight, End: pane.scrollHeight,
@@ -398,7 +405,15 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
+    if (selected.value.size) {
+      clearRange()
+      rightPane.value?.focus({ preventScroll: true })
+      return
+    }
     close('escape')
+    nextTick(() => {
+      if (document.activeElement === document.body) rightPane.value?.focus({ preventScroll: true })
+    })
     return
   }
   if (event.key !== 'Tab' || !dialog.value) return
@@ -419,7 +434,10 @@ function onKeydown(event: KeyboardEvent) {
 function refreshLayout() {
   const left = leftPane.value
   const right = rightPane.value
+  const firstRow = rightRows.get(0) as HTMLElement | undefined
   layout.value = {
+    rowHeight: firstRow?.offsetHeight || (props.readOnly ? 34 : 28),
+    rowTop: firstRow?.offsetTop ?? 0,
     leftWidth: left?.clientWidth ?? 0,
     rightWidth: right?.clientWidth ?? 0,
     clientHeight: right?.clientHeight ?? 0,
@@ -498,7 +516,7 @@ watch(
       return
     }
     if (previousKey !== undefined) {
-      if (previousKey === key && props.selectedRows) saveViewPosition(key, original, repaired)
+      if (previousKey === key && props.canRevert) saveViewPosition(key, original, repaired)
       else if (previousKey === key) viewPositions.delete(previousKey)
       else if (!restoringView) saveViewPosition(previousKey, previousOriginal, previousRepaired)
     }
@@ -549,7 +567,7 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .column-headings > div + div { border-left: 1px solid #e6eaf0; }
 .column-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-columns { display: grid; min-height: 0; flex: 1; grid-template-columns: 1fr 1fr; }
-.code-pane { position: relative; min-width: 0; overflow: auto; scrollbar-gutter: stable; }
+.code-pane { position: relative; min-width: 0; overflow: auto; overscroll-behavior: contain; }
 .code-pane + .code-pane { border-left: 1px solid #e6eaf0; }
 .right-column { display: flex; min-width: 0; min-height: 0; }
 .right-column > .code-pane { flex: 1; }
@@ -565,13 +583,25 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .added-row .line-number { background: #ecfdf3; }
 .padding-row, .padding-row .line-number { background: #f2f4f7; }
 .current-change { box-shadow: inset 0 1px #60a5fa, inset 0 -1px #60a5fa; }
-.minimap { display: flex; width: 40px; flex: 0 0 40px; align-items: stretch; padding: 8px 4px; }
-.minimap-track { position: relative; width: 100%; height: 100%; touch-action: none; border-radius: 4px; background: rgb(148 163 184 / 12%); cursor: pointer; }
-.minimap-tick { position: absolute; min-height: 2px; pointer-events: none; }
-.removed-tick { left: 0; width: 48%; background: #fca5a5; }
-.added-tick { right: 0; width: 48%; background: #86efac; }
-.minimap-viewport { position: absolute; left: 0; width: 100%; min-height: 18px; padding: 0; border: 1px solid #3b82f6; border-radius: 3px; background: rgb(59 130 246 / 18%); cursor: grab; }
+.code-columns:has(.minimap) .code-pane::-webkit-scrollbar { width: 0; height: 8px; }
+.code-columns:has(.minimap) .code-pane::-webkit-scrollbar-thumb { background: #c5d1e4; border-radius: 4px; }
+.minimap { display: flex; flex: 0 0 22px; background: #f7f8fa; border-left: 1px solid #dfe1e6; }
+.minimap-track { position: relative; width: 100%; }
+.minimap-track:has(.minimap-viewport) { cursor: pointer; touch-action: none; }
+.minimap-viewport { position: absolute; cursor: grab; padding: 0; left: 2px; width: 16px; background: #c5d1e4; border: 0; border-radius: 4px; }
+.minimap-viewport:hover, .minimap-viewport:active { background: #a7b8d2; }
 .minimap-viewport:active { cursor: grabbing; }
+.change-marker-button { position: absolute; z-index: 1; display: flex; gap: 2px; width: 100%; justify-content: center; padding-inline: 3px 4px; cursor: pointer; box-sizing: border-box; }
+.change-marker-button i { position: static; flex: 1; border-radius: 1px; pointer-events: none; }
+.change-marker-button .removed-tick { background: #d34636; }
+.change-marker-button .added-tick { background: #128458; }
+.change-marker-button:is(:hover, :focus-visible) { z-index: 2; }
+.change-marker-button:is(:hover, :focus-visible)::after {
+  content: attr(aria-label); position: absolute; right: calc(100% + 8px); bottom: calc(100% + 8px);
+  padding: 5px 12px; border-radius: 6px; background: #172b4d; color: #fff; white-space: nowrap;
+  font-size: 13px; font-weight: 500; line-height: 20px; pointer-events: none;
+}
+.change-marker-button.hint-below::after { bottom: auto; top: min(calc(100% + 8px), 40px); }
 .dialog-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; border-top: 1px solid #e6eaf0; background: #fff; }
 .dialog-footer button { min-height: 38px; padding: 0 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .back-button { padding-left: 0 !important; border: 0; background: transparent; color: #475467; }
@@ -625,24 +655,6 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .read-only .column-headings > div { padding: 0 24px; }
 .read-only .code-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .read-only .right-column { border-left: 1px solid #dfe1e6; }
-.read-only .code-pane { overscroll-behavior: contain; scrollbar-gutter: auto; }
-.read-only .code-columns:has(.minimap) .code-pane::-webkit-scrollbar { width: 0; height: 8px; }
-.read-only .code-columns:has(.minimap) .code-pane::-webkit-scrollbar-thumb { background: #c5d1e4; border-radius: 4px; }
-.read-only .minimap { width: 22px; flex-basis: 22px; padding: 0; background: #f7f8fa; border-left: 1px solid #dfe1e6; }
-.read-only .minimap-track { background: transparent; border-radius: 0; }
-.read-only .minimap-viewport { left: 2px; width: 16px; background: #c5d1e4; border: 0; border-radius: 4px; }
-.read-only .minimap-viewport:hover, .read-only .minimap-viewport:active { background: #a7b8d2; }
-.change-marker-button { position: absolute; z-index: 1; display: flex; gap: 2px; width: 100%; justify-content: center; padding-inline: 3px 4px; cursor: pointer; box-sizing: border-box; }
-.change-marker-button i { position: static; flex: 1; border-radius: 1px; pointer-events: none; }
-.change-marker-button .removed-tick { background: #d34636; }
-.change-marker-button .added-tick { background: #128458; }
-.change-marker-button:is(:hover, :focus-visible) { z-index: 2; }
-.change-marker-button:is(:hover, :focus-visible)::after {
-  content: attr(aria-label); position: absolute; right: calc(100% + 8px); bottom: calc(100% + 8px);
-  padding: 5px 12px; border-radius: 6px; background: #172b4d; color: #fff; white-space: nowrap;
-  font-size: 13px; font-weight: 500; line-height: 20px; pointer-events: none;
-}
-.change-marker-button.hint-below::after { bottom: auto; top: min(calc(100% + 8px), 40px); }
 .read-only .code-pane:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .read-only .code-content { padding: 18px 0; font-size: 14px; }
 .read-only .code-row { font-size: 14px; line-height: 34px; min-height: 34px; color: #344563; }
@@ -654,16 +666,20 @@ h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .read-only .changed-text { border-radius: 3px; background: #ffd2c8; }
 .read-only .added-row .changed-text { background: #baf3db; }
 .read-only .padding-row, .read-only .padding-row .line-number { background: #f6f7f9; }
-.read-only .pending-row, .read-only .pending-row .line-number { background: #ebf3ff; color: #123d88; }
-.pending-row .line-number { box-shadow: inset 3px 0 #2563eb; }
-.pending-removal { text-decoration: line-through; }
-.row-action { position: sticky; right: 0; display: flex; align-items: center; justify-content: end; flex: 0 0 82px; padding-right: 12px; margin-left: auto; background: inherit; }
-.row-action button { display: inline-flex; align-items: center; justify-content: center; padding: 0 9px; gap: 5px; height: 26px; border-radius: 6px; color: #1554bd; font: 500 12px/18px system-ui, sans-serif; cursor: pointer; }
+.selected-lines { color: #0052cc; font-weight: 500; white-space: nowrap; }
+.code-row[data-diff-row]:is(.removed-row, .added-row, .padding-row, .selected-row) { cursor: pointer; }
+.read-only .selected-row, .read-only .selected-row .line-number { background: #dbeafe; color: #0052cc; }
+.read-only .selected-row .line-number { box-shadow: inset 2px 0 #155eef; }
+.read-only .selected-row .changed-text { background: transparent; }
+.row-action { position: sticky; right: 0; display: flex; align-items: center; justify-content: end; flex: 0 0 auto; padding-right: 12px; margin-left: auto; background: inherit; }
+.row-action button { display: inline-flex; align-items: center; justify-content: center; padding: 0 9px; gap: 5px; height: 26px; border-radius: 6px; color: #52637b; font: 500 12px/18px system-ui, sans-serif; cursor: pointer; }
 .row-action svg { width: 16px; height: 16px; stroke-width: 2.2; }
-.row-action .check-icon { border-radius: 4px; background: #155eef; color: white; padding: 1px; stroke-width: 3; }
 .row-action button span { display: none; }
-.code-row:hover .row-action button span, .row-action button:focus-visible span { display: inline; }
-.code-row:hover .row-action button, .row-action button:focus-visible { background: #deebff; }
+.row-action button:is(.expanded, :hover, :focus-visible) span { display: inline; }
+.row-action button:is(.expanded, :hover, :focus-visible) {
+  height: 28px; border: 1px solid #b3cdfb; color: #0052cc; background: white;
+}
+.row-action button:is(:hover, :focus-visible), .selected-row .row-action button.expanded { border-color: #155eef; }
 .row-action button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 990px) {
   .read-only .dialog-header { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }

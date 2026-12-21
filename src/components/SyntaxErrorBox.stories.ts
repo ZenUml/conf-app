@@ -26,7 +26,7 @@ const original = `sequenceDiagram
 
     Note over User,Database: Order processing`
 
-const fixMissingColon = (code: string) => code.replace('Database Save order', 'Database: Save order')
+const fixMissingColon = (code: string) => code.replaceAll('Database Save order', 'Database: Save order')
 const fixed = fixMissingColon(original)
 const error = "Parse error on line 7:\nExpected ':' after Database."
 const longError = [
@@ -40,12 +40,14 @@ const longError = [
   'The following message is Database-->>API: Order saved.',
 ].join('\n')
 
-type Scenario = 'empty' | 'idle' | 'long' | 'minimized' | 'checking' | 'ready' | 'failed' | 'applied' | 'sequence'
+type Scenario = 'empty' | 'idle' | 'long' | 'minimized' | 'checking' | 'ready' | 'failed' | 'applied' | 'sequence' | 'longDiff'
 
 function editorFixture(scenario: Scenario) {
   const sequence = scenario === 'sequence'
-  const source = sequence ? 'A->B.request() {\n    B->C.save()' : original
-  const repaired = sequence ? source + '\n}' : fixed
+  const gap = Array.from({ length: 30 }, (_, i) => '    %% processing step ' + (i + 1)).join('\n')
+  const source = scenario === 'longDiff' ? [original, gap, '    API->>Database Save order', gap, '    API->>Database Save order'].join('\n')
+    : sequence ? 'A->B.request() {\n    B->C.save()' : original
+  const repaired = sequence ? source + '\n}' : fixMissingColon(source)
   const diagramType = sequence ? DiagramType.Sequence : DiagramType.Mermaid
   return {
     components: { Editor, RepairPreview },
@@ -73,7 +75,7 @@ function editorFixture(scenario: Scenario) {
           diagramType,
           ...(sequence && { code: source }),
           title: 'Order processing',
-          mermaidCode: scenario === 'empty' ? fixed : original,
+          mermaidCode: scenario === 'longDiff' ? source : scenario === 'empty' ? fixed : original,
         },
         error: null,
       })
@@ -251,6 +253,23 @@ export const PreviewDialog: Story = {
     await userEvent.click(preview)
     await expect(await page.findByRole('dialog', { name: 'AI Repair preview' })).toBeVisible()
     await expect(canvas.queryByTestId('repair-thumbnail')).toBeNull()
+  },
+}
+
+export const LongRepairDiff: Story = {
+  decorators: [() => editorFixture('longDiff')],
+  play: async ({ canvasElement }) => {
+    const canvas = await requestFix(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'View changes' }, renderTimeout))
+    const review = within(await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Review changes' }))
+    const map = within(await review.findByRole('group', { name: 'Change map' }))
+    await expect(map.getByRole('button', { name: 'Scroll through changes' })).toBeVisible()
+    await userEvent.click(map.getByRole('button', { name: 'Line 42 · Modified' }))
+    await expect(review.getByRole('navigation', { name: 'Changed sections' })).toHaveTextContent('2 / 3')
+    const left = review.getByTestId('code-diff-left-pane')
+    const right = review.getByTestId('code-diff-right-pane')
+    await expect(right.scrollTop).toBeGreaterThan(0)
+    await expect(left.scrollTop).toBe(right.scrollTop)
   },
 }
 

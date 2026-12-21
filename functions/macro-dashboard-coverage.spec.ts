@@ -77,10 +77,10 @@ describe('dashboard coverage migration', () => {
     const write = sqlite.prepare(`INSERT INTO MacroDashboardCoverageInterval
       (product, cloudId, completeFrom, completeUntil, isComplete) VALUES ('lite', NULL, ?, ?, ?)`);
     const start = '2026-12-21T12:00:00.000Z';
-    expect(() => write.run(start, '2026-12-28T12:00:00.001Z', 1)).toThrow();
-    expect(() => write.run(start, '2026-12-21T13:00:00.000Z', 0)).toThrow();
+    expect(() => write.run(start, '2026-12-28T12:00:00.001Z', 1)).toThrow(/CHECK constraint failed/);
+    expect(() => write.run(start, '2026-12-21T13:00:00.000Z', 0)).toThrow(/CHECK constraint failed/);
     write.run(start, '2026-12-28T12:00:00.000Z', 1);
-    expect(() => write.run(start, '2026-12-21T13:00:00.000Z', 1)).toThrow();
+    expect(() => write.run(start, '2026-12-21T13:00:00.000Z', 1)).toThrow(/UNIQUE constraint failed/);
   });
 });
 

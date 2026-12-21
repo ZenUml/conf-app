@@ -57,7 +57,6 @@ function routeIsAbnormal(product: CoverageProduct, hour: number, route: RouteCou
 interface CoverageWindow {
   product: CoverageProduct;
   from: number;
-  until: number;
   checkedUntil: string | null;
 }
 
@@ -73,19 +72,20 @@ export async function rollMacroDashboardCoverage(
   `).bind(...coverageProducts).all<{
     product: CoverageProduct; firstVerifiedIngestAt: string; checkedUntil: string | null;
   }>();
-  const windows: CoverageWindow[] = starts.flatMap(({ product, firstVerifiedIngestAt, checkedUntil }) => {
+  const pending: CoverageWindow[] = starts.flatMap(({ product, firstVerifiedIngestAt, checkedUntil }) => {
     const from = Math.max(Date.parse(CAPTURE_RELEASES[product]), Date.parse(firstVerifiedIngestAt),
       checkedUntil ? Date.parse(checkedUntil) : 0, Date.parse(retentionCutoff));
-    const until = Math.min(target, Math.floor(from / DAY_MS) * DAY_MS + MAX_CATCH_UP_MS);
-    return from < until ? [{ product, from, until, checkedUntil }] : [];
+    return from < target ? [{ product, from, checkedUntil }] : [];
   });
-  if (windows.length === 0) return [];
+  if (pending.length === 0) return [];
 
-  const signals = await loadSignals(Math.min(...windows.map(window => window.from)),
-    Math.max(...windows.map(window => window.until)));
+  const earliest = Math.min(...pending.map(window => window.from));
+  const until = Math.min(target, Math.floor(earliest / DAY_MS) * DAY_MS + MAX_CATCH_UP_MS);
+  const windows = pending.filter(window => window.from < until);
+  const signals = await loadSignals(earliest, until);
   const report = [];
   for (const window of windows) {
-    const { product, from, until, checkedUntil } = window;
+    const { product, from, checkedUntil } = window;
     const { results } = await db.prepare(`
       SELECT substr(receivedAt, 1, 13) || ':00:00.000Z' AS hour, count(*) AS receipts
       FROM MacroDashboardEvent

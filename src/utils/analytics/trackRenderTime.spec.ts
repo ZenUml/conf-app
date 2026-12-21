@@ -438,7 +438,7 @@ describe("trackRenderTime view_of_day", () => {
         trackRenderTime("mermaid", true);
       }
       await lock;
-      timestamp += 450;
+      timestamp += 1_050;
       await vi.runAllTimersAsync();
       expect(callRemote).toHaveBeenCalledTimes(2);
       expect(vi.mocked(callRemote).mock.calls.map(([, , body]) => body.events.length)).toEqual([50, 50]);
@@ -451,12 +451,12 @@ describe("trackRenderTime view_of_day", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("navigator", { locks: { request: async (_key: string, claim: () => boolean) => claim() } });
     const now = vi.mocked(Date.now);
-    now.mockReturnValue(Date.parse("2026-12-20T12:59:59Z"));
+    now.mockReturnValue(Date.parse("2026-12-20T12:59:55Z"));
     const render = async (cloudId: string, localId: string, display = true) => {
       forgeGlobal.forgeContext = { ...originalContext, cloudId, localId };
       trackRenderTime("mermaid", display);
       await vi.advanceTimersByTimeAsync(1);
-      now.mockReturnValue(Date.now() + 450);
+      now.mockReturnValue(Date.now() + 1_050);
       await vi.runAllTimersAsync();
     };
     vi.spyOn(Math, "random").mockReturnValue(0.99);

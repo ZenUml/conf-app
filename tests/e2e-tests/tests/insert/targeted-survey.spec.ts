@@ -8,7 +8,7 @@ test.use({ serviceWorkers: 'block' });
 if (local) test.use({ storageState: { cookies: [], origins: [] } });
 
 test('Survey keeps priority, supports multiple choices and retries a rejected submission', { tag: [
-  '@test:page-actions', '@variant:lite', '@variant:full', '@page-banner',
+  '@test:page-actions', '@feedback', '@variant:lite', '@variant:full', '@page-banner',
   '@feature:targeted-survey', '@interface:page-banner', '@scenario:targeted-survey:page-banner',
 ] }, async ({ page, context }) => {
   const origin = new URL(local ?? `https://${testConfig.domain}`).origin;

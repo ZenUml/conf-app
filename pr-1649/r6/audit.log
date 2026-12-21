@@ -1,0 +1,8 @@
+main 78 requests 7 bridge calls 1 getContext {'claims': 0, 'closedBanners': 1, 'lookups': 1}
+before 80 requests 8 bridge calls 2 getContext {'claims': 0, 'closedBanners': 1, 'lookups': 1}
+candidate 78 requests 7 bridge calls 1 getContext {'claims': 0, 'closedBanners': 1, 'lookups': 1}
+identical normalized request list and bridge operations vs main ['close -', 'getContext -', 'initFeatureFlags -', 'invoke csat-followup', 'invoke forge-user-behavior', 'invoke targeted-survey', 'trackFeatureFlagEvent -']
+lite ['zenuml-dashboard-page', 'zenuml-plan-usage-page', 'zenuml-diagram-gallery-page'] [] 202 {'Welcome to ZenUML Lite': ['modalEntry-B5mPsDyy.js'], 'ZenUML Diagram Gallery': ['modalEntry-B5mPsDyy.js', 'galleryRoute-Dt5YK-Eh.js', 'Gallery-DUooByhF.js'], '/ZenUML': ['modalEntry-B5mPsDyy.js'], 'welcome-qa-sink': []}
+full ['zenuml-dashboard-page'] [] 190 {'Welcome to ZenUML Lite': [], 'ZenUML Diagram Gallery': [], '/ZenUML': [], 'welcome-qa-sink': []}
+diagramly [] [] 161 {'Welcome to ZenUML Lite': [], 'ZenUML Diagram Gallery': [], '/ZenUML': [], 'welcome-qa-sink': []}
+asyncapi [] [] 183 {'Welcome to ZenUML Lite': [], 'ZenUML Diagram Gallery': [], '/ZenUML': [], 'welcome-qa-sink': []}

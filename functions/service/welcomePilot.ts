@@ -23,12 +23,19 @@ function siteSubdomain(siteUrl?: string): string | undefined {
   }
 }
 
-export async function readPilot(env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }) {
+export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) {
   const site = siteSubdomain(fit.siteUrl)
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
   const pilot = raw && parseWelcomePilot(JSON.parse(raw))
-  if (!pilot) return null
+  return pilot ? { site, pilot } : null
+}
+
+export async function readPilot(
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: Awaited<ReturnType<typeof readAssignment>>,
+) {
+  if (!record) return null
+  const { site, pilot } = record
 
   // The operational tool checks team size, page editors, prior saves and
   // cohort assignment. Recheck the first-touch record on every admission.

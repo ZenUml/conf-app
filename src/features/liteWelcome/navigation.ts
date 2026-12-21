@@ -1,3 +1,4 @@
+import { WELCOME_EXPERIMENT } from './pilot'
 import type { WelcomeSource } from './events'
 
 export interface WelcomeIdentity {
@@ -26,6 +27,15 @@ const HANDOFF_MS = 60 * 60_000
 
 function scopedKey(identity: WelcomeIdentity, kind: string): string {
   return `${PREFIX}:${kind}:${encodeURIComponent(identity.cloudId)}:${encodeURIComponent(identity.accountId)}`
+}
+
+// A successful claim can still fail to open. Only a visible modal establishes attribution.
+export function rememberWelcomeShown(identity: WelcomeIdentity) {
+  try { localStorage.setItem(scopedKey(identity, WELCOME_EXPERIMENT), 'welcome') } catch { /* Attribution is optional. */ }
+}
+
+export function sawWelcome(identity: WelcomeIdentity): boolean {
+  try { return localStorage.getItem(scopedKey(identity, WELCOME_EXPERIMENT)) === 'welcome' } catch { return false }
 }
 
 export function createGalleryHandoff(identity: WelcomeIdentity, galleryPath: string, returnPath: string): string {

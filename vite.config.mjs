@@ -365,6 +365,21 @@ export default defineConfig(({ command }) => ({
   },
   zenumlCoreClosureGuard(),
   {
+    name: 'lite-welcome-isolation',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      if (_productType === 'lite') return
+      // Match the exact modal mode, not a branch name containing lite-welcome.
+      const forbidden = /zenuml-diagram-gallery-page|["'`]lite-welcome["'`]|lite_welcome|welcome_(?:shown|tab_changed|gallery_clicked|dismissed|gallery_viewed|example_opened)|Welcome to ZenUML Lite|ZenUML Diagram Gallery|\/ZenUML\b/g
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue
+        const hits = file.code.match(forbidden)
+        if (hits) this.error(`${_productType} leaked Lite welcome identifiers in ${file.fileName}: ${hits.join(', ')}`)
+      }
+    },
+  },
+  {
     name: 'prefetch-manifest',
     // Read the final graph after Vite removes JS stubs for CSS-only imports.
     enforce: 'post',

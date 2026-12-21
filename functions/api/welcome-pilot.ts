@@ -1,6 +1,7 @@
 import { WELCOME_CANDIDATE_LIMIT, WELCOME_EXPERIMENT } from '../../src/features/liteWelcome/pilot'
+import { FULL_INSTALL_IDS } from '../service/fullInstallStatus'
 import { json } from '../OkResponse'
-import { liteMember, readPilot, type WelcomeEnv } from '../service/welcomePilot'
+import { liteMember, readAssignment, readPilot, type WelcomeEnv } from '../service/welcomePilot'
 import type { ForgeRequestData } from '../utils/authenticate'
 import { isSamplePageDiagramRaw } from '../../src/utils/samplePageContent'
 import { requireForgeUserToken } from '../utils/forgeUserToken'
@@ -13,7 +14,8 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
   const fit = data.forgeContext
   if (!liteMember(fit)) return json({ claimed: false }, { headers: NO_STORE })
   try {
-    const pilot = await readPilot(env, fit)
+    const record = await readAssignment(env, fit)
+    const pilot = await readPilot(env, fit, record)
     if (pilot?.arm !== 'welcome') return json({ claimed: false }, { headers: NO_STORE })
     const attemptId = (await request.json<{ attemptId?: unknown }>().catch(() => null))?.attemptId
     if (typeof attemptId !== 'string'
@@ -54,9 +56,12 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
           AND json_extract(sample.value, '$.version') = content.latestVersionNumber
         )
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM ForgeInstallation WHERE cloudId = ?2 AND appId IN (?7, ?8)
+      )
       ON CONFLICT (experiment, cloudId, accountId) DO UPDATE SET attemptId = excluded.attemptId
       WHERE LiteWelcomeClaim.attemptId = excluded.attemptId
-    `).bind(WELCOME_EXPERIMENT, fit.cloudId, fit.accountId, fit.forgeAppId, JSON.stringify(samples), attemptId).run()
+    `).bind(WELCOME_EXPERIMENT, fit.cloudId, fit.accountId, fit.forgeAppId, JSON.stringify(samples), attemptId, ...FULL_INSTALL_IDS).run()
     if (!result.success) throw new Error('Welcome claim failed')
     return json({ claimed: result.meta.changes === 1 }, { headers: NO_STORE })
   } catch {

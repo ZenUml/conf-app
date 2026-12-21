@@ -5,7 +5,7 @@ import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import WelcomeDialog from './WelcomeDialog.vue'
 import { WELCOME_EXPERIMENT } from './pilot'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
-import { createGalleryHandoff, welcomeIdentity } from './navigation'
+import { createGalleryHandoff, rememberWelcomeShown, welcomeIdentity } from './navigation'
 import { readModalExposure, saveModalExposure } from './modalExposure'
 
 export async function mountWelcome() {
@@ -32,6 +32,7 @@ export async function mountWelcome() {
   const show = () => {
     if (shownAt !== undefined) return
     shownAt = Date.now()
+    rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
     void trackBeforeCommit('welcome_shown', telemetry)
   }

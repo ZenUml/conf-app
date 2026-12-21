@@ -100,7 +100,7 @@ describe('targeted survey page-banner eligibility', () => {
     const result = loadTargetedSurvey();
     await vi.advanceTimersByTimeAsync(2500);
     expect(await result).toMatchObject({ survey });
-    expect(get).not.toHaveBeenCalled();
+    expect(get.mock.calls).toEqual([['welcome:pilot:v1:example']]);
   });
 
   it('bounds an unavailable backend and ignores late eligibility', async () => {

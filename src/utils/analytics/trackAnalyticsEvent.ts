@@ -339,8 +339,8 @@ function _initMixpanel(): Promise<void> {
       const forgeContext = forgeGlobal.forgeContext as any;
       const moduleKey = forgeContext?.moduleKey;
       const isPageBanner = moduleKey === "zenuml-page-banner";
-      const isGallery = moduleKey === "zenuml-diagram-gallery-page";
-      const isWelcomeModal = forgeContext?.extension?.modal?.macroMode === "lite-welcome";
+      const isGallery = import.meta.env.PRODUCT_TYPE === "lite" && moduleKey === "zenuml-diagram-gallery-page";
+      const isWelcomeModal = import.meta.env.PRODUCT_TYPE === "lite" && forgeContext?.extension?.modal?.macroMode === "lite-welcome";
       const isPlanUsagePage = moduleKey === "zenuml-plan-usage-page";
       const isFullscreen =
         forgeContext?.extension?.modal?.macroMode === "fullscreen";
@@ -630,7 +630,7 @@ export async function _awaitableTrackAnalyticsEvent(
     if (!sample.keep) return;
 
     await _initMixpanel();
-    const isWelcome = callerProps.feature_area === "lite_welcome";
+    const isWelcome = import.meta.env.PRODUCT_TYPE === "lite" && callerProps.feature_area === "lite_welcome";
     _identify(isWelcome ? callerProps.user_account_id : undefined);
     const explicitReplayProperties = _startExplicitReplay(
       eventName,

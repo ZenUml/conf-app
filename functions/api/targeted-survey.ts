@@ -1,7 +1,7 @@
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
-import { liteMember, readPilot, type WelcomeEnv } from '../service/welcomePilot';
+import { liteMember, readAssignment, readPilot, type WelcomeEnv } from '../service/welcomePilot';
 import { hasForgeUserToken } from '../utils/forgeUserToken';
 import { withDeadline } from '../../src/lib/withTimeout';
 
@@ -95,10 +95,15 @@ export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async 
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
     const fit = data.forgeContext;
+    // Overlap the KV reads. A match never waits. An empty response gives
+    // already queued KV completions until the next timer turn, then skips
+    // this page. Only a positive assignment gets a verification budget.
+    const assignment = liteMember(fit) && hasForgeUserToken(request)
+      ? readAssignment(env, fit).catch(() => null) : null;
     const survey = await eligible(env, fit, true);
-    // A matching survey owns the slot. Its response never waits for the pilot store.
-    const pilot = !survey && liteMember(fit) && hasForgeUserToken(request)
-      ? await withDeadline(readPilot(env, fit), 500, null).catch(() => null)
+    const record = !survey && assignment ? await withDeadline(assignment, 0, null) : null;
+    const pilot = record
+      ? await withDeadline(readPilot(env, fit, record), 500, null).catch(() => null)
       : null;
     return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,

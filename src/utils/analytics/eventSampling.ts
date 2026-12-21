@@ -298,12 +298,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // December 2026: only the stable 10% user cohort sends it
   // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
   "page_editor_opened",
-  "welcome_shown",
-  "welcome_tab_changed",
-  "welcome_gallery_clicked",
-  "welcome_dismissed",
-  "welcome_gallery_viewed",
-  "welcome_example_opened",
+  ...(import.meta.env.PRODUCT_TYPE === "lite" ? [
+    "welcome_shown",
+    "welcome_tab_changed",
+    "welcome_gallery_clicked",
+    "welcome_dismissed",
+    "welcome_gallery_viewed",
+    "welcome_example_opened",
+  ] : []),
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:

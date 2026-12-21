@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterAll } from "vitest";
 import {
   DATED_SAMPLE_RATES,
   EVENT_SAMPLE_RATES,
@@ -28,6 +28,10 @@ import {
  * - OCTOBER_STOP_EVENTS: never send.
  * - PER_OCCURRENCE_SAMPLED_EVENTS: sampled or deduplicated at the emit site.
  */
+
+// The catalog includes Lite-only events. Check the build that actually sends them.
+vi.hoisted(() => vi.stubEnv('PRODUCT_TYPE', 'lite'));
+afterAll(() => { vi.unstubAllEnvs(); });
 
 const CATALOG = path.resolve(__dirname, "catalog.ts");
 

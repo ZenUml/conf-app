@@ -85,6 +85,15 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await get()).toEqual({ survey: null })
   })
 
+  it('skips a late assignment without claiming and tries again on the next page', async () => {
+    const ctx = context()
+    const get = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
+    get.mockImplementationOnce(() => new Promise(() => {}))
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
+    expect(await (await onRequestGet(ctx as never)).json()).toMatchObject({ WELCOME_PILOT: welcome })
+  })
+
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
     const claim = (options?: Partial<typeof fit>) => onRequestPost(context(options) as never).then(r => r.json())
     expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false })
@@ -118,6 +127,28 @@ describe('Lite welcome pilot endpoint', () => {
     expect({ lookup: await lookup(), claim }).toEqual({ lookup: { survey: null }, claim: { claimed: false } })
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })
+
+  for (const full of ['d9e4002b-120b-426b-834b-402a4a5adce7', 'ari:cloud:ecosystem::app/d9e4002b-120b-426b-834b-402a4a5adce7']) {
+    it.each([false, true])(`rejects Full ${full} arriving immediately before INSERT (retry=%s)`, async retry => {
+      const ctx = context()
+      if (retry) {
+        const first = { ...ctx, request: ctx.request.clone() }
+        expect(await (await onRequestPost(first as never)).json()).toEqual({ claimed: true })
+      }
+      const prepare = ctx.env.DB.prepare
+      ctx.env.DB.prepare = sql => {
+        if (sql.includes('INSERT INTO LiteWelcomeClaim')) {
+          db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId, full, new Date().toISOString())
+        }
+        return prepare(sql)
+      }
+      const response = await onRequestPost(ctx as never)
+      expect(response.status).toBe(200)
+      expect(db.prepare('SELECT COUNT(*) AS n FROM ForgeInstallation').get()?.n).toBe(1)
+      expect(await response.json()).toEqual({ claimed: false })
+      expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(Number(retry))
+    })
+  }
 
   it('admits at most one concurrent request per user and suppresses new viewers after a saved diagram', async () => {
     const claim = (accountId: string) => onRequestPost(context({ accountId }) as never).then(r => r.json())

@@ -38,21 +38,13 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
   return { doc: outcome.document.doc, loadError: null, attribution: outcome.document.attribution };
 }
 
-function afterLoad(doc: Diagram | undefined) {
-  setTimeout(async function () {
-    try {
-      if(globals.apWrapper.isDisplayMode()) {
-        await createAttachmentIfContentChanged(doc?.code ?? '', 'openapi');
-      } else {
-        console.debug("Attachment will not be created as it's not in view mode.");
-      }
-    } catch (e) {
-      // Do not re-throw the error
-      console.error("Error when creating attachment", e);
-      trackEvent(serializeError(e), 'create_attachment', 'error');
-    }
-
-  }, 1500);
+async function backupAfterRender(doc: Diagram) {
+  try {
+    await createAttachmentIfContentChanged(doc.code ?? '', 'openapi');
+  } catch (e) {
+    console.error("Error when creating attachment", e);
+    trackEvent(serializeError(e), 'create_attachment', 'error');
+  }
 }
 
 async function initializeMacro() {
@@ -60,7 +52,7 @@ async function initializeMacro() {
     macroKind: 'openapi',
     content: OpenApiViewer,
     loadDiagram,
-    afterLoad,
+    backupAfterRender,
     // Same resolver the TargetSpec above uses (config, falling back to the
     // dashboard modal's carried id) — this also doubles as the SWR cache key,
     // so it must resolve the SAME id `loadDiagram`'s openDocument() call does.

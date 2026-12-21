@@ -14,3 +14,15 @@ describe('Fullscreen Plan and usage source', () => {
     expect(parseFullscreenSource('not a URL')).toBeNull()
   })
 })
+
+describe('parseAppPageView', () => {
+  it('reads the app page deep links and nothing else', async () => {
+    const { parseAppPageView } = await import('./fullscreenSource')
+    const base = 'https://example.atlassian.net/wiki/apps/app/env/zenuml-plan-usage'
+    expect(parseAppPageView(`${base}?view=request_full&source=app_page`)).toBe('request_full')
+    expect(parseAppPageView(`${base}?view=locations&source=app_page`)).toBe('locations')
+    expect(parseAppPageView(`${base}?view=request_full`)).toBeNull()
+    expect(parseAppPageView(`${base}?view=other&source=app_page`)).toBeNull()
+    expect(parseAppPageView(undefined)).toBeNull()
+  })
+})

@@ -9,6 +9,8 @@ import forgeGlobal, { getView, getContext as initForgeContext, isEditorMode, ope
 import EventBus from '@/EventBus'
 import {trackEvent, serializeError} from "@/utils/window";
 import { toast } from '@/utils/toast';
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice';
 import {Diagram, DiagramType} from "@/model/Diagram/Diagram";
 import { decideWriteback, deriveWritebackSignals } from "@/model/writebackGate";
 import { decidePublishBlock, PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
@@ -25,8 +27,9 @@ import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { isPageBannerHost } from './routes/pageBannerHost';
+import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { maybeProbeSpaceAdmin } from '@/utils/paywall/spaceAdminProbe';
 import { maybeSendFirstSeenPing } from '@/utils/firstSeen/firstSeenPing';
@@ -58,9 +61,10 @@ import {
   reportLegacyCustomContentByUuidRestored,
   reportLegacyContentPropertyMacroRepaired,
 } from '@/utils/legacyContentPropertyTelemetry';
-import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError } from '@/model/ContentProvider/Persistence';
+import { LegacyLoadBlockedSaveError, InvalidSavedContentIdError, LoadFailedSaveError } from '@/model/ContentProvider/Persistence';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
+import { holdBackupForCachedRender, isBackupSourceConfirmed } from '@/utils/renderCache/backupSourceGate';
 import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/legacyDiagramType';
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
@@ -221,10 +225,8 @@ async function initializeCriticalPath() {
   // Lite hard limit, effective paywall policy is on, and the user recently
   // authored a macro or administers the space. When existing banners decline,
   // Lite and Full check one bounded targeted-survey lookup before closing.
-  // Diagramly and AsyncAPI still close without that lookup. One module +
-  // central priority means the banners never coordinate across iframes (no
-  // defer). decidePageBanner() touches only cheap local predicates; the survey
-  // lookup runs after they decline.
+  // Diagramly and AsyncAPI close without the targeted lookup. All variants
+  // check for a pending CSAT return when the shared CSAT slot is available.
   // (Routed by moduleKey, not extension.type, because the pageBanner extension
   // carries no macro config to discriminate on.)
   // The unplaced-diagram banner. A SEPARATE pageBanner module from the host
@@ -275,7 +277,11 @@ async function initializeCriticalPath() {
     // view.close() aborts in-flight requests. Never throws.
     await maybeSendPageEditorOpened();
 
-    const choice = decidePageBanner();
+    let choice = decidePageBanner();
+    // On the app's own page the redesigned usage block replaces the paywall
+    // strip (utils/banners/appPageYield.ts). Lookup only on that page.
+    if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
+    if (await maybeHandleCsatReply(choice)) return { macroData: null };
     if (choice === 'none') {
       // The targeted survey is a Lite/Full authenticated fallback. The
       // lookup has a strict deadline and fails closed. It runs only after the
@@ -397,6 +403,15 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // openapi/graph/embed. The load block below is therefore gated on isSequence.
   // See src/utils/macroEntryRouting.ts.
   const isSequence = isSequenceFamilyEntry(context.moduleKey, context.extension.modal?.diagramType);
+  if (isSequence) {
+    // Dedicated viewers own their backup lifecycle. Only the inline
+    // sequence family still uses the legacy render event.
+    EventBus.$on('diagramLoaded', (code: string, diagramType: DiagramType) => {
+      setTimeout(async () => {
+        await createAttachment(code, diagramType);
+      }, 1500);
+    });
+  }
   // The `modal?.diagramType` arms exist for modals opened from a NON-macro
   // surface — the Lite byline modal opens a diagram with
   // `moduleKey: 'zenuml-byline-diagrams'`, so every moduleKey test here misses
@@ -591,6 +606,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     ccId: string,
     pageId: string | undefined,
     cachedHash: string,
+    confirmBackupSource: (fetchedSource: string | undefined) => void,
   ) => {
     try {
       const loaded = await globals.apWrapper.loadCustomContentWithOrphanRecovery(
@@ -606,7 +622,16 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         reportOrphanObserved(pageId, ccId, 'sequence', loaded.probeResult, { recoveryUsed: false, directFetch: loaded });
       }
       const fresh = loaded.customContent?.value;
-      if (!fresh) return; // content unreadable now — keep the last-known-good cached render
+      if (!fresh) {
+        // content unreadable now — keep the last-known-good cached render,
+        // but do not back it up: nothing confirmed it is current.
+        confirmBackupSource(undefined);
+        return;
+      }
+      // @ts-ignore - fresh may be a partial spread type; matches the happy-path mount below
+      const freshDoc: Diagram = withPlantUmlViewerFallback(fresh);
+      // The source the viewer renders for this doc (what diagramLoaded carries).
+      confirmBackupSource(getDiagramData(withLegacyDiagramType(freshDoc)));
       const freshAttribution = attributionFromCustomContent(loaded.customContent);
       if (loaded.customContent) {
         rememberLoadedCustomContentVersion(ccId, loaded.customContent.version?.number);
@@ -629,11 +654,10 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       putCachedContent(ccId, serialized, freshAttribution);
       if (hashContent(serialized) !== cachedHash) {
         renderPerf.markContentSource('fetch');
-        // @ts-ignore - fresh may be a partial spread type; matches the happy-path mount below
-        const freshDoc: Diagram = withPlantUmlViewerFallback(fresh);
         await mountSequenceViewer(freshDoc, freshAttribution);
       }
     } catch (e) {
+      confirmBackupSource(undefined);
       console.warn('[content-swr] background revalidate failed; cached render stands', e);
     }
   };
@@ -646,6 +670,11 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // @ts-ignore - cachedDoc may be a partial spread type; matches the happy-path mount below
         const viewerDoc: Diagram = withPlantUmlViewerFallback(cachedDoc);
         renderPerf.markContentSource('swr_cache');
+        // The cached doc may be older than Confluence (the editor modal primes
+        // this cache with the pre-edit doc), so its view-time backup PNG waits
+        // for the revalidate and writes only the fetched source
+        // (utils/renderCache/backupSourceGate.ts).
+        const confirmBackupSource = holdBackupForCachedRender();
         // Revalidate BEFORE the (possibly gated) mount: an offscreen macro
         // must not delay its freshness check / orphan reporting / snapshot
         // backfill until the viewport gate releases (#384 review F4). If
@@ -661,9 +690,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // immediately.
         if (viewerGatePromise && getGateMode() === 'load') {
           void viewerGatePromise.then(() =>
-            revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash));
+            revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash, confirmBackupSource));
         } else {
-          void revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash);
+          void revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash, confirmBackupSource);
         }
         // Attribution comes from the cache entry: this path returns without ever
         // reaching the fetch that derives it. An entry written before the cache
@@ -944,6 +973,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       };
     }
   }
+  // Figma 01.05: the id load failed and nothing recovered the diagram (the
+  // empty placeholder, or the legacy-blocked doc when the legacy read was
+  // indeterminate too). The editor must know, so it shows the warning and
+  // Publish stays off; saveToPlatform refuses it. The viewer keeps its own
+  // load-outcome path (applyViewerLoadOutcome).
+  if (isSequence && doc && ccLoadError && await isEditorMode()) doc.loadError = ccLoadError;
 
   // Capture the active field for wipe-precursor telemetry BEFORE any
   // default-value backfill (e.g. plantUmlCode default below). Whether we
@@ -969,15 +1004,17 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     wipePrecursorActiveFieldEmpty = !activeField;
   }
 
+  const editable = await isEditorMode();
+  // A viewer example is not part of the saved source. In particular, opening
+  // an existing document must not turn a missing/empty tab into a new edit.
   // Backfill default PlantUML DSL for existing diagrams created before PlantUML
   // support. `doc` is only populated for the sequence family above; non-sequence
   // types leave it undefined (the dedicated entry loads their doc), so guard.
-  if (doc && !doc.plantUmlCode) {
+  if (!editable && doc && !doc.plantUmlCode) {
     doc = withPlantUmlViewerFallback(doc);
   }
 
   // Start journey tracking for editor mode
-  const editable = await isEditorMode();
   if (editable) {
     // Prime the release-3 flag now, so Publish never waits on it (review B2).
     void isLocalFirstSyncEnabled();
@@ -1125,6 +1162,12 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       }
     };
 
+    // Capture before seeding an unsynced copy or restoring a browser draft.
+    // Keep this outside the document body (which gets serialized on Publish).
+    const savedDiagram = editable && doc && !doc.isNew && !doc.loadError && !(flaggedMacro.flagged && !flaggedMacro.foundId)
+      && !doc.legacyLoadBlocked && !doc.snapshotFallback && (doc.id || doc.source === DataSource.ContentProperty || doc.source === DataSource.ContentPropertyOld)
+      ? { ...doc } : null;
+    let pendingSync = false;
     // Editor paywall: mount Workspace under PaywallGate so the iframe is
     // never blank; save remains gated in the persistence layer.
     if (editable) {
@@ -1135,7 +1178,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         // @ts-ignore - doc may be a partial spread type; matches the happy-path mount below
         doc: doc ?? NULL_DIAGRAM,
         content: Workspace,
-        contentProps: { autoResize: !fullscreenMode },
+        contentProps: { autoResize: !fullscreenMode, savedDiagram },
         macroKind,
         customContentId,
         // The gated path returns before the ordinary post-mount telemetry
@@ -1145,7 +1188,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       })) return;
     }
 
-    if (editable && doc) {
+    if (editable && doc && !doc.loadError) {
       // ADR-0013 5.2: a macro with no content yet carries its draftKey into
       // the body of the create.
       if (!doc.id && macroDraftKey && !doc.draftKey) doc.draftKey = macroDraftKey;
@@ -1158,6 +1201,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         loadedVersion: loadedCustomContentVersion(customContentId),
       });
       doc = seed.doc as Diagram;
+      pendingSync = !!seed.seeded;
       if (seed.seeded === 'conflict' && seed.copy && customContentId) {
         offerLocalCopyThroughRestoreBanner(`edit:${customContentId}`, context?.cloudId, seed.copy);
       }
@@ -1196,7 +1240,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     : (await import("@/components/DiagramPortal.vue")).default;
 
     //@ts-ignore
-    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode });
+    mountRoot(mountDoc, component, { autoResize: !editable && !fullscreenMode, ...(editable && { savedDiagram, pendingSync }) });
     if (!editable) publishDiagramAttribution(diagramAttribution);
 
     if (editable) {
@@ -1332,6 +1376,12 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     // returns early. Per-callsite fast paths previously here suppressed
     // that central event, hiding the highest-volume class of skips.
     if (globals.apWrapper.isDisplayMode()) {
+      // A content-SWR cache-hit render may show an older doc than Confluence
+      // holds; only a source the fetch confirmed is written.
+      if (!(await isBackupSourceConfirmed(code))) {
+        console.debug('Attachment skipped: the rendered source is not the fetched content.');
+        return;
+      }
       const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
       await createAttachmentIfContentChanged(code, diagramType);
     } else {
@@ -1371,12 +1421,6 @@ async function createAttachment(code: string, diagramType: DiagramType) {
     trackEvent(JSON.stringify(errorDetails), 'create_attachment' + diagramType, 'error');
   }
 }
-
-EventBus.$on('diagramLoaded', async (code: string, diagramType: DiagramType) => {
-  setTimeout(async () => {
-    await createAttachment(code, diagramType);
-  }, 1500);
-});
 
 EventBus.$on('edit', async () => {
   const context = await initForgeContext();
@@ -1502,6 +1546,9 @@ async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedS
 }
 
 EventBus.$on('save', async () => {
+  // Figma 01.05: the saved diagram did not load; Publish is off and the
+  // notice is on screen. A shortcut or racy emit must not reach the save.
+  if (store.state.diagram.loadError) return;
   // Belt for the publishBlock backstop (model/editDupGate.ts): Publish is
   // disabled in Header.vue when set, but keyboard shortcuts / racy emits can
   // still reach here. Refuse outright rather than forking an unreferenced CC.
@@ -1567,7 +1614,9 @@ EventBus.$on('save', async () => {
     );
   } catch (error) {
     const status = (error as any)?.status || (error as any)?.statusCode;
-    const failureReason = error instanceof LegacyLoadBlockedSaveError
+    const failureReason = isNoPageEditPermissionError(error)
+      ? 'no_page_edit_permission'
+      : error instanceof LegacyLoadBlockedSaveError
       ? 'legacy_load_blocked'
       : error instanceof InvalidSavedContentIdError
         ? 'invalid_saved_content_id'
@@ -1578,6 +1627,13 @@ EventBus.$on('save', async () => {
             : 'unknown_error';
     // Sent now; awaited (bounded) before a release-3 commit closes the editor.
     const saveFailedSent = trackEditorMutationLifecycleEvent('macro_save_failed', failureReason);
+    // The person cannot edit the page: nothing was written. Say so and keep
+    // the editor open; no retry, no local copy for a later sync.
+    if (isNoPageEditPermissionError(error)) {
+      EventBus.$emit('save-error', error);
+      showNoPageEditPermissionNotice();
+      return;
+    }
     // local-first-sync-enabled OFF = release 2, verbatim (division decision
     // 2026-12-05): no probe before the transient check, the byline editor
     // gets the same toast as every other editor.
@@ -1945,8 +2001,12 @@ EventBus.$on('updateContent', (diagram: Diagram) => {
   // silent when refused — the user sees the toast surfaced by the explicit
   // 'save' handler if they try to save manually.
   saveToPlatform(diagram).catch((error) => {
-    if (error instanceof LegacyLoadBlockedSaveError) {
-      console.debug('updateContent save refused: legacy load blocked');
+    if (isNoPageEditPermissionError(error)) {
+      console.debug('updateContent save refused: no page edit permission');
+      return;
+    }
+    if (error instanceof LegacyLoadBlockedSaveError || error instanceof LoadFailedSaveError) {
+      console.debug('updateContent save refused: the saved diagram did not load');
       return;
     }
     // conf-app#320: the persistence layer now throws when a save returns no

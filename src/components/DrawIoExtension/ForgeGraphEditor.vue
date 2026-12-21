@@ -22,6 +22,7 @@
          in the canvas's bottom-right corner: clear of the shape library on the
          left, the Format panel (240px) on the right and the page tabs below. -->
     <EditorMcpPromo
+      v-if="!loadFailed"
       diagram-type="graph"
       :code="mcpPromoXml"
       :diagram-id="customContentId || ''"
@@ -63,7 +64,8 @@ import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCached
 import { toast } from "@/utils/toast";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
-import { dismissSaveFailureNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
+import { dismissSaveFailureNotice, showLoadFailedNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
+import { reloadViewer } from "@/utils/loadFailedRetry";
 import { isLocalFirstSyncEnabled } from "@/apis/aiTitleFeatureFlag";
 import EventBus from "@/EventBus";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
@@ -115,8 +117,12 @@ export default {
     currentXml() {
       return this.xmlForMode(this.editorMode);
     },
+    // Figma 01.05: the saved diagram did not load (forge-graph-editor.ts).
+    loadFailed() {
+      return !!this.doc?.loadError;
+    },
     iframeSrc() {
-      return buildDrawioEditorSrc(this.editorMode);
+      return buildDrawioEditorSrc(this.editorMode, !this.loadFailed);
     }
   },
   methods: {
@@ -281,7 +287,7 @@ export default {
       this.drawioModified = false;
       this.draftSaver?.flush();
       this.draftScope = this.draftScopeForMode(to);
-      this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
+      if (!this.loadFailed) this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);
       setGraphEditorMode(to);
       this.editorMode = to;
       setFeedbackDock(graphFeedbackDock(to));
@@ -432,6 +438,10 @@ export default {
         }
       }
       else if (payload.event === 'save') {
+        // Figma 01.05: the saved diagram could not be loaded, so nothing in
+        // this editor can be published. DrawIO still posts 'save' on
+        // Cmd+S / Ctrl+S; leave the warning, its buttons and the title alone.
+        if (this.loadFailed) return;
         this.drawioModified = false;
         // Persist the full <mxfile> wrapper so multi-page diagrams keep
         // every page. Previously we extracted the first <mxGraphModel>
@@ -471,6 +481,16 @@ export default {
     // The feedback button sits in draw.io's footer strip (Diagram) or above
     // its zoom bar (Board), clear of the Format panel on the right edge.
     setFeedbackDock(graphFeedbackDock(this.editorMode));
+    // Figma 01.05: say the saved diagram did not load and stop. DrawIO has
+    // no Publish (iframeSrc); no drafts, draft offers or close guard — there
+    // is nothing of the user's to keep in this editor.
+    if (this.loadFailed) {
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+      return;
+    }
     await primeCloudId();
     this.draftScope = this.draftScopeForMode(this.editorMode);
     this.draftSaver = makeDebouncedDraftSaver(this.draftScope, 500);

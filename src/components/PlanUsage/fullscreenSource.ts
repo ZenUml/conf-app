@@ -23,3 +23,16 @@ export function parseFullscreenSource(location: unknown): FullscreenSource | nul
 export function diagramReturnPath(source: FullscreenSource): string | null {
   return source.pageId ? `/wiki/pages/viewpage.action?pageId=${source.pageId}` : null
 }
+
+/**
+ * The app page's deep links into this page: `?view=request_full|locations&source=app_page`
+ * (AppPage.vue). Anything else opens the usage view as before.
+ */
+export function parseAppPageView(location: unknown): 'request_full' | 'locations' | null {
+  if (typeof location !== 'string') return null
+  let url: URL
+  try { url = new URL(location) } catch { return null }
+  if (url.searchParams.get('source') !== 'app_page') return null
+  const view = url.searchParams.get('view')
+  return view === 'request_full' || view === 'locations' ? view : null
+}

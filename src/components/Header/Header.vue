@@ -1,7 +1,10 @@
 <template>
-  <header class="toolbar header bg-[#F1F3F4] px-6 grid items-center gap-3 relative z-10 h-10">
-    <div class="flex items-center gap-3 flex-1 min-w-0">
-      <DiagramTitleInput />
+  <header class="toolbar header bg-[#F1F3F4] px-6 grid items-center gap-3 relative z-10 h-12">
+    <div class="document-info flex flex-col items-start min-w-0">
+      <DiagramTitleInput ref="titleInput" class="document-title" />
+      <DocumentChanges ref="changes" :baseline="reviewBaseline" :diagram="$store.state.diagram"
+        :is-new="reviewNew" :saving="isSaving" :publish-disabled="isPublishDisabled"
+        :draft-ready="draftReady" :pending-sync="pendingSync" :restore="restoreChanges" @publish="saveAndExit()" />
     </div>
     <div class="notch">
       <TabSwitcher
@@ -36,6 +39,7 @@
         <QuestionMarkCircleIcon class="w-4 h-4" />
         <span class="editor-action-label">Help</span>
       </button>
+      <EditorRepairSettings />
       <div class="h-5 w-px bg-gray-300"></div>
       <div class="relative group/save">
         <publish-button
@@ -73,7 +77,7 @@ import { registerEditorCloseTracking } from "@/utils/analytics/editorCloseOutcom
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, decideDraftOnOpen, isDraftNewerThanSaved, setDraftBaseVersion, setLocalFirstDraftRules, onDraftWriteFailed, resetDraftWriteFailureNotice, clearDraftSync, draftContentSignature, sameDraftText, newDraftScope, flushDraftForSaveFailure } from "@/utils/draftStore";
 import { loadedCustomContentVersion } from "@/features/feedback/loadedCustomContentVersion";
 import { autoTitleFromCode } from "@/model/sync/autoTitle";
-import { dismissSaveFailureNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
+import { dismissSaveFailureNotice, showLoadFailedNotice, showSaveFailureNotice } from "@/utils/saveFailureNotice";
 import { showSyncFailedLine } from "@/utils/syncFailedLine";
 import { toast } from "@/utils/toast";
 import { GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
@@ -82,11 +86,16 @@ import { getEditorDiagramOptions, getCodeFromDiagram, getStoreUpdateAction } fro
 import EventBus from "@/EventBus";
 import { trackEvent } from "@/utils/window";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
-import { openUrl } from "@/model/globals/forgeGlobal";
+import { getView, openUrl } from "@/model/globals/forgeGlobal";
+import { reloadViewer } from "@/utils/loadFailedRetry";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
+import EditorRepairSettings from '@/features/autoRepair/EditorRepairSettings.vue';
 import DiagramTitleInput from "@/components/Header/DiagramTitleInput.vue";
+import DocumentChanges from "@/features/diffViewer/DocumentChanges.vue";
+import { snapshot } from "@/features/diffViewer/document";
+import { setPublishReview } from "@/utils/analytics/editorMutationTelemetry";
 import TemplateGallery from "@/components/TemplateGallery/TemplateGallery.vue";
 import { PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
 import { getTemplatesForType } from "@/model/Diagram/EditorTemplates";
@@ -116,6 +125,8 @@ function isBlankOrUntouchedSeed(diagramType, code, isNewDiagram) {
 export default {
   name: "Header",
   props: {
+    savedDiagram: Object,
+    pendingSync: Boolean,
     aiChatOpen: {
       type: Boolean,
       default: false,
@@ -123,6 +134,8 @@ export default {
   },
   emits: ["toggle-ai-chat", "template-gallery-visibility"],
   components: {
+    DocumentChanges,
+    EditorRepairSettings,
     PublishButton,
     TabSwitcher,
     DiagramTitleInput,
@@ -132,7 +145,13 @@ export default {
     SparklesIcon: { render: SparklesIcon },
   },
   data() {
+    const opened = this.savedDiagram === undefined ? this.$store.state.diagram : this.savedDiagram;
+    const reviewNew = !!this.$store.state.diagram.isNew;
     return {
+      reviewNew,
+      reviewBaseline: !reviewNew && opened && !opened.loadError && !opened.legacyLoadBlocked && !opened.snapshotFallback
+        ? snapshot(opened) : null,
+      draftReady: false,
       // ADR-0013 release 3 (local-first-sync-enabled). Unknown = OFF = release 2.
       localFirstOn: false,
       helpUrl: "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin",
@@ -204,11 +223,15 @@ export default {
         if (!this.$store.state.diagram.title) {
           this.$store.dispatch("updateTitle", autoTitleFromCode(this.currentCode));
         }
+        this._publishing = snapshot(this.$store.state.diagram);
+        setPublishReview(this.$refs.changes?.publishMetrics?.());
         this.startSaving();
         EventBus.$emit("save");
       };
     },
     isPublishDisabled: function () {
+      // Figma 01.05: the saved diagram did not load.
+      if (this.$store.state.diagram.loadError) return true;
       // Flag OFF = release 2: no title, no Publish.
       if (!this.localFirstOn && !this.$store.state.diagram.title) return true;
       return !!this.$store.state.publishBlock;
@@ -237,7 +260,8 @@ export default {
     draftDiffers(draft) {
       // Content only: a title alone (the AI auto-title sets one on open) or a
       // trailing newline the editor adds is not an unsaved change.
-      return !sameDraftText(draft.code, this.currentCode)
+      return (draft.keepTitle && draft.title !== (this.$store.state.diagram.title || ''))
+        || !sameDraftText(draft.code, this.currentCode)
         || (draft.diagramType && draft.diagramType !== this.diagramType)
         || (typeof draft.buffers?.markdown === 'string' && this.$store.state.diagram.markdownCode === undefined)
         || this.diagramOptions.some(option => typeof draft.buffers?.[option.value] === 'string'
@@ -249,16 +273,31 @@ export default {
     isUnsavedDraft(draft) {
       if (this._publishCommitting) return false;
       const content = draftContentSignature(draft);
-      return content !== this._originalContent && content !== this._savedContent;
+      return draft.keepTitle || (content !== this._originalContent && content !== this._savedContent);
     },
-    currentDraft() {
+    restoreChanges(patch, hasRemaining) {
+      if (this.isSaving || !this.reviewBaseline || this.pendingSync || !this.draftReady) return false;
+      const next = { ...this.$store.state.diagram, ...patch };
+      const keepTitle = hasRemaining && (next.title || '') !== (this.reviewBaseline.title || '');
+      const draft = hasRemaining ? this.currentDraft(next) : null;
+      if (draft && keepTitle) draft.keepTitle = true;
+      if (!this._draftSaver.replaceAfterReview(draft)) return false;
+      this._keepTitle = keepTitle;
+      if ('title' in patch) this.$refs.titleInput?.cancelGeneration?.();
+      this.$store.commit('restoreReviewedChanges', patch);
+      dismissSaveFailureNotice();
+      return true;
+    },
+    currentDraft(diagram = this.$store.state.diagram) {
       const buffers = {};
       for (const option of this.diagramOptions) {
         // Preserve an untouched Markdown tab as undefined so first-use seeding still works.
-        if (option.value === DiagramType.Markdown && this.$store.state.diagram.markdownCode === undefined) continue;
-        buffers[option.value] = getCodeFromDiagram(this.$store.state.diagram, option.value);
+        if (option.value === DiagramType.Markdown && diagram.markdownCode === undefined) continue;
+        buffers[option.value] = getCodeFromDiagram(diagram, option.value);
       }
-      return { code: this.currentCode, title: this.$store.state.diagram.title || '', diagramType: this.diagramType, buffers };
+      const title = diagram.title || '';
+      return { code: getCodeFromDiagram(diagram, diagram.diagramType), title, diagramType: diagram.diagramType, buffers,
+        ...(this._keepTitle && title !== (this.reviewBaseline?.title || '') && { keepTitle: true }) };
     },
     ...mapMutations(["updateDiagramType"]),
     startSaving() {
@@ -420,6 +459,17 @@ export default {
     // isAiChatEnabled never rejects (a failed lookup resolves false).
     isAiChatEnabled().then((enabled) => { this.aiChatEnabled = enabled; });
 
+    // Figma 01.05: an existing macro whose saved diagram could not be loaded.
+    // Show the warning and stop: no type switch, starter gallery, drafts or
+    // close guard — there is nothing of the user's to keep in this editor.
+    if (this.$store.state.diagram.loadError) {
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+      return;
+    }
+
     // Load user's preferred diagram type from localStorage for new diagrams.
     //
     // Skipped when the type was explicitly ASKED for — the byline's type picker
@@ -446,6 +496,7 @@ export default {
 
     this._originalDraft = JSON.stringify(this.currentDraft());
     this._originalContent = draftContentSignature(this.currentDraft());
+    if (this.reviewBaseline) this._originalContent = draftContentSignature(this.currentDraft(this.reviewBaseline));
 
     // Pre-resolve cloudId so the synchronous onClose path has it.
     await primeCloudId();
@@ -540,11 +591,14 @@ export default {
     // Unmounted during the awaits above (editor closed): register nothing.
     if (this.$.isUnmounted) return;
     // Persist on every change (debounced).
+    this.draftReady = true;
     this._unwatchDraft = this.$watch(
       () => this.currentDraft(),
       (val) => {
         if (this.isUnsavedDraft(val)) {
           this._draftSaver?.save(val);
+        } else {
+          this._draftSaver?.cancel();
         }
       },
     );
@@ -576,11 +630,18 @@ export default {
     // common path view.submit tears the iframe down first, but the viewer-
     // launched modal can stay open, so resetting here matters.)
     this._onPublished = () => {
+      this._keepTitle = false;
+      this.reviewBaseline = this._publishing || snapshot(this.$store.state.diagram);
+      this.reviewNew = false;
+      this._originalContent = draftContentSignature(this.currentDraft(this.reviewBaseline));
+      this._originalDraft = JSON.stringify(this.currentDraft(this.reviewBaseline));
+      this._publishing = null;
       this.stopSaving();
       this._draftSaver?.cancel();
-      if (!this._savedContent) this._savedContent = draftContentSignature(this.currentDraft());
+      this._savedContent = this._originalContent;
       this._publishCommitting = false;
-      clearDraft(this._draftScope);
+      if (this.isUnsavedDraft(this.currentDraft())) this._draftSaver?.save(this.currentDraft());
+      else clearDraft(this._draftScope);
     };
     EventBus.$on('saved', this._onPublished);
 
@@ -643,7 +704,8 @@ export default {
       }
       const action = getStoreUpdateAction(this.diagramType);
       if (action) this.$store.dispatch(action, draft.code);
-      if (draft.title) this.$store.dispatch("updateTitle", draft.title);
+      this._keepTitle = !!draft.keepTitle;
+      if (draft.title || draft.keepTitle) this.$store.dispatch("updateTitle", draft.title);
       clearDraft(this._draftScope);
     };
     EventBus.$on('draft-restore', this._onRestore);
@@ -685,11 +747,18 @@ export default {
   /* Equal side tracks keep the tabs centered as titles and actions change. */
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
+.document-info .document-title { height: 24px; max-width: 100%; margin-left: -9px; }
+
+/* The development viewer toolbar is z-50. Raising only the popover inside
+   the header's stacking context still leaves the switch behind that bar. */
+.toolbar:has(.repair-settings-popover) {
+  z-index: 60;
+}
 
 .notch {
   position: relative;
   flex-shrink: 0;
-  /* Hangs DOWN from the top of the header, 32px tall inside a 40px band so
+  /* Hangs DOWN from the top of the header, 32px tall inside a 48px band so
      its bottom edge never reaches the work area below. border-top:0 keeps the
      top edge open; drawing one there leaves two floating stubs, because the
      side borders are still painted full height. */

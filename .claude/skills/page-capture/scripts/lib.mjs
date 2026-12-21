@@ -27,7 +27,9 @@ export const D1 = {
   production: { name: 'conf-zenuml-prod', id: '2e34f32e-5ddd-40dc-9e3d-019f9b1d431f' },
 };
 
-export const R2_BUCKET = 'atlassian-events';
+// EVENT_BUCKET per environment: wrangler-stg.toml binds staging and PR preview to
+// atlassian-events-stg; wrangler-prod.toml binds production to atlassian-events.
+export const R2_BUCKET = { staging: 'atlassian-events-stg', production: 'atlassian-events' };
 export const R2_TTL_DAYS = 7; // objects under page-snapshots/ expire after 7 days (see wrangler-prod.toml comment)
 export const REPO = 'ZenUml/conf-app';
 export const ALLOWLIST_VAR = { staging: 'PAGE_CAPTURE_ALLOWED_DOMAINS_STG', production: 'PAGE_CAPTURE_ALLOWED_DOMAINS_PROD' };
@@ -92,16 +94,22 @@ export function d1Query(env, sql) {
 
 // --- R2 (list via REST, single-object read via wrangler CLI) ---
 
-export async function r2ListObjects(prefix) {
+function r2Bucket(env) {
+  const bucket = R2_BUCKET[env];
+  if (!bucket) throw new Error(`Unknown R2 env: ${env}`);
+  return bucket;
+}
+
+export async function r2ListObjects(env, prefix) {
   const account = cfAccountId();
   const result = await cfApiGet(
-    `/accounts/${account}/r2/buckets/${R2_BUCKET}/objects?prefix=${encodeURIComponent(prefix)}&per_page=1000`,
+    `/accounts/${account}/r2/buckets/${r2Bucket(env)}/objects?prefix=${encodeURIComponent(prefix)}&per_page=1000`,
   );
   return result;
 }
 
-export function r2ObjectGet(key) {
-  const out = run('npx', ['wrangler', 'r2', 'object', 'get', `${R2_BUCKET}/${key}`, '--remote', '--pipe']);
+export function r2ObjectGet(env, key) {
+  const out = run('npx', ['wrangler', 'r2', 'object', 'get', `${r2Bucket(env)}/${key}`, '--remote', '--pipe']);
   return JSON.parse(out);
 }
 

@@ -1,4 +1,4 @@
-import type { BrowserContext } from '@playwright/test';
+import type { Browser, BrowserContext, BrowserContextOptions } from '@playwright/test';
 
 // Mixpanel's browser SDK sends XHR and unload beacons to api-js; some callers
 // use api. Fulfill at context scope so Forge's out-of-process iframes are covered
@@ -7,6 +7,16 @@ const MIXPANEL_API_HOSTS = [
   '**://api-js.mixpanel.com/**',
   '**://api.mixpanel.com/**',
 ] as const;
+
+/** Standalone runner entry point. Installs interception before any page exists. */
+export async function newMixpanelIsolatedContext(
+  browser: Browser,
+  options?: BrowserContextOptions,
+): Promise<BrowserContext> {
+  const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  await installMixpanelIsolation(context);
+  return context;
+}
 
 export async function installMixpanelIsolation(context: BrowserContext): Promise<void> {
   for (const host of MIXPANEL_API_HOSTS) {

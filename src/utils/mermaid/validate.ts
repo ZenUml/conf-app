@@ -7,6 +7,30 @@ import { normalizeMermaidWhitespace } from './normalizeWhitespace';
 import { SyntaxValidationResult } from '../validate/types';
 import { extractErrorLineText, findMostRelevantLineNumber, replaceLineNumberInErrorMessage, createErrorLocation } from '../validate/common';
 
+// Mermaid can remove %% comments before parsing a sequence diagram. For a
+// NEWLINE diagnostic, the text just before the caret is the end of the
+// offending line. Only remap when the excerpt and column identify one row.
+function sequenceNewlineLocation(code: string, message: string, endColumn: number) {
+  if (!/^\s*sequenceDiagram\b/m.test(code)) return null;
+  const match = message.match(/\n([^\n]+)\n(-+)\^/);
+  if (!match) return null;
+  const suffix = match[1].slice(0, match[2].length).replace(/^\.\.\./, '');
+  if (!suffix.trim()) return null;
+  const lines = code.split(/\r?\n/);
+  let found = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.length !== endColumn || !line.trim() || line.trimStart().startsWith('%%')) continue;
+    if (!line.endsWith(suffix) && !suffix.endsWith(line)) continue;
+    if (found !== -1) return null;
+    found = i;
+  }
+  if (found === -1) return null;
+  const row = found + 1;
+  return createErrorLocation(row, row, lines[found].search(/\S/) + 1, endColumn + 1,
+    replaceLineNumberInErrorMessage(message, row));
+}
+
 /**
  * Validates Mermaid syntax and returns detailed error information
  * @param code The Mermaid code to validate
@@ -42,7 +66,10 @@ export async function validateMermaidSyntax(rawCode: string): Promise<SyntaxVali
       const errorLineText = extractErrorLineText(errorMessage);
       const realLineNumber = findMostRelevantLineNumber(errorLineText, code);
 
-      location = createErrorLocation(
+      const newline = error.hash.token === 'NEWLINE'
+        ? sequenceNewlineLocation(code, errorMessage, last_column)
+        : null;
+      location = newline ?? createErrorLocation(
         realLineNumber !== -1 ? realLineNumber : first_line,
         realLineNumber !== -1 ? realLineNumber + 1 : last_line,
         first_column,

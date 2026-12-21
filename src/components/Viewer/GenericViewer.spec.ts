@@ -12,7 +12,7 @@ import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from '@/utils/an
 import { isNoLicenseNoticeEnabled } from '@/apis/aiTitleFeatureFlag'
 import globals from '@/model/globals'
 import forgeRuntime, { openUrl } from '@/model/globals/forgeGlobal'
-import { canEditPage } from '@/features/titleDraft/canEdit'
+import { canEditPage, resetPageEditPermissionForTest } from '@/features/titleDraft/canEdit'
 import { persistSession } from '@/composables/agentLink/sessionHandoff'
 import ThinkingOverlay from '@/components/AgentLink/ThinkingOverlay.vue'
 import ExportModal from '@/components/ExportModal/ExportModal.vue'
@@ -75,7 +75,10 @@ vi.mock('@/composables/agentLink/connectInstructions', async (importOriginal) =>
   return { ...actual, get RELAY_SESSIONS_ENABLED() { return relaySwitch.on } }
 })
 
-vi.mock('@/features/titleDraft/canEdit', () => ({ canEditPage: vi.fn(() => Promise.resolve(false)) }))
+vi.mock('@/features/titleDraft/canEdit', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/features/titleDraft/canEdit')>(),
+  canEditPage: vi.fn(() => Promise.resolve('unknown')),
+}))
 
 vi.mock('@/model/globals', () => ({
   default: {
@@ -163,17 +166,18 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
 enableAutoUnmount(afterEach)
 
 const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
+type ViewerWrapper = ReturnType<typeof mountViewer>
 
 // The bottom pill is gone (staged header, 2026-10): its actions live in the
 // header More (⋯) menu. Opens it and returns the menu item with that label.
-async function openMoreMenu(wrapper: ReturnType<typeof mount>) {
+async function openMoreMenu(wrapper: ViewerWrapper) {
   await wrapper.find('.viewer-act-more .overflow-menu-trigger').trigger('click')
   await wrapper.vm.$nextTick()
 }
-function moreMenuLabels(wrapper: ReturnType<typeof mount>) {
+function moreMenuLabels(wrapper: ViewerWrapper) {
   return wrapper.findAll('.viewer-act-more [role="menuitem"]').map(item => item.text())
 }
-async function clickMoreItem(wrapper: ReturnType<typeof mount>, label: string, { clearAnalytics = false } = {}) {
+async function clickMoreItem(wrapper: ViewerWrapper, label: string, { clearAnalytics = false } = {}) {
   await openMoreMenu(wrapper)
   if (clearAnalytics) vi.mocked(trackAnalyticsEvent).mockClear()
   const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === label)
@@ -1098,6 +1102,38 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // #1608 F2: Graph, OpenAPI and Embed viewers mount before their content
+  // arrives (bootstrapForgeViewer sets 'loading', then fetches). The row
+  // painted then lacks page nav, zoom and Edit, and is laid out again when
+  // they arrive, so a More menu opened on it ends up past the frame edge.
+  describe('header actions before the content arrives (#1608 F2)', () => {
+    afterEach(() => { store.state.diagramLoadComplete = false })
+
+    it('holds the actions while the viewer content is loading, and shows them when it arrives', async () => {
+      store.state.viewerLoadState = 'loading'
+      store.state.diagramLoadComplete = false
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).toContain('viewer-frame--content-pending')
+      store.state.diagramLoadComplete = true
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+
+    it.each([
+      ['a content load that failed', 'failed_with_source', false],
+      ['content from the cache, before the state is set', 'loading', true],
+      ['a ready viewer', 'ready', false],
+      ['a surface that never loads through the viewer bootstrap', null, false],
+    ] as const)('shows the actions for %s', async (_name, state, complete) => {
+      store.state.viewerLoadState = state
+      store.state.diagramLoadComplete = complete
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-frame').classes()).not.toContain('viewer-frame--content-pending')
+    })
+  })
+
   // viewer_source_opened must say where the panel was opened. The surface
   // property stays 'viewer' in both places (existing reports filter on it),
   // so the split lives in is_fullscreen.
@@ -1467,6 +1503,196 @@ describe('GenericViewer (chrome-less)', () => {
     })
   })
 
+  // Edit follows the page edit permission (three states, canEdit.ts):
+  // yes/unknown/pending show it, no and an anonymous viewer do not.
+  describe('page edit permission', () => {
+    let previousContext: typeof forgeRuntime.forgeContext
+    let previousWindowGlobal: any
+    const signIn = (accountId: string | undefined) => {
+      forgeRuntime.forgeContext = { cloudId: 'cloud-1', accountId, extension: { content: { id: '42' } } } as any
+      ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId, extension: { content: { id: '42' } } } }
+    }
+    beforeEach(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+      previousContext = forgeRuntime.forgeContext
+      previousWindowGlobal = (window as any).forgeGlobal
+      vi.mocked(canEditPage).mockReset()
+      resetPageEditPermissionForTest()
+      store.commit('updateDiagramType', DiagramType.Sequence)
+    })
+    afterEach(() => {
+      forgeRuntime.forgeContext = previousContext
+      ;(window as any).forgeGlobal = previousWindowGlobal
+    })
+
+    it('shows Edit when Confluence says the person can edit the page, asking about the page', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('yes')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+    })
+
+    it('hides Edit, in the row and in More, when Confluence says the person cannot edit the page', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('no')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="viewer-title-rename"]').exists()).toBe(false)
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper)).not.toContain('Edit')
+    })
+
+    it('keeps Edit when the check fails', async () => {
+      signIn('acct-1')
+      vi.mocked(canEditPage).mockResolvedValue('unknown')
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+    })
+
+    // M3: with no cached answer, Edit keeps its place but is hidden and
+    // cannot be clicked until the answer arrives, at most 1.5 s.
+    const isHeldBack = (wrapper: any) => {
+      const btn = wrapper.find('.viewer-act-edit')
+      return btn.exists() && btn.classes().includes('viewer-act-edit--pending') && btn.attributes('disabled') !== undefined
+    }
+
+    it('holds Edit back (place kept, not clickable) while the check is pending, then shows it on "yes"', async () => {
+      signIn('acct-1')
+      let answer!: (v: 'yes') => void
+      vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(isHeldBack(wrapper)).toBe(true)
+      answer('yes')
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(isHeldBack(wrapper)).toBe(false)
+    })
+
+    it('shows Edit after 1.5 s when the check has not answered (fails open)', async () => {
+      vi.useFakeTimers()
+      try {
+        signIn('acct-1')
+        vi.mocked(canEditPage).mockReturnValue(new Promise(() => {}))
+        const wrapper = mountViewer()
+        await flushPromises()
+        expect(isHeldBack(wrapper)).toBe(true)
+        await vi.advanceTimersByTimeAsync(1_500)
+        expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+        expect(isHeldBack(wrapper)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a cached "yes" shows Edit at once, then follows the fresh answer of this load (F2)', async () => {
+      signIn('acct-1')
+      localStorage.setItem('zenuml.canEditPage:42:acct-1', JSON.stringify({ v: 'yes', at: Date.now() }))
+      let answer!: (v: 'no') => void
+      vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
+      const wrapper = mountViewer()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(isHeldBack(wrapper)).toBe(false)
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(canEditPage).toHaveBeenCalledTimes(1)
+      answer('no')
+      await flushPromises()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="viewer-title-rename"]').exists()).toBe(false)
+    })
+
+    // F1: after the 1.5 s hold Edit is shown, but a click while the answer is
+    // still pending waits for it instead of opening the editor.
+    const clickEditAfterHold = async (wrapper: any) => {
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(isHeldBack(wrapper)).toBe(false)
+      await wrapper.find('.viewer-act-edit').trigger('click')
+      await flushPromises()
+    }
+    const editEmitted = (spy: any) => spy.mock.calls.some((c: any[]) => c[0] === 'edit')
+
+    for (const [answerValue, opens] of [['no', false], ['yes', true], ['unknown', true]] as const) {
+      it(`a click on Edit while the check is pending waits for it: "${answerValue}" ${opens ? 'opens the editor' : 'removes Edit and says why'}`, async () => {
+        vi.useFakeTimers()
+        try {
+          signIn('acct-1')
+          let answer!: (v: 'yes' | 'no' | 'unknown') => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
+          vi.mocked(toast).mockClear()
+          const spy = vi.spyOn(EventBus, '$emit')
+          const wrapper = mountViewer()
+          await flushPromises()
+          await clickEditAfterHold(wrapper)
+          expect(editEmitted(spy)).toBe(false)
+          answer(answerValue)
+          await flushPromises()
+          expect(editEmitted(spy)).toBe(opens)
+          if (!opens) {
+            expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+            expect(vi.mocked(toast).mock.calls.some((c: any[]) => /permission to edit this page/.test(c[0]?.message))).toBe(true)
+          }
+          spy.mockRestore()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    }
+
+    // #1608: on a narrow macro Edit sits in More. The same rules hold there:
+    // held back for 1.5 s, then a click while the answer is pending waits.
+    for (const [answerValue, opens] of [['no', false], ['yes', true]] as const) {
+      it(`Edit in More while the check is pending: held, then a click waits ("${answerValue}")`, async () => {
+        vi.useFakeTimers()
+        try {
+          signIn('acct-1')
+          let answer!: (v: 'yes' | 'no' | 'unknown') => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((r) => { answer = r }))
+          vi.mocked(toast).mockClear()
+          const spy = vi.spyOn(EventBus, '$emit')
+          const wrapper = mountViewer()
+          await flushPromises()
+          ;(wrapper.vm as any).headerStage = 3
+          ;(wrapper.vm as any).headerSpill = 2
+          await wrapper.vm.$nextTick()
+          expect((wrapper.vm as any).moreMenuItemDisabled('edit')).toBe(true)
+          await vi.advanceTimersByTimeAsync(1_500)
+          expect((wrapper.vm as any).moreMenuItemDisabled('edit')).toBe(false)
+          await clickMoreItem(wrapper, 'Edit')
+          expect(editEmitted(spy)).toBe(false)
+          answer(answerValue)
+          await flushPromises()
+          expect(editEmitted(spy)).toBe(opens)
+          if (!opens) {
+            await openMoreMenu(wrapper)
+            expect(moreMenuLabels(wrapper)).not.toContain('Edit')
+            expect(vi.mocked(toast).mock.calls.some((c: any[]) => /permission to edit this page/.test(c[0]?.message))).toBe(true)
+          }
+          spy.mockRestore()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    }
+
+    it('hides Edit for a viewer without an account, without asking', async () => {
+      signIn(undefined)
+      const wrapper = mountViewer()
+      await flushPromises()
+      expect(canEditPage).not.toHaveBeenCalled()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+    })
+  })
+
   // Staged header (Claude Design prototype, 2026-10): labels collapse in a
   // fixed order driven by how much of the title is visible
   // (src/utils/viewerHeaderLayout.ts, unit-tested there). jsdom has no layout,
@@ -1475,8 +1701,17 @@ describe('GenericViewer (chrome-less)', () => {
   describe('staged header', () => {
 
     // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
+    // Edit needs a signed-in viewer (an anonymous one gets no Edit).
+    let previousContext: typeof forgeRuntime.forgeContext
+    beforeEach(() => {
+      localStorage.setItem('zenumlDebug', 'true')
+      previousContext = forgeRuntime.forgeContext
+      forgeRuntime.forgeContext = { ...previousContext, ...(window as any).forgeGlobal?.forgeContext, accountId: 'staged-user' }
+    })
+    afterEach(() => {
+      localStorage.removeItem('zenumlDebug')
+      forgeRuntime.forgeContext = previousContext
+    })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
     const mounted: ReturnType<typeof mountViewer>[] = []
 
@@ -1522,10 +1757,31 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).toMatch(/const root = this\.\$refs\.viewerRoot;[\s\S]*?headerResizeObserver\.observe\(root\)/)
     })
 
+    // #1600 redo: on an embed page the fit-content frame grew past the column
+    // with a wide diagram; the row's right edge then always read as past the
+    // column and Edit, Fullscreen and zoom left for More, so E2E could not find
+    // Edit. A focused control can also scroll the clipped row. The decision
+    // reads widths only, in one pass, with no per-frame loop state.
+    it('decides the header row from widths, never from where the rendered row ends', () => {
+      const body = source.slice(source.indexOf('    updateHeaderStage() {'), source.indexOf('    moreMenuZoom(label) {'))
+      expect(body).toContain('pickHeaderRow(')
+      // #1608 F1: overflow only where the frame clips the row.
+      expect(body).toContain('clipsRow: this.isWide')
+      expect(body).not.toMatch(/getBoundingClientRect\(\)\.(right|left)/)
+      expect(body).not.toMatch(/scheduleHeaderLayout\(false\)/)
+      expect(source).not.toMatch(/headerOverflow\b|stepOverflow/)
+    })
+
     // lite-stg, 2026-10-02: a squeezed row wrapped "Connect to Agent" onto two lines. The title
     // truncates instead.
     it('lets the title give way rather than squeezing the buttons', () => {
       expect(source).toMatch(/\.viewer-top-actions \{[^}]*flex-shrink: 0;/)
+    })
+
+    // #1600: in a 221 px Mermaid macro the inline layout survey's three
+    // buttons (Refined, Original, No preference) held the frame at 258 px.
+    it('wraps the inline layout survey buttons instead of widening the frame', () => {
+      expect(source).toMatch(/\.magic-inline-survey-options \{[^}]*flex-wrap: wrap;/)
     })
 
     it('gives every action the hooks the stage rules target, and a visible name once icon-only', async () => {
@@ -1533,7 +1789,7 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountViewer()
       mounted.push(wrapper)
       await flushPromises()
-      for (const [action, label] of [['edit', 'Edit'], ['source', 'Source'], ['connect-mcp', 'MCP'], ['fullscreen', 'Fullscreen']]) {
+      for (const [action, label] of [['edit', 'Edit'], ['source', 'Source'], ['connect-mcp', 'Use with AI'], ['fullscreen', 'Fullscreen']]) {
         const el = wrapper.find(`.viewer-act-${action}`)
         expect(el.exists(), action).toBe(true)
         expect(el.find('.viewer-btn-label').text(), action).toBe(label)
@@ -1569,6 +1825,104 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.find('[data-testid="view-source-panel"]').exists()).toBe(true)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith('viewer_source_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
     })
+
+    // #1600: at 221 px the row still overflowed at stage 3 and the frame cut
+    // off More's neighbours. Spill moves Edit, then Refined, then Fullscreen.
+    // #1608: from the right end of the row, so Edit stays while main keeps it reachable.
+    it('moves Fullscreen and then Edit out of the row and into the top of More when the row overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 1
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(false)
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBe('1')
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper).slice(0, 2)).toEqual(['Fullscreen', 'Source'])
+
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(false)
+      expect(moreMenuLabels(wrapper).slice(0, 3)).toEqual(['Edit', 'Fullscreen', 'Source'])
+    })
+
+    it('runs Edit and Fullscreen from More once they have moved there', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 2
+      await wrapper.vm.$nextTick()
+      const emit = vi.spyOn(EventBus, '$emit')
+      await clickMoreItem(wrapper, 'Edit')
+      expect(emit).toHaveBeenCalledWith('edit')
+      emit.mockRestore()
+      await clickMoreItem(wrapper, 'Fullscreen', { clearAnalytics: true })
+      expect(trackAnalyticsEvent).toHaveBeenCalledWith('fullscreen_opened', expect.objectContaining({ action_location: 'header_more_menu' }))
+    })
+
+    it('keeps every control in the row when nothing overflows', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
+      expect(wrapper.find('.viewer-act-fullscreen').exists()).toBe(true)
+      expect(wrapper.find('.viewer-frame').attributes('data-spill')).toBeUndefined()
+    })
+
+    // Round 4 (A4): moved controls come first, then the diagram type's own
+    // items (the relationship-highlights switch), then the existing items.
+    it('lists moved controls above the diagram type\'s own More items', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(GenericViewer, {
+        attachTo: document.body,
+        global: { plugins: [store] },
+        slots: {
+          default: '<div class="diagram-stub">diagram</div>',
+          'viewer-more-menu-start': '<template #viewer-more-menu-start><button type="button" role="menuitemcheckbox" class="overflow-menu-item lead-item">Relationship highlights</button></template>',
+        },
+      }) as unknown as ViewerWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 1
+      await wrapper.vm.$nextTick()
+      await openMoreMenu(wrapper)
+      const items = wrapper.findAll('.viewer-act-more .overflow-menu-item').map(i => i.text())
+      expect(items.slice(0, 3)).toEqual(['Fullscreen', 'Relationship highlights', 'Source'])
+    })
+
+    // Round 4 (A1): the zoom buttons are the last controls to move; More stays.
+    it('moves the zoom buttons into More last and runs them from there', async () => {
+      store.commit('updateDiagramType', DiagramType.Sequence)
+      const wrapper = mount(GenericViewer, { attachTo: document.body, global: { plugins: [store] } }) as unknown as ViewerWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      const target = wrapper.find('.viewer-header-zoom').element as HTMLElement
+      const zoomIn = document.createElement('button')
+      zoomIn.setAttribute('aria-label', 'Zoom in')
+      const onZoomIn = vi.fn()
+      zoomIn.addEventListener('click', onZoomIn)
+      target.appendChild(zoomIn)
+      ;(wrapper.vm as any).headerZoomWidth = 64
+      ;(wrapper.vm as any).headerStage = 3
+      ;(wrapper.vm as any).headerSpill = 3
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.viewer-header-zoom').classes()).toContain('viewer-header-zoom--spilled')
+      expect(wrapper.find('.viewer-act-more').exists()).toBe(true)
+      await openMoreMenu(wrapper)
+      expect(moreMenuLabels(wrapper).slice(0, 5)).toEqual(['Edit', 'Fullscreen', 'Zoom in', 'Zoom out', 'Source'])
+      const item = wrapper.findAll('.viewer-act-more [role="menuitem"]').find(i => i.text() === 'Zoom in')
+      await item!.trigger('click')
+      expect(onZoomIn).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('header reveal', () => {
@@ -1582,7 +1936,7 @@ describe('GenericViewer (chrome-less)', () => {
       expect(surface.classes()).toContain('viewer-surface--revealed')
 
       // Focus moving between controls inside the macro keeps it revealed.
-      await surface.trigger('focusout', { relatedTarget: wrapper.find('.viewer-act-edit').element })
+      await surface.trigger('focusout', { relatedTarget: wrapper.find('.viewer-act-fullscreen').element })
       expect(surface.classes()).toContain('viewer-surface--revealed')
 
       await surface.trigger('focusout', { relatedTarget: document.body })
@@ -2646,45 +3000,42 @@ describe('GenericViewer (chrome-less)', () => {
       expect(btn.exists()).toBe(true)
       // Labelled at stage 0 (CSS drops the label from stage 1), and drawn
       // with the MCP mark.
-      expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+      expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
       expect(btn.find('svg path').attributes('d')).toMatch(/^M2\.05 11\.25/)
       expect(btn.attributes('aria-label')).toBe('Connect MCP')
       expect(wrapper.find('[data-testid="agent-link-live-badge"]').exists()).toBe(false)
     })
 
-    describe('button test (mcp_button_variant)', () => {
-      // The treatment arm asks Confluence whether this person can edit the
-      // page; give it an account and a page, and answer per test.
+    describe('pin for people who can edit (the 2026-11 button test, shipped to all)', () => {
+      // The pin asks Confluence whether this person can edit the page; give
+      // it an account and a page, and answer per test.
       let previousContext: any
       beforeEach(() => {
         previousContext = forgeRuntime.forgeContext
         forgeRuntime.forgeContext = { ...previousContext, ...window.forgeGlobal?.forgeContext, accountId: 'acct-1' }
         ;(window as any).forgeGlobal = { forgeContext: { cloudId: 'cloud-1', accountId: 'acct-1', extension: { content: { id: '42' } } } }
         vi.mocked(canEditPage).mockReset()
-        vi.mocked(canEditPage).mockResolvedValue(false)
+        vi.mocked(canEditPage).mockResolvedValue('no')
+        sessionStorage.clear()
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
       })
       afterEach(() => {
         forgeRuntime.forgeContext = previousContext
       })
 
-      it('keeps the control arm as it was, reports it, and never asks about permissions', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'control')
+      it('no longer sends the test arm', async () => {
         const wrapper = mountViewer()
         await settleLayout()
         const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
-        expect(btn.attributes('data-mcp-variant')).toBe('control')
-        expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
-        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'control', mcp_button_reveal: 'hover' })
-        expect(canEditPage).not.toHaveBeenCalled()
+        expect(btn.attributes('data-mcp-variant')).toBeUndefined()
+        expect(shownCalls()[0]?.[1]).not.toHaveProperty('mcp_button_variant')
         await btn.trigger('click')
-        expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
-          'agent_link_mcp_dialog_opened', expect.objectContaining({ mcp_button_variant: 'control' }))
+        const opened = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'agent_link_mcp_dialog_opened')
+        expect(opened?.[1]).not.toHaveProperty('mcp_button_variant')
       })
 
       it('labels the outcome and keeps the button visible at rest for someone Confluence says can edit the page', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(true)
+        vi.mocked(canEditPage).mockResolvedValue('yes')
         const wrapper = mountViewer()
         await settleLayout()
         expect(canEditPage).toHaveBeenCalledWith('42', 'acct-1')
@@ -2698,35 +3049,57 @@ describe('GenericViewer (chrome-less)', () => {
         expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
         expect(wrapper.findAll('[data-testid="connect-mcp-btn"]')).toHaveLength(1)
         expect(shownCalls()).toHaveLength(1)
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'always' })
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })
         await btn.trigger('click')
         await wrapper.find('[data-testid="connect-mcp-tab-cursor"]').trigger('click')
         expect(vi.mocked(trackAnalyticsEvent)).toHaveBeenCalledWith(
-          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_button_variant: 'outcome_label', mcp_client_choice: 'cursor' }))
+          'agent_link_mcp_client_selected', expect.objectContaining({ mcp_client_choice: 'cursor' }))
       })
 
-      it('does not pin the button for a reader in the treatment arm', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        vi.mocked(canEditPage).mockResolvedValue(false)
+      // Every page load asks once (#1604), so the end place is taken for each
+      // load until the answer comes; a reader keeps it, unpinned.
+      it('does not pin the button for a reader', async () => {
+        vi.mocked(canEditPage).mockResolvedValue('no')
         const wrapper = mountViewer()
+        const btn = () => wrapper.find('[data-testid="connect-mcp-btn"]')
         await settleLayout()
-        const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
-        expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
-        expect(btn.classes()).not.toContain('viewer-act-connect-mcp--pinned')
-        // In its usual place, before More.
-        const row = [...wrapper.find('.viewer-top-actions').element.children]
-        expect(row.indexOf(btn.element)).toBeLessThan(row.indexOf(wrapper.find('.viewer-act-more').element))
-        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_variant: 'outcome_label', mcp_button_reveal: 'hover' })
+        expect(canEditPage).toHaveBeenCalledTimes(1)
+        expect(btn().find('.viewer-btn-label').text()).toBe('Use with AI')
+        expect(btn().classes()).not.toContain('viewer-act-connect-mcp--pinned')
+        expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'hover' })
       })
+
+      // #1608 F3: the button used to render mid-row, then move to the end
+      // when the answer came (150-600 ms after load), so an Edit click aimed
+      // at Edit landed on Fullscreen. The end is now taken from the first
+      // render; only the pin waits for the answer.
+      for (const editable of [true, false]) {
+        it(`takes the end place before the edit answer, so nothing moves when it is ${editable}`, async () => {
+          let answer!: (v: 'yes' | 'no') => void
+          vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+          const wrapper = mountViewer()
+          await wrapper.vm.$nextTick()
+          // Edit itself follows the answer (#1604: held, then shown or removed); the rest must not move.
+          const order = () => [...wrapper.find('.viewer-top-actions').element.children].map((e) => e.className)
+            .filter((c) => !c.includes('viewer-act-edit')).join('|')
+          const before = order()
+          const row = [...wrapper.find('.viewer-top-actions').element.children]
+          const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
+          expect(row.indexOf(btn.element)).toBeGreaterThan(row.indexOf(wrapper.find('.viewer-act-fullscreen').element))
+          answer(editable ? 'yes' : 'no')
+          await settleLayout()
+          expect(order().replace(/ viewer-act-connect-mcp--pinned/, '')).toBe(before)
+          expect(wrapper.find('[data-testid="connect-mcp-btn"]').classes().includes('viewer-act-connect-mcp--pinned')).toBe(editable)
+        })
+      }
 
       it('holds the impression until Confluence has answered, so its reveal is the one the viewer saw', async () => {
-        localStorage.setItem('zenuml.mcpButtonVariant', 'outcome_label')
-        let answer!: (v: boolean) => void
+        let answer!: (v: 'yes' | 'no' | 'unknown') => void
         vi.mocked(canEditPage).mockReturnValue(new Promise((resolve) => { answer = resolve }))
         mountViewer()
         await settleLayout()
         expect(shownCalls()).toHaveLength(0)
-        answer(true)
+        answer('yes')
         await settleLayout()
         expect(shownCalls()).toHaveLength(1)
         expect(shownCalls()[0]?.[1]).toMatchObject({ mcp_button_reveal: 'always' })
@@ -2862,7 +3235,7 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       const btn = wrapper.find('[data-testid="connect-mcp-btn"]')
       expect(btn.exists()).toBe(true)
-      expect(btn.find('.viewer-btn-label').text()).toBe('MCP')
+      expect(btn.find('.viewer-btn-label').text()).toBe('Use with AI')
       expect(wrapper.find('[data-testid="agent-link-fullscreen-rail"]').exists()).toBe(false)
 
       await btn.trigger('click')

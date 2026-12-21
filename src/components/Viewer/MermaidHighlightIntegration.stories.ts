@@ -1,5 +1,6 @@
 // @ts-expect-error -- Storybook package exports resolve through Vite
 import { setup, type Meta, type StoryObj } from '@storybook/vue3-vite'
+import FeedbackHost from '@/features/feedback/FeedbackHost.vue'
 import DiagramPortal from '@/components/DiagramPortal.vue'
 import store from '@/model/store2'
 import forgeGlobal from '@/model/globals/forgeGlobal'
@@ -17,7 +18,7 @@ const meta: Meta<typeof DiagramPortal> = {
   component: DiagramPortal,
   parameters: { layout: 'fullscreen' },
   loaders: [async () => { await primeHighlightMermaid(); return {} }],
-  decorators: [() => ({ template: '<div style="padding:24px"><story /></div>' })],
+  decorators: [(story, context) => ({ template: context.id.endsWith('--more-frame') ? '<story />' : '<div style="padding:24px"><story /></div>' })],
 }
 export default meta
 type Story = StoryObj<typeof DiagramPortal>
@@ -51,3 +52,17 @@ export const UnsupportedSequence: Story = {
   decorators: [() => { configureIntegration(); store.commit('updateMermaidCode', 'sequenceDiagram\n  Client->>Server: Request\n  Server-->>Client: Response'); return { template: '<story />' } }],
 }
 export const Preview: Story = { args: { hideHeader: true, readOnly: true }, decorators: [() => { configureIntegration(); return { template: '<story />' } }] }
+
+/** Unpadded Forge-like preview, with the independent feedback host mounted beside the viewer. */
+export const MoreFrame: Story = {
+  args: { autoResize: true },
+  decorators: [() => { configureIntegration(); delete forgeGlobal.forgeContext.extension.modal; return { template: '<story />' } }],
+  render: args => ({
+    components: { DiagramPortal, FeedbackHost },
+    setup: () => ({
+      args,
+      feedback: { surface: 'viewer', hostModule: 'zenuml-sequence-macro', userAccountId: '', clientDomain: '', macroUuid: '', contentId: '', customContentId: '' },
+    }),
+    template: '<DiagramPortal v-bind="args" /><FeedbackHost :context="feedback" />',
+  }),
+}

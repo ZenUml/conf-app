@@ -93,6 +93,18 @@ export function isTeardownFailure(e: unknown): boolean {
 /** Chromium, Safari and Firefox wording of a fetch that never got a response. */
 const FETCH_ABORT_MESSAGE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/;
 
+/**
+ * True in a build made with VITE_METRICS_CACHE_DISABLED=true: the PR dev
+ * environments (pr-dev-environment.yml). They are Forge DEVELOPMENT
+ * environments that call the staging backend, whose metrics-cache accepts only
+ * STAGING and answers 403 "Forge environment does not match this backend".
+ * Such a build skips the KV cache and counts from Confluence every time.
+ * Read at call time, not import time, so tests can stub it.
+ */
+function metricsCacheDisabled(): boolean {
+  return import.meta.env.VITE_METRICS_CACHE_DISABLED === 'true';
+}
+
 export class MacroMetrics {
   constructor(
     private readonly apWrapper: ApWrapper2 = globals.apWrapper,
@@ -267,6 +279,7 @@ export class MacroMetrics {
   }
 
   private async readFromKV(domain: string, space: string): Promise<MacroMetricsQueryResult | null> {
+    if (metricsCacheDisabled()) return null;
     try {
       const response = await callRemote(
         `/metrics-cache/query?contract=2&domain=${encodeURIComponent(domain)}&space=${encodeURIComponent(space)}&addonKey=${encodeURIComponent(addonKey())}`,
@@ -288,6 +301,7 @@ export class MacroMetrics {
   }
 
   private async writeToKV(domain: string, space: string, metrics: IMacroMetrics): Promise<void> {
+    if (metricsCacheDisabled()) return;
     try {
       await callRemote(
         `/metrics-cache/update?addonKey=${encodeURIComponent(addonKey())}`,

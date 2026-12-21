@@ -450,6 +450,40 @@ function requestFor(ctx: HeadlessContext, cloudId: string): ConfluenceRequest {
 }
 
 /**
+ * Every diagram write checks page edit permission (#1604), as in the app:
+ * Confluence is asked what the caller may do on the page (or blog post) that
+ * stores the diagram, and a definite "no update" refuses before anything is
+ * written. A failed or unreadable answer writes as before, like the app's
+ * "unknown".
+ */
+async function assertCanEditContainer(
+  request: ConfluenceRequest,
+  container: { pageId?: unknown; blogPostId?: unknown },
+): Promise<void> {
+  const id = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+  const pageId = id(container.pageId);
+  const blogPostId = id(container.blogPostId);
+  const path = pageId
+    ? `/wiki/api/v2/pages/${encodeURIComponent(pageId)}/operations`
+    : blogPostId
+      ? `/wiki/api/v2/blogposts/${encodeURIComponent(blogPostId)}/operations`
+      : '';
+  if (!path) return;
+  let operations: unknown;
+  try {
+    const res = await request(path);
+    if (!res.ok) return;
+    operations = (res.body as { operations?: unknown })?.operations;
+  } catch {
+    return;
+  }
+  if (!Array.isArray(operations)) return;
+  if (!operations.some((o) => (o as { operation?: unknown })?.operation === 'update')) {
+    throw new HeadlessToolError('You do not have permission to edit the page that holds that diagram.', 'forbidden');
+  }
+}
+
+/**
  * Which field of the stored body holds the source for `diagramType`.
  *
  * Mirrors getDiagramData in src/model/Diagram/DiagramTypeConfig.ts — the one
@@ -962,6 +996,7 @@ export async function callHeadlessTool(
         type?: unknown;
         status?: unknown;
         pageId?: unknown;
+        blogPostId?: unknown;
         title?: unknown;
         version?: { number?: unknown };
         body?: { raw?: { value?: unknown } };
@@ -979,6 +1014,8 @@ export async function callHeadlessTool(
           { type: typeof current.type === 'string' ? current.type : undefined },
         );
       }
+
+      await assertCanEditContainer(request, current);
 
       const stored = parseStoredDiagram(current.body?.raw?.value);
 
@@ -1129,6 +1166,8 @@ export async function callHeadlessTool(
         throw new HeadlessToolError('That page body could not be parsed.', 'upstream', undefined, 'page_read');
       }
       if (!Array.isArray(adf.content)) throw new HeadlessToolError('That page body could not be parsed.', 'upstream', undefined, 'page_read');
+
+      await assertCanEditContainer(request, { pageId });
 
       // §9.1: classify for analytics only; the limit no longer blocks, as in the UI.
       const spaceKey = spaceKeyFromLinks(page._links);

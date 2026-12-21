@@ -2,7 +2,8 @@ import SwaggerEditorBundle from 'swagger-editor'
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import "swagger-editor/dist/swagger-editor.css";
 import "./assets/swagger-editor.css";
-import SpecListener from './utils/spec-listener'
+import { editorSourcePlugin } from './utils/openapi/editorSource'
+import type { PublishReview } from '@/utils/analytics/types'
 
 import React from 'react';
 import { flushSync } from 'react-dom';
@@ -16,11 +17,13 @@ import './utils/IgnoreEsc'
 import { Diagram, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
 import { openDocument } from '@/utils/documentOpening/openDocument';
 import { buildOpenApiEditorTarget } from '@/utils/documentOpening/targets/openApiTarget';
-import { saveToPlatform, LegacyLoadBlockedSaveError } from "@/model/ContentProvider/Persistence";
+import { saveToPlatform, LoadFailedSaveError } from "@/model/ContentProvider/Persistence";
 import { diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE } from "@/model/saveFailureDiagnosis";
 import globals from "@/model/globals";
 import { trackEvent } from '@/utils/window';
 import { toast } from '@/utils/toast';
+import { isNoPageEditPermissionError } from '@/features/titleDraft/canEdit';
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice';
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
 import { markPublishClicked, trackPublishCompleted } from "@/utils/analytics/publishTiming";
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
@@ -33,7 +36,8 @@ import uuidv4 from '@/utils/uuid';
 import { computed, createApp, defineComponent, h } from 'vue';
 import EditorMcpPromo from '@/components/AgentLink/EditorMcpPromo.vue';
 import SyntaxErrorBox from "@/components/SyntaxErrorBox.vue";
-import { validateOpenApiSpecForStore } from '@/utils/openapi/validate';
+import { validateOpenApiSpec } from '@/utils/openapi/validate';
+import { getRepairSession } from '@/features/autoRepair/session';
 import { debounce } from 'lodash';
 import { tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
@@ -49,6 +53,7 @@ import {
   captureOpenApiEditorBaseline,
   createOpenApiEditorState,
   hasOpenApiEditorChanges,
+  openApiEditorDoc,
   type OpenApiEditorBaseline,
 } from '@/model/OpenApi/OpenApiEditorState';
 import { notifyAiTitleSaved } from '@/composables/useAutoTitle';
@@ -75,18 +80,18 @@ let capturedOrigin: { originalCustomContentId?: string; recoveryPageId?: string;
 // false-positives isCopy=true, so the save must pin the id + clear isCopy to
 // update in place. Mirrors the AsyncAPI editor's isDashboardEdit/pinToId guard.
 let isDashboardEdit = false;
-// Only pin the save when the target doc genuinely loaded with content. If the
-// load failed (transient API error), leave this false so the save takes the
-// normal copy-aware path and forks a new doc, rather than pinning + overwriting
-// the real document with a blank OpenApiExample template.
+// Only pin the save when the target doc genuinely loaded with content. A failed
+// load cannot be saved at all (doc.loadError, Figma 01.05).
 let dashboardEditDocLoaded = false;
 
-const debouncedValidateOpenApi = debounce(async (spec: string) => {
+let openApiValidationRevision = 0;
+const debouncedValidateOpenApi = debounce(async (spec: string, revision: number) => {
   if (!spec) {
     store.dispatch('updateError', null);
     return;
   }
-  await validateOpenApiSpecForStore(spec, store, 'updateError');
+  const result = await validateOpenApiSpec(spec);
+  if (revision === openApiValidationRevision && store.state.diagram.code === spec) store.dispatch('updateError', result.error);
 }, 1000);
 
 let swaggerReactMounted = false;
@@ -136,14 +141,14 @@ function bootstrapSwaggerUi(mountEl: HTMLElement | null) {
   // this shell creates, so the concurrent root must commit before bootstrap.
   flushSync(() => {
     createRoot(mountEl).render(
-      React.createElement(SwaggerEditor as any, { saveAndExit: saveOpenApiAndExit }),
+      React.createElement(SwaggerEditor, { saveAndExit: saveOpenApiAndExit, initial: editorBaseline, isNew: isNewOpenApi }),
     );
   });
 
   const editor = SwaggerEditorBundle({
     dom_id: '#swagger-editor',
     presets: [],
-    plugins: [SpecListener],
+    plugins: [editorSourcePlugin],
   });
 
   // eslint-disable-next-line
@@ -151,7 +156,7 @@ function bootstrapSwaggerUi(mountEl: HTMLElement | null) {
   window.editor = editor;
 }
 
-async function saveOpenApiAndExit() {
+async function saveOpenApiAndExit(review?: PublishReview) {
   // Start the publish-latency clock at the save-handler entry (≈ the Publish
   // click in react/Header.tsx). Stopped at the redirect below.
   markPublishClicked();
@@ -190,21 +195,18 @@ async function saveOpenApiAndExit() {
   let id: string;
   try {
     // @ts-ignore
-    id = await saveToPlatform(window.diagram);
+    id = await saveToPlatform(window.diagram, undefined, review);
   } catch (error) {
-    // Persistence layer refused save because the direct fetch came back
-    // indeterminate (forbidden/5xx/malformed) rather than a confirmed
-    // absence — content may still exist, unverified. Retry won't help until
-    // that's resolved — direct the user to refresh / contact support instead
-    // (mirrors forge-graph-editor.ts's own LegacyLoadBlockedSaveError handling,
-    // with wording accurate to OpenAPI, which never used legacy content
-    // properties — see openApiTarget.ts).
-    if (error instanceof LegacyLoadBlockedSaveError) {
-      toast({
-        message: "This diagram's content couldn't be verified — saving is disabled to prevent data loss. Please refresh the page or contact support.",
-        duration: 8000,
-      });
+    // Figma 01.05: the saved document did not load; its warning is already on
+    // screen. Release the Publish spinner and stop.
+    if (error instanceof LoadFailedSaveError) {
       EventBus.$emit('save-error', error);
+      return;
+    }
+    // The person cannot edit the page: nothing was written.
+    if (isNoPageEditPermissionError(error)) {
+      EventBus.$emit('save-error', error);
+      showNoPageEditPermissionNotice();
       return;
     }
     console.error('saveOpenApiAndExit failed', error);
@@ -365,7 +367,7 @@ async function initializeMacro() {
     });
   }
 
-  const mountEditorDocument = async () => {
+  const mountEditorDocument = async (mountEl: HTMLElement | null) => {
     if (openApiDocumentHydrated) {
       return;
     }
@@ -378,41 +380,16 @@ async function initializeMacro() {
       target: buildOpenApiEditorTarget(),
     });
 
-    let doc: Diagram | undefined;
-    if (outcome.kind === 'opened') {
-      doc = outcome.document.doc;
-      capturedOrigin = {
-        originalCustomContentId: outcome.document.origin.originalCustomContentId,
-        recoveryPageId: outcome.document.origin.recoveryPageId,
-        recoveredFromOrphan: outcome.document.origin.recoveredFromOrphan,
-      };
-    } else if (outcome.error.indeterminate) {
-      // An id existed but the failure was indeterminate (forbidden/5xx/
-      // malformed on the direct fetch) — content may still exist, just
-      // unverifiable right now. Data-integrity guard: mount NULL_DIAGRAM
-      // with legacyLoadBlocked set so saveToPlatform refuses to persist
-      // over it, instead of silently letting Publish overwrite the real
-      // document with a blank template.
-      doc = { ...NULL_DIAGRAM, legacyLoadBlocked: true };
-      capturedOrigin = { recoveredFromOrphan: false };
-    } else {
-      // A clean, confirmed-absent customContentId (deleted, or nothing ever
-      // existed) with nothing left to recover — self-heals like a brand-new
-      // macro: a fresh save creates a new document, and originalCustomContentId
-      // (the now-dead id) still drives deriveWritebackSignals' macroNeedsRepair
-      // so the macro config gets repointed at the replacement, mirroring
-      // forge-graph-editor.ts's own not-found repair path. That repoint only
-      // happens on submittable surfaces (inserting || configuring) though —
-      // in the in-viewer Edit modal, decideWriteback correctly returns
-      // needsWriteback: false (issue #170's pre-existing gate) and the macro
-      // keeps pointing at the dead id.
-      doc = { ...NULL_DIAGRAM };
-      capturedOrigin = {
-        originalCustomContentId: outcome.error.customContentId,
-        recoveryPageId,
-        recoveredFromOrphan: false,
-      };
-    }
+    // Figma 01.05: a failed outcome (404, 403, 5xx or network) opens as "not
+    // loaded" — warning shown, Publish off, saveToPlatform refuses.
+    const doc: Diagram = openApiEditorDoc(outcome);
+    capturedOrigin = outcome.kind === 'opened'
+      ? {
+          originalCustomContentId: outcome.document.origin.originalCustomContentId,
+          recoveryPageId: outcome.document.origin.recoveryPageId,
+          recoveredFromOrphan: outcome.document.origin.recoveredFromOrphan,
+        }
+      : { recoveredFromOrphan: false };
 
     // Record that a dashboard-edit target actually loaded with content, so
     // saveOpenApiAndExit only pins (forces an in-place update) for a real doc.
@@ -423,7 +400,7 @@ async function initializeMacro() {
     // Swagger renders OpenApiExample for a new macro. Mirror that visible spec
     // (and the OpenAPI type) into Vuex so SyntaxErrorBox/AIRepair does not read
     // an empty code value from the Unknown sentinel diagram.
-    const editorDiagram = createOpenApiEditorState(doc);
+    const editorDiagram = createOpenApiEditorState(doc, isNewOpenApi);
     // Store plain strings before Vuex, Swagger's spec listeners, and React's
     // title synchronization can mutate this same diagram object.
     editorBaseline = captureOpenApiEditorBaseline(editorDiagram);
@@ -433,6 +410,9 @@ async function initializeMacro() {
     // macros must share this initialized object too, otherwise their title is
     // visible in React but absent from the custom-content save payload.
     window.diagram = editorDiagram;
+    // Start the React header and draft saver with the actual document id and
+    // baseline. Swagger's built-in sample is never a version of this document.
+    bootstrapSwaggerUi(mountEl);
 
     // Telemetry: existing macro (customContentId set) loaded with an empty
     // spec. Wipe-precursor signal aligned with the cross-editor event in
@@ -448,13 +428,24 @@ async function initializeMacro() {
 
     // eslint-disable-next-line
     // @ts-ignore
-    window.updateSpec(store.state.diagram.code || OpenApiExample);
+    window.updateSpec(editorDiagram.code);
 
     // Initialize spec listeners for validation and store sync
     window.specListeners = window.specListeners || [];
+    let pastedInput: { text: string; before: string; at: number } | null = null;
+    document.getElementById('swagger-editor')?.addEventListener('paste', (event) => {
+      const paste = event as ClipboardEvent;
+      if (!paste.clipboardData || !(event.target as HTMLElement)?.closest('.ace_editor')) return;
+      pastedInput = { text: paste.clipboardData.getData('text/plain'), before: store.state.diagram.code || '', at: Date.now() };
+    }, true);
     window.specListeners.push((spec: string) => {
       store.dispatch('updateCode2', spec);
-      debouncedValidateOpenApi(spec);
+      openApiValidationRevision++;
+      store.dispatch('updateError', null);
+      debouncedValidateOpenApi(spec, openApiValidationRevision);
+      const paste = pastedInput;
+      pastedInput = null;
+      if (paste && Date.now() - paste.at < 1000 && paste.before !== spec) getRepairSession(store).recordPaste(paste.text);
     });
     store.dispatch('updateError', null);
     store.subscribe((mutation, state) => {
@@ -474,7 +465,7 @@ async function initializeMacro() {
       }).use(store).mount(syntaxErrorBoxContainer);
     }
 
-    mountEditorMcpPromo(isNewOpenApi ? undefined : customContentId);
+    if (!editorDiagram.loadError) mountEditorMcpPromo(isNewOpenApi ? undefined : customContentId);
 
     // Track begin event (create or edit)
     // conf-app: MacroUtil.isCreateNew() reads only extension.config.customContentId
@@ -510,7 +501,7 @@ async function initializeMacro() {
     // Trigger initial validation after a short delay to ensure everything is set up
     setTimeout(() => {
       if (window.specContent) {
-        debouncedValidateOpenApi(window.specContent);
+        debouncedValidateOpenApi(window.specContent, openApiValidationRevision);
       }
     }, 300); // Using 300ms to ensure everything is properly set up
   };
@@ -520,16 +511,14 @@ async function initializeMacro() {
     content: SwaggerForgeEditorShell,
     contentProps: {
       onMountedBootstrap: async () => {
-        bootstrapSwaggerUi(document.getElementById('openapi-bootstrap-root'));
-        await mountEditorDocument();
+        await mountEditorDocument(document.getElementById('openapi-bootstrap-root'));
       },
     },
     macroKind: 'openapi',
     customContentId,
   });
   if (!paywalled) {
-    bootstrapSwaggerUi(document.getElementById('app'));
-    await mountEditorDocument();
+    await mountEditorDocument(document.getElementById('app'));
   }
 }
 

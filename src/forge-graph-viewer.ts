@@ -162,7 +162,7 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
   return { doc, loadError, ...(attribution ? { attribution } : {}) };
 }
 
-function afterLoad(doc: Diagram | undefined) {
+async function backupAfterRender(doc: Diagram) {
   // Rendering is driven by the store (publishLoadedDiagram normalizes legacy
   // compressed graph bodies to plain XML before the store write). Here we only
   // need plain XML for the attachment side-effect below, plus the compressed_*
@@ -170,40 +170,27 @@ function afterLoad(doc: Diagram | undefined) {
   // Snapshot the document the macro actually DISPLAYS. A Board macro's
   // attachment is what Confluence PDF/Word export and page previews consume,
   // so reading graphXml unconditionally exported the stale Diagram document.
-  let graphXml = resolveGraphXml(doc);
-  if (doc?.compressed) {
-    trackEvent('compressed_field_viewer', 'load', 'warning');
-    if (!graphXml?.startsWith('<mxGraphModel')) {
-      graphXml = decompress(doc.graphXml);
-      trackEvent('compressed_content_viewer', 'load', 'warning');
-    }
-  }
-
-  setTimeout(async function () {
-    try {
-      // ZEN-1170 Defect 1: the missing-customContentId case is handled
-      // centrally inside createAttachmentIfContentChanged (Attachment.ts)
-      // — it emits the `missing_custom_content_id` skip telemetry and
-      // returns early. Per-callsite fast paths previously here suppressed
-      // that central event, hiding the highest-volume class of skips.
-      if(globals.apWrapper.isDisplayMode()) {
-        // A PNG with blank labels would stay: the content hash stops a later
-        // upload. Skipping leaves the hash unset, so a later view tries again.
-        if (!(await whenDrawioMathSettled())) {
-          trackEvent('graph_math_not_ready', 'create_attachment', 'warning');
-          return;
-        }
-        await createAttachmentIfContentChanged(graphXml ?? '', 'graph');
-      } else {
-        console.debug("Attachment will not be created as it's not in view mode.");
+  try {
+    let graphXml = resolveGraphXml(doc);
+    if (doc?.compressed) {
+      trackEvent('compressed_field_viewer', 'load', 'warning');
+      if (!graphXml?.startsWith('<mxGraphModel')) {
+        graphXml = decompress(doc.graphXml);
+        trackEvent('compressed_content_viewer', 'load', 'warning');
       }
-    } catch (e) {
-      // Do not re-throw the error
-      console.error("Error when creating attachment", e);
-      trackEvent(serializeError(e), 'create_attachment', 'error');
     }
 
-  }, 1500);
+    // A PNG with blank labels would stay: the content hash stops a later
+    // upload. Skipping leaves the hash unset, so a later view tries again.
+    if (!(await whenDrawioMathSettled())) {
+      trackEvent('graph_math_not_ready', 'create_attachment', 'warning');
+      return;
+    }
+    await createAttachmentIfContentChanged(graphXml ?? '', 'graph');
+  } catch (e) {
+    console.error("Error when creating attachment", e);
+    trackEvent(serializeError(e), 'create_attachment', 'error');
+  }
 }
 
 async function initializeMacro() {
@@ -235,7 +222,7 @@ async function initializeMacro() {
     content: ForgeGraphViewer,
     contentProps: { graphEditorMode },
     loadDiagram,
-    afterLoad,
+    backupAfterRender,
     // Same id `loadDiagram` loads above, pasted-deeplink fallback included. It
     // is also the SWR cache key, so a raw config read here left a pasted graph
     // macro uncached (#561).

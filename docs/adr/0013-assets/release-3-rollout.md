@@ -1,6 +1,6 @@
 # ADR-0013 release 3 — rollout plan for `local-first-sync-enabled`
 
-Status: **step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC; its 24 h check found no stop signal. Step 2 done: Lite production ON since 2026-12-09 07:15:12 UTC** (owner decision, inside the 8-hour window after a Lite release; §8). Watch Lite for 48 h (§3); no Lite release before 2026-12-09 15:15 UTC. Full stays OFF. Record: §8.
+Status: **Step 1 done: Diagramly production ON since 2026-12-07 00:55:36 UTC. Step 2 done: Lite production ON since 2026-12-09 07:15:12 UTC. Step 3 done: Full production ON since 2026-12-14 00:42:27.714 UTC.** The Diagramly and Lite watches found no stop signal. Watch Full (§3). No Full release before 2026-12-14 08:42:27.714 UTC. Record: §8.
 
 Code: #1434 (`38d7d51e5`, merged 2026-12-05). What the flag gates and what ships ungated: ADR-0013 §5.8 and the #1434 PR body ("Rollout order"); #1447 (`b1a594516`) moved every release-3 UX change behind the flag. Failure copy: ADR-0013 §5.9, #1453.
 
@@ -228,3 +228,49 @@ Harness note: three author views between 07:24 and 07:40 neither showed the icon
 Stop line for `save_failed`: more than 84 in 7 days (> 2× baseline). For creates + saves, compare each day with the same weekday above (> 20 % drop = stop and look). On project day 12-09 up to 07:41 UTC (query time), external Lite had 0 `save_failed`, 0 `diagram_sync_*`, 0 `local_copy_write_failed`, 0 `diagram_draft_key_lookup_failed`; creates were flowing (28 in the 07 UTC hour).
 
 **Next:** 48 h watch (§3) until 2026-12-11 07:15 UTC. Full (step 3) after that, with its own preconditions.
+
+### Step 3: Full, production ON (2026-12-14)
+
+**Change:** Developer Console, Full app, `local-first-sync-enabled`, rule `Everyone`. Enabled the production chip and selected Update as support@zenuml.com. Forge API history records `UPDATED` at **2026-12-14T00:42:27.714Z** and shows the rule's applied environments changed from development and staging to development, staging and production. Reloading the detail page showed all three chips checked. [Before](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/01-before-production-off.png) · [After reload](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/02-after-reload-production-on.png) · [Activity](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/03-activity.png)
+
+**Preconditions, checked 2026-12-14 00:39–00:42 UTC**
+
+| # | Result |
+|---|---|
+| P1 | **100% (360 of 360 weighted external views)** on `v2026.12.122052-full` (`d2b98c084`), which contains `38d7d51e5`. Mixpanel `macro_viewed`, `product_type = full`, 2026-12-13 00:41:35 to 2026-12-14 00:41:35 UTC. Raw Export has no computed `event_weight`. Applied the same weight as the saved property, `1 / sample_rate` with a default of 1. All 360 external rows had weight 1. Supplemental weekend check from `forge install list`: all 131 production installs on latest major 2, Up-to-date. |
+| P2 | Full staging validation with the flag ON, build `38d7d51e5`: 97 passed, 22 skipped, 0 flaky, 0 failed (§7). [Run 47556239545](https://github.com/ZenUml/conf-app/actions/runs/47556239545) |
+| P3 | Reviewed the §7 Full staging recordings for the forced failure and retry, other account, graph editor, conflict and E1 cases. [Full staging recordings](https://github.com/ZenUml/conf-app/tree/713d6b93858adb85177db7bcd31abe25e21266c8/adr-0013-release3/video) |
+| P4 | Applies to Lite only. |
+| P5 | **100%**, same view check as P1. The serving tag contains the #1453 merge commit `dd80748c1`. |
+| Lite watch | 4.7 days since step 2 with no stop signal, as recorded on division item 112 on 2026-12-14. |
+| Eight-hour separation | The last published Full release was `v2026.12.122052-full`, published 2026-12-12 21:43:36 UTC, about 27 hours before the switch. [Published release](https://github.com/ZenUml/conf-app/releases/tag/v2026.12.122052-full) |
+| One flag change per day | The Full Console listed five flags. Forge API histories for all five showed no changes on December 13 or 14 UTC before this switch. A follow-up audit of 25 keys from the code and remote branches also found no other change. The latest prior Full flag change was `diagram-comments-enabled` on 2026-12-09 18:10:43.933 UTC. |
+
+**Production verification**, 2026-12-14, internal `zenuml.atlassian.net` Full install. Headless Playwright with the E2E Mixpanel interception. The editor and viewer used the deployed Full bundle from `v2026.12.122052-full`. The forced failure used the `create404` and page probe override from [the recording procedure](forced-failure-recording.md). [Evidence bundle](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/README.md)
+
+| Run | Result | Recording |
+|---|---|---|
+| Normal Publish | Editor closed, Confluence returned 201, and the saved macro config carried `draftKey` and `customContentId`. | [MP4](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/normal-publish.mp4) |
+| Forced failure | Editor closed after the retries. The author saw the cloud icon in state `not_synced` and the “Not synced yet” tooltip. The saved macro config carried `draftKey` without `customContentId`, and the browser held exactly one local copy for that key. | [MP4](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/forced-failure-and-retry.mp4) · [Tooltip](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/not-synced.png) |
+| Author view after retry interval | The next author view triggered background sync. Confluence returned 201 at 00:52:22 UTC. The cloud icon disappeared and the local copy cleared. | [MP4](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/forced-failure-and-retry.mp4) · [Synced](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/after-retry.png) |
+| Cleanup | Both published test pages were trashed and purged, and final GETs returned 404. A setup-only draft was also deleted and returned 404. | [Run record](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/README.md) |
+
+**Baseline for §3 (Full), at the switch.** Mixpanel project `3373228`, `product_type = full`, Raw Export deduplicated by `$insert_id`. The last seven complete project days were December 7–13 (UTC+11), from December 6 at 13:00 UTC to December 13 at 13:00 UTC. Read the event counts directly. Full historically sees about one `save_failed` a week. Any external `local_copy_write_failed` or a cluster of `save_failed` means stop and look. Compare daily creates and saves against the same weekday in the baseline. [Daily counts](https://github.com/ZenUml/conf-app/blob/e6be20ba0c1d2fe72a2082e91e0deb6e20909841/adr-0013-release3/prod-full/baseline.txt)
+
+| Event | External, 7 days | Internal, 7 days |
+|---|---:|---:|
+| `save_failed` | 0 | 3 |
+| `diagram_sync_deferred` | 0 | 2 |
+| `diagram_sync_started` | 0 | 2 |
+| `diagram_sync_succeeded` | 0 | 0 |
+| `diagram_sync_failed` | 0 | 2 |
+| `diagram_sync_conflict_detected` | 0 | 0 |
+| `diagram_sync_superseded` | 0 | 0 |
+| `diagram_sync_conflict_resolved` | 0 | 0 |
+| `diagram_draft_key_bound` | 0 | 0 |
+| `diagram_draft_key_lookup_failed` | 0 | 0 |
+| `local_copy_write_failed` | 0 | 0 |
+| `macro_create_succeeded` | 238 | 6 |
+| `macro_save_succeeded` | 190 | 15 |
+
+**Next:** Watch Full against §3. No Full release before **2026-12-14 08:42:27.714 UTC**.

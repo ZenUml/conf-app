@@ -134,30 +134,15 @@ export async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
   return { doc, loadError, ...(attribution ? { attribution } : {}) };
 }
 
-function afterLoad(doc: Diagram | undefined) {
-  setTimeout(async function () {
-    try {
-      if(globals.apWrapper.isDisplayMode()) {
-        // Select the body by the doc's OWN diagramType. The old
-        // `code || graphXml || mermaidCode` chain never looked at
-        // plantUmlCode, so a plantuml doc converted from the default
-        // sequence template shipped its leftover ZenUML `code` labeled
-        // 'plantuml' — feeding capturePng a doomed PlantUML-server fetch
-        // (400) and hashing/iTXt-embedding the wrong source.
-        const content = doc?.diagramType
-          ? getDiagramData(doc)
-          : (doc?.code || doc?.graphXml || doc?.mermaidCode || '');
-        await createAttachmentIfContentChanged(content, doc?.diagramType ?? 'embed');
-      } else {
-        console.debug("Attachment will not be created as it's not in view mode.");
-      }
-    } catch (e) {
-      // Do not re-throw the error
-      console.error("Error when creating attachment", e);
-      trackEvent(serializeError(e), 'create_attachment', 'error');
-    }
-
-  }, 1500);
+async function backupAfterRender(doc: Diagram) {
+  try {
+    // The document's own type selects its source, including the PlantUML
+    // raster path. A successful render of this source is confirmed by bootstrap.
+    await createAttachmentIfContentChanged(getDiagramData(doc), doc.diagramType);
+  } catch (e) {
+    console.error("Error when creating attachment", e);
+    trackEvent(serializeError(e), 'create_attachment', 'error');
+  }
 }
 
 
@@ -192,7 +177,7 @@ async function initializeMacro() {
     macroKind: 'embed',
     content: ForgeEmbedViewer,
     loadDiagram,
-    afterLoad,
+    backupAfterRender,
     resolveContentId: resolveEmbedContentId,
     onError: (error) => {
       console.error('Error loading embed viewer', error);

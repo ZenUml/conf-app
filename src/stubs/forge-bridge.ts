@@ -48,7 +48,7 @@ export const stubResponses: {
    * Lets a story drive a component that pages through Confluence REST (the
    * Plan and usage "Where diagrams are used" list) with realistic data.
    */
-  confluence: Array<{ match: string; status?: number; body: any }>
+  confluence: Array<{ match: string; status?: number; body: any; delayMs?: number }>
 } = { users: {}, remote: [], confluence: [] }
 
 export function resetStubResponses(): void {
@@ -60,6 +60,7 @@ export function resetStubResponses(): void {
 export const requestConfluence = async (url: string, _opts?: any) => {
   const stubbed = stubResponses.confluence.find((r) => url.includes(r.match))
   if (stubbed) {
+    if (stubbed.delayMs) await new Promise((resolve) => setTimeout(resolve, stubbed.delayMs))
     return new Response(JSON.stringify(stubbed.body), {
       status: stubbed.status ?? 200,
       headers: { 'content-type': 'application/json' },

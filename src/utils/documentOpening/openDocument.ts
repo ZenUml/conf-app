@@ -59,10 +59,9 @@ export async function openDocument(opts: OpenDocumentOptions): Promise<OpenOutco
       };
     }
     // A clean, confirmed-absent primary fetch (directFetchStatus === 'not_found',
-    // or no id was ever resolved at all) is CONFIRMED GONE, not ambiguous —
-    // mirrors forge-graph-editor.ts's own distinction between a clean not-found
-    // (savable, self-heals) and an indeterminate failure (forbidden/5xx/
-    // malformed — content may still exist, just unverifiable right now).
+    // or no id was ever resolved at all) is CONFIRMED GONE; forbidden/5xx/
+    // malformed is indeterminate (content may still exist). Viewers word the
+    // two differently; the editor treats both as "not loaded" (Figma 01.05).
     return {
       kind: 'failed',
       error: {

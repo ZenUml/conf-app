@@ -120,8 +120,20 @@ export function countryOf(request: Request): string | undefined {
  * and User-Agent `CensysInspect/…`. Server-side and best effort: a scanner
  * that names itself like a real client is not caught. Separate from
  * `internal_probe`, which says a call is ours.
+ *
+ * Also MCP directory crawlers and readiness checkers: automated, not people
+ * using the tools. Each name below was seen at render `initialize` in
+ * December 2026; they are matched by name only, exactly as sent.
  */
-const BOT_CLIENT_NAMES: readonly RegExp[] = [/^internet-census-mcp-scanner$/i];
+const BOT_CLIENT_NAMES: readonly RegExp[] = [
+  /^internet-census-mcp-scanner$/i,
+  /^agent-index$/i,
+  /^agentready-probe$/i,
+  /^nagent-readiness$/i,
+  /^openapps-schema-probe$/i,
+  /^pluginfast-mcp-directory$/i,
+  /^Kitporter catalog research$/i,
+];
 const BOT_USER_AGENTS: readonly RegExp[] = [/CensysInspect/i];
 
 /** `is_bot`: the request comes from a known scanner. */

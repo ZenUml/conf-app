@@ -190,7 +190,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import yaml from 'js-yaml'
 import globals from '@/model/globals'
-import { openModal, openUrl } from '@/model/globals/forgeGlobal'
+import forgeGlobal, { openModal, openUrl } from '@/model/globals/forgeGlobal'
+import { assertCanEditPageForWrite } from '@/features/titleDraft/canEdit'
 import { isSavedClose } from '@/utils/editorClosePayload'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import { fetchPageMetaBulk, type PageMeta } from '@/model/asyncapi/fetchPageMetaBulk'
@@ -723,6 +724,8 @@ async function confirmDelete(doc: AsyncApiDoc) {
     }
     if (existing.pageId) putBody.pageId = existing.pageId
     else if (existing.spaceId) putBody.spaceId = existing.spaceId
+    // #1604: the same page edit check as every other diagram write.
+    await assertCanEditPageForWrite((existing as any).pageId ?? (existing as any).blogPostId, forgeGlobal.forgeContext?.accountId)
     const putResp = await requestConfluence(`/wiki/api/v2/custom-content/${doc.contentId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

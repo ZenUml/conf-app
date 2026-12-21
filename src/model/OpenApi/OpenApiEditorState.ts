@@ -1,6 +1,8 @@
 import yaml from 'js-yaml';
 import { DataSource, Diagram, DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import OpenApiExample from '@/model/OpenApi/OpenApiExample';
+import type { OpenOutcome } from '@/utils/documentOpening/types';
+import { mapOpenErrorToLoadError } from '@/utils/viewerLoadOutcome';
 
 /**
  * Build the Vuex diagram state used by the Swagger editor.
@@ -9,12 +11,27 @@ import OpenApiExample from '@/model/OpenApi/OpenApiExample';
  * OpenApiExample. Keep that visible spec and its type in Vuex as well so
  * consumers such as SyntaxErrorBox/AIRepair read the actual editor content.
  */
-export function createOpenApiEditorState(doc?: Diagram): Diagram {
+export function createOpenApiEditorState(doc?: Diagram, isNew = !doc?.id): Diagram {
+  const source = doc?.code ?? '';
   return {
     ...(doc ?? NULL_DIAGRAM),
     diagramType: DiagramType.OpenApi,
-    code: doc?.code || OpenApiExample,
+    // Figma 01.05: a saved document that did not load is not a new macro, so
+    // it gets no example spec.
+    code: doc?.loadError ? '' : (isNew && !source ? OpenApiExample : source),
   };
+}
+
+/**
+ * The editor's document for an openDocument outcome. The editor target opens a
+ * new macro as a default doc, so `failed` always means a saved document could
+ * not be loaded (404, 403, 5xx or network). Figma 01.05: it opens as "not
+ * loaded" — loadError set, so the warning shows and saveToPlatform refuses.
+ * A confirmed 404 used to self-heal by saving a new document; no longer.
+ */
+export function openApiEditorDoc(outcome: OpenOutcome): Diagram {
+  if (outcome.kind === 'opened') return outcome.document.doc;
+  return { ...NULL_DIAGRAM, loadError: mapOpenErrorToLoadError(outcome.error) };
 }
 
 /**
@@ -43,7 +60,7 @@ export interface OpenApiEditorBaseline {
  * preserving empty strings and whitespace; if there is no string title it
  * leaves the loaded diagram title alone.
  */
-export function captureOpenApiEditorBaseline(diagram: Diagram): OpenApiEditorBaseline {
+export function captureOpenApiEditorBaseline(diagram: Pick<Diagram, 'code' | 'title'>): OpenApiEditorBaseline {
   const code = diagram.code ?? '';
   let title = diagram.title ?? '';
 

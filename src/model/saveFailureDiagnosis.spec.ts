@@ -564,3 +564,13 @@ describe('classifyPublishFailure', () => {
     expect(classifyPublishFailure(err)).toBe(expected);
   });
 });
+
+describe('diagnoseSaveFailure: no page edit permission (#1604)', () => {
+  it('returns the plain message without probing', async () => {
+    const { NoPageEditPermissionError, NO_PAGE_EDIT_PERMISSION_MESSAGE } = await import('@/features/titleDraft/canEdit');
+    const prober = { diagnoseCreateNotFound: vi.fn() };
+    expect(await diagnoseSaveFailure(new NoPageEditPermissionError(), { surface: 'byline', macro_type: 'sequence' } as any, prober as any))
+      .toBe(NO_PAGE_EDIT_PERMISSION_MESSAGE);
+    expect(prober.diagnoseCreateNotFound).not.toHaveBeenCalled();
+  });
+});

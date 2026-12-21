@@ -38,6 +38,7 @@ vi.mock('@/model/globals/forgeGlobal', () => {
 vi.mock('@/model/ContentProvider/Persistence', () => ({
   saveToPlatform: h.saveToPlatform,
   LegacyLoadBlockedSaveError: class extends Error {},
+  LoadFailedSaveError: class extends Error {},
 }));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryPageEditorPaywall: vi.fn(async () => false) }));
@@ -88,6 +89,19 @@ describe('Graph editor: Publish after a failed content write', { timeout: 30_000
     expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
     expect(h.view.submit).not.toHaveBeenCalled();
     expect(h.emit).toHaveBeenCalledWith('save-refused');
+    expect(h.emit).not.toHaveBeenCalledWith('save-failed-transient');
+    expect(copies()).toEqual([]);
+  });
+
+  it.each([true, false])('no page edit permission (local-first %s): editor open, plain message, nothing kept or committed', async (flagOn) => {
+    h.flagOn = flagOn;
+    const { NoPageEditPermissionError, NO_PAGE_EDIT_PERMISSION_MESSAGE } = await import('@/features/titleDraft/canEdit');
+    h.saveToPlatform.mockRejectedValue(new NoPageEditPermissionError());
+    const save = await saveGraphAndExit();
+    expect(await save({ graphXml: '<mxGraphModel/>' })).toBe(false);
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: NO_PAGE_EDIT_PERMISSION_MESSAGE }));
+    expect(h.emit).not.toHaveBeenCalledWith('save-refused');
     expect(h.emit).not.toHaveBeenCalledWith('save-failed-transient');
     expect(copies()).toEqual([]);
   });

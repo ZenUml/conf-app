@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { decidePageBanner, handlePageBannerRoute, maybeHandleTargetedSurvey } from './pageBanner'
+import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
+import globals from '@/model/globals'
+import { callRemote } from '@/utils/requestUtil'
 import { shouldShowPaywallBanner, deriveWarningBannerIdentity } from '@/utils/paywall/warningBanner'
 import { isCurrentUserSpaceAdmin } from '@/utils/paywall/spaceAdminProbe'
 import { isCsatPendingFresh, isCsatSuppressed } from '@/utils/csat'
@@ -21,6 +23,8 @@ vi.mock('@/model/globals', () => ({
 }))
 vi.mock('@/components/UpgradePrompt/PaywallWarningBanner.vue', () => ({ default: { name: 'PaywallBanner' } }))
 vi.mock('@/components/CSAT/CsatBanner.vue', () => ({ default: { name: 'CsatBanner' } }))
+vi.mock('@/model/globals/forgeGlobal', () => ({ default: { forgeContext: { accountId: 'viewer', cloudId: 'site' } } }))
+vi.mock('@/utils/requestUtil', () => ({ callRemote: vi.fn() }))
 vi.mock('@/components/Byline/UnplacedDiagramsBanner.vue', () => ({ default: { name: 'UnplacedBanner' } }))
 vi.mock('@/components/WhatsNew/WhatsNewBanner.vue', () => ({ default: { name: 'WhatsNewBanner' } }))
 vi.mock('@/utils/whatsNew/state', () => ({ whatsNewCandidate: vi.fn() }))
@@ -68,6 +72,77 @@ beforeEach(() => {
   whatsNew.mockReturnValue(null)
   insertHint.mockReturnValue(false)
 })
+
+describe('return CSAT banner', () => {
+  const remote = vi.mocked(callRemote);
+  const initialize = vi.mocked(globals.apWrapper.initializeContext);
+  const candidate = { reference: 'CSF-0123456789AB', product: 'lite', replyId: 2, preview: 'We fixed it.' };
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    mountSpy.mockReset();
+    initialize.mockReset().mockResolvedValue(undefined);
+    remote.mockReset().mockResolvedValue({ pending: false });
+  });
+
+  it('mounts the claimed reply ahead of the rating with only GET and PUT', async () => {
+    remote.mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ followup: candidate });
+
+    expect(await maybeHandleCsatReply('csat')).toBe(true);
+    expect(createdWith).toEqual({ replyNotice: candidate });
+    expect(mountSpy).toHaveBeenCalledOnce();
+    expect(remote.mock.calls.map(([, method]) => method)).toEqual(['GET', 'PUT']);
+  });
+
+  it('does not consume the return prompt ahead of a higher-priority banner', async () => {
+    expect(await maybeHandleCsatReply('team-share')).toBe(false);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it('leaves the slot available when there is no return prompt', async () => {
+    expect(await maybeHandleCsatReply('none')).toBe(false);
+    expect(mountSpy).not.toHaveBeenCalled();
+  });
+
+  it('leaves the slot available at the deadline when the claim request hangs', async () => {
+    vi.useFakeTimers();
+    try {
+      let finishPut!: (response: unknown) => void;
+      const put = new Promise(resolve => { finishPut = resolve; });
+      remote.mockResolvedValueOnce({ pending: true }).mockReturnValueOnce(put);
+      const claim = maybeHandleCsatReply('csat');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(remote).toHaveBeenCalledWith('/api/csat-followup', 'PUT', {});
+      const stillWaiting = Symbol('claim still pending');
+      expect(await Promise.race([claim, Promise.resolve(stillWaiting)])).toBe(false);
+      finishPut({ followup: candidate });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mountSpy).not.toHaveBeenCalled();
+      expect(remote).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the server reject a reply resolved while the banner initializes', async () => {
+    let resolved = false;
+    initialize.mockImplementationOnce(async () => { resolved = true; });
+    remote.mockImplementation(async (_url, method) =>
+      method === 'GET' ? { pending: true } : { followup: resolved ? null : candidate });
+    expect(await maybeHandleCsatReply('csat')).toBe(false);
+    expect(mountSpy).not.toHaveBeenCalled();
+  });
+
+  it('skips mounting the claimed reply when navigation removes the banner container', async () => {
+    remote.mockResolvedValueOnce({ pending: true }).mockImplementationOnce(async () => {
+      document.getElementById('app')?.remove();
+      return { followup: candidate };
+    });
+    expect(await maybeHandleCsatReply('csat')).toBe(false);
+    expect(mountSpy).not.toHaveBeenCalled();
+    expect(remote).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('decidePageBanner — insert hint', () => {
   beforeEach(() => {

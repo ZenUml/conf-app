@@ -36,6 +36,15 @@ test.describe('ZenUML Syntax Error Detection', { tag: ['@test:sequence-syntax', 
       await testBase.verifyErrorVisible();
     });
 
+    await test.step('Show feedback only while the error bar is minimized', async () => {
+      const frame = editorPage.getMacroEditorFrame();
+      const feedback = frame.getByTestId('feedback-trigger');
+      await frame.getByRole('button', { name: 'Minimize error bar' }).click();
+      await expect(feedback).toBeVisible();
+      await frame.getByRole('button', { name: 'Show error details' }).click();
+      await expect(feedback).toBeHidden();
+    });
+
     await test.step('Correct the syntax', async () => {
       const validCode = `A.method()`;
       await testBase.enterCodeInEditor(validCode);

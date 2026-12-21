@@ -61,6 +61,8 @@ interface FakeSite {
   contentTypes?: Map<string, string>;
   /** Statuses to force, by "METHOD path-fragment". */
   force?: Record<string, number>;
+  /** What the caller may do on page-1 (GET /pages/page-1/operations); defaults to read + update. */
+  pageOperations?: string[];
 }
 
 function fakeAtlassian(site: FakeSite) {
@@ -99,6 +101,9 @@ function fakeAtlassian(site: FakeSite) {
           },
         ],
       });
+    }
+    if (url.includes('/pages/page-1/operations')) {
+      return json(200, { operations: (site.pageOperations ?? ['read', 'update']).map((operation) => ({ operation, targetType: 'page' })) });
     }
     if (url.includes('/pages/page-1/custom-content')) {
       return json(200, { results: [] });
@@ -508,6 +513,42 @@ describe('source field per diagram type', () => {
   });
 });
 
+describe('page edit permission (#1604)', () => {
+  it('update_diagram refuses a user who cannot edit the page, writing nothing', async () => {
+    const site = emptyPage();
+    site.pageOperations = ['read'];
+    const { ctx, writes } = await contextFor(site);
+    await expect(
+      callHeadlessTool('update_diagram', { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.x()` }, ctx),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(writes).toHaveLength(0);
+    expect(site.contentVersion.get('cc-1')).toBe(3);
+  }, GUARD_TIMEOUT_MS);
+
+  it('create_diagram refuses a user who cannot edit the page, creating nothing', async () => {
+    const site = emptyPage();
+    site.pageOperations = ['read'];
+    const { ctx, writes } = await contextFor(site);
+    await expect(
+      callHeadlessTool('create_diagram', { cloudId: CLOUD, pageId: 'page-1', type: 'Sequence', dsl: 'A.b()', title: 'Login' }, ctx),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(writes).toHaveLength(0);
+    expect(site.content.has('new-1')).toBe(false);
+  });
+
+  it('writes as before when the permission read fails (unknown is not a refusal)', async () => {
+    const site = emptyPage();
+    site.force = { 'GET /pages/page-1/operations': 500 };
+    const { ctx } = await contextFor(site);
+    const out = (await callHeadlessTool(
+      'update_diagram',
+      { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.extra()` },
+      ctx,
+    )) as { result: string };
+    expect(out.result).toBe('updated');
+  }, GUARD_TIMEOUT_MS);
+});
+
 describe('create_diagram', () => {
   it('stores the diagram, appends one macro, and publishes one page version', async () => {
     const site = emptyPage();
@@ -745,6 +786,41 @@ describe('write analytics', () => {
     expect(events[0].properties.macro_type).toBe('sequence');
     expect(toolCalls[0].properties.macro_type).toBe('sequence');
   }, GUARD_TIMEOUT_MS);
+
+  // The pairs editing:external-agent and create-diagram:external-agent,
+  // through the MCP endpoint an agent calls (IMPACT-MAP F02).
+  describe('page edit permission through the MCP endpoint (#1604)', () => {
+    const update = { name: 'update_diagram', arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl: `${CURRENT_DSL}\nB.x()` } };
+    const create = { name: 'create_diagram', arguments: { cloudId: CLOUD, pageId: 'page-1', type: 'Sequence', dsl: 'A.b()' } };
+    const under = { confluence_plugin_features: { get: async () => ({ spaces: { DESIGN: { total: 3 } } }) } };
+
+    it.each([['update_diagram', update], ['create_diagram', create]] as const)(
+      '%s answers a reader with an error and writes nothing',
+      async (_name, call) => {
+        const site = emptyPage();
+        site.pageOperations = ['read'];
+        const { res } = await rpcCreate(site, under, call);
+        const body = await res.json() as any;
+        expect(body.error).toMatchObject({ code: -32003, data: { code: 'forbidden' } });
+        expect(body.error.message).toMatch(/permission to edit the page/);
+        expect(site.contentVersion.get('cc-1')).toBe(3);
+        expect(site.content.has('new-1')).toBe(false);
+      },
+      GUARD_TIMEOUT_MS,
+    );
+
+    it.each([['update_diagram', update, 'updated'], ['create_diagram', create, 'added']] as const)(
+      '%s writes for an editor',
+      async (_name, call, result) => {
+        const site = emptyPage();
+        const { res } = await rpcCreate(site, under, call);
+        const body = await res.json() as any;
+        expect(body.error).toBeUndefined();
+        expect(JSON.parse(body.result.content[0].text).result).toBe(result);
+      },
+      GUARD_TIMEOUT_MS,
+    );
+  });
 
   it('says a refusal was suspected data loss, on both events', async () => {
     const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {

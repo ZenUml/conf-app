@@ -4,6 +4,7 @@ import {
   endEditJourney,
   continueEditJourney,
   setEditJourneyMeta,
+  noteDocumentReview,
   getEditJourneyId,
   endEditJourneyBeforeCommit,
 } from "@/utils/journeyTracking";
@@ -66,6 +67,37 @@ describe("macro_authoring_ended", () => {
   it("reports nothing when no journey is open", () => {
     endEditJourney("cancelled");
     expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
+  it("counts an eligible unreviewed edit even when it never publishes", () => {
+    startEditJourney("m", "macro");
+    noteDocumentReview("available", "mermaid");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(trackAnalyticsEventBeforeUnload).toHaveBeenCalledWith("macro_authoring_ended",
+      expect.objectContaining({ authoring_outcome: "window_close", operation_mode: "edit",
+        macro_type: "mermaid", diff_review_used: false, diff_discarded: false }));
+  });
+
+  it("retains review and successful discard across later edits but never across journeys", () => {
+    continueEditJourney("api-journey", "m");
+    noteDocumentReview("available", "openapi");
+    noteDocumentReview("opened", "openapi");
+    noteDocumentReview("discarded", "openapi");
+    noteDocumentReview("available", "openapi");
+    endEditJourney("saved");
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith("macro_authoring_ended",
+      expect.objectContaining({ journey_id: "api-journey", macro_type: "openapi", authoring_outcome: "saved",
+        diff_review_used: true, diff_discarded: true }));
+
+    startEditJourney("other", "dialog");
+    endEditJourney("cancelled");
+    startEditJourney("new", "macro", { operationMode: "create" });
+    noteDocumentReview("available", "sequence");
+    endEditJourney("saved");
+    for (const [, props] of vi.mocked(trackAnalyticsEvent).mock.calls.slice(1)) {
+      expect(props).not.toHaveProperty("diff_review_used");
+      expect(props).not.toHaveProperty("diff_discarded");
+    }
   });
 
   it("picks up meta resolved after the journey started", () => {

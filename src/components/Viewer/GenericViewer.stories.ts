@@ -7,6 +7,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import mixpanel from '@/utils/analytics/mixpanelClient'
 import GenericViewer from './GenericViewer.vue'
 import GraphPageNav from './GraphPageNav.vue'
+import DiagramViewportToolbar from './DiagramViewportToolbar.vue'
 import DiagramPortal from '@/components/DiagramPortal.vue'
 import Sequence from '@/components/Sequence.vue'
 import Mermaid from '@/components/Mermaid.vue'
@@ -22,7 +23,6 @@ import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadM
 import { __resetEditGateCache } from '@/utils/guardEditClick'
 import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
 import { PI_MAGIC_SYNTHETIC_ARTIFACT, PI_MAGIC_SYNTHETIC_SOURCE } from './fixtures/piMagicSynthetic'
-import { MCP_BUTTON_LABEL, MCP_BUTTON_VARIANT_OVERRIDE_KEY, type McpButtonVariant } from '@/composables/agentLink/mcpButtonExperiment'
 
 // Header.stories.ts's `{ template: '<story/>', app: (app) => app.use(store) }`
 // decorator idiom does NOT install the plugin on @storybook/vue3-vite 10.4's
@@ -268,8 +268,6 @@ function configureStory(options: {
   accountId?: string
 } = {}) {
   resetStubResponses()
-  // Each story picks its own Connect MCP button-test arm (or the hashed default).
-  try { localStorage.removeItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY) } catch { /* storage blocked */ }
   stubForge(options.moduleKey, options.customContentId, options.accountId)
   if (options.fullscreenMode) {
     // isFullscreenMode reads window.forgeGlobal.forgeContext.extension.modal
@@ -1074,23 +1072,21 @@ export const ConnectMcpAsyncApi = connectMcpStory(DiagramType.AsyncApi, 'Order e
 export const ConnectMcpMarkdown = connectMcpStory(DiagramType.Markdown, 'Release notes', 'Markdown document')
 
 /**
- * The Connect MCP button test (mcpButtonExperiment.ts), seen at rest — no
- * hover. Control: labelled "MCP" and hidden until hover, like before. The
- * outcome_label arm: labelled "Use with AI", and visible at rest for someone
- * who can edit the diagram; a reader still gets the hover header.
+ * The Connect MCP button at rest — no hover. Labelled "Use with AI" for
+ * everyone since the 2026-11 button test ended (2026-12-12); visible at rest
+ * for someone who can edit the page, hidden until hover for a reader.
  */
-function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: string): Story {
+function connectMcpAtRestStory(canEdit: boolean, name: string): Story {
   return {
     name,
     decorators: [
       () => {
         configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', mermaidCode: SAMPLE_MERMAID })
         try {
-          localStorage.setItem(MCP_BUTTON_VARIANT_OVERRIDE_KEY, variant)
           // The pin's permission answer is cached per page and account; start fresh.
-          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
         } catch { /* storage blocked */ }
-        // The treatment arm asks Confluence whether this person can edit the page.
+        // The pin asks Confluence whether this person can edit the page.
         stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
         return { template: '<story />' }
       },
@@ -1099,17 +1095,113 @@ function connectMcpTestStory(variant: McpButtonVariant, canEdit: boolean, name: 
     play: async () => {
       const canvas = within(document.body)
       const btn = await canvas.findByTestId('connect-mcp-btn')
-      await expect(btn).toHaveAttribute('data-mcp-variant', variant)
-      await expect(btn).toHaveTextContent(MCP_BUTTON_LABEL[variant])
-      const pinned = variant === 'outcome_label' && canEdit
-      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(pinned ? '1' : '0'))
+      await expect(btn).not.toHaveAttribute('data-mcp-variant')
+      await expect(btn).toHaveTextContent('Use with AI')
+      await waitFor(() => expect(getComputedStyle(btn).opacity).toBe(canEdit ? '1' : '0'))
     },
   }
 }
 
-export const ConnectMcpTestControl = connectMcpTestStory('control', true, 'Connect MCP test — control, at rest')
-export const ConnectMcpTestOutcomeEditor = connectMcpTestStory('outcome_label', true, 'Connect MCP test — "Use with AI", editor at rest')
-export const ConnectMcpTestOutcomeReader = connectMcpTestStory('outcome_label', false, 'Connect MCP test — "Use with AI", reader at rest')
+export const ConnectMcpEditorAtRest = connectMcpAtRestStory(true, 'Connect MCP — "Use with AI", editor at rest')
+export const ConnectMcpReaderAtRest = connectMcpAtRestStory(false, 'Connect MCP — "Use with AI", reader at rest')
+
+// ---------------------------------------------------------------------------
+// Page edit permission — Edit follows Confluence's answer for the page
+// ---------------------------------------------------------------------------
+
+/**
+ * Edit is offered only to someone who can edit the page (canEdit.ts). A "no"
+ * removes it from the row and from More; a failed check keeps it, so a real
+ * editor never loses Edit to a network error. Each story uses its own
+ * account, because the answer is cached per page and account.
+ */
+function pageEditPermissionStory(name: string, accountId: string, answer: { status?: number; body: any }, editShown: boolean): Story {
+  return {
+    name,
+    decorators: [
+      () => {
+        configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
+        try {
+          for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+        } catch { /* storage blocked */ }
+        stubResponses.confluence.push({ match: '/permission/check', ...answer })
+        return { template: '<story />' }
+      },
+    ],
+    render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+    play: async () => {
+      await revealHeader()
+      const canvas = within(document.body)
+      await canvas.findByRole('button', { name: 'Fullscreen' })
+      // Give the permission answer time to land before asserting either way.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      if (editShown) await expect(canvas.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+      else await expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    },
+  }
+}
+
+export const PageEditPermissionEditor = pageEditPermissionStory(
+  'Page edit permission — can edit the page: Edit shown', 'storybook-page-editor', { body: { hasPermission: true } }, true)
+export const PageEditPermissionReader = pageEditPermissionStory(
+  'Page edit permission — cannot edit the page: no Edit', 'storybook-page-reader', { body: { hasPermission: false } }, false)
+export const PageEditPermissionCheckFailed = pageEditPermissionStory(
+  'Page edit permission — check failed: Edit shown', 'storybook-page-check-failed', { status: 503, body: {} }, true)
+
+/**
+ * Every page load asks once, also with a "yes" cached from an earlier load:
+ * the cached "yes" shows Edit at once, then this load's "no" removes it.
+ */
+export const PageEditPermissionCachedYesThenNo: Story = {
+  name: 'Page edit permission — cached "yes", fresh "no": Edit shown, then removed',
+  decorators: [
+    () => {
+      const accountId = 'storybook-page-revoked'
+      configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId })
+      try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+        // A "yes" cached by an earlier page load (load: 0 is not this load).
+        localStorage.setItem(`zenuml.canEditPage:storybook-page:${accountId}`, JSON.stringify({ v: 'yes', at: Date.now() - 60_000, load: 0 }))
+      } catch { /* storage blocked */ }
+      stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false }, delayMs: 1_200 })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+  play: async () => {
+    await revealHeader()
+    const canvas = within(document.body)
+    await expect(await canvas.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(), { timeout: 4_000 })
+  },
+}
+
+/**
+ * A slow check and nothing cached: after the 1.5 s hold Edit is shown, but a
+ * click while the answer is pending waits for it. Here the answer is "no", so
+ * the editor does not open and Edit is removed.
+ */
+export const PageEditPermissionPendingClickReader: Story = {
+  name: 'Page edit permission — slow check, click waits: "no" removes Edit',
+  decorators: [
+    () => {
+      configureStory({ diagramType: DiagramType.Sequence, title: 'Login flow', code: SAMPLE_SEQUENCE, accountId: 'storybook-page-slow-reader' })
+      try {
+        for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+      } catch { /* storage blocked */ }
+      stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false }, delayMs: 4_000 })
+      return { template: '<story />' }
+    },
+  ],
+  render: (args: Args) => renderViewer(args, 'Sequence diagram preview'),
+  play: async () => {
+    await revealHeader()
+    const canvas = within(document.body)
+    const edit = await canvas.findByRole('button', { name: 'Edit' }, { timeout: 3_000 })
+    await userEvent.click(edit)
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument(), { timeout: 6_000 })
+  },
+}
 
 // ---------------------------------------------------------------------------
 // 5. RecoveredReadOnly — orphan-recovered diagram
@@ -1562,7 +1654,7 @@ export const MermaidFullscreenMagicWritebackMiss: Story = {
 // shows the stage picked. The Graph fixture has no source, so stops at S2.
 
 const STAGED_COLUMN_ARG_TYPES = {
-  columnWidth: { control: 'select', options: [560, 680, 760, 1000] },
+  columnWidth: { control: 'select', options: [199, 210, 221, 240, 260, 280, 300, 315, 323, 340, 355, 380, 414, 440, 474, 508, 560, 680, 760, 1000] },
 }
 
 /** GenericViewer inside a fixed-width page column, the way Confluence lays out a macro. */
@@ -1589,7 +1681,7 @@ const STAGED_PLACEHOLDER = (label: string) =>
 /** Long Mermaid title, source, and a valid refined layout (shown by default). */
 export const StagedHeaderMermaidLongTitle: Story = {
   name: 'Staged header — Mermaid, long title, Refined',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   loaders: MermaidFullscreenPanZoom.loaders,
   decorators: [
@@ -1615,7 +1707,7 @@ export const StagedHeaderMermaidLongTitle: Story = {
 /** Short PlantUML title: every label fits at every column width. */
 export const StagedHeaderPlantUmlShortTitle: Story = {
   name: 'Staged header — PlantUML, short title',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   decorators: [
     () => {
@@ -1633,7 +1725,7 @@ export const StagedHeaderPlantUmlShortTitle: Story = {
 /** 3-page Graph, long title, no source: page navigation in the header, max stage 2. */
 export const StagedHeaderGraphPages: Story = {
   name: 'Staged header — Graph, 3 pages, long title',
-  args: { columnWidth: 760 },
+  args: { columnWidth: 760, wide: true },
   argTypes: STAGED_COLUMN_ARG_TYPES,
   decorators: [
     () => {
@@ -1653,6 +1745,113 @@ export const StagedHeaderGraphPages: Story = {
     await expect(await canvas.findByText('2 of 3')).toBeVisible()
   },
 }
+
+/**
+ * The rows the Round 4 user test measured on Lite staging (#1600, PR #1601):
+ * zoom in the header, Connect MCP pinned at the right end ("Use with AI",
+ * someone who can edit), no Refined. Used by the width sweep that compares
+ * this branch with main.
+ */
+function stagingRowDecorator(options: Parameters<typeof configureStory>[0]) {
+  return () => {
+    configureStory(options)
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+    } catch { /* storage blocked */ }
+    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: true } })
+    return { template: '<story />' }
+  }
+}
+
+// The column width is a story arg, not a GenericViewer prop.
+// Inline macros mount with :wide="true" (DiagramPortal autoResize, the Graph
+// and OpenAPI viewers): a 100% frame that clips the row at the column.
+const STAGING_ROW_ARGS = { args: { columnWidth: 760, wide: true }, argTypes: STAGED_COLUMN_ARG_TYPES } as unknown as Pick<Story, 'args' | 'argTypes'>
+
+const STAGED_GRAPH_ZOOM = `<DiagramViewportToolbar macro-type="graph" label="Graph" />`
+
+/** Sequence-like row: Mermaid with source and zoom, no Refined, a mid-length title. */
+export const StagedHeaderSourceZoom: Story = {
+  name: 'Staged header — source + zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Mermaid, title: 'Order service flow', mermaidCode: SAMPLE_MERMAID })],
+  render: (args: Args) => renderStagedColumn(args, '<Mermaid />'),
+}
+
+/** Single-page Graph with zoom: no source, Connect MCP. */
+export const StagedHeaderGraphZoom: Story = {
+  name: 'Staged header — Graph, one page, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: 'Graph (edited copy)' })],
+  render: (args: Args) => renderStagedColumn(args, `${STAGED_PLACEHOLDER('Graph (DrawIO) preview')}${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
+/** Two-page Graph with zoom and no title: page navigation, zoom, Connect MCP. */
+export const StagedHeaderGraphPagesZoom: Story = {
+  name: 'Staged header — Graph, 2 pages, zoom (staging row)',
+  ...STAGING_ROW_ARGS,
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: '' })],
+  render: (args: Args) => renderStagedColumn(args, `
+    ${STAGED_PLACEHOLDER('Graph (DrawIO) preview — page {{ page + 1 }}')}${STAGED_GRAPH_ZOOM}
+    <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+  `, { DiagramViewportToolbar }),
+}
+
+/**
+ * Embed macro whose diagram is wider than the page column (#1600 redo): the
+ * fit-content frame grows past the column, as the Lite staging embed page
+ * "Order Service (Demonstration only)" does. The header fits the column, so
+ * no control may leave the row.
+ */
+export const StagedHeaderEmbedWideContent: Story = {
+  name: 'Staged header — embed, diagram wider than the column',
+  ...STAGING_ROW_ARGS,
+  args: { columnWidth: 760, wide: false } as Story['args'],
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE, moduleKey: 'zenuml-embed-macro' })],
+  render: (args: Args) => renderStagedColumn(args, `<div style="width: 1100px; height: 160px; background: repeating-linear-gradient(90deg, #F9FAFB 0 40px, #F3F4F6 40px 80px);"></div>${STAGED_GRAPH_ZOOM}`, { DiagramViewportToolbar }),
+}
+
+/**
+ * Embed macros in 2- and 3-column page layouts, one per diagram type (#1608
+ * F1). The embed viewer mounts text diagrams (Sequence, Mermaid, PlantUML)
+ * through DiagramPortal without autoResize: a fit-content frame that grows
+ * with its diagram and its header row while the page scrolls sideways, so
+ * every control main shows is reachable. Graph, OpenAPI and Markdown mount
+ * wide: a 100% frame that clips the row at the column, as inline macros do.
+ */
+const EMBED_COLUMN_ARG_TYPES = {
+  columnWidth: { control: 'select', options: [195, 221, 300, 355, 760] },
+}
+const EMBED_DIAGRAM = (width: number) =>
+  `<div style="width: ${width}px; height: 160px; background: repeating-linear-gradient(90deg, #F9FAFB 0 40px, #F3F4F6 40px 80px);"></div>`
+const EMBED_ZOOM = (type: string, label: string) => `<DiagramViewportToolbar macro-type="${type}" label="${label}" />`
+function embedStory(name: string, options: Parameters<typeof configureStory>[0], wide: boolean, slot: string): Story {
+  return {
+    name,
+    args: { columnWidth: 195, wide },
+    argTypes: EMBED_COLUMN_ARG_TYPES,
+    decorators: [stagingRowDecorator({ ...options, moduleKey: 'zenuml-embed-macro' })],
+    render: (args: Args) => renderStagedColumn(args, slot, { DiagramViewportToolbar }),
+  } as unknown as Story
+}
+export const StagedHeaderEmbedSequence = embedStory('Staged header — embed, Sequence (fit-content frame)',
+  { diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE }, false,
+  `${EMBED_DIAGRAM(464)}${EMBED_ZOOM('sequence', 'Sequence')}`)
+export const StagedHeaderEmbedMermaid = embedStory('Staged header — embed, Mermaid (fit-content frame)',
+  { diagramType: DiagramType.Mermaid, title: 'Order service flow', mermaidCode: SAMPLE_MERMAID }, false,
+  `${EMBED_DIAGRAM(300)}${EMBED_ZOOM('mermaid', 'Mermaid')}`)
+export const StagedHeaderEmbedPlantUml = embedStory('Staged header — embed, PlantUML (fit-content frame)',
+  { diagramType: DiagramType.PlantUml, title: 'Auth token refresh', plantUmlCode: '@startuml\nA -> B\n@enduml' }, false,
+  `${EMBED_DIAGRAM(420)}${EMBED_ZOOM('plantuml', 'PlantUML')}`)
+export const StagedHeaderEmbedGraphPages = embedStory('Staged header — embed, Graph, 2 pages (100% frame)',
+  { diagramType: DiagramType.Graph, title: '' }, true, `
+    ${EMBED_DIAGRAM(160)}${EMBED_ZOOM('graph', 'Graph')}
+    <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+  `)
+export const StagedHeaderEmbedOpenApi = embedStory('Staged header — embed, OpenAPI (100% frame)',
+  { diagramType: DiagramType.OpenApi, title: 'Sample API', code: SAMPLE_OPENAPI }, true, EMBED_DIAGRAM(160))
+export const StagedHeaderEmbedMarkdown = embedStory('Staged header — embed, Markdown (100% frame)',
+  { diagramType: DiagramType.Markdown, title: 'Release notes', code: '# Release notes' }, true, EMBED_DIAGRAM(160))
 
 /** The More (⋯) menu open: the former bottom-pill actions, then debug info.
  *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */

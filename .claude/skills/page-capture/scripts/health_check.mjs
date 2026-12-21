@@ -8,12 +8,13 @@
 // Gathers: kill-switch state (4 apps x 2 envs), allowlist source-of-truth vs
 // what's actually deployed, recent R2 page-snapshots grouped by tenant, and
 // three deterministic consistency checks computed from that data. See
-// SKILL.md "Known design gaps" for the two static issues this does NOT
-// re-check every run (shared stg/prod R2 bucket, secret-as-plain-variable).
+// SKILL.md "Known design gaps" for the static issue this does NOT re-check
+// every run (secret-as-plain-variable).
 
 import {
   APPS,
   CF_PROJECT,
+  R2_BUCKET,
   R2_TTL_DAYS,
   ALLOWLIST_VAR,
   forgeVariablesList,
@@ -66,14 +67,17 @@ async function allowlistReport() {
 }
 
 async function r2SnapshotReport() {
-  const objects = await r2ListObjects('page-snapshots/');
-  const truncated = objects.length >= 1000;
+  // Each environment writes to its own bucket (R2_BUCKET); list both.
+  const objectsByEnv = {};
+  for (const env of ENVS) objectsByEnv[env] = await r2ListObjects(env, 'page-snapshots/');
+  const truncated = Object.fromEntries(ENVS.map((env) => [env, objectsByEnv[env].length >= 1000]));
 
   const byCloudId = new Map();
-  for (const obj of objects) {
+  for (const env of ENVS) for (const obj of objectsByEnv[env]) {
     const [, cloudId, contentId] = obj.key.split('/');
-    if (!byCloudId.has(cloudId)) byCloudId.set(cloudId, { objectCount: 0, latestModified: null, contentIds: new Set() });
-    const entry = byCloudId.get(cloudId);
+    const mapKey = `${env}:${cloudId}`;
+    if (!byCloudId.has(mapKey)) byCloudId.set(mapKey, { bucketEnv: env, cloudId, objectCount: 0, latestModified: null, contentIds: new Set() });
+    const entry = byCloudId.get(mapKey);
     entry.objectCount += 1;
     entry.contentIds.add(contentId);
     if (!entry.latestModified || obj.last_modified > entry.latestModified) entry.latestModified = obj.last_modified;
@@ -81,9 +85,10 @@ async function r2SnapshotReport() {
 
   const resolved = [];
   const unresolved = [];
-  for (const [cloudId, stats] of byCloudId) {
+  for (const stats of byCloudId.values()) {
+    const { cloudId, bucketEnv } = stats;
     let hit = null;
-    for (const env of ['production', 'staging']) {
+    for (const env of [bucketEnv, ...ENVS.filter((e) => e !== bucketEnv)]) {
       const rows = d1Query(env, `SELECT clientDomain, appId FROM ForgeInstallation WHERE cloudId = '${cloudId}' LIMIT 1`);
       if (rows.length) {
         hit = { env, clientDomain: rows[0].clientDomain, appId: rows[0].appId, variant: APP_ID_TO_VARIANT[rows[0].appId] ?? null };
@@ -91,6 +96,8 @@ async function r2SnapshotReport() {
       }
     }
     const record = {
+      bucketEnv,
+      bucket: R2_BUCKET[bucketEnv],
       cloudId,
       objectCount: stats.objectCount,
       latestModified: stats.latestModified,
@@ -106,7 +113,8 @@ async function r2SnapshotReport() {
   return {
     ttlDays: R2_TTL_DAYS,
     windowNote: `R2 objects under page-snapshots/ expire after ${R2_TTL_DAYS} days — this reflects only what has not yet expired, not full history.`,
-    objectCount: objects.length,
+    buckets: R2_BUCKET,
+    objectCount: Object.fromEntries(ENVS.map((env) => [env, objectsByEnv[env].length])),
     truncated,
     byCloudId: [...resolved, ...unresolved],
   };
@@ -122,7 +130,7 @@ function resolveAllowlistDomains(env, domains) {
 function computeChecks(killSwitches, allowlist, r2) {
   const killSwitchBlocksAllowlistedDomain = [];
   const allowlistedNoRecentCapture = [];
-  const r2ByCloudId = new Map(r2.byCloudId.map((r) => [r.cloudId, r]));
+  const r2ByCloudId = new Map(r2.byCloudId.map((r) => [`${r.bucketEnv}:${r.cloudId}`, r]));
 
   for (const env of ENVS) {
     const domains = splitDomains(allowlist[env].source);
@@ -139,7 +147,7 @@ function computeChecks(killSwitches, allowlist, r2) {
         });
         continue; // blocked at the switch — a capture-recency check would be redundant
       }
-      const r2Entry = r2ByCloudId.get(install.cloudId);
+      const r2Entry = r2ByCloudId.get(`${env}:${install.cloudId}`);
       const hasRecent = r2Entry && r2Entry.daysSinceLatest <= R2_TTL_DAYS;
       if (!hasRecent) {
         allowlistedNoRecentCapture.push({

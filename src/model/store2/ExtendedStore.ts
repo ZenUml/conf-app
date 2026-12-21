@@ -3,6 +3,7 @@ import { RootState} from "@/model/store2/types";
 import {DiagramType, NULL_DIAGRAM} from "@/model/Diagram/Diagram";
 import globals from "@/model/globals";
 import type { DiagramAttribution } from '@/model/DiagramAttribution';
+import type { Snapshot } from '@/features/diffViewer/document';
 
 const ExtendedStore: StoreOptions<RootState> = {
   mutations: {
@@ -15,6 +16,11 @@ const ExtendedStore: StoreOptions<RootState> = {
     },
     updateCode2(state: any, payload: any) {
       state.diagram.code = payload
+    },
+    // Apply a reviewed patch as one transition. Calling updateDiagramType
+    // would also initialize Markdown and could reintroduce discarded text.
+    restoreReviewedChanges(state: RootState, patch: Partial<Snapshot>) {
+      Object.assign(state.diagram, patch)
     },
     updateMermaidCode(state: any, payload: any) {
       state.diagram.mermaidCode = payload

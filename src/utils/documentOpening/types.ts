@@ -94,10 +94,7 @@ export interface OpenError {
   customContentId?: string;
   /** True when the failure is ambiguous (the direct fetch returned something
    *  other than a clean 404 — forbidden/5xx/malformed) rather than a
-   *  confirmed absence. Callers use this to decide whether a fresh save
-   *  should be blocked (content may still exist, unverified) or allowed to
-   *  self-heal (content is confirmed gone) — mirrors the distinction
-   *  forge-graph-editor.ts already makes for its own legacy-fallback failures. */
+   *  confirmed absence. Editors refuse to save either way (Figma 01.05). */
   indeterminate: boolean;
 }
 

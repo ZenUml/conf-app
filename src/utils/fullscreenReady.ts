@@ -1,12 +1,12 @@
-import EventBus from '@/EventBus';
+import EventBus, { type EventMap } from '@/EventBus';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 
 const READY_EVENT = 'viewerContentReady';
-interface Receipt { element: HTMLElement; macroType: MacroTypeValue }
+type Receipt = EventMap[typeof READY_EVENT][0];
 
 /** Call only after a renderer successfully applied non-empty content. No telemetry here. */
-export function reportDiagramReady(element: HTMLElement | undefined | null, macroType: MacroTypeValue): void {
-  if (element instanceof HTMLElement) EventBus.$emit(READY_EVENT, { element, macroType });
+export function reportDiagramReady(element: HTMLElement | undefined | null, macroType: MacroTypeValue, source?: string): void {
+  if (element instanceof HTMLElement) EventBus.$emit(READY_EVENT, { element, macroType, source });
 }
 
 /** A render receipt plus visible, connected content; never a click or timeout fallback. */

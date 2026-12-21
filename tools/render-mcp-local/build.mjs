@@ -24,7 +24,12 @@ await build({
     target: 'node20',
     minify: false,
     rollupOptions: {
-      external: (id) => external.some((dep) => id === dep || id.startsWith(`${dep}/`)) || id.startsWith('node:'),
+      // A dependency's package.json is bundled, not left as an import: Node
+      // refuses a bare JSON import (ERR_IMPORT_ATTRIBUTE_MISSING), and the
+      // shared code imports mermaid/package.json for its version.
+      external: (id) =>
+        id.startsWith('node:') ||
+        (!id.endsWith('/package.json') && external.some((dep) => id === dep || id.startsWith(`${dep}/`))),
       output: { format: 'es', entryFileNames: 'cli.mjs', banner: '#!/usr/bin/env node', inlineDynamicImports: true },
     },
   },

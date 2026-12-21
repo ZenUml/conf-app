@@ -31,6 +31,7 @@ export async function trackBeforeCommit(
 export function _resetForTesting(): void {}
 
 export const SESSION_REPLAY_CONFIG_TIMEOUT_MS = 3000
+export const APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS = 500
 
 /** No recorder in Storybook, so there is never a replay id. */
 export async function getSessionReplayId(

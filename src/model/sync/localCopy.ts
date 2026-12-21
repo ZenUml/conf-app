@@ -16,7 +16,7 @@ export const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 export type LocalCopyOperation = 'create' | 'update';
 /** Persisted sync state of a local copy. Syncing is transient and never stored. */
-export type LocalCopyState = 'not_synced' | 'failed' | 'conflict' | 'refused';
+export type LocalCopyState = 'not_synced' | 'failed' | 'conflict' | 'refused' | 'no_edit_permission';
 /** Why the state is `failed` (ADR-0013 E1: only a cause an admin must fix). */
 export type LocalCopyFailure = 'no_create_permission' | 'permanent_4xx';
 

@@ -6,6 +6,11 @@ const requestConfluence = vi.hoisted(() => vi.fn())
 const deleteRecord = vi.hoisted(() => vi.fn())
 vi.mock('@forge/bridge', () => ({ requestConfluence }))
 vi.mock('./pageState', () => ({ deleteTitleDraftRecord: deleteRecord }))
+const assertCanEditPageForWrite = vi.hoisted(() => vi.fn())
+vi.mock('./canEdit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./canEdit')>()),
+  assertCanEditPageForWrite,
+}))
 
 const res = (status: number, body?: unknown) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 const pageWith = (content: unknown[], version = 5) =>
@@ -93,5 +98,21 @@ describe('discardCustomContent', () => {
     expect(calls('DELETE')[0][0]).toBe('/wiki/api/v2/custom-content/42')
     requestConfluence.mockRejectedValueOnce(new Error('boom'))
     await expect(discardCustomContent('42')).resolves.toBeUndefined()
+  })
+})
+
+describe('discardCustomContent: page edit permission (#1604)', () => {
+  beforeEach(() => {
+    requestConfluence.mockReset()
+    assertCanEditPageForWrite.mockReset()
+    ;(forgeGlobal as any).forgeContext = { cloudId: 'cloud-1', accountId: 'acct-1', extension: { content: { id: 'page-1' } } }
+  })
+
+  it('asks about the page before the delete, and deletes nothing on "no"', async () => {
+    const { NoPageEditPermissionError } = await import('./canEdit')
+    assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError())
+    await discardCustomContent('42')
+    expect(assertCanEditPageForWrite).toHaveBeenCalledWith('page-1', 'acct-1')
+    expect(calls('DELETE')).toHaveLength(0)
   })
 })

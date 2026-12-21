@@ -37,7 +37,7 @@ import { dismissPaywallGate } from '../../helpers/paywallGate.js';
 
 const SEQUENCE_MACRO_BASE = 'Diagram (Mermaid, PlantUML & ZenUML)';
 
-test.describe('REGRESSION #169 — draft-only binding updates in place (no fork)', { tag: ['@test:draft-only-binding-fork', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@editor', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor'] }, () => {
+test.describe('REGRESSION #169 — draft-only binding updates in place (no fork)', { tag: ['@test:draft-only-binding-fork', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@editor', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor', '@interface:inline-viewer', '@scenario:editing:inline-viewer'] }, () => {
   test.skip(!testConfig.isLite, 'Lite-only: the in-viewer Edit modal is the non-submittable surface');
   test.skip(!testConfig.macros.includes('sequence'), 'diagram (sequence) macro required');
 

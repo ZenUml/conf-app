@@ -12,7 +12,9 @@ import { reportSaveRefusedLegacyLoadBlocked } from '@/utils/legacyContentPropert
 import { markRecentMacroActivity } from '@/utils/paywall/warningBanner';
 import { isValidCustomContentId } from '@/utils/customContentId';
 import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter } from '@/model/SnapshotAttachment';
+import type { AttachmentWriteProgress } from '@/model/Attachment';
 import { getEditorMutationSummary } from '@/utils/analytics/editorMutationTelemetry';
+import type { PublishReview } from '@/utils/analytics/types';
 import { markEditorSaved } from '@/utils/analytics/editorCloseOutcome';
 import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
@@ -29,6 +31,17 @@ export class LegacyLoadBlockedSaveError extends Error {
   }
 }
 
+// Figma 01.05: thrown by saveToPlatform when the editor opened an existing
+// macro whose saved diagram could not be loaded (doc.loadError). The editor
+// already turns Publish off; this is the safety boundary, so no save path can
+// replace the saved diagram with the empty one on screen.
+export class LoadFailedSaveError extends Error {
+  constructor(message = 'Save refused: the saved diagram could not be loaded.') {
+    super(message);
+    this.name = 'LoadFailedSaveError';
+  }
+}
+
 // conf-app#320: thrown by saveToPlatform when the persistence layer returned no
 // usable customContentId. Editor save handlers catch it via their generic
 // catch (toast + keep the editor open for retry); the autosave path swallows it.
@@ -39,7 +52,7 @@ export class InvalidSavedContentIdError extends Error {
   }
 }
 
-export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = globals.apWrapper): Promise<string> {
+export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = globals.apWrapper, review?: PublishReview): Promise<string> {
   // ZEN-1170 Defect 1: refuse to save when the editor was mounted with a
   // failed legacy-content-property load. Saving would create fresh custom
   // content and (via writeback) repoint the macro XML, hiding the legacy
@@ -48,6 +61,9 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
   if (diagram.legacyLoadBlocked) {
     reportSaveRefusedLegacyLoadBlocked(String(diagram.diagramType), diagram.source);
     throw new LegacyLoadBlockedSaveError();
+  }
+  if (diagram.loadError) {
+    throw new LoadFailedSaveError();
   }
 
   // Publish/save latency: start the clock at the top of the real save work so
@@ -132,6 +148,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
         operation_mode: "edit",
         save_duration_ms,
         ...getEditorMutationSummary(),
+        ...review,
         ...savedIdProps,
       });
     }
@@ -163,7 +180,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
     // Publish timing (snapshot_ms): the page-id lookup plus the upload. Set only
     // once the upload is reached, so a save that took no snapshot reports none.
     let snapshotStartedAt: number | undefined;
-    const snapshotProgress = {};
+    const snapshotProgress: AttachmentWriteProgress = {};
     try {
       const snapshot = buildSnapshot(diagram, savedId, customContent.version?.number);
       if (snapshot) {
@@ -228,6 +245,8 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           macro_type: macroType,
           snapshot_trigger: 'save',
           custom_content_id: savedId,
+          attachment_name: snapshotAttachmentName(savedId),
+          snapshot_recovery_outcome: snapshotProgress.sameNameRecoveryOutcome,
           failure_reason,
           confluence_error_class,
           snapshot_writer: snapshotWriter(snapshotProgress),

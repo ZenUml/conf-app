@@ -4,7 +4,13 @@ import {
   controlsWidth,
   maxHeaderStage,
   moreMenuItems,
+  overflowStageCap,
+  overflowSteps,
+  pickHeaderRow,
+  pickOverflowLevel,
   pickHeaderStage,
+  resolveOverflow,
+  spillOrder,
   visibleTitleChars,
   type HeaderModel,
   type HeaderStage,
@@ -64,6 +70,174 @@ describe('viewerHeaderLayout', () => {
     it('allows stage 3 (Source + Connect MCP into More) only when the diagram has source', () => {
       expect(maxHeaderStage(MERMAID_LONG.model)).toBe(3)
       expect(maxHeaderStage(GRAPH_PAGES.model)).toBe(2)
+    })
+
+    // Round 4 (A2): the title rule is main's; a diagram without source never
+    // moves Connect MCP for the title, only when the row overflows.
+    it('keeps main\'s title rule: stage 3 only for a diagram with source, Connect MCP or not', () => {
+      expect(maxHeaderStage({ hasSource: false, connectMcp: true })).toBe(2)
+      expect(maxHeaderStage({ hasSource: false, connectMcp: false })).toBe(2)
+    })
+  })
+
+  describe('overflow: controls move into More only when the real row overflows (#1600)', () => {
+    const MERMAID = MERMAID_LONG.model
+    const GRAPH_MCP: HeaderModel = { ...GRAPH_PAGES.model, connectMcp: true, zoom: true }
+
+    it('lets an overflowing row reach stage 3 when Connect MCP can move, whatever the title', () => {
+      expect(overflowStageCap(GRAPH_MCP)).toBe(3)
+      expect(overflowStageCap({ hasSource: false, connectMcp: false })).toBe(2)
+      expect(overflowStageCap(MERMAID)).toBe(3)
+    })
+
+    // #1608: a control that main keeps reachable stays in the row. Main's row
+    // runs Refined, page nav, zoom, More, Edit, Fullscreen and is cut off from
+    // the right, so controls move into More from the right end first.
+    it('moves Fullscreen, then Edit, then the zoom buttons, then Refined; More never moves', () => {
+      expect(spillOrder(MERMAID)).toEqual(['fullscreen', 'edit', 'refined'])
+      expect(spillOrder({ ...MERMAID, zoom: true })).toEqual(['fullscreen', 'edit', 'zoom', 'refined'])
+      expect(spillOrder(GRAPH_MCP)).toEqual(['fullscreen', 'edit', 'zoom'])
+      expect(spillOrder({ ...GRAPH_MCP, hasEdit: false })).toEqual(['fullscreen', 'zoom'])
+    })
+
+    it('climbs the stages left above main\'s stage first, then moves controls', () => {
+      // Graph at main's stage 2: one stage step (Connect MCP into More), then Edit, Fullscreen, zoom.
+      expect(overflowSteps(GRAPH_MCP, 2)).toBe(1 + 3)
+      expect(resolveOverflow(GRAPH_MCP, 2, 0)).toEqual({ stage: 2, spill: 0 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 1)).toEqual({ stage: 3, spill: 0 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 2)).toEqual({ stage: 3, spill: 1 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 4)).toEqual({ stage: 3, spill: 3 })
+      expect(resolveOverflow(GRAPH_MCP, 2, 9)).toEqual({ stage: 3, spill: 3 })
+      // Source diagram already at stage 3 by its title: straight to Edit.
+      expect(resolveOverflow(MERMAID, 3, 1)).toEqual({ stage: 3, spill: 1 })
+      // Short title at stage 0: labels go before anything moves.
+      expect(resolveOverflow(MERMAID, 0, 2)).toEqual({ stage: 2, spill: 0 })
+    })
+
+    it('keeps main\'s row when its widths fit, whatever else is wide', () => {
+      // #1600 redo: an embed's frame grew past the column with a wide diagram
+      // and the old loop read that as an overflowing row. Only widths count.
+      expect(pickOverflowLevel(MERMAID, 0, () => true)).toEqual({ level: 0, stage: 0, spill: 0 })
+    })
+
+    it('picks the lowest level that fits in one pass, stages before controls', () => {
+      // Graph at main's stage 2 fits only once Connect MCP and Edit have moved.
+      const tried: string[] = []
+      const fitsAt = (stage: number, spill: number) => { tried.push(`${stage}/${spill}`); return stage === 3 && spill >= 1 }
+      expect(pickOverflowLevel(GRAPH_MCP, 2, fitsAt)).toEqual({ level: 2, stage: 3, spill: 1 })
+      expect(tried).toEqual(['2/0', '3/0', '3/1'])
+    })
+
+    it('moves everything that can move when nothing fits; More stays', () => {
+      expect(pickOverflowLevel(GRAPH_MCP, 2, () => false)).toEqual({ level: 4, stage: 3, spill: 3 })
+    })
+
+    it('gives the same answer from any starting row: it has no state', () => {
+      const fitsAt = (stage: number, spill: number) => spill >= 2
+      const first = pickOverflowLevel({ ...MERMAID, zoom: true }, 3, fitsAt)
+      expect(pickOverflowLevel({ ...MERMAID, zoom: true }, 3, fitsAt)).toEqual(first)
+      expect(first).toEqual({ level: 2, stage: 3, spill: 2 })
+    })
+
+    it('takes each moved control out of the row width, the zoom group by its measured width', () => {
+      const z: HeaderModel = { ...MERMAID, zoom: true, zoomWidth: 64 }
+      const at = (spill: number) => controlsWidth(z, 3, measureLabel, spill)
+      expect(at(0) - at(1)).toBe(28 + 6) // Fullscreen
+      expect(at(1) - at(2)).toBe(28 + 6) // Edit
+      expect(at(2) - at(3)).toBe(64 + 6) // zoom
+      expect(at(3) - at(4)).toBe(28 + 6) // Refined
+    })
+
+    // Round 4 (A4): moved controls first, Edit, Refined, Fullscreen, Connect
+    // MCP, then the zoom buttons; the diagram type's own items and the
+    // existing items follow.
+    it('lists moved controls first in a fixed order, then the type items, then the existing items', () => {
+      const mermaid = moreMenuItems({ stage: 3, hasSource: true, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['refined', 'edit'] })
+      expect(mermaid.slice(0, 7)).toEqual(['edit', 'refined', 'separator', 'type-items', 'source', 'connect-mcp', 'separator'])
+      const graph = moreMenuItems({ stage: 3, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: ['zoom', 'fullscreen', 'edit'] })
+      expect(graph.slice(0, 8)).toEqual(['edit', 'fullscreen', 'connect-mcp', 'zoom-in', 'zoom-out', 'separator', 'type-items', 'copy-diagram-link'])
+    })
+
+    it('keeps main\'s menu when nothing moved', () => {
+      expect(moreMenuItems({ stage: 2, hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, spilled: [] }))
+        .toEqual(['copy-diagram-link', 'export-png', 'separator', 'debug'])
+    })
+  })
+
+  // F1 of the PR #1608 test: a control a reader can reach on main stays in the
+  // row. An inline macro's frame is 100% wide and clips the row at the
+  // column, so what runs past it is lost; there the overflow levels apply.
+  // An embed of a text diagram has a fit-content frame: it grows with the
+  // row and the page scrolls sideways to it, so every control main shows is
+  // reachable and the row stays main's.
+  describe('pickHeaderRow: overflow only where the frame clips the row (#1608 F1)', () => {
+    const SEQUENCE_EMBED = {
+      title: 'Order Service (Demonstration only)',
+      model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, zoom: true, zoomWidth: 64 } satisfies HeaderModel,
+    }
+    const GRAPH_EMBED = {
+      title: '',
+      model: { hasSource: false, magic: false, pages: 2, hasEdit: true, connectMcp: true, zoom: true, zoomWidth: 64 } satisfies HeaderModel,
+    }
+    const row = (fixture: { title: string; model: HeaderModel }, column: number, clipsRow: boolean) =>
+      pickHeaderRow({ ...fixture, measureTitle, measureLabel, column, fixed: CHROME + 50, edgePaddingRight: 12, clipsRow })
+    // Two- and three-column page layouts, and the default column.
+    const columns = [195, 221, 300, 355, 760]
+
+    for (const column of columns) {
+      it(`a fit-content frame keeps main's row at ${column} px: no control moves into More`, () => {
+        for (const fixture of [SEQUENCE_EMBED, GRAPH_EMBED]) {
+          const got = row(fixture, column, false)
+          const clipped = row(fixture, column, true)
+          expect(got.spill).toBe(0)
+          expect(got.level).toBe(0)
+          // Main's own stage pick, whatever the clipped frame would need.
+          expect(got.stage).toBe(clipped.level === 0 ? clipped.stage : got.stage)
+        }
+      })
+    }
+
+    it('the 3-column Sequence embed (195 px) stays at main\'s stage 3 with Edit and Fullscreen in the row', () => {
+      expect(row(SEQUENCE_EMBED, 195, false)).toMatchObject({ stage: 3, spill: 0 })
+    })
+
+    it('a clipping frame at the same width moves controls into More', () => {
+      expect(row(SEQUENCE_EMBED, 195, true).spill).toBeGreaterThan(0)
+      expect(row(GRAPH_EMBED, 195, true).spill).toBeGreaterThan(0)
+    })
+
+    // Live on main (lite-stg, 3-column embed of a 2-page Graph, 195 px):
+    // Edit at x 171-199 is clickable, Fullscreen 205-233 is cut off.
+    it('on a clipping frame, the first control to move is Fullscreen and Edit stays', () => {
+      const oneMoved = []
+      for (let column = 120; column <= 500; column++) {
+        for (const fixture of [SEQUENCE_EMBED, GRAPH_EMBED, { title: '', model: { ...GRAPH_EMBED.model, zoom: false } }]) {
+          const got = row(fixture, column, true)
+          if (got.spill === 1) oneMoved.push(spillOrder(fixture.model).slice(0, 1)[0])
+        }
+      }
+      expect(oneMoved.length).toBeGreaterThan(0)
+      expect(new Set(oneMoved)).toEqual(new Set(['fullscreen']))
+    })
+
+    // Conf App division decision (#1608): a control stays in the row only if
+    // it is fully inside the frame on main. Live on main, the 3-column 2-page
+    // Graph embed (195 px) has Edit at x 171-199, 4 px past the edge; it may
+    // move into More, after Fullscreen.
+    it('moves Edit into More when, with Fullscreen gone, it would still end 4 px past a clipping frame', () => {
+      const model = { ...GRAPH_EMBED.model, zoom: false }
+      const fixed = CHROME + 50
+      const column = fixed + controlsWidth(model, 3, measureLabel, 1) - 12 - 4
+      const got = row({ title: '', model }, column, true)
+      expect(got.stage).toBe(3)
+      expect(spillOrder(model).slice(0, got.spill)).toEqual(['fullscreen', 'edit'])
+      // Four pixels wider and Edit is fully inside: it stays.
+      const wider = row({ title: '', model }, column + 4, true)
+      expect(spillOrder(model).slice(0, wider.spill)).toEqual(['fullscreen'])
+    })
+
+    it('where main\'s row fits, both frame kinds give main\'s row', () => {
+      expect(row(SEQUENCE_EMBED, 760, true)).toEqual(row(SEQUENCE_EMBED, 760, false))
     })
   })
 

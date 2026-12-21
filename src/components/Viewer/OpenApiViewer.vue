@@ -135,7 +135,7 @@ export default {
               && window.ui?.specSelectors?.specStr?.() === code
               && (parsed?.get?.('openapi') || parsed?.get?.('swagger'))
               && window.ui?.errSelectors?.allErrors?.().size === 0) {
-              reportDiagramReady(this.$refs.swaggerUi, 'openapi');
+              reportDiagramReady(this.$refs.swaggerUi, 'openapi', code);
             }
           },
         });

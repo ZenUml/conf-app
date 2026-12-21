@@ -273,3 +273,84 @@ describe('background sync: permanent refusal', () => {
     expect((await runBackgroundSync(copy, d)).state).toBe('not_synced');
   });
 });
+
+describe('background sync: no page edit permission (#1604)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('a refused write keeps the copy, marks it no_edit_permission and does not say "will retry"', async () => {
+    const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+    const copy = editCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ updateContent: vi.fn(async () => { throw new NoPageEditPermissionError(); }) });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'blocked', state: 'no_edit_permission' });
+    expect(states(d)).toEqual(['syncing', 'no_edit_permission']);
+    const kept = readLocalCopy(CLOUD, { contentId: '42' }, 'me');
+    expect(kept).toMatchObject({ state: 'no_edit_permission', body: copy.body });
+    const failed = d.track.mock.calls.find((c: any[]) => c[0] === 'diagram_sync_failed');
+    expect(failed[1]).toMatchObject({ sync_state: 'no_edit_permission', failure_reason: 'no_page_edit_permission' });
+  });
+
+  it('a blocked copy is not retried while the cached answer is "no" or unknown: no request at all', async () => {
+    for (const answer of ['no', 'unknown', null] as const) {
+      const copy = editCopy({ state: 'no_edit_permission' as any, lastAttemptAt: T0 - 10 * SYNC_INTERVAL_MS });
+      writeLocalCopySync(CLOUD, copy);
+      const d = deps({ pageEditPermission: () => answer });
+      const r = await runBackgroundSync(copy, d);
+      expect(r).toMatchObject({ outcome: 'blocked', state: 'no_edit_permission' });
+      expect(d.getVersion).not.toHaveBeenCalled();
+      expect(d.updateContent).not.toHaveBeenCalled();
+      expect(d.track).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a blocked copy syncs again once the cached answer changes to "yes"', async () => {
+    const copy = editCopy({ state: 'no_edit_permission' as any });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: () => 'yes' });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'updated', state: 'synced' });
+    expect(readLocalCopy(CLOUD, { contentId: '42' }, 'me')).toBeNull();
+  });
+
+  // One answer per page load, awaited: the sync follows the same answer as Edit.
+  const NOW = T0 + SYNC_INTERVAL_MS;
+  const insideInterval = NOW - 60_000;
+
+  it('a fresh "no" inside the sync interval shows the plain status, never "will retry" (F3)', async () => {
+    const copy = editCopy({ lastAttemptAt: insideInterval });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: async () => 'no' as const });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'blocked', state: 'no_edit_permission' });
+    expect(states(d)).toEqual(['no_edit_permission']);
+    expect(d.updateContent).not.toHaveBeenCalled();
+  });
+
+  it('a fresh "yes" for a blocked copy syncs in that view, not at the next interval (F4)', async () => {
+    const copy = editCopy({ state: 'no_edit_permission' as any, lastAttemptAt: insideInterval });
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: async () => 'yes' as const });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'updated', state: 'synced' });
+    expect(d.updateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cached "no" blocks a not-yet-synced copy before any request', async () => {
+    const copy = createCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: () => 'no' });
+    const r = await runBackgroundSync(copy, d);
+    expect(r).toMatchObject({ outcome: 'blocked', state: 'no_edit_permission' });
+    expect(d.findByDraftKey).not.toHaveBeenCalled();
+    expect(d.createContent).not.toHaveBeenCalled();
+    expect(readLocalCopy(CLOUD, { draftKey: KEY }, 'me')).toMatchObject({ state: 'no_edit_permission' });
+  });
+
+  it('an unknown answer behaves as today: the sync goes ahead', async () => {
+    const copy = editCopy();
+    writeLocalCopySync(CLOUD, copy);
+    const d = deps({ pageEditPermission: () => 'unknown' });
+    expect((await runBackgroundSync(copy, d)).state).toBe('synced');
+  });
+});

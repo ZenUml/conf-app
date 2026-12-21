@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
+import { OpenApiRepairSettings } from '@/features/autoRepair/OpenApiRepairSurfaces';
 import { trackEvent } from "@/utils/window";
 import { PublishButton } from "./PublishButton";
 import { setupCloseGuard } from "@/utils/closeGuard";
 import { makeDebouncedDraftSaver, loadDraft, clearDraft, primeCloudId, getCachedCloudId, getCachedSavedVersionUpdatedAt, saveDraftSync, isDraftNewerThanSaved, clearDraftSync, newDraftScope } from "@/utils/draftStore";
 import EventBus from "@/EventBus";
 import yaml from "js-yaml";
-import { openUrl } from "@/model/globals/forgeGlobal";
-import { getOpenApiTitleField } from '@/model/OpenApi/OpenApiEditorState';
+import { getView, openUrl } from "@/model/globals/forgeGlobal";
+import { reloadViewer } from "@/utils/loadFailedRetry";
+import { showLoadFailedNotice } from "@/utils/saveFailureNotice";
+import { captureOpenApiEditorBaseline, getOpenApiTitleField, type OpenApiEditorBaseline } from '@/model/OpenApi/OpenApiEditorState';
+import { OpenApiDocumentChanges } from '@/features/diffViewer/OpenApiDocumentChanges';
+import type { PublishReview } from '@/utils/analytics/types';
 import OpenApiTitleInput from '@/components/react/OpenApiTitleInput';
 import store from '@/model/store2';
 import { isAiChatEnabled } from '@/apis/aiTitleFeatureFlag';
@@ -19,25 +24,58 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 const HELP_URL =
   "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin";
 
-interface Props {
-  saveAndExit: VoidFunction;
+export interface OpenApiDocumentProps {
+  saveAndExit: (review?: PublishReview) => void;
+  initial?: OpenApiEditorBaseline;
+  isNew?: boolean;
+}
+interface Props extends OpenApiDocumentProps {
   aiChatOpen?: boolean;
   onToggleAiChat?: VoidFunction;
 }
 const Component = ({
   saveAndExit,
+  initial,
+  isNew = !window.diagram?.id,
   aiChatOpen = false,
   onToggleAiChat,
 }: Props) => {
-  const [title, setTitle] = useState("");
-  const [spec, setSpec] = useState(() => window.specContent ?? window.diagram?.code ?? '');
+  const [saved, setSaved] = useState(() => initial ?? (window.diagram
+    ? captureOpenApiEditorBaseline(window.diagram)
+    : { code: window.specContent ?? '', title: '' }));
+  const [title, setTitle] = useState(saved.title);
+  const [spec, setSpec] = useState(saved.code);
+  const [draftReady, setDraftReady] = useState(false);
+  const [restoreRevision, setRestoreRevision] = useState(0);
+  const draftSaver = useRef<ReturnType<typeof makeDebouncedDraftSaver> | null>(null);
+  const review = useRef<{ publishMetrics(): PublishReview | undefined } | null>(null);
+  const submitted = useRef<OpenApiEditorBaseline | null>(null);
   const [parseError, setParseError] = useState<Error | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [aiChatEnabled, setAiChatEnabled] = useState(false);
-  const originalSpec = useRef<string | null>(null);
+  const original = useRef(saved);
   const onRestoreRef = useRef<((p: any) => void) | null>(null);
   const savingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiChatWasVisibleRef = useRef(false);
+  // Figma 01.05: the saved document did not load (forge-swagger-editor.ts
+  // sets diagram.loadError). Publish is off and
+  // no draft is written or offered. Draft checks read the store directly:
+  // Swagger's spec listeners run inside updateSpec, before this watcher fires.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadFailedNow = () => !!(store.state as any).diagram?.loadError;
+
+  useEffect(() => store.watch(
+    (state: any) => !!state.diagram?.loadError,
+    (failed: boolean) => {
+      if (!failed) return;
+      setLoadFailed(true);
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+    },
+    { immediate: true },
+  ), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,29 +104,21 @@ const Component = ({
   // the button would otherwise stay clickable (double-fire). Cleared on the
   // `saved`/`save-error` events below.
   const handleSaveAndExit = () => {
-    if (isSaving) return;
+    if (isSaving || loadFailedNow() || !title) return;
+    submitted.current = { code: window.specContent ?? spec, title };
     setIsSaving(true);
     if (savingTimeoutRef.current) clearTimeout(savingTimeoutRef.current);
     // Safety net so an unexpected hang can't strand the spinner.
     savingTimeoutRef.current = setTimeout(() => setIsSaving(false), 20000);
-    saveAndExit();
+    saveAndExit(review.current?.publishMetrics());
   };
 
   // Persist drafts (per keystroke + on close) so accidental Atlassian-X close
   // can be recovered on next open. See src/utils/closeGuard.ts for why we
-  // dropped beforeunload. Capture the baseline lazily because Swagger UI
-  // injects window.diagram.code asynchronously.
+  // dropped beforeunload. The opened version survives restoring a local draft.
   useEffect(() => {
     let cancelled = false;
-    const captureBaseline = (spec: string) => {
-      if (originalSpec.current === null && spec) {
-        originalSpec.current = spec;
-      }
-    };
-    captureBaseline(window.specContent ?? window.diagram?.code ?? '');
-
     if (!window.specListeners) window.specListeners = [];
-    window.specListeners.push(captureBaseline);
 
     // Set after primeCloudId: a new macro's scope needs the page from the
     // Forge context (newDraftScope).
@@ -104,13 +134,11 @@ const Component = ({
     // Set between Publish commit and its outcome; no writer may re-create the
     // draft while view.submit tears the iframe down.
     let publishCommitting = false;
-    // The spec just published; it is not an unsaved change.
-    let publishedSpec: string | null = null;
+    let hasLocalEdits = false;
     const isUnsavedSpec = (spec: string) =>
-      !publishCommitting
-      && originalSpec.current !== null
-      && spec !== originalSpec.current
-      && spec !== publishedSpec;
+      !!window.diagram && !loadFailedNow()
+      && !publishCommitting
+      && (spec !== original.current.code || (window.diagram?.title ?? '') !== original.current.title);
     const currentSpec = () => window.specContent ?? window.diagram?.code ?? '';
 
     const resetSaving = () => {
@@ -130,20 +158,33 @@ const Component = ({
 
       // Restore prompt if a newer draft is sitting in localStorage.
       const draft = await loadDraft(scope);
-      if (draft) {
-        const baseline = originalSpec.current ?? '';
+      if (cancelled) return;
+      if (draft && !loadFailedNow()) {
+        const baseline = original.current;
         const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? (window as any).diagram?.updatedAt;
-        if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && draft.code !== baseline) {
+        if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && (draft.code !== baseline.code || (draft.title ?? baseline.title) !== baseline.title)) {
           EventBus.$emit('draft-available', { scope, draft });
         } else {
           await clearDraft(scope);
         }
       }
+      if (cancelled) return;
+      draftSaver.current = saver;
+      setDraftReady(true);
 
       // Per-keystroke draft via Swagger's spec listener pipeline.
       saveOnChange = (spec: string) => {
-        if (!isUnsavedSpec(spec)) return;
-        saver?.save({ code: spec, title: (window as any).diagram?.title || '' });
+        if (!isUnsavedSpec(spec)) {
+          saver?.cancel();
+          if (hasLocalEdits && !publishCommitting && !loadFailedNow()) {
+            // Typing back to the original must not leave a stale restore offer.
+            saver?.replaceAfterReview(null);
+            hasLocalEdits = false;
+          }
+          return;
+        }
+        hasLocalEdits = true;
+        saver?.save({ code: spec, title: window.diagram.title ?? '' });
       };
       window.specListeners!.push(saveOnChange);
 
@@ -164,7 +205,9 @@ const Component = ({
       onSaved = () => {
         resetSaving();
         saver?.cancel();
-        if (publishedSpec === null) publishedSpec = currentSpec();
+        original.current = submitted.current ?? { code: currentSpec(), title: window.diagram?.title ?? '' };
+        submitted.current = null;
+        setSaved(original.current);
         publishCommitting = false;
         clearDraft(scope);
       };
@@ -174,7 +217,6 @@ const Component = ({
       // which can destroy this iframe before 'saved' arrives: clear now.
       onPublishCommitting = () => {
         publishCommitting = true;
-        publishedSpec = currentSpec();
         saver?.cancel();
         clearDraftSync(scope);
       };
@@ -185,7 +227,6 @@ const Component = ({
       onPublishCommitFailed = () => {
         if (!publishCommitting) return;
         publishCommitting = false;
-        publishedSpec = null;
         const current = currentSpec();
         const cloudId = getCachedCloudId();
         if (cloudId && isUnsavedSpec(current)) {
@@ -196,21 +237,22 @@ const Component = ({
 
       // Release the Publish button when a save fails — the editor stays open
       // for retry (see forge-swagger-editor.ts), so the spinner must clear.
-      onSaveError = () => resetSaving();
+      onSaveError = () => {
+        submitted.current = null;
+        resetSaving();
+      };
       EventBus.$on('save-error', onSaveError);
 
       // Restore handler: push the draft spec into Swagger UI.
       const onRestore = (payload: any) => {
-        if (payload?.scope !== scope || !payload?.draft) return;
+        if (payload?.scope !== scope || !payload?.draft || loadFailedNow() || publishCommitting) return;
         try {
-          (window as any).editor?.specActions?.updateSpec(payload.draft.code);
-          if (payload.draft.title && (window as any).diagram) {
-            (window as any).diagram.title = payload.draft.title;
-          }
-          originalSpec.current = ''; // force restored content to count as dirty
-          clearDraft(scope);
-        } catch (e) {
-          console.error('[draft-restore] openapi restore failed', e);
+          if (payload.draft.title != null) setTitleWithSideEffect(payload.draft.title);
+          window.editor.specActions.updateSpec(payload.draft.code);
+          // Claim the restored copy for this session before enabling discard.
+          saver?.flush();
+        } catch {
+          console.error('[draft-restore] OpenAPI restore failed');
         }
       };
       (onRestoreRef as any).current = onRestore;
@@ -220,8 +262,9 @@ const Component = ({
     return () => {
       cancelled = true;
       if (window.specListeners) {
-        window.specListeners = window.specListeners.filter(l => l !== captureBaseline && l !== saveOnChange);
+        window.specListeners = window.specListeners.filter(l => l !== saveOnChange);
       }
+      draftSaver.current = null;
       saver?.flush();
       closeGuardOff?.();
       if (savingTimeoutRef.current) clearTimeout(savingTimeoutRef.current);
@@ -250,7 +293,7 @@ const Component = ({
     setTitleWithSideEffect(value);
     if (window.diagram) {
       try {
-        yaml.loadAll(window.specContent || spec || '', function (data) {
+        yaml.loadAll(window.specContent ?? spec, function (data) {
           if (!data) return;
           const doc: Record<string, any> = data as any;
           if (doc && doc.info) {
@@ -260,50 +303,31 @@ const Component = ({
         });
         setParseError(null);
       } catch (error) {
-        console.error("Error parsing YAML:", error);
         setParseError(error instanceof Error ? error : new Error(String(error)));
         // Still update the title in the UI even if YAML parsing fails
       }
     }
   };
-  
+
   useEffect(() => {
-    if (window.diagram) {
-      try {
-        setSpec(window.diagram.code || '');
-        yaml.loadAll(window.diagram.code || '', function (data) {
-          if (!data) return;
-          const doc: Record<string, any> = data as any;
-          const nextTitle = getOpenApiTitleField(doc);
-          if (nextTitle !== undefined) setTitleWithSideEffect(nextTitle);
-        });
-        setParseError(null);
-      } catch (error) {
-        console.error("Error parsing YAML in useEffect:", error);
-        setParseError(error instanceof Error ? error : new Error(String(error)));
-      }
-    }
-    
     const handleEditorChange = (spec: string) => {
       setSpec(spec);
       try {
         yaml.loadAll(spec, function (data) {
-          if (!data) return;
-          const doc: Record<string, any> = data as any;
-          const nextTitle = getOpenApiTitleField(doc);
+          const nextTitle = getOpenApiTitleField(data);
           if (nextTitle !== undefined) {
             setTitleWithSideEffect(nextTitle);
           }
         });
         setParseError(null);
       } catch (error) {
-        console.error("Error parsing YAML in editor change:", error);
         setParseError(error instanceof Error ? error : new Error(String(error)));
         // Keep the existing title if parsing fails
       }
     };
     
     if (!window.specListeners) window.specListeners = [];
+    if (window.diagram) handleEditorChange(original.current.code);
     window.specListeners.push(handleEditorChange);
     return () => {
       if (!window.specListeners) return
@@ -313,14 +337,52 @@ const Component = ({
     };
   }, []);
 
+  const restoreSaved = (patch: Partial<OpenApiEditorBaseline>, hasRemaining: boolean) => {
+    const saver = draftSaver.current;
+    const next = { code: patch.code ?? spec, title: patch.title ?? title };
+    if (!saver || isNew || isSaving || loadFailedNow() || spec !== window.specContent ||
+        !window.editor?.specActions?.updateSpec || !saver.replaceAfterReview(hasRemaining ? next : null)) return false;
+    try {
+      // Do not run changeTitle here: it serializes YAML and would rewrite JSON,
+      // formatting and comments. The Swagger action also refreshes the preview.
+      window.editor.specActions.updateSpec(next.code);
+      setTitleWithSideEffect(next.title);
+      saver.cancel();
+      setRestoreRevision(value => value + 1);
+      return true;
+    } catch {
+      saver.save({ code: spec, title });
+      saver.flush();
+      return false;
+    }
+  };
+
   return (
-    <header className="toolbar header border-b border-gray-800 p-2 flex items-center justify-between w-full">
-      <OpenApiTitleInput
-        title={title}
-        spec={spec}
-        parseError={parseError}
-        onTitleChange={changeTitle}
-      />
+    <header className="toolbar header border-b border-gray-800 px-2 pt-1 flex items-center justify-between w-full">
+      <div className="flex-1 min-w-0 max-w-2xl mr-2">
+        <OpenApiTitleInput
+          title={title}
+          spec={spec}
+          restoreRevision={restoreRevision}
+          onTitleChange={changeTitle}
+        />
+        <OpenApiDocumentChanges
+          current={{ code: spec, title }}
+          saved={isNew || loadFailed ? null : saved}
+          isNew={isNew && !loadFailed}
+          saving={isSaving}
+          publishDisabled={!title || loadFailed}
+          draftReady={draftReady}
+          restore={restoreSaved}
+          onPublish={handleSaveAndExit}
+          review={review}
+        />
+        {parseError && (
+          <div className="text-red-500 text-xs pb-1">
+            Note: YAML parsing error detected. Title changes may not be saved to the specification.
+          </div>
+        )}
+      </div>
       <div className="flex items-center">
         {aiChatVisible && (
           <button
@@ -372,8 +434,9 @@ const Component = ({
           </span>
           <span>Help</span>
         </button>
+        <OpenApiRepairSettings />
         <div className="inline-block ml-2">
-          <PublishButton saveAndExit={handleSaveAndExit} disabled={!title} loading={isSaving} />
+          <PublishButton saveAndExit={handleSaveAndExit} disabled={!title || loadFailed} loading={isSaving} />
         </div>
       </div>
     </header>

@@ -3,6 +3,8 @@
     <div class="content h-screen flex flex-col" style="height: 100vh; overflow: hidden;">
       <div class="flex-shrink-0">
         <Header
+          :saved-diagram="savedDiagram"
+          :pending-sync="pendingSync"
           :ai-chat-open="showAIChat"
           @toggle-ai-chat="toggleAIChat"
           @template-gallery-visibility="templateGalleryOpen = $event"
@@ -59,7 +61,8 @@
             </div>
           </div>
           <div id="workspace-right" class="diagram min-w-0 overflow-auto" style="overflow: auto;">
-            <DiagramPortal :hide-header="true" />
+            <RepairSuggestion v-if="repairSession.state.candidate" />
+            <DiagramPortal v-else :hide-header="true" />
           </div>
         </div>
         <!-- MCP promo, new diagram (useEditorMcpPromo): over the preview
@@ -132,6 +135,7 @@
 </template>
 
 <script lang="ts">
+  import '@/assets/code-panel-toggle.css'
   import Editor from '@/components/Editor/Editor.vue'
   import Split from 'split.js'
   import Header from "@/components/Header/Header.vue";
@@ -140,6 +144,8 @@
   import MermaidInlineIntro from '@/features/mermaidInlineIntro/MermaidInlineIntro.vue'
   import { useMermaidInlineIntro } from '@/features/mermaidInlineIntro/useMermaidInlineIntro'
   import SyntaxErrorBox from '@/components/SyntaxErrorBox.vue'
+  import RepairSuggestion from '@/features/autoRepair/RepairSuggestion.vue'
+  import { getRepairSession } from '@/features/autoRepair/session'
   import ForeignDialectHint from '@/components/ForeignDialectHint.vue'
   import AIChatPanel from '@/components/AIChat/AIChatPanel.vue'
   import ChevronDoubleLeftIcon from '@heroicons/vue/24/outline/ChevronDoubleLeftIcon'
@@ -148,7 +154,7 @@
   import type { CodePanelToggleTrigger } from '@/utils/analytics/catalog'
   import { DiagramType } from '@/model/Diagram/Diagram'
   import { getCodeFromDiagram, getStoreUpdateAction } from '@/model/Diagram/DiagramTypeConfig'
-  import { computed, inject, ref } from 'vue'
+  import { computed, inject, ref, onBeforeUnmount } from 'vue'
   import { useStore } from 'vuex'
   import { editorPaywallContinued } from '@/utils/paywall/editorContinueContext'
   import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
@@ -182,6 +188,8 @@
   export default {
     name: 'Workspace',
     props: {
+      savedDiagram: Object,
+      pendingSync: Boolean,
       msg: String
     },
     // Marks the Mermaid renderer below as the editor preview, the only
@@ -189,6 +197,8 @@
     provide: { [MERMAID_INLINE_EDIT_SURFACE]: true },
     setup() {
       const store = useStore()
+      const repairSession = getRepairSession(store)
+      onBeforeUnmount(() => repairSession.dispose())
       // Here rather than in data(): the promo needs them to tell whether it is
       // on screen. Starter gallery open is emitted by Header.
       const showAIChat = ref(false)
@@ -197,7 +207,9 @@
         diagramType: computed(() => store.state.diagram.diagramType),
         code: computed(() => getCodeFromDiagram(store.state.diagram, store.state.diagram.diagramType) || ''),
         diagramId: computed(() => store.state.diagram.id || undefined),
-        covered: computed(() => showAIChat.value || templateGalleryOpen.value),
+        // Figma 01.05: no "start from your code" offer over a saved diagram
+        // that did not load.
+        covered: computed(() => showAIChat.value || templateGalleryOpen.value || !!store.state.diagram.loadError),
       })
       const workspaceRoot = ref<HTMLElement | null>(null)
       const paywallContinued = inject(editorPaywallContinued)
@@ -212,6 +224,7 @@
       // editor's feedback button also sits: lift the button above the card.
       const mcpNewCardFeedbackClearance = useFeedbackClearance()
       return {
+        repairSession,
         workspaceRoot,
         mermaidIntro,
         mcpNewCardFeedbackClearance,
@@ -433,6 +446,7 @@
       Header,
       Editor,
       SyntaxErrorBox,
+      RepairSuggestion,
       ForeignDialectHint,
       AIChatPanel,
       ChevronDoubleLeftIcon,
@@ -511,38 +525,16 @@
   padding-bottom: 36px;
 }
 
-/* The code panel's toggle. A quiet square that sits in the panel's corner in
-   both states — the workspace is position:relative, which anchors it — so the
-   control never moves out from under the cursor when the panel opens or
-   closes. Icon only: the tooltip and aria-label carry the action. */
-.code-panel-toggle {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 0.375rem;
-  /* Unlike Claude's sidebar toggle this one sits over content, not over
-     chrome — dark CodeMirror on one side, the light diagram canvas on the
-     other — so it carries a quiet chip of its own to stay legible on both. */
-  border: 1px solid #e5e7eb;
-  background-color: rgba(255, 255, 255, 0.88);
-  color: #6b7280;
-  transition: background-color 0.15s ease, color 0.15s ease;
+/* Stack the two controls over the source. Extra scroll room belongs to the
+   editor text, never to a full-width footer under the workspace. */
+.workspace-container:has(.error-restore-slot) .code-panel-toggle {
+  bottom: 44px;
 }
-
-.code-panel-toggle:hover {
-  background-color: #ffffff;
-  color: #374151;
+.workspace-container:has(.error-restore-slot) .code-pane-scroll .cm-content {
+  padding-bottom: 72px;
 }
-
-.code-panel-toggle:focus-visible {
-  outline: 2px solid #6b7280;
-  outline-offset: 1px;
+.workspace-container:has(.error-restore-slot) .editor-mcp-tip-dock {
+  padding-bottom: 80px;
 }
 
 .gutter {

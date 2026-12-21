@@ -23,10 +23,11 @@ import { keepLiveParentPageContent } from '@/utils/orphanFilter';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { trackSamplePageViewed } from '@/utils/analytics/samplePageViewed';
 import { resolveForgeSpace } from '@/utils/ContextParameters/ContextParameters';
-import {forgeRequest} from '@/utils/requestUtil';
+import {forgeRequest, type ForgeRequestOptions} from '@/utils/requestUtil';
 import { SpaceAdmin } from './SpaceAdmin';
 import SpaceAdminResolver from './permissions/SpaceAdminResolver';
 import { isValidCustomContentId } from '@/utils/customContentId';
+import { WRITE_CONTAINER_ID, assertCanEditPageForWrite, customContentWritePageId, isCustomContentWrite } from '@/features/titleDraft/canEdit';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
@@ -77,6 +78,9 @@ export interface DiagramSearchHit {
   pageId: string;
   excerpt: string;
   lastModified: string;
+  /** Only with `withLastUpdater`: who saved the latest version, and Confluence's "2 hours ago" text. */
+  lastUpdatedBy?: string;
+  friendlyLastModified?: string;
 }
 
 // Map an Agent Link logical diagram-type filter value (lowercased) to the
@@ -666,7 +670,8 @@ export default class ApWrapper2 {
       },
       "version": {
         "number": versionNumber
-      }
+      },
+      [WRITE_CONTAINER_ID]: customContentContainerId(content),
     });
 
     try {
@@ -711,6 +716,7 @@ export default class ApWrapper2 {
       title: sanitizedBody.title || current.title,
       body: { value: JSON.stringify(sanitizedBody), representation: 'raw' },
       version: { number: versionNumber },
+      [WRITE_CONTAINER_ID]: customContentContainerId(current),
     };
     try {
       const response = await this.request(`/api/v2/custom-content/${current.id}`, 'PUT', data);
@@ -1464,9 +1470,11 @@ export default class ApWrapper2 {
   // injection-sanitization is unit-testable without a live Forge runtime. NB:
   // must go through v1 `/wiki/rest/api/search?cql=` — the v2 `title=` param is
   // silently ignored by the platform (confirmed 2026-05-27).
-  buildDiagramSearchCql(opts: { query?: string; spaceKey?: string; types?: string[] }): string {
+  buildDiagramSearchCql(opts: { query?: string; spaceKey?: string; types?: string[]; mine?: boolean }): string {
     const typesClause = this.buildDiagramSearchTypesClause(opts.types);
     const clauses: string[] = [`(${typesClause})`];
+    // The viewer created or edited it (the app page's "My diagrams").
+    if (opts.mine) clauses.push('contributor = currentUser()');
     const query = opts.query?.trim();
     if (query) {
       // Neutralize the CQL string-literal delimiters and operator chars so a
@@ -1495,6 +1503,8 @@ export default class ApWrapper2 {
     spaceKey?: string;
     types?: string[];
     maxCandidates?: number;
+    mine?: boolean;
+    withLastUpdater?: boolean;
   }): Promise<DiagramSearchHit[]> {
     try {
       const cql = this.buildDiagramSearchCql(opts);
@@ -1502,7 +1512,8 @@ export default class ApWrapper2 {
       // expand=content.space is required — without it the v1 search response
       // omits content.space entirely, so every hit's spaceKey silently comes
       // back "" (confirmed live via curl during spot-check #3, 2026-07-09).
-      const searchUrl = `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=content.space`;
+      const expand = opts.withLastUpdater ? 'content.space,content.history.lastUpdated' : 'content.space';
+      const searchUrl = `/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=${expand}`;
       const search: any = await forgeRequest(searchUrl);
       const results: any[] = Array.isArray(search?.results) ? search.results : [];
 
@@ -1534,6 +1545,12 @@ export default class ApWrapper2 {
             pageId: cc?.pageId != null ? String(cc.pageId) : '',
             excerpt,
             lastModified: String(lastModified),
+            ...(opts.withLastUpdater
+              ? {
+                  lastUpdatedBy: String(r?.content?.history?.lastUpdated?.by?.displayName ?? r?.content?.history?.lastUpdated?.by?.publicName ?? ''),
+                  friendlyLastModified: String(r?.friendlyLastModified ?? ''),
+                }
+              : {}),
           };
         }),
       );
@@ -1704,7 +1721,7 @@ export default class ApWrapper2 {
     return !ext?.macro?.isConfiguring && !ext?.macro?.isInserting;
   }
 
-  async getAttachmentsV2(pageId?: string, queryParameters?: any): Promise<Array<Attachment>> {
+  async getAttachmentsV2(pageId?: string, queryParameters?: any, options?: ForgeRequestOptions): Promise<Array<Attachment>> {
     const hostId = await this._getCurrentPageId();
     pageId = pageId || hostId;
     queryParameters = queryParameters || {};
@@ -1714,7 +1731,7 @@ export default class ApWrapper2 {
     // re-POSTed it into a "same file name" 400 (zenuml prod, 2026-12-04).
     const collection = this._isBlogPostHost() && String(pageId) === String(hostId) ? 'blogposts' : 'pages';
     const url = `/api/v2/${collection}/${pageId}/attachments${param ? `?${param}` : ''}`;
-    const response = await this.request(url);
+    const response = await forgeRequest(`/wiki${url}`, 'GET', undefined, options);
     const base = await this._getBaseUrl();
     return response?.results && response?.results.map((a: any) => Object.assign(a, {
       _links: {
@@ -1774,6 +1791,12 @@ export default class ApWrapper2 {
    * @param data Request body data (optional)
    */
   async request(url: string, type: string = 'GET', data: any = undefined): Promise<any> {
+    // #1604: every write of diagram content (create, update, background sync,
+    // delete) passes here. Ask about the page the write names first; a "no"
+    // throws NoPageEditPermissionError and nothing is sent.
+    if (isCustomContentWrite(url, type)) {
+      await assertCanEditPageForWrite(customContentWritePageId(data), forgeGlobal.forgeContext?.accountId);
+    }
     return await forgeRequest(`/wiki${url}`, type, data);
   }
 

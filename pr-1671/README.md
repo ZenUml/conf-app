@@ -1,6 +1,6 @@
 # AI Repair review for PR #1671
 
-Compare aa8a2fa2166b79ae480677888909a9903eaa3bc3 with 93b25580ed416ce6b4c4994c905e0a426e66c333. All PNGs use the same fictional Mermaid sequence with a missing colon on line 7. The editor is on the left. The right side starts with the last valid rendering. Captures are from Storybook, Chromium, 1440 × 900, Lite build settings. The Forge job is stubbed. The actual application renders the result.
+Compare 261353e19820cc3d53c5b630f6eccb6775a12b15 with aebf41694035144d3253758506bd986630f3bb0b. All PNGs use the same fictional Mermaid sequence with a missing colon on line 7. The editor is on the left. The right side starts with the last valid rendering. Captures are from Storybook, Chromium, 1440 × 900, Lite build settings. The Forge job is stubbed. The actual application renders the result.
 
 ## Reproduce the screenshots
 
@@ -13,6 +13,10 @@ Compare aa8a2fa2166b79ae480677888909a9903eaa3bc3 with 93b25580ed416ce6b4c4994c90
 - Dismiss preserves the line diagnostic, typed source and automatic repair switch. With the error bar minimized, only the error icon remains. Retry recovers independently.
 - The reminder stayed open beyond four seconds. After dismissal, hover reopened the thumbnail. Leaving the thumbnail hid it. Clicking Preview opened the large review dialog. Switching between the rendered candidate and code worked in either direction.
 - The baseline displayed the suggested fix in the diagram pane and the review dialog had a Back to editing button. The candidate keeps the current diagram in place. The close icon returns to editing.
-- Lint and the Diagramly build passed. The typecheck ratchet found no increase per file. Testing found and fixed a keyboard focus issue in the shared comparison modal. See results.txt for unit summary and a redacted live UI transcript.
+- Lint and the Diagramly build passed. The advisory typecheck ratchet reports three errors in the unrelated Lite welcome feature on both the base and candidate. Testing found and fixed a keyboard focus issue in the shared comparison modal. See results.txt for unit summary and a redacted live UI transcript.
 
 These screenshots cover the shared interface in a fixture. See the PR description for live coverage, skipped cells and the current CI status. No live account or customer screenshots are included.
+
+## Base refresh
+
+After #1670 changed the welcome section in the impact map, the original comparison base aa8a2fa21 moved to 261353e19. The BEFORE captures are from aa8a2fa21. No editor, comparison or repair module in the fixture changed on main. The feature branch merged 261353e19 without conflicts, preserving the patch ID. Every AFTER capture was repeated on aebf41694 and matched the original PNG byte for byte. The live UI checks at both sizes were repeated on aebf41694. The Mixpanel batch was inspected on 93b25580e, with identical analytics and repair code.

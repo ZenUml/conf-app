@@ -1,8 +1,7 @@
- Test Files  682 passed | 1 skipped (683)
-      Tests  12267 passed | 3 skipped (12270)
-   Duration  104.17s (transform 14.98s, setup 8.38s, collect 39.14s, tests 336.82s, environment 3.91s, prepare 1.41s)
-Type errors: 618 now, 708 in the baseline.
-No file has more type errors than the baseline.
+ Test Files  681 passed | 1 skipped (682)
+      Tests  12260 passed | 3 skipped (12263)
+   Duration  101.01s (transform 14.62s, setup 7.96s, collect 38.53s, tests 347.01s, environment 5.80s, prepare 1.42s)
+Advisory typecheck · base and candidate both report creatorEligibility.ts (3 errors).
 before idle Syntax error AI Repair Copy error Copy for AI Parse error on line 7: Expected ':' after Database.
 before failed Syntax error AI Repair Copy error Copy for AI Parse error on line 7: Expected ':' after Database. Couldn’t prepare a fix. You can try AI Repair or continue editing.
 before ready Syntax error A fix is ready to preview Copy error Copy for AI Parse error on line 7: Expected ':' after Database.
@@ -46,3 +45,6 @@ Mixpanel HTTP 200, matching repair_session_id on ai_repair_requested,
 ai_repair_failed and ai_repair_failure_dismissed. error_bar_minimized was false.
 Failed jobs used a temporary network block in the verification tab. Successful job was live.
 No publishing or changes to the saved diagram.
+
+Repeat live test from the final feature head
+["codex/ai-repair-preview-and-dismiss:aebf41694",{"width":1440,"height":900},"Retry + Dismiss -> AI Repair focused, original source, error and switch","Retry + Dismiss -> Show error details focused, original source, error and switch",[272,196,true],"AI Repair preview -> Review changes -> AI Repair preview -> Close",{"width":1728,"height":1117},"AI Repair preview -> Review changes -> AI Repair preview -> Close","Retry + Dismiss -> AI Repair focused, original source, error and switch","Retry + Dismiss -> Show error details focused, original source, error and switch"]

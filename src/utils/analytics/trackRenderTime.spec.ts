@@ -416,16 +416,48 @@ describe("trackRenderTime view_of_day", () => {
     forgeGlobal.forgeContext = originalContext;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("sends the 100 render events from one page in two batches of 50", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let timestamp = Date.parse("2026-12-20T12:59:59Z");
+    vi.mocked(Date.now).mockImplementation(() => timestamp);
+    let lock = Promise.resolve();
+    vi.stubGlobal("navigator", { locks: { request: (_key: string, claim: () => void) => {
+      const secured = lock.then(claim);
+      lock = secured.then(() => undefined);
+      return secured;
+    } } });
+    try {
+      for (let index = 0; index < 100; index += 1) {
+        forgeGlobal.forgeContext = {
+          ...originalContext, cloudId: "site-batch", localId: `macro-${index}`,
+          extension: { content: { id: "page-batch" } },
+        };
+        trackRenderTime("mermaid", true);
+      }
+      await lock;
+      timestamp += 450;
+      await vi.runAllTimersAsync();
+      expect(callRemote).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(callRemote).mock.calls.map(([, , body]) => body.events.length)).toEqual([50, 50]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("captures one D1 view per Sydney day, site and macro before Mixpanel repeat sampling", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("navigator", { locks: { request: async (_key: string, claim: () => boolean) => claim() } });
     const now = vi.mocked(Date.now);
     now.mockReturnValue(Date.parse("2026-12-20T12:59:59Z"));
     const render = async (cloudId: string, localId: string, display = true) => {
       forgeGlobal.forgeContext = { ...originalContext, cloudId, localId };
       trackRenderTime("mermaid", display);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(1);
+      now.mockReturnValue(Date.now() + 450);
+      await vi.runAllTimersAsync();
     };
     vi.spyOn(Math, "random").mockReturnValue(0.99);
     await render("site-a", "macro-a");
@@ -444,9 +476,9 @@ describe("trackRenderTime view_of_day", () => {
     const calls = vi.mocked(callRemote).mock.calls;
     expect(calls[3]).toEqual([
       "/forge-user-behavior", "POST",
-      { eventType: "macro_viewed", idempotencyKey: expect.any(String) },
+      { eventType: "macro_dashboard_batch", events: [{ eventType: "macro_viewed", idempotencyKey: expect.any(String) }] },
     ]);
-    expect(calls[3][2].idempotencyKey).not.toBe(calls[0][2].idempotencyKey);
+    expect(calls[3][2].events[0].idempotencyKey).not.toBe(calls[0][2].events[0].idempotencyKey);
   });
 
   it("sends the first render of the day unsampled, marked first", () => {

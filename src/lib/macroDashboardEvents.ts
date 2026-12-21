@@ -5,3 +5,11 @@ export const MACRO_DASHBOARD_EVENTS = [
 ] as const;
 
 export type MacroDashboardEvent = typeof MACRO_DASHBOARD_EVENTS[number];
+
+export const MACRO_DASHBOARD_BATCH = 'macro_dashboard_batch';
+export const MACRO_DASHBOARD_BATCH_LIMIT = 50;
+
+export interface MacroDashboardReceipt {
+  eventType: MacroDashboardEvent;
+  idempotencyKey: string;
+}

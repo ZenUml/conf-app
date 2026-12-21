@@ -46,31 +46,37 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // The cursor contains the leading sort column followed by the unique SQLite row ID.
   const [cursorTime, rowId, extra] = cursor?.split('/') ?? [];
   const after = cursor === null ? 0 : Number(rowId);
-  const firstDate = start.slice(0, 10);
-  const lastDate = end.slice(0, 10);
-  if (cursor !== null && (extra !== undefined || !cursorTime || !Number.isSafeInteger(after) || after < 1
-    || (kind === 'events' && (!/^\d{4}-\d{2}-\d{2}$/.test(cursorTime) || cursorTime < firstDate || cursorTime > lastDate))
-    || (kind === 'coverage' && (!utcTime(cursorTime) || cursorTime <= start)))) {
+  // Every certified interval is at most seven days, so an overlapping
+  // interval cannot start before this bounded lookback.
+  const earliest = kind === 'events' ? start : new Date(Date.parse(start) - MAX_RANGE_MS).toISOString();
+  if (cursor !== null && (extra !== undefined || !cursorTime || !utcTime(cursorTime)
+      || !Number.isSafeInteger(after) || after < 1 || cursorTime < earliest || cursorTime >= end)) {
     return errorResponse(400, 'invalid_cursor');
   }
 
   const rows = kind === 'events'
     ? env.DB.prepare(`
-        SELECT id, eventDate AS cursorTime, event, eventTime, addonKey AS product,
-               cloudId, clientDomain AS siteName, eventId
-        FROM AnalyticsEventFact
-        WHERE eventDate BETWEEN ? AND ? AND (eventDate, id) > (?, ?)
-          AND eventTime >= ? AND eventTime < ?
-          AND eventSource = 'forge_dashboard' AND addonKey = ?
-        ORDER BY eventDate, id LIMIT ?
-      `).bind(firstDate, lastDate, cursorTime ?? firstDate, after, start, end, product, limit + 1)
+        SELECT id, occurredAt AS cursorTime, event, occurredAt AS eventTime,
+               product, cloudId, siteName, eventId
+        FROM MacroDashboardEvent
+        WHERE product = ? AND occurredAt = ? AND id > ?
+        UNION ALL
+        SELECT id, occurredAt AS cursorTime, event, occurredAt AS eventTime,
+               product, cloudId, siteName, eventId
+        FROM MacroDashboardEvent
+        WHERE product = ? AND occurredAt > ? AND occurredAt < ?
+        ORDER BY cursorTime, id LIMIT ?
+      `).bind(product, cursorTime ?? earliest, after, product, cursorTime ?? earliest, end, limit + 1)
     : env.DB.prepare(`
-        SELECT id, completeUntil AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end
-        FROM MacroDashboardCompleteInterval
-        WHERE product = ? AND completeFrom < ? AND completeUntil > ?
-          AND (completeUntil, id) > (?, ?)
-        ORDER BY completeUntil, id LIMIT ?
-      `).bind(product, end, start, cursorTime ?? start, after, limit + 1);
+        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end
+        FROM MacroDashboardCoverageInterval
+        WHERE product = ? AND completeFrom = ? AND id > ? AND completeUntil > ?
+        UNION ALL
+        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end
+        FROM MacroDashboardCoverageInterval
+        WHERE product = ? AND completeFrom > ? AND completeFrom < ? AND completeUntil > ?
+        ORDER BY cursorTime, id LIMIT ?
+      `).bind(product, cursorTime ?? earliest, after, start, product, cursorTime ?? earliest, end, start, limit + 1);
 
   const { results } = await rows.all<{ id: number; cursorTime: string }>();
   const last = results[limit - 1];
@@ -83,10 +89,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   const watermark = await env.DB.prepare(`
     SELECT firstVerifiedIngestAt, (
-      SELECT completeUntil FROM MacroDashboardCompleteInterval
+      SELECT completeUntil FROM MacroDashboardCoverageInterval
       WHERE product = starts.product ORDER BY completeUntil DESC LIMIT 1
     ) AS lastCompleteAt
-    FROM MacroDashboardIngestStart AS starts WHERE product = ? LIMIT 1
+    FROM MacroDashboardFirstIngest AS starts WHERE product = ? LIMIT 1
   `).bind(product).first<{ firstVerifiedIngestAt: string; lastCompleteAt: string | null }>();
   return json({ ...page, firstVerifiedIngestAt: null, lastCompleteAt: null, ...watermark }, { headers });
 };

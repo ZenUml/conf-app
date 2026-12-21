@@ -1,16 +1,20 @@
 # New Customers macro events
 
-The Forge Remote POST to `/forge-user-behavior` accepts `macro_viewed`,
-`macro_create_succeeded` and `macro_save_succeeded` with a UUID v4
-`idempotencyKey`. The server uses the verified FIT for cloud ID, product,
-account and the observed site name. The only event clock is the server's
-UTC receive time. An anonymous FIT leaves the account fields NULL. The
-dashboard feed omits account fields for every row.
+The Forge Remote POST to `/forge-user-behavior` accepts
+`eventType: "macro_dashboard_batch"` and an `events` list of 1–50 entries.
+Each entry carries one of `macro_viewed`, `macro_create_succeeded` and
+`macro_save_succeeded`, plus a UUID v4 `idempotencyKey`. The server uses the
+verified FIT for cloud ID, product, account and the observed site name. Its
+UTC receive time applies to every entry in the batch. Anonymous accounts
+are NULL, and the dashboard feed omits account fields for every row.
 
-The capture stores these events directly in `AnalyticsEventFact` with
-`eventSource = 'forge_dashboard'`. Its `eventId` is opaque to readers.
-`eventDate` stays UTC for the Fact date index and the existing 45-day
-retention. D1 capture runs independently of Mixpanel and R2.
+Only this FIT route inserts into `MacroDashboardEvent`. The D1 statement
+inserts the batch atomically and deduplicates event IDs. The analytics
+cron applies its existing 45-day retention to the new table. Capture stays
+independent of Mixpanel and R2. Set `MACRO_DASHBOARD_CAPTURE_DISABLED=true`
+on the receiving Pages environment and redeploy Pages to stop dashboard
+writes. Authenticated batches then receive HTTP 204. The other Forge
+behavior events and the reader have their own controls.
 
 ## Read API
 
@@ -28,7 +32,7 @@ and accepts 1–500. URL-encode `nextCursor` when sending it as `cursor` on
 the next request. Keep the other arguments fixed when paging. A null
 cursor ends the page sequence.
 
-Event rows are ordered by ascending UTC date and fact ID. Rows at the end
+Event rows are ordered by ascending UTC receive time and row ID. Rows at the end
 boundary are excluded. Convert `eventTime` to `Australia/Sydney` on the
 board and deduplicate by site, local date and event. `siteName` comes from
 the verified FIT at receive time and uses the analytics client-domain
@@ -72,28 +76,31 @@ disjoint intervals. An interval can certify a site with zero events.
 
 ## Coverage and gaps
 
-The first committed Fact write records the first verified ingest time for
-that product in the same D1 statement. It survives Fact retention.
+The first committed dashboard event records the first verified ingest time for
+that product in the same D1 statement. It survives event retention.
 `lastCompleteAt` is the greatest certified interval end for the product.
 It can be null and does not imply that other sites or earlier times are
 covered. An empty coverage response means unknown for the requested sites
 and times. Treat a missing event as zero only if the site's verified
-intervals cover the full requested time inside Fact retention. A Sydney
+intervals cover the full requested time inside event retention. A Sydney
 day can span 23, 24 or 25 hours in UTC.
 
 Coverage starts unknown. During rollout, record a site's closed
 `[completeFrom, completeUntil)` interval in
-`MacroDashboardCompleteInterval` only after verifying that the site ran the
+`MacroDashboardCoverageInterval` only after verifying that the site ran the
 product version with capture enabled and verifying ingress and D1 health
 for that interval. Store bounds as canonical UTC timestamps with
-milliseconds. Use the verified product and cloud ID. Write another row
+milliseconds. Store at most seven days per row and split longer verified periods at UTC boundaries. Use the verified product and cloud ID. Write another row
 after an outage or rollout gap, leaving the gap uncovered. Intervals
 cannot start before the product has a verified ingest. If an interval
 turns out to include an interruption, correct its bounds or remove it.
 The read token cannot change these records.
 
-The browser uses an origin-scoped Web Lock and localStorage to claim one
-view per site, macro instance and Sydney day. A missing stable macro ID,
+The browser claims one view per site, macro instance and Sydney day under
+an origin-scoped Web Lock. Iframes in the same browser storage partition
+share a debounced queue scoped to site, page and account. Each drain sends
+chunks of at most 50; a page with a second wave of lazy renders can drain
+again. A save dispatches a one-item batch before the editor can exit. A missing stable macro ID,
 unavailable browser storage or a failed request can leave an individual
 view unreported. A request can also be lost if the iframe closes before
 Forge dispatches it. Certification describes the observed deployment and

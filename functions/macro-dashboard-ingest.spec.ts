@@ -28,9 +28,11 @@ beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   migrate('0013_add_analytics_platform.sql');
   migrate('0049_macro_dashboard_coverage.sql');
+  migrate('0050_macro_dashboard_isolation.sql');
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   sqlite.close();
   vi.useRealTimers();
 });
@@ -48,6 +50,7 @@ const db = {
 async function ingest(
   eventType: string, forgeAppId: string = products[0][0], principal?: string,
   key: unknown = idempotencyKey, siteUrl?: string,
+  options: { events?: unknown; disabled?: string } = {},
 ) {
   validateContextToken.mockResolvedValue({ cloudId: 'fit-site', forgeAppId, payload: { principal, context: { siteUrl } } });
   const response = await onRequest({
@@ -55,12 +58,13 @@ async function ingest(
       method: 'POST',
       headers: { Authorization: 'Bearer synthetic-fit' },
       body: JSON.stringify({
-        eventType, idempotencyKey: key,
+        eventType: 'macro_dashboard_batch',
+        events: options.events ?? [{ eventType, idempotencyKey: key }],
         cloudId: 'spoof-site', atlassianId: 'spoof-user', addonKey: 'spoof-product',
         eventCreatedDate: '2000-01-01T00:00:00Z',
       }),
     }),
-    env: { DB: db, ALLOWED_FORGE_APP_IDS: forgeAppId },
+    env: { DB: db, ALLOWED_FORGE_APP_IDS: forgeAppId, MACRO_DASHBOARD_CAPTURE_DISABLED: options.disabled },
     waitUntil: () => {},
   } as unknown as Parameters<typeof onRequest>[0]);
   return response;
@@ -68,17 +72,45 @@ async function ingest(
 
 function facts() {
   return sqlite.prepare(
-    'SELECT event, eventTime, eventDate, cloudId, canonicalUserId, distinctId, userAccountId, addonKey FROM AnalyticsEventFact ORDER BY id',
+    'SELECT event, occurredAt, cloudId, accountId, product FROM MacroDashboardEvent ORDER BY id',
   ).all();
 }
 
 describe('dashboard macro ingest', () => {
+  it('keeps old Fact writes out of both the event reader and the trusted watermark', async () => {
+    sqlite.exec(`INSERT INTO AnalyticsEventFact (
+      eventId,event,action,sourceType,eventTime,eventDate,cloudId,addonKey,eventSource,r2Key
+    ) VALUES ('legacy','macro_viewed','macro_viewed','frontend','2026-12-20T13:00:00.000Z',
+      '2026-12-20','legacy-site','lite','forge_dashboard','')`);
+    expect(await (await read('kind=events&' + range)).json()).toEqual({ rows: [], nextCursor: null });
+    expect(await (await read('kind=coverage&' + range)).json()).toMatchObject({ firstVerifiedIngestAt: null });
+  });
+
+  it('writes a bounded batch with one D1 statement and can disable writes independently', async () => {
+    const events = ['macro_viewed', 'macro_save_succeeded'].map(eventType => ({ eventType, idempotencyKey }));
+    const prepare = vi.spyOn(db, 'prepare');
+    expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
+      { events, disabled: 'true' })).status).toBe(204);
+    expect(prepare).not.toHaveBeenCalled();
+    expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
+      { events })).status).toBe(200);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
+      { events: Array.from({ length: 51 }, () => events[0]) })).status).toBe(400);
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 500 when the D1 write fails', async () => {
+    sqlite.exec('DROP TABLE MacroDashboardEvent');
+    expect((await ingest('macro_dashboard_batch', products[0][0], undefined, idempotencyKey, undefined,
+      { events: [{ eventType: 'macro_viewed', idempotencyKey }] })).status).toBe(500);
+  });
+
   it.each(products)('uses only the verified FIT for %s and the server clock', async (appId, product) => {
     expect((await ingest('macro_viewed', appId, 'fit-user')).status).toBe(200);
     expect(facts()).toEqual([{
-      event: 'macro_viewed', eventTime: now, eventDate: '2026-12-20',
-      cloudId: 'fit-site', addonKey: product,
-      canonicalUserId: 'fit-user', distinctId: null, userAccountId: 'fit-user',
+      event: 'macro_viewed', occurredAt: now,
+      cloudId: 'fit-site', product, accountId: 'fit-user',
     }]);
   });
 
@@ -87,11 +119,11 @@ describe('dashboard macro ingest', () => {
       expect((await ingest(event)).status).toBe(200);
       expect((await ingest(event)).status).toBe(200);
     }
-    await ingest('macro_save_failed');
-    expect(facts().map((row) => [row.event, row.canonicalUserId, row.userAccountId, row.distinctId])).toEqual([
-      ['macro_viewed', null, null, null],
-      ['macro_create_succeeded', null, null, null],
-      ['macro_save_succeeded', null, null, null],
+    expect((await ingest('macro_save_failed')).status).toBe(400);
+    expect(facts().map((row) => [row.event, row.accountId])).toEqual([
+      ['macro_viewed', null],
+      ['macro_create_succeeded', null],
+      ['macro_save_succeeded', null],
     ]);
   });
 
@@ -100,11 +132,11 @@ describe('dashboard macro ingest', () => {
     const earlier = '2026-12-20T12:59:58.000Z';
     vi.setSystemTime(new Date(earlier));
     await ingest('macro_viewed');
-    expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardIngestStart LIMIT 1').get())
+    expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardFirstIngest LIMIT 1').get())
       .toEqual({ firstVerifiedIngestAt: now });
     await ingest('macro_create_succeeded');
-    sqlite.exec('DELETE FROM AnalyticsEventFact');
-    expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardIngestStart LIMIT 1').get())
+    sqlite.exec('DELETE FROM MacroDashboardEvent');
+    expect(sqlite.prepare('SELECT firstVerifiedIngestAt FROM MacroDashboardFirstIngest LIMIT 1').get())
       .toEqual({ firstVerifiedIngestAt: earlier });
   });
 
@@ -118,16 +150,22 @@ describe('dashboard macro ingest', () => {
 
 const range = 'product=lite&start=2026-12-20T12:59:00Z&end=2026-12-21T00:00:00Z';
 
-function read(query: string, token = 'reader-token', method = 'GET') {
+function read(query: string, token = 'reader-token', method = 'GET', readKey: string | null = 'reader-token') {
   return readDashboard({
     request: new Request('https://test.invalid/api/macro-dashboard?' + query, {
       method, headers: { Authorization: 'Bearer ' + token },
     }),
-    env: { DB: db, MACRO_DASHBOARD_READ_TOKEN: 'reader-token' },
+    env: { DB: db, MACRO_DASHBOARD_READ_TOKEN: readKey },
   } as unknown as Parameters<typeof readDashboard>[0]);
 }
 
 describe('dashboard reader', () => {
+  it('returns 503 without touching D1 if the reader secret is absent', async () => {
+    const prepare = vi.spyOn(db, 'prepare');
+    expect((await read('kind=events&' + range, 'reader-token', 'GET', null)).status).toBe(503);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it('requires the dedicated bearer token, GET and a bounded date range', async () => {
     expect((await read('kind=events&' + range, 'wrong')).status).toBe(401);
     expect((await read('kind=events&' + range, 'reader-token', 'POST')).status).toBe(405);
@@ -171,7 +209,7 @@ describe('dashboard reader', () => {
     expect(await (await read(query)).json()).toEqual({
       rows: [], nextCursor: null, firstVerifiedIngestAt: now, lastCompleteAt: null,
     });
-    sqlite.exec(`INSERT INTO MacroDashboardCompleteInterval (product, cloudId, completeFrom, completeUntil)
+    sqlite.exec(`INSERT INTO MacroDashboardCoverageInterval (product, cloudId, completeFrom, completeUntil)
       VALUES ('lite', 'quiet-site', '2026-12-20T13:00:00.000Z', '2026-12-20T14:00:00.000Z'),
              ('lite', 'quiet-site', '2026-12-20T15:00:00.000Z', '2026-12-20T16:00:00.000Z')`);
     const first = await (await read(query)).json();

@@ -1,0 +1,98 @@
+{
+  "lite": {
+    "sha": "ab43b4dd8fa2598af50d2c1b07dc4d6ef066c5da",
+    "embedded": "ab43b4dd8",
+    "product": "lite",
+    "markerCounts": {
+      "Welcome to ZenUML Lite": 1,
+      "ZenUML Diagram Gallery": 3,
+      "/ZenUML": 1,
+      "zenuml-diagram-gallery-page": 2,
+      "lite-welcome": 4,
+      "lite_welcome": 4,
+      "welcome_shown": 2,
+      "welcome_tab_changed": 2,
+      "welcome_gallery_clicked": 2,
+      "welcome_dismissed": 3,
+      "welcome_gallery_viewed": 2,
+      "welcome_example_opened": 2
+    },
+    "files": 3618,
+    "fileListSha256": "c686596e868f1bd3c6a4e2db02206a82bd273263b92fa5898036d8268f4007d6",
+    "html": 3466,
+    "entryJS": 1233846,
+    "total": 1836052
+  },
+  "full": {
+    "sha": "ab43b4dd8fa2598af50d2c1b07dc4d6ef066c5da",
+    "embedded": "ab43b4dd8",
+    "product": "full",
+    "markerCounts": {
+      "Welcome to ZenUML Lite": 0,
+      "ZenUML Diagram Gallery": 0,
+      "/ZenUML": 0,
+      "zenuml-diagram-gallery-page": 0,
+      "lite-welcome": 0,
+      "lite_welcome": 0,
+      "welcome_shown": 0,
+      "welcome_tab_changed": 0,
+      "welcome_gallery_clicked": 0,
+      "welcome_dismissed": 0,
+      "welcome_gallery_viewed": 0,
+      "welcome_example_opened": 0
+    },
+    "files": 3603,
+    "fileListSha256": "5dcdef10adc8ada47a8067784658b81e0db993f0a22ec9043227bbefa1b73832",
+    "html": 3466,
+    "entryJS": 1232058,
+    "total": 1832966
+  },
+  "diagramly": {
+    "sha": "ab43b4dd8fa2598af50d2c1b07dc4d6ef066c5da",
+    "embedded": "ab43b4dd8",
+    "product": "diagramly",
+    "markerCounts": {
+      "Welcome to ZenUML Lite": 0,
+      "ZenUML Diagram Gallery": 0,
+      "/ZenUML": 0,
+      "zenuml-diagram-gallery-page": 0,
+      "lite-welcome": 0,
+      "lite_welcome": 0,
+      "welcome_shown": 0,
+      "welcome_tab_changed": 0,
+      "welcome_gallery_clicked": 0,
+      "welcome_dismissed": 0,
+      "welcome_gallery_viewed": 0,
+      "welcome_example_opened": 0
+    },
+    "files": 3574,
+    "fileListSha256": "dce4c84f6db0c490e07c2fc93d492f502de37757d8ffea83dd146dde68a089a5",
+    "html": 3046,
+    "entryJS": 1195839,
+    "total": 1761921
+  },
+  "asyncapi": {
+    "sha": "ab43b4dd8fa2598af50d2c1b07dc4d6ef066c5da",
+    "embedded": "ab43b4dd8",
+    "product": "asyncapi",
+    "markerCounts": {
+      "Welcome to ZenUML Lite": 0,
+      "ZenUML Diagram Gallery": 0,
+      "/ZenUML": 0,
+      "zenuml-diagram-gallery-page": 0,
+      "lite-welcome": 0,
+      "lite_welcome": 0,
+      "welcome_shown": 0,
+      "welcome_tab_changed": 0,
+      "welcome_gallery_clicked": 0,
+      "welcome_dismissed": 0,
+      "welcome_gallery_viewed": 0,
+      "welcome_example_opened": 0
+    },
+    "files": 3596,
+    "fileListSha256": "ce7d5f6bfcb875f0008c5fdde28d1dbcabde4d0763b6b29941fce0169c1fafdf",
+    "html": 3387,
+    "entryJS": 1229823,
+    "total": 1829242
+  }
+}

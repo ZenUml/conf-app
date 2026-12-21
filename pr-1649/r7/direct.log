@@ -1,0 +1,11 @@
+new markers [] events [] new GETs 0
+shown welcome_shown undefined []
+shown welcome_dismissed close_button []
+shown welcome_gallery_viewed undefined []
+shown welcome_example_opened undefined []
+shown markers [ 'attempted', 'day', 'lite-welcome-v1', 'session' ] events [
+  [ 'welcome_shown', undefined, 'welcome', 'lite-welcome-v1' ],
+  [ 'welcome_dismissed', undefined, 'welcome', 'lite-welcome-v1' ],
+  [ 'welcome_gallery_viewed', 'direct', 'welcome', 'lite-welcome-v1' ],
+  [ 'welcome_example_opened', 'direct', 'welcome', 'lite-welcome-v1' ]
+] new GETs 0

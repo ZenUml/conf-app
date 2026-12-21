@@ -1,0 +1,3 @@
+Full rows before claim 1
+upgrade in flight { claimed: true }
+next user { claimed: false }

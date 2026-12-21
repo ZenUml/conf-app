@@ -1,6 +1,7 @@
 import { getDiagramFontState } from '@/utils/fonts/diagramFontState';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { trackAnalyticsEvent } from './trackAnalyticsEvent';
+import { captureMacroDashboardEvent } from './captureMacroDashboardEvent';
 import { MACRO_VIEWED_REPEAT_SAMPLE_RATE } from './eventSampling';
 import { classifyMacroView } from './macroViewOfDay';
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters';
@@ -99,6 +100,7 @@ export function trackRenderTime(
       forgeGlobal.forgeContext?.localId,
     surface,
   });
+  captureMacroDashboardEvent('macro_viewed');
   if (viewOfDay === 'repeat' && Math.random() >= MACRO_VIEWED_REPEAT_SAMPLE_RATE) {
     scheduleRendererPrefetch(macroType);
     return;

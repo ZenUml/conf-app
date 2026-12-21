@@ -174,6 +174,55 @@ describe('Attachment', () => {
   describe('createAttachmentIfContentChanged', () => {
     beforeEach(() => { mockLocalFirst.on = true; });
 
+    it('Mermaid backup captures the diagram without the editor zoom toolbar', async () => {
+      document.body.innerHTML = `
+        <div class="screen-capture-content"><div class="diagram-viewport">
+          <div class="diagram-viewport-content mermaid-diagram"><svg></svg></div>
+          <div class="diagram-viewport-toolbar"><button>Zoom in</button></div>
+        </div></div>`;
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+      await capturePng('mermaid', 'graph LR; A-->B', 'editor');
+      const [node] = vi.mocked(captureBlob).mock.calls[0];
+      expect(node.querySelector('svg')).toBeTruthy();
+      expect(node.querySelector('.diagram-viewport-toolbar')).toBeNull();
+    });
+
+    it.each(['hash-current|mermaid|itxt:v1', 'hash-newer|mermaid|itxt:v1'])(
+      'Mermaid backup leaves an editor upload that completed during viewer capture intact (%s)',
+      async (comment) => {
+        const old = { id: 'att303', version: { number: 1 }, comment: 'old' };
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([old]);
+        vi.mocked(captureBlob).mockImplementation(async () => {
+          mockApWrapper.getAttachmentsV2.mockResolvedValue([{ ...old, version: { number: 2 }, comment }]);
+          return new Blob(['png'], { type: 'image/png' });
+        });
+        mockRequestConfluence.mockImplementation(async () => Response.json({ results: [] }));
+        await createAttachmentIfContentChanged('current', 'mermaid');
+        expect(captureBlob).toHaveBeenCalledOnce();
+        expect(mockRequestConfluence.mock.calls.filter(([url]) => url.endsWith('/att303/data'))).toHaveLength(0);
+      },
+    );
+
+    it('Mermaid backup yields when another writer claims the PNG after the last attachment read', async () => {
+      const old = { id: 'att303', version: { number: 1 }, comment: 'old' };
+      mockApWrapper.getAttachmentsV2.mockResolvedValue([old]);
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+      let claimed = false;
+      mockRequestConfluence.mockImplementation(async (url: string) => {
+        if (url.includes('/properties') && mockApWrapper.getAttachmentsV2.mock.calls.length === 2) {
+          claimed = true;
+          return Response.json({ results: [{ id: '404', version: { number: 1 }, value: {
+            schemaVersion: 1, pageId: 'page-123', customContentId: 'test-uuid', state: 'generating',
+            attemptId: 'another-writer', startedAt: Date.now(), updatedAt: Date.now(),
+          } }] });
+        }
+        return Response.json({ results: [] });
+      });
+      await createAttachmentIfContentChanged('current', 'mermaid');
+      expect(claimed).toBe(true);
+      expect(mockRequestConfluence.mock.calls.some(([url]) => url.endsWith('/att303/data'))).toBe(false);
+    });
+
     // Flag OFF = release 2 (division decision 2026-12-05): a failed backup
     // capture says so once, and is not retried in the background.
     it('flag OFF: shows the backup toast and does not retry the capture', async () => {

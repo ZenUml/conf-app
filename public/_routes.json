@@ -23,6 +23,7 @@
     "/api/space-license",
     "/api/support/extension-actions",
     "/api/user-cohorts",
+    "/api/macro-dashboard",
     "/api/stripe-webhook",
     "/forge-installed",
     "/forge-user-behavior",

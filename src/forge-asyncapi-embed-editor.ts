@@ -1,3 +1,4 @@
+import { captureMacroDashboardEvent } from '@/utils/analytics/captureMacroDashboardEvent';
 // AsyncAPI embed-macro editor entry. Renders a doc picker
 // (AsyncApiEmbedEditor) and submits the picked customContentId via
 // view.submit() so the page persists it as the macro's config — the
@@ -50,6 +51,7 @@ async function initializeMacro() {
           updatedAt: new Date().toISOString(),
         },
       })
+      captureMacroDashboardEvent('macro_save_succeeded');
     } catch (err) {
       // view.submit() throws "this resource's view is not submittable" on any
       // surface that isn't the native page-editor config gesture. forgeIndex

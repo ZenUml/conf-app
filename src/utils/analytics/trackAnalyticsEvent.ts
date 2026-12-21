@@ -442,6 +442,10 @@ function _initMixpanel(): Promise<void> {
         // starts (see mixpanelClient.ts).
         recorder_src: MIXPANEL_RECORDER_SRC,
       });
+      // Remove replay fields persisted by earlier builds before the first event.
+      mixpanel.unregister("clarity_replay_outcome");
+      mixpanel.unregister("clarity_session_id");
+      mixpanel.unregister("clarity_replay_url");
       mixpanel.register({ analytics_init_ms: performance.now() - startedAt });
       _flushQueueOnPageHide();
       // Stamp every event with the resolved rate + why, so the throttle and
@@ -733,23 +737,22 @@ export async function _awaitableTrackAnalyticsEvent(
 }
 
 function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityReplayResult): void {
-  // Super-properties persist per origin, so ids from another iframe's
-  // recording would otherwise ride on this iframe's events.
-  if (!sessionId) mixpanel.unregister("clarity_session_id");
-  if (!replayUrl) mixpanel.unregister("clarity_replay_url");
+  const iframeOnly = { persistent: false };
+  if (!sessionId) mixpanel.unregister("clarity_session_id", iframeOnly);
+  if (!replayUrl) mixpanel.unregister("clarity_replay_url", iframeOnly);
   mixpanel.register({
     clarity_replay_outcome: outcome,
     ...(sessionId ? { clarity_session_id: sessionId } : {}),
     ...(replayUrl ? { clarity_replay_url: replayUrl } : {}),
-  });
+  }, iframeOnly);
 }
 
 /**
  * Asks for a Clarity recording of an iframe that is not recorded by default
- * (the insert-hint page banner). Same flag and geo gates; never throws.
+ * (the insert hint or Lite welcome). Same flag and geo gates; never throws.
  */
-export function startClarityReplayFor(surface: ClarityReplaySurface): void {
-  void startClarityReplay({ surface })
+export function startClarityReplayFor(surface: ClarityReplaySurface, signal?: AbortSignal): void {
+  void startClarityReplay({ surface, signal })
     .then(async (result) => {
       await _initMixpanel();
       _registerClarityOutcome(result);

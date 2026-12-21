@@ -62,6 +62,11 @@ function editor(id: string, current: Partial<Snapshot>, baseline: Snapshot = sav
 }
 
 export const FourTabs = editor('four', edits)
+export const RevertLastInTab = editor('zero-tab', {
+  code: edits.code,
+  mermaidCode: saved.mermaidCode.replace('Place order', 'Submit order'),
+  plantUmlCode: edits.plantUmlCode,
+})
 export const MultiLineChange = editor('block', {
   ...edits,
   mermaidCode: edits.mermaidCode.replace('    API->>Database: Save order\n    API->>Database: Record audit',
@@ -173,3 +178,18 @@ export const ScrollbarMarkers = editor('scrollbar-markers', {
     .replace('    API-->User: Package in transit', '    API-->User: Package in transit\n    API-->User: Estimated delivery tomorrow')
     .replace('    note over User,Database: Order history remains available\n', ''),
 }, { ...saved, mermaidCode: orderLifecycle, plantUmlCode: plantUmlLifecycle })
+
+const auditSteps = [
+  'API->>Database: Record audit',
+  'Database-->>API: Audit recorded',
+  'API->>Database: Create receipt',
+  'Database-->>API: Receipt ID',
+  'API-->>User: Send receipt',
+  'API-->>User: Payment confirmed',
+].map(step => '    ' + step).join('\n')
+
+export const BlockRevert = editor('block-revert', {
+  mermaidCode: orderLifecycle.replace('    API->>Database: Assign package', auditSteps + '\n    API->>Database: Assign package')
+    .replace('Package assigned', 'Package allocated')
+    .replace('    API->>Database: Archive legacy packing slip\n', ''),
+}, { ...saved, mermaidCode: orderLifecycle })

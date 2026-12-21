@@ -362,8 +362,13 @@ export type AnalyticsProperties = {
   repair_source_revision?: number;
   auto_repair_enabled?: boolean;
   repair_feature_enabled?: boolean;
-  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared' | 'user_cancelled';
+  repair_preview_source?: 'automatic' | 'hover';
+  repair_preview_close_reason?: 'close_button' | 'escape' | 'outside' | 'pointer_leave' | 'enlarge';
+  repair_review_source?: 'thumbnail' | 'bar' | 'switch';
+  repair_review_path?: 'direct' | 'preview' | 'diff' | 'both';
   repair_dismiss_reason?: 'dismiss_button';
+  error_bar_minimized?: boolean;
   paste_lines?: number;
   repair_change_count?: number;
   repair_change_index?: number;

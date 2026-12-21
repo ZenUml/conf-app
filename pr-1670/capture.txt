@@ -1,0 +1,2 @@
+{"claims":1,"closedBanners":0,"lookups":1,"creatorSearches":1,"diagramReads":0,"listingReads":0}
+Storybook welcome modal rendered and the draw.io and OpenAPI tabs switched.

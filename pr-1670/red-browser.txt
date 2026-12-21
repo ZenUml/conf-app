@@ -1,0 +1,8 @@
+    Error: Find "Welcome to ZenUML Lite" in the chosen Forge install
+    Expected: true
+    Received: false
+    - Timeout 35000ms exceeded while waiting on the predicate
+    Expected: 1
+    Received: 0
+    > 247 |       expect(calls.creatorSearches).toBe(1);
+  2 failed

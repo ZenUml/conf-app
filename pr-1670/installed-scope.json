@@ -1,0 +1,14 @@
+[
+  {
+    "path": "/wiki/rest/api/search",
+    "status": 200,
+    "size": 1,
+    "hasPaging": true
+  },
+  {
+    "path": "/wiki/api/v2/custom-content",
+    "status": 200,
+    "size": 1,
+    "hasPaging": true
+  }
+]

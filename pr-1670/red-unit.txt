@@ -1,0 +1,8 @@
+ ❯ functions/api/welcome-pilot.spec.ts (25 tests | 2 failed) 43ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  functions/api/welcome-pilot.spec.ts > Lite welcome pilot endpoint > admits at most one concurrent request per user even when the site has a saved diagram
+AssertionError: expected [] to have a length of 1 but got +0
+ FAIL  functions/api/welcome-pilot.spec.ts > Lite welcome pilot endpoint > replays only the same pending attempt after a lost response, even if a diagram was saved in the meantime
+AssertionError: expected { claimed: false } to deeply equal { claimed: true }
+ Test Files  1 failed (1)
+      Tests  2 failed | 23 passed (25)

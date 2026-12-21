@@ -450,6 +450,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_requested",
   "ai_repair_succeeded",
   "ai_repair_failed",
+  // At most one explicit dismissal per failed attempt, a subset of ai_repair_failed.
+  "ai_repair_failure_dismissed",
   "ai_repair_applied",
   "ai_repair_dismissed",
   // Editor only. One eligibility event per large paste, at most one preview
@@ -458,6 +460,9 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // every render. Keep these counts comparable with the repair lifecycle.
   "ai_repair_paste_eligible",
   "ai_repair_suggestion_shown",
+  "ai_repair_preview_shown",
+  "ai_repair_preview_closed",
+  "ai_repair_preview_opened",
   "ai_repair_cancelled",
   "ai_repair_diff_opened",
   "ai_repair_diff_navigated",

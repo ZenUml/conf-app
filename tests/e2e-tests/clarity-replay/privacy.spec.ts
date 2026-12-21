@@ -61,7 +61,7 @@ async function startFixture(
       const explicit = name === 'insert_hint';
       const forgeContext = {
         cloudId: 'fixture-cloud', accountId: account,
-        siteUrl: 'https://synthetic-tenant.atlassian.net', environmentType: 'PRODUCTION',
+        siteUrl: 'https://example-tenant.atlassian.net', environmentType: 'PRODUCTION',
         extension: { modal: { macroMode: name } },
         // Disable Mixpanel's own replay independently of the Clarity surface.
         moduleKey: 'zenuml-page-banner',

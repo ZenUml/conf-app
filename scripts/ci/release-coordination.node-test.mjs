@@ -342,7 +342,8 @@ test("workflow: Release runs one at a time, queues instead of cancelling, and ch
   assert.equal(release.jobs.hold.steps.find((s) => s.env?.RELEASE_HOLD)?.env.RELEASE_HOLD, "${{ vars.RELEASE_HOLD }}");
   // Every job that changes production waits for the hold check.
   assert.equal(release.jobs.release.needs, "hold");
-  assert.equal(release.jobs["deploy-cron-worker"].needs, "hold");
+  // The release job also migrates the shared D1 before deploying Pages.
+  assert.equal(release.jobs["deploy-cron-worker"].needs, "release");
   assert.match(JSON.stringify(release.jobs["release-log"].steps), /release-log\.mjs append/);
 });
 

@@ -1,4 +1,7 @@
-interface Env {
+import { rollMacroDashboardCoverage } from './macroDashboardCoverage';
+import { loadMacroDashboardHealth, type MacroDashboardHealthEnv } from './macroDashboardHealth';
+
+interface Env extends MacroDashboardHealthEnv {
   DB: D1Database;
   // Days of AnalyticsEventFact history to retain. Override per-env in wrangler.toml.
   ANALYTICS_FACT_RETENTION_DAYS?: string;
@@ -167,6 +170,21 @@ export default {
            SELECT id FROM MacroDashboardEvent WHERE occurredAt < ? LIMIT ?
          )`, `${cutoffDate}T00:00:00.000Z`);
       console.log(`Purged MacroDashboardEvent: ${dashboardDeleted} rows deleted`);
+    }
+
+    if (env.MACRO_DASHBOARD_ROUTE_DATASET) {
+      const progressTable = await env.DB.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'MacroDashboardCoverageProgress'",
+      ).first();
+      if (!progressTable) {
+        console.warn('Macro dashboard coverage skipped: migration 0052 is missing');
+        return;
+      }
+      const report = await rollMacroDashboardCoverage(
+        env.DB, controller.scheduledTime, `${cutoffDate}T00:00:00.000Z`,
+        (from, until) => loadMacroDashboardHealth(env, from, until),
+      );
+      console.log(JSON.stringify({ event: 'macro_dashboard_coverage', report }));
     }
   },
 };

@@ -30,6 +30,7 @@ beforeEach(() => {
   migrate('0049_macro_dashboard_coverage.sql');
   migrate('0050_macro_dashboard_isolation.sql');
   migrate('0051_macro_dashboard_receipt_time.sql');
+  migrate('0052_macro_dashboard_product_coverage.sql');
 });
 
 afterEach(() => {
@@ -51,7 +52,7 @@ const db = {
 async function ingest(
   eventType: string, forgeAppId: string = products[0][0], principal?: string,
   key: unknown = idempotencyKey, siteUrl?: string,
-  options: { events?: unknown; disabled?: string } = {},
+  options: { events?: unknown; disabled?: string; writeDataPoint?: ReturnType<typeof vi.fn> } = {},
 ) {
   validateContextToken.mockResolvedValue({ cloudId: 'fit-site', forgeAppId, payload: { principal, context: { siteUrl } } });
   const response = await onRequest({
@@ -65,7 +66,12 @@ async function ingest(
         eventCreatedDate: '2000-01-01T00:00:00Z',
       }),
     }),
-    env: { DB: db, ALLOWED_FORGE_APP_IDS: forgeAppId, MACRO_DASHBOARD_CAPTURE_DISABLED: options.disabled },
+    env: {
+      DB: db,
+      ALLOWED_FORGE_APP_IDS: forgeAppId,
+      MACRO_DASHBOARD_CAPTURE_DISABLED: options.disabled,
+      MACRO_DASHBOARD_ROUTE_METRICS: { writeDataPoint: options.writeDataPoint ?? (() => {}) },
+    },
     waitUntil: () => {},
   } as unknown as Parameters<typeof onRequest>[0]);
   return response;
@@ -113,6 +119,21 @@ describe('dashboard macro ingest', () => {
       event: 'macro_viewed', occurredAt: now,
       cloudId: 'fit-site', product, accountId: 'fit-user',
     }]);
+  });
+
+  it('records product-level outcomes even when the dashboard DB write fails', async () => {
+    const writeDataPoint = vi.fn();
+    const options = { writeDataPoint };
+    await ingest('macro_viewed', products[1][0], undefined, idempotencyKey, undefined, options);
+    await ingest('macro_viewed', products[1][0], undefined, idempotencyKey, undefined, { ...options, disabled: 'true' });
+    sqlite.exec('DROP TABLE MacroDashboardEvent');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await ingest('macro_viewed', products[1][0], undefined, idempotencyKey, undefined, options);
+    expect(writeDataPoint.mock.calls).toEqual([
+      [{ indexes: ['full'], blobs: ['full'], doubles: [0, 0] }],
+      [{ indexes: ['full'], blobs: ['full'], doubles: [0, 1] }],
+      [{ indexes: ['full'], blobs: ['full'], doubles: [1, 0] }],
+    ]);
   });
 
   it('accepts exactly the three dashboard names and deduplicates retries per event', async () => {
@@ -235,12 +256,25 @@ describe('dashboard reader', () => {
              ('lite', 'quiet-site', '2026-12-20T15:00:00.000Z', '2026-12-20T16:00:00.000Z')`);
     const first = await (await read(query)).json();
     expect(first).toEqual({
-      rows: [{ cloudId: 'quiet-site', start: now, end: '2026-12-20T14:00:00.000Z' }],
+      rows: [{ cloudId: 'quiet-site', scope: 'site', start: now, end: '2026-12-20T14:00:00.000Z' }],
       nextCursor: expect.any(String), firstVerifiedIngestAt: now, lastCompleteAt: '2026-12-20T16:00:00.000Z',
     });
     const second = await (await read(query + '&cursor=' + encodeURIComponent(first.nextCursor))).json();
     expect(second).toEqual({
-      rows: [{ cloudId: 'quiet-site', start: '2026-12-20T15:00:00.000Z', end: '2026-12-20T16:00:00.000Z' }],
+      rows: [{ cloudId: 'quiet-site', scope: 'site', start: '2026-12-20T15:00:00.000Z', end: '2026-12-20T16:00:00.000Z' }],
+      nextCursor: null, firstVerifiedIngestAt: now, lastCompleteAt: '2026-12-20T16:00:00.000Z',
+    });
+  });
+  it('distinguishes all-site coverage and site exclusions and excludes the latter from the watermark', async () => {
+    await ingest('macro_viewed');
+    sqlite.exec(`INSERT INTO MacroDashboardCoverageInterval (product, cloudId, completeFrom, completeUntil, isComplete)
+      VALUES ('lite', NULL, '2026-12-20T13:00:00.000Z', '2026-12-20T16:00:00.000Z', 1),
+             ('lite', 'example-site', '2026-12-20T15:00:00.000Z', '2026-12-20T17:00:00.000Z', 0)`);
+    expect(await (await read('kind=coverage&' + range)).json()).toEqual({
+      rows: [
+        { scope: 'product', cloudId: null, start: now, end: '2026-12-20T16:00:00.000Z' },
+        { scope: 'site_exclusion', cloudId: 'example-site', start: '2026-12-20T15:00:00.000Z', end: '2026-12-20T17:00:00.000Z' },
+      ],
       nextCursor: null, firstVerifiedIngestAt: now, lastCompleteAt: '2026-12-20T16:00:00.000Z',
     });
   });

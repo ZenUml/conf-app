@@ -108,3 +108,7 @@ binding = "AI"
 binding = "OAUTH_GRANT_KV"
 id = "7e7ae5575605480ba812525cba374f19"
 
+
+[[env.production.analytics_engine_datasets]]
+binding = "MACRO_DASHBOARD_ROUTE_METRICS"
+dataset = "macro_dashboard_route_prod"

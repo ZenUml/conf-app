@@ -57,46 +57,116 @@ labels stay attached to the event across a site rename.
 }
 ```
 
-Coverage rows return whole verified intervals that overlap the request.
-The enclosing product is the requested product. A site can have several
-disjoint intervals. An interval can certify a site with zero events.
+Coverage rows return whole intervals that overlap the request. The enclosing
+product is the requested product. Each row has one of these scopes.
+
+| `scope` | `cloudId` | Meaning |
+| --- | --- | --- |
+| `product` | `null` | Covers every site while it had this product installed during the interval. |
+| `site` | Site ID | Covers one site independently of the product-wide declaration. |
+| `site_exclusion` | Site ID | Leaves the time unknown for one site, overriding either positive scope. |
 
 ```json
 {
   "rows": [
     {
-      "cloudId": "example-site-id",
-      "start": "2026-12-20T13:00:00.000Z",
-      "end": "2026-12-21T13:00:00.000Z"
+      "scope": "product",
+      "cloudId": null,
+      "start": "2026-12-21T11:34:30.187Z",
+      "end": "2026-12-22T00:00:00.000Z"
     }
   ],
   "nextCursor": null,
-  "firstVerifiedIngestAt": "2026-12-20T12:44:00.000Z",
-  "lastCompleteAt": "2026-12-21T13:00:00.000Z"
+  "firstVerifiedIngestAt": "2026-12-21T11:34:30.187Z",
+  "lastCompleteAt": "2026-12-22T00:00:00.000Z"
 }
 ```
 
 ## Coverage and gaps
 
-The first committed dashboard event records the first verified ingest time for
-that product in the same D1 statement. It survives event retention.
-`lastCompleteAt` is the greatest certified interval end for the product.
-It can be null and does not imply that other sites or earlier times are
-covered. An empty coverage response means unknown for the requested sites
-and times. Treat a missing event as zero only if the site's verified
-intervals cover the full requested time inside event retention. A Sydney
-day can span 23, 24 or 25 hours in UTC.
+Product coverage describes availability of the collection path. The board
+intersects a `product` row with the site's installation interval for that
+product, unions any positive `site` rows, then subtracts any
+`site_exclusion` rows. A site with zero events can therefore display zero
+if this union covers the full requested time within event retention.
+Unverified installation periods, coverage gaps and times outside retention
+are unknown. A Sydney civil day can span 23, 24 or 25 hours in UTC.
 
-Coverage starts unknown. During rollout, record a site's closed
-`[completeFrom, completeUntil)` interval in
-`MacroDashboardCoverageInterval` only after verifying that the site ran the
-product version with capture enabled and verifying ingress and D1 health
-for that interval. Store bounds as canonical UTC timestamps with
-milliseconds. Store at most seven days per row and split longer verified periods at UTC boundaries. Use the verified product and cloud ID. Write another row
-after an outage or rollout gap, leaving the gap uncovered. Intervals
-cannot start before the product has a verified ingest. If an interval
-turns out to include an interruption, correct its bounds or remove it.
-The read token cannot change these records.
+The first committed event records the first verified ingest time in
+`MacroDashboardFirstIngest`. It survives event retention. The initial eligible
+start is the later of that product's first verified ingest and the
+capture-enabled production rollout recorded in the Cron Worker. The initial
+eligible starts with the observed production watermarks are:
+
+| Product | Start (UTC) |
+| --- | --- |
+| Diagramly | `2026-12-21T11:16:59.271Z` |
+| Lite | `2026-12-21T11:34:30.187Z` |
+| Full | `2026-12-21T23:27:13.687Z` |
+
+AsyncAPI needs a capture-enabled release timestamp in the worker and a
+verified first ingest before it is eligible for automatic coverage.
+
+The Cron Worker runs daily at 02:00 UTC. Its target end is its scheduled
+time minus 48 hours, matching the oldest receipt the server can accept.
+It can catch up at most seven UTC days per run, within event retention.
+It writes half-open product intervals in `MacroDashboardCoverageInterval`,
+splitting at UTC midnight and at gaps. Rows are bounded by the database's
+seven-day maximum. The worker records its checked-through cursor atomically
+with each product's writes, including windows that ended in a gap. The
+read-only API's `lastCompleteAt` is the maximum end across positive rows
+for the product. It can be null. Use the rows themselves to detect gaps
+or exclusions.
+
+### Hourly health checks
+
+The worker evaluates each product and UTC hour. It leaves the hour
+uncovered if any of these checks trips:
+
+- At least five authenticated dashboard batch requests returned 5xx, their
+  weighted error rate was at least 5%, and that rate was greater than 2.5
+  times the median for the same product and UTC hour over the preceding
+  14 days of the same day type (weekday or weekend). A missing baseline
+  uses zero. The five-event floor and 2.5× multiplier follow the error
+  radar's noise-floor and spike conventions, adapted to hourly rate data. [Error radar](../../.claude/skills/error-radar/scripts/radar.py)
+- A full eligible hour had zero D1 receipts by server receive time but
+  at least five raw Mixpanel `macro_viewed` events with the same
+  `product_type`, bucketed by event timestamp. [Mixpanel Raw Export](https://docs.mixpanel.com/reference/raw-event-export)
+- The write handler reported capture disabled during the hour (HTTP 204).
+
+The structured Cron log `macro_dashboard_coverage` lists the product, UTC
+hour, reasons and counts for every skipped hour. It also lists hours
+without authenticated route samples. The 5xx check can only evaluate
+requests with a recorded product and status. That signal begins when the
+instrumented Pages backend reaches production and does not include edge
+failures before the handler can verify a product. Earlier backfill and
+hours without route samples use the D1 and Mixpanel comparison where
+available. An unavailable, malformed or truncated health query stops
+advancement for retry. The published watermarks and logs do not measure
+the fraction of browser events successfully collected.
+
+### Rollout
+
+Apply D1 migration `0052_macro_dashboard_product_coverage.sql` before
+deploying the Pages reader and writer, then deploy the Cron Worker. The
+production release workflow runs Pages migrations before its deploy
+and starts the Cron Worker deploy after the release job succeeds.
+Provision the Cron Worker's `MACRO_DASHBOARD_ANALYTICS_READ_TOKEN`
+(account-scoped Analytics Read) and `MIXPANEL_SA_USER` /
+`MIXPANEL_SA_SECRET` (project 3373228 read access) before the first
+enabled run. The Pages binding writes only product, 5xx and disabled
+status to `macro_dashboard_route_prod`. [Cloudflare Analytics Engine](https://developers.cloudflare.com/pages/functions/bindings/#analytics-engine)
+Confirm both Pages projects
+serving capture and the first Cron report after rollout. Credentials are
+Worker secrets, never Pages variables or repository config.
+
+The migration preserves existing site rows. Add or edit a site exception
+with restricted D1 SQL, using the verified product and site and UTC
+bounds with milliseconds. Set `isComplete = 0` for an exclusion or 1
+for a positive interval. Coverage cannot start before first verified
+ingest. If a published product interval includes an interruption, split
+or trim it and leave the interruption uncovered. The read token has no
+write access.
 
 The browser claims one view per site, macro instance and Sydney day under
 an origin-scoped Web Lock. Iframes in the same browser storage partition

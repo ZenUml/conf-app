@@ -7,7 +7,8 @@ import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain, ups
 import { normalizeMappedAnalyticsEvent, recordAnalyticsEvent } from "./utils/analytics";
 import { MACRO_DASHBOARD_BATCH } from "../src/lib/macroDashboardEvents";
 import { ingestMacroDashboardEvents } from "./service/macroDashboardIngest";
-import { D1Database } from "@cloudflare/workers-types";
+import { productTypeForAppId } from "./metrics-cache/snapshot/common";
+import { AnalyticsEngineDataset, D1Database } from "@cloudflare/workers-types";
 
 interface Env {
   ALLOWED_FORGE_APP_IDS?: string;
@@ -19,6 +20,7 @@ interface Env {
   // flipping this is an env change + backend redeploy, not an instant toggle.
   FIRST_SEEN_DISABLED?: string;
   MACRO_DASHBOARD_CAPTURE_DISABLED?: string;
+  MACRO_DASHBOARD_ROUTE_METRICS?: AnalyticsEngineDataset;
 }
 
 const PAGE_SITE_LOOKUP_TIMEOUT_MS = 750;
@@ -62,10 +64,27 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
     const forgeContext = await validateContextToken(jwt, allowedForgeAppIds);
     const body = await request.json() as ForgeUserBehaviorEventBody & { events?: unknown };
     if (body.eventType === MACRO_DASHBOARD_BATCH) {
-      if (env.MACRO_DASHBOARD_CAPTURE_DISABLED === 'true') {
-        return new Response(null, { status: 204, headers: { 'Content-Type': 'application/json' } });
+      let status = 500;
+      try {
+        const result = env.MACRO_DASHBOARD_CAPTURE_DISABLED === 'true'
+          ? new Response(null, { status: 204, headers: { 'Content-Type': 'application/json' } })
+          : await ingestMacroDashboardEvents(env.DB, forgeContext, body.events, receivedAt);
+        status = result.status;
+        return result;
+      } finally {
+        const product = productTypeForAppId(forgeContext.forgeAppId);
+        if (product && env.MACRO_DASHBOARD_ROUTE_METRICS) {
+          try {
+            env.MACRO_DASHBOARD_ROUTE_METRICS.writeDataPoint({
+              indexes: [product],
+              blobs: [product],
+              doubles: [Number(status >= 500), Number(status === 204)],
+            });
+          } catch {
+            console.warn('macro dashboard route metric write failed');
+          }
+        }
       }
-      return await ingestMacroDashboardEvents(env.DB, forgeContext, body.events, receivedAt);
     }
     if (body.eventType !== "app_first_seen" && body.eventType !== "avi:confluence:updated:page") {
       return OkResponse({ ignored: true });

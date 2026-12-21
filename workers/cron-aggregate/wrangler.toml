@@ -32,6 +32,8 @@ database_id = "5894387c-08be-43d7-b8dc-0b7b8eb7c264"
 name = "cron-aggregate-prod"
 
 [env.production.vars]
+MACRO_DASHBOARD_ROUTE_DATASET = "macro_dashboard_route_prod"
+MACRO_DASHBOARD_ANALYTICS_ACCOUNT_ID = "8d5fc7ce04adc5096f52485cce7d7b3d"
 # Days of AnalyticsEventFact history to retain. Code default is 45.
 ANALYTICS_FACT_RETENTION_DAYS = "45"
 

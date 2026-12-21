@@ -68,11 +68,13 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         ORDER BY cursorTime, id LIMIT ?
       `).bind(product, cursorTime ?? earliest, after, product, cursorTime ?? earliest, end, limit + 1)
     : env.DB.prepare(`
-        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end
+        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end,
+               CASE WHEN cloudId IS NULL THEN 'product' WHEN isComplete = 0 THEN 'site_exclusion' ELSE 'site' END AS scope
         FROM MacroDashboardCoverageInterval
         WHERE product = ? AND completeFrom = ? AND id > ? AND completeUntil > ?
         UNION ALL
-        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end
+        SELECT id, completeFrom AS cursorTime, cloudId, completeFrom AS start, completeUntil AS end,
+               CASE WHEN cloudId IS NULL THEN 'product' WHEN isComplete = 0 THEN 'site_exclusion' ELSE 'site' END AS scope
         FROM MacroDashboardCoverageInterval
         WHERE product = ? AND completeFrom > ? AND completeFrom < ? AND completeUntil > ?
         ORDER BY cursorTime, id LIMIT ?
@@ -90,7 +92,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const watermark = await env.DB.prepare(`
     SELECT firstVerifiedIngestAt, (
       SELECT completeUntil FROM MacroDashboardCoverageInterval
-      WHERE product = starts.product ORDER BY completeUntil DESC LIMIT 1
+      WHERE product = starts.product AND isComplete = 1 ORDER BY completeUntil DESC LIMIT 1
     ) AS lastCompleteAt
     FROM MacroDashboardFirstIngest AS starts WHERE product = ? LIMIT 1
   `).bind(product).first<{ firstVerifiedIngestAt: string; lastCompleteAt: string | null }>();

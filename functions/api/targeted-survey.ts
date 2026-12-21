@@ -94,15 +94,12 @@ async function eligible(env: Env, fit: ForgeRequestContext, excludeTerminal = fa
 export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
-    // Reuse the existing authenticated lookup. A slow or broken assignment
-    // must never consume the survey's 2.5 s budget or suppress its result.
     const fit = data.forgeContext;
-    const [survey, pilot] = await Promise.all([
-      eligible(env, fit, true),
-      liteMember(fit) && hasForgeUserToken(request)
-        ? withDeadline(readPilot(env, fit), 500, null).catch(() => null)
-        : null,
-    ]);
+    const survey = await eligible(env, fit, true);
+    // A matching survey owns the slot. Its response never waits for the pilot store.
+    const pilot = !survey && liteMember(fit) && hasForgeUserToken(request)
+      ? await withDeadline(readPilot(env, fit), 500, null).catch(() => null)
+      : null;
     return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,
       revision: survey.revision,

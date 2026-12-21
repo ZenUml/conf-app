@@ -1,3 +1,4 @@
+import { readFullStatus, type FullInstallStatus } from '../../service/fullInstallStatus';
 // The shadow MCP write quota (pricing plan B, owner-approved 2026-12-06):
 // count headless writes per Confluence site and say, on each write event,
 // whether a quota WOULD have refused it. It never refuses anything and never
@@ -35,8 +36,6 @@
 // count without incrementing, and throw a HeadlessToolError; it would need a
 // trusted Full entitlement (pricing report §5.3) first, not the approximation.
 
-/** Our own Full app id (macroIdentity.ts VARIANTS), not tenant data. */
-const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const WRITE_QUOTA_CONFIG_KEY = 'mcp-write-quota:config';
@@ -48,7 +47,7 @@ export interface WriteQuotaConfig {
 
 export const DEFAULT_WRITE_QUOTA: WriteQuotaConfig = { monthlyWriteLimit: 30, trialDays: 30 };
 
-export type FullInstallStatus = 'installed' | 'not_installed' | 'unknown';
+export type { FullInstallStatus } from '../../service/fullInstallStatus';
 
 export interface WriteQuotaSnapshot {
   /** This write's position in the site's month, counting itself. */
@@ -124,19 +123,6 @@ async function readConfig(env: WriteQuotaEnv): Promise<WriteQuotaConfig> {
     return parseWriteQuotaConfig((await env.KV_FEATURE_FLAGS?.get(WRITE_QUOTA_CONFIG_KEY)) ?? null);
   } catch {
     return DEFAULT_WRITE_QUOTA;
-  }
-}
-
-async function readFullStatus(db: NonNullable<WriteQuotaEnv['DB']>, cloudId: string): Promise<FullInstallStatus> {
-  try {
-    // Both appId spellings: the bare id, and the ARI an install event may carry.
-    const row = await db
-      .prepare('SELECT 1 AS hit FROM ForgeInstallation WHERE cloudId = ?1 AND appId IN (?2, ?3) LIMIT 1')
-      .bind(cloudId, FULL_APP_ID, `ari:cloud:ecosystem::app/${FULL_APP_ID}`)
-      .first();
-    return row ? 'installed' : 'not_installed';
-  } catch {
-    return 'unknown';
   }
 }
 

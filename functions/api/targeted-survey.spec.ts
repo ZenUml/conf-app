@@ -96,7 +96,7 @@ describe('targeted survey revision lease', () => {
       request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
       data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
     } as never);
-    expect(get).toHaveBeenCalledOnce();
+    expect(get).not.toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ survey: { uuid: campaign.uuid } });
   });
@@ -109,7 +109,10 @@ describe('targeted survey revision lease', () => {
         request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
         data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
       } as never);
-      await vi.advanceTimersByTimeAsync(500);
+      const returned = vi.fn();
+      void Promise.resolve(pending).then(returned);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(returned).toHaveBeenCalledOnce();
       expect(await (await pending).json()).toMatchObject({ survey: { uuid: campaign.uuid } });
     } finally {
       vi.useRealTimers();

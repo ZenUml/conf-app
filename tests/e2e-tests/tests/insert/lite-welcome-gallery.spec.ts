@@ -222,22 +222,43 @@ if (local) {
     await expect(page.locator('.modal')).toHaveCount(0);
   });
 
-  test('Apps gallery shows six placeholders before the application script arrives', async ({ page }) => {
+  test('ordinary entry does not ship the gallery or call the bridge before bootstrap', async ({ page }) => {
     await page.addInitScript(() => {
-      Object.assign(window, {
-        __bridge: { callBridge: async () => ({
-          moduleKey: location.search.includes('other') ? 'zenuml-page-banner' : 'zenuml-diagram-gallery-page',
-          extension: { type: 'confluence:globalPage' },
-        }) },
-      });
+      Object.assign(window, { __bridge: { callBridge: () => { document.title = 'extra bridge call'; } } });
     });
-    // Leave the real HTML in place and simulate an entry bundle stalled on a slow connection.
     await page.route('**/src/forgeIndex.ts*', route => route.abort());
-    await page.goto(local + '/index.html?gallery');
-    await expect(page.getByRole('heading', { name: 'ZenUML Diagram Gallery' })).toBeVisible({ timeout: 2000 });
-    await expect(page.getByRole('status')).toContainText('Loading');
-    await expect(page.locator('[aria-busy=true] li')).toHaveCount(6);
-    await page.goto(local + '/index.html?other');
-    await expect(page.getByRole('heading', { name: 'ZenUML Diagram Gallery' })).toHaveCount(0);
+    const result = await page.goto(local + '/index.html?ordinary');
+    expect.soft(await page.title()).not.toBe('extra bridge call');
+    expect(await result!.text()).not.toMatch(/gallery-loading|Loading examples…/);
+  });
+
+  test('Apps gallery paints six placeholders while the viewer loads without survey attribution', async ({ page, context }) => {
+    const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, unassigned: true };
+    const calls = await installWelcomeFixture(context, target);
+    await installLocalWelcomeHost(context, target, '/wiki/spaces/DEMO/pages/42');
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/liteWelcome/Gallery.vue*', async route => { await pending; await route.continue(); });
+    await page.goto(local + '/wiki/apps/test-app/test-env/zenuml-diagram-gallery', { waitUntil: 'commit' });
+    const frame = page.frameLocator('.gallery');
+    try {
+      await expect.soft(frame.locator('[aria-busy=true] li')).toHaveCount(6, { timeout: 5000 });
+    } finally { release(); }
+    await expect(frame.getByRole('button', { name: /From payment to shipping/ })).toBeVisible({ timeout: 15000 });
+    expect(calls.lookups).toBe(0);
+  });
+
+  test('two real tabs share a single welcome claim', async ({ page, context }) => {
+    const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true };
+    const calls = await installWelcomeFixture(context, target);
+    const path = '/wiki/spaces/DEMO/pages/42';
+    await installLocalWelcomeHost(context, target, path);
+    const pages = [page, await context.newPage()];
+    await Promise.all(pages.map(tab => tab.goto(local + path)));
+    await expect.poll(() => calls.lookups).toBe(2);
+    await expect.poll(() => calls.closedBanners).toBe(1);
+    const dialogs = await Promise.all(pages.map(tab => tab.locator('.modal').count()));
+    expect(dialogs.sort()).toEqual([0, 1]);
+    expect(calls.claims).toBe(1);
   });
 }

@@ -279,14 +279,6 @@ export default defineConfig(({ command }) => ({
       },
     },
   }),
-  {
-    name: 'lite-gallery-loading',
-    transformIndexHtml(html, ctx) {
-      if (_productType !== 'lite' || ctx.filename !== resolve(__dirname, 'index.html')) return
-      const shell = fs.readFileSync(resolve(__dirname, 'src/features/liteWelcome/galleryLoading.html'), 'utf8')
-      return html.replace('<div id="app"></div>', match => match + shell)
-    },
-  },
   // Polyfill Node built-ins that leak through @asyncapi/parser (transitive
   // dep of @asyncapi/react-component used by forge-asyncapi-viewer). Mirror
   // the working config from AsyncAPI-Conf-V2: include buffer/process/util/

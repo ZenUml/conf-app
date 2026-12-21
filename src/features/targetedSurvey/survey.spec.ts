@@ -30,24 +30,19 @@ describe('targeted survey page-banner eligibility', () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
     boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_PILOT: pilot });
-    const receive = vi.fn();
-    expect(await loadTargetedSurvey(receive)).toBeNull();
-    expect(receive).toHaveBeenCalledWith(pilot);
+    expect(await loadTargetedSurvey()).toBe('welcome');
     expect(boundary.remote.mock.calls).toEqual([['/api/targeted-survey', 'GET']]);
-    receive.mockClear();
     boundary.remote.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ survey: null });
-    expect(await loadTargetedSurvey(receive)).toBeNull();
-    expect(await loadTargetedSurvey(receive)).toBeNull();
-    expect(receive).not.toHaveBeenCalled();
-    expect((await loadTargetedSurvey(receive))?.survey).toEqual(survey);
-    expect(receive).not.toHaveBeenCalled();
+    expect(await loadTargetedSurvey()).toBeNull();
+    expect(await loadTargetedSurvey()).toBeNull();
+    expect(await loadTargetedSurvey()).toMatchObject({ survey });
   });
 
   it('offers a matching survey in Lite and Full, but not Diagramly', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
-    expect((await loadTargetedSurvey())?.survey).toEqual(survey);
+    expect(await loadTargetedSurvey()).toMatchObject({ survey });
     vi.stubEnv('PRODUCT_TYPE', 'full');
-    expect((await loadTargetedSurvey())?.survey).toEqual(survey);
+    expect(await loadTargetedSurvey()).toMatchObject({ survey });
     boundary.remote.mockClear();
     vi.stubEnv('PRODUCT_TYPE', 'diagramly');
     expect(await loadTargetedSurvey()).toBeNull();
@@ -77,17 +72,44 @@ describe('targeted survey page-banner eligibility', () => {
       boundary.property.mockResolvedValueOnce({ status });
       expect(await loadTargetedSurvey()).toBeNull();
     }
-    expect((await loadTargetedSurvey())?.survey).toEqual(survey);
+    expect(await loadTargetedSurvey()).toMatchObject({ survey });
+  });
+
+  it('returns a real matching survey inside the client deadline despite a stalled welcome KV', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    vi.useFakeTimers();
+    const { onRequestGet } = await import('../../../functions/api/targeted-survey');
+    const fit = { cloudId: 'example-cloud', accountId: 'example-account', siteUrl: 'https://example.atlassian.net',
+      forgeAppId: '8ad26115-211f-4216-971b-0540f606303d', invocationSource: 'frontend' };
+    const statement = { first: async () => null, bind() { return this; } };
+    const get = vi.fn(() => new Promise(() => {}));
+    boundary.remote.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 2400));
+      const response = await onRequestGet({
+        request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
+        data: { forgeContext: fit },
+        env: {
+          SPACE_LICENSE_KV: { get: async () => JSON.stringify({
+            ...survey, ...fit, enabled: true, products: ['lite'], startsAt: '2020-01-01T00:00:00Z',
+          }) },
+          DB: { prepare: () => statement }, KV_FEATURE_FLAGS: { get },
+        },
+      } as never);
+      return response.json();
+    });
+    const result = loadTargetedSurvey();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await result).toMatchObject({ survey });
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('bounds an unavailable backend and ignores late eligibility', async () => {
     vi.useFakeTimers();
     boundary.remote.mockReturnValue(new Promise(() => {}));
     vi.stubEnv('PRODUCT_TYPE', 'lite');
-    const receive = vi.fn();
-    const result = loadTargetedSurvey(receive);
+
+    const result = loadTargetedSurvey();
     await vi.advanceTimersByTimeAsync(2500);
     expect(await result).toBeNull();
-    expect(receive).not.toHaveBeenCalled();
   });
 });

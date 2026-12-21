@@ -224,6 +224,21 @@ describe("trackAnalyticsEvent", () => {
     vi.mocked(Date.now).mockRestore();
   });
 
+  it('removes SDK URL fields from welcome events even on a page banner without affecting other events', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    vi.mocked(forgeGlobal).forgeContext = { moduleKey: 'zenuml-page-banner', extension: {} } as any;
+    await _awaitableTrackAnalyticsEvent('welcome_dismissed', { feature_area: 'lite_welcome', surface: 'welcome_dialog', welcome_close_method: 'host_close' });
+    const hook = vi.mocked(mixpanel.init).mock.calls[0][1]?.hooks?.before_send_events;
+    vi.unstubAllEnvs();
+    expect(hook).toBeTypeOf('function');
+    const addresses = { $current_url: 'secret', $referrer: 'secret', $referring_domain: 'secret',
+      $initial_referrer: 'secret', $initial_referring_domain: 'secret', $pathname: 'secret', $host: 'secret' };
+    for (const event of ['welcome_dismissed', 'welcome_shown', 'welcome_tab_changed', 'welcome_gallery_clicked', 'welcome_gallery_viewed', 'welcome_example_opened']) {
+      expect(hook!({ event, properties: { ...addresses, product_type: 'lite' } })?.properties).toEqual({ product_type: 'lite' });
+    }
+    expect(hook!({ event: 'other', properties: { ...addresses } })?.properties).toEqual(addresses);
+  });
+
   it('records the mounted title-draft iframe at 100% without a Forge flag wait', async () => {
     vi.mocked(forgeGlobal).forgeContext = {
       localId: 'modal-abc', moduleKey: 'zenuml-page-banner',

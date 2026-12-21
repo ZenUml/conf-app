@@ -1,3 +1,5 @@
+import { exemptionCover } from './paywallEnforcement'
+import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
 import { parseWelcomePilot } from '../../src/features/liteWelcome/pilot'
@@ -22,14 +24,7 @@ function siteSubdomain(siteUrl?: string): string | undefined {
 }
 
 export async function readPilot(env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }) {
-  // Both sources are tied to the verified FIT. The D1 mapping handles extension
-  // invocations that carry the installation but omit siteUrl.
-  let site = siteSubdomain(fit.siteUrl)
-  if (!site && !fit.siteUrl) {
-    const row = await env.DB.prepare('SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ?1')
-      .bind(fit.cloudId).first<{ clientDomain: string }>()
-    if (row?.clientDomain) site = siteSubdomain(`https://${row.clientDomain}`)
-  }
+  const site = siteSubdomain(fit.siteUrl)
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
   const pilot = raw && parseWelcomePilot(JSON.parse(raw))
@@ -37,8 +32,14 @@ export async function readPilot(env: WelcomeEnv, fit: ForgeRequestContext & { cl
 
   // The operational tool checks team size, page editors, prior saves and
   // cohort assignment. Recheck the first-touch record on every admission.
-  const auto = await env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))
-  if (!auto) return null
+  // A Full installation can outlive the trial window. Suppress even an old
+  // installation (including a possible uninstall) or an unknown decision.
+  const [auto, exemptions, full] = await Promise.all([
+    env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site)),
+    env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
+    readFullStatus(env.DB, fit.cloudId),
+  ])
+  if (!auto || full !== 'not_installed' || exemptionCover(exemptions, site) !== 'no') return null
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
   return cloud_id === fit.cloudId && source === 'first-touch'

@@ -380,10 +380,19 @@ function _initMixpanel(): Promise<void> {
         autocapture: false,
         persistence: "localStorage",
         ignore_dnt: true,
-        ...(isGallery || isWelcomeModal ? {
-          save_referrer: false,
-          property_blacklist: ["$current_url", "$referrer", "$referring_domain", "$initial_referrer"],
-        } : {}),
+        // SDK enrichment runs after track(), including on native banner close.
+        hooks: import.meta.env.PRODUCT_TYPE === "lite" ? {
+          before_send_events(payload) {
+            if (payload.event.startsWith('welcome_')) {
+              for (const key of Object.keys(payload.properties)) {
+                if (/^\$(current_url|(?:initial_)?referr(?:er|ing_domain)|pathname|host)$/.test(key)) {
+                  delete payload.properties[key];
+                }
+              }
+            }
+            return payload;
+          },
+        } : {},
         record_sessions_percent: percent,
         // Replay console + network telemetry. Console is the SDK default (kept
         // explicit; see docs/superpowers/specs/2026-08-21-authoring-session-replay-design.md

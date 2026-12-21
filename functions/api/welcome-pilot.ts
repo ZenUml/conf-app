@@ -15,13 +15,9 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
   try {
     const pilot = await readPilot(env, fit)
     if (pilot?.arm !== 'welcome') return json({ claimed: false }, { headers: NO_STORE })
-    // A retry can recover only its own lost reply. Legacy clients without a
-    // token keep the original one-shot semantics (NULL never equals NULL).
-    const text = await request.text()
-    const body = text ? JSON.parse(text) : null
-    const attemptId = body?.attemptId ?? null
-    if (attemptId !== null && (typeof attemptId !== 'string'
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(attemptId))) {
+    const attemptId = (await request.json<{ attemptId?: unknown }>().catch(() => null))?.attemptId
+    if (typeof attemptId !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(attemptId)) {
       return json({ claimed: false }, { status: 400, headers: NO_STORE })
     }
     // Rows are indexed by cloudId and appId. The mirror stores Forge UUIDs

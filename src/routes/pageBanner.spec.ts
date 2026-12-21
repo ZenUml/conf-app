@@ -326,14 +326,18 @@ describe('page-banner targeted survey fallback', () => {
 
   it.each(['lite', 'full'])('mounts the fallback in %s after existing banners decline', async (product) => {
     expect(decidePageBanner()).toBe('none')
-    expect(await maybeHandleTargetedSurvey(product)).toBe(true)
+    vi.stubEnv('PRODUCT_TYPE', product)
+    expect(await maybeHandleTargetedSurvey()).toBe('survey')
+    vi.unstubAllEnvs()
     expect(loadSurvey).toHaveBeenCalledOnce()
     expect(mountSpy).toHaveBeenCalledOnce()
     expect(createdWith).toMatchObject({ terminalKey: 'synthetic-key' })
   })
 
   it('never loads it in Diagramly', async () => {
-    expect(await maybeHandleTargetedSurvey('diagramly')).toBe(false)
+    vi.stubEnv('PRODUCT_TYPE', 'diagramly')
+    expect(await maybeHandleTargetedSurvey()).toBeUndefined()
+    vi.unstubAllEnvs()
     expect(loadSurvey).not.toHaveBeenCalled()
   })
 })

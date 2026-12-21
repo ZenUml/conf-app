@@ -19,12 +19,12 @@ export const galleryTitles = {
 export type WelcomeTab = keyof typeof welcomeTabs
 export type WelcomeExample = keyof typeof galleryTitles
 export type GalleryCard = Exclude<WelcomeExample, 'order_openapi'>
-export type WelcomeSource = 'welcome' | 'apps' | 'direct'
+export type WelcomeSource = 'welcome' | 'direct'
 export type WelcomeClose = 'close_button' | 'escape' | 'host_close'
 
 export interface WelcomeEventProperties {
   welcome_experiment: typeof WELCOME_EXPERIMENT
-  welcome_arm: WelcomePilot['arm'] | 'unassigned'
+  welcome_arm: WelcomePilot['arm']
   welcome_tab: WelcomeTab
   welcome_example: WelcomeExample
   welcome_selection: `Preview · ${typeof welcomeTabs[WelcomeTab]}` | `Gallery · ${typeof galleryTitles[WelcomeExample]}`

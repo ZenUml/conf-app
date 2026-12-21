@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { exemptionCover } from './service/paywallEnforcement';
 import { insertHintAutoKey, parseInsertHintAutoProducts } from './service/insertHintAuto';
 
 interface Env {
@@ -46,11 +47,8 @@ async function handlePaywallExempt(
   result: Record<string, unknown>,
 ) {
   try {
-    const raw = await kvService.get('PAYWALL_EXEMPTIONS');
-    if (!raw) return;
-    const exemptions: unknown = JSON.parse(raw);
-    if (!isBooleanOnlyObject(exemptions)) return;
-    result.PAYWALL_EXEMPT = exemptions['*'] === true || exemptions[clientDomainInQuery] === true;
+    const covered = exemptionCover(await kvService.get('PAYWALL_EXEMPTIONS'), clientDomainInQuery);
+    if (covered !== 'unknown') result.PAYWALL_EXEMPT = covered === 'yes';
   } catch (e) {
     console.error(e);
   }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { onRequestPost } from './welcome-pilot'
 import { onRequestGet } from './targeted-survey'
 
@@ -19,6 +19,7 @@ const fit = {
 function context(options: Partial<typeof fit> = {}, userToken = true) {
   return {
     request: new Request('https://test.example/api/welcome-pilot?client=untrusted', {
+      method: 'POST', body: JSON.stringify({ attemptId: crypto.randomUUID() }),
       headers: userToken ? { 'x-forge-oauth-user': 'test-user-token' } : {},
     }),
     data: { forgeContext: { ...fit, ...options } },
@@ -47,7 +48,9 @@ beforeEach(() => {
   )`)
   db.exec('CREATE INDEX idx_custom_content_cloud_id ON CustomContent (cloudId, appId)')
   db.exec('CREATE TABLE AtlassianInstance (cloudId TEXT PRIMARY KEY, clientDomain TEXT)')
+  db.exec('CREATE TABLE ForgeInstallation (cloudId TEXT, appId TEXT, createdAt TEXT)')
   kv = new Map([
+    ['PAYWALL_EXEMPTIONS', '{}'],
     ['welcome:pilot:v1:example', JSON.stringify(welcome)],
     ['insert-hint:site:example', JSON.stringify({ products: ['lite'], cloud_id: 'site-a', start: '2026-01-01', source: 'first-touch' })],
   ])
@@ -95,9 +98,25 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await claim()).toEqual({ claimed: false })
   })
 
-  it('uses the indexed installation identity fallback when siteUrl is absent', async () => {
-    db.exec("INSERT INTO AtlassianInstance VALUES ('site-a', 'example.atlassian.net')")
-    expect(await (await onRequestGet(context({ siteUrl: undefined }) as never)).json()).toEqual({ survey: null, WELCOME_PILOT: welcome })
+  it('does not query D1 or KV for a missing FIT site URL', async () => {
+    const ctx = context({ siteUrl: undefined })
+    const dbRead = vi.spyOn(ctx.env.DB, 'prepare')
+    const kvRead = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    expect(dbRead).not.toHaveBeenCalled()
+    expect(kvRead).not.toHaveBeenCalled()
+  })
+
+  it.each(['trial', 'paid', 'exempt', 'unknown'])('suppresses a new Full %s both at lookup and claim', async state => {
+    const lookup = async () => (await onRequestGet(context() as never)).json()
+    expect(await lookup()).toMatchObject({ WELCOME_PILOT: welcome })
+    if (state === 'exempt') kv.set('PAYWALL_EXEMPTIONS', '{"example":true}')
+    else if (state === 'unknown') kv.delete('PAYWALL_EXEMPTIONS')
+    else db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId,
+      'd9e4002b-120b-426b-834b-402a4a5adce7', state === 'trial' ? new Date().toISOString() : '2020-01-01')
+    const claim = await (await onRequestPost(context() as never)).json()
+    expect({ lookup: await lookup(), claim }).toEqual({ lookup: { survey: null }, claim: { claimed: false } })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })
 
   it('admits at most one concurrent request per user and suppresses new viewers after a saved diagram', async () => {
@@ -109,14 +128,11 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await claim('user-c')).toEqual({ claimed: false })
   })
 
-  it('accepts an empty POST body from the previous Forge build once', async () => {
-    const claim = () => {
-      const ctx = context()
-      ctx.request = new Request(ctx.request, { method: 'POST', body: '' })
-      return onRequestPost(ctx as never).then(r => r.json())
-    }
-    expect(await claim()).toEqual({ claimed: true })
-    expect(await claim()).toEqual({ claimed: false })
+  it.each(['', '{}', 'null', '{', '{"attemptId":"bad"}'])('requires an attempt UUID for POST %j', async body => {
+    const ctx = context()
+    ctx.request = new Request(ctx.request, { method: 'POST', body })
+    expect((await onRequestPost(ctx as never)).status).toBe(400)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })
 
   it('replays only the same pending attempt after a lost response, rechecking saved content', async () => {

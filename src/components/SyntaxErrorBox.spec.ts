@@ -311,6 +311,7 @@ describe('inline repair preview', () => {
     expect(wrapper.find(thumbnail).exists()).toBe(false)
     await anchor.trigger('mouseenter')
     expect(wrapper.find(thumbnail).exists()).toBe(true)
+    expect(wrapper.get(thumbnail).element.hasAttribute('inert')).toBe(false)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_preview_shown',
       expect.objectContaining({ repair_preview_source: 'hover' }))
@@ -362,12 +363,14 @@ describe('inline repair preview', () => {
       expect.objectContaining({ repair_review_source: 'thumbnail' }))
     expect(dialog.contains(image)).toBe(true)
     expect(dialog.textContent).not.toContain('Back to editing')
+    expect(dialog.querySelector('main')!.hasAttribute('inert')).toBe(true)
     const switchTo = async (name: string) => {
       const tab = Array.from(dialog.querySelectorAll('button')).find(b => b.textContent === name)!
       tab.click(); await settle()
     }
     await switchTo('View changes')
     expect(dialog.getAttribute('aria-label')).toBe('Review changes')
+    expect(dialog.querySelector('main')!.hasAttribute('inert')).toBe(false)
     await switchTo('Preview')
     expect(dialog.contains(image)).toBe(true)
     dialog.querySelector<HTMLButtonElement>('[aria-label=Close]')!.click()

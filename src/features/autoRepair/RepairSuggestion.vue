@@ -5,7 +5,7 @@
       aria-haspopup="dialog" :class="{ highlighted: visible }" @click="enlarge('bar')">
       <EyeIcon aria-hidden="true" />Preview
     </button>
-    <section ref="card" class="thumbnail" :class="{ visible }" :inert="!visible"
+    <section ref="card" class="thumbnail" :class="{ visible }" :inert="!visible || undefined"
       :data-testid="visible ? 'repair-thumbnail' : undefined" aria-label="AI Repair preview">
       <header>
         <SparklesIcon aria-hidden="true" /><strong>AI Repair preview</strong>

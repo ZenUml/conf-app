@@ -30,7 +30,7 @@
       </header>
 
       <slot v-if="previewActive" name="preview" />
-      <main v-show="!previewActive" :inert="previewActive" class="diff-body">
+      <main v-show="!previewActive" :inert="previewActive || undefined" class="diff-body">
         <slot name="summary" />
         <div class="column-headings">
           <div><span class="column-label">{{ leftLabel }}</span></div>

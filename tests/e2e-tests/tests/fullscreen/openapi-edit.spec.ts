@@ -94,7 +94,7 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('openapi'), 'openapi not in profile');
 
-  test('openapi-edit:5 — review batches Undo, discards edits, and navigates long specs', async ({ page }) => {
+  test('openapi-edit:5 — review batches reverts, discards edits, and navigates long specs', async ({ page }) => {
     await insertAndPublishMacro(page, 'openapi', { title: `openapi-review-${Date.now()}` });
     await openEditModal(page, 'openapi');
     const frame = modalContentFrame(page, 'edit');
@@ -115,7 +115,7 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
       await input.fill(value);
       await expect.poll(readSource).toBe(value);
     };
-    const edited = '# review-first\n' + original.replace(/\n*$/, '\n') + '# review-last\n';
+    const edited = '# review-first\n# review-middle\n# review-third\n' + original.replace(/\n*$/, '\n') + '# review-last\n';
     await typeSpec(edited);
     await expect(ace).toContainText('# review-first');
     const draftSuffix = await frame.locator('body').evaluate(() =>
@@ -129,8 +129,8 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await expect(review).toBeVisible();
     const right = review.getByTestId('code-diff-right-pane');
     const confirm = review.getByTestId('confirm-changes');
-    const undo = (marker: string) => right.locator('.code-row').filter({ hasText: marker })
-      .getByTestId(/^review-undo-\d+$/);
+    const rowWithText = (marker: string) => right.locator('.code-row').filter({ hasText: marker });
+    const revert = (marker: string) => rowWithText(marker).getByRole('button', { name: /^Revert \d+ lines?\b/ });
     await expect(feedback).toBeHidden();
     await expect(review.getByRole('tablist')).toHaveCount(0);
     await expect(review.getByRole('button', { name: /publish/i })).toHaveCount(0);
@@ -138,13 +138,57 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
     await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('# review-first');
     await expect(right).toContainText('# review-last');
 
-    await test.step('preview two Undo actions and close without changing the draft', async () => {
-      for (const marker of ['# review-first', '# review-last']) {
-        await undo(marker).click();
-        await expect(undo(marker)).toHaveAttribute('aria-pressed', 'true');
-      }
-      await expect(confirm).toHaveCount(1);
+    await test.step('clear a line selection, preview a range, and discard it with Escape', async () => {
+      const first = rowWithText('# review-first');
+      const middle = rowWithText('# review-middle');
+      const third = rowWithText('# review-third');
+      const lastLineNumber = rowWithText('# review-last').locator('.line-number > :last-child');
+      const lastLineBeforeRevert = Number(await lastLineNumber.textContent());
+      await expect(revert('# review-first')).toHaveAccessibleName(/Revert 3 lines/);
+      await expect(right.locator('.row-action')).toHaveCount(2);
+
+      await middle.locator('code').click();
+      await expect(revert('# review-middle')).toHaveAccessibleName(/Revert 1 line/);
+      await expect(confirm).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(review).toBeVisible();
+      await expect(revert('# review-first')).toHaveAccessibleName(/Revert 3 lines/);
+
+      await middle.locator('code').dragTo(third.locator('code'));
+      await expect(revert('# review-middle')).toHaveAccessibleName(/Revert 2 lines/);
+      await revert('# review-middle').click();
+      await expect(middle).toHaveCount(0);
+      await expect(third).toHaveCount(0);
+      await expect(first).toBeVisible();
+      await expect(revert('# review-first')).toHaveAccessibleName(/Revert 1 line/);
+      await expect(right.locator('.row-action')).toHaveCount(2);
+      await expect(lastLineNumber).toHaveText(String(lastLineBeforeRevert - 2));
+      await expect(confirm).toBeVisible();
       await expect.poll(readSource).toBe(edited);
+
+      // Escape clears a fresh selection without discarding the previous revert.
+      await first.locator('code').click();
+      await expect(first).toHaveClass(/selected-row/);
+      await page.keyboard.press('Escape');
+      await expect(first).not.toHaveClass(/selected-row/);
+      await expect(confirm).toBeVisible();
+      await expect(middle).toHaveCount(0);
+
+      await page.keyboard.press('Escape');
+      await expect(review).toBeHidden();
+      await expect(entry).toBeFocused();
+      await expect(feedback).toBeVisible();
+      await expect.poll(readSource).toBe(edited);
+    });
+
+    await test.step('close the preview with the close button and keep the draft', async () => {
+      await entry.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(revert('# review-first')).toHaveAccessibleName(/Revert 3 lines/);
+      await revert('# review-first').click();
+      await expect(rowWithText('# review-first')).toHaveCount(0);
+      await expect(right.locator('.row-action')).toHaveCount(1);
+      await expect(confirm).toBeVisible();
       await review.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(review).toBeHidden();
       await expect(entry).toBeFocused();
@@ -153,11 +197,23 @@ test.describe('OpenAPI / Swagger — document review', { tag: ['@test:openapi-ed
       await expect.poll(hasDraft).toBe(true);
     });
 
-    await test.step('apply the two Undo actions once, restoring the saved spec and clearing the draft', async () => {
+    await test.step('confirm a partial revert, then revert the remaining changes together', async () => {
       await entry.click();
+      await rowWithText('# review-middle').locator('code').click();
+      await revert('# review-middle').click();
+      await expect(rowWithText('# review-middle')).toHaveCount(0);
+      await expect(revert('# review-first')).toHaveAccessibleName(/Revert 2 lines/);
+      await expect.poll(readSource).toBe(edited);
+      await confirm.click();
+      await expect(review).toBeVisible();
       await expect(confirm).toHaveCount(0);
-      await undo('# review-first').click();
-      await undo('# review-last').click();
+      await expect.poll(readSource).toBe(edited.replace('# review-middle\n', ''));
+      await expect.poll(hasDraft).toBe(true);
+
+      await revert('# review-first').click();
+      await expect(right.locator('.row-action')).toHaveCount(1);
+      await revert('# review-last').click();
+      await expect(right.locator('.row-action')).toHaveCount(0);
       await confirm.click();
       await expect(review).toBeHidden();
       await expect.poll(readSource).toBe(original);

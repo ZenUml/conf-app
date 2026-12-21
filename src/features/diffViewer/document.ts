@@ -2,7 +2,7 @@ import { captureOpenApiEditorBaseline } from '@/model/OpenApi/OpenApiEditorState
 import { diffLines } from 'diff'
 import type { Diagram } from '@/model/Diagram/Diagram'
 import { DiagramType } from '@/model/Diagram/Diagram'
-import { alignChanges, type AlignedDiff } from '@/components/CodeDiff/diffRows'
+import { alignChanges, buildDiffRows, type AlignedDiff } from '@/components/CodeDiff/diffRows'
 
 export const sources = [
   { type: DiagramType.Sequence, field: 'code', label: 'Sequence' },
@@ -84,6 +84,12 @@ export function compare(saved: Snapshot, current: Snapshot): Comparison {
   const count = tabs.some(t => t.count === null) ? null
     : tabs.reduce((sum, t) => sum + (t.count ?? 0), title ? 1 : 0)
   return { tabs, title, count }
+}
+
+// A fully reverted tab stays readable until the user confirms the batch.
+export function restoredTab(tab: ReviewTab): ReviewTab {
+  const source = tab.before ? tab.before + '\n' : ''
+  return { ...tab, after: tab.before, count: 0, aligned: buildDiffRows(source, source) }
 }
 
 export function changeLabel(count: number | null) {

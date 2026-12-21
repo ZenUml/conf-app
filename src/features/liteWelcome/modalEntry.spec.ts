@@ -4,7 +4,7 @@ import { getContext } from '@/model/globals/forgeGlobal'
 import { startClarityReplayFor, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { mountWelcome } from './modalEntry'
 
-vi.mock('@forge/bridge', () => ({ view: { close: vi.fn().mockResolvedValue(undefined), onClose: vi.fn().mockResolvedValue(undefined) } }))
+vi.mock('@forge/bridge', () => ({ view: { close: vi.fn(), onClose: vi.fn() } }))
 vi.mock('@/model/globals/forgeGlobal', () => ({ getContext: vi.fn() }))
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   startClarityReplayFor: vi.fn(),
@@ -27,11 +27,14 @@ const validContext = {
   },
 }
 
-let onIntersection: IntersectionObserverCallback
+let geometry: IntersectionObserverCallback
+let visibility: IntersectionObserverCallback
 let observer: IntersectionObserver
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(view.close).mockResolvedValue(undefined)
+  vi.mocked(view.onClose).mockResolvedValue(undefined)
   document.body.innerHTML = '<div id="app"></div>'
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   vi.mocked(getContext).mockResolvedValue(validContext as Awaited<ReturnType<typeof getContext>>)
@@ -40,8 +43,9 @@ beforeEach(() => {
     disconnect = vi.fn()
     takeRecords = vi.fn()
 
-    constructor(callback: IntersectionObserverCallback) {
-      onIntersection = callback
+    constructor(callback: IntersectionObserverCallback, options?: { trackVisibility?: boolean }) {
+      if (options?.trackVisibility) visibility = callback
+      else geometry = callback
       observer = this as unknown as IntersectionObserver
     }
   }
@@ -50,6 +54,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.dispatchEvent(new Event('pagehide'))
   document.body.innerHTML = ''
   localStorage.clear()
   sessionStorage.clear()
@@ -64,16 +69,18 @@ describe('Clarity replay in the Lite welcome modal', () => {
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
     const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as IntersectionObserverEntry[]
-    onIntersection([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)
+    geometry(intersecting, observer)
+    expect(trackBeforeCommit).toHaveBeenCalledWith('welcome_shown', expect.any(Object))
+    visibility([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-    onIntersection(intersecting, observer)
+    visibility(intersecting, observer)
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    onIntersection(intersecting, observer)
-    onIntersection(intersecting, observer)
+    visibility(intersecting, observer)
+    visibility(intersecting, observer)
     expect(startClarityReplayFor).toHaveBeenCalledExactlyOnceWith('welcome', expect.any(AbortSignal))
     expect(trackBeforeCommit).toHaveBeenCalledTimes(1)
     expect(trackBeforeCommit).toHaveBeenCalledWith('welcome_shown', expect.any(Object))

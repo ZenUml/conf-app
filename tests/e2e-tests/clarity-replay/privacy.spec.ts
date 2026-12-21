@@ -42,8 +42,9 @@ async function startFixture(
   page: Page,
   base: string,
   names: FrameName[],
-  { legacy = false, collectorReply = '', retryFirst = false, welcomeStyle = '', waitForGeo }: {
+  { legacy = false, collectorReply = '', retryFirst = false, welcomeStyle = '', waitForGeo, closeRegistration = 'ok' }: {
     legacy?: boolean; collectorReply?: string; retryFirst?: boolean; welcomeStyle?: string; waitForGeo?: Promise<void>;
+    closeRegistration?: 'ok' | 'reject' | 'pending';
   } = {},
 ) {
   const parent = new URL(base);
@@ -94,7 +95,12 @@ async function startFixture(
           import { view } from '/src/stubs/forge-bridge.ts';
           import globals from '/src/model/globals/forgeGlobal.ts';
           import { startClarityReplayFor, trackBeforeCommit } from '/src/utils/analytics/trackAnalyticsEvent.ts';
-          view.onClose = async handler => { window.triggerHostClose = handler; };
+          view.onClose = async handler => {
+            window.triggerHostClose = handler;
+            const status = ${JSON.stringify(closeRegistration)};
+            if (status === 'reject') throw new Error('Fixture rejects close registration');
+            if (status === 'pending') await new Promise(resolve => { window.releaseCloseRegistration = resolve; });
+          };
           view.close = async payload => { window.requestedClose = payload; };
           globals.isLite = true;
           globals.forgeContext = ${JSON.stringify(forgeContext)};
@@ -522,7 +528,7 @@ test('first event removes replay fields saved by an older build', async ({ conte
 });
 
 for (const scenario of ['transparent', 'offscreen Escape'] as const) {
-  test(`unseen welcome does not report exposure or start replay: ${scenario}`, async ({ context, page, baseURL }) => {
+  test(`unseen welcome does not start replay: ${scenario}`, async ({ context, page, baseURL }) => {
     const transparent = scenario === 'transparent';
     const fixture = await startFixture(context, page, baseURL!, ['welcome'], {
       welcomeStyle: transparent ? 'opacity:0' : 'position:fixed;top:2500px',
@@ -547,7 +553,8 @@ for (const scenario of ['transparent', 'offscreen Escape'] as const) {
       await hostIframe.evaluate(el => { (el as HTMLElement).style.top = '0'; });
     }
     await page.waitForTimeout(750);
-    expect.soft(fixture.welcomeEvents, 'Mixpanel exposure or dismissal').toEqual([]);
+    expect.soft(fixture.welcomeEvents, 'legacy Mixpanel exposure and dismissal').toEqual(transparent
+      ? ['welcome_shown'] : ['welcome_shown', 'welcome_dismissed']);
     expect.soft(fixture.welcomeRequests, 'opt-out/geo/SDK/collector activity').toEqual([]);
     expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
   });
@@ -611,12 +618,12 @@ for (const method of ['close_button_pointer', 'close_button_keyboard', 'escape',
   });
 }
 
-test('welcome begins exposure once after a transparent host makes it visible', async ({ context, page, baseURL }) => {
+test('welcome starts replay only after a transparent host makes it visible', async ({ context, page, baseURL }) => {
   const fixture = await startFixture(context, page, baseURL!, ['welcome'], { welcomeStyle: 'opacity:0' });
   const iframe = page.locator('iframe[name="welcome"]');
   await fixture.probe('welcome', 'while-transparent');
   expect(fixture.welcomeRequests).toEqual([]);
-  expect(fixture.welcomeEvents).toEqual([]);
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
   await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
   await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
   await expect.poll(() => fixture.packets.get('welcome')?.length ?? 0).toBeGreaterThan(0);
@@ -625,4 +632,39 @@ test('welcome begins exposure once after a transparent host makes it visible', a
   await fixture.probe('welcome', 'after-reveal');
   expect(fixture.welcomeEvents).toEqual(['welcome_shown']);
   expect(fixture.welcomeRequests.filter(request => request === 'opt-out')).toEqual(['opt-out']);
+});
+
+for (const registration of ['reject', 'pending'] as const) {
+  test(`welcome counts exposure when close registration is ${registration} without starting replay`, async ({ context, page, baseURL }) => {
+    const fixture = await startFixture(context, page, baseURL!, ['welcome'], { closeRegistration: registration });
+    await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+    if (registration === 'pending') {
+      await page.waitForTimeout(5_100);
+      await fixture.frames.get('welcome')!.evaluate(() =>
+        (window as unknown as { releaseCloseRegistration: () => void }).releaseCloseRegistration());
+    }
+    await page.waitForTimeout(250);
+    expect(fixture.welcomeRequests).toEqual([]);
+    expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+  });
+}
+
+test('welcome counts exposure when the browser has no visibility API', async ({ context, page, baseURL }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(window, 'IntersectionObserverEntry', { value: undefined });
+  });
+  const fixture = await startFixture(context, page, baseURL!, ['welcome']);
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+  await page.waitForTimeout(250);
+  expect(fixture.welcomeRequests).toEqual([]);
+});
+
+test('welcome gives up recording when the frame becomes visible after the deadline', async ({ context, page, baseURL }) => {
+  const fixture = await startFixture(context, page, baseURL!, ['welcome'], { welcomeStyle: 'opacity:0' });
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+  await page.waitForTimeout(5_100);
+  await page.locator('iframe[name="welcome"]').evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
+  await page.waitForTimeout(250);
+  expect(fixture.welcomeEvents).toEqual(['welcome_shown']);
+  expect(fixture.welcomeRequests).toEqual([]);
 });

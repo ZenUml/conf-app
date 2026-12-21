@@ -11,13 +11,8 @@ standalone drawing helpers remain available, not on the screen.
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
-<<<<<<< HEAD
 | SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
-| NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
-=======
-| SIGNALS | 210 | 353 | 需要你介入的客户 on the left when actionable or degraded; otherwise FIGMAMCP and DIAGRAMLY both use full-height cells |
 | NEW CUSTOMERS | 563 | 330 | two seven-day install cohorts; up to five latest observed site events over 60 Sydney days |
->>>>>>> e4f300fef (fix(board): source new customers from Forge and Marketplace)
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
 | GCP + MIXPANEL | 1732 | 140 | left half: GCP cost summary (2x2 TODAY/YESTERDAY/month/credit, 14-day USD bars); right half: Mixpanel monthly event burn-down |

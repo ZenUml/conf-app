@@ -1,0 +1,81 @@
+async page => {
+  const phase = 'PHASE'
+  const scenario = 'SCENARIO'
+  const baseline = phase === 'before'
+  const host = baseline ? 6106 : 6006
+  const result = {}
+  await page.setViewportSize({width:1440,height:900})
+  page.setDefaultTimeout(10000)
+  const openStory = async (story) => {
+    await page.goto('http://localhost:'+host+'/iframe.html?id=editor-diagram-'+story+'&viewMode=story', {waitUntil:'domcontentloaded'})
+    await page.mouse.move(1,1)
+    await page.getByTestId('document-review').waitFor({timeout:40000})
+    await page.waitForTimeout(750)
+  }
+  const review = async () => {
+    await page.getByTestId('document-review').click()
+    await page.locator('.code-diff-dialog').waitFor()
+  }
+  const shot = async (name) => {
+    await page.waitForTimeout(300)
+    await page.screenshot({path:'captures/'+name+'-'+phase+'.png',animations:'disabled'})
+    result[name] = (await page.locator('.code-diff-dialog button:visible').allTextContents()).map(s=>s.trim()).filter(Boolean).slice(0,14)
+  }
+  if (scenario==='diagram') {
+    await openStory('documentchanges--four-tabs')
+    await review()
+    await page.mouse.move(1,1)
+    await shot('diagram')
+    await page.locator(baseline?'.discard-action':'[data-testid="discard-changes"]').click()
+    await page.locator('dialog[open]').waitFor()
+    await page.mouse.move(1,1)
+    await shot('scope')
+    result.defaultScope = await page.locator('dialog input:checked').getAttribute('value')
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({state:'detached'})
+    if (baseline) {
+      for (const index of [0,1]) {
+        const b = page.getByTestId('undo-change').nth(index)
+        await b.locator('..').hover()
+        await b.click()
+        await page.waitForTimeout(300)
+      }
+      await page.getByTestId('redo-change').waitFor()
+    } else {
+      for (const index of [5,10]) {
+        const b = page.getByTestId('review-undo-'+index)
+        await b.locator('xpath=../..').hover()
+        await b.click()
+      }
+      await page.getByTestId('confirm-changes').waitFor()
+    }
+    await page.mouse.move(1,1)
+    await shot('undo')
+    if (!baseline) {
+      await page.getByTestId('confirm-changes').click()
+      await page.mouse.move(1,1)
+      await shot('confirmed')
+    }
+  }
+  if (scenario==='markers'||scenario==='openapi') {
+    await openStory((scenario==='openapi'?'swaggereditor':'documentchanges')+'--scrollbar-markers')
+    await review()
+    await page.getByTestId('code-diff-minimap-track').waitFor()
+    await page.waitForTimeout(200)
+    const marker = page.locator(baseline?'.minimap-tick.added-tick':'.change-marker-button').nth(1)
+    const box = await marker.boundingBox()
+    result.marker = await marker.getAttribute('aria-label')
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+    await shot(scenario)
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
+    await shot(scenario+'-jump')
+    result.offsets = await page.locator('.code-pane').evaluateAll(nodes=>nodes.map(n=>n.scrollTop))
+  }
+  if (scenario==='properties') {
+    await openStory('documentchanges--document-properties')
+    await review()
+    await page.mouse.move(1,1)
+    await shot('properties')
+  }
+  return result
+}

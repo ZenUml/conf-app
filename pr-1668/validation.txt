@@ -1,0 +1,28 @@
+Candidate bfa60f1b90304f26667c98663d32f6b7f398ec3b
+pnpm lint and pnpm build:diagramly passed
+Type errors: 646 now, 708 in the baseline.
+No file has more type errors than the baseline.
+pnpm test:unit --shard=N/4 --sequence.seed=42 --testTimeout=15000
+shard1
+ Test Files  170 passed (170)
+      Tests  2238 passed (2238)
+shard2
+ Test Files  169 passed | 1 skipped (170)
+      Tests  2820 passed | 3 skipped (2823)
+shard3
+ Test Files  170 passed (170)
+      Tests  3635 passed (3635)
+shard4
+ Test Files  169 passed (169)
+      Tests  3507 passed (3507)
+Full local retries had timeouts, stale prior assets and worker exits. Rebuilt the distribution before the four clean shards.
+story-check
+{"batch":"6→3, 3 selected lines across 2 tabs","current":"3→2","all":"No changes","typeOnly":"No changes","titleOnly":"No changes"}
+api-check
+[{"format":"saved-document","lines":6,"exact":true},{"format":"saved-json","lines":8,"exact":true}]
+mapstory
+[{"target":"documentchanges","labels":["Line 6 · Modified","Line 36 · Added","Line 67 · Deleted"],"mid":1015,"center":0,"end":2069,"drag":2098,"bottom":2098,"after":["Line 6 · Modified","Line 67 · Deleted"]},{"target":"swaggereditor","labels":["Line 8 · Modified","Line 44 · Added","Line 73 · Deleted"],"mid":1287,"center":0,"end":2273,"drag":2438,"bottom":2438,"after":["Line 8 · Modified","Line 73 · Deleted"]}]
+seqtest
+{"api":false,"source":"tunnel","changes":"2 changes","labels":["Lines 1–64 · Added","Line 66 · Added"],"hover":"\"Line 66 · Added\"","width":21,"dimensions":[420,2280],"end":[1860,1860],"lastVisible":true,"home":[0,0],"keyboardEnd":[1860,1860],"undoSpace":true,"exact":true,"clean":"No changes"}
+apitest
+{"api":true,"source":"tunnel","changes":"2 changes","labels":["Lines 1–64 · Added","Line 91 · Added"],"hover":"\"Line 91 · Added\"","width":21,"dimensions":[412,3130],"end":[2718,2718],"lastVisible":true,"home":[0,0],"keyboardEnd":[2718,2718],"undoSpace":true,"exact":true,"clean":"No changes"}

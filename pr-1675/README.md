@@ -20,3 +20,8 @@ The local timing sampled the interval from invoking the modal entry until the di
 ## Real staging
 
 [CI staging deployment of the candidate](https://github.com/ZenUml/conf-app/actions/runs/50797965515). The existing recording policy rejects Forge STAGING and DEVELOPMENT before opt-out, geography, and SDK load. Real staging therefore cannot supply a Clarity player recording or collect payload with the unchanged gate.
+
+The browser opened the real Forge-hosted welcome dialog on the existing staging install, with synthetic eligibility and claim responses scoped to the test browser. The CDN modal chunk changed from `modalEntry-C2ohgLsJ.js` to `modalEntry-Du7jLeRN.js`. The candidate chunk contains the welcome replay call. The browser observed no geography or collection requests from either version. The single observed iframe navigation-to-visible samples were 147.6 ms before and 158.1 ms after. These two staging samples are illustrative. The controlled 12-per-version timing above isolates the modal entry.
+
+- [Staging before](staging-before.png)
+- [Staging after](staging-after.png)

@@ -1,11 +1,9 @@
 # New Customers comparison
 
-The production board had four new installations this week and two the prior week. A timeout left macro activity blank on the left and kept old stage marks on the right. The candidate renders directly observed installs and current commercial licence counts and identifies the source event for each listed site.
+The PNGs show the original New Customers format on the local reMarkable board. The scenario uses six fictional sites, four current installs, two prior installs and six free licence rows. The full original panel is rendered through the production PNG handler on loopback. The test does not expose production tenant information.
 
-The PNGs use the same six fictional sites, four current installs, two prior installs and six free licence rows. They were served by the production PNG handler on loopback and cropped to the complete 1,404 × 330 panel. No production customer information is included.
+- BEFORE `aa8a2fa2166b79ae480677888909a9903eaa3bc3`: inject the observed Mixpanel timeout and a previous cached stage result for each site.
+- AFTER `db1ebd2c19c29f4cce700ad7aa6441c83984f601`: use the same Forge and Marketplace data. The left side keeps the original counts, five rows, date ranges, legend and bars. The right side keeps the original five numbered stage squares and uses its outlined dash for unverified activity.
+- Production release `e3350be2251463d91440820e3387593b67045a52`: the original and repaired live panel match pixel for pixel outside the 15 behavior squares. The served PNG and freshly written source cache show 4 vs 2 installed and 0 vs 0 currently commercial. The live release preserves the separately deployed customer intervention and pinned Forge CLI code.
 
-- BEFORE `d514edb6cff2497fd36f4075c2102fa075e2d618`: inject the observed timeout and prior stage marks.
-- AFTER `2ede1b7cad32ca3330068c8863e4633274a748dd`: supply the same Forge and Marketplace records. The macro export is no longer part of the fetcher. Both installation figures are explicit, and the site rows show their observed events.
-- Separate production release `356561e477b2aff7c007a5341babd8ea6672374d`: served the revised panel on the Mac. That release also retains the board's existing customer intervention and Forge CLI isolation commits.
-
-Run `python render.py /path/to/baseline/ink-display/board before before.png` and `python render.py /path/to/candidate/ink-display/board after after.png` using the board's Python environment with Pillow. The installation and licence records are synthetic.
+Run `python render.py /path/to/baseline/ink-display/board before before.png` and `python render.py /path/to/candidate/ink-display/board after after.png` in the board's Python environment with Pillow. Run `python compare.py before.png after.png` to check that only behavior squares can differ.

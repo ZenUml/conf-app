@@ -1,0 +1,29 @@
+[
+  {
+    "event": "macro_viewed",
+    "receivedAtUtc": "2026-12-21T07:40:18.132Z",
+    "product": "lite",
+    "siteName": "lite-dev",
+    "hasCloudId": 1,
+    "hasVerifiedAccount": 1,
+    "browserKey": "d509fc78-8628-4999-8060-2e853d1b2f91"
+  },
+  {
+    "event": "macro_create_succeeded",
+    "receivedAtUtc": "2026-12-21T07:40:27.889Z",
+    "product": "lite",
+    "siteName": "lite-dev",
+    "hasCloudId": 1,
+    "hasVerifiedAccount": 1,
+    "browserKey": "89c40c2c-1ccc-402f-93af-4e1c0d9a96f6"
+  },
+  {
+    "event": "macro_save_succeeded",
+    "receivedAtUtc": "2026-12-21T07:41:15.967Z",
+    "product": "lite",
+    "siteName": "lite-dev",
+    "hasCloudId": 1,
+    "hasVerifiedAccount": 1,
+    "browserKey": "aec785cb-422c-457e-8850-f7b760c0fd69"
+  }
+]

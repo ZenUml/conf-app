@@ -1,0 +1,26 @@
+[
+  {
+    "scenario": "prior",
+    "raw": "fixture-allowed",
+    "bundled": "fixture-allowed",
+    "type": "plain_text"
+  },
+  {
+    "scenario": "empty",
+    "raw": null,
+    "bundled": null,
+    "type": null
+  },
+  {
+    "scenario": "comma",
+    "raw": ",",
+    "bundled": ",",
+    "type": "plain_text"
+  },
+  {
+    "scenario": "nonmatching",
+    "raw": "fixture-other",
+    "bundled": "fixture-other",
+    "type": "plain_text"
+  }
+]

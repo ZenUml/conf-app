@@ -1,0 +1,6 @@
+Pages bundle → synthetic runtime • Wrangler 4.60.0 • 8d9af37d6
+Binding applied          Effective sites   GET allows   Forge read/POST   Direct POST parse/write
+Prior allowed list       1                 true         1/1               1/1
+Empty field omitted      1                 true         1/1               1/1
+Explicit comma           0                 false        0/0               0/0
+Ordinary nonmatch        1                 false        0/0               1/0

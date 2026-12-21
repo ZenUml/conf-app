@@ -509,6 +509,12 @@ modules:
       route: zenuml-plan-usage
       resolver:
         endpoint: remote-connect
+    - key: zenuml-diagram-gallery-page
+      resource: main
+      title: ZenUML Diagram Gallery
+      route: zenuml-diagram-gallery
+      resolver:
+        endpoint: remote-connect
   confluence:pageBanner:
     - key: zenuml-page-banner
       resource: main

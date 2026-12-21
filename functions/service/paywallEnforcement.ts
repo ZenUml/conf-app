@@ -91,7 +91,7 @@ export interface EnforcementEnv {
 }
 
 /** Covered by an operational exemption: `"*"` or the site's own domain. */
-function exemptionCover(raw: string | null, domain: string): Tri {
+export function exemptionCover(raw: string | null, domain: string): Tri {
   if (!raw) return 'unknown';
   try {
     const list: unknown = JSON.parse(raw);

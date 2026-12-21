@@ -182,11 +182,11 @@ export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandida
 }
 
 /** Called from the host only when all synchronous banners declined their slot. */
-export async function maybeHandleTargetedSurvey(productType: string | undefined): Promise<boolean> {
-  if (productType !== 'lite' && productType !== 'full') return false;
+export async function maybeHandleTargetedSurvey() {
+  if (import.meta.env.PRODUCT_TYPE !== 'lite' && import.meta.env.PRODUCT_TYPE !== 'full') return;
   const { loadTargetedSurvey } = await import('@/features/targetedSurvey/survey');
-  const candidate = await loadTargetedSurvey();
-  if (!candidate) return false;
-  await handleTargetedSurveyRoute(candidate);
-  return true;
+  const offer = await loadTargetedSurvey();
+  if (!offer || offer === 'welcome') return offer;
+  await handleTargetedSurveyRoute(offer);
+  return 'survey';
 }

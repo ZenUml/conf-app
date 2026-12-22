@@ -96,12 +96,20 @@ describe('Clarity replay in the Lite welcome modal', () => {
     expect(startClarityReplayFor).not.toHaveBeenCalled()
   })
 
-  it('reports unloading a mounted dialog only if it never reached exposure', async () => {
+  it('reports a mounted dialog whose document stayed hidden until unload', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     const reportSkip = vi.fn(() => false as const)
     await mountWelcome(reportSkip)
     window.dispatchEvent(new Event('pagehide'))
     window.dispatchEvent(new Event('pagehide'))
     expect(reportSkip).toHaveBeenCalledExactlyOnceWith('modal_closed_before_shown')
+  })
+
+  it('leaves exposure unknown if a visible document unloads before the first observer callback', async () => {
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(reportSkip).not.toHaveBeenCalled()
   })
 
 })

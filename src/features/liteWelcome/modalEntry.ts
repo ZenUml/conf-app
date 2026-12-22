@@ -32,8 +32,12 @@ export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) 
   const replay = createWelcomeReplay()
   let shownAt: number | undefined
   let interacted = false
+  let wasForeground = document.visibilityState === 'visible'
   const reportUnshown = () => {
-    if (shownAt === undefined) reportSkip('modal_closed_before_shown')
+    // Before the observer reports, a foreground document may already have painted.
+    if (shownAt === undefined && !wasForeground && document.visibilityState === 'hidden') {
+      reportSkip('modal_closed_before_shown')
+    }
   }
   const show = () => {
     if (shownAt !== undefined) return
@@ -98,7 +102,10 @@ export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) 
   })
   const observe = () => {
     observer.disconnect()
-    if (document.visibilityState === 'visible') observer.observe(container)
+    if (document.visibilityState === 'visible') {
+      wasForeground = true
+      observer.observe(container)
+    }
   }
   document.addEventListener('visibilitychange', observe)
   observe()

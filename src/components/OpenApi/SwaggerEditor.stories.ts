@@ -1,16 +1,12 @@
-import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { createApp, onBeforeUnmount, onMounted, ref } from 'vue'
-import { createElement } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot, type Root } from 'react-dom/client'
-import SwaggerEditorBundle from 'swagger-editor'
-import 'swagger-editor/dist/swagger-editor.css'
-import '@/assets/swagger-editor.css'
+import { setup, type Meta, type StoryObj } from '@storybook/vue3-vite'
+import { onMounted, onUnmounted } from 'vue'
 import store from '@/model/store2'
+import forgeGlobal from '@/model/globals/forgeGlobal'
 import { captureOpenApiEditorBaseline, createOpenApiEditorState } from '@/model/OpenApi/OpenApiEditorState'
-import { editorSourcePlugin } from '@/utils/openapi/editorSource'
-import SyntaxErrorBox from '@/components/SyntaxErrorBox.vue'
-import SwaggerEditor from './SwaggerEditor'
+import Workspace from '@/components/Workspace.vue'
+import SwaggerPane from './SwaggerPane.vue'
+
+setup(app => { app.use(store) })
 
 const meta = {
   title: 'Editor/Diagram/SwaggerEditor',
@@ -21,45 +17,37 @@ export default meta
 function editorStory(withError: boolean, savedSource?: string, currentSource?: string): StoryObj<typeof meta> {
   return {
     render: () => ({
+      components: { Workspace, SwaggerPane },
       setup() {
-        const host = ref<HTMLDivElement>()
-        const previous = { diagram: store.state.diagram, error: store.state.error }
+        const previous = { diagram: store.state.diagram, error: store.state.error, isForge: forgeGlobal.isForge }
+        // Use the same standalone feature flags as the diagram workspace stories.
+        forgeGlobal.isForge = false
         const globals = { diagram: window.diagram, editor: window.editor, updateSpec: window.updateSpec,
-          specContent: window.specContent, specListeners: window.specListeners }
-        let root: Root
-        let errorBox: ReturnType<typeof createApp>
+          specContent: window.specContent, specListeners: window.specListeners, SwaggerEditorBundle: window.SwaggerEditorBundle }
+        const diagram = createOpenApiEditorState()
+        if (savedSource) {
+          diagram.id = currentSource ? 'storybook-openapi-scrollbar-markers' : 'storybook-openapi'
+          diagram.code = savedSource
+        }
+        if (withError) diagram.code += '\npaths: {}'
+        const initial = captureOpenApiEditorBaseline(diagram)
+        diagram.title = initial.title
+        window.diagram = diagram
+        window.specListeners = []
+        store.state.diagram = diagram
         onMounted(() => {
-          const diagram = createOpenApiEditorState()
-          if (savedSource) {
-            diagram.id = currentSource ? 'storybook-openapi-scrollbar-markers' : 'storybook-openapi'
-            diagram.code = savedSource
-          }
-          if (withError) diagram.code += '\npaths: {}'
-          window.diagram = diagram
-          window.specListeners = []
-          store.state.diagram = diagram
-          store.commit('updateError', withError ? 'Duplicate mapping key: paths' : null)
-          root = createRoot(host.value!)
-          flushSync(() => root.render(createElement(SwaggerEditor, {
-            saveAndExit: () => {}, initial: captureOpenApiEditorBaseline(diagram), isNew: !savedSource,
-          })))
-          window.editor = SwaggerEditorBundle({ dom_id: '#swagger-editor', presets: [], plugins: [editorSourcePlugin] })
-          window.updateSpec(diagram.code ?? '')
-          window.specListeners.push(code => store.dispatch('updateCode2', code))
           if (currentSource !== undefined) window.updateSpec(currentSource)
-          errorBox = createApp(SyntaxErrorBox).use(store)
-          errorBox.mount(host.value!.querySelector('#syntax-error-box')!)
+          if (withError) store.commit('updateError', 'Duplicate mapping key: paths')
         })
-        onBeforeUnmount(() => {
-          errorBox?.unmount()
-          root?.unmount()
+        onUnmounted(() => {
           Object.assign(window, globals)
+          forgeGlobal.isForge = previous.isForge
           store.state.diagram = previous.diagram
           store.commit('updateError', previous.error)
         })
-        return { host }
+        return { openApi: { initial, isNew: !savedSource, saveAndExit: () => {} } }
       },
-      template: '<div ref="host" />',
+      template: '<Workspace :open-api="openApi"><SwaggerPane /></Workspace>',
     }),
   }
 }

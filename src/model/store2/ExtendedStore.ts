@@ -40,7 +40,8 @@ const ExtendedStore: StoreOptions<RootState> = {
       state.diagram.diagramType = payload
     },
     updateTitle(state: any, payload: any) {
-      state.diagram.title = payload.trim()
+      // OpenAPI mirrors info.title exactly, including whitespace and explicit empty strings.
+      state.diagram.title = state.diagram.diagramType === DiagramType.OpenApi ? payload : payload.trim()
     },
     updateMetadata(state: any, payload: any) {
       state.diagram.metadata = payload

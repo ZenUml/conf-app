@@ -1,12 +1,15 @@
 <template>
-  <header class="toolbar header bg-[#F1F3F4] px-6 grid items-center gap-3 relative z-10 h-12">
-    <div class="document-info flex flex-col items-start min-w-0">
-      <DiagramTitleInput ref="titleInput" class="document-title" />
+  <header class="toolbar header items-center"
+    :class="openApi ? 'openapi-toolbar border-b border-gray-800 px-2 pt-1 flex justify-between w-full'
+      : 'bg-[#F1F3F4] px-6 grid gap-3 relative z-10 h-12'">
+    <div class="document-info min-w-0" :class="openApi ? 'flex-1 max-w-2xl mr-2' : 'flex flex-col items-start'">
+      <OpenApiTitle v-if="openApi" ref="titleInput" />
+      <DiagramTitleInput v-else ref="titleInput" class="document-title" />
       <DocumentChanges ref="changes" :baseline="reviewBaseline" :diagram="reviewDiagram"
         :is-new="reviewNew" :saving="isSaving" :pending-sync="pendingSync"
         :draft-ready="draftReady" :restore="restoreChanges" />
     </div>
-    <div class="notch">
+    <div v-if="!openApi" class="notch">
       <TabSwitcher
         v-model="diagramType"
         :options="diagramOptions"
@@ -29,7 +32,7 @@
         <SparklesIcon class="w-4 h-4" />
         <span class="editor-action-label">AI Chat</span>
       </button>
-      <button v-if="diagramType !== DiagramType.Markdown" aria-label="Templates" title="Templates" class="flex items-center gap-1.5 px-2.5 py-1 h-7 text-gray-500 text-sm font-medium rounded-md hover:text-gray-700 hover:bg-gray-100 transition-colors duration-200"
+      <button v-if="!openApi && diagramType !== DiagramType.Markdown" aria-label="Templates" title="Templates" class="flex items-center gap-1.5 px-2.5 py-1 h-7 text-gray-500 text-sm font-medium rounded-md hover:text-gray-700 hover:bg-gray-100 transition-colors duration-200"
         @click="openTemplateGallery()">
         <LightBulbIcon class="w-4 h-4" />
         <span class="editor-action-label">Templates</span>
@@ -59,7 +62,7 @@
   <div v-if="publishBlockNote" class="publish-block-note" role="status" data-testid="publish-block-note">
     {{ publishBlockNote }} Your changes are kept in this browser.
   </div>
-  <TemplateGallery
+  <TemplateGallery v-if="!openApi"
     :visible="isTemplateGalleryOpen"
     :diagram-type="diagramType"
     @close="closeTemplateGallery"
@@ -90,6 +93,8 @@ import { reloadViewer } from "@/utils/loadFailedRetry";
 import LightBulbIcon from '@heroicons/vue/24/outline/LightBulbIcon';
 import QuestionMarkCircleIcon from '@heroicons/vue/24/outline/QuestionMarkCircleIcon';
 import SparklesIcon from '@heroicons/vue/24/outline/SparklesIcon';
+import { canRestoreSpec, restoreSpec } from '@/components/OpenApi/document';
+import OpenApiTitle from '@/components/OpenApi/OpenApiTitle.vue';
 import DiagramTitleInput from "@/components/Header/DiagramTitleInput.vue";
 import DocumentChanges from "@/features/diffViewer/DocumentChanges.vue";
 import { snapshot } from "@/features/diffViewer/document";
@@ -123,6 +128,7 @@ function isBlankOrUntouchedSeed(diagramType, code, isNewDiagram) {
 export default {
   name: "Header",
   props: {
+    openApi: Object,
     savedDiagram: Object,
     pendingSync: Boolean,
     aiChatOpen: {
@@ -132,6 +138,7 @@ export default {
   },
   emits: ["toggle-ai-chat", "template-gallery-visibility"],
   components: {
+    OpenApiTitle,
     DocumentChanges,
     PublishButton,
     TabSwitcher,
@@ -142,8 +149,11 @@ export default {
     SparklesIcon: { render: SparklesIcon },
   },
   data() {
-    const opened = this.savedDiagram === undefined ? this.$store.state.diagram : this.savedDiagram;
-    const reviewNew = !!this.$store.state.diagram.isNew;
+    const diagram = this.$store.state.diagram;
+    const opened = this.openApi
+      ? { ...diagram, ...this.openApi.initial }
+      : (this.savedDiagram === undefined ? diagram : this.savedDiagram);
+    const reviewNew = this.openApi ? this.openApi.isNew && !diagram.loadError : !!diagram.isNew;
     return {
       reviewNew,
       reviewBaseline: !reviewNew && opened && !opened.loadError && !opened.legacyLoadBlocked && !opened.snapshotFallback
@@ -153,7 +163,7 @@ export default {
       // ADR-0013 release 3 (local-first-sync-enabled). Unknown = OFF = release 2.
       localFirstOn: false,
       helpUrl: "https://zenuml.com/docs?utm_source=confluence-plugin&utm_medium=help-button&utm_campaign=confluence-plugin",
-      diagramOptions: getEditorDiagramOptions(),
+      diagramOptions: this.openApi ? [] : getEditorDiagramOptions(),
       // Drives the Publish button's spinner + disabled state while the async
       // save/publish chain (saveToPlatform → attachment upload → view.submit)
       // is in flight. Without this the button sits inert for 2–8s with no
@@ -169,6 +179,12 @@ export default {
   computed: {
     DiagramType() {
       return DiagramType;
+    },
+    macroType() {
+      return this.openApi ? 'openapi' : this.diagramType;
+    },
+    loadFailed() {
+      return !!this.$store.state.diagram.loadError;
     },
     reviewDiagram() {
       const diagram = this.$store.state.diagram;
@@ -218,6 +234,7 @@ export default {
     },
     saveAndExit: function () {
       return () => {
+        if (this.loadFailed) return;
         // Flag OFF = release 2: Publish needs a title.
         if (!this.localFirstOn && !this.$store.state.diagram.title) {
           EventBus.$emit("flash-title-error");
@@ -230,9 +247,14 @@ export default {
           this.$store.dispatch("updateTitle", autoTitleFromCode(this.currentCode));
         }
         this._publishing = snapshot(this.$store.state.diagram);
-        setPublishReview(this.$refs.changes?.publishMetrics?.());
+        const review = this.$refs.changes?.publishMetrics?.();
         this.startSaving();
-        EventBus.$emit("save");
+        if (this.openApi) {
+          this.openApi.saveAndExit(review);
+        } else {
+          setPublishReview(review);
+          EventBus.$emit("save");
+        }
       };
     },
     isPublishDisabled: function () {
@@ -253,6 +275,7 @@ export default {
       // strand the edit. Wins over the title hint.
       const block = this.$store.state.publishBlock;
       if (block) return PUBLISH_BLOCK_MESSAGES[block] || 'Publishing is unavailable for this diagram here.';
+      if (this.openApi) return 'Add an API title to publish';
       return this.localFirstOn ? '' : 'Add a diagram title to publish';
     },
     // Hidden while AI chat is open: that panel carries its own Hide/Show code
@@ -263,7 +286,22 @@ export default {
     },
   },
   methods: {
+    warnLoadFailed() {
+      showLoadFailedNotice({
+        closeEditor: async () => (await getView()).close(),
+        retry: reloadViewer,
+      });
+    },
+    // API drafts have a single source and an exact title, including when
+    // invalid YAML prevents an independent title edit reaching info.title.
+    draftSignature(draft) {
+      return this.openApi ? JSON.stringify([draft.code, draft.title]) : draftContentSignature(draft);
+    },
     draftDiffers(draft) {
+      if (this.openApi) {
+        const { code, title } = this.openApi.initial;
+        return draft.code !== code || (draft.title ?? title) !== title;
+      }
       // Content only: a title alone (the AI auto-title sets one on open) or a
       // trailing newline the editor adds is not an unsaved change.
       return (draft.keepTitle && draft.title !== (this.$store.state.diagram.title || ''))
@@ -277,18 +315,36 @@ export default {
     // from what was just published, and no Publish is mid-commit. Content
     // only — see draftContentSignature.
     isUnsavedDraft(draft) {
-      if (this._publishCommitting) return false;
-      const content = draftContentSignature(draft);
+      if (this.loadFailed || this._publishCommitting) return false;
+      const content = this.draftSignature(draft);
       return draft.keepTitle || (content !== this._originalContent && content !== this._savedContent
         && content !== this._reviewRestoredContent);
     },
     restoreChanges(patch, hasRemaining) {
       if (this.isSaving || this._publishCommitting || !this.reviewBaseline || this.pendingSync || !this.draftReady) return false;
+      if (this.loadFailed) return false;
+      if (this.openApi && !canRestoreSpec(this.currentCode)) return false;
       const next = { ...this.$store.state.diagram, ...patch };
       const nextDraft = this.currentDraft(next);
       const keepTitle = hasRemaining && (next.title || '') !== (this.reviewBaseline.title || '');
-      if (keepTitle) nextDraft.keepTitle = true;
+      if (keepTitle && !this.openApi) nextDraft.keepTitle = true;
       if (!this._draftSaver.replaceAfterReview(hasRemaining ? nextDraft : null)) return false;
+      if (this.openApi) {
+        const previous = this.currentDraft();
+        try {
+          // Send the unmodified source to Swagger, including comments and JSON.
+          restoreSpec(nextDraft.code);
+          this.$store.commit('updateTitle', nextDraft.title);
+          this.$refs.titleInput?.cancelGeneration?.();
+          this._draftSaver.cancel();
+          this._hasOpenApiEdits = hasRemaining;
+          return true;
+        } catch {
+          this._draftSaver.save(previous);
+          this._draftSaver.flush();
+          return false;
+        }
+      }
       this._keepTitle = keepTitle;
       // A clean review can keep a different active type or a display-only
       // Markdown seed. Do not recreate the draft from those differences.
@@ -299,6 +355,7 @@ export default {
       return true;
     },
     currentDraft(diagram = this.$store.state.diagram) {
+      if (this.openApi) return { code: diagram.code ?? '', title: diagram.title ?? '' };
       const buffers = {};
       for (const option of this.diagramOptions) {
         // Preserve an untouched Markdown tab as undefined so first-use seeding still works.
@@ -395,7 +452,7 @@ export default {
         is_new_macro: isNewMacro,
         template_gallery_trigger: trigger,
       });
-      if (isNewMacro && isBlankOrUntouchedSeed(this.diagramType, this.currentCode, this.$store.state.diagram.isNew)) {
+      if (!this.openApi && isNewMacro && isBlankOrUntouchedSeed(this.diagramType, this.currentCode, this.$store.state.diagram.isNew)) {
         trackAnalyticsEvent("editor_starter_shown", {
           feature_area: "macro",
           surface: "editor",
@@ -428,7 +485,7 @@ export default {
       this.isTemplateGalleryOpen = false;
     },
     async helpClick() {
-      trackEvent("help", "click", this.diagramType);
+      trackEvent("help", "click", this.openApi ? "open-api" : this.diagramType);
       await openUrl(this.helpUrl);
     },
   },
@@ -445,10 +502,15 @@ export default {
           trackAnalyticsEvent('ai_chat_button_shown', {
             feature_area: 'ai',
             surface: 'editor',
-            macro_type: this.diagramType,
+            macro_type: this.macroType,
           });
         }
       },
+    },
+    loadFailed(failed) {
+      if (!failed) return;
+      this._draftSaver?.cancel();
+      this.warnLoadFailed();
     },
     // The gallery overlay covers the TabSwitcher while open, so a mouse
     // click can't reach it — but there's no focus trap, so keyboard/AT
@@ -473,10 +535,7 @@ export default {
     // Show the warning and stop: no type switch, starter gallery, drafts or
     // close guard — there is nothing of the user's to keep in this editor.
     if (this.$store.state.diagram.loadError) {
-      showLoadFailedNotice({
-        closeEditor: async () => (await getView()).close(),
-        retry: reloadViewer,
-      });
+      this.warnLoadFailed();
       return;
     }
 
@@ -490,7 +549,7 @@ export default {
     // sequence, which is most people.
     const isNewDiagram = this.$store.state.diagram.isNew;
     const typeWasRequested = !!this.$store.state.diagram.typeRequested;
-    if (isNewDiagram && !typeWasRequested) {
+    if (!this.openApi && isNewDiagram && !typeWasRequested) {
       // Storage can throw (blocked site data); an uncaught throw here would
       // reject mounted() before the draft saver and close guard are installed.
       let savedDiagramType = null;
@@ -505,11 +564,12 @@ export default {
     }
 
     this._originalDraft = JSON.stringify(this.currentDraft());
-    this._originalContent = draftContentSignature(this.currentDraft());
-    if (this.reviewBaseline) this._originalContent = draftContentSignature(this.currentDraft(this.reviewBaseline));
+    this._originalContent = this.draftSignature(this.currentDraft());
+    if (this.reviewBaseline) this._originalContent = this.draftSignature(this.currentDraft(this.reviewBaseline));
 
     // Pre-resolve cloudId so the synchronous onClose path has it.
     await primeCloudId();
+    if (this.$.isUnmounted || this.loadFailed) return;
 
     // Onboarding funnel: auto-open the starter-template gallery on first
     // entry to an empty NEW macro, instead of a blank canvas. Mixpanel
@@ -527,7 +587,7 @@ export default {
     // a later session": the decision to auto-open is made at most once,
     // regardless of what the user does with the gallery afterward.
     const isNewMacro = !this.$store.state.diagram.id;
-    if (isNewMacro && isBlankOrUntouchedSeed(this.diagramType, this.currentCode, this.$store.state.diagram.isNew) && getTemplatesForType(this.diagramType).length > 0) {
+    if (!this.openApi && isNewMacro && isBlankOrUntouchedSeed(this.diagramType, this.currentCode, this.$store.state.diagram.isNew) && getTemplatesForType(this.diagramType).length > 0) {
       const cloudId = getCachedCloudId() || 'unknown-cloud';
       if (!hasAutoOpenedStarterGallery(cloudId, this.diagramType)) {
         markStarterGalleryAutoOpened(cloudId, this.diagramType);
@@ -540,11 +600,12 @@ export default {
     // scoped by its id.
     this._draftScope = this.$store.state.diagram.id
       ? `edit:${this.$store.state.diagram.id}`
-      : newDraftScope('diagram');
+      : newDraftScope(this.openApi ? 'openapi' : 'diagram');
     this._draftSaver = makeDebouncedDraftSaver(this._draftScope, 500);
     // ADR-0013 release 3 is behind local-first-sync-enabled (division
     // decision 2026-12-05): flag OFF = release 2 draft rules, no P3 notice.
-    this.localFirstOn = await isLocalFirstSyncEnabled();
+    // The API publisher has its own writeback contract and still requires a title.
+    this.localFirstOn = !this.openApi && await isLocalFirstSyncEnabled();
     // Unmounted while the flag was read (editor closed): register nothing.
     if (this.$.isUnmounted) return;
     setLocalFirstDraftRules(this.localFirstOn);
@@ -562,6 +623,7 @@ export default {
     // read: they cannot tell which page wrote them. (Age no longer deletes
     // drafts, ADR-0013 P5; these keys are simply never read.)
     const draft = await loadDraft(this._draftScope);
+    if (this.$.isUnmounted || this.loadFailed) return;
     // ADR-0013 batch 1 (G2): age never deletes a draft. It is offered unless
     // it is identical to what loaded; a draft based on an older version than
     // the loaded one is a conflict, kept and offered, never applied.
@@ -606,9 +668,15 @@ export default {
       () => this.currentDraft(),
       (val) => {
         if (this.isUnsavedDraft(val)) {
+          if (this.openApi) this._hasOpenApiEdits = true;
           this._draftSaver?.save(val);
         } else {
           this._draftSaver?.cancel();
+          // Typing back to the original removes only this session's API draft.
+          if (this._hasOpenApiEdits && !this._publishCommitting && !this.loadFailed) {
+            this._draftSaver.replaceAfterReview(null);
+            this._hasOpenApiEdits = false;
+          }
         }
       },
     );
@@ -618,8 +686,8 @@ export default {
     // place the abandonment can be observed. Mode is fixed at mount; the type
     // is read at close because the type tabs can change it.
     this._closeOutcomeOff = registerEditorCloseTracking({
-      getMacroType: () => this.diagramType,
-      operationMode: this.$store.state.diagram.id ? 'edit' : 'create',
+      getMacroType: () => this.macroType,
+      operationMode: (this.openApi ? !this.openApi.isNew : this.$store.state.diagram.id) ? 'edit' : 'create',
       hadChanges: () => JSON.stringify(this.currentDraft()) !== this._originalDraft,
     });
     // Registered BEFORE the draft guard: the close-flow integration spec
@@ -640,11 +708,12 @@ export default {
     // common path view.submit tears the iframe down first, but the viewer-
     // launched modal can stay open, so resetting here matters.)
     this._onPublished = () => {
+      this._hasOpenApiEdits = false;
       this._keepTitle = false;
       this._reviewRestoredContent = null;
       this.reviewBaseline = this._publishing || snapshot(this.$store.state.diagram);
       this.reviewNew = false;
-      this._originalContent = draftContentSignature(this.currentDraft(this.reviewBaseline));
+      this._originalContent = this.draftSignature(this.currentDraft(this.reviewBaseline));
       this._originalDraft = JSON.stringify(this.currentDraft(this.reviewBaseline));
       this._publishing = null;
       this.stopSaving();
@@ -663,7 +732,7 @@ export default {
     // a late auto-title change.
     this._onPublishCommitting = () => {
       this._publishCommitting = true;
-      this._savedContent = draftContentSignature(this.currentDraft());
+      this._savedContent = this.draftSignature(this.currentDraft());
       this._draftSaver?.cancel();
       clearDraftSync(this._draftScope);
     };
@@ -677,7 +746,7 @@ export default {
       this._savedContent = null;
       const draft = this.currentDraft();
       const cloudId = getCachedCloudId();
-      if (cloudId && draftContentSignature(draft) !== this._originalContent) {
+      if (cloudId && !this.loadFailed && this.draftSignature(draft) !== this._originalContent) {
         saveDraftSync(this._draftScope, cloudId, draft);
       }
     };
@@ -685,7 +754,7 @@ export default {
 
     // Release the Publish button when a save fails — forgeIndex.ts keeps the
     // dialog open for retry, so without this the spinner would never clear.
-    this._onSaveError = () => this.stopSaving();
+    this._onSaveError = () => { this._publishing = null; this.stopSaving(); };
     EventBus.$on('save-error', this._onSaveError);
     this._onSaveRetrying = (notice) => this.onSaveRetrying(notice);
     EventBus.$on('save-retrying', this._onSaveRetrying);
@@ -705,7 +774,21 @@ export default {
     // mermaid → updateMermaidCode, etc.) so the right code field is set.
     this._onRestore = (payload) => {
       if (payload?.scope !== this._draftScope || !payload?.draft) return;
+      if (this.loadFailed || this._publishCommitting) return;
       const draft = payload.draft;
+      if (this.openApi) {
+        // Keep the recovered copy available until Publish or explicit discard.
+        try {
+          restoreSpec(draft.code);
+          if (draft.title != null) this.$store.commit('updateTitle', draft.title);
+          this.$refs.titleInput?.cancelGeneration?.();
+          this._draftSaver.save(this.currentDraft());
+          this._draftSaver.flush();
+        } catch {
+          console.error('[draft-restore] OpenAPI restore failed');
+        }
+        return;
+      }
       for (const option of this.diagramOptions) {
         const buffer = draft.buffers?.[option.value];
         if (typeof buffer === 'string') this.$store.dispatch(getStoreUpdateAction(option.value), buffer);
@@ -789,7 +872,7 @@ export default {
     gap: 6px;
   }
 
-  .editor-action-label {
+  .toolbar:not(.openapi-toolbar) .editor-action-label {
     display: none;
   }
 }

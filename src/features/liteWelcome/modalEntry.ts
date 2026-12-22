@@ -30,9 +30,24 @@ export async function mountWelcome() {
   const replay = createWelcomeReplay()
   let shownAt: number | undefined
   let interacted = false
+  let exposureObserver: IntersectionObserver | undefined
+  let pendingExposure = false
+
+  const observe = () => {
+    exposureObserver?.disconnect()
+    if (document.visibilityState === 'visible') exposureObserver?.observe(container)
+  }
+  const stopObserving = () => {
+    exposureObserver?.disconnect()
+    exposureObserver = undefined
+    document.removeEventListener('visibilitychange', observe)
+  }
 
   const show = () => {
     if (shownAt !== undefined) return
+    stopObserving()
+    // A host close can consume a pending impression before Forge unmounts us.
+    if (pendingExposure && !readModalExposure(displayKey)) return
     shownAt = Date.now()
     rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
@@ -42,6 +57,7 @@ export async function mountWelcome() {
     if (state.busy) return
     replay.close()
     if (document.visibilityState === 'visible') show()
+    stopObserving()
     state.busy = true
     state.error = ''
     readModalExposure(displayKey)
@@ -81,19 +97,29 @@ export async function mountWelcome() {
     onGallery: () => void close({ gallery: createGalleryHandoff(identity, galleryPath, returnPath) }),
   }) }).mount(container)
 
-  // Wait for a painted frame with visible document content. Hidden/background
-  // tabs do not count. A visible user action can also prove exposure.
+  // Forge owns the cross-origin fade. Where the browser can verify visibility,
+  // wait for confirmation. Other browsers retain the intersection fallback.
   await nextTick()
-  const observer = new IntersectionObserver(([entry]) => {
-    if (entry?.isIntersecting && document.visibilityState === 'visible') {
-      show()
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', observe)
+  let trackVisibility = typeof IntersectionObserverEntry !== 'undefined'
+    && 'isVisible' in IntersectionObserverEntry.prototype
+  const onIntersection: IntersectionObserverCallback = entries => {
+    const entry = entries.at(-1) as (IntersectionObserverEntry & { isVisible?: boolean }) | undefined
+    if (!exposureObserver || !entry?.isIntersecting || document.visibilityState !== 'visible') return
+    if (trackVisibility && entry.isVisible === false) {
+      if (!pendingExposure) pendingExposure = saveModalExposure(displayKey, { shownAt: null, interacted: false })
+      return
     }
-  })
-  const observe = () => {
-    observer.disconnect()
-    if (document.visibilityState === 'visible') observer.observe(container)
+    show()
+  }
+  const options: IntersectionObserverInit & { trackVisibility: boolean; delay: number } = {
+    trackVisibility: true,
+    delay: 100,
+  }
+  try {
+    exposureObserver = new IntersectionObserver(onIntersection, trackVisibility ? options : undefined)
+  } catch {
+    trackVisibility = false
+    exposureObserver = new IntersectionObserver(onIntersection)
   }
   document.addEventListener('visibilitychange', observe)
   observe()

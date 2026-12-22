@@ -6,7 +6,7 @@ import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker'
 import { readUnplacedProperty } from '@/utils/byline/unplacedProperty'
 import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
-import { originalPagePath, welcomeAttempted, welcomeIdentity } from './navigation'
+import { originalPagePath, rememberWelcomeShown, welcomeAttempted, welcomeIdentity } from './navigation'
 import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
 import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
 import { hasNoCreatedDiagrams } from './creatorEligibility'
@@ -48,10 +48,17 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
         try {
           const exposure = readModalExposure(displayKey)
           if (!result?.handled && exposure) {
-            await trackBeforeCommit('welcome_dismissed', {
+            const telemetry = {
               feature_area: 'lite_welcome', surface: 'welcome_dialog',
               welcome_experiment: WELCOME_EXPERIMENT, welcome_arm: 'welcome', cloud_id: identity.cloudId, user_account_id: identity.accountId,
-              welcome_visible_ms: Math.max(0, Date.now() - exposure.shownAt),
+            } as const
+            if (exposure.shownAt === null) {
+              rememberWelcomeShown(identity)
+              await trackBeforeCommit('welcome_shown', telemetry)
+            }
+            await trackBeforeCommit('welcome_dismissed', {
+              ...telemetry,
+              welcome_visible_ms: exposure.shownAt === null ? 0 : Math.max(0, Date.now() - exposure.shownAt),
               welcome_interacted: exposure.interacted, welcome_close_method: 'host_close',
             })
           }

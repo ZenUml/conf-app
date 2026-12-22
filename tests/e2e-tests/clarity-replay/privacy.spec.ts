@@ -54,6 +54,7 @@ async function startFixture(
   const events = new Map<string, ProbeEvent>();
   const welcomeEvents: string[] = [];
   const welcomeRequests: string[] = [];
+  const welcomeDurations: number[] = [];
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -182,6 +183,7 @@ async function startFixture(
         const decoded = JSON.parse(/^[\[{]/.test(data) ? data : Buffer.from(data, 'base64').toString());
         for (const { event, properties } of [decoded].flat()) {
           if (fromWelcome() && event?.startsWith('welcome_')) welcomeEvents.push(event);
+          if (fromWelcome() && event === 'welcome_dismissed') welcomeDurations.push(properties.welcome_visible_ms);
           if (properties?.replay_probe) events.set(properties.replay_probe, properties);
         }
       }
@@ -203,7 +205,7 @@ async function startFixture(
     await expect.poll(() => events.has(key), { timeout: 5000 }).toBe(true);
     return events.get(key)!;
   }
-  return { parent: parent.href, parentImage: parent.origin + parentImagePath, frames, packets, events, probe, welcomeEvents, welcomeRequests };
+  return { parent: parent.href, parentImage: parent.origin + parentImagePath, frames, packets, events, probe, welcomeEvents, welcomeRequests, welcomeDurations };
 }
 
 function assertCleanPackets(packets: ClarityPacket[], windowUrl: string, referrer: string) {
@@ -553,12 +555,28 @@ for (const scenario of ['transparent', 'offscreen Escape'] as const) {
       await hostIframe.evaluate(el => { (el as HTMLElement).style.top = '0'; });
     }
     await page.waitForTimeout(750);
-    expect.soft(fixture.welcomeEvents, 'legacy Mixpanel exposure and dismissal').toEqual(transparent
-      ? ['welcome_shown'] : ['welcome_shown', 'welcome_dismissed']);
+    expect.soft(fixture.welcomeEvents, 'Mixpanel exposure and dismissal').toEqual(transparent
+      ? [] : ['welcome_shown', 'welcome_dismissed']);
     expect.soft(fixture.welcomeRequests, 'opt-out/geo/SDK/collector activity').toEqual([]);
     expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
   });
 }
+
+test('Escape during the host fade keeps the event pair and excludes the transparent interval', async ({ context, page, baseURL }) => {
+  const fixture = await startFixture(context, page, baseURL!, ['welcome'], { welcomeStyle: 'opacity:0' });
+  const frame = fixture.frames.get('welcome')!;
+  await fixture.probe('welcome', 'before-early-close');
+  await page.waitForTimeout(400);
+  expect(fixture.welcomeEvents).toEqual([]);
+  await frame.locator('#welcome-title').press('Escape');
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown', 'welcome_dismissed']);
+  expect(fixture.welcomeDurations).toHaveLength(1);
+  expect(fixture.welcomeDurations[0]).toBeLessThan(100);
+  await page.locator('iframe[name="welcome"]').evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
+  await page.waitForTimeout(250);
+  expect(fixture.welcomeEvents).toEqual(['welcome_shown', 'welcome_dismissed']);
+  expect(fixture.welcomeRequests).toEqual([]);
+});
 
 test('welcome closed while the geo check is pending does not load the recorder', async ({ context, page, baseURL }) => {
   let releaseGeo!: () => void;
@@ -623,7 +641,7 @@ test('welcome starts replay only after a transparent host makes it visible', asy
   const iframe = page.locator('iframe[name="welcome"]');
   await fixture.probe('welcome', 'while-transparent');
   expect(fixture.welcomeRequests).toEqual([]);
-  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+  expect(fixture.welcomeEvents).toEqual([]);
   await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
   await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
   await expect.poll(() => fixture.packets.get('welcome')?.length ?? 0).toBeGreaterThan(0);
@@ -661,10 +679,10 @@ test('welcome counts exposure when the browser has no visibility API', async ({ 
 
 test('welcome gives up recording when the frame becomes visible after the deadline', async ({ context, page, baseURL }) => {
   const fixture = await startFixture(context, page, baseURL!, ['welcome'], { welcomeStyle: 'opacity:0' });
-  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+  await fixture.probe('welcome', 'before-deadline');
   await page.waitForTimeout(5_100);
+  expect(fixture.welcomeEvents).toEqual([]);
   await page.locator('iframe[name="welcome"]').evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
-  await page.waitForTimeout(250);
-  expect(fixture.welcomeEvents).toEqual(['welcome_shown']);
+  await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
   expect(fixture.welcomeRequests).toEqual([]);
 });

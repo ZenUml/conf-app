@@ -100,7 +100,6 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     ['banner_insert_hint', () => h.decidePageBanner.mockReturnValue('insert-hint')],
     ['banner_whats_new', () => h.decidePageBanner.mockReturnValue('whats-new')],
     ['csat_reply_priority', () => h.csat.mockResolvedValue(true)],
-    ['targeted_survey_priority', () => h.survey.mockResolvedValue('survey')],
     ['title_draft_priority', () => { h.survey.mockResolvedValue('welcome'); h.title.mockResolvedValue(true); }],
     ['pilot_assignment_timeout', () => h.survey.mockImplementation(async observe => {
       observe({ reason: 'pilot_assignment_timeout' });
@@ -177,7 +176,7 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     vi.stubEnv('PRODUCT_TYPE', 'full');
     h.survey.mockResolvedValue('welcome');
     await (await import('@/forgeIndex')).default;
-    expect(h.survey).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(h.survey).toHaveBeenCalledExactlyOnceWith(undefined, undefined);
     expect(h.open).not.toHaveBeenCalled();
     expect(h.report).not.toHaveBeenCalled();
   });

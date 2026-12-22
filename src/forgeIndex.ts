@@ -342,11 +342,8 @@ async function initializeCriticalPath() {
         if (pilot) telemetry.remember(pilot);
         else if (result.reason === 'pilot_unassigned') telemetry.forget();
         lookupReason = result.reason;
-      }));
-      if (offer === 'survey') {
-        reportSkip('targeted_survey_priority');
-        return { macroData: null };
-      }
+      }), telemetry?.report);
+      if (offer === 'survey') return { macroData: null };
       const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
       if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) {
         if (offer === 'welcome') reportSkip('title_draft_priority');

@@ -83,18 +83,21 @@ export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup):
       }
       return pilot?.arm === 'welcome' ? 'welcome' : null;
     }
-    observeWelcome?.({ reason: 'targeted_survey_priority' });
+    const noBanner = () => {
+      observeWelcome?.({ reason: 'banner_route_empty' });
+      return null;
+    };
     const survey = body.survey;
     const terminalKey = surveyTerminalKey(context.cloudId, context.accountId, survey.uuid, survey.revision);
-    if (isSurveyTerminal(terminalKey)) return null;
+    if (isSurveyTerminal(terminalKey)) return noBanner();
 
     // This second pageBanner module is gated by a Confluence property, not by
     // decidePageBanner(). It can mount independently, so an uncertain property
     // read suppresses this lower-priority survey.
     const unplacedIdentity = deriveUnplacedIdentity();
-    if (!unplacedIdentity) return null;
+    if (!unplacedIdentity) return noBanner();
     const property = await withinDeadline(readUnplacedProperty(unplacedIdentity.pageId), LOOKUP_TIMEOUT_MS);
-    if (property?.status !== 'absent') return null;
+    if (property?.status !== 'absent') return noBanner();
     return { survey, terminalKey };
   } catch (error) {
     observeWelcome?.({ reason: error instanceof SyntaxError ? 'pilot_response_invalid' : 'targeted_survey_failed' });

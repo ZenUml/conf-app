@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadTargetedSurvey, requestSurveyClaim } from './survey';
+import { welcomeSkipTelemetry } from '../liteWelcome/skipTelemetry';
 
 const boundary = vi.hoisted(() => ({
   remote: vi.fn(), context: vi.fn(), page: vi.fn(), property: vi.fn(),
@@ -118,7 +119,7 @@ describe('targeted survey page-banner eligibility', () => {
     expect(boundary.remote).toHaveBeenCalledExactlyOnceWith('/api/targeted-survey', 'GET');
   });
 
-  it('keeps distinct missing assignment, control, priority, malformed and transport results', async () => {
+  it('keeps distinct missing assignment, control, eligible survey, malformed and transport results', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     const control = { arm: 'control', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
     boundary.remote.mockResolvedValueOnce({ survey: null }).mockResolvedValueOnce({ survey: null, WELCOME_PILOT: control })
@@ -130,10 +131,57 @@ describe('targeted survey page-banner eligibility', () => {
     expect(await loadTargetedSurvey(observe)).toBeNull();
     expect(await loadTargetedSurvey(observe)).toBeNull();
     expect(observe.mock.calls.map(([result]) => result)).toEqual([
-      { reason: 'pilot_unassigned' }, { reason: 'pilot_control', pilot: control }, { reason: 'targeted_survey_priority' },
+      { reason: 'pilot_unassigned' }, { reason: 'pilot_control', pilot: control },
       { reason: 'pilot_response_invalid' }, { reason: 'targeted_survey_failed' },
     ]);
   });
+
+  it.each(['targeted_survey_timeout', 'targeted_survey_failed', 'pilot_assignment_timeout', 'pilot_verification_timeout'] as const)(
+    'feeds %s from the real lookup to a fresh reporter', async reason => {
+      vi.stubEnv('PRODUCT_TYPE', 'lite');
+      vi.stubEnv('VITE_MIXPANEL_TOKEN', 'fixture-token');
+      vi.useFakeTimers();
+      const sendBeacon = vi.fn((_url: string, _body: string) => true);
+      vi.stubGlobal('navigator', { sendBeacon });
+      try {
+        const identity = { cloudId: 'example-cloud', accountId: 'example-account' };
+        const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+        if (reason === 'targeted_survey_timeout') boundary.remote.mockReturnValueOnce(new Promise(() => {}));
+        else if (reason === 'targeted_survey_failed') boundary.remote.mockRejectedValueOnce(new Error('offline'));
+        else boundary.remote.mockResolvedValueOnce({
+          survey: null, WELCOME_SKIP: { reason, assignment: reason === 'pilot_verification_timeout' ? pilot : undefined },
+        });
+
+        const visit = async () => {
+          const telemetry = welcomeSkipTelemetry(identity, 'page_banner');
+          const offer = await loadTargetedSurvey(result => {
+            if (result.pilot) telemetry.remember(result.pilot);
+            if (result.reason === 'pilot_unassigned') telemetry.forget();
+            if (result.reason) telemetry.report(result.reason);
+          });
+          if (offer === 'welcome') telemetry.flush();
+          return offer;
+        };
+        const first = visit();
+        await vi.advanceTimersByTimeAsync(2500);
+        expect(await first).toBeNull();
+        const withProof = reason === 'pilot_verification_timeout';
+        expect(sendBeacon).toHaveBeenCalledTimes(withProof ? 1 : 0);
+        boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_PILOT: pilot });
+        expect(await visit()).toBe('welcome');
+        expect(sendBeacon).toHaveBeenCalledTimes(1);
+        const [, data] = sendBeacon.mock.calls[0];
+        expect(JSON.parse(new URLSearchParams(data).get('data')!)).toMatchObject([
+          { properties: { reason, welcome_skip_backfilled: !withProof } },
+        ]);
+        expect(boundary.remote.mock.calls).toEqual([
+          ['/api/targeted-survey', 'GET'], ['/api/targeted-survey', 'GET'],
+        ]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('bounds an unavailable backend and ignores late eligibility', async () => {
     vi.useFakeTimers();

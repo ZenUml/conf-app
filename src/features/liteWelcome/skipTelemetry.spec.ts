@@ -4,6 +4,14 @@ import { welcomeSkipTelemetry } from './skipTelemetry'
 const identity = { cloudId: 'site', accountId: 'viewer' }
 const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' } as const
 const beacon = vi.fn()
+const sentKey = 'zenuml.liteWelcome.skip:v1:site:viewer'
+const pendingKey = 'zenuml.liteWelcome.skip-pending:v1:site:viewer'
+const dayMs = 24 * 60 * 60 * 1000
+const pendingReasons = [
+  'banner_paywall', 'banner_paywall_admin', 'banner_team_share', 'banner_csat', 'banner_unplaced',
+  'banner_insert_hint', 'banner_whats_new', 'banner_route_failed', 'banner_route_empty', 'csat_reply_priority',
+  'targeted_survey_priority', 'targeted_survey_timeout',
+] as const
 const attemptKey = 'zenuml.liteWelcome.v1:attempted:site:viewer'
 
 beforeEach(() => {
@@ -14,7 +22,7 @@ beforeEach(() => {
   localStorage.clear()
   beacon.mockReset().mockReturnValue(true)
 })
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 const create = () => welcomeSkipTelemetry(identity, 'page_banner')
 const payload = () => beacon.mock.calls.flatMap(([, form]) => JSON.parse(new URLSearchParams(form).get('data')!))
@@ -23,6 +31,8 @@ it.each([
   'banner_paywall', 'banner_paywall_admin', 'banner_team_share', 'banner_csat', 'banner_unplaced',
   'banner_insert_hint', 'banner_whats_new', 'banner_route_failed', 'banner_route_empty', 'csat_reply_priority',
   'targeted_survey_priority', 'targeted_survey_timeout', 'targeted_survey_failed', 'pilot_response_invalid',
+  'targeted_survey_terminal', 'targeted_survey_property_present', 'targeted_survey_property_timeout',
+  'targeted_survey_property_failed',
   'pilot_assignment_timeout', 'pilot_assignment_failed',
 ] as const)(
   'buffers cold %s and backfills it only after a new visit confirms the pilot', reason => {
@@ -71,20 +81,97 @@ it.each(['rejection', 'exception'])('retries a beacon %s on a later confirmed vi
   expect(payload().map(e => e.properties.welcome_skip_backfilled)).toEqual([false, true])
 })
 
-it('drops expired observations and caps the most recent pending reasons', () => {
+it('reuses the persisted insert ID if marking a queued submission as sent fails', () => {
+  const set = Storage.prototype.setItem
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === sentKey) throw new Error('sent marker blocked')
+    set.call(this, key, value)
+  })
+  const first = create()
+  first.remember(pilot)
+  first.report('creator_failed')
+  const [submitted] = payload()
+  expect(submitted.properties.$insert_id).toEqual(expect.any(String))
+  vi.advanceTimersByTime(dayMs)
+
+  const next = create()
+  next.remember(pilot)
+  next.report('creator_failed')
+  expect(payload().map(row => [row.properties.$insert_id, row.properties.time])).toEqual([
+    [submitted.properties.$insert_id, submitted.properties.time],
+    [submitted.properties.$insert_id, submitted.properties.time],
+  ])
+})
+
+it('does not submit a current event if its insert ID cannot be persisted', () => {
+  const set = Storage.prototype.setItem
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === pendingKey) throw new Error('pending write blocked')
+    set.call(this, key, value)
+  })
+  const verified = create()
+  verified.remember(pilot)
+  verified.report('creator_failed')
+  expect(beacon).not.toHaveBeenCalled()
+})
+
+it('submits all 12 retained reasons plus the current reason after confirmation', () => {
   const cold = create()
-  cold.report('context_unavailable')
-  vi.advanceTimersByTime(24 * 60 * 60 * 1000)
-  for (const reason of [
-    'banner_paywall', 'banner_paywall_admin', 'banner_team_share', 'banner_csat', 'banner_unplaced',
-    'banner_insert_hint', 'banner_whats_new', 'banner_route_failed', 'banner_route_empty', 'csat_reply_priority',
-    'targeted_survey_priority', 'targeted_survey_timeout', 'targeted_survey_failed',
-  ] as const) cold.report(reason)
+  for (const reason of pendingReasons) cold.report(reason)
+  const verified = create()
+  verified.remember(pilot)
+  verified.report('creator_failed')
+  expect(payload().map(row => [row.properties.reason, row.properties.welcome_skip_backfilled])).toEqual([
+    ...pendingReasons.map(reason => [reason, true]),
+    ['creator_failed', false],
+  ])
+})
+
+it('keeps all 12 older reasons if confirmation cannot submit their full queue', () => {
+  const cold = create()
+  for (const reason of pendingReasons) cold.report(reason)
+  beacon.mockReturnValueOnce(false)
+  const verified = create()
+  verified.remember(pilot)
+  verified.report('creator_failed')
+  expect(JSON.parse(localStorage.getItem(pendingKey)!)).toMatchObject(pendingReasons.map(reason => ({ reason })))
+})
+
+it('keeps observations for 14 days and expires them at the boundary', () => {
+  create().report('targeted_survey_failed')
+  vi.advanceTimersByTime(dayMs)
+  const recent = Date.now()
+  create().report('targeted_survey_timeout')
+  vi.advanceTimersByTime(13 * dayMs)
+  const verified = create()
+  verified.remember({ ...pilot, arm: 'control' })
+  verified.flush()
+  expect(payload()).toMatchObject([{ properties: {
+    reason: 'targeted_survey_timeout', time: Math.floor(Date.now() / 1000), welcome_skip_backfilled: true,
+    welcome_skip_occurred_at_ms: recent, welcome_arm: 'control',
+  } }])
+})
+
+it('keeps the newest 12 reasons while confirmation is unavailable', () => {
+  const cold = create()
+  for (const reason of pendingReasons) cold.report(reason)
+  cold.report('targeted_survey_failed')
   expect(beacon).not.toHaveBeenCalled()
   const next = create()
   next.remember(pilot)
   next.flush()
-  expect(payload().map(event => event.properties.reason)).toHaveLength(12)
-  expect(payload().map(event => event.properties.reason)).not.toContain('context_unavailable')
-  expect(payload().map(event => event.properties.reason)).not.toContain('banner_paywall')
+  expect(payload().map(row => row.properties.reason)).toEqual([
+    ...pendingReasons.slice(1), 'targeted_survey_failed',
+  ])
+})
+
+it('clears the queue when known pilot proof expires', () => {
+  const cold = create()
+  cold.report('targeted_survey_failed')
+  const next = create()
+  next.remember({ ...pilot, expires_at: new Date(Date.now() + 1000).toISOString() })
+  vi.advanceTimersByTime(1000)
+  next.flush()
+  expect(beacon).not.toHaveBeenCalled()
+  expect(localStorage.getItem(pendingKey)).toBeNull()
 })

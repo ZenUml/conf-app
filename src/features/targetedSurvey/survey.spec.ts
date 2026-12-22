@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadTargetedSurvey, requestSurveyClaim } from './survey';
+import { surveyTerminalKey } from './ownership';
 import { welcomeSkipTelemetry } from '../liteWelcome/skipTelemetry';
 
 const boundary = vi.hoisted(() => ({
@@ -74,6 +75,41 @@ describe('targeted survey page-banner eligibility', () => {
       expect(await loadTargetedSurvey()).toBeNull();
     }
     expect(await loadTargetedSurvey()).toMatchObject({ survey });
+  });
+
+  it.each([
+    ['terminal', 'targeted_survey_terminal'],
+    ['missing page', 'page_identity_missing'],
+    ['ok', 'targeted_survey_property_present'],
+    ['forbidden', 'targeted_survey_property_failed'],
+    ['error', 'targeted_survey_property_failed'],
+    ['rejection', 'targeted_survey_property_failed'],
+    ['deadline', 'targeted_survey_property_timeout'],
+  ])('preserves no offer and diagnoses a survey gate for %s', async (gate, reason) => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    vi.useFakeTimers();
+    if (gate === 'terminal') {
+      localStorage.setItem(surveyTerminalKey('example-cloud', 'example-account', survey.uuid, survey.revision), 'dismissed');
+    } else if (gate === 'missing page') {
+      boundary.page.mockReturnValueOnce(null);
+    } else if (gate === 'deadline') {
+      boundary.property.mockReturnValueOnce(new Promise(() => {}));
+    } else if (gate === 'rejection') {
+      boundary.property.mockRejectedValueOnce(new Error('offline'));
+    } else {
+      boundary.property.mockResolvedValueOnce({ status: gate });
+    }
+    const observe = vi.fn();
+    const result = loadTargetedSurvey(observe);
+    if (gate === 'deadline') {
+      await vi.advanceTimersByTimeAsync(2499);
+      expect(observe).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(await result).toBeNull();
+    expect(observe).toHaveBeenCalledExactlyOnceWith({ reason });
+    expect(boundary.remote).toHaveBeenCalledExactlyOnceWith('/api/targeted-survey', 'GET');
+    expect(boundary.property).toHaveBeenCalledTimes(gate === 'terminal' || gate === 'missing page' ? 0 : 1);
   });
 
   it('returns a real matching survey inside the client deadline despite a stalled welcome KV', async () => {

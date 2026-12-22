@@ -146,6 +146,24 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_empty');
   });
 
+  it('does not access diagnostic storage when the welcome modal mounts normally', async () => {
+    h.context.extension.modal = { macroMode: 'lite-welcome', displayKey: 'test-modal-shown' };
+    const storage = [
+      vi.spyOn(Storage.prototype, 'getItem'),
+      vi.spyOn(Storage.prototype, 'setItem'),
+      vi.spyOn(Storage.prototype, 'removeItem'),
+    ];
+    try {
+      await (await import('@/forgeIndex')).default;
+      expect(h.modal).toHaveBeenCalledOnce();
+      expect(storage.flatMap(spy => spy.mock.calls.map(([key]) => key))
+        .filter(key => key.startsWith('zenuml.liteWelcome.skip'))).toEqual([]);
+      expect(h.report).not.toHaveBeenCalled();
+    } finally {
+      storage.forEach(spy => spy.mockRestore());
+    }
+  });
+
   it('reports a modal entry failure', async () => {
     h.context.extension.modal = { macroMode: 'lite-welcome' };
     h.modal.mockRejectedValue(new Error('mount failed'));
@@ -165,7 +183,10 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
 
   it('leaves a reloaded display key without another terminal modal reason', async () => {
     h.context.extension.modal = { macroMode: 'lite-welcome', displayKey: 'test-modal-reload' };
+    h.modal.mockImplementation(async report => { report('modal_context_invalid'); });
     await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('modal_context_invalid');
+    h.report.mockClear();
     vi.resetModules();
     h.modal.mockImplementation(async report => { report('modal_closed_before_shown'); });
     await (await import('@/forgeIndex')).default;

@@ -106,10 +106,6 @@ export function welcomeAttemptState(identity: WelcomeIdentity): 'available' | 'a
   }
 }
 
-export function welcomeAttempted(identity: WelcomeIdentity): boolean {
-  return welcomeAttemptState(identity) !== 'available'
-}
-
 // Serialize the pending attempt across same-origin tabs. Different browsers
 // have different random IDs, so only the D1 winner can recover a late reply.
 export async function claimOnce(identity: WelcomeIdentity, submit: (attemptId: string) => Promise<'claimed' | WelcomeSkipReason>): Promise<'claimed' | WelcomeSkipReason> {

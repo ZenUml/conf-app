@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestWelcomeClaim } from './transport'
-import { welcomeAttempted } from './navigation'
+import { welcomeAttemptState } from './navigation'
 
 const remote = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/requestUtil', () => ({ callRemote: remote }))
@@ -30,9 +30,9 @@ describe('slow welcome admission', () => {
     const first = requestWelcomeClaim(member)
     await vi.advanceTimersByTimeAsync(2200)
     expect(await first).toBe('claim_timeout')
-    expect(welcomeAttempted(member)).toBe(false)
+    expect(welcomeAttemptState(member)).toBe('available')
     expect(await requestWelcomeClaim(member)).toBe('claimed')
-    expect(welcomeAttempted(member)).toBe(true)
+    expect(welcomeAttemptState(member)).toBe('already_attempted')
     expect(await requestWelcomeClaim(member)).toBe('already_attempted')
     expect(remote).toHaveBeenCalledTimes(2)
   })
@@ -41,7 +41,7 @@ describe('slow welcome admission', () => {
 it.each(['claim_unassigned', 'claim_ineligible', 'claim_failed', 'claim_denied'] as const)('returns the closed-vocabulary backend outcome %s', async reason => {
   remote.mockResolvedValue({ claimed: false, reason })
   expect(await requestWelcomeClaim(member)).toBe(reason)
-  expect(welcomeAttempted(member)).toBe(false)
+  expect(welcomeAttemptState(member)).toBe('available')
   expect(remote).toHaveBeenCalledTimes(1)
 })
 
@@ -68,7 +68,7 @@ it('rechecks visibility before the POST and before writing the final marker', as
   expect(remote).not.toHaveBeenCalled()
   remote.mockResolvedValue({ claimed: true })
   expect(await requestWelcomeClaim(member)).toBe('claim_background_after_response')
-  expect(welcomeAttempted(member)).toBe(false)
+  expect(welcomeAttemptState(member)).toBe('available')
   expect(remote).toHaveBeenCalledTimes(1)
   visibility.mockRestore()
 })
@@ -78,6 +78,6 @@ it('reports UUID generation failure without calling the server or marking an att
   try {
     expect(await requestWelcomeClaim(member)).toBe('claim_attempt_id_failed')
     expect(remote).not.toHaveBeenCalled()
-    expect(welcomeAttempted(member)).toBe(false)
+    expect(welcomeAttemptState(member)).toBe('available')
   } finally { uuid.mockRestore() }
 })

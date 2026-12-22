@@ -73,6 +73,29 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await (await onRequestGet(context({ forgeAppId: 'full' }) as never)).json()).toEqual({ survey: null })
   })
 
+  // Status and business response fields are pinned to the pre-diagnostic endpoints.
+  it.each([
+    { name: 'missing', raw: undefined, claimStatus: 200, claimed: false },
+    { name: 'empty', raw: '', claimStatus: 200, claimed: false },
+    { name: 'malformed JSON', raw: '{', claimStatus: 503, claimed: false },
+    { name: 'invalid structure', raw: JSON.stringify({ ...welcome, arm: 'invalid' }), claimStatus: 200, claimed: false },
+    { name: 'expired', raw: JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }), claimStatus: 200, claimed: false },
+    { name: 'active', raw: JSON.stringify(welcome), claimStatus: 200, claimed: true },
+  ])('preserves base GET and POST responses for a $name assignment', async ({ raw, claimStatus, claimed }) => {
+    const key = 'welcome:pilot:v1:example'
+    if (raw === undefined) kv.delete(key)
+    else kv.set(key, raw)
+
+    const lookup = await onRequestGet(context() as never)
+    const { WELCOME_SKIP, ...lookupBody } = await lookup.json()
+    expect({ status: lookup.status, body: lookupBody }).toEqual({
+      status: 200, body: claimed ? { survey: null, WELCOME_PILOT: welcome } : { survey: null },
+    })
+    const claim = await onRequestPost(context() as never)
+    const { reason, ...claimBody } = await claim.json()
+    expect({ status: claim.status, body: claimBody }).toEqual({ status: claimStatus, body: { claimed } })
+  })
+
   it('makes one KV read with no assignment and never leaks an expired arm', async () => {
     const ctx = context()
     kv.delete('welcome:pilot:v1:example')

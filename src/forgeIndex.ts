@@ -133,13 +133,12 @@ async function initializeCriticalPath() {
     // The modal alone knows whether it was shown. Own one terminal outcome
     // here, including a close error after an invalid context.
     const { displayKey } = context.extension.modal;
-    let ownsDiagnostic = typeof displayKey !== 'string' || claimModalDiagnostic(displayKey);
+    let reported = false;
     const reportSkip = (reason: WelcomeSkipReason): false => {
-      if (ownsDiagnostic) {
-        ownsDiagnostic = false;
-        telemetry.report(reason);
-      }
-      return false;
+      if (reported) return false;
+      reported = true;
+      if (typeof displayKey === 'string' && !claimModalDiagnostic(displayKey)) return false;
+      return telemetry.report(reason);
     };
     const { mountWelcome } = await import('@/features/liteWelcome/modalEntry').catch(error => {
       reportSkip('modal_render_failed');

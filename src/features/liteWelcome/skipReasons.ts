@@ -26,6 +26,7 @@ export type WelcomeSkipReason =
   | typeof bannerSkipReasons[keyof typeof bannerSkipReasons]
   | 'csat_reply_priority' | 'targeted_survey_priority' | 'title_draft_priority'
   | 'banner_route_empty' | 'banner_route_failed' | 'targeted_survey_timeout' | 'targeted_survey_failed' | 'pilot_response_invalid' | 'pilot_control'
+  | 'targeted_survey_terminal' | 'targeted_survey_property_present' | 'targeted_survey_property_timeout' | 'targeted_survey_property_failed'
   | 'context_unavailable' | 'page_editor' | 'already_attempted' | 'attempt_storage_failed' | 'page_background'
   | 'page_location_invalid' | 'gallery_unavailable' | 'context_init_failed' | 'page_identity_missing'
   | 'page_property_present' | 'page_property_timeout' | 'page_property_forbidden' | 'page_property_failed'

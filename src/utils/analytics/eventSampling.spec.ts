@@ -156,6 +156,18 @@ describe("eventSampling", () => {
       }
     });
 
+    it("keeps the macro version history funnel at full rate", () => {
+      for (const name of [
+        "version_history_opened", "version_history_selected", "version_history_mode_changed",
+        "version_history_code_copied", "version_restore_succeeded", "version_restore_failed",
+        "version_restore_undone",
+      ]) {
+        expect(OCTOBER_RETAINED_EVENTS.has(name)).toBe(true);
+        expect(sampleRateFor(name, Date.parse("2026-12-19T00:00:00Z"))).toBe(1);
+        expect(sampleRateFor(name, Date.parse("2027-01-01T00:00:00Z"))).toBe(1);
+      }
+    });
+
     it("keeps the complete AI Chat and AI Repair event families at full rate", () => {
       const names = [
         "ai_chat_button_shown",

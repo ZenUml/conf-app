@@ -29,13 +29,18 @@ export async function writeClipboardWithMethod(text: string): Promise<'clipboard
     textarea.style.position = 'fixed'
     textarea.style.top = '-9999px'
     textarea.setAttribute('readonly', '')
-    document.body.appendChild(textarea)
+    // A native modal makes the rest of the page inert. Selecting a textarea
+    // outside it can report success without copying anything.
+    const focused = document.activeElement
+    const host = focused?.closest('dialog[open]') ?? document.querySelector('dialog[open]') ?? document.body
+    host.appendChild(textarea)
     try {
       textarea.select()
       textarea.setSelectionRange(0, text.length)
       return document.execCommand('copy') ? 'exec_command' : null
     } finally {
-      document.body.removeChild(textarea)
+      textarea.remove()
+      if (host !== document.body && focused instanceof HTMLElement) focused.focus({ preventScroll: true })
     }
   } catch {
     return null

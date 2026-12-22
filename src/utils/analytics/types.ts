@@ -579,6 +579,17 @@ export type AnalyticsProperties = {
   version_id?: string;
   version_number?: number;
   version_count?: number;
+  // Published macro Versions. version_number is the selected revision (the
+  // target for a write), latest_version_number is the pre-write baseline.
+  // The preview mode is absent on Undo, which runs in the parent viewer.
+  version_history_mode?: 'diagram' | 'code' | 'diff';
+  comparison_from_version?: number;
+  version_comparison_type?: 'previous' | 'custom';
+  previous_version_history_mode?: 'diagram' | 'code' | 'diff';
+  is_historical?: boolean;
+  restore_action?: 'restore' | 'undo';
+  /** New Confluence revision confirmed by a successful restore or Undo. */
+  saved_version_number?: number;
   is_retry?: boolean;
   error_category?: "syntax_error";
   lines_added?: number;

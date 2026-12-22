@@ -271,8 +271,11 @@ for (const [caseName, reason, fixture] of [
         .toEqual([['welcome_skipped', reason]]);
       expect(calls.claims).toBe(0);
       await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBeGreaterThan(0);
-      await expect.poll(async () => !skipFrame || skipFrame.isDetached()
-        || !(await (await skipFrame.frameElement()).isVisible()), { timeout: forgeFrameTimeout }).toBe(true);
+      await expect.poll(async () => {
+        if (!skipFrame || skipFrame.isDetached()) return true;
+        const element = await skipFrame.frameElement();
+        return !(await element.isVisible());
+      }, { timeout: forgeFrameTimeout }).toBe(true);
       const { properties } = events[0];
       expect(properties).toMatchObject({
         welcome_experiment: 'lite-welcome-v1', welcome_arm: 'welcome', welcome_skip_backfilled: false,
@@ -288,7 +291,7 @@ for (const [caseName, reason, fixture] of [
         output.id = 'welcome-skip-evidence';
         output.style.cssText = 'position:fixed;top:20px;left:20px;z-index:2147483647;padding:24px;background:white;color:#172b4d;font:18px monospace;border:1px solid';
         output.textContent = `Product fixture: ${caseName}\nIntercepted Mixpanel event: welcome_skipped\nreason: ${reason}`;
-        document.body.append(output);
+        document.body.appendChild(output);
       }, { caseName, reason: String(properties.reason) });
       await testInfo.attach('intercepted-telemetry', { body: await page.locator('#welcome-skip-evidence').screenshot(), contentType: 'image/png' });
     } else {

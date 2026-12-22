@@ -68,7 +68,7 @@ describe('Clarity replay in the Lite welcome modal', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
-    const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as IntersectionObserverEntry[]
+    const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as unknown as IntersectionObserverEntry[]
     geometry(intersecting, observer)
     expect(trackBeforeCommit).toHaveBeenCalledWith('welcome_shown', expect.any(Object))
     visibility([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)

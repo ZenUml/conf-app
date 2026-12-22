@@ -1,0 +1,14 @@
+Local Vitest with fixed worker pool (6) and 30-second test/hook limits
+ ↓ functions/agent-link/oauth/liveSmoke.spec.ts (3 tests | 3 skipped)
+ Test Files  686 passed | 1 skipped (687)
+      Tests  12325 passed | 3 skipped (12328)
+   Duration  115.68s (transform 25.10s, setup 21.62s, collect 73.11s, tests 452.41s, environment 11.37s, prepare 2.93s)
+Targeted checks
+ Test Files  15 passed (15)
+      Tests  538 passed (538)
+   Duration  23.36s (transform 7.78s, setup 1.40s, collect 9.52s, tests 31.12s, environment 2.43s, prepare 513ms)
+Advisory type checking, exported base followed by candidate
+Type errors: 636 now, 708 in the baseline.
+6 file(s) have more type errors than the baseline allows:
+Type errors: 635 now, 708 in the baseline.
+6 file(s) have more type errors than the baseline allows:

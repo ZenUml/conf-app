@@ -1,0 +1,15 @@
+Candidate 99c27d91bcd9f74814b620fb04523c0468374a7e
+
+Actual space-status handler and Vue banner, with synthetic KV/D1 and Forge transport. No browsers, Confluence, or external requests.
+
+SYNTHETIC {"scenario":"manual exemption on first page without diagrams","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","paywallExempt":true,"decisionKnown":true},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"paid Full","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","paywallExempt":true,"decisionKnown":true},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"trial Full","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","paywallExempt":true,"decisionKnown":true},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"ordinary","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","paywallExempt":false,"decisionKnown":true},"visible":true,"markerUnchanged":true,"analyticsIntercepted":1,"networkAttempts":0}
+SYNTHETIC {"scenario":"no snapshot (production semantics)","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","decisionKnown":true},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"no snapshot (development semantics)","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","paywallExempt":false,"decisionKnown":true},"visible":true,"markerUnchanged":true,"analyticsIntercepted":1,"networkAttempts":0}
+SYNTHETIC {"scenario":"snapshot KV read fails","legacyMarkerGate":true,"response":{"status":200,"cache":"no-store","decisionKnown":true},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"space licence read fails","legacyMarkerGate":true,"response":{"status":500,"cache":"no-store","paywallExempt":false,"decisionKnown":false},"visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+SYNTHETIC {"scenario":"authenticated remote transport fails","legacyMarkerGate":true,"response":"transport error","visible":false,"markerUnchanged":true,"analyticsIntercepted":0,"networkAttempts":0}
+ Test Files  1 passed (1)
+      Tests  9 passed (9)

@@ -36,22 +36,44 @@ class MacroFeedTest(unittest.TestCase):
         board = sites.build([{"site": SITE, "product": "LITE", "at": time("2026-12-19T00:00:00Z")}],
                             {}, end, tracked_since=time("2026-11-01T00:00:00Z"), activity=feed)
         self.assertEqual(board["rows"][0]["steps"], [True, True, None, True, False])
-        self.assertEqual(board["funnel"]["now"], [1, None, None, None, 0])
-        self.assertEqual(board["activity_coverage"]["now"], "collecting_uncertified")
+        self.assertEqual(board["funnel"]["now"], [1, 1, None, 1, 0])
+        self.assertEqual(board["funnel_status"]["now"], [None, "lower_bound", "unknown", "lower_bound", None])
 
-    def test_missing_asyncapi_and_partial_site_coverage_do_not_prove_zero(self):
-        coverage = {"cloudId": CLOUD, "start": "2026-12-20T13:00:00Z", "end": "2026-12-22T13:00:00Z"}
-        data = {"lite": {"coverage": [coverage], "events": []},
-                "full": {"coverage": [coverage], "events": []},
-                "diagramly": {"coverage": [coverage], "events": []}}
+    def test_complete_event_read_means_not_seen_only_inside_the_observable_interval(self):
         target = dt.date(2026, 12, 22)
         now = time("2026-12-21T23:50:00Z")
+        data = {"lite": {"sites": {SITE: CLOUD}, "queried_from": "2026-12-21T13:00:00Z",
+                         "queried_through": "2026-12-21T23:50:00Z", "events": []}}
         feed = macro_feed.Activity(None, {}, data, {SITE: CLOUD}, now)
-        self.assertEqual(feed.steps(SITE, target, target), [None, None, None])
-        data["asyncapi"] = {"coverage": [coverage], "events": []}
-        self.assertEqual(feed.steps(SITE, target, target), [False, False, False])
-        data["asyncapi"]["coverage"][0] = {**coverage, "start": "2026-12-21T13:00:01Z"}
-        self.assertEqual(feed.steps(SITE, target, target), [None, None, None])
+        self.assertEqual(feed.steps(SITE, target, target, {"lite"}), [False, False, False])
+        self.assertEqual(feed.steps(SITE, target, target, {"lite", "asyncapi"}), [None, None, None])
+        self.assertEqual(feed.steps(SITE, target - dt.timedelta(days=1), target, {"lite"}), [None, None, None])
+        data["lite"]["queried_from"] = "2026-12-21T13:00:01Z"
+        self.assertEqual(feed.steps(SITE, target, target, {"lite"}), [None, None, None])
+
+    def test_absence_in_a_successful_read_does_not_write_a_zero_activity_total(self):
+        history = macro_activity.parse({
+            "coverage_start": "2026-12-08", "observed_through": "2026-12-22T18:12:00+11:00",
+            "sites": {SITE: {}},
+        })
+        feed = macro_feed.Activity(history, {}, {}, {SITE: CLOUD}, time("2026-12-22T07:12:00Z"))
+        out = sites.build([{"site": SITE, "product": "LITE", "at": time("2026-12-19T00:00:00Z")}],
+                          {}, dt.date(2026, 12, 22), tracked_since=time("2026-11-01T00:00:00Z"), activity=feed)
+        self.assertEqual(out["funnel"]["now"], [1, None, None, None, 0])
+        self.assertEqual(out["funnel_status"]["now"], [None, "not_observed", "not_observed", "not_observed", None])
+        self.assertEqual(out["rows"][0]["steps"], [True, False, False, False, False])
+
+    def test_failed_read_and_known_collection_gap_never_mean_not_seen(self):
+        target = dt.date(2026, 12, 22)
+        now = time("2026-12-21T23:50:00Z")
+        data = {"lite": {"sites": {SITE: CLOUD}, "queried_from": "2026-12-21T13:00:00Z",
+                         "queried_through": "2026-12-21T23:50:00Z", "events": [
+                             row("2026-12-21T15:00:00Z")]}}
+        failed = macro_feed.Activity(None, {}, data, {SITE: CLOUD}, now, errors={"lite": "HTTP 503"})
+        gap = macro_feed.Activity(None, {}, data, {SITE: CLOUD}, now,
+                                  gaps={"lite": [(time("2026-12-21T14:00:00Z"), time("2026-12-21T15:00:00Z"))]})
+        for feed in (failed, gap):
+            self.assertEqual(feed.steps(SITE, target, target, {"lite"}), [True, None, None])
 
     def test_widened_scope_refetches_missing_history_for_the_same_sites(self):
         now = time("2026-12-28T14:00:00Z")
@@ -74,11 +96,9 @@ class MacroFeedTest(unittest.TestCase):
 
         def request(params):
             calls.append(params)
-            if failed and params["product"] == "lite" and params["kind"] == "coverage":
+            self.assertEqual(params["kind"], "events")
+            if failed and params["product"] == "lite" and "cursor" in params:
                 raise macro_feed.FeedError("HTTP 503")
-            if params["kind"] == "coverage":
-                return {"rows": [], "nextCursor": None, "firstVerifiedIngestAt": params["start"],
-                        "lastCompleteAt": "2026-12-21T18:30:00Z" if params["product"] == "lite" else None}
             if params["product"] != "lite":
                 return {"rows": [], "nextCursor": None}
             if "cursor" not in params:
@@ -90,7 +110,7 @@ class MacroFeedTest(unittest.TestCase):
             seeds, errors = macro_feed.refresh(now, dt.date(2026, 12, 21), {SITE: CLOUD}, path, request)
             self.assertEqual(errors, {})
             self.assertEqual(len(seeds["lite"]["events"]), 2)
-            self.assertEqual(seeds["lite"]["lastCompleteAt"], "2026-12-21T18:30:00Z")
+            self.assertEqual(seeds["lite"]["queried_through"], "2026-12-22T00:00:00.000Z")
             failed = True
             latest, errors = macro_feed.refresh(now + dt.timedelta(hours=1), dt.date(2026, 12, 21),
                                                {SITE: CLOUD}, path, request)

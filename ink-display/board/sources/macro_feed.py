@@ -1,4 +1,4 @@
-"""Read certified intervals and observed macro events from the first-party feed."""
+"""Read observed macro events and keep the spans successfully read."""
 
 from __future__ import annotations
 
@@ -17,11 +17,12 @@ SYDNEY = macro_activity.SYDNEY
 HOME = Path.home() / ".local/share/remarkable-board"
 CACHE = HOME / "macro-feed.json"
 BRIDGE = HOME / "macro-activity-bridge.json"
+GAPS = HOME / "macro-feed-gaps.json"
 KEYCHAIN = HOME / "bin/macro-dashboard-keychain"
 HOST = "conf-lite.zenuml.com"
 PRODUCT_START = {
-    "diagramly": "2026-12-21T11:16:59Z",
-    "lite": "2026-12-21T11:33:49Z",
+    "diagramly": "2026-12-21T11:16:59.271Z",
+    "lite": "2026-12-21T11:34:30.187Z",
     "full": "2026-12-21T23:27:13Z",
 }
 PRODUCTS = (*PRODUCT_START, "asyncapi")
@@ -81,23 +82,17 @@ def read_json(path: Path) -> dict:
         return {}
 
 
-def read_pages(product, kind, start, end, request):
+def read_pages(product, start, end, request):
     rows, cursors = [], set()
-    params = {"kind": kind, "product": product, "start": stamp(start), "end": stamp(end), "limit": 500}
-    watermark = None
+    params = {"kind": "events", "product": product, "start": stamp(start), "end": stamp(end), "limit": 500}
     while True:
         page = request(params)
         if not isinstance(page["rows"], list):
             raise FeedError("dashboard response has no row list")
         rows.extend(page["rows"])
-        if kind == "coverage":
-            current = page["firstVerifiedIngestAt"], page["lastCompleteAt"]
-            if watermark is not None and watermark != current:
-                raise FeedError("coverage changed while paging")
-            watermark = current
         cursor = page["nextCursor"]
         if cursor is None:
-            return rows, watermark
+            return rows
         if not isinstance(cursor, str) or not cursor or cursor in cursors:
             raise FeedError("invalid dashboard cursor")
         cursors.add(cursor)
@@ -123,7 +118,7 @@ def fetch_product(product, old, now, first_day, sites, request):
         events = {r["eventId"]: r for r in old["events"] if start <= time(r["eventTime"]) < recent}
 
     for lo, hi in ranges(recent, now):
-        rows, _ = read_pages(product, "events", lo, hi, request)
+        rows = read_pages(product, lo, hi, request)
         for row in rows:
             if (row["product"] != product or row["event"] not in macro_activity.EVENTS
                     or not lo <= time(row["eventTime"]) < hi or not row["eventId"] or not row["cloudId"]):
@@ -135,28 +130,8 @@ def fetch_product(product, old, now, first_day, sites, request):
                     raise FeedError("conflicting dashboard event ID")
                 events[row["eventId"]] = row
 
-    coverage, watermark = [], None
-    for lo, hi in ranges(start, now):
-        rows, current = read_pages(product, "coverage", lo, hi, request)
-        if watermark is not None and watermark != current:
-            raise FeedError("coverage changed between requested windows")
-        watermark = current
-        first, last = (time(value) if value is not None else None for value in watermark)
-        if last is not None and (first is None or last < first):
-            raise FeedError("invalid product coverage watermark")
-        for row in rows:
-            row_start, row_end = time(row["start"]), time(row["end"])
-            if (first is None or last is None or not first <= row_start < row_end <= last
-                    or not row_start < hi or not lo < row_end):
-                raise FeedError("coverage interval outside certified watermarks")
-            if row["cloudId"] in cloud_ids:
-                coverage.append({"cloudId": row["cloudId"], "start": stamp(max(row_start, lo)),
-                                 "end": stamp(min(row_end, hi))})
-
-    first, last = watermark or (None, None)
     return {"sites": sites, "queried_from": stamp(start), "queried_through": stamp(now),
-            "firstVerifiedIngestAt": first, "lastCompleteAt": last,
-            "coverage": coverage, "events": list(events.values())}
+            "events": list(events.values())}
 
 
 def refresh(now, first_day, sites, path=CACHE, request=None):
@@ -201,35 +176,44 @@ def covers(intervals, start, end):
 
 
 class Activity:
-    def __init__(self, history, bridge, feed, sites, now):
+    def __init__(self, history, bridge, feed, sites, now, *, errors=None, gaps=None):
         self.history = history
         self.bridge = bridge
         self.feed = feed
         self.sites = sites
-        self.now = now.astimezone(UTC)
+        self.now = time(stamp(now))
+        self.errors = errors or {}
+        self.gaps = gaps or {}
 
-    def complete(self, site, start, end):
+    def observed_window(self, site, start, end, products):
         begin = midnight(start)
         cutoff = min(midnight(end + dt.timedelta(days=1)), self.now)
-        cloud = self.sites.get(site)
         historical = []
         if self.history is not None and site in self.history.sites:
             historical = [(midnight(self.history.coverage_start), self.history.observed_through)]
-        for product in PRODUCTS:
+        for product in products:
             spans = historical.copy()
             bridge_end = self.bridge.get("ends", {}).get(product)
             if bridge_end and site in self.bridge.get("sites", []):
                 spans.append((time(self.bridge["start"]), time(bridge_end)))
-            if cloud:
-                retention_floor = self.now - EVENT_RETENTION
-                spans.extend((max(retention_floor, time(row["start"])), time(row["end"]))
-                             for row in self.feed.get(product, {}).get("coverage", [])
-                             if row["cloudId"] == cloud and time(row["end"]) > retention_floor)
+            data = self.feed.get(product) or {}
+            if (product in PRODUCT_START and product not in self.errors and "gaps" not in self.errors
+                    and "cache" not in self.errors and site in data.get("sites", {})
+                    and data["sites"][site] == self.sites.get(site)):
+                lo = max(time(data["queried_from"]), time(PRODUCT_START[product]), self.now - EVENT_RETENTION)
+                hi = time(data["queried_through"])
+                for gap_start, gap_end in sorted(self.gaps.get(product, ())):
+                    if lo < gap_end and gap_start < hi:
+                        if lo < gap_start:
+                            spans.append((lo, gap_start))
+                        lo = gap_end
+                if lo < hi:
+                    spans.append((lo, hi))
             if not covers(spans, begin, cutoff):
                 return False
         return True
 
-    def steps(self, site, start, end):
+    def steps(self, site, start, end, products=PRODUCTS):
         begin = midnight(start)
         cutoff = min(midnight(end + dt.timedelta(days=1)), self.now)
         cloud = self.sites.get(site)
@@ -251,10 +235,27 @@ class Activity:
                 days.setdefault(observed.astimezone(SYDNEY).date(), set()).add(event)
         names = set().union(*days.values())
         reached = "macro_viewed" in names, "macro_create_succeeded" in names, len(days) >= 3
-        negative = False if self.complete(site, start, end) else None
+        negative = False if self.observed_window(site, start, end, products) else None
         return [True if positive else negative for positive in reached]
+
+
+def read_gaps(path=GAPS):
+    try:
+        raw = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    gaps = {product: [(time(row["start"]), time(row["end"])) for row in rows]
+            for product, rows in raw.items()}
+    if any(start >= end for rows in gaps.values() for start, end in rows):
+        raise ValueError("invalid collection gap")
+    return gaps
 
 
 def load(history, now, first_day, sites):
     products, errors = refresh(now, first_day, sites)
-    return Activity(history, read_json(BRIDGE), products, sites, now), products, errors
+    try:
+        gaps = read_gaps()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        gaps = {}
+        errors["gaps"] = "collection gap file unreadable"
+    return Activity(history, read_json(BRIDGE), products, sites, now, errors=errors, gaps=gaps), products, errors

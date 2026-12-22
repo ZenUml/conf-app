@@ -150,25 +150,43 @@ def latest_events(first, starts):
 
 def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None = None,
           tracked_since: dt.datetime | None = None, *, installs_complete: bool = True,
-          commercial_complete: bool = True, activity: macro_activity.Snapshot | macro_feed.Activity | None = None) -> dict:
+          commercial_complete: bool = True, activity: macro_activity.Snapshot | macro_feed.Activity | None = None,
+          licensed_products: dict[str, set[str]] | None = None) -> dict:
     windows = {
         "now": (today - dt.timedelta(days=6), today),
         "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7)),
     }
     cohorts = new_sites(installs, windows)
-    counts, activity_coverage = {}, {}
+    observed_products = {key: set(products) for key, products in (licensed_products or {}).items()}
+    for row in installs:
+        observed_products.setdefault(row["site"], set()).add(row["product"].lower())
+    for key, row in (starts or {}).items():
+        observed_products.setdefault(key, set()).add(row["product"].lower())
+
+    lower_bounds = isinstance(activity, macro_feed.Activity)
+
+    def steps(key, start, end):
+        if lower_bounds:
+            return activity.steps(key, start, end, observed_products.get(key) or macro_feed.PRODUCTS)
+        return activity.steps(key, start, end) if activity is not None else [None] * 3
+
+    counts = {}
     for name, (start, end) in windows.items():
         known = installs_complete and covered(tracked_since, start)
         cohort = cohorts[name]
-        behavior = [None] * 3
-        certified = not isinstance(activity, macro_feed.Activity) or all(
-            activity.complete(key, start, end) for key in cohort)
-        if known and activity is not None and certified:
-            columns = list(zip(*(activity.steps(key, start, end) for key in cohort)))
-            behavior = [None if None in column else sum(column) for column in columns] if columns else [0] * 3
-        activity_coverage[name] = "complete" if None not in behavior else "collecting_uncertified"
+        behavior, statuses = [None] * 3, ["unknown"] * 3
+        if known and activity is not None:
+            columns = list(zip(*(steps(key, start, end) for key in cohort))) or [()] * 3
+            for index, column in enumerate(columns):
+                positive = sum(value is True for value in column)
+                if lower_bounds and positive:
+                    behavior[index], statuses[index] = positive, "lower_bound"
+                elif None not in column:
+                    behavior[index] = None if lower_bounds else positive
+                    statuses[index] = "not_observed"
         counts[name] = {
             "behavior": behavior,
+            "statuses": statuses,
             "installed": len(cohort) if known else None,
             "commercial": sum(1 for key in cohort if key in lic and lic[key].paid)
             if known and (commercial_complete or not cohort) else None,
@@ -183,7 +201,7 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
         info = lic.get(key, marketplace.SiteLicenses())
         installed = True if (key, product) in observed_apps else None
         commercial = True if info.paid else False if commercial_complete else None
-        behavior = activity.steps(key, since, today) if activity is not None else [None] * 3
+        behavior = steps(key, since, today)
         rows.append({
             "product": product,
             "name": key if kind == "install" else f"{key} {kind}",
@@ -200,8 +218,8 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
         out["tracked_since"] = f"{tracked_since.astimezone(SYDNEY):%d %b}".upper() if tracked_since else "—"
     if not commercial_complete:
         out["commercial_incomplete"] = True
-    if isinstance(activity, macro_feed.Activity):
-        out["activity_coverage"] = activity_coverage
+    if lower_bounds:
+        out["funnel_status"] = {name: [None, *metrics["statuses"], None] for name, metrics in counts.items()}
     history = activity.history if isinstance(activity, macro_feed.Activity) else activity
     if history is not None:
         out["activity_observed_through"] = history.observed_through.isoformat()
@@ -229,7 +247,7 @@ def fetch(forge=None, licenses=None, now: dt.datetime | None = None, activity_lo
         for r in records
     )
     installs = install_dates(seen["installs"], records)
-    products, activity_errors = {}, {}
+    products, activity_errors, licensed_products = {}, {}, {}
     if feed_loader is not None:
         cohort_start = today - dt.timedelta(days=13)
         first = first_installs(installs)
@@ -239,20 +257,25 @@ def fetch(forge=None, licenses=None, now: dt.datetime | None = None, activity_lo
         clouds = {}
         for row in records:
             key = marketplace.site_key(row.get("cloudSiteHostname"))
-            if key in keys and row.get("cloudId"):
-                clouds.setdefault(key, set()).add(row["cloudId"])
+            if key in keys:
+                if row.get("cloudId"):
+                    clouds.setdefault(key, set()).add(row["cloudId"])
+                product = marketplace.PRODUCT_BY_KEY.get(row.get("addonKey"))
+                if product:
+                    licensed_products.setdefault(key, set()).add(product.lower())
         scope = {key: next(iter(clouds[key])) if key in clouds else None for key in sorted(keys)
                  if len(clouds.get(key, ())) <= 1}
         first_day = min([cohort_start, *(row[3] for row in latest.values())])
         if scope:
             activity, products, activity_errors = feed_loader(activity, now, first_day, scope)
+        else:
+            activity = macro_feed.Activity(activity, {}, {}, {}, now)
 
     out = build(installs, lic, today, starts, seen["tracked_since"], installs_complete=not seen["errors"],
-                commercial_complete=not missing_host, activity=activity)
+                commercial_complete=not missing_host, activity=activity, licensed_products=licensed_products)
     out["activity_feed_checked"] = True
     if products:
-        out["activity_feed"] = {key: {"read_through": value.get("queried_through"),
-                                      "complete_through": value.get("lastCompleteAt")}
+        out["activity_feed"] = {key: {"read_through": value.get("queried_through")}
                                 for key, value in products.items()}
     if activity_errors:
         out["activity_errors"] = activity_errors

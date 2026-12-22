@@ -121,16 +121,23 @@ use UTC half-open slices of at most seven days and follow every cursor. An event
 that arrived late, so the refresh revisits the last 48 hours. The board caps requests at 45 days of retention.
 
 The owner's local `macro-feed.json` stores the last successful product snapshots atomically with private
-permissions. A failed read, invalid response or incomplete page preserves that product's previous event and
-coverage data. Each product retains `read_through` (request end) and `complete_through` (API's global
-`lastCompleteAt`) as distinct facts in the local section cache. A watermark alone never certifies a site.
-Only verified intervals for the site's cloud ID count, including their gaps and rollout/retention boundaries.
-The bridge and live events are unioned by site, Sydney day and event name, so overlap cannot count twice.
+permissions. A failed read, invalid response or incomplete page preserves that product's previous events
+and read range. The board reads events only. Request completion and `read_through` describe the read, without
+certifying ingestion. Historical, bridge and live evidence is unioned by site, Sydney day and original event
+name, so retries, multiple products or overlapping snapshots cannot increase a site's metric twice.
 
-All original behavior totals for a cohort require full coverage for every site and product in its scope.
-Where coverage is still being established, the existing dashes remain and the cache records
-`collecting_uncertified`. A positively observed event or three distinct activity dates may still mark a
-right-hand site stage. An empty response or an unsupported product does not supply a zero.
+A positive stage remains observable across gaps. An empty successful read can show `Not seen` only inside
+the requested window, after rollout, inside retention and with an unbroken read for every product known
+for the site through Forge or Marketplace. AsyncAPI, gaps and failures leave an unknown rather than
+`Not seen`. A scoped private `macro-feed-gaps.json` can flag known interruptions by product and UTC
+`start`/`end` intervals. The original audited snapshot still supplies observations within its own dates.
+
+Observed behavior totals use `≥N` at the existing left number position, with a matching label at the prior
+week's gray bar tip. Both totals measure the number of sites demonstrably reaching the step. A bar can use a
+compact bound such as `≥1B` for unusually large values. A cohort with no positives shows `Not seen` only when
+all its scoped sites were successfully read; otherwise it shows a dash. Percentages are omitted for these
+three rows. The date legend and the right-hand square shapes stay the same: filled for positive, outlined
+for not observed, or outlined with a dash when unknown.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.
 
@@ -148,8 +155,10 @@ Real customer names never go in the repo: tests and fixtures use fictional names
 // credits: checked_at is the dashboard observation time, never the local file poll time
 {"status": "PENDING", "checked_at": "2026-11-13T07:36:00+11:00",
  "requested_amount": "$10,000", "applied_date": "12 Nov 2026"}
-// sites: five existing step slots; null marks an unverified result
-{"funnel": {"now": [7, null, null, null, 0], "before": [5, null, null, null, 0]},
+// sites: all five slots; funnel_status distinguishes a lower bound, not observed and unknown
+{"funnel": {"now": [7, 3, null, null, 0], "before": [5, 1, 1, null, 0]},
+ "funnel_status": {"now": [null, "lower_bound", "unknown", "unknown", null],
+                   "before": [null, "lower_bound", "lower_bound", "not_observed", null]},
  "forge_marketplace_only": true,
  "window_labels": ["31 OCT–06 NOV", "24 OCT–30 OCT"],
  "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85",

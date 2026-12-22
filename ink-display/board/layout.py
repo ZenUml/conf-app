@@ -322,6 +322,20 @@ FUNNEL_FIRST, FUNNEL_PITCH = 92, 52  # five funnel steps: bar rows 52 px apart (
 SITE_ROWS = 5  # latest sites on the right (was 7)
 
 
+def previous_bound(count, space):
+    value = f"≥{count}"
+    if tlen(value, 13, True) <= space:
+        return value
+    for divisor, suffix in ((10**12, "T"), (10**9, "B"), (10**6, "M"), (10**3, "k")):
+        if count >= divisor:
+            whole = count // divisor
+            value = f"≥{whole}{suffix}"
+            if tlen(value, 13, True) <= space:
+                return value
+    digits = str(count)
+    return f"≥{digits[0]}e{len(digits) - 1}"
+
+
 def draw_sites(c: Canvas, data, top):
     data = data or {}
     lb = top + 46
@@ -334,6 +348,8 @@ def draw_sites(c: Canvas, data, top):
     funnel = data.get("funnel") or {}
     now, before = list(funnel.get("now") or []), list(funnel.get("before") or [])
     steps = ["1 Installed", "2 Opened", "3 Created", "4 Active 3d+", "5 Commercial"]
+    status = data.get("funnel_status") or {}
+    now_status, before_status = status.get("now", []), status.get("before", [])
     x0 = 230
     peak = max([1] + [v for v in now + before if v is not None])
     unit = 270 / peak
@@ -341,21 +357,32 @@ def draw_sites(c: Canvas, data, top):
         b = top + FUNNEL_FIRST + j * FUNNEL_PITCH
         n = now[j] if j < len(now) else None
         p = before[j] if j < len(before) else None
+        current_state = now_status[j] if j < len(now_status) else None
+        previous_state = before_status[j] if j < len(before_status) else None
         c.text(L, b, label, 24)
         if p:
-            c.rect(x0, b + 1, p * unit, 5, fill=0x77)
-        if n is None:  # the source cannot confirm this count
-            c.text(550, b, "—", 24, fill=GRAY)
-            continue
+            width = max(1, p * unit)
+            c.rect(x0, b + 1, width, 5, fill=0x77)
+            if previous_state == "lower_bound":
+                previous_x = x0 + width + 5
+                c.text(previous_x, b + 7, previous_bound(p, 544 - previous_x), 13, True, fill=0x66)
+        elif previous_state in ("not_observed", "unknown"):
+            c.text(x0, b + 7, "Not seen" if previous_state == "not_observed" else "—", 13, False, fill=0x66)
         if n:
-            c.rect(x0, b - 19, n * unit, 16)
-        if j == 0:
-            text = str(n)
-        elif n and now and now[0]:
-            text = f"{n} ({round(100 * n / now[0])}%)"
+            c.rect(x0, b - 19, max(1, n * unit), 16)
+        if current_state == "lower_bound":
+            value = f"≥{n}"
+            size = 24
+            while size > 14 and tlen(value, size, True) > 140:
+                size -= 1
+            c.text(550, b, fit(value, size, True, 140), size, True)
+        elif current_state == "not_observed":
+            c.text(550, b, "Not seen", 24, fill=GRAY)
+        elif n is None:
+            c.text(550, b, "—", 24, fill=GRAY)
         else:
-            text = str(n)
-        c.text(550, b, fit(text, 24, bool(n), 140), 24, bool(n), fill=0 if n else GRAY)
+            value = f"{n} ({round(100 * n / now[0])}%)" if j and n and now[0] else str(n)
+            c.text(550, b, fit(value, 24, bool(n), 140), 24, bool(n), fill=0 if n else GRAY)
     box, gap = 24, 8
     bx0 = R - 5 * box - 4 * gap
     rows = list(data.get("rows") or [])[:SITE_ROWS]

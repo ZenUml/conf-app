@@ -231,6 +231,13 @@ describe('ApWrapper2', () => {
     });
   });
 
+  it('writes the restore comment in the new custom content version', async () => {
+    vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123', version: { number: 6 } });
+    await wrapper.putCustomContentAtVersion(buildContent(5) as any, buildDiagram(), 6, 'Restore note');
+    expect(forgeRequest).toHaveBeenCalledWith('/wiki/api/v2/custom-content/123', 'PUT',
+      expect.objectContaining({ version: { number: 6, message: 'Restore note' } }));
+  });
+
   describe('updateCustomContentV2', () => {
     it('should succeed on first attempt and track update event', async () => {
       const content = buildContent(5);

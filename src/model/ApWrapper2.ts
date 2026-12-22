@@ -706,7 +706,7 @@ export default class ApWrapper2 {
    * someone else's newer publish; here a conflict is thrown with
    * `isVersionConflict: true` and the caller keeps the local copy.
    */
-  async putCustomContentAtVersion(current: ICustomContentV2, newBody: Diagram, versionNumber: number): Promise<ICustomContentResponseBodyV2> {
+  async putCustomContentAtVersion(current: ICustomContentV2, newBody: Diagram, versionNumber: number, message?: string): Promise<ICustomContentResponseBodyV2> {
     const sanitizedBody = this.sanitizeCustomContentBody(newBody);
     const data = {
       id: current.id,
@@ -715,7 +715,7 @@ export default class ApWrapper2 {
       pageId: current.pageId,
       title: sanitizedBody.title || current.title,
       body: { value: JSON.stringify(sanitizedBody), representation: 'raw' },
-      version: { number: versionNumber },
+      version: message === undefined ? { number: versionNumber } : { number: versionNumber, message },
       [WRITE_CONTAINER_ID]: customContentContainerId(current),
     };
     try {
@@ -1816,100 +1816,5 @@ export default class ApWrapper2 {
   async getCurrentPage(): Promise<{title: string, body: {export_view: {value: string}}, _links?: {base?: string, webui?: string}} | undefined> {
     const pageId = await this._getCurrentPageId();
     return await this.request(`/api/v2/pages/${pageId}?body-format=export_view`);
-  }
-
-  /**
-   * Gets all versions of a custom content item and prints them to the console
-   * @param contentId The ID of the custom content item
-   * @returns Array of version objects
-   */
-  async getAndPrintContentVersions(contentId: string): Promise<any[]> {
-    try {
-      // Using the V2 API as specified in the documentation
-      // https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-custom-content/#api-custom-content-id-get
-      const url = `/api/v2/custom-content/${contentId}/versions?body-format=raw&limit=100`;
-      const data = await this.request(url);
-      const versions = data.results || [];
-
-      console.log(`%cFound ${versions.length} versions for content ID: ${contentId}`, 'color: #4B5563; font-size: 14px; font-weight: bold;');
-
-      // Create an array to store version data for table display
-      const tableData = [];
-
-      // Create a textarea for copying
-      const textarea = document.createElement('textarea');
-      textarea.style.position = 'fixed';
-      textarea.style.top = '10px';
-      textarea.style.right = '10px';
-      textarea.style.width = '1px';
-      textarea.style.height = '1px';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-
-      // Print each version details
-      for (let i = 0; i < versions.length; i++) {
-        const version = versions[i];
-
-        // Style for version header
-        console.log(`%c╔══ Version ${version.number} ══╗`, 'color: #1E40AF; background-color: #DBEAFE; font-size: 14px; font-weight: bold; padding: 5px; border-radius: 3px;');
-        console.log(`%c║ Created: ${new Date(version.createdAt).toLocaleString()}`, 'color: #4B5563; padding-left: 10px;');
-
-        // Fetch the specific version content
-        try {
-          const versionContentUrl = `/api/v2/custom-content/${contentId}?version=${version.number}&body-format=raw`;
-          const versionData = await this.request(versionContentUrl);
-          if (versionData.body?.raw?.value) {
-            const diagramData = JSON.parse(versionData.body.raw.value);
-
-            // Extract code based on diagram type
-            const code = diagramData.diagramType === DiagramType.Mermaid ?
-              (diagramData.mermaidCode || '') :
-              (diagramData.code || '');
-
-            // Add data to table array
-            tableData.push({
-              version: version.number,
-              created: new Date(version.createdAt).toLocaleString(),
-              title: diagramData.title || 'Untitled',
-              codeLength: code ? code.length : 0
-            });
-
-            console.log(`%c║ Title: ${diagramData.title || 'Untitled'}`, 'color: #1F2937; padding-left: 10px; font-weight: bold;');
-
-            // Style code differently based on diagram type
-            if(diagramData.diagramType === DiagramType.Mermaid) {
-              console.log(`%c║ Code (select and copy): `, 'color: #4B5563; padding-left: 10px;');
-              console.log(`${code || 'Empty'}`);
-
-              // Create a copy button
-            } else {
-              console.log(`%c║ Code (select and copy): `, 'color: #4B5563; padding-left: 10px;');
-              console.log(`${code || 'Empty'}`);
-
-              // Create a copy button
-            }
-          }
-        } catch (e) {
-          console.log(`%c║ Could not fetch or parse version content`, 'color: #B91C1C; padding-left: 10px;');
-          console.error(e);
-        }
-        console.log(`%c╚════════════════╝`, 'color: #1E40AF; background-color: #DBEAFE; font-size: 14px; font-weight: bold; padding: 5px; border-radius: 3px;');
-      }
-
-      // Display a formatted table of all versions
-      if (tableData.length > 0) {
-        console.log('%cVersion Summary Table:', 'color: #1E40AF; font-size: 16px; font-weight: bold;');
-        console.table(tableData, ['version', 'created', 'title', 'type', 'codeLength']);
-      }
-
-      // Clean up
-      document.body.removeChild(textarea);
-
-      return versions;
-    } catch (e) {
-      console.error('Error getting content versions:', e);
-      trackEvent(JSON.stringify(e), 'get_content_versions', 'error');
-      return [];
-    }
   }
 }

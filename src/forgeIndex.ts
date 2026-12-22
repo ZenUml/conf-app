@@ -2,6 +2,7 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
+import { historyPage } from '@/features/diagramLink/versionLink';
 import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
@@ -127,6 +128,12 @@ async function initializeCriticalPath() {
       const { view } = await import('@forge/bridge');
       await view.close().catch(() => {});
     });
+    return { macroData: null, feedbackHandled: true };
+  }
+
+  if (context.extension?.modal?.macroMode === 'versions') {
+    const { mountVersionHistory } = await import('@/components/Viewer/mountVersionHistory');
+    mountVersionHistory(context.extension.modal);
     return { macroData: null, feedbackHandled: true };
   }
 
@@ -1978,6 +1985,7 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
         size: 'fullscreen',
         context: {
           macroMode: 'fullscreen',
+          historyPage: historyPage(context),
           // ADR-0013 5.4: a flagged macro forwards its draftKey and the
           // content found by it, so the modal renders the same thing.
           ...(flaggedForFullscreen.draftKey ? { draftKey: flaggedForFullscreen.draftKey } : {}),

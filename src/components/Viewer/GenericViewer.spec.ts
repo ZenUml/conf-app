@@ -86,7 +86,6 @@ vi.mock('@/model/globals', () => ({
       isDisplayMode: vi.fn(() => true),
       _getCurrentUser: vi.fn(() => Promise.resolve({ atlassianAccountId: 'test-user-id' })),
       getCurrentSpace: vi.fn(() => Promise.resolve({ key: 'TEST' })),
-      getAndPrintContentVersions: vi.fn(() => Promise.resolve([])),
       // Page context, the same read agentLink's readPage uses.
       _getCurrentPageId: vi.fn(() => Promise.resolve('page-123')),
       getCurrentPage: vi.fn(() => Promise.resolve({
@@ -165,7 +164,7 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
 // and callRemote into whichever test runs next.
 enableAutoUnmount(afterEach)
 
-const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
+const mountViewer = () => mount(GenericViewer, { global: { plugins: [store], stubs: { VersionActions: true } } })
 type ViewerWrapper = ReturnType<typeof mountViewer>
 
 // The bottom pill is gone (staged header, 2026-10): its actions live in the
@@ -1589,6 +1588,8 @@ describe('GenericViewer (chrome-less)', () => {
         expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
         expect(isHeldBack(wrapper)).toBe(false)
       } finally {
+        // The never-resolving request would mask later checks for this page and account.
+        resetPageEditPermissionForTest()
         vi.useRealTimers()
       }
     })
@@ -1700,16 +1701,13 @@ describe('GenericViewer (chrome-less)', () => {
   // rendered result is checked in a browser.
   describe('staged header', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
     // Edit needs a signed-in viewer (an anonymous one gets no Edit).
     let previousContext: typeof forgeRuntime.forgeContext
     beforeEach(() => {
-      localStorage.setItem('zenumlDebug', 'true')
       previousContext = forgeRuntime.forgeContext
       forgeRuntime.forgeContext = { ...previousContext, ...(window as any).forgeGlobal?.forgeContext, accountId: 'staged-user' }
     })
     afterEach(() => {
-      localStorage.removeItem('zenumlDebug')
       forgeRuntime.forgeContext = previousContext
     })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
@@ -1808,7 +1806,7 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       await openMoreMenu(wrapper)
       expect(moreMenuLabels(wrapper)).toEqual([
-        'Source', 'Connect MCP', 'Copy diagram link', 'Export PNG', 'Versions', 'Download debug info',
+        'Source', 'Connect MCP', 'Copy diagram link', 'Export PNG', 'Version history', 'Download debug info',
       ])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(2)
     })
@@ -2398,24 +2396,14 @@ describe('GenericViewer (chrome-less)', () => {
   // the header More (⋯) menu, in the prototype's order.
   describe('header More menu', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
 
-    it('hides Versions from non-developers: it only prints to the console', async () => {
-      localStorage.removeItem('zenumlDebug')
-      vi.stubEnv('PRODUCT_TYPE', 'lite')
-      const wrapper = mountViewer()
-      await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
-    })
     afterEach(() => { vi.unstubAllEnvs() })
 
     it('lists the former pill actions for a custom-content diagram, then debug info', async () => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       const wrapper = mountViewer()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Version history', 'Download debug info'])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(1)
     })
 
@@ -2434,7 +2422,7 @@ describe('GenericViewer (chrome-less)', () => {
       vi.stubEnv('PRODUCT_TYPE', 'asyncapi')
       const wrapper = mountViewer()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Export PNG', 'Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Export PNG', 'Version history', 'Download debug info'])
     })
 
     it('renders no bottom pill', () => {
@@ -2478,10 +2466,22 @@ describe('GenericViewer (chrome-less)', () => {
       EventBus.$off('fullscreen', handler)
     })
 
-    it('keeps the Versions event tagged with the menu', async () => {
+    it('opens the linked pair in a page viewer even with an empty Forge modal context', () => {
+      const context = (window as any).forgeGlobal.forgeContext
+      context.localId = 'macro-a'
+      context.extension.modal = {}
+      context.extension.location = 'https://example.com/wiki/demo?zenumlLocal=macro-a&zenumlDiagram=987654321&zenumlHistory=2-5'
+      const wrapper = mountViewer()
+      expect((wrapper.vm as any).versionsRequest).toBe(1)
+      expect((wrapper.vm as any).initialVersion).toEqual({ from: 2, to: 5 })
+      wrapper.unmount()
+    })
+
+    it('opens Versions without debug mode and tags the menu action', async () => {
       const { trackEvent } = await import('@/utils/window')
       const wrapper = mountViewer()
-      await clickMoreItem(wrapper, 'Versions')
+      await clickMoreItem(wrapper, 'Version history')
+      expect((wrapper.vm as any).versionsRequest).toBe(1)
       expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'header_more_menu' })
     })
 
@@ -2567,9 +2567,6 @@ describe('GenericViewer (chrome-less)', () => {
   // to More, followed by a divider and debug info. Forge owns modal exit.
   describe('Fullscreen header actions', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     beforeEach(() => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }
@@ -2593,9 +2590,9 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountViewer()
       await flushPromises()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Version history', 'Download debug info'])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(1)
-      expect(wrapper.find('.viewer-act-more [role="separator"]').element.previousElementSibling?.textContent?.trim()).toBe('Versions')
+      expect(wrapper.find('.viewer-act-more [role="separator"]').element.previousElementSibling?.textContent?.trim()).toBe('Version history')
       expect(wrapper.find('.viewer-act-more [role="separator"]').element.nextElementSibling?.textContent?.trim()).toBe('Download debug info')
     })
 
@@ -2605,7 +2602,7 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       await wrapper.find('.viewer-fs-act[aria-label="Export PNG"]').trigger('click')
       expect((wrapper.vm as any).showExportModal).toBe(true)
-      await clickMoreItem(wrapper, 'Versions')
+      await clickMoreItem(wrapper, 'Version history')
       expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'header_more_menu' })
     })
 

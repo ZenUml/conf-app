@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **80 个 Feature、50 个 Interface**（编号到 F82，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **81 个 Feature、50 个 Interface**（编号到 F83，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -37,6 +37,7 @@
 | Embed 的 Edit（转到选择器） | `embedding × embedded-viewer` | `render/embed-edit-document-list` |
 | Fullscreen | `fullscreen-navigation × inline-viewer` | `fullscreen/viewer-actions`、`feedback/feedback-report`、`render/openapi` |
 | More → Export PNG | `export-image × inline-viewer` | `fullscreen/viewer-actions` |
+| More → Version history | `macro-version-history × inline-viewer`、`macro-version-history × fullscreen-viewer` | `fullscreen/viewer-actions` |
 | More → Download debug info | `diagnostic-download × inline-viewer` | `viewer-preview-overflow-menu` |
 | 标题栏缩放 | `viewport-controls × inline-viewer` | 见 F23 |
 
@@ -193,6 +194,7 @@
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
 | [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
+| [F83 宏版本历史](#f83) | ↗ | G | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
@@ -515,7 +517,7 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`ai-chat-panel` ●；`openapi-editor` G。
 
-**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。通用查看器菜单的 Versions 只打印控制台，且只对开发者（`localStorage.zenumlDebug`）显示，见 F70。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；实站未验证（需要恢复失败）。
+**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。查看 Confluence 中已发布的宏版本见 [F83](#f83)。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；实站未验证（需要恢复失败）。
 
 **代码证据**：[src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243)；[src/components/AIChat/AIChatPanel.vue:912](src/components/AIChat/AIChatPanel.vue#L912)；[src/components/AIChat/AIChatPanel.vue:1001](src/components/AIChat/AIChatPanel.vue#L1001)；[src/components/react/SwaggerEditor.tsx:120](src/components/react/SwaggerEditor.tsx#L120)。
 
@@ -1078,7 +1080,7 @@
 
 **交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` G；`page-editor-preview` G。
 
-**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600、#1614）**：内联及嵌入 More 弹层打开时在 viewer frame 与 iframe 可视区的交集内留出 4 px；保留正常宽度的布局；只有放不下未换行菜单时才限宽、仅在单词边界换行，空间矮时菜单内滚动。Storybook 已用 99 和 197 px 的 Sequence 嵌入复现并验证（`tests/ui-details/header-more-fit.spec.ts`）；部署后的逐格状态见 PR 截图矩阵。定位代码：[src/components/Viewer/menuKeyboard.ts:94](src/components/Viewer/menuKeyboard.ts#L94)，文字换行：[src/components/Viewer/OverflowMenu.vue:142](src/components/Viewer/OverflowMenu.vue#L142)。stage 仍按 main 的标题规则选；只有标题栏各控件的宽度之和超出栏宽时才逐级处理，且在同一次计算里选定（不按帧逐级试探，不读渲染后标题栏的右端位置，所以与 frame 是否比栏宽、标题栏是否被横向滚动、何时点击都无关，#1600 重做）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`；首帧起不再变化、嵌入宏里图比栏宽时 Edit 仍在行内，见 `tests/ui-details/header-settle.spec.ts`。
+**契约与边界**：同一 More 菜单中的宏版本浏览见 [F83](#f83)。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600、#1614）**：内联及嵌入 More 弹层打开时在 viewer frame 与 iframe 可视区的交集内留出 4 px；保留正常宽度的布局；只有放不下未换行菜单时才限宽、仅在单词边界换行，空间矮时菜单内滚动。Storybook 已用 99 和 197 px 的 Sequence 嵌入复现并验证（`tests/ui-details/header-more-fit.spec.ts`）；部署后的逐格状态见 PR 截图矩阵。定位代码：[src/components/Viewer/menuKeyboard.ts:94](src/components/Viewer/menuKeyboard.ts#L94)，文字换行：[src/components/Viewer/OverflowMenu.vue:142](src/components/Viewer/OverflowMenu.vue#L142)。stage 仍按 main 的标题规则选；只有标题栏各控件的宽度之和超出栏宽时才逐级处理，且在同一次计算里选定（不按帧逐级试探，不读渲染后标题栏的右端位置，所以与 frame 是否比栏宽、标题栏是否被横向滚动、何时点击都无关，#1600 重做）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`；首帧起不再变化、嵌入宏里图比栏宽时 Edit 仍在行内，见 `tests/ui-details/header-settle.spec.ts`。
 
 **代码证据**：[src/utils/viewerHeaderLayout.ts:163](src/utils/viewerHeaderLayout.ts#L163)；[src/components/Viewer/GenericViewer.vue:2029](src/components/Viewer/GenericViewer.vue#L2029)；[src/components/Viewer/GenericViewer.vue:2454](src/components/Viewer/GenericViewer.vue#L2454)；[src/components/Viewer/ForgeEmbedViewer.vue:12](src/components/Viewer/ForgeEmbedViewer.vue#L12)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12)。[src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92)；[src/forge-asyncapi-viewer.ts:155](src/forge-asyncapi-viewer.ts#L155)；[src/forge-asyncapi-viewer.ts:171](src/forge-asyncapi-viewer.ts#L171)；[src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630)；[src/utils/viewerHeaderLayout.ts:165](src/utils/viewerHeaderLayout.ts#L165)；[src/components/Viewer/GenericViewer.vue:607](src/components/Viewer/GenericViewer.vue#L607)。
 
@@ -1249,9 +1251,24 @@
 
 **契约与边界**：弹窗复用定向调查 GET，依据可信 FIT 标识、有效站点 KV 分组和 D1 原子 claim。无分组时只增加一次 KV 读取，不增加前端请求和桥接调用。缺站点地址不回查 D1。资格和领取均排除 Full 安装和豁免站点。领取及同编号重试在写入语句内复核两种 Full 标识。拿到欢迎分组后才用当前用户身份以 CQL creator 查询各 Lite 自定义内容类型，最多返回一条。当前用户创建且可见的非自动示例阻止弹窗；查询失败、超时或不完整不领取，下页重试。后端领取不按保存图筛站。图库直访仅在本浏览器有本站本账号已展示的实验分组时记录欢迎事件，否则不写访问标记。删除站点分配只停止新准入，既有展示记录仍可归因。查询超时下页重试，领取回包丢失时仅同一浏览器凭原尝试编号重试，跨标签页互斥。控制组保留 Insert Hint。弹窗按页签加载由 Mermaid、GraphViewer 和 Swagger UI 生成的静态图。构建校验源码和产物摘要，CI 重新渲染比图。图库用宏的渲染器读取随包发布的 Mermaid 源码、draw.io XML、ZenUML DSL 和 OpenAPI 规范。缩略图与放大视图共用渲染节点。Swagger UI 禁用试调和远程校验。示例不调用 AI，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
 
+**诊断**：`page-banner` 与 `welcome-dialog` 的终止关卡可记 `welcome_skipped`。仅本次访问已核实分组时才发送；未核实期间最多保留 12 个原因、保留 14 天，供同一浏览器下次核实后按原始发生时间补报。不改变准入、领取或展示。见 [试点诊断口径](docs/features/lite-welcome-pilot.md#skip-diagnostics-and-event-volume)。
+
 **验收矩阵**：`lite-welcome × page-banner` 测欢迎、控制、未分组零 creator 查询、自建或仅编辑他人图、自动示例、查询失败恢复、竞争标签页及其他提示；`lite-welcome × welcome-dialog` 测键盘和鼠标切换、关闭及图库交接；`lite-welcome × diagram-gallery` 测独立进入、放大、OpenAPI、返回及隔日回访。宿主配对回归包括 `targeted-survey × page-banner`、`csat × page-banner`、`paywall × page-banner`，Insert Hint 的编辑态回归使用现有 Storybook 和单元测试。Storybook、Forge Tunnel、CI staging 依序记录 UI 证据，FIT/KV/并发等用端点契约测试补充。
 
 **定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，在本地宿主按 Forge 实测的 648、904、950 像素宽检查三个预览是否完整，验证定稿文案、标题初始焦点、打开即按空格或 Enter、内容超高时空格不滚动、窄窗键盘焦点循环。阻断图库组件时检查六卡骨架，普通入口不加载模板；验证真实双标签页互斥、空名单和图库直访不查问卷，SDK 最终载荷检查指针点 X、键盘激活 X、Esc 和宿主关闭分别归因，事件均无地址属性，缩放时检查可视区域内滚动提示。从文档上的欢迎弹窗手动切换到图库，逐一验证六张卡片的渲染器输出与放大前后节点身份，检查 Swagger UI 加载提示、GET、POST、路径参数和试调禁用，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、Confluence creator 响应及一次 claim，真实平台与后端的验证状态见 PR。
+
+<a id="f83"></a>
+### F83 · 宏版本历史 — `macro-version-history`
+
+**能力**：通过查看器 More → Version history 浏览 Confluence 中已发布的宏版本，单独预览各版图形和源码，也可比较任意两版的源码。编辑者可以将选定版本恢复为新版本，也可以撤销恢复。
+
+**交互面**：`inline-viewer` ↗；`fullscreen-viewer` G。
+
+**契约与边界**：有已发布内容的受支持宏无需开发模式即可打开版本历史。内联入口打开专用 Forge 全屏模态框，由宿主右上角的关闭按钮退出。全屏入口在现有 iframe 内显示历史，左上角的返回箭头回到原查看器。右侧的侧栏图标用于收起或展开版本历史，并保留当前预览和比较选择。文本宏默认显示 Diagram，View changes 默认关闭。开启后切到 Code，与上一条可用版本比较，首版禁用。旧版菜单的 Compare 预选该版与最新版，可改选任意两版。按时间从旧到新显示源码增删，箭头在改动间跳转。Graph 仅提供 Diagram。链接定位到单版或比较结果。恢复前需确认，可填写备注。恢复与撤销均检查编辑权限、宏引用及最新版本号，遇到并发更新则停止写入。
+
+**验证状态**：已登记内联与全屏 E2E 用例。2026-12-21 在 Lite Storybook 验证了两个入口、单版预览、源码复制、相邻版差异、四个版本的全部六种组合、恢复备注与撤销、只读、首版和加载失败。同日在 Lite 开发站点通过 Forge Tunnel 验证了内联与全屏入口、六版的全部 15 种源码比较、单版及比较链接、首版、Graph 图形预览以及恢复、撤销和刷新回读。修复了 Graph 历史预览为空白和撤销沿用恢复备注的问题。2026-12-22 在同一候选的 Forge Tunnel 和 Lite 开发版 3.35.0 复验了页面入口仅保留宿主关闭按钮、全屏入口返回原查看器、侧栏收展时的焦点和源码比较状态。CI Staging 待验证。
+
+**代码证据**：[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/Viewer/VersionHistory.vue](src/components/Viewer/VersionHistory.vue)；[src/utils/versionHistory.ts](src/utils/versionHistory.ts)。
 
 ## 跨 Feature 的共同边界
 

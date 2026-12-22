@@ -327,11 +327,27 @@ describe('page-banner targeted survey fallback', () => {
   it.each(['lite', 'full'])('mounts the fallback in %s after existing banners decline', async (product) => {
     expect(decidePageBanner()).toBe('none')
     vi.stubEnv('PRODUCT_TYPE', product)
-    expect(await maybeHandleTargetedSurvey()).toBe('survey')
+    const report = vi.fn(() => false as const)
+    expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
     vi.unstubAllEnvs()
+    expect(report).toHaveBeenCalledExactlyOnceWith('targeted_survey_priority')
+    expect(report.mock.invocationCallOrder[0]).toBeGreaterThan(mountSpy.mock.invocationCallOrder[0])
     expect(loadSurvey).toHaveBeenCalledOnce()
     expect(mountSpy).toHaveBeenCalledOnce()
     expect(createdWith).toMatchObject({ terminalKey: 'synthetic-key' })
+  })
+
+  it('reports a rejected survey mount before closing the existing slot', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    try {
+      const report = vi.fn(() => false as const)
+      mountSpy.mockImplementationOnce(() => { throw new Error('mount failed') })
+      expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
+      expect(report).toHaveBeenCalledExactlyOnceWith('banner_route_failed')
+      expect(report.mock.invocationCallOrder[0]).toBeLessThan(viewClose.mock.invocationCallOrder[0])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('never loads it in Diagramly', async () => {

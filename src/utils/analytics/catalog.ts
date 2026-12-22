@@ -1129,6 +1129,8 @@ export type AnalyticsEventName =
   | "page_editor_opened"
   // Lite welcome and read-only gallery. A live, visible dialog counts once
   // per participant. Gallery views and example choices are bounded client-side.
+  // Terminal Lite pilot exclusion. Properties: reason, welcome_experiment, welcome_arm.
+  | "welcome_skipped"
   | "welcome_shown"
   | "welcome_tab_changed"
   | "welcome_gallery_clicked"
@@ -1283,6 +1285,16 @@ export type AnalyticsEventName =
   // viewer_source_opened splits inline from Fullscreen opens (2026-11-18).
   | "viewer_source_opened"
   | "viewer_source_copied"
+  // Published macro Versions, from the inline viewer or fullscreen. Only
+  // successful loads count as opens/selections. Restore and Undo each have
+  // one write outcome, with restore_action distinguishing failed attempts.
+  | "version_history_opened"
+  | "version_history_selected"
+  | "version_history_mode_changed"
+  | "version_history_code_copied"
+  | "version_restore_succeeded"
+  | "version_restore_failed"
+  | "version_restore_undone"
   // Inline title rename from the viewer's top edge (no editor modal). Gated by
   // the same predicate as the Edit button plus the click-time same-page
   // duplicate guard (utils/guardEditClick.ts). started = the title entered

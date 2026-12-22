@@ -4,6 +4,8 @@ import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker';
 import { readUnplacedProperty } from '@/utils/byline/unplacedProperty';
 import { isSurveyTerminal, surveyTerminalKey } from './ownership';
 import { withDeadline } from '@/lib/withTimeout';
+import type { WelcomePilot } from '@/features/liteWelcome/pilot';
+import { pilotLookupSkipReasons, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
 
 export interface PublicSurvey {
   uuid: string;
@@ -24,6 +26,7 @@ export type SurveyClaimResult = { claimToken: string; leaseMs: number; startedAt
 
 const OPTION_IDS = new Set(['performance', 'editing', 'display', 'export', 'missing_feature', 'other']);
 const LOOKUP_TIMEOUT_MS = 2500;
+const lookupTimeout = Symbol('targeted survey lookup deadline');
 
 function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return withDeadline(work, ms, null);
@@ -42,33 +45,65 @@ function validSurvey(value: unknown): value is PublicSurvey {
 }
 
 /** Called only after the existing synchronous page-banner priorities say none. */
-export async function loadTargetedSurvey(): Promise<TargetedSurveyCandidate | 'welcome' | null> {
+export type ObserveWelcomeLookup = (result: { pilot?: WelcomePilot; reason?: WelcomeSkipReason }) => void;
+
+export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup): Promise<TargetedSurveyCandidate | 'welcome' | null> {
   if (import.meta.env.PRODUCT_TYPE !== 'full' && import.meta.env.PRODUCT_TYPE !== 'lite') return null;
   try {
     const context = await getContext();
     if (typeof context?.cloudId !== 'string' || !context.cloudId
-      || typeof context?.accountId !== 'string' || !context.accountId) return null;
+      || typeof context?.accountId !== 'string' || !context.accountId) {
+      observeWelcome?.({ reason: 'context_unavailable' });
+      return null;
+    }
 
-    const raw = await withinDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS);
+    const raw = await withDeadline(callRemote('/api/targeted-survey', 'GET'), LOOKUP_TIMEOUT_MS, lookupTimeout);
+    if (raw === lookupTimeout) {
+      observeWelcome?.({ reason: 'targeted_survey_timeout' });
+      return null;
+    }
     const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!validSurvey(body?.survey)) {
-      if (import.meta.env.PRODUCT_TYPE !== 'lite' || !body?.WELCOME_PILOT) return null;
+      if (import.meta.env.PRODUCT_TYPE !== 'lite') return null;
+      const diagnostic = pilotLookupSkipReasons.find(reason => reason === body?.WELCOME_SKIP?.reason);
+      const assignmentInput = diagnostic && body?.WELCOME_SKIP?.assignment;
+      if (!body?.WELCOME_PILOT && !assignmentInput) {
+        observeWelcome?.({ reason: diagnostic ?? (body?.survey === null ? 'pilot_unassigned' : 'pilot_response_invalid') });
+        return null;
+      }
       const { parseWelcomePilot } = await import('../liteWelcome/pilot');
-      return parseWelcomePilot(body.WELCOME_PILOT)?.arm === 'welcome' ? 'welcome' : null;
+      const pilot = parseWelcomePilot(body.WELCOME_PILOT);
+      if (pilot) {
+        observeWelcome?.({ pilot, ...(pilot.arm === 'control' ? { reason: 'pilot_control' } : {}) });
+      } else {
+        const assignment = parseWelcomePilot(assignmentInput);
+        observeWelcome?.(assignment && diagnostic
+          ? { pilot: assignment, reason: diagnostic }
+          : { reason: diagnostic ?? 'pilot_response_invalid' });
+      }
+      return pilot?.arm === 'welcome' ? 'welcome' : null;
     }
+    const noBanner = (reason: WelcomeSkipReason) => {
+      observeWelcome?.({ reason });
+      return null;
+    };
     const survey = body.survey;
     const terminalKey = surveyTerminalKey(context.cloudId, context.accountId, survey.uuid, survey.revision);
-    if (isSurveyTerminal(terminalKey)) return null;
+    if (isSurveyTerminal(terminalKey)) return noBanner('targeted_survey_terminal');
 
     // This second pageBanner module is gated by a Confluence property, not by
     // decidePageBanner(). It can mount independently, so an uncertain property
     // read suppresses this lower-priority survey.
     const unplacedIdentity = deriveUnplacedIdentity();
-    if (!unplacedIdentity) return null;
-    const property = await withinDeadline(readUnplacedProperty(unplacedIdentity.pageId), LOOKUP_TIMEOUT_MS);
-    if (property?.status !== 'absent') return null;
+    if (!unplacedIdentity) return noBanner('page_identity_missing');
+    const property = await withinDeadline(readUnplacedProperty(unplacedIdentity.pageId), LOOKUP_TIMEOUT_MS)
+      .catch(() => ({ status: 'error' } as const));
+    if (!property) return noBanner('targeted_survey_property_timeout');
+    if (property.status === 'ok') return noBanner('targeted_survey_property_present');
+    if (property.status !== 'absent') return noBanner('targeted_survey_property_failed');
     return { survey, terminalKey };
-  } catch {
+  } catch (error) {
+    observeWelcome?.({ reason: error instanceof SyntaxError ? 'pilot_response_invalid' : 'targeted_survey_failed' });
     return null;
   }
 }

@@ -25,6 +25,24 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 | `app_commit` | string | Auto: build-time `VITE_APP_COMMIT` env var |
 | `is_demo_page` | boolean | Auto on `macro_*` events: Confluence page property `diagramly-demo-page` lookup (cached per page) |
 
+## Published macro version history
+
+These events run at full rate after a user opens **More → Version history** or follows a version link. The existing sampled `click` with `event_label=show_content_versions` measures entry clicks. Use `version_history_opened` as the denominator for actions inside the dialog.
+
+| Event | When it fires |
+|---|---|
+| `version_history_opened` | Once per dialog when the current revision and first list page have loaded. Reloads after a successful open do not count again. |
+| `version_history_selected` | A user-selected revision becomes the active preview, including a return to the current revision. Failed and superseded reads are excluded. |
+| `version_history_mode_changed` | A user switches previews, toggles View changes or compares two selected revisions. `previous_version_history_mode` and `version_history_mode` show the transition. Automatic fallback to Code when no earlier revision exists is excluded. |
+| `version_history_code_copied` | Copy code succeeds for the active preview. |
+| `version_restore_succeeded` | Confluence confirms the new revision for Restore. |
+| `version_restore_failed` | Restore or Undo fails. `failure_reason` is `changed`, `denied` or `unknown`. |
+| `version_restore_undone` | Confluence confirms the new revision for Undo. |
+
+`feature_area=macro`. The originating `surface` is `viewer` for the inline entry and `fullscreen` for the fullscreen entry. Both include `macro_type`, `custom_content_id`, the selected or target `version_number`, the latest saved `latest_version_number` and `is_historical`. The preview mode is `diagram`, `code` or `diff` and is omitted for Undo. In a code comparison, `comparison_from_version` is the earlier revision, `version_number` the later revision, and `version_comparison_type` is `previous` for View changes or `custom` for Compare versions. No diagram text, titles, restore comments, revision author details or exception messages are included in these properties.
+
+For restore success rate, filter write outcomes to `restore_action=restore` and divide successes by successes plus failures. Use `restore_action=undo` for Undo outcomes. Successful writes carry `saved_version_number`. A subsequent viewer refresh failure does not change the write outcome.
+
 ## Document diff single-change restore
 
 ### `diff_change_undone` / `diff_change_reapplied` / `diff_change_restore_failed`

@@ -4,7 +4,8 @@ import { deriveUnplacedIdentity, isUnplacedBannerCandidate } from '@/utils/bylin
 import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
-import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import type { ObserveWelcomeLookup, TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import type { ReportWelcomeSkip } from '@/features/liteWelcome/skipReasons';
 import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
 
 /**
@@ -168,7 +169,7 @@ export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<bo
 }
 
 /** Async Lite/Full fallback after every existing synchronous banner gate. */
-export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandidate): Promise<void> {
+export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandidate, report?: ReportWelcomeSkip): Promise<void> {
   try {
     const container = document.getElementById('app');
     if (!container) throw new Error('missing banner container');
@@ -176,17 +177,20 @@ export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandida
     const component = (await import('@/components/TargetedSurvey/TargetedSurveyBanner.vue')).default;
     createApp(component, candidate).mount(container);
   } catch {
+    report?.('banner_route_failed');
     const { view } = await import('@forge/bridge');
     await view.close();
+    return;
   }
+  report?.('targeted_survey_priority');
 }
 
 /** Called from the host only when all synchronous banners declined their slot. */
-export async function maybeHandleTargetedSurvey() {
+export async function maybeHandleTargetedSurvey(observeWelcome?: ObserveWelcomeLookup, report?: ReportWelcomeSkip) {
   if (import.meta.env.PRODUCT_TYPE !== 'lite' && import.meta.env.PRODUCT_TYPE !== 'full') return;
   const { loadTargetedSurvey } = await import('@/features/targetedSurvey/survey');
-  const offer = await loadTargetedSurvey();
+  const offer = await loadTargetedSurvey(observeWelcome);
   if (!offer || offer === 'welcome') return offer;
-  await handleTargetedSurveyRoute(offer);
+  await handleTargetedSurveyRoute(offer, report);
   return 'survey';
 }

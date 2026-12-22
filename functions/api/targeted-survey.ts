@@ -99,13 +99,17 @@ export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async 
     // already queued KV completions until the next timer turn, then skips
     // this page. Only a positive assignment gets a verification budget.
     const assignment = liteMember(fit) && hasForgeUserToken(request)
-      ? readAssignment(env, fit).catch(() => null) : null;
+      ? readAssignment(env, fit).catch(() => 'pilot_assignment_failed' as const) : null;
     const survey = await eligible(env, fit, true);
-    const record = !survey && assignment ? await withDeadline(assignment, 0, null) : null;
-    const pilot = record
-      ? await withDeadline(readPilot(env, fit, record), 500, null).catch(() => null)
-      : null;
-    return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
+    const record = !survey && assignment ? await withDeadline(assignment, 0, 'pilot_assignment_timeout' as const) : null;
+    const pilot = record && typeof record === 'object'
+      ? await withDeadline(readPilot(env, fit, record), 500, 'pilot_verification_timeout' as const)
+        .catch(() => 'pilot_verification_failed' as const)
+      : record;
+    const diagnostics = typeof pilot === 'string' ? {
+      WELCOME_SKIP: { reason: pilot, ...(record && typeof record === 'object' ? { assignment: record.pilot } : {}) },
+    } : {};
+    return json({ ...diagnostics, ...(pilot && typeof pilot === 'object' && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,
       revision: survey.revision,
       expiresAt: survey.expiresAt,

@@ -74,6 +74,31 @@ test.describe.serial('Paywall page banner', { tag: ['@test:paywall-page-banner',
   });
 
   test.beforeEach(async ({ page }) => {
+    // The shared CI tenant may have a recent Full installation. Keep the real
+    // Forge request and leave failures and exemptions visible to this test.
+    // Only substitute the paid rail when the server confirmed all other data.
+    await page.route('**/gateway/api/graphql/**', async route => {
+      const request = route.request();
+      const data = request.method() === 'POST' ? request.postDataJSON() : null;
+      const call = data?.variables?.input?.payload?.call;
+      if (data?.operationName !== 'useInvokeExtensionRelayMutation'
+        || typeof call?.path !== 'string'
+        || new URL(call.path, 'https://fixture.invalid').pathname !== '/api/space-status') {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const json = await response.json();
+      const payload = json?.data?.invokeExtension?.response?.body?.payload;
+      const status = payload?.body;
+      if (payload?.status === 200 && status?.isPaid === true && status.source === 'paid_rail'
+        && status.decisionKnown === true && status.paywallExempt === false) {
+        status.isPaid = false;
+        delete status.source;
+        return route.fulfill({ response, json });
+      }
+      return route.fulfill({ response });
+    });
     // Reuse the shared macro page; wait for the macro iframe so an app-origin
     // frame exists for mock injection, then clear any banner state written by
     // this initial load before the scenario is set up.
@@ -95,11 +120,15 @@ test.describe.serial('Paywall page banner', { tag: ['@test:paywall-page-banner',
   // gates, and Mixpanel assertions — lives in the `pvt-paywall-banner` skill as
   // a production-verification recipe.
 
-  test('hard limit: banner renders with the count and the primary CTA opens Plan and usage', async ({ page }) => {
+  test('hard limit: banner renders with the count and the primary CTA opens Plan and usage', async ({ page }, testInfo) => {
     await showWarningBanner(page);
     const frame = await pageBannerFrame(page);
     await expect(frame.getByTestId('paywall-warning-banner')).toContainText('101 of 100');
     await expect(frame.getByTestId('paywall-banner-plan-usage')).toBeVisible();
+    await testInfo.attach('ordinary-lite-over-limit', {
+      body: await frame.getByTestId('paywall-warning-banner').screenshot(),
+      contentType: 'image/png',
+    });
 
     // navigateToAppPage() uses router.navigate(), which reloads the top-level
     // Confluence page in place (no new tab) — unlike the retired

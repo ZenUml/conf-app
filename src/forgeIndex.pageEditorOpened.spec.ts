@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   maybeSendPageEditorOpened: vi.fn(),
   maybeSendFirstSeenPing: vi.fn(),
-  decidePageBanner: vi.fn(), mountBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
+  resolvePageBanner: vi.fn(), mountBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
   report: vi.fn(() => false), remember: vi.fn(), forget: vi.fn(), modal: vi.fn(),
   context: {} as any,
 }));
@@ -35,7 +35,7 @@ vi.mock('@/utils/paywall/spaceAdminProbe', () => ({
 vi.mock('@/utils/firstSeen/firstSeenPing', () => ({ maybeSendFirstSeenPing: h.maybeSendFirstSeenPing }));
 vi.mock('@/utils/pageEditorOpened', () => ({ maybeSendPageEditorOpened: h.maybeSendPageEditorOpened }));
 vi.mock('./routes/pageBanner', () => ({
-  decidePageBanner: h.decidePageBanner,
+  resolvePageBanner: h.resolvePageBanner,
   handlePageBannerRoute: h.mountBanner,
   maybeHandleCsatReply: h.csat,
   maybeHandleTargetedSurvey: h.survey,
@@ -74,17 +74,17 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.maybeSendPageEditorOpened.mockImplementation(async () => {
       h.order.push('editorOpened');
     });
-    h.decidePageBanner.mockReset();
-    h.decidePageBanner.mockImplementation(() => {
+    h.resolvePageBanner.mockReset();
+    h.resolvePageBanner.mockImplementation(async () => {
       h.order.push('decide');
-      return 'none';
+      return { choice: 'none' };
     });
     h.context = { moduleKey: 'zenuml-page-banner', extension: { type: 'confluence:pageBanner' } };
   });
 
   afterEach(() => { sessionStorage.clear(); vi.unstubAllEnvs(); });
 
-  it('attempts the event after the first-seen ping and before decidePageBanner()', async () => {
+  it('attempts the event after the first-seen ping and before resolvePageBanner()', async () => {
     const { default: initialized } = await import('@/forgeIndex');
     await initialized;
     expect(h.maybeSendPageEditorOpened).toHaveBeenCalledTimes(1);
@@ -92,13 +92,13 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
   });
 
   it.each([
-    ['banner_paywall', () => h.decidePageBanner.mockReturnValue('paywall')],
-    ['banner_paywall_admin', () => h.decidePageBanner.mockReturnValue('paywall-admin')],
-    ['banner_team_share', () => h.decidePageBanner.mockReturnValue('team-share')],
-    ['banner_csat', () => h.decidePageBanner.mockReturnValue('csat')],
-    ['banner_unplaced', () => h.decidePageBanner.mockReturnValue('unplaced')],
-    ['banner_insert_hint', () => h.decidePageBanner.mockReturnValue('insert-hint')],
-    ['banner_whats_new', () => h.decidePageBanner.mockReturnValue('whats-new')],
+    ['banner_paywall', () => h.resolvePageBanner.mockResolvedValue({ choice: 'paywall' })],
+    ['banner_paywall_admin', () => h.resolvePageBanner.mockResolvedValue({ choice: 'paywall-admin' })],
+    ['banner_team_share', () => h.resolvePageBanner.mockResolvedValue({ choice: 'team-share' })],
+    ['banner_csat', () => h.resolvePageBanner.mockResolvedValue({ choice: 'csat' })],
+    ['banner_unplaced', () => h.resolvePageBanner.mockResolvedValue({ choice: 'unplaced' })],
+    ['banner_insert_hint', () => h.resolvePageBanner.mockResolvedValue({ choice: 'insert-hint' })],
+    ['banner_whats_new', () => h.resolvePageBanner.mockResolvedValue({ choice: 'whats-new' })],
     ['csat_reply_priority', () => h.csat.mockResolvedValue(true)],
     ['title_draft_priority', () => { h.survey.mockResolvedValue('welcome'); h.title.mockResolvedValue(true); }],
     ['pilot_assignment_timeout', () => h.survey.mockImplementation(async observe => {
@@ -127,20 +127,20 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
   });
 
   it('reports an exception in the shared banner route', async () => {
-    h.decidePageBanner.mockImplementation(() => { throw new Error('route failed'); });
+    h.resolvePageBanner.mockImplementation(() => { throw new Error('route failed'); });
     await expect((await import('@/forgeIndex')).default).rejects.toThrow('route failed');
     expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_failed');
   });
 
   it('classifies a selected banner whose mount rejects as a route failure', async () => {
-    h.decidePageBanner.mockReturnValue('paywall');
+    h.resolvePageBanner.mockResolvedValue({ choice: 'paywall' });
     h.mountBanner.mockRejectedValue(new Error('mount rejected'));
     await expect((await import('@/forgeIndex')).default).rejects.toThrow('mount rejected');
     expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_failed');
   });
 
   it('does not report a priority banner when the route returns none', async () => {
-    h.decidePageBanner.mockReturnValue('whats-new');
+    h.resolvePageBanner.mockResolvedValue({ choice: 'whats-new' });
     h.mountBanner.mockResolvedValue('none');
     await (await import('@/forgeIndex')).default;
     expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_empty');

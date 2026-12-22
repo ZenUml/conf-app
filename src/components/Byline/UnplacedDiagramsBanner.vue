@@ -137,7 +137,7 @@ import {
   type UnplacedIdentity,
 } from '@/utils/byline/unplacedMarker'
 import { clearUnplacedProperty, readUnplacedProperty, unlistedCount } from '@/utils/byline/unplacedProperty'
-import { higherPriorityBannerPending } from '@/utils/banners/priority'
+import { resolveHigherPriorityBanner } from '@/utils/banners/priority'
 import { bylineNounFor, capitalize } from '@/utils/byline/bylineNoun'
 import { placeDiagram } from '@/utils/byline/placeDiagram'
 import { choosePlacement, PICKER_OPEN_FAILED_MESSAGE, placementEventProps } from '@/utils/byline/placementPicker'
@@ -299,15 +299,15 @@ onMounted(async () => {
 
     // Stand down for a banner that outranks this one. Two Confluence modules
     // means two iframes, and the host's priority cascade cannot reach this one
-    // — so it asks the same question from the same synchronous reads. Checked
-    // before the record, so yielding costs no request at all.
+    // so it asks the same question and confirms any paywall candidate on the
+    // server before loading the unplaced record.
     //
     // The CSAT branch checks eligibility, not just the armed trigger, so a
     // yield to a survey that would close itself no longer happens. What remains
     // is genuinely undecidable from here: CsatBanner's own mount can still fail
     // (storage, bridge) and close. This notice is the one that keeps, and it
     // re-arms on the next load.
-    const higher = higherPriorityBannerPending()
+    const { choice: higher } = await resolveHigherPriorityBanner()
     if (higher) {
       trackAnalyticsEvent('unplaced_banner_evaluated', {
         ...baseProps(),

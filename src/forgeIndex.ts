@@ -27,7 +27,7 @@ import Example from "./utils/sequence/Example";
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { parseWelcomePilot, type WelcomePilot } from '@/features/liteWelcome/pilot';
 import { claimModalDiagnostic } from '@/features/liteWelcome/modalExposure';
 import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
@@ -259,8 +259,8 @@ async function initializeCriticalPath() {
   }
 
   // Page banner host. A single confluence:pageBanner module mounts on EVERY
-  // Confluence page load and decides — synchronously, from localStorage only —
-  // which banner (if any) to show: paywall warning outranks the CSAT survey.
+  // Confluence page load and selects a banner. Local markers identify paywall
+  // candidates, then the server confirms them before they outrank CSAT.
   // The paywall branch is eligible only when the space is unpaid, over the
   // Lite hard limit, effective paywall policy is on, and the user recently
   // authored a macro or administers the space. When existing banners decline,
@@ -277,7 +277,7 @@ async function initializeCriticalPath() {
   // record against the live page and closes itself if it does not hold.
   if ((context as any).moduleKey === 'zenuml-unplaced-banner') {
     // Awaited for the same reason the shared host awaits it, and this module
-    // needs it MORE: its component asks higherPriorityBannerPending(), which
+    // needs it MORE: its component asks resolveHigherPriorityBanner(), which
     // reads the space-admin verdict this probe writes. Without it, on the one
     // load per 30 days where the probe first resolves, an admin on an
     // over-limit unpaid Lite space gets no verdict here, does not yield, and
@@ -320,7 +320,9 @@ async function initializeCriticalPath() {
     const telemetry = import.meta.env.PRODUCT_TYPE === 'lite' ? welcomeSkipTelemetry(context, 'page_banner') : undefined;
     const reportSkip = telemetry?.report ?? (() => false as const);
     try {
-      let choice = decidePageBanner();
+      const now = Date.now();
+      const banner = await resolvePageBanner(now);
+      let choice = banner.choice;
       // On the app's own page the redesigned usage block replaces the paywall strip.
       if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
       if (await maybeHandleCsatReply(choice)) {
@@ -328,7 +330,7 @@ async function initializeCriticalPath() {
         return { macroData: null };
       }
       if (choice !== 'none') {
-        const mounted = await handlePageBannerRoute(choice);
+        const mounted = await handlePageBannerRoute(choice, now, banner.confirmedSpaceKey);
         reportSkip(mounted === 'none' ? 'banner_route_empty' : bannerSkipReasons[mounted]);
         return { macroData: null };
       }

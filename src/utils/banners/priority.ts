@@ -1,6 +1,7 @@
 import { deriveWarningBannerIdentity, shouldShowPaywallBanner } from '@/utils/paywall/warningBanner'
 import { isCurrentUserSpaceAdmin } from '@/utils/paywall/spaceAdminProbe'
 import { isCsatPendingFresh, isCsatSuppressed } from '@/utils/csat'
+import { confirmLiteWarning } from '@/utils/paywall/confirmLiteWarning'
 import { isTeamSharePendingNow } from '@/utils/teamShare'
 
 /**
@@ -42,13 +43,13 @@ import { isTeamSharePendingNow } from '@/utils/teamShare'
  */
 export type HigherPriorityBanner = 'paywall' | 'paywall-admin' | 'team-share' | 'csat'
 
-export function higherPriorityBannerPending(now: number = Date.now()): HigherPriorityBanner | null {
+export function higherPriorityBannerPending(now: number = Date.now(), skipPaywall = false): HigherPriorityBanner | null {
   const identity = deriveWarningBannerIdentity()
   // The author gate is first: an author who also administers the space keeps
   // the editor audience and copy.
-  if (shouldShowPaywallBanner(now, identity, false)) return 'paywall'
+  if (!skipPaywall && shouldShowPaywallBanner(now, identity, false)) return 'paywall'
   // The admin verdict is a third localStorage read, still synchronous.
-  if (isCurrentUserSpaceAdmin(identity) && shouldShowPaywallBanner(now, identity, true)) {
+  if (!skipPaywall && isCurrentUserSpaceAdmin(identity) && shouldShowPaywallBanner(now, identity, true)) {
     return 'paywall-admin'
   }
   // "Share it with your team": armed for THIS page, this account not yet shown,
@@ -62,4 +63,15 @@ export function higherPriorityBannerPending(now: number = Date.now()): HigherPri
   // isCsatSuppressed for the failure this cost us.
   if (isCsatPendingFresh(now) && !isCsatSuppressed(now)) return 'csat'
   return null
+}
+
+/** Resolve only actual paywall candidates, then give the slot to the next eligible banner. */
+export async function resolveHigherPriorityBanner(now: number = Date.now()): Promise<{
+  choice: HigherPriorityBanner | null; confirmedSpaceKey?: string;
+}> {
+  const choice = higherPriorityBannerPending(now)
+  if (choice !== 'paywall' && choice !== 'paywall-admin') return { choice }
+  const { spaceKey } = deriveWarningBannerIdentity()
+  if (await confirmLiteWarning(spaceKey)) return { choice, confirmedSpaceKey: spaceKey }
+  return { choice: higherPriorityBannerPending(now, true) }
 }

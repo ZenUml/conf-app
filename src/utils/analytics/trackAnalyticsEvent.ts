@@ -704,10 +704,9 @@ export async function _awaitableTrackAnalyticsEvent(
         callerProps.client_domain ??
         getClientDomain() ??
         "unknown_atlassian_domain",
-      ...(eventName !== "welcome_skipped" ? {
-        confluence_space: callerProps.confluence_space ?? getSpaceKey() ?? "unknown_space",
-        macro_uuid: callerProps.macro_uuid ?? (await _getMacroUuid()),
-      } : {}),
+      confluence_space:
+        callerProps.confluence_space ?? getSpaceKey() ?? "unknown_space",
+      macro_uuid: callerProps.macro_uuid ?? (await _getMacroUuid()),
       product_type: callerProps.product_type ?? normalizeProductType(import.meta.env.PRODUCT_TYPE),
       ...appPageArmProps(callerProps),
       environment_type:

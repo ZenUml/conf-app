@@ -28,12 +28,14 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
   const site = siteSubdomain(fit.siteUrl)
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
-  const pilot = raw && parseWelcomePilot(JSON.parse(raw))
-  return pilot ? { site, pilot } : null
+  if (raw == null) return null
+  const pilot = parseWelcomePilot(JSON.parse(raw), -Infinity)
+  if (!pilot) return 'pilot_assignment_failed' as const
+  return Date.parse(pilot.expires_at) > Date.now() ? { site, pilot } : null
 }
 
 export async function readPilot(
-  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: NonNullable<Awaited<ReturnType<typeof readAssignment>>>,
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: { site: string; pilot: WelcomePilot },
 ): Promise<WelcomePilot | PilotVerificationResult> {
   const { site, pilot } = record
 

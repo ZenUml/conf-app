@@ -72,3 +72,12 @@ it('rechecks visibility before the POST and before writing the final marker', as
   expect(remote).toHaveBeenCalledTimes(1)
   visibility.mockRestore()
 })
+
+it('reports UUID generation failure without calling the server or marking an attempt', async () => {
+  const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => { throw new Error('random unavailable') })
+  try {
+    expect(await requestWelcomeClaim(member)).toBe('claim_attempt_id_failed')
+    expect(remote).not.toHaveBeenCalled()
+    expect(welcomeAttempted(member)).toBe(false)
+  } finally { uuid.mockRestore() }
+})

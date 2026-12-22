@@ -7,14 +7,15 @@ import { readUnplacedProperty } from '@/utils/byline/unplacedProperty'
 import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
 import { originalPagePath, welcomeAttemptState, welcomeIdentity } from './navigation'
-import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
+import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE, type WelcomePilot } from './pilot'
 import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
 import { checkWelcomeCreator } from './creatorEligibility'
-import { readModalExposure } from './modalExposure'
+import { claimModalDiagnostic, readModalExposure } from './modalExposure'
 import type { ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
 
-export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip): Promise<boolean> {
+export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot): Promise<boolean> {
   let failure: WelcomeSkipReason = 'context_init_failed'
+  let displayKey: string | undefined
   try {
     const context = forgeGlobal.forgeContext
     const identity = context && welcomeIdentity(context)
@@ -49,19 +50,19 @@ export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip): Promi
     if (document.visibilityState !== 'visible') return reportSkip('page_background_before_open')
 
     failure = 'modal_open_failed'
-    const displayKey = crypto.randomUUID()
+    displayKey = crypto.randomUUID()
+    const key = displayKey
     await openModal({
       resource: 'main',
       size: { width: '950px', height: '460px' },
       closeOnEscape: true,
       closeOnOverlayClick: false,
       context: {
-        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey,
+        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot,
       },
       onClose: async (result?: { handled?: boolean; gallery?: string }) => {
         try {
-          const exposure = readModalExposure(displayKey)
-          if (!result?.handled && !exposure) reportSkip('modal_closed_before_shown')
+          const exposure = readModalExposure(key)
           if (!result?.handled && exposure) {
             await trackBeforeCommit('welcome_dismissed', {
               feature_area: 'lite_welcome', surface: 'welcome_dialog',
@@ -82,6 +83,7 @@ export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip): Promi
     })
     return true
   } catch {
+    if (displayKey && !claimModalDiagnostic(displayKey)) return false
     return reportSkip(failure)
   }
 }

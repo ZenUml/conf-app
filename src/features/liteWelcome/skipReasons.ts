@@ -25,13 +25,13 @@ export type WelcomeSkipReason =
   | PilotLookupSkipReason | typeof claimRejectionReasons[number]
   | typeof bannerSkipReasons[keyof typeof bannerSkipReasons]
   | 'csat_reply_priority' | 'targeted_survey_priority' | 'title_draft_priority'
-  | 'banner_route_failed' | 'targeted_survey_timeout' | 'targeted_survey_failed' | 'pilot_response_invalid' | 'pilot_control'
+  | 'banner_route_empty' | 'banner_route_failed' | 'targeted_survey_timeout' | 'targeted_survey_failed' | 'pilot_response_invalid' | 'pilot_control'
   | 'context_unavailable' | 'page_editor' | 'already_attempted' | 'attempt_storage_failed' | 'page_background'
   | 'page_location_invalid' | 'gallery_unavailable' | 'context_init_failed' | 'page_identity_missing'
   | 'page_property_present' | 'page_property_timeout' | 'page_property_forbidden' | 'page_property_failed'
   | 'creator_types_missing' | 'creator_timeout' | 'creator_failed' | 'creator_inconclusive' | 'already_created'
   | 'page_background_after_checks' | 'claim_locks_unavailable' | 'claim_lock_busy' | 'claim_lock_failed'
-  | 'claim_background_before_request' | 'claim_timeout' | 'claim_response_invalid' | 'claim_background_after_response'
+  | 'claim_attempt_id_failed' | 'claim_background_before_request' | 'claim_timeout' | 'claim_response_invalid' | 'claim_background_after_response'
   | 'page_background_before_open' | 'modal_open_failed' | 'modal_context_invalid'
   | 'modal_render_failed' | 'modal_closed_before_shown'
 

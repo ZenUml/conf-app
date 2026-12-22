@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   maybeSendPageEditorOpened: vi.fn(),
   maybeSendFirstSeenPing: vi.fn(),
-  decidePageBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
+  decidePageBanner: vi.fn(), mountBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
   report: vi.fn(() => false), remember: vi.fn(), forget: vi.fn(), modal: vi.fn(),
   context: {} as any,
 }));
@@ -36,7 +36,7 @@ vi.mock('@/utils/firstSeen/firstSeenPing', () => ({ maybeSendFirstSeenPing: h.ma
 vi.mock('@/utils/pageEditorOpened', () => ({ maybeSendPageEditorOpened: h.maybeSendPageEditorOpened }));
 vi.mock('./routes/pageBanner', () => ({
   decidePageBanner: h.decidePageBanner,
-  handlePageBannerRoute: vi.fn(async () => undefined),
+  handlePageBannerRoute: h.mountBanner,
   maybeHandleCsatReply: h.csat,
   maybeHandleTargetedSurvey: h.survey,
 }));
@@ -45,7 +45,7 @@ vi.mock('@/features/titleDraft/offer', () => ({ maybeOfferTitleDraft: h.title })
 vi.mock('@/features/liteWelcome/host', () => ({ maybeOpenLiteWelcome: h.open }));
 vi.mock('@/features/liteWelcome/modalEntry', () => ({ mountWelcome: h.modal }));
 vi.mock('@/features/liteWelcome/skipTelemetry', () => ({
-  welcomeSkipTelemetry: () => ({ report: h.report, remember: h.remember, forget: h.forget }),
+  welcomeSkipTelemetry: () => ({ report: h.report, remember: h.remember, forget: h.forget, flush: vi.fn() }),
 }));
 vi.mock('@forge/bridge', () => ({ view: { close: vi.fn(async () => {}) } }));
 vi.mock('@/mount-root', () => ({ mountRoot: vi.fn() }));
@@ -59,6 +59,7 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.report.mockClear();
     h.remember.mockClear();
     h.forget.mockClear();
+    h.mountBanner.mockReset().mockImplementation(async choice => choice);
     h.csat.mockReset().mockResolvedValue(false);
     h.survey.mockReset().mockResolvedValue(null);
     h.title.mockReset().mockResolvedValue(false);
@@ -81,7 +82,7 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.context = { moduleKey: 'zenuml-page-banner', extension: { type: 'confluence:pageBanner' } };
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => { sessionStorage.clear(); vi.unstubAllEnvs(); });
 
   it('attempts the event after the first-seen ping and before decidePageBanner()', async () => {
     const { default: initialized } = await import('@/forgeIndex');
@@ -132,11 +133,44 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_failed');
   });
 
+  it('classifies a selected banner whose mount rejects as a route failure', async () => {
+    h.decidePageBanner.mockReturnValue('paywall');
+    h.mountBanner.mockRejectedValue(new Error('mount rejected'));
+    await expect((await import('@/forgeIndex')).default).rejects.toThrow('mount rejected');
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_failed');
+  });
+
+  it('does not report a priority banner when the route returns none', async () => {
+    h.decidePageBanner.mockReturnValue('whats-new');
+    h.mountBanner.mockResolvedValue('none');
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_empty');
+  });
+
   it('reports a modal entry failure', async () => {
     h.context.extension.modal = { macroMode: 'lite-welcome' };
     h.modal.mockRejectedValue(new Error('mount failed'));
     await (await import('@/forgeIndex')).default;
     expect(h.report).toHaveBeenCalledExactlyOnceWith('modal_render_failed');
+  });
+
+  it('reports only the first terminal cause for a displayed-key modal execution', async () => {
+    h.context.extension.modal = { macroMode: 'lite-welcome', displayKey: 'test-modal-terminal' };
+    h.modal.mockImplementation(async report => {
+      report('modal_context_invalid');
+      throw new Error('the host rejected close');
+    });
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('modal_context_invalid');
+  });
+
+  it('leaves a reloaded display key without another terminal modal reason', async () => {
+    h.context.extension.modal = { macroMode: 'lite-welcome', displayKey: 'test-modal-reload' };
+    await (await import('@/forgeIndex')).default;
+    vi.resetModules();
+    h.modal.mockImplementation(async report => { report('modal_closed_before_shown'); });
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it('keeps non-Lite products outside the telemetry and welcome path', async () => {

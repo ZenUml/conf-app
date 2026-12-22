@@ -35,8 +35,6 @@ export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) 
   const reportUnshown = () => {
     if (shownAt === undefined) reportSkip('modal_closed_before_shown')
   }
-  window.addEventListener('pagehide', reportUnshown, { once: true })
-
   const show = () => {
     if (shownAt !== undefined) return
     shownAt = Date.now()
@@ -104,5 +102,6 @@ export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) 
   }
   document.addEventListener('visibilitychange', observe)
   observe()
+  if (shownAt === undefined) window.addEventListener('pagehide', reportUnshown, { once: true })
   void replay.observe(container)
 }

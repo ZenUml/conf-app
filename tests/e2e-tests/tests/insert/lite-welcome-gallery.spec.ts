@@ -244,7 +244,7 @@ for (const [caseName, reason, fixture] of [
     expect(local ? ['127.0.0.1', 'localhost'] : ['lite-dev.atlassian.net', 'lite-stg.atlassian.net']).toContain(host);
     const identity = local ? { appId: 'test-app', environmentId: 'test-env' } : await new PageCreator(page).forgeIdentity();
     const path = local ? '/wiki/spaces/DEMO/pages/42' : await publishedChild(page, origin);
-    const target = { ...identity, ...fixture, origin, local: !!local, holdBannerClose: true };
+    const target = { ...identity, ...fixture, origin, local: !!local, coldClose: true };
     const calls = await installWelcomeFixture(context, target);
     if (local) await installLocalWelcomeHost(context, target, path);
     await context.route(/(?:mixpanel\.com|mxpnl\.com|clarity\.ms)\/|stats\.zenuml\.com\/clarity\//i, route => {
@@ -252,13 +252,17 @@ for (const [caseName, reason, fixture] of [
       return route.abort();
     });
     const events: Array<{ event: string; properties: Record<string, unknown> }> = [];
+    let skipFrame: import('@playwright/test').Frame | undefined;
     context.on('request', request => {
       const url = new URL(request.url());
       if (!url.hostname.endsWith('mixpanel.com') || url.pathname.replace(/\/$/, '') !== '/track') return;
       const data = new URLSearchParams(request.postData() ?? url.search).get('data');
       if (!data) return;
       const rows = JSON.parse(/^[\[{]/.test(data) ? data : Buffer.from(data, 'base64').toString());
-      events.push(...[rows].flat().filter(row => ['welcome_skipped', 'welcome_shown'].includes(row.event)));
+      for (const row of [rows].flat()) {
+        if (row.event === 'welcome_skipped') skipFrame = request.frame();
+        if (['welcome_skipped', 'welcome_shown'].includes(row.event)) events.push(row);
+      }
     });
 
     await page.goto(origin + path);
@@ -266,10 +270,16 @@ for (const [caseName, reason, fixture] of [
       await expect.poll(() => events.map(row => [row.event, row.properties.reason]), { timeout: forgeFrameTimeout })
         .toEqual([['welcome_skipped', reason]]);
       expect(calls.claims).toBe(0);
+      await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBeGreaterThan(0);
+      await expect.poll(async () => !skipFrame || skipFrame.isDetached()
+        || !(await (await skipFrame.frameElement()).isVisible()), { timeout: forgeFrameTimeout }).toBe(true);
       const { properties } = events[0];
-      expect(properties).toMatchObject({ welcome_experiment: 'lite-welcome-v1', welcome_arm: 'welcome' });
+      expect(properties).toMatchObject({
+        welcome_experiment: 'lite-welcome-v1', welcome_arm: 'welcome', welcome_skip_backfilled: false,
+      });
+      expect(properties.welcome_skip_occurred_at_ms).toEqual(expect.any(Number));
       for (const key of ['page_id', 'content_id', 'custom_content_id', 'macro_uuid', 'confluence_space', '$current_url',
-        '$referrer', '$initial_referrer', '$pathname', '$host', 'title', 'body']) {
+        '$referrer', '$initial_referrer', '$referring_domain', '$initial_referring_domain', '$pathname', '$host', 'title', 'body']) {
         expect(properties).not.toHaveProperty(key);
       }
       // Capture the actual intercepted event without any tenant identifiers.

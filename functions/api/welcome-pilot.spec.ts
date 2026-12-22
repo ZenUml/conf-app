@@ -99,6 +99,13 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await (await onRequestPost(ctx as never)).json()).toEqual({ claimed: true })
   })
 
+  it('distinguishes an invalid but parseable assignment from a real absence', async () => {
+    kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, arm: 'invalid' }))
+    expect(await (await onRequestGet(context() as never)).json()).toEqual({
+      survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_failed' },
+    })
+  })
+
   it('keeps assignment errors separate from normal lookup misses', async () => {
     const ctx = context()
     vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get').mockRejectedValueOnce(new Error('offline'))
@@ -135,7 +142,7 @@ describe('Lite welcome pilot endpoint', () => {
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
     expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2099-02-30T00:00:00Z' }))
-    expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
+    expect(await claim()).toEqual({ claimed: false, reason: 'claim_failed' })
     kv.set('welcome:pilot:v1:example', JSON.stringify(welcome))
     kv.delete('insert-hint:site:example')
     expect(await claim()).toEqual({ claimed: false, reason: 'pilot_first_touch_missing' })

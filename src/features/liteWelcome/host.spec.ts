@@ -94,7 +94,7 @@ it('keeps legacy order, opens normally and emits no skip', async () => {
   expect(h.creator).toHaveBeenCalledExactlyOnceWith('types')
 })
 
-it('reports a Forge open failure and a native close without exposure', async () => {
+it('reports a Forge open failure and treats missing native close exposure as unknown', async () => {
   vi.mocked(openModal).mockRejectedValueOnce(new Error('denied'))
   expect(await maybeOpenLiteWelcome(skip)).toBe(false)
   expect(skip).toHaveBeenCalledExactlyOnceWith('modal_open_failed')
@@ -103,5 +103,5 @@ it('reports a Forge open failure and a native close without exposure', async () 
   expect(skip).not.toHaveBeenCalled()
   const options = vi.mocked(openModal).mock.lastCall![0]
   await options.onClose()
-  expect(skip).toHaveBeenCalledExactlyOnceWith('modal_closed_before_shown')
+  expect(skip).not.toHaveBeenCalled()
 })

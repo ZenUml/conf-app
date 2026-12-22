@@ -995,6 +995,8 @@ export type AnalyticsProperties = {
   welcome_example?: WelcomeEventProperties["welcome_example"];
   welcome_selection?: WelcomeEventProperties["welcome_selection"];
   welcome_visible_ms?: number;
+  welcome_skip_backfilled?: boolean;
+  welcome_skip_occurred_at_ms?: number;
   welcome_interacted?: boolean;
   welcome_close_method?: WelcomeEventProperties["welcome_close_method"];
   welcome_return_visit?: boolean;

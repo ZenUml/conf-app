@@ -33,5 +33,20 @@ export async function checkWelcomeCreator(typesClause: string) {
     pageId?: unknown
   } | null
   if (content?.id !== id) return 'creator_inconclusive' as const
-  return isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId) ? 'eligible' as const : 'already_created' as const
+  const raw = content.body?.raw?.value
+  if (isSamplePageDiagramRaw(raw, content.pageId)) return 'eligible' as const
+  const numericId = (value: unknown) =>
+    (typeof value === 'string' || typeof value === 'number') && /^\d+$/.test(String(value))
+  if (typeof raw !== 'string' || !raw.trim() || !numericId(content.pageId)) return 'creator_inconclusive' as const
+  if (raw.includes('samplePageId')) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && 'samplePageId' in parsed && !numericId(parsed.samplePageId)) {
+        return 'creator_inconclusive' as const
+      }
+    } catch {
+      return 'creator_inconclusive' as const
+    }
+  }
+  return 'already_created' as const
 }

@@ -8,7 +8,7 @@ interface Target {
   unassigned?: boolean;
   survey?: boolean;
   savedDiagram?: 'other' | 'edited' | 'own' | 'sample';
-  holdBannerClose?: boolean;
+  coldClose?: boolean;
   creatorFailure?: 'error' | 'timeout' | 'incomplete';
 }
 
@@ -30,7 +30,7 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
     return true;
   });
 
-  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, savedDiagram, creatorFailure, holdBannerClose, experiment }) => {
+  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, savedDiagram, creatorFailure, coldClose, experiment }) => {
     if (window === window.top || !Array.from(location.ancestorOrigins).includes(origin)
       || !location.pathname.startsWith(`/${appId}/${environmentId}/`)
       || (local ? location.origin !== origin : !location.hostname.endsWith('.atlassian-dev.net'))) return;
@@ -102,9 +102,9 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
                   || !cql.includes('zenuml-content-graph') || url.searchParams.get('limit') !== '1') {
                   return jsonResponse({ message: 'Unexpected creator query' }, 400);
                 }
-                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'error') return jsonResponse({ results: [] }, 503);
-                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'timeout') return new Promise(() => {});
-                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'incomplete') {
+                if ((attempt === 1 || coldClose) && creatorFailure === 'error') return jsonResponse({ results: [] }, 503);
+                if ((attempt === 1 || coldClose) && creatorFailure === 'timeout') return new Promise(() => {});
+                if ((attempt === 1 || coldClose) && creatorFailure === 'incomplete') {
                   return jsonResponse({ results: [], size: 0, totalSize: 1, _links: { next: '/wiki/rest/api/search?cursor=fixture' } });
                 }
                 const results = savedDiagram === 'own' || savedDiagram === 'sample'
@@ -125,9 +125,12 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
               ) return listing;
             }
             if (operation === 'close' && isBanner) {
+              if (coldClose) {
+                // Observe the native close call without holding the bridge open.
+                void root.recordLiteWelcomeFixture('close').catch(() => {});
+                return call(operation, payload);
+              }
               await root.recordLiteWelcomeFixture('close');
-              // Keep the iframe alive so the test can observe its fire-and-forget beacon.
-              if (holdBannerClose) return;
             }
             return call(operation, payload);
           },
@@ -188,7 +191,8 @@ export async function installLocalWelcomeHost(context: BrowserContext, target: T
               const frame = frameElement;
               parent.onWelcomeClose(payload);
               frame.remove();
-            } else if (operation === 'navigate') parent.location.assign(payload.url);
+            } else if (operation === 'close' && ${Boolean(target.coldClose)} && !gallery) frameElement.remove();
+            else if (operation === 'navigate') parent.location.assign(payload.url);
             else if (operation === 'fetchProduct') return {
               status: 200, body: '{"results":[],"displayName":"Fixture"}', headers: {'content-type':'application/json'}
             };

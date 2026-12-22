@@ -14,7 +14,9 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
   if (!liteMember(fit)) return json({ claimed: false }, { headers: NO_STORE })
   try {
     const record = await readAssignment(env, fit)
-    if (!record) return json({ claimed: false, reason: 'claim_unassigned' }, { headers: NO_STORE })
+    if (!record || typeof record === 'string') {
+      return json({ claimed: false, reason: record ? 'claim_failed' : 'claim_unassigned' }, { headers: NO_STORE })
+    }
     const pilot = await readPilot(env, fit, record)
     if (typeof pilot === 'string' || pilot.arm !== 'welcome') {
       return json({

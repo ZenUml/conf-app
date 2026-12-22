@@ -122,7 +122,10 @@ export async function claimOnce(identity: WelcomeIdentity, submit: (attemptId: s
       const state = welcomeAttemptState(identity)
       if (state !== 'available') return state
       try {
-        const attemptId = localStorage.getItem(key) ?? crypto.randomUUID()
+        let attemptId = localStorage.getItem(key)
+        if (attemptId === null) {
+          try { attemptId = crypto.randomUUID() } catch { return 'claim_attempt_id_failed' }
+        }
         localStorage.setItem(key, attemptId)
         const result = await submit(attemptId)
         if (result !== 'claimed') return result

@@ -388,6 +388,19 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     (store.state.diagram as any).isCopy = false;
   });
 
+  it('publishes the text captured before the first asynchronous check even if the editor changes', async () => {
+    h.saveToPlatform.mockResolvedValue('42');
+    const { default: store } = await import('@/model/store2');
+    const save = await loadSaveHandler();
+    const pending = save();
+    store.state.diagram.code = 'B->C: arrived later';
+    store.state.diagram.title = 'Later edit';
+    await pending;
+    expect(h.saveToPlatform).toHaveBeenCalledWith(expect.objectContaining({ code: 'A->B: order', title: 'Checkout' }));
+    expect(store.state.diagram.code).toBe('B->C: arrived later');
+    await vi.waitFor(() => expect(h.view.submit).toHaveBeenCalled());
+  });
+
   // Review (B2, "flag off = release 2"): a new macro gets no draftKey with the
   // flag off; with the flag on the create carries one in body and config.
   it.each([[false, false], [true, true]])('successful create, flag %s: draftKey written = %s', async (flag, written) => {

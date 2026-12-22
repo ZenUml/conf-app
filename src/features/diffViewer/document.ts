@@ -11,7 +11,7 @@ export const sources = [
   { type: DiagramType.Markdown, field: 'markdownCode', label: 'Markdown' },
 ] as const
 
-// OpenAPI owns a separate editor. It shares the persisted 'code' field with
+// OpenAPI owns a separate document. It shares the persisted 'code' field with
 // Sequence, but never shares its tabs or their change counts.
 const openApi = { type: DiagramType.OpenApi, field: 'code', label: 'OpenAPI' } as const
 type Source = typeof sources[number] | typeof openApi

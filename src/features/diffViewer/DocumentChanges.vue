@@ -12,7 +12,7 @@
       :can-revert="canEdit && !!tab?.aligned"
       :applying="!canEdit" @revert="revert"
       :original-code="tab?.before ?? ''" :repaired-code="tab?.after ?? ''" :aligned-diff="tab?.aligned ?? emptyDiff"
-      :view-key="tab?.key" :context="(preview?.title ?? diagram.title) || 'Untitled diagram'" :context-suffix="contextSuffix"
+      :view-key="tab?.key" :context="(preview?.title ?? diagram.title) || untitled" :context-suffix="contextSuffix"
       left-label="Last saved" right-label="Your edits"
       @dismiss="close">
       <template #header-actions>
@@ -47,7 +47,7 @@
         </div>
       </template>
     </CodeDiff>
-    <DiscardDialog v-if="confirming && result" :result="result" :tab="tab" :title="diagram.title"
+    <DiscardDialog v-if="confirming && result" :result="result" :tab="tab" :title="diagram.title || untitled"
       :error="error" :disabled="!canEdit" @cancel="cancelDiscard" @confirm="discard" />
   </Teleport>
 </template>
@@ -95,8 +95,10 @@ const reviewTabs = computed(() => result.value?.tabs.map(original =>
   remaining.value?.tabs.find(t => t.key === original.key) ?? restoredTab(original)
 ) ?? [])
 const tab = computed(() => reviewTabs.value.find(t => t.key === selected.value) ?? reviewTabs.value[0])
+const isOpenApi = computed(() => props.diagram.diagramType === DiagramType.OpenApi)
+const untitled = computed(() => isOpenApi.value ? 'Untitled OpenAPI' : 'Untitled diagram')
 const status = computed(() => {
-  if (props.isNew) return 'New diagram'
+  if (props.isNew) return isOpenApi.value ? 'New OpenAPI document' : 'New diagram'
   if (!props.baseline) return 'Changes unavailable'
   if (pending.value) return 'Calculating changes…'
   return 'No changes'

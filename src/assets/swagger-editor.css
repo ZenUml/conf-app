@@ -76,12 +76,6 @@ body {
   flex: 1 1 0% !important;
 }
 
-.save-and-exit {
-  position: fixed;
-  z-index: 1000;
-  right: 10px;
-}
-
 #header {
   position: absolute;
   z-index: 1;

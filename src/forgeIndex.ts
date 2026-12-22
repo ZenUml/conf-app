@@ -1564,8 +1564,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
-  const diagram: any = store.state.diagram;
+async function commitSequencePublishAfterFailedWrite(diagram: Diagram, error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
   const result = await commitEditorPublishAfterFailedWrite({
@@ -1639,16 +1638,18 @@ EventBus.$on('save', async () => {
   // (404/restricted custom content) mounts NULL_DIAGRAM with id=''; saves
   // there always return a new id, but writing it back would repoint the
   // macro at a blank new record.
-  const sourceId = store.state.diagram.id ? String(store.state.diagram.id) : '';
+  // Freeze the title and source buffers before the first await. Retries and
+  // the backup must use the same text even if a late edit reaches the store.
+  const submitted: Diagram = { ...store.state.diagram };
+  const sourceId = submitted.id ? String(submitted.id) : '';
   // Review B2: release 3 behind local-first-sync-enabled.
   const localFirstOn = await isLocalFirstSyncEnabled();
   // Flag OFF = release 2: a new macro writes no draftKey (body or config).
   // A macro that already carries one (flagged, or found by it) keeps it.
   const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
-  if (!store.state.diagram.id) {
-    const diagram = store.state.diagram as any;
-    if (!writesDraftKey) delete diagram.draftKey;
-    else if (!diagram.draftKey && macroDraftKey) diagram.draftKey = macroDraftKey;
+  if (!submitted.id) {
+    if (!writesDraftKey) delete submitted.draftKey;
+    else if (!submitted.draftKey && macroDraftKey) submitted.draftKey = macroDraftKey;
   }
 
   let id: string;
@@ -1660,16 +1661,16 @@ EventBus.$on('save', async () => {
     id = await saveWithTransientRetry(
       // A retried create first looks up by draftKey: an earlier attempt may
       // have landed although its answer was lost (ADR-0013 5.5).
-      guardCreateRetries(() => saveToPlatform(store.state.diagram), {
+      guardCreateRetries(() => saveToPlatform(submitted), {
         // Release 3 looks up before every create; a flagged macro always does
         // (an older-looking path must never create it blind).
-        isCreate: () => !store.state.diagram.id && (localFirstOn || macroIsFlagged),
-        body: () => store.state.diagram as any,
-        draftKey: () => (store.state.diagram as any).draftKey || macroDraftKey,
+        isCreate: () => !submitted.id && (localFirstOn || macroIsFlagged),
+        body: () => submitted,
+        draftKey: () => submitted.draftKey || macroDraftKey,
         pageId: () => recoveryPageId,
         findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
       }),
-      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
       globals.apWrapper,
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
@@ -1719,7 +1720,7 @@ EventBus.$on('save', async () => {
         ...httpStatusProp(error),
         error_code: (error as any)?.code,
         error_shape: (error as any)?.errorShape,
-        macro_type: store.state.diagram.diagramType as MacroTypeValue,
+        macro_type: submitted.diagramType as MacroTypeValue,
       });
       // The automatic retries gave up on the transient-access shape: Header.vue
       // writes the draft and shows the sticky notice (Try again / Copy code)
@@ -1734,7 +1735,7 @@ EventBus.$on('save', async () => {
       // generic copy; the dialog stays open either way.
       const message = await diagnoseSaveFailure(
         error,
-        { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+        { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
         globals.apWrapper,
       );
       toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
@@ -1759,13 +1760,13 @@ EventBus.$on('save', async () => {
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
-      macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      macro_type: submitted.diagramType as MacroTypeValue,
     });
     // A create-time 404 is probed once (save_failed_diagnosed); the result is
     // kept on the error, so E1 below is proven, never guessed.
     await diagnoseSaveFailure(
       error,
-      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
       globals.apWrapper,
     );
     // The byline editor has no macro to commit (owner 2026-12-05): it stays
@@ -1788,7 +1789,7 @@ EventBus.$on('save', async () => {
     // macro is committed and the editor closes; the author's browser syncs it
     // later. E1 commits too, with state Failed (review item 9). Nothing runs
     // after the commit.
-    await commitSequencePublishAfterFailedWrite(error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
+    await commitSequencePublishAfterFailedWrite(submitted, error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 
@@ -1818,7 +1819,7 @@ EventBus.$on('save', async () => {
   // the publish. Runs before view.submit (which tears down the iframe). If it
   // exceeds the cap or throws, we proceed to submit anyway — the view-time path
   // remains as a backfill.
-  const savedDiagramType = store.state.diagram.diagramType;
+  const savedDiagramType = submitted.diagramType;
   if (id && (savedDiagramType === 'sequence' || savedDiagramType === 'mermaid' || savedDiagramType === 'plantuml' || savedDiagramType === 'markdown')) {
     // Publish timing (attachment_ack_ms / attachment_timed_out): the clock starts
     // before the dynamic-import await so a slow chunk load counts. The capture
@@ -1834,7 +1835,7 @@ EventBus.$on('save', async () => {
       // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
       // hang-guard for a wedged capture; 6s is generous headroom.
       await withTimeout(
-        createAttachmentIfContentChanged(getDiagramData(store.state.diagram), savedDiagramType, {
+        createAttachmentIfContentChanged(getDiagramData(submitted), savedDiagramType, {
           customContentId: String(id),
           fromSave: true,
         }),
@@ -1878,8 +1879,8 @@ EventBus.$on('save', async () => {
         sourceId,
         newId: id,
         originalCustomContentId,
-        docSource: store.state.diagram?.source,
-        recoveredFromOrphan: !!(store.state.diagram as any)?.recoveredFromOrphan,
+        docSource: submitted?.source,
+        recoveredFromOrphan: !!submitted?.recoveredFromOrphan,
         inserting,
         configuring,
         boundByDraftKey,
@@ -1909,7 +1910,7 @@ EventBus.$on('save', async () => {
     // Redirect starts now (view.submit / view.close below). Stop the
     // publish-latency clock here so it captures the full user-perceived wait.
     trackPublishCompleted({
-      macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      macro_type: submitted.diagramType as MacroTypeValue,
       operation_mode: firstSave ? 'create' : 'edit',
       content_id: String(id),
       custom_content_id: String(id),
@@ -1923,7 +1924,7 @@ EventBus.$on('save', async () => {
     // browser kept for the macro is synced.
     // Cleared now; its Synced event is awaited (bounded) before the commit
     // below, which can destroy the iframe (#112).
-    const copiesCleared = clearOwnLocalCopies(id, (store.state.diagram as any)?.draftKey || macroDraftKey);
+    const copiesCleared = clearOwnLocalCopies(id, submitted?.draftKey || macroDraftKey);
     EventBus.$emit('publish-committing', id);
     try {
       await copiesCleared;
@@ -1933,19 +1934,19 @@ EventBus.$on('save', async () => {
         // close without persisting the bad id rather than orphaning the macro.
         trackEvent('save_failed', 'writeback_skipped_invalid_id', 'error', {
           new_custom_content_id: String(id),
-          macro_type: store.state.diagram.diagramType as MacroTypeValue,
+          macro_type: submitted.diagramType as MacroTypeValue,
         });
         await (await getView()).close();
       } else if (needsWriteback) {
         // ADR-0013 5.2: the draftKey stays in the config of every create;
         // binding a macro found by draftKey also clears its flag here.
-        const configDraftKey = writesDraftKey ? ((store.state.diagram as any)?.draftKey || macroDraftKey) : undefined;
+        const configDraftKey = writesDraftKey ? (submitted?.draftKey || macroDraftKey) : undefined;
         // Sent before view.submit, which can destroy the iframe (#112).
         if (boundByDraftKey) {
           await trackBeforeCommit('diagram_draft_key_bound', {
             feature_area: 'macro',
             surface: 'editor',
-            macro_type: store.state.diagram.diagramType as MacroTypeValue,
+            macro_type: submitted.diagramType as MacroTypeValue,
             custom_content_id: String(id),
           });
         }
@@ -1983,7 +1984,7 @@ EventBus.$on('save', async () => {
         error,
         newCustomContentId: id,
         writebackRequired: Boolean(needsWriteback),
-        macroType: store.state.diagram.diagramType as MacroTypeValue,
+        macroType: submitted.diagramType as MacroTypeValue,
       }));
     }
   })();

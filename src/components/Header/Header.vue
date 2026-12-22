@@ -136,7 +136,7 @@ export default {
       default: false,
     },
   },
-  emits: ["toggle-ai-chat", "template-gallery-visibility"],
+  emits: ["toggle-ai-chat", "template-gallery-visibility", "saving-change"],
   components: {
     OpenApiTitle,
     DocumentChanges,
@@ -490,6 +490,9 @@ export default {
     },
   },
   watch: {
+    isSaving(saving) {
+      this.$emit('saving-change', saving);
+    },
     // Lets Workspace keep other overlays (the MCP new-diagram promo) out of
     // the way while the starter gallery is open.
     isTemplateGalleryOpen(open) {
@@ -630,10 +633,10 @@ export default {
     const loadedVersion = loadedCustomContentVersion(this.$store.state.diagram.id ? String(this.$store.state.diagram.id) : undefined);
     setDraftBaseVersion(loadedVersion);
     if (draft && !this.localFirstOn) {
-      // Release 2: offer only a draft newer than the saved version that
-      // differs from it; otherwise discard it.
+      // A late edit may have been flushed just before the publish timestamp
+      // was assigned. It is still newer than the submitted text.
       const savedVersionUpdatedAt = getCachedSavedVersionUpdatedAt() ?? this.$store.state.diagram.updatedAt;
-      if (isDraftNewerThanSaved(draft, savedVersionUpdatedAt) && this.draftDiffers(draft)) {
+      if ((draft.editedDuringPublish || isDraftNewerThanSaved(draft, savedVersionUpdatedAt)) && this.draftDiffers(draft)) {
         EventBus.$emit("draft-available", {
           scope: this._draftScope,
           draft,
@@ -730,10 +733,21 @@ export default {
     // Clear the draft synchronously and stop every writer (debounced saver,
     // watcher, close guard) from re-creating it during teardown — including
     // a late auto-title change.
-    this._onPublishCommitting = () => {
+    this._onPublishCommitting = (id) => {
       this._publishCommitting = true;
-      this._savedContent = this.draftSignature(this.currentDraft());
+      const current = this.currentDraft();
+      const submitted = this._publishing ? this.currentDraft(this._publishing) : current;
+      this._savedContent = this.draftSignature(submitted);
       this._draftSaver?.cancel();
+      // A delayed update or a save that outlived the busy timeout can leave
+      // newer text in the editor. The iframe may disappear before 'saved'.
+      if (this.draftSignature(current) !== this._savedContent) {
+        const scope = id ? `edit:${id}` : this._draftScope;
+        // The macro's updatedAt can be stamped *after* this synchronous write.
+        // Offer a differing copy for recovery even in that order.
+        const kept = flushDraftForSaveFailure(scope, { ...current, editedDuringPublish: true });
+        if (!kept || scope === this._draftScope) return;
+      }
       clearDraftSync(this._draftScope);
     };
     EventBus.$on('publish-committing', this._onPublishCommitting);
@@ -774,7 +788,7 @@ export default {
     // mermaid → updateMermaidCode, etc.) so the right code field is set.
     this._onRestore = (payload) => {
       if (payload?.scope !== this._draftScope || !payload?.draft) return;
-      if (this.loadFailed || this._publishCommitting) return;
+      if (this.loadFailed || this.isSaving || this._publishCommitting) return;
       const draft = payload.draft;
       if (this.openApi) {
         // Keep the recovered copy available until Publish or explicit discard.

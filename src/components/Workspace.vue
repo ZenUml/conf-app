@@ -1,6 +1,6 @@
 <template>
-  <div ref="workspaceRoot" class="workspace-container">
-    <div class="content h-screen flex flex-col" style="height: 100vh; overflow: hidden;">
+  <div ref="workspaceRoot" class="workspace-container" :aria-busy="publishing">
+    <div class="content h-screen flex flex-col" :inert="publishing || undefined" style="height: 100vh; overflow: hidden;">
       <div class="flex-shrink-0">
         <Header
           :open-api="openApi"
@@ -8,6 +8,7 @@
           :pending-sync="pendingSync"
           :ai-chat-open="showAIChat"
           @toggle-ai-chat="toggleAIChat"
+          @saving-change="publishing = $event"
           @template-gallery-visibility="templateGalleryOpen = $event"
         />
       </div>
@@ -259,6 +260,7 @@
     },
     data() {
       return {
+        publishing: false,
         showCodeEditor: true,
         codeVisibleBeforeChat: true,
         syntaxRepairRequestId: 0,

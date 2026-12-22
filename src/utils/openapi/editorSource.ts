@@ -45,6 +45,7 @@ export function createEditorSourcePlugin() {
     // Swagger replaces the Ace session text and resets the caret to 0:0.
     // Remember EOF separately since a repair can add or remove lines.
     const cursor = applyingFix && editor ? editor.getCursorPosition() : undefined
+    const cursorWasVisible = editor && cursor && editor.isRowVisible(cursor.row)
     const atEnd = editor && cursor && cursor.row === editor.session.getLength() - 1 &&
       cursor.column === editor.session.getLine(cursor.row).length
     window.updateSpec(source)
@@ -58,6 +59,10 @@ export function createEditorSourcePlugin() {
       if (ace !== editor || window.specContent !== source || !editor.container.clientHeight) return
       editor.resize(true)
       if (!cursor || document.activeElement !== document.body || editor.getValue() !== source) return
+      // Reclaim the space occupied by the error details before deciding if the
+      // caret is offscreen. If the reader scrolled away, leave the view alone.
+      const targetRow = atEnd ? editor.session.getLength() - 1 : cursor.row
+      if (!cursorWasVisible && !editor.isRowVisible(targetRow)) return
       if (atEnd) editor.navigateFileEnd()
       else editor.moveCursorTo(cursor.row, cursor.column)
       editor.renderer.scrollCursorIntoView()

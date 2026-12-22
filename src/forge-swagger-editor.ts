@@ -105,8 +105,8 @@ async function saveOpenApiAndExit(review?: PublishReview) {
 
   let id: string;
   try {
-    // @ts-ignore
-    id = await saveToPlatform(window.diagram, undefined, review);
+    // The store can still mutate window.diagram during the pre-write checks.
+    id = await saveToPlatform(diagram, undefined, review);
   } catch (error) {
     // Figma 01.05: the saved document did not load; its warning is already on
     // screen. Release the Publish spinner and stop.

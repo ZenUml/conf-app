@@ -9,7 +9,7 @@ import { extractOpenApiTitle } from '@/model/OpenApi/OpenApiEditorState'
 import store from '@/model/store2'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
 import { setupCloseGuard } from '@/utils/closeGuard'
-import { clearDraftSync, loadDraft, makeDebouncedDraftSaver, saveDraftSync } from '@/utils/draftStore'
+import { clearDraftSync, flushDraftForSaveFailure, loadDraft, makeDebouncedDraftSaver, saveDraftSync } from '@/utils/draftStore'
 import { dismissSaveFailureNotice } from '@/utils/saveFailureNotice'
 
 const { closeEditor, reloadViewer } = vi.hoisted(() => ({
@@ -42,6 +42,8 @@ vi.mock('@/utils/draftStore', async (importOriginal) => ({
   clearDraftSync: vi.fn(),
   primeCloudId: vi.fn().mockResolvedValue(undefined),
   getCachedCloudId: vi.fn(() => 'cloud'),
+  getCachedSavedVersionUpdatedAt: vi.fn(() => 10),
+  flushDraftForSaveFailure: vi.fn(() => true),
   saveDraftSync: vi.fn(),
   newDraftScope: vi.fn((kind: string) => `new:${kind}:page:P1`),
 }))
@@ -201,6 +203,41 @@ describe('OpenAPI Header when the saved document could not be loaded (01.05)', (
 // view.submit can destroy the iframe before 'saved', so the recovery copy
 // must be cleared at commit and cannot be re-created during teardown.
 describe('OpenAPI Header draft at Publish commit', () => {
+  it('keeps changes newer than the submitted snapshot even if the view closes before saved', async () => {
+    const wrapper = await renderHeader()
+    await typeSpec(edited)
+    await wrapper.get(publishButton).trigger('click')
+    const later = edited + '\n# after click'
+    await typeSpec(later)
+    EventBus.$emit('publish-committing', 'cc-1')
+    await runCloseGuard()
+    expect(clearDraftSync).not.toHaveBeenCalled()
+    expect(flushDraftForSaveFailure).toHaveBeenCalledWith('edit:cc-1', expect.objectContaining({ code: later, editedDuringPublish: true }))
+  })
+
+  it('retains the page draft if moving late edits to the new content id fails', async () => {
+    const wrapper = await renderHeader({ isNew: true })
+    await typeSpec(edited)
+    await wrapper.get(publishButton).trigger('click')
+    await typeSpec(edited + '\n# after click')
+    vi.mocked(flushDraftForSaveFailure).mockReturnValueOnce(false)
+    EventBus.$emit('publish-committing', '42')
+    expect(flushDraftForSaveFailure).toHaveBeenCalledWith('edit:42', expect.objectContaining({ editedDuringPublish: true }))
+    expect(clearDraftSync).not.toHaveBeenCalled()
+  })
+
+  it('offers a later edit even if the macro timestamp was written after the draft', async () => {
+    vi.mocked(loadDraft).mockResolvedValueOnce({ code: edited, title: 'B', editedDuringPublish: true, savedAt: 1 })
+    const listener = vi.fn()
+    EventBus.$on('draft-available', listener)
+    try {
+      await renderHeader()
+      expect(listener).toHaveBeenCalledWith(expect.objectContaining({ scope: 'edit:cc-1', draft: expect.objectContaining({ code: edited }) }))
+    } finally {
+      EventBus.$off('draft-available', listener)
+    }
+  })
+
   it('clears the draft synchronously when Publish commits', async () => {
     await renderHeader({ isNew: true })
     const saver = draftSaver()

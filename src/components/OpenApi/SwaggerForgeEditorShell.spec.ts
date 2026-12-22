@@ -104,9 +104,25 @@ it('uses the shared controls without diagram tabs, templates, or a preferred dia
   await publish.trigger('click')
   await publish.trigger('click')
   expect(saveAndExit).toHaveBeenCalledOnce()
+  expect(pane.closest('[inert]')).not.toBeNull()
+  expect(wrapper.get('.workspace-container').attributes('aria-busy')).toBe('true')
   EventBus.$emit('save-error', new Error('retry'))
   await nextTick()
   expect(publish.attributes('disabled')).toBeUndefined()
+  expect(pane.closest('[inert]')).toBeNull()
+})
+
+it('keeps comments, line endings and JSON syntax when editing the title', async () => {
+  const title = wrapper.getComponent({ name: 'OpenApiTitleInput' })
+  const yaml = '# retained\r\ninfo:\r\n  title: Orders # API title\r\n  version: 1.2.0\r\npaths: {}'
+  window.updateSpec(yaml)
+  title.vm.$emit('title-change', 'Invoices')
+  expect(window.specContent).toBe(yaml.replace('Orders', 'Invoices'))
+  const json = '{ "info": { "title": "Invoices", "version": "1" }, "paths": {} }'
+  window.updateSpec(json)
+  title.vm.$emit('title-change', 'Accounts "v2"')
+  expect(window.specContent).toBe(json.replace('"Invoices"', JSON.stringify('Accounts "v2"')))
+  expect(store.state.diagram.title).toBe('Accounts "v2"')
 })
 
 it('synchronizes title edits and preserves the last title during invalid YAML', async () => {
@@ -125,10 +141,31 @@ it('synchronizes title edits and preserves the last title during invalid YAML', 
   expect(window.specContent).toBe("info: { title: '' }")
 })
 
-it('refits Ace and resumes editing at the new end after Apply fix without a resize notification', async () => {
+it('refits without revealing an offscreen caret when reading another part of the spec', async () => {
+  const editor = makeAce()
+  Object.defineProperty(editor.container, 'clientHeight', { value: 618 })
+  editor.getCursorPosition.mockReturnValue({ row: 0, column: 0 })
+  editor.isRowVisible.mockReturnValue(false)
+  stubResizeObservers()
+  loadAce({ editor })
+  const session = getRepairSession(store)
+  session.configure(true)
+  store.commit('updateError', 'Syntax error')
+  await session.request()
+  session.previewReady(session.state.sessionId)
+  await session.apply()
+  await new Promise(requestAnimationFrame)
+  expect(editor.resize).toHaveBeenCalledWith(true)
+  expect(editor.moveCursorTo).not.toHaveBeenCalled()
+  expect(editor.renderer.scrollCursorIntoView).not.toHaveBeenCalled()
+  expect(editor.focus).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('resumes editing at the new end when the caret was visible before refit: %s', async visible => {
   const editor = makeAce()
   Object.defineProperty(editor.container, 'clientHeight', { value: 618 })
   editor.getCursorPosition.mockReturnValue({ row: 3, column: 9 })
+  editor.isRowVisible.mockReturnValueOnce(visible)
   editor.isFocused.mockReturnValue(false)
   stubResizeObservers()
   loadAce({ editor })

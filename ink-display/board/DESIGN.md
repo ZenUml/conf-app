@@ -135,8 +135,11 @@ for the site through Forge or Marketplace. AsyncAPI, gaps and failures leave an 
 Observed behavior totals use `≥N` at the existing left number position, with a matching label at the prior
 week's gray bar tip. Both totals measure the number of sites demonstrably reaching the step. A bar can use a
 compact bound such as `≥1B` for unusually large values. A cohort with no positives shows `Not seen` only when
-all its scoped sites were successfully read; otherwise it shows a dash. Percentages are omitted for these
-three rows. The date legend and the right-hand square shapes stay the same: filled for positive, outlined
+all its scoped sites were successfully read; otherwise it shows a dash. For a nonzero observed count, the
+current value includes a parenthesized percentage bound against the verified Installed count. Round down
+with integer division. When Installed is unavailable, the percentage uses a dash. Large bounds can use a
+compact count so the full percentage stays legible in its existing cell. The date legend and right-hand
+square shapes stay the same: filled for positive, outlined
 for not observed, or outlined with a dash when unknown.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.

@@ -322,18 +322,31 @@ FUNNEL_FIRST, FUNNEL_PITCH = 92, 52  # five funnel steps: bar rows 52 px apart (
 SITE_ROWS = 5  # latest sites on the right (was 7)
 
 
-def previous_bound(count, space):
+def bound_label(count, space, size):
     value = f"≥{count}"
-    if tlen(value, 13, True) <= space:
+    if tlen(value, size, True) <= space:
         return value
     for divisor, suffix in ((10**12, "T"), (10**9, "B"), (10**6, "M"), (10**3, "k")):
         if count >= divisor:
             whole = count // divisor
             value = f"≥{whole}{suffix}"
-            if tlen(value, 13, True) <= space:
+            if tlen(value, size, True) <= space:
                 return value
     digits = str(count)
     return f"≥{digits[0]}e{len(digits) - 1}"
+
+
+def activity_bound(count, installed):
+    rate = f"≥{100 * count // installed}%" if installed and count <= installed else "—"
+    suffix = f" ({rate})"
+    width = 140
+    minimum_size = 18
+    count_label = bound_label(count, width - tlen(suffix, minimum_size, True), minimum_size)
+    value = count_label + suffix
+    size = 24
+    while size > minimum_size and tlen(value, size, True) > width:
+        size -= 1
+    return value, size
 
 
 def draw_sites(c: Canvas, data, top):
@@ -365,17 +378,14 @@ def draw_sites(c: Canvas, data, top):
             c.rect(x0, b + 1, width, 5, fill=0x77)
             if previous_state == "lower_bound":
                 previous_x = x0 + width + 5
-                c.text(previous_x, b + 7, previous_bound(p, 544 - previous_x), 13, True, fill=0x66)
+                c.text(previous_x, b + 7, bound_label(p, 544 - previous_x, 13), 13, True, fill=0x66)
         elif previous_state in ("not_observed", "unknown"):
             c.text(x0, b + 7, "Not seen" if previous_state == "not_observed" else "—", 13, False, fill=0x66)
         if n:
             c.rect(x0, b - 19, max(1, n * unit), 16)
         if current_state == "lower_bound":
-            value = f"≥{n}"
-            size = 24
-            while size > 14 and tlen(value, size, True) > 140:
-                size -= 1
-            c.text(550, b, fit(value, size, True, 140), size, True)
+            value, size = activity_bound(n, now[0])
+            c.text(550, b, value, size, True)
         elif current_state == "not_observed":
             c.text(550, b, "Not seen", 24, fill=GRAY)
         elif n is None:

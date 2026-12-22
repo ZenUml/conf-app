@@ -87,6 +87,12 @@ export const recoveryCopy: { [F in RecoveryFeature]: RecoveryCopy<F> } = {
 
 export const scenarioLabels: Record<RecoveryFeatureScenario<'fullscreen'>, string> = recoveryCopy.fullscreen.scenarioLabels
 
+export const fullscreenViewerScenariosCopy = {
+  title: 'Fullscreen needs temporary access',
+  lead: 'This space has reached the free limit of 100 diagrams. Request temporary access below. Your 7 days start when you first open a diagram successfully in Fullscreen.',
+  zoomHint: 'To zoom in on the page, select Back to diagram and use + if available.',
+}
+
 /** Label for a scenario code of `feature`. */
 export function scenarioLabel(feature: RecoveryFeature, code: RecoveryScenario): string {
   return (recoveryCopy[feature].scenarioLabels as Record<string, string>)[code]

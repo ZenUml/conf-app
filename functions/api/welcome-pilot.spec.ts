@@ -131,14 +131,24 @@ describe('Lite welcome pilot endpoint', () => {
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
     const claim = (options?: Partial<typeof fit>) => onRequestPost(context(options) as never).then(r => r.json())
     expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false, reason: 'claim_unassigned' })
-    expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false, reason: 'claim_ineligible' })
+    expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false, reason: 'pilot_first_touch_ineligible' })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
     expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2099-02-30T00:00:00Z' }))
     expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
     kv.set('welcome:pilot:v1:example', JSON.stringify(welcome))
     kv.delete('insert-hint:site:example')
-    expect(await claim()).toEqual({ claimed: false, reason: 'claim_ineligible' })
+    expect(await claim()).toEqual({ claimed: false, reason: 'pilot_first_touch_missing' })
+  })
+
+  it('reports the existing first-touch waiting period without passing it', async () => {
+    kv.set('insert-hint:site:example', JSON.stringify({
+      products: ['lite'], cloud_id: fit.cloudId, start: new Date().toISOString().slice(0, 10), source: 'first-touch',
+    }))
+    expect(await (await onRequestGet(context() as never)).json()).toEqual({
+      survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_waiting_period' },
+    })
+    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false, reason: 'pilot_waiting_period' })
   })
 
   it('does not query D1 or KV for a missing FIT site URL', async () => {
@@ -158,10 +168,10 @@ describe('Lite welcome pilot endpoint', () => {
     else db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId,
       'd9e4002b-120b-426b-834b-402a4a5adce7', state === 'trial' ? new Date().toISOString() : '2020-01-01')
     const claim = await (await onRequestPost(context() as never)).json()
+    const reason = state === 'unknown' ? 'pilot_verification_failed' : state === 'exempt' ? 'pilot_exempt' : 'pilot_full_installed'
     expect({ lookup: await lookup(), claim }).toEqual({
-      lookup: { survey: null, WELCOME_SKIP: { assignment: welcome, reason: state === 'unknown'
-        ? 'pilot_verification_failed' : 'pilot_ineligible' } },
-      claim: { claimed: false, reason: state === 'unknown' ? 'claim_failed' : 'claim_ineligible' },
+      lookup: { survey: null, WELCOME_SKIP: { assignment: welcome, reason } },
+      claim: { claimed: false, reason: state === 'unknown' ? 'claim_failed' : reason },
     })
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })

@@ -3,7 +3,7 @@ import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
 import { parseWelcomePilot, type WelcomePilot } from '../../src/features/liteWelcome/pilot'
-import type { PilotLookupSkipReason } from '../../src/features/liteWelcome/skipReasons'
+import type { PilotVerificationResult } from '../../src/features/liteWelcome/skipReasons'
 
 export interface WelcomeEnv {
   KV_FEATURE_FLAGS: KVNamespace
@@ -34,7 +34,7 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
 
 export async function readPilot(
   env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: NonNullable<Awaited<ReturnType<typeof readAssignment>>>,
-): Promise<WelcomePilot | Extract<PilotLookupSkipReason, 'pilot_ineligible' | 'pilot_verification_failed'>> {
+): Promise<WelcomePilot | PilotVerificationResult> {
   const { site, pilot } = record
 
   // The operational tool checks team size, page editors, prior saves and
@@ -47,14 +47,15 @@ export async function readPilot(
     readFullStatus(env.DB, fit.cloudId),
   ])
   if (full === 'unknown') return 'pilot_verification_failed'
-  if (!auto || full !== 'not_installed') return 'pilot_ineligible'
+  if (!auto) return 'pilot_first_touch_missing'
+  if (full === 'installed') return 'pilot_full_installed'
   const exempt = exemptionCover(exemptions, site)
-  if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_ineligible'
+  if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_exempt'
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
-  return cloud_id === fit.cloudId && source === 'first-touch'
-    && Array.isArray(products) && products.includes('lite')
-    && Date.now() - startMs >= 3 * DAY_MS ? pilot : 'pilot_ineligible'
+  if (cloud_id !== fit.cloudId || source !== 'first-touch' || !Array.isArray(products)
+    || !products.includes('lite') || !Number.isFinite(startMs)) return 'pilot_first_touch_ineligible'
+  return Date.now() - startMs >= 3 * DAY_MS ? pilot : 'pilot_waiting_period'
 }
 
 export function liteMember(fit: ForgeRequestContext | undefined): fit is ForgeRequestContext & {

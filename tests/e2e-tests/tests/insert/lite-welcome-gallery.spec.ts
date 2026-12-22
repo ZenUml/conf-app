@@ -287,8 +287,9 @@ for (const [caseName, reason, fixture] of [
       expect(calls.claims).toBe(1);
       await testInfo.attach('normal-welcome', { body: await (await iframe.frameElement()).screenshot(), contentType: 'image/png' });
     }
-    expect(calls.lookups).toBe(1);
-    expect(calls.creatorSearches).toBe(1);
+    expect(calls.lookups).toBeGreaterThanOrEqual(1);
+    expect(calls.creatorSearches).toBeGreaterThanOrEqual(1);
+    expect(calls.creatorSearches).toBeLessThanOrEqual(calls.lookups);
     await testInfo.attach('intercepted-events', {
       body: JSON.stringify(events.map(row => ({ event: row.event, reason: row.properties.reason }))),
       contentType: 'application/json',

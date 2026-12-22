@@ -108,7 +108,7 @@ describe('targeted survey page-banner eligibility', () => {
     ['pilot_assignment_failed', {}],
     ['pilot_verification_timeout', { assignment: { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' } }],
     ['pilot_verification_failed', {}],
-    ['pilot_ineligible', {}],
+    ['pilot_full_installed', {}],
   ])('preserves no offer while observing %s', async (reason, detail) => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_SKIP: { reason, ...detail } });

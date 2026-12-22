@@ -27,7 +27,11 @@ export async function checkWelcomeCreator(typesClause: string) {
   if (typeof id !== 'string' || !/^\d+$/.test(id)) return 'creator_inconclusive' as const
   const detail = await requestConfluence(`/wiki/api/v2/custom-content/${id}?body-format=raw`)
   if (!detail.ok) return 'creator_failed' as const
-  const content = await detail.json()
+  const content = await detail.json() as {
+    id?: unknown
+    body?: { raw?: { value?: unknown } }
+    pageId?: unknown
+  } | null
   if (content?.id !== id) return 'creator_inconclusive' as const
   return isSamplePageDiagramRaw(content.body?.raw?.value, content.pageId) ? 'eligible' as const : 'already_created' as const
 }

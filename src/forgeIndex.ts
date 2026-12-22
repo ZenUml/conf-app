@@ -29,7 +29,7 @@ import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
 import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
 import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
-import type { WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
+import { bannerSkipReasons, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -363,7 +363,7 @@ async function initializeCriticalPath() {
         view.close();
         return { macroData: null };
       }
-      reportSkip('banner_priority');
+      reportSkip(bannerSkipReasons[choice]);
       await handlePageBannerRoute(choice);
       return { macroData: null };
     } catch (error) {

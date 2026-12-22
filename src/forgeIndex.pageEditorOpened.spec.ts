@@ -91,7 +91,13 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
   });
 
   it.each([
-    ['banner_priority', () => h.decidePageBanner.mockReturnValue('paywall')],
+    ['banner_paywall', () => h.decidePageBanner.mockReturnValue('paywall')],
+    ['banner_paywall_admin', () => h.decidePageBanner.mockReturnValue('paywall-admin')],
+    ['banner_team_share', () => h.decidePageBanner.mockReturnValue('team-share')],
+    ['banner_csat', () => h.decidePageBanner.mockReturnValue('csat')],
+    ['banner_unplaced', () => h.decidePageBanner.mockReturnValue('unplaced')],
+    ['banner_insert_hint', () => h.decidePageBanner.mockReturnValue('insert-hint')],
+    ['banner_whats_new', () => h.decidePageBanner.mockReturnValue('whats-new')],
     ['csat_reply_priority', () => h.csat.mockResolvedValue(true)],
     ['targeted_survey_priority', () => h.survey.mockResolvedValue('survey')],
     ['title_draft_priority', () => { h.survey.mockResolvedValue('welcome'); h.title.mockResolvedValue(true); }],
@@ -118,6 +124,12 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     const ordered = [h.csat, h.survey, h.title, h.open].map(call => call.mock.invocationCallOrder[0]);
     expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
     expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it('reports an exception in the shared banner route', async () => {
+    h.decidePageBanner.mockImplementation(() => { throw new Error('route failed'); });
+    await expect((await import('@/forgeIndex')).default).rejects.toThrow('route failed');
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('banner_route_failed');
   });
 
   it('reports a modal entry failure', async () => {

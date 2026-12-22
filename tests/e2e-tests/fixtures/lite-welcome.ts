@@ -102,9 +102,9 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
                   || !cql.includes('zenuml-content-graph') || url.searchParams.get('limit') !== '1') {
                   return jsonResponse({ message: 'Unexpected creator query' }, 400);
                 }
-                if (attempt === 1 && creatorFailure === 'error') return jsonResponse({ results: [] }, 503);
-                if (attempt === 1 && creatorFailure === 'timeout') return new Promise(() => {});
-                if (attempt === 1 && creatorFailure === 'incomplete') {
+                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'error') return jsonResponse({ results: [] }, 503);
+                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'timeout') return new Promise(() => {});
+                if ((attempt === 1 || holdBannerClose) && creatorFailure === 'incomplete') {
                   return jsonResponse({ results: [], size: 0, totalSize: 1, _links: { next: '/wiki/rest/api/search?cursor=fixture' } });
                 }
                 const results = savedDiagram === 'own' || savedDiagram === 'sample'

@@ -16,18 +16,18 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 it('is silent without an active proof for the same account and never changes the admission marker', () => {
   localStorage.setItem(attemptKey, 'attempt')
   const t = welcomeSkipTelemetry(identity, 'page_banner')
-  expect(t.report('banner_priority')).toBe(false)
+  expect(t.report('banner_team_share')).toBe(false)
   expect(track).not.toHaveBeenCalled()
   t.remember(pilot)
-  expect(welcomeSkipTelemetry({ ...identity, accountId: 'other' }, 'page_banner').report('banner_priority')).toBe(false)
+  expect(welcomeSkipTelemetry({ ...identity, accountId: 'other' }, 'page_banner').report('banner_team_share')).toBe(false)
   expect(track).not.toHaveBeenCalled()
-  t.report('banner_priority')
-  welcomeSkipTelemetry(identity, 'welcome_dialog').report('banner_priority')
+  t.report('banner_team_share')
+  welcomeSkipTelemetry(identity, 'welcome_dialog').report('banner_team_share')
   t.remember(pilot)
-  t.report('banner_priority')
+  t.report('banner_team_share')
   expect(track).toHaveBeenCalledExactlyOnceWith('welcome_skipped', {
     feature_area: 'lite_welcome', surface: 'page_banner', welcome_experiment: 'lite-welcome-v1',
-    welcome_arm: 'welcome', cloud_id: 'site', user_account_id: 'viewer', reason: 'banner_priority',
+    welcome_arm: 'welcome', cloud_id: 'site', user_account_id: 'viewer', reason: 'banner_team_share',
   })
   expect(localStorage.getItem(attemptKey)).toBe('attempt')
 })

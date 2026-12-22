@@ -18,7 +18,8 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
     const pilot = await readPilot(env, fit, record)
     if (typeof pilot === 'string' || pilot.arm !== 'welcome') {
       return json({
-        claimed: false, reason: pilot === 'pilot_verification_failed' ? 'claim_failed' : 'claim_ineligible',
+        claimed: false, reason: typeof pilot === 'object' ? 'claim_ineligible'
+          : pilot === 'pilot_verification_failed' ? 'claim_failed' : pilot,
       }, { headers: NO_STORE })
     }
     const attemptId = (await request.json<{ attemptId?: unknown }>().catch(() => null))?.attemptId

@@ -68,7 +68,7 @@ describe('Clarity replay in the Lite welcome modal', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     expect(startClarityReplayFor).not.toHaveBeenCalled()
 
-    const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as IntersectionObserverEntry[]
+    const intersecting = [{ isIntersecting: true, isVisible: true, intersectionRatio: 1 }] as unknown as IntersectionObserverEntry[]
     geometry(intersecting, observer)
     expect(trackBeforeCommit).toHaveBeenCalledWith('welcome_shown', expect.any(Object))
     visibility([{ isIntersecting: false }] as IntersectionObserverEntry[], observer)
@@ -88,9 +88,28 @@ describe('Clarity replay in the Lite welcome modal', () => {
 
   it('does not request replay when the welcome context is invalid', async () => {
     vi.mocked(getContext).mockResolvedValue(undefined)
-    await mountWelcome()
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    expect(reportSkip).toHaveBeenCalledExactlyOnceWith('modal_context_invalid')
     expect(view.close).toHaveBeenCalledOnce()
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(startClarityReplayFor).not.toHaveBeenCalled()
   })
+
+  it('reports a mounted dialog whose document stayed hidden until unload', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(reportSkip).toHaveBeenCalledExactlyOnceWith('modal_closed_before_shown')
+  })
+
+  it('leaves exposure unknown if a visible document unloads before the first observer callback', async () => {
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(reportSkip).not.toHaveBeenCalled()
+  })
+
 })

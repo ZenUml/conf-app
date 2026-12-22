@@ -1129,6 +1129,8 @@ export type AnalyticsEventName =
   | "page_editor_opened"
   // Lite welcome and read-only gallery. A live, visible dialog counts once
   // per participant. Gallery views and example choices are bounded client-side.
+  // Terminal Lite pilot exclusion. Properties: reason, welcome_experiment, welcome_arm.
+  | "welcome_skipped"
   | "welcome_shown"
   | "welcome_tab_changed"
   | "welcome_gallery_clicked"

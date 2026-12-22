@@ -195,6 +195,9 @@ export function paywallGateEvaluatedSampleRate(p: PaywallGateEvaluatedSampleInpu
 // set; it records the decision for eventVolumeClassification.spec.ts, which
 // requires every AnalyticsEventName to have one.
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
+  // Lite only. This visit must verify a pilot assignment. Immediate and buffered
+  // reasons share the per-browser/site/account/experiment cap. No forced replay.
+  "welcome_skipped",
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
   "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day

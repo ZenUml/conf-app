@@ -2,7 +2,8 @@ import { exemptionCover } from './paywallEnforcement'
 import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
-import { parseWelcomePilot } from '../../src/features/liteWelcome/pilot'
+import { parseWelcomePilot, type WelcomePilot } from '../../src/features/liteWelcome/pilot'
+import type { PilotVerificationResult } from '../../src/features/liteWelcome/skipReasons'
 
 export interface WelcomeEnv {
   KV_FEATURE_FLAGS: KVNamespace
@@ -27,14 +28,15 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
   const site = siteSubdomain(fit.siteUrl)
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
-  const pilot = raw && parseWelcomePilot(JSON.parse(raw))
-  return pilot ? { site, pilot } : null
+  if (!raw) return null
+  const pilot = parseWelcomePilot(JSON.parse(raw), -Infinity)
+  if (!pilot) return 'pilot_assignment_failed' as const
+  return Date.parse(pilot.expires_at) > Date.now() ? { site, pilot } : null
 }
 
 export async function readPilot(
-  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: Awaited<ReturnType<typeof readAssignment>>,
-) {
-  if (!record) return null
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: { site: string; pilot: WelcomePilot },
+): Promise<WelcomePilot | PilotVerificationResult> {
   const { site, pilot } = record
 
   // The operational tool checks team size, page editors, prior saves and
@@ -46,12 +48,16 @@ export async function readPilot(
     env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
     readFullStatus(env.DB, fit.cloudId),
   ])
-  if (!auto || full !== 'not_installed' || exemptionCover(exemptions, site) !== 'no') return null
+  if (full === 'unknown') return 'pilot_verification_failed'
+  if (!auto) return 'pilot_first_touch_missing'
+  if (full === 'installed') return 'pilot_full_installed'
+  const exempt = exemptionCover(exemptions, site)
+  if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_exempt'
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
-  return cloud_id === fit.cloudId && source === 'first-touch'
-    && Array.isArray(products) && products.includes('lite')
-    && Date.now() - startMs >= 3 * DAY_MS ? pilot : null
+  if (cloud_id !== fit.cloudId || source !== 'first-touch' || !Array.isArray(products)
+    || !products.includes('lite') || !Number.isFinite(startMs)) return 'pilot_first_touch_ineligible'
+  return Date.now() - startMs >= 3 * DAY_MS ? pilot : 'pilot_waiting_period'
 }
 
 export function liteMember(fit: ForgeRequestContext | undefined): fit is ForgeRequestContext & {

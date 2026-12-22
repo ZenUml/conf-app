@@ -30,10 +30,11 @@ The dialog loads only the selected PNG. The gallery still renders live. To chang
 
 ## Reporting
 
-Filter the six events to Lite, production, `welcome_experiment = lite-welcome-v1`, and the real pilot cohort and dates. Use `cloud_id` and the existing account identifier together for participant counts. Only verified welcome handoffs carry the experiment and arm in the gallery. Direct visits omit both and fall outside the experiment reports. Use distinct sites for site-level outcomes. Keep the existing `macro_create_started` and `macro_create_succeeded` definitions and exclude `surface = viewer` from the create-success conversion. Count first and second distinct creators on each site with the operations data. A participant's gallery activity does not indicate diagram creation.
+Filter the welcome events to Lite, production, `welcome_experiment = lite-welcome-v1`, and the real pilot cohort and dates. Use `cloud_id` and the existing account identifier together for participant counts. Only verified welcome handoffs carry the experiment and arm in the gallery. Direct visits omit both and fall outside the experiment reports. Use distinct sites for site-level outcomes. Keep the existing `macro_create_started` and `macro_create_succeeded` definitions and exclude `surface = viewer` from the create-success conversion. Count first and second distinct creators on each site with the operations data. A participant's gallery activity does not indicate diagram creation.
 
 | Event | Meaning and properties |
 | --- | --- |
+| `welcome_skipped` | A terminal welcome gate with a fixed `reason` and the confirmed experiment and arm. See coverage and limits below. |
 | `welcome_shown` | The welcome dialog became visible. The default Mermaid tab adds no selection event. |
 | `welcome_tab_changed` | An active mouse or keyboard tab change. `welcome_tab` is `mermaid`, `drawio` or `openapi`. `welcome_selection` holds the fixed display label, such as `Preview · OpenAPI`. |
 | `welcome_gallery_clicked` | The primary gallery button was clicked. Navigation may fail, so use the next event for arrivals. |
@@ -46,3 +47,12 @@ When breaking down dismissals in Mixpanel, use `close_button_pointer` for clicks
 The two selection events share `welcome_selection` for a fixed-title breakdown. A true OpenAPI selection in the gallery refers to the Order API docs; the default sequence view adds no extra event. Page titles, URLs, diagram source and email are excluded from custom properties.
 
 Events are kept at 100% for the short pilot and use no forced session replay. As a planning bound, 150 welcome recipients with three manual tab changes each yield at most 750 dialog events at that interaction rate. A measured gallery visit can add one view and seven distinct examples. If those 150 recipients each make one measured visit and open every example, that adds up to 1,200 events. Repeat visits can increase this estimate. The site-wide Apps entry by itself generates no welcome events. Recheck actual traffic before expanding or changing this sampling policy.
+
+
+### Skip diagnostics and event volume
+
+The existing survey lookup proves an active pilot assignment. A known pilot can report a terminal gate on that visit. When an earlier banner or a failed lookup prevents confirmation, the browser keeps up to 12 recent unique reasons per browser, site and account for 14 days. A later lookup that verifies membership can send all 12 plus the current reason. A conclusive miss or expiry of the current assignment clears the queue. No confirmation means no upload. Survey priority, client GET failures and a 0 ms assignment timeout can remain unknown for people who never return.
+
+For a backfill, use `welcome_skip_backfilled` and group by `welcome_skip_occurred_at_ms`. The `welcome_arm` value comes from the confirming visit, so membership at the original time is unknown. Mixpanel's Track endpoint uses the first submission time and [accepts timestamps from the last five days](https://docs.mixpanel.com/docs/tracking-methods/sdks/javascript#importing-historical-events).
+
+The browser persists the event ID before beacon submission and marks the reason sent after acceptance. A failed marker write leaves the same ID and submission time available on retry. Browser acceptance does not prove Mixpanel ingestion. The best-effort limit is one distinct event per reason per browser, site, account and experiment. With 66 reason codes and an assumed 150 confirmed browser/account/site units, that scenario allows 9,900 distinct events. Two browsers per account would allow 19,800. New browsers, cleared storage and concurrent tabs can increase that number. There is no additional sampling, server event or forced replay.

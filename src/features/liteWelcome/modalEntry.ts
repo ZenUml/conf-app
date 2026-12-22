@@ -7,9 +7,10 @@ import { WELCOME_EXPERIMENT } from './pilot'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import { createGalleryHandoff, rememberWelcomeShown, welcomeIdentity } from './navigation'
 import { readModalExposure, saveModalExposure } from './modalExposure'
+import type { ReportWelcomeSkip } from './skipReasons'
 import { createWelcomeReplay } from './welcomeReplay'
 
-export async function mountWelcome() {
+export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) {
   const context = await getContext()
   const identity = context && welcomeIdentity(context)
   const modal = context?.extension?.modal
@@ -17,6 +18,7 @@ export async function mountWelcome() {
   if (!identity || !container || modal?.macroMode !== 'lite-welcome'
     || typeof modal.galleryPath !== 'string' || typeof modal.returnPath !== 'string'
     || typeof modal.displayKey !== 'string') {
+    reportSkip('modal_context_invalid')
     await view.close()
     return
   }
@@ -30,10 +32,17 @@ export async function mountWelcome() {
   const replay = createWelcomeReplay()
   let shownAt: number | undefined
   let interacted = false
-
+  let wasForeground = document.visibilityState === 'visible'
+  const reportUnshown = () => {
+    // Before the observer reports, a foreground document may already have painted.
+    if (shownAt === undefined && !wasForeground && document.visibilityState === 'hidden') {
+      reportSkip('modal_closed_before_shown')
+    }
+  }
   const show = () => {
     if (shownAt !== undefined) return
     shownAt = Date.now()
+    window.removeEventListener('pagehide', reportUnshown)
     rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
     void trackBeforeCommit('welcome_shown', telemetry)
@@ -93,9 +102,13 @@ export async function mountWelcome() {
   })
   const observe = () => {
     observer.disconnect()
-    if (document.visibilityState === 'visible') observer.observe(container)
+    if (document.visibilityState === 'visible') {
+      wasForeground = true
+      observer.observe(container)
+    }
   }
   document.addEventListener('visibilitychange', observe)
   observe()
+  if (shownAt === undefined) window.addEventListener('pagehide', reportUnshown, { once: true })
   void replay.observe(container)
 }

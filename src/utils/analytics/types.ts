@@ -1,5 +1,6 @@
 // src/utils/analytics/types.ts
 
+import type { WelcomeEventProperties } from "@/features/liteWelcome/events";
 import type { ProductType } from "./productType";
 import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
@@ -361,8 +362,13 @@ export type AnalyticsProperties = {
   repair_source_revision?: number;
   auto_repair_enabled?: boolean;
   repair_feature_enabled?: boolean;
-  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared' | 'user_cancelled';
+  repair_preview_source?: 'automatic' | 'hover';
+  repair_preview_close_reason?: 'close_button' | 'escape' | 'outside' | 'pointer_leave' | 'enlarge';
+  repair_review_source?: 'thumbnail' | 'bar' | 'switch';
+  repair_review_path?: 'direct' | 'preview' | 'diff' | 'both';
   repair_dismiss_reason?: 'dismiss_button';
+  error_bar_minimized?: boolean;
   paste_lines?: number;
   repair_change_count?: number;
   repair_change_index?: number;
@@ -573,6 +579,17 @@ export type AnalyticsProperties = {
   version_id?: string;
   version_number?: number;
   version_count?: number;
+  // Published macro Versions. version_number is the selected revision (the
+  // target for a write), latest_version_number is the pre-write baseline.
+  // The preview mode is absent on Undo, which runs in the parent viewer.
+  version_history_mode?: 'diagram' | 'code' | 'diff';
+  comparison_from_version?: number;
+  version_comparison_type?: 'previous' | 'custom';
+  previous_version_history_mode?: 'diagram' | 'code' | 'diff';
+  is_historical?: boolean;
+  restore_action?: 'restore' | 'undo';
+  /** New Confluence revision confirmed by a successful restore or Undo. */
+  saved_version_number?: number;
   is_retry?: boolean;
   error_category?: "syntax_error";
   lines_added?: number;
@@ -971,6 +988,19 @@ export type AnalyticsProperties = {
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
+  welcome_experiment?: WelcomeEventProperties["welcome_experiment"];
+  welcome_arm?: WelcomeEventProperties["welcome_arm"];
+  welcome_tab?: WelcomeEventProperties["welcome_tab"];
+  welcome_source?: WelcomeEventProperties["welcome_source"];
+  welcome_example?: WelcomeEventProperties["welcome_example"];
+  welcome_selection?: WelcomeEventProperties["welcome_selection"];
+  welcome_visible_ms?: number;
+  welcome_skip_backfilled?: boolean;
+  welcome_skip_occurred_at_ms?: number;
+  welcome_interacted?: boolean;
+  welcome_close_method?: WelcomeEventProperties["welcome_close_method"];
+  welcome_return_visit?: boolean;
+
   // page_editor_opened: ISO start of this account's 30-day cycle on this site.
   editor_cycle_start?: string;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from
@@ -1376,6 +1406,7 @@ export type AnalyticsProperties = {
   time_to_connect_ms?: number;
   render_ok?: boolean;
   dsl_len_delta?: number;
+  // welcome_skipped supplies the closed reason vocabulary in liteWelcome/skipReasons.ts.
   reason?:
     | string
     | AgentLinkDisconnectReason
@@ -1872,6 +1903,14 @@ export type AnalyticsProperties = {
   /** Same-page children that matched the orphan's diagram body. */
   candidate_count?: number;
   page_children_total?: number;
+  /**
+   * customcontent_orphan_observed: `live` when this load listed the page's
+   * children, `memo` when it reused this browser's earlier outcome
+   * (orphanRecoveryMemo.ts; page_children_total is then absent).
+   */
+  probe_source?: 'live' | 'memo';
+  /** customcontent_orphan_observed: Forge host content type of the macro's page (`page`, `blogpost`). */
+  host_content_type?: string;
   /** Probe exception message. */
   probe_error_message?: string;
   /** Present (true) only when the page-children listing was cut short. */

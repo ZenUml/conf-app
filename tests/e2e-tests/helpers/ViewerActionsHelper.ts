@@ -1,27 +1,20 @@
 // Helpers for viewer toolbar actions: Fullscreen, Export, Copy Code, Versions.
-// All four exist on every macro type (sequence/graph/openapi) but their
-// internals differ — Export opens an in-iframe Vue ExportModal for Sequence
-// and a DrawIO export sidebar for Graph; Versions is a console-log dump for
-// all three (the Forge versions UI is currently emit-only, no modal).
-//
 // Controls live inside the macro iframe (see src/components/Viewer/GenericViewer.vue):
 //   - header buttons "Fullscreen" and "Edit"
 //   - header "More" (⋯) menu items "Copy diagram link", "Copy page link",
-//     "Export PNG", "Versions", "Download debug info" — the staged header
+//     "Export PNG", "Version history", "Download debug info" — the staged header
 //     (2026-10) removed the bottom pill that used to hold them
 //
 // CAVEATS:
 //  - Clipboard reads require navigator.clipboard.readText() from the TOP page
 //    context. Read it on `page.evaluate`, NOT on the iframe — the iframe
 //    won't have clipboard permission.
-//  - Versions in the current build only logs to console — there's no DOM
-//    target to assert on. We listen to console messages and pattern-match.
 //  - "More" must be matched exactly: getByRole name matching is a substring
 //    match, so any other button whose name contains "more" would also match.
 
-import { Page, FrameLocator, expect, ConsoleMessage } from '@playwright/test';
+import { Page, FrameLocator, Locator, expect } from '@playwright/test';
 import { MacroPage } from '../pages/MacroPage.js';
-import { modalDialog, modalContentFrame, expectModalVisible } from './FullscreenModalHelper.js';
+import { modalContentFrame, expectModalVisible } from './FullscreenModalHelper.js';
 
 export type ViewerKind = 'sequence' | 'graph' | 'openapi';
 
@@ -151,43 +144,14 @@ export async function clickCopyCodeAndRead(page: Page, kind: ViewerKind): Promis
   });
 }
 
-/**
- * Click Versions, capture relevant console output. Returns the captured
- * console lines that match the versions log pattern.
- *
- * The current Forge versions UX is intentionally minimal — the click
- * triggers `getAndPrintContentVersions()` which logs version metadata to
- * `console.log`. Until a real versions UI ships, this is the canonical
- * verification path (matches the manual run notes in
- * docs/fullscreen-test-rerun-data.json).
- */
-export async function clickVersionsAndCaptureLogs(
-  page: Page,
-  kind: ViewerKind,
-  timeoutMs = 5_000,
-): Promise<string[]> {
-  const frame = viewerFrame(page, kind);
-  const captured: string[] = [];
-  const listener = (msg: ConsoleMessage) => {
-    const text = msg.text();
-    if (/Getting versions|Found \d+ versions?|Version \d+/i.test(text)) {
-      captured.push(text);
-    }
-  };
-  page.on('console', listener);
-  // Versions is a developer-only item (IMPACT-MAP F70): the viewer lists it
-  // when the iframe's localStorage has zenumlDebug, re-read on each menu open.
-  await frame.locator('body').evaluate(() => localStorage.setItem('zenumlDebug', 'true'));
-  try {
-    await clickMoreMenuItem(frame, 'Versions');
-    // Wait for the version-fetch + log roundtrip.
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (captured.some(l => /Found \d+ versions?/i.test(l))) break;
-      await page.waitForTimeout(250);
-    }
-  } finally {
-    page.off('console', listener);
-  }
-  return captured;
+/** Open Versions from the viewer and wait for the current version to load. */
+export async function openVersionHistory(page: Page, viewer: FrameLocator): Promise<Locator> {
+  await clickMoreMenuItem(viewer, 'Version history');
+  await expectModalVisible(page, 'fullscreen-viewer');
+  const history = modalContentFrame(page, 'fullscreen-viewer').getByTestId('version-history');
+  await expect(history).toBeVisible({ timeout: 20_000 });
+  const versions = history.getByTestId('version-list');
+  await expect(versions).toBeVisible();
+  await expect(versions.getByRole('button').first()).toBeVisible({ timeout: 20_000 });
+  return history;
 }

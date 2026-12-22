@@ -2,7 +2,7 @@
 
 产品能力 × 交互面的代码地图。用于产品设计、变更影响判断、实现定位和测试覆盖分析。每个格子是一对明确的 `(feature, interface)`。
 
-本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **79 个 Feature、48 个 Interface**（编号到 F81，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
+本轮基线：`47e2c375`，审阅日期：2026-10-27。盘点第一方入口、组件、关键依赖、Forge 模块、变体生成路径、后端产品能力、外部 MCP 和运维页面；当前登记 **81 个 Feature、50 个 Interface**（编号到 F83，F29、F46 已退役，见 [F29](#f29)、[F46](#f46)）。F78 是 2026-12-07 在基线 `7c8b15f9d` 上补登的，审阅方式见其契约；F79 同日在基线 `d8ea199e7` 上登记；F80 于 2026-12-08 在基线 `6b1e0e0d1` 上登记；F81 于 2026-12-09 在基线 `7ee2ed0e2` 上登记。
 
 这里的“接入”指该版本代码中存在可追踪的入口/调用链。它不证明某个生产租户已启用开关，也不替代实际 UI 或端到端验证。第三方 DrawIO/Studio 的内部菜单不逐项展开；记录其第一方宿主、模式、读写和边界。
 
@@ -37,6 +37,7 @@
 | Embed 的 Edit（转到选择器） | `embedding × embedded-viewer` | `render/embed-edit-document-list` |
 | Fullscreen | `fullscreen-navigation × inline-viewer` | `fullscreen/viewer-actions`、`feedback/feedback-report`、`render/openapi` |
 | More → Export PNG | `export-image × inline-viewer` | `fullscreen/viewer-actions` |
+| More → Version history | `macro-version-history × inline-viewer`、`macro-version-history × fullscreen-viewer` | `fullscreen/viewer-actions` |
 | More → Download debug info | `diagnostic-download × inline-viewer` | `viewer-preview-overflow-menu` |
 | 标题栏缩放 | `viewport-controls × inline-viewer` | 见 F23 |
 
@@ -59,7 +60,7 @@
 | FV | `fullscreen-viewer` — 全屏查看器 | macroMode=fullscreen；通用查看器与 AsyncAPI 的能力不同。 | [src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630) |
 | FE | `fullscreen-editor` — 独立全屏编辑器 | macroMode=editor；从查看器、byline 或列表进入；不拥有原生配置的全部回写能力。 | [src/forgeIndex.ts:1271](src/forgeIndex.ts#L1271) |
 | GE | `graph-editor` — DrawIO 编辑器 | ED/FE 内的嵌套 iframe；Diagram/Board 是其工作模式。 | [src/components/DrawIoExtension/ForgeGraphEditor.vue:167](src/components/DrawIoExtension/ForgeGraphEditor.vue#L167) |
-| OE | `openapi-editor` — OpenAPI / Swagger 编辑器 | 独立 React 工具栏、Swagger 编辑区及可选 AI 侧栏。 | [src/components/react/SwaggerEditor.tsx:14](src/components/react/SwaggerEditor.tsx#L14) |
+| OE | `openapi-editor` — OpenAPI / Swagger 编辑器 | 保留独立入口和 Swagger 编辑区，复用 Vue 工作区、工具栏和 AI 侧栏。 | [src/components/OpenApi/SwaggerForgeEditorShell.vue:2](src/components/OpenApi/SwaggerForgeEditorShell.vue#L2) |
 | AE | `asyncapi-editor` — AsyncAPI Studio | 独立嵌套 Studio，宿主负责加载、保存和刷新缓冲。 | [src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:49](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L49) |
 | ADV | `api-document-viewer` — API 文档查看模态框 | My API Documents 的 View，按 AsyncAPI/OpenAPI 分发；AsyncAPI 可 in-place Edit，OpenAPI 的 viewer 模式隐藏通用工具栏。 | [src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92) |
 | EV | `embedded-viewer` — 嵌入引用查看器 | 通用 Embed 引用源内容并选择其渲染器；AsyncAPI 有专用分支。 | [src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68) |
@@ -68,8 +69,8 @@
 | TG | `template-gallery` — Starter templates | 文字编辑器内的模板选择覆盖层。 | [src/components/TemplateGallery/TemplateGallery.vue:18](src/components/TemplateGallery/TemplateGallery.vue#L18) |
 | SP | `source-panel` — 只读源码面板 | 通用查看器的独立源码面板；与可编辑源代码区分开。 | [src/components/Viewer/ViewSourcePanel.vue:1](src/components/Viewer/ViewSourcePanel.vue#L1) |
 | SEP | `syntax-error-panel` — 语法诊断面板 | 错误展示、修复入口与异种 DSL 提示所在区域。 | [src/components/SyntaxErrorBox.vue:29](src/components/SyntaxErrorBox.vue#L29) |
-| ACP | `ai-chat-panel` — AI Chat 侧栏 | Vue/React 两个宿主实现；与 Diagramly Aide 分开。 | [src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243) |
-| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 只读双栏源码差异、逐处定位与整份修复应用。 | [src/components/CodeDiff/CodeDiff.vue:7](src/components/CodeDiff/CodeDiff.vue#L7) |
+| ACP | `ai-chat-panel` — AI Chat 侧栏 | 文字图表和 OpenAPI 共用 Vue 侧栏；与 Diagramly Aide 分开。 | [src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243) |
+| ARD | `ai-repair-dialog` — AI Repair 审阅框 | 在修复预览与双栏源码差异之间切换，逐处定位并应用整份修复。 | [src/components/CodeDiff/CodeDiff.vue:7](src/components/CodeDiff/CodeDiff.vue#L7) |
 | EX | `export-workspace` — PNG 导出工作区 | 预览、背景、标注、水印、下载与剪贴板。 | [src/components/ExportModal/ExportWorkspace.vue:2](src/components/ExportModal/ExportWorkspace.vue#L2) |
 | CMD | `connect-mcp-dialog` — Connect MCP 设置框 | 复制 MCP 接入命令、URL 和带上下文的 prompt。 | [src/components/AgentLink/ConnectMcpDialog.vue:1](src/components/AgentLink/ConnectMcpDialog.vue#L1) |
 | RC | `fullscreen-recovery` — Fullscreen 恢复申请界面 | 申请、开启临时访问、剩余期限与后续请求；嵌套于 FV 的 RecoveryHost 或 PU 的 fullscreen_request 视图，Lite 独立策略。 | [src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1) |
@@ -90,6 +91,8 @@
 | BA | `byline-activation` — View as diagram 弹窗 | 读取预制图表、接受、再编辑与分享。 | [src/components/Byline/BylineActivationDialog.vue:74](src/components/Byline/BylineActivationDialog.vue#L74) |
 | AA | `aide` — Diagramly Aide | byline 的独立问答聊天窗口。 | [src/routes/aiAide.ts:8](src/routes/aiAide.ts#L8) |
 | PB | `page-banner` — 共享 Page banner | Paywall、CSAT、未放置提醒、What’s new 与定向调查的优先级宿主。 | [src/routes/pageBanner.ts:61](src/routes/pageBanner.ts#L61) |
+| WD | `welcome-dialog` — Lite 欢迎弹窗 | 页面宿主根据试点准入，只读示例手动切换。 | [host.ts](src/features/liteWelcome/host.ts) |
+| DG | `diagram-gallery` — Lite 示例图库 | Confluence Apps 全局页，查看和放大只读英文示例。 | [manifest.yml](manifest.yml) |
 | UB | `unplaced-banner` — 未放置图表 Banner | 独立的 Forge banner 模块，由页面属性触发。 | [manifest.yml:492](manifest.yml#L492) |
 | DA | `admin-demo` — Diagramly Admin | 空间演示页 enrollment；CI 与本地 wizard 存在生成差异。 | [src/components/Admin/CreateDemoPage.vue:3](src/components/Admin/CreateDemoPage.vue#L3) |
 | OA | `analytics-console` — 运维 Analytics 页面 | 构建出的 analytics.html；未找到 Forge 菜单接入，部署访问权限待另验。 | [src/components/Analytics/AnalyticsDashboard.vue:20](src/components/Analytics/AnalyticsDashboard.vue#L20) |
@@ -191,43 +194,45 @@
 | [F77 渲染器资源空闲预取](#f77) | A | · | · | · | · | · | · | · |
 | [F80 Lite licence 失效提示](#f80) | G | · | · | · | · | · | · | · |
 | [F81 从链接定位到图](#f81) | G | · | · | · | · | · | · | · |
+| [F83 宏版本历史](#f83) | ↗ | G | · | · | · | · | · | · |
 
 ## 矩阵 C · Dashboard、Get Started、页面与管理入口
 
-| Feature | DB • dashboard | GS • get-started | AD • api-dashboard | PU • plan-usage | DL • diagram-locations | RF • request-full | HF • home-feed | BD • byline-diagrams | BA • byline-activation | AA • aide | PB • page-banner | UB • unplaced-banner | DA • admin-demo |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [F01 创建宏内容](#f01) | · | · | ↗ | · | · | · | · | ↗ | ● | · | · | · | · |
-| [F02 编辑宏内容](#f02) | · | · | ↗ | · | · | · | · | · | ↗ | · | · | · | · |
-| [F19 API 规范编辑](#f19) | · | · | ↗ | · | · | · | · | · | · | · | · | · | · |
-| [F22 宏内容渲染](#f22) | · | · | · | · | · | · | · | · | ● | · | · | · | · |
-| [F28 查看与复制源码](#f28) | · | · | · | · | · | · | · | G | · | · | · | · | · |
-| [F30 宏内容、页面与放置链接](#f30) | · | · | ↗ | · | ↗ | · | ↗ | ● | G | · | G | G | · |
-| [F32 粘贴创建与引用宏](#f32) | · | · | · | · | · | · | · | ↗ | ↗ | · | ↗ | ↗ | · |
-| [F33 临时富分享预览](#f33) | · | · | · | · | · | · | · | · | G | · | · | · | · |
-| [F42 加载失败与重试](#f42) | · | · | ● | · | ● | · | · | ● | · | · | · | · | · |
-| [F47 宏内容清单、搜索与打开](#f47) | G | · | ● | · | ● | · | ● | ● | · | · | · | · | · |
-| [F48 归档 API 文档](#f48) | · | · | ● | · | · | · | · | · | · | · | · | · | · |
-| [F49 已保存但未放置的宏内容](#f49) | · | · | · | · | · | · | · | G | · | · | G | G | · |
-| [F50 接受预制图表](#f50) | · | · | · | · | · | · | · | · | ● | · | · | · | · |
-| [F51 入门教程与资源](#f51) | ● | ● | · | · | · | · | ● | · | · | · | · | · | · |
-| [F52 站点与空间用量](#f52) | G | · | · | ● | · | · | · | · | · | · | ↗ | · | · |
-| [F53 宏内容所在页面盘点](#f53) | G | · | · | ↗ | ● | · | · | · | · | · | · | · | · |
-| [F54 用量提示与付费引导](#f54) | · | · | · | ● | · | · | · | · | · | · | G | · | · |
-| [F55 Full 升级入口](#f55) | G | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · |
-| [F56 向管理员请求 Full](#f56) | G | · | · | ↗ | · | ● | · | · | · | · | · | · | · |
-| [F57 Fullscreen 访问恢复](#f57) | · | · | · | G | · | G | · | · | · | · | · | · | · |
-| [F58 空间 Bundle 购买](#f58) | G | · | · | · | · | · | · | · | · | · | G | · | · |
-| [F59 反馈报告](#f59) | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · | · | · | G |
-| [F60 满意度调查](#f60) | · | · | · | · | · | · | · | · | · | · | G | · | · |
-| [F61 定向调查](#f61) | · | · | · | · | · | · | · | · | · | · | G | · | · |
-| [F62 产品更新发现](#f62) | · | · | · | · | · | · | · | · | · | · | G | · | · |
-| [F63 Diagramly Aide 问答](#f63) | · | · | · | · | · | · | · | · | · | ● | · | · | · |
-| [F64 外部 MCP 接入设置](#f64) | G | · | · | · | · | · | G | · | · | · | · | · | · |
-| [F69 空间演示页 enrollment](#f69) | · | · | · | · | · | · | · | · | · | · | · | · | G |
-| [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · |
-| [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · |
-| [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · |
-| [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · |
+| Feature | DB • dashboard | GS • get-started | AD • api-dashboard | PU • plan-usage | DL • diagram-locations | RF • request-full | HF • home-feed | BD • byline-diagrams | BA • byline-activation | AA • aide | PB • page-banner | UB • unplaced-banner | DA • admin-demo | WD • welcome-dialog | DG • diagram-gallery |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [F01 创建宏内容](#f01) | · | · | ↗ | · | · | · | · | ↗ | ● | · | · | · | · | · | · |
+| [F02 编辑宏内容](#f02) | · | · | ↗ | · | · | · | · | · | ↗ | · | · | · | · | · | · |
+| [F19 API 规范编辑](#f19) | · | · | ↗ | · | · | · | · | · | · | · | · | · | · | · | · |
+| [F22 宏内容渲染](#f22) | · | · | · | · | · | · | · | · | ● | · | · | · | · | · | · |
+| [F28 查看与复制源码](#f28) | · | · | · | · | · | · | · | G | · | · | · | · | · | · | · |
+| [F30 宏内容、页面与放置链接](#f30) | · | · | ↗ | · | ↗ | · | ↗ | ● | G | · | G | G | · | · | · |
+| [F32 粘贴创建与引用宏](#f32) | · | · | · | · | · | · | · | ↗ | ↗ | · | ↗ | ↗ | · | · | · |
+| [F33 临时富分享预览](#f33) | · | · | · | · | · | · | · | · | G | · | · | · | · | · | · |
+| [F42 加载失败与重试](#f42) | · | · | ● | · | ● | · | · | ● | · | · | · | · | · | · | · |
+| [F47 宏内容清单、搜索与打开](#f47) | G | · | ● | · | ● | · | ● | ● | · | · | · | · | · | · | · |
+| [F48 归档 API 文档](#f48) | · | · | ● | · | · | · | · | · | · | · | · | · | · | · | · |
+| [F49 已保存但未放置的宏内容](#f49) | · | · | · | · | · | · | · | G | · | · | G | G | · | · | · |
+| [F50 接受预制图表](#f50) | · | · | · | · | · | · | · | · | ● | · | · | · | · | · | · |
+| [F51 入门教程与资源](#f51) | ● | ● | · | · | · | · | ● | · | · | · | · | · | · | · | · |
+| [F52 站点与空间用量](#f52) | G | · | · | ● | · | · | · | · | · | · | ↗ | · | · | · | · |
+| [F53 宏内容所在页面盘点](#f53) | G | · | · | ↗ | ● | · | · | · | · | · | · | · | · | · | · |
+| [F54 用量提示与付费引导](#f54) | · | · | · | ● | · | · | · | · | · | · | G | · | · | · | · |
+| [F55 Full 升级入口](#f55) | G | · | · | ↗ | · | ↗ | · | · | · | · | ↗ | · | · | · | · |
+| [F56 向管理员请求 Full](#f56) | G | · | · | ↗ | · | ● | · | · | · | · | · | · | · | · | · |
+| [F57 Fullscreen 访问恢复](#f57) | · | · | · | G | · | G | · | · | · | · | · | · | · | · | · |
+| [F58 空间 Bundle 购买](#f58) | G | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F59 反馈报告](#f59) | ↗ | ↗ | ↗ | ↗ | · | · | · | · | · | · | · | · | G | · | · |
+| [F60 满意度调查](#f60) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F61 定向调查](#f61) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F62 产品更新发现](#f62) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F63 Diagramly Aide 问答](#f63) | · | · | · | · | · | · | · | · | · | ● | · | · | · | · | · |
+| [F64 外部 MCP 接入设置](#f64) | G | · | · | · | · | · | G | · | · | · | · | · | · | · | · |
+| [F69 空间演示页 enrollment](#f69) | · | · | · | · | · | · | · | · | · | · | · | · | G | · | · |
+| [F71 宏内容独立查看与全屏导航](#f71) | · | · | ↗ | · | · | · | · | ↗ | · | · | · | · | · | · | · |
+| [F75 应用首次出现上报](#f75) | · | · | · | · | · | · | · | · | · | · | A | · | · | · | · |
+| [F77 渲染器资源空闲预取](#f77) | · | · | · | · | · | · | · | · | · | · | G | · | · | · | · |
+| [F79 入口曝光上报](#f79) | A | A | A | · | · | · | A | · | · | · | · | · | · | · | · |
+| [F82 Lite 欢迎与示例图库](#f82) | · | · | · | · | · | · | · | · | · | · | G | · | · | G | ● |
 
 ## 矩阵 D · 专用工作区、反馈与 Agent
 
@@ -297,13 +302,11 @@
 
 **契约与边界**：普通内联查看器 Edit 打开 macroMode=editor。通用全屏查看器没有普通 Edit 按钮；AsyncAPI Dashboard 的 View 模态框有自己的 in-place Edit，AsyncAPI fullscreen 则没有它。引用重定向属于 embedding；源内容编辑属于本功能。 page-editor-preview 的仅 isEditing 分支也可能保留内联 Edit 接线；这属于源码条件关系，宿主预览中的真实交互还需 UI 验证。通用 Embed 的 Edit 接到引用选择器，见 F31；不将这个入口登记为已实现的源正文编辑。 byline-activation 的 Edit diagram：保存失败时不进入完成页（此前显示 "Your diagram is ready" 而链接为空），见 F50。**验证状态（本 PR）**：单元测试覆盖；UI 未验证（需要预制图表加保存失败）。
 
-**四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较，标题和展示类型各计一次。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 复核、切换标签或返回都保留编辑。用户可在[确认框](src/features/diffViewer/DiscardDialog.vue)取消、放弃当前类型或放弃整份文档的改动。[放弃](src/components/Header/Header.vue#L278)只更新编辑器和草稿，发布沿用原流程。Graph、OpenAPI、AsyncAPI Studio、Embed 使用独立宿主。
+**四种 DSL 的改动复核** 适用于共享 [Header](src/components/Header/Header.vue#L5) 的编辑器。Sequence、Mermaid、PlantUML 和 Markdown 分别与文档上次保存的同一字段比较。标题变化单独显示一行，Document Type 变化不计入差异。无净变化时显示 `No changes`。通过 [Review](src/features/diffViewer/DocumentChanges.vue) 打开居中弹窗，左右对照源码。单类型不显示标签，多类型初次打开时只显示有改动的图类型，标签沿用编辑器配色。需要纵向滚动的源码对照在右侧显示变更滚动条，每处变更标记可直接跳转到对应行，滑块带动左右两栏同步滚动。内容完整可见时隐藏滚动条。连续增删或替换共用一个 Revert 按钮，点击或拖选行后只撤销选中的改动行，跳过未变行。每次撤销后弹窗立即重新对齐行、重算剩余改动块和右侧标记。归零的标签保留并显示 0，不计入仍有改动的图数。可跨图连续撤销，无逐项重做。确认前编辑器和草稿保持原状，Discard changes… 暂时禁用。Confirm changes 一次写回，当前图归零则回到编辑器，否则继续复核。Esc 先清除选区，无选区时与 × 一样关闭并放弃未确认的撤销。Discard changes… 默认只取消正在查看的图，用户可改选所有图并确认。发布仍在编辑器中进行。Graph、AsyncAPI Studio、Embed 使用独立宿主。
 
-**OpenAPI 单文档复核** 由独立的 [React Header](src/components/react/Header.tsx) 接入[同一复核界面](src/features/diffViewer/OpenApiDocumentChanges.tsx)。比较当前 YAML 或 JSON 与上次保存的原文。连续改动计为一处，源码中的 `info.title` 同步到标题时只计一次。返回编辑器和取消放弃均保留内容。确认放弃后，源码、标题和预览恢复至上次保存的状态，清除本次编辑的草稿，不发布。新建文档和加载失败时不提供放弃操作。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
+**OpenAPI 单文档复核** 通过[共享工具栏](src/components/Header/Header.vue#L8)接入[变更复核](src/features/diffViewer/DocumentChanges.vue)。比较当前 YAML 或 JSON 与上次保存的原文。源码中的 `info.title` 同步到标题时只计一次。单文档无类型标签，支持同样的按块撤销、选行撤销、即时重算差异和计数、统一确认、右侧变更滚动条和独立的取消确认。关闭复核前未确认的撤销选择不会写入源码或草稿。Lite、Full、Diagramly 和 AsyncAPI 四个变体中的 OpenAPI 宏共用该逻辑。AsyncAPI Studio 不在此范围。
 
-**单处撤销** 适用于以上四种 DSL 及 OpenAPI。悬停任一侧的连续改动块或键盘聚焦时，在右侧首行显示 Undo。撤销一处后留在复核页，可恢复刚撤销的一处，其他块和标签不变。恢复最后一处后回到无改动的编辑器。无法精确对齐、待同步、保存中或本地草稿未就绪时禁止单处撤销。草稿写入失败保留当前编辑。
-
-[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供单标签、多标签、连续多行、无改动、文档属性和长源码示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。
+[Storybook](src/features/diffViewer/DocumentChanges.stories.ts) 提供复核示例。以下矩阵记录 Confluence 内的验收范围，桌面视口为 1440×900 和 1728×1117。NOT RUN 表示尚未完成现场验证。
 
 | 交互面 | Lite | Full | Diagramly | AsyncAPI | DSL |
 | --- | --- | --- | --- | --- | --- |
@@ -311,9 +314,9 @@
 | editing × fullscreen-editor | NOT RUN | NOT RUN | NOT RUN | N/A | Sequence、Mermaid、PlantUML、Markdown |
 | editing × openapi-editor | NOT RUN | NOT RUN | NOT RUN | NOT RUN | OpenAPI 单文档 |
 
-[sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 只声明 `editing × fullscreen-editor`。它断言 Sequence 单标签的初始状态、复核、返回、取消和确认恢复。原生编辑器、多标签、文档属性、草稿重开、无写请求和其余三种 DSL 仍缺少对应的现场断言。
+[sequence-edit:7](tests/e2e-tests/tests/fullscreen/sequence-edit.spec.ts) 声明 `editing × fullscreen-editor`，覆盖 Sequence 单类型对照、整块及单行与拖选撤销、取消范围、长文档标记跳转和双栏同步滚动，以及短文档隐藏变更滚动条。原生编辑器、文档属性、草稿重开和其余 DSL 仍需对应现场验证。
 
-[openapi-edit:5](tests/e2e-tests/tests/fullscreen/openapi-edit.spec.ts) 覆盖单文档源码比较、返回、保留、确认放弃、撤销后原文及对应草稿状态。矩阵仅记录正式 Confluence 用例的执行情况。[OpenAPI Storybook](src/components/react/SwaggerEditor.stories.ts) 可独立复核 YAML、JSON 和新建状态。
+[openapi-edit:5](tests/e2e-tests/tests/fullscreen/openapi-edit.spec.ts) 覆盖单文档源码比较、整块及单行与拖选撤销、无类型标签、草稿保留、长文档标记跳转和双栏同步滚动。矩阵仅记录正式 Confluence 用例的执行情况。[OpenAPI Storybook](src/components/OpenApi/SwaggerEditor.stories.ts) 可独立复核 YAML、JSON 和新建状态。
 
 **页面编辑权限（#1604）**：编辑已有宏内容只对能编辑宿主页面的人开放。概念只有一个：`src/features/titleDraft/canEdit.ts` 的页面编辑权限，三态 yes／no／unknown，问的是宿主页面（或博客文章）的 id，不是宏内容自己的 id。
 - `inline-viewer`：每次页面加载问一次（有缓存的 yes 也问，同步间隔内也问）；同一页面的多个宏、后台同步和 Connect MCP 按钮测试共用这一次请求（Web Lock + 本次加载的答案，`zenuml.canEditPage:` 前缀）。Edit（行内与 More 里的）、内联改名和同步状态都跟随这一次的答案：上次加载缓存的 yes 先立即显示 Edit，再跟随新答案；新答案 no 时 Edit 与改名在同一视图里消失并替换缓存的 yes；无 accountId（匿名）时不显示；检查失败（unknown）照常显示。没有缓存时 Edit 最多等 1.5 秒；之后显示，但答案未返回时点击 Edit 或改名会等答案：yes 或检查失败打开，no 移除按钮并显示 "You don't have permission to edit this page…"，读者不会因答案未返回而打开编辑器。
@@ -332,7 +335,11 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`inline-viewer` A；`fullscreen-viewer` A；`external-agent` G。
 
+
+文字图表和 OpenAPI 在点击 Publish 时记录[标题和源码](src/components/Header/Header.vue#L249)，[保存期间锁定输入](src/components/Workspace.vue#L3)，失败时解除锁定。[图表保存与重试](src/forgeIndex.ts#L1606)和 [OpenAPI 保存](src/forge-swagger-editor.ts#L109)使用点击时的内容。随后到达的修改保留为草稿，见 F11、F12。
 **契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
+
+**New Customers 看板采集**：正文成功创建或更新，以及作者后台同步实际写入后，异步记录 D1 事件。Embed 选择已有文档时，以宏配置提交成功计一次保存。该记录使用独立的 Forge Remote 批次接口。保存流程和 Mixpanel 事件照常执行。现场验证见 PR。
 
 本地优先（ADR-0013 发布 3，`editor`、`fullscreen-editor`、`graph-editor` 及其 `inline-viewer`/`fullscreen-viewer`；受 Forge 开关 `local-first-sync-enabled` 控制，关闭时等于发布 2；读取带标记宏和同步已存在副本的代码不受开关控制，决定见 ADR-0013 5.8）：
 - 写正文的短暂失败（裸 `Not Found` + 宿主页不可达、429、5xx、网络失败、bridge 超时）静默重试 3 次（2/4/8 s，约 15 s），只显示 `Publishing…`；4xx 校验错误不重试。
@@ -361,7 +368,7 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●。
 
-**契约与边界**：保留每种类型的源缓冲及类型偏好；显式请求类型优先。Graph、OpenAPI 和 AsyncAPI 使用独立编辑壳，不是这组标签的同义项。
+**契约与边界**：保留每种类型的源缓冲及类型偏好；显式请求类型优先。OpenAPI 共用工作区，但保留独立入口并隐藏类型标签和模板。Graph 和 AsyncAPI 使用各自的编辑器。
 
 **代码证据**：[src/model/Diagram/DiagramTypeConfig.ts:115](src/model/Diagram/DiagramTypeConfig.ts#L115)；[src/components/Header/Header.vue:144](src/components/Header/Header.vue#L144)；[src/components/Header/Header.vue:349](src/components/Header/Header.vue#L349)。
 
@@ -383,9 +390,9 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●；`openapi-editor` ●。
 
-**契约与边界**：文字编辑器和 Swagger 左下角的箭头可收起和恢复源码。错误栏最小化时，箭头位于红色警告按钮上方。Swagger 单独记住当前编辑器和 AI Chat 的代码可见性，切换时保留同一个编辑器实例。布局状态不改变持久化图表正文。**验证状态**：Diagramly 开发环境实测新建和编辑已有 OpenAPI 宏的源码收起、恢复及与警告按钮的布局。AI Chat 独立状态由组件测试覆盖。
+**契约与边界**：文字编辑器和 Swagger 左下角的箭头可收起和恢复源码。错误栏最小化时，箭头位于红色警告按钮上方。打开 AI Chat 时隐藏 Swagger 源码，关闭后恢复之前的可见性，保留同一个编辑器实例。布局状态不改变持久化图表正文。**验证状态**：Diagramly 开发环境实测新建和编辑已有 OpenAPI 宏的源码收起、恢复及与警告按钮的布局。AI Chat 独立状态由组件测试覆盖。
 
-**布局证据**：[src/components/Workspace.vue:526](src/components/Workspace.vue#L526)、[src/components/react/SwaggerEditor.tsx:49](src/components/react/SwaggerEditor.tsx#L49)、[src/components/react/SwaggerEditor.tsx:168](src/components/react/SwaggerEditor.tsx#L168)。
+**布局证据**：[src/components/Workspace.vue:123](src/components/Workspace.vue#L123)、[src/components/Workspace.vue:332](src/components/Workspace.vue#L332)、[src/components/Workspace.vue:351](src/components/Workspace.vue#L351)、[src/components/OpenApi/SwaggerPane.vue:43](src/components/OpenApi/SwaggerPane.vue#L43)。
 
 **代码证据**：[src/components/Workspace.vue:35](src/components/Workspace.vue#L35)；[src/components/Workspace.vue:101](src/components/Workspace.vue#L101)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/Workspace.vue:215](src/components/Workspace.vue#L215)。
 
@@ -407,9 +414,9 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`graph-editor` G；`openapi-editor` G。
 
-**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。并非所有格式都使用同一标题输入组件。
+**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。改标题时仅替换对应源码，保留 YAML 注释和 JSON 格式。无法安全写回时提示并保留原文。并非所有格式都使用同一标题输入组件。
 
-**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:182](src/components/Header/Header.vue#L182)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/react/Header.tsx:218](src/components/react/Header.tsx#L218)；[src/components/react/OpenApiTitleInput.tsx:49](src/components/react/OpenApiTitleInput.tsx#L49)。
+**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:182](src/components/Header/Header.vue#L182)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/OpenApi/OpenApiTitle.vue:44](src/components/OpenApi/OpenApiTitle.vue#L44)；[src/utils/openapi/updateOpenApiTitle.ts:175](src/utils/openapi/updateOpenApiTitle.ts#L175)。
 
 <a id="f10"></a>
 ### F10 · 查看器内重命名 — `inline-rename`
@@ -431,9 +438,9 @@
 
 **交互面**：`editor` A；`fullscreen-editor` A；`graph-editor` A；`openapi-editor` A；`embed-picker` A。
 
-**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定的 draftStore；发布成功后清除；不再按 30 天过期删除（ADR-0013 P5：草稿可能是唯一副本，被付费墙挡住的作者到不了 Publish）。键盘输入时草稿写不进去，编辑器提示一次（P3；开关打开时为 ADR-0013 5.9 P3b 的持续提示 "This browser isn't keeping a backup"，Publish / Copy code / Dismiss；开关关闭时不提示）。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
+**契约与边界**：文字/Graph/OpenAPI 使用按 cloud 等身份限定的 draftStore；发布成功后清除已提交的草稿。文字图表和 OpenAPI 在关闭前同步保存晚到的修改，标记为 editedDuringPublish。草稿不再按 30 天过期删除（ADR-0013 P5：草稿可能是唯一副本，被付费墙挡住的作者到不了 Publish）。键盘输入时草稿写不进去，编辑器提示一次（P3；开关打开时为 ADR-0013 5.9 P3b 的持续提示 "This browser isn't keeping a backup"，Publish / Copy code / Dismiss；开关关闭时不提示）。草稿记录基线版本（`baseVersion`）；打开编辑器时只丢弃与已加载内容相同的草稿，不再因为“比已保存版本旧”而删除；基线早于当前版本时标记冲突，保留并通过恢复横幅提供（ADR-0013 G2）。Publish 后未同步的本地副本不是 draftStore 草稿，存在 `zenuml.sync.*`，永不过期（P5），包括被付费墙挡住的作者。Graph 的 Diagram/Board 分别保存。通用 Embed 只看到关闭时保存选中 ID；AsyncAPI 单一 localStorage document 缓冲不属于这套草稿恢复契约。
 
-**代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:420](src/components/Header/Header.vue#L420)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:115](src/components/DrawIoExtension/ForgeGraphEditor.vue#L115)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
+**代码证据**：[src/utils/draftStore.ts:17](src/utils/draftStore.ts#L17)；[src/utils/draftStore.ts:65](src/utils/draftStore.ts#L65)；[src/components/Header/Header.vue:420](src/components/Header/Header.vue#L420)；[src/components/Header/Header.vue:736](src/components/Header/Header.vue#L736)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:115](src/components/DrawIoExtension/ForgeGraphEditor.vue#L115)；[src/components/DocumentList/DocumentList.vue:212](src/components/DocumentList/DocumentList.vue#L212)。
 
 <a id="f12"></a>
 ### F12 · 恢复未发布草稿 — `draft-recovery`
@@ -442,9 +449,9 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`graph-editor` G；`openapi-editor` G。
 
-**契约与边界**：恢复提示保留 Not now 的草稿；Graph 要将模式对应草稿恢复到 iframe。冲突草稿（`local-first-sync-enabled` 打开时）用 ADR-0013 5.9 C2 的提示：按钮 Use my changes（= Restore）/ Keep published（= Discard）/ Not now，事件同普通横幅（带 `is_conflict`）；普通草稿仍是 Restore / Discard / Not now。不能把 Embed 的一次本地保存或 Studio 的共享缓冲记为完整重开恢复。
+**契约与边界**：恢复提示保留 Not now 的草稿；Graph 要将模式对应草稿恢复到 iframe。冲突草稿（`local-first-sync-enabled` 打开时）用 ADR-0013 5.9 C2 的提示：按钮 Use my changes（= Restore）/ Keep published（= Discard）/ Not now，事件同普通横幅（带 `is_conflict`）；普通草稿仍是 Restore / Discard / Not now。不能把 Embed 的一次本地保存或 Studio 的共享缓冲记为完整重开恢复。 文字图表和 OpenAPI 的发布中修改只要与已保存内容不同，即使草稿时间早于服务器写入时间，也可在重开后恢复。
 
-**代码证据**：[src/utils/restoreDraftBanner.ts:76](src/utils/restoreDraftBanner.ts#L76)；[src/components/Header/Header.vue:444](src/components/Header/Header.vue#L444)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:379](src/components/DrawIoExtension/ForgeGraphEditor.vue#L379)。
+**代码证据**：[src/utils/restoreDraftBanner.ts:76](src/utils/restoreDraftBanner.ts#L76)；[src/components/Header/Header.vue:444](src/components/Header/Header.vue#L444)；[src/components/Header/Header.vue:635](src/components/Header/Header.vue#L635)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:379](src/components/DrawIoExtension/ForgeGraphEditor.vue#L379)。
 
 <a id="f13"></a>
 ### F13 · 关闭保护与刷盘 — `close-protection`
@@ -457,7 +464,7 @@
 
 **契约与边界**：文字/Swagger 在宿主关闭链路刷盘并记录结果。文字 Header 没有可见 Exit 按钮；没有调用方的 "All changes will be lost!" / "Discard Changes" 对话框（原 `src/utils/modalService.ts`）已删除，`tests/unit/noDiscardChangesDialog.spec.ts` 防止它回来（ADR-0013 P3：关闭只保留草稿，不让作者丢弃工作）。Graph/Embed 的关闭保护按各自 bridge 流程判断。
 
-**代码证据**：[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1)；[src/components/Header/Header.vue:453](src/components/Header/Header.vue#L453)；[src/forgeIndex.ts:1585](src/forgeIndex.ts#L1585)；[src/components/react/Header.tsx:98](src/components/react/Header.tsx#L98)；[src/components/DocumentList/DocumentList.vue:205](src/components/DocumentList/DocumentList.vue#L205)。
+**代码证据**：[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1)；[src/components/Header/Header.vue:453](src/components/Header/Header.vue#L453)；[src/forgeIndex.ts:1585](src/forgeIndex.ts#L1585)；[src/components/Header/Header.vue:698](src/components/Header/Header.vue#L698)；[src/components/DocumentList/DocumentList.vue:205](src/components/DocumentList/DocumentList.vue#L205)。
 
 <a id="f14"></a>
 ### F14 · 语法诊断 — `syntax-validation`
@@ -466,7 +473,7 @@
 
 **交互面**：`editor` ●；`fullscreen-editor` ●；`openapi-editor` ●；`syntax-error-panel` ●；`external-agent` G。
 
-**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认展开，最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：Diagramly 开发环境观察到 Mermaid 和 OpenAPI 最小化效果，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
+**契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认显示行号和摘要，点击可展开完整错误。最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：新版 Mermaid 摘要和最小化已在 Storybook 观察，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
 
 **代码证据**：[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/SyntaxErrorBox.vue:40](src/components/SyntaxErrorBox.vue#L40)；[functions/agent-link/parseDsl.ts:13](functions/agent-link/parseDsl.ts#L13)；[functions/agent-link/parseDsl.ts:69](functions/agent-link/parseDsl.ts#L69)。
 
@@ -488,11 +495,11 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`syntax-error-panel` ↗；`ai-repair-dialog` ●。
 
-**契约与边界**：ZenUML、Mermaid、PlantUML 和 OpenAPI 共用 `ai-repair-enabled`。错误持续后可以手动请求。粘贴至少 10 行或 500 个字符且自动修复偏好开启时，当前版本最多自动请求一次。偏好默认开启，可在 Help 旁的设置里关闭。请求会向现有修复服务发送当前源码和错误。错误栏直接启动修复，AI Chat 仍有独立入口。Graph、Markdown 和 AsyncAPI Studio 不接入。
+**契约与边界**：ZenUML、Mermaid、PlantUML 和 OpenAPI 共用 `ai-repair-enabled`。错误持续后可以手动请求。粘贴至少 10 行或 500 个字符且自动修复偏好开启时，当前版本最多自动请求一次。偏好默认开启，在展开的错误栏切换 Auto repair。最小化时隐藏空闲操作，保留修复进度、结果和撤销。Cancel 只取消本次请求。请求会向现有修复服务发送当前源码和错误。错误栏直接启动修复，AI Chat 仍有独立入口。Graph、Markdown 和 AsyncAPI Studio 不接入。 OpenAPI 应用修复后[重新计算 Ace 高度和可见行](src/utils/openapi/editorSource.ts#L43)。如果读者已滚离光标位置，且调整后光标仍在屏外，保留当前阅读位置。
 
-候选通过校验并渲染后展示预览。用户可忽略、查看双栏源码差异或明确应用。应用后可撤销，发布另行操作。继续编辑、切换图表类型或更换文档会丢弃过期结果。**验证状态**：Diagramly 开发环境观察到 Mermaid 与 OpenAPI 候选和差异。编辑冲突与迟到响应由单元测试覆盖。未在各变体实测所有图种。
+失败后可点 Retry 重试，或点 Dismiss 恢复原有 AI Repair 入口，最小化时仅保留错误图标。同一次粘贴不会再次自动请求。关闭失败提示单独记录为 `ai_repair_failure_dismissed`。候选校验和渲染成功后，在错误栏上方展示缩略图，保留主图。自动提醒持续显示，关闭后悬停 Preview 可临时查看小图，点击 Preview 直接打开大图。放大预览和双栏差异可双向切换。双栏右侧标记各处改动，短代码的标记与行对齐，长代码支持点击定位和拖动滚动。关闭保留建议，Dismiss 放弃建议，Apply fix 才写回。应用后可撤销，发布另行操作。继续编辑、切换图表类型或更换文档会丢弃过期结果。**验证状态**：Storybook 已验证 Mermaid 和 Sequence 缩略图、放大和双向切换。Diagramly 开发隧道实测已有 Sequence 宏的手动修复、十行粘贴自动修复、最小化、应用和撤销。Mixpanel 开发事件已核对会话关联。单元测试覆盖提醒保留、悬停、点击入口、编辑冲突和迟到响应。其他图种及 Staging 仍需实测。
 
-**代码证据**：[src/components/Editor/Editor.vue:84](src/components/Editor/Editor.vue#L84)、[src/forge-swagger-editor.ts:444](src/forge-swagger-editor.ts#L444)、[src/features/autoRepair/session.ts:128](src/features/autoRepair/session.ts#L128)、[src/features/autoRepair/RepairSuggestion.vue:6](src/features/autoRepair/RepairSuggestion.vue#L6)、[src/components/SyntaxErrorBox.vue:32](src/components/SyntaxErrorBox.vue#L32)。
+**代码证据**：[src/components/Editor/Editor.vue:84](src/components/Editor/Editor.vue#L84)、[src/forge-swagger-editor.ts:444](src/forge-swagger-editor.ts#L444)、[src/features/autoRepair/session.ts:128](src/features/autoRepair/session.ts#L128)、[src/features/autoRepair/RepairSuggestion.vue:21](src/features/autoRepair/RepairSuggestion.vue#L21)、[src/components/CodeDiff/CodeDiff.vue:29](src/components/CodeDiff/CodeDiff.vue#L29)、[src/components/SyntaxErrorBox.vue:32](src/components/SyntaxErrorBox.vue#L32)。
 
 <a id="f17"></a>
 ### F17 · AI 修改宏内容 — `ai-chat`
@@ -501,9 +508,9 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`openapi-editor` G；`ai-chat-panel` ●。
 
-**契约与边界**：Vue 文字编辑器和 React OpenAPI 编辑器分别接线；支持 ZenUML/Mermaid/PlantUML/OpenAPI。绑定远端 Diagramly 文档、轮询、取消、超时和错误处理，与普通 Publish 分开；开关代码存在不代表某租户已开启。 应用失败时显示固定文案 "AI Chat couldn't make this change. Try again."，不显示原始报错；遥测只记分类后的 failure_phase / failure_reason（原有测试禁止把原始报错写进事件）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要 AI Chat 失败）。
+**契约与边界**：文字编辑器和 OpenAPI 共用 Vue 工作区和 AI Chat 侧栏；支持 ZenUML/Mermaid/PlantUML/OpenAPI。绑定远端 Diagramly 文档、轮询、取消、超时和错误处理，与普通 Publish 分开；开关代码存在不代表某租户已开启。 应用失败时显示固定文案 "AI Chat couldn't make this change. Try again."，不显示原始报错；遥测只记分类后的 failure_phase / failure_reason（原有测试禁止把原始报错写进事件）。**验证状态（本 PR）**：单元测试覆盖；Storybook 通过；实站未验证（需要 AI Chat 失败）。
 
-**代码证据**：[src/components/Header/Header.vue:207](src/components/Header/Header.vue#L207)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/react/SwaggerEditor.tsx:21](src/components/react/SwaggerEditor.tsx#L21)；[src/services/GenerateService.ts:103](src/services/GenerateService.ts#L103)；[src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/AIChat/aiChatPrototype.ts:47](src/components/AIChat/aiChatPrototype.ts#L47)。
+**代码证据**：[src/components/Header/Header.vue:207](src/components/Header/Header.vue#L207)；[src/components/Workspace.vue:168](src/components/Workspace.vue#L168)；[src/components/Workspace.vue:19](src/components/Workspace.vue#L19)；[src/services/GenerateService.ts:103](src/services/GenerateService.ts#L103)；[src/services/AIChatSessionService.ts:177](src/services/AIChatSessionService.ts#L177)；[src/components/AIChat/aiChatPrototype.ts:47](src/components/AIChat/aiChatPrototype.ts#L47)。
 
 <a id="f18"></a>
 ### F18 · AI 变更审阅与撤销 — `ai-change-history`
@@ -512,9 +519,9 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`ai-chat-panel` ●；`openapi-editor` G。
 
-**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。通用查看器菜单的 Versions 只打印控制台，且只对开发者（`localStorage.zenumlDebug`）显示，见 F70。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；实站未验证（需要恢复失败）。
+**契约与边界**：Chat 自动应用结果后提供差异和 undo/restore；它使用远端 AI 版本存储，不是 Confluence 全部版本历史。查看 Confluence 中已发布的宏版本见 [F83](#f83)。恢复失败时显示固定文案 "AI Chat couldn't restore this version. Try again."，不显示原始报错。**验证状态（本 PR）**：单元测试覆盖；实站未验证（需要恢复失败）。
 
-**代码证据**：[src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243)；[src/components/AIChat/AIChatPanel.vue:912](src/components/AIChat/AIChatPanel.vue#L912)；[src/components/AIChat/AIChatPanel.vue:1001](src/components/AIChat/AIChatPanel.vue#L1001)；[src/components/react/SwaggerEditor.tsx:120](src/components/react/SwaggerEditor.tsx#L120)。
+**代码证据**：[src/components/AIChat/AIChatPanel.vue:243](src/components/AIChat/AIChatPanel.vue#L243)；[src/components/AIChat/AIChatPanel.vue:912](src/components/AIChat/AIChatPanel.vue#L912)；[src/components/AIChat/AIChatPanel.vue:1001](src/components/AIChat/AIChatPanel.vue#L1001)；[src/components/Workspace.vue:19](src/components/Workspace.vue#L19)。
 
 <a id="f19"></a>
 ### F19 · API 规范编辑 — `api-spec-authoring`
@@ -523,9 +530,11 @@
 
 **交互面**：`openapi-editor` ●；`asyncapi-editor` ●；`api-document-viewer` G；`api-dashboard` ↗。
 
-**契约与边界**：Swagger 支持当前规范校验和 AI 宿主；Studio 通过共享 document 缓冲与轮询衔接 Monaco，并在保存前刷新待处理改动。已有文档加载失败时拒绝把占位内容当成可保存的原文。
+**契约与边界**：Swagger 在共享工作区中保留 Ace 源码编辑和 API 预览，加载文档后再挂载，校验和 AI 修复使用当前规范；Studio 通过共享 document 缓冲与轮询衔接 Monaco，并在保存前刷新待处理改动。已有文档加载失败时拒绝把占位内容当成可保存的原文。
 
-**代码证据**：[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/react/SwaggerEditor.tsx:106](src/components/react/SwaggerEditor.tsx#L106)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:49](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L49)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:83](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L83)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/forge-asyncapi-viewer.ts:117](src/forge-asyncapi-viewer.ts#L117)。
+**代码证据**：[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/OpenApi/SwaggerPane.vue:49](src/components/OpenApi/SwaggerPane.vue#L49)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:49](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L49)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:83](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L83)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/forge-asyncapi-viewer.ts:117](src/forge-asyncapi-viewer.ts#L117)。
+
+**验证状态**：Lite 开发版 3.42.0 实测五种编辑器的新建、预览、发布、关闭后恢复草稿及再次发布重开。OpenAPI 另验标题格式保留、发布期间晚到的修改和长文档应用修复后的可见范围。上述结果不代表其他变体或 Staging 已通过。
 
 <a id="f20"></a>
 ### F20 · Graph / Board 工作模式 — `graph-board-mode`
@@ -772,7 +781,7 @@
 
 编辑器打不开已保存的图（Figma 01.05，owner decision 2026-12-10）：宏有 customContentId，按 id 读取失败（404、403、5xx、网络失败）且孤儿、旧内容属性、按 uuid 查找、本地副本都没找到时，`editor`、`fullscreen-editor`（文字图种，forgeIndex）、`graph-editor`（forge-graph-editor）、`openapi-editor`（forge-swagger-editor）都把编辑器文档标成 `loadError`，并显示同一条警告 "Couldn't open the saved diagram"（Close editor / Try again，不显示原因）。警告只在假设图已删除的前提下建议从页面移除旧宏并插入新宏，不判定删除，也不新增按钮（owner decision 2026-12-11）。Publish 关闭：文字编辑器按钮禁用，Graph 的 DrawIO 不显示 Publish（`saveAndExit=0&publishClose=0`），OpenAPI 按钮禁用；`saveToPlatform` 遇到 `loadError` 抛 `LoadFailedSaveError`，任何保存路径都不能用空图替换已保存的图。不写草稿、不提供草稿恢复、不弹 starter 模板、OpenAPI 不填示例规范。Try again 重新加载 iframe；Close editor 关闭编辑器不保存。警告出现时警告后面的整个页面（编辑区：代码区、标题、类型切换、Templates、AI Chat、AI Repair、DrawIO，以及旁边挂载的宿主）设为 `inert`，只读，键盘焦点移到 Close editor；Graph 在 DrawIO 里按 Cmd+S / Ctrl+S 发出的 save 消息被忽略。已有内容的未同步本地副本（update，作者发布失败后留下的）在加载失败时不套用、不提供，仍保留，Try again 成功后照常打开；上文说的“本地副本”是带 draftKey 的新宏留下的 create 副本，它仍可作为恢复来源。新宏（还没有 customContentId）不受影响。Graph 与 OpenAPI 原来的 404 自愈（保存新内容并把宏改指过去）已删除（Conf App division decision）。`embed-picker` 与 `asyncapi-editor` 未改。查看器不变。 **验证状态（本 PR）**：单元测试与 Storybook（代码、Graph）覆盖；实站证据见 PR。
 
-**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/utils/saveFailureNotice.ts:46](src/utils/saveFailureNotice.ts#L46)；[src/model/ContentProvider/Persistence.ts:36](src/model/ContentProvider/Persistence.ts#L36)；[src/components/Header/Header.vue:429](src/components/Header/Header.vue#L429)；[src/forge-graph-editor.ts:531](src/forge-graph-editor.ts#L531)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:121](src/components/DrawIoExtension/ForgeGraphEditor.vue#L121)；[src/model/OpenApi/OpenApiEditorState.ts:31](src/model/OpenApi/OpenApiEditorState.ts#L31)；[src/components/react/Header.tsx:46](src/components/react/Header.tsx#L46)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
+**代码证据**：[src/components/Viewer/GenericViewer.vue:419](src/components/Viewer/GenericViewer.vue#L419)；[src/utils/saveFailureNotice.ts:46](src/utils/saveFailureNotice.ts#L46)；[src/model/ContentProvider/Persistence.ts:36](src/model/ContentProvider/Persistence.ts#L36)；[src/components/Header/Header.vue:429](src/components/Header/Header.vue#L429)；[src/forge-graph-editor.ts:531](src/forge-graph-editor.ts#L531)；[src/components/DrawIoExtension/ForgeGraphEditor.vue:121](src/components/DrawIoExtension/ForgeGraphEditor.vue#L121)；[src/model/OpenApi/OpenApiEditorState.ts:31](src/model/OpenApi/OpenApiEditorState.ts#L31)；[src/components/Header/Header.vue:771](src/components/Header/Header.vue#L771)；[src/components/Viewer/ForgeEmbedViewer.vue:68](src/components/Viewer/ForgeEmbedViewer.vue#L68)；[src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx:217](src/components/Editor/AsyncApiEditor/AsyncApiStudioEditor.tsx#L217)；[src/forge-asyncapi-editor.ts:126](src/forge-asyncapi-editor.ts#L126)；[src/components/PlanUsage/DiagramLocations.vue:153](src/components/PlanUsage/DiagramLocations.vue#L153)；[src/components/Viewer/GenericViewer.vue:362](src/components/Viewer/GenericViewer.vue#L362)。
 
 <a id="f43"></a>
 ### F43 · 页面编辑态过时提示 — `staleness-hint`
@@ -885,7 +894,7 @@
 
 **交互面**：`inline-viewer` G；`page-banner` G；`plan-usage` ●。
 
-**契约与边界**：当前 shouldBlockActions 恒 false，旧 create/edit 阻断不接入常规流程。>=85 的 actionRequired 计算仍保留，但当前 Header/React Header 没有对应消费 UI；page banner 使用严格 >100 的 Lite 本地记录筛选候选，并在每次页面加载时通过认证的 `/api/space-status` 确认未付费、未豁免后才显示。等待期间不显示黄条；超时、服务失败或答复未知时，继续现有的其他横幅优先级。另一个未放置提示模块采用同一判断。Page banner 面向 recent author/space admin，且其既有受众限制独立于 F52 的 Plan and usage 行购买；该页面行操作不要求 space admin。banner 当前组件没有 Dismiss 控件，也不按旧 impression taper 控制可见性。Fullscreen 独立访问策略见 fullscreen-access-recovery。 IV 的 G 是按站点的 enforcement 水印（非阻断）：仅 Lite；后端在确认 unpaid 后，按站点 policy（stage、effectiveAt）、服务端豁免判定与空间缓存计数 >=150（ENFORCEMENT_THRESHOLD；对外公布的上限仍为 100）决定，任一输入未知即不启用（fail open）；Lite 的 space-status 答复使用 `no-store`。手动站点例外与 `*` 继续有效；Full 的活跃商业和试用 licence 由每日 Marketplace 快照按 cloudId 自动覆盖。快照最多有效 48 小时，读取失败或过期视为未知。Plan and usage 及 Dashboard 用量块仅对服务端明确未覆盖的空间提示购买；用量数字仍取既有计数。查看器在图表区域叠加三行水印并显示提示条，水印不进入导出截图节点。没有站点 policy 时该路径不生效。block_create／block_edit 阶段已实现为编辑／创建申请门：站点 policy 到 `block_edit` 时 `editRequestGateApplies` 为真（编辑已有图表要先申请），到 `block_create` 及以后时 `createRequestGateApplies` 为真（新建也要申请），二者都由服务端决定，前端不比较计数；申请与放行流程登记在 fullscreen-access-recovery 的 `edit` 分支（F57）。同一 GenericViewer 路径没有排除全屏模式，但 `fullscreen-viewer` 的实际表现**待 UI 验证**，本轮不登记。**验证状态**：IV 水印已在 staging 实际页面观察（>=150 的空间显示，低计数空间不显示）；100..149 边界未在实际页面观察；该场景对没有已登记 E2E，单元测试见代码旁 spec。事项 353 已在隔离 Storybook 观察到基线误报、候选豁免不显示、普通超限站仍显示。候选的 Forge Tunnel 和 CI Staging 验证待完成。
+**契约与边界**：当前 shouldBlockActions 恒 false，旧 create/edit 阻断不接入常规流程。>=85 的 actionRequired 计算仍保留，但当前 共享 Header 没有对应消费 UI；page banner 使用严格 >100 的 Lite 本地记录筛选候选，并在每次页面加载时通过认证的 `/api/space-status` 确认未付费、未豁免后才显示。等待期间不显示黄条；超时、服务失败或答复未知时，继续现有的其他横幅优先级。另一个未放置提示模块采用同一判断。Page banner 面向 recent author/space admin，且其既有受众限制独立于 F52 的 Plan and usage 行购买；该页面行操作不要求 space admin。banner 当前组件没有 Dismiss 控件，也不按旧 impression taper 控制可见性。Fullscreen 独立访问策略见 fullscreen-access-recovery。 IV 的 G 是按站点的 enforcement 水印（非阻断）：仅 Lite；后端在确认 unpaid 后，按站点 policy（stage、effectiveAt）、服务端豁免判定与空间缓存计数 >=150（ENFORCEMENT_THRESHOLD；对外公布的上限仍为 100）决定，任一输入未知即不启用（fail open）；Lite 的 space-status 答复使用 `no-store`。手动站点例外与 `*` 继续有效；Full 的活跃商业和试用 licence 由每日 Marketplace 快照按 cloudId 自动覆盖。快照最多有效 48 小时，读取失败或过期视为未知。Plan and usage 及 Dashboard 用量块仅对服务端明确未覆盖的空间提示购买；用量数字仍取既有计数。查看器在图表区域叠加三行水印并显示提示条，水印不进入导出截图节点。没有站点 policy 时该路径不生效。block_create／block_edit 阶段已实现为编辑／创建申请门：站点 policy 到 `block_edit` 时 `editRequestGateApplies` 为真（编辑已有图表要先申请），到 `block_create` 及以后时 `createRequestGateApplies` 为真（新建也要申请），二者都由服务端决定，前端不比较计数；申请与放行流程登记在 fullscreen-access-recovery 的 `edit` 分支（F57）。同一 GenericViewer 路径没有排除全屏模式，但 `fullscreen-viewer` 的实际表现**待 UI 验证**，本轮不登记。**验证状态**：IV 水印已在 staging 实际页面观察（>=150 的空间显示，低计数空间不显示）；100..149 边界未在实际页面观察；该场景对没有已登记 E2E，单元测试见代码旁 spec。事项 353 已在隔离 Storybook 观察到基线误报、候选豁免不显示、普通超限站仍显示。候选的 Forge Tunnel 和 CI Staging 验证待完成。
 
 **代码证据**：[functions/service/litePaywallExemption.ts:5](functions/service/litePaywallExemption.ts#L5)；[functions/service/fullMarketplaceCoverage.ts:5](functions/service/fullMarketplaceCoverage.ts#L5)；[src/utils/paywall/confirmLiteWarning.ts:5](src/utils/paywall/confirmLiteWarning.ts#L5)；[src/composables/useCustomerSuccessService.ts:46](src/composables/useCustomerSuccessService.ts#L46)；[src/composables/useCustomerSuccessService.ts:60](src/composables/useCustomerSuccessService.ts#L60)；[src/composables/useCustomerSuccessService.ts:68](src/composables/useCustomerSuccessService.ts#L68)；[src/utils/paywall/mountPaywallGate.ts:244](src/utils/paywall/mountPaywallGate.ts#L244)；[functions/service/paywallEnforcement.ts:35](functions/service/paywallEnforcement.ts#L35)；[src/utils/paywall/warningBanner.ts:247](src/utils/paywall/warningBanner.ts#L247)；[src/components/UpgradePrompt/PaywallWarningBanner.vue:13](src/components/UpgradePrompt/PaywallWarningBanner.vue#L13)；[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1)。[functions/service/paywallEnforcement.ts:86](functions/service/paywallEnforcement.ts#L86)；[functions/api/space-status.ts:102](functions/api/space-status.ts#L102)；[src/features/licenseNotice/siteEnforcementNotice.ts:44](src/features/licenseNotice/siteEnforcementNotice.ts#L44)；[src/components/Viewer/GenericViewer.vue:2231](src/components/Viewer/GenericViewer.vue#L2231)；[src/components/Viewer/GenericViewer.vue:390](src/components/Viewer/GenericViewer.vue#L390)；[src/components/Viewer/LicenseWatermark.vue:1](src/components/Viewer/LicenseWatermark.vue#L1)。
 
@@ -924,6 +933,8 @@
 
 **代码证据**：[src/utils/paywall/fullscreenRecoveryEligibility.ts:4](src/utils/paywall/fullscreenRecoveryEligibility.ts#L4)；[src/utils/paywall/fullscreenRecoveryGate.ts:13](src/utils/paywall/fullscreenRecoveryGate.ts#L13)；[src/components/FullscreenRecovery/FullscreenRecoveryGate.vue:1](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L1)；[src/components/FullscreenRecoveryHost.vue:61](src/components/FullscreenRecoveryHost.vue#L61)；[src/components/FullscreenRecoveryHost.vue:110](src/components/FullscreenRecoveryHost.vue#L110)；[src/components/PlanUsage/PlanUsage.vue:7](src/components/PlanUsage/PlanUsage.vue#L7)。[src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92)；[src/forge-asyncapi-viewer.ts:155](src/forge-asyncapi-viewer.ts#L155)；[src/forge-asyncapi-viewer.ts:171](src/forge-asyncapi-viewer.ts#L171)；[src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630)。[src/components/PlanUsage/fullscreenSource.ts:11](src/components/PlanUsage/fullscreenSource.ts#L11)；[src/components/PlanUsage/PlanUsage.vue:233](src/components/PlanUsage/PlanUsage.vue#L233)；[src/components/PlanUsage/PlanUsage.vue:104](src/components/PlanUsage/PlanUsage.vue#L104)；[src/components/PlanUsage/PlanUsage.vue:123](src/components/PlanUsage/PlanUsage.vue#L123)；[src/utils/paywall/fullscreenRecoveryGate.ts:32](src/utils/paywall/fullscreenRecoveryGate.ts#L32)；[functions/api/fullscreen-recovery.ts:12](functions/api/fullscreen-recovery.ts#L12)；[functions/api/support/fullscreen-recovery.ts:25](functions/api/support/fullscreen-recovery.ts#L25)；[scripts/fullscreen-recovery-support.mjs:14](scripts/fullscreen-recovery-support.mjs#L14)；[functions/api/fullscreen-recovery-webhook.ts:12](functions/api/fullscreen-recovery-webhook.ts#L12)。`edit` 分支：[src/utils/paywall/mountPaywallGate.ts:244](src/utils/paywall/mountPaywallGate.ts#L244)；[src/utils/paywall/fullscreenRecoveryGate.ts:29](src/utils/paywall/fullscreenRecoveryGate.ts#L29)；[src/utils/paywall/fullscreenRecoveryGate.ts:42](src/utils/paywall/fullscreenRecoveryGate.ts#L42)；[src/forgeIndex.ts:1068](src/forgeIndex.ts#L1068)；[src/forge-graph-editor.ts:414](src/forge-graph-editor.ts#L414)；[src/forge-swagger-editor.ts:515](src/forge-swagger-editor.ts#L515)；[src/forge-asyncapi-editor.ts:283](src/forge-asyncapi-editor.ts#L283)；[src/forge-embed-editor.ts:233](src/forge-embed-editor.ts#L233)。
 
+**Lite 全屏查看器申请首屏**：标题为 “Fullscreen needs temporary access”。正文说明空间已达到 100 张图表的免费上限，提示在下方申请，并说明 7 天从图表首次在 Fullscreen 成功打开时开始。另起一行提示选择 Back to diagram 后在页面上使用可用的 + 放大。文案仅用于查看器宿主的首屏。**验证状态**：组件单测覆盖新文案、另起一行及 Plan and usage 原文；PR E2E 在 1440×900 与 800×900 的 Forge 产品界面使用合成达限响应，检查首屏内容、布局和 Back to diagram，两个视口的运行结果由 CI 记录。[文案](src/components/FullscreenRecovery/recoveryPresentation.ts#L90)；[渲染](src/components/FullscreenRecovery/FullscreenRecoveryGate.vue#L5)；[组件单测](src/components/FullscreenRecovery/FullscreenRecoveryGate.characterisation.spec.ts#L16)。 [PR E2E](tests/e2e-tests/tests/fullscreen/recovery-request.spec.ts#L10)。
+
 <a id="f58"></a>
 ### F58 · 空间 Bundle 购买 — `space-checkout`
 
@@ -946,7 +957,7 @@
 
 **保存失败提示入口（ADR-0013 5.9 R1）**：`local-first-sync-enabled` 打开时，Publish 被拒绝的提示有 "Send feedback" 按钮，发 EventBus `open-feedback`，由已安装的 FeedbackHost 打开同一个对话框；没有反馈宿主时不显示该按钮。验证状态：单元测试覆盖（`FeedbackHost.spec.ts`、`saveFailureNotice.spec.ts`）。
 
-**编辑器右下角的避让**（F02、F14、F59） 在 `fullscreen-editor` 和 `openapi-editor` 打开全屏改动复核时，[FeedbackHost.vue:150](src/features/feedback/FeedbackHost.vue#L150) 隐藏圆形反馈按钮，给 Publish 和 Publish all 留出空间。`editor` 和 `openapi-editor` 展开语法错误详情时也会[隐藏按钮](src/features/feedback/FeedbackHost.vue#L151)。退出复核后，只有错误详情仍然可见时才继续隐藏。收起错误栏、修正错误或打开 AI Chat 隐藏错误栏后，按钮恢复。已在 Diagramly 开发环境用 Sequence 和 OpenAPI 验证复核、错误栏与 AI Chat 的切换。其他变体尚未现场核验。
+**编辑器右下角的避让**（F02、F14、F59） 在 `fullscreen-editor` 和 `openapi-editor` 打开改动复核弹窗时，[FeedbackHost.vue:150](src/features/feedback/FeedbackHost.vue#L150) 隐藏圆形反馈按钮，避免遮挡弹窗。`editor` 和 `openapi-editor` 展开语法错误详情时也会[隐藏按钮](src/features/feedback/FeedbackHost.vue#L151)。退出复核后，只有错误详情仍然可见时才继续隐藏。收起错误栏、修正错误或打开 AI Chat 隐藏错误栏后，按钮恢复。已在 Diagramly 开发环境用 Sequence 和 OpenAPI 验证复核、错误栏与 AI Chat 的切换。其他变体尚未现场核验。
 
 **触发入口位置**：`feedbackSurfaceForContext` 判为 `editor` 的宿主（`editor`、`fullscreen-editor`，以及其中的 `graph-editor`、`openapi-editor`、`asyncapi-editor` 和 Workspace 文字编辑器）显示右下角 32px 圆形按钮：悬停或聚焦不展开，不做首次自动展开，悬停只显示 “Send feedback” 提示。位置来自 `feedbackDock.ts` 写在文档根上的 CSS 变量：`right = var(--zenuml-feedback-right, 16px)`，`bottom = max(var(--zenuml-feedback-bottom, 16px), var(--zenuml-feedback-clear-bottom, 0px))`。`graph-editor` 由 ForgeGraphEditor 按模式设置：Diagram 放在底部页脚栏（right 52／bottom 0），Board 放在缩放条上方（right 16／bottom 64），卸载时清除。MCP promo 卡片占同一角时（Workspace 的新图卡片、EditorMcpPromo 的卡片），按钮抬到卡片上方 12px；graph 的卡片不在该角，不抬升。查看器的 More 打开期间，右缘标签隐藏以免遮挡菜单，关闭即恢复；编辑器圆形按钮不参与此规则（#1614，`tests/ui-details/header-more-fit.spec.ts`）。其余宿主（`inline-viewer`、`fullscreen-viewer`、`page-editor-preview`、`embedded-viewer`、`dashboard`、`get-started`、`plan-usage`、`admin-demo`、`api-dashboard`、`api-document-viewer`）及 `export-workspace` 保留右缘可展开标签和首次提示。对话框、`feedback_report_opened` 事件和本行矩阵标记不变。
 
@@ -976,7 +987,7 @@
 
 **交互面**：`page-banner` G。
 
-**契约与边界**：Lite/Full 已认证用户；调查须未过期，支持邀请、多选、可选详情、发送/重试/关闭及跨 origin claim/terminal 协调。不把有调查定义等同于每次页面访问都会展示。
+**契约与边界**：Lite/Full 已认证用户；调查须未过期，支持邀请、多选、可选详情、发送/重试/关闭及跨 origin claim/terminal 协调。不把有调查定义等同于每次页面访问都会展示。Lite 并行读调查和欢迎分配。命中调查即返回，不等待欢迎资格。未命中时只接收下一轮计时器触发前就绪的分配，Full 不查分配。见 [调查优先级和提交重试](tests/e2e-tests/tests/insert/targeted-survey.spec.ts)。
 
 **代码证据**：[src/routes/pageBanner.ts:153](src/routes/pageBanner.ts#L153)；[src/features/targetedSurvey/survey.ts:48](src/features/targetedSurvey/survey.ts#L48)；[src/components/TargetedSurvey/TargetedSurveyBanner.vue:3](src/components/TargetedSurvey/TargetedSurveyBanner.vue#L3)；[src/components/TargetedSurvey/TargetedSurveyBanner.vue:159](src/components/TargetedSurvey/TargetedSurveyBanner.vue#L159)。
 
@@ -1075,7 +1086,7 @@
 
 **交互面**：`inline-viewer` ●；`fullscreen-viewer` ●；`embedded-viewer` G；`page-editor-preview` G。
 
-**契约与边界**：与面向用户的版本浏览/恢复分开；Versions 菜单项只打印版本到控制台并提示 toast，因此只对开发者显示（iframe 的 `localStorage.zenumlDebug`，每次打开 More 菜单时重读），普通作者看不到这条死路。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600、#1614）**：内联及嵌入 More 弹层打开时在 viewer frame 与 iframe 可视区的交集内留出 4 px；保留正常宽度的布局；只有放不下未换行菜单时才限宽、仅在单词边界换行，空间矮时菜单内滚动。Storybook 已用 99 和 197 px 的 Sequence 嵌入复现并验证（`tests/ui-details/header-more-fit.spec.ts`）；部署后的逐格状态见 PR 截图矩阵。定位代码：[src/components/Viewer/menuKeyboard.ts:94](src/components/Viewer/menuKeyboard.ts#L94)，文字换行：[src/components/Viewer/OverflowMenu.vue:142](src/components/Viewer/OverflowMenu.vue#L142)。stage 仍按 main 的标题规则选；只有标题栏各控件的宽度之和超出栏宽时才逐级处理，且在同一次计算里选定（不按帧逐级试探，不读渲染后标题栏的右端位置，所以与 frame 是否比栏宽、标题栏是否被横向滚动、何时点击都无关，#1600 重做）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`；首帧起不再变化、嵌入宏里图比栏宽时 Edit 仍在行内，见 `tests/ui-details/header-settle.spec.ts`。
+**契约与边界**：同一 More 菜单中的宏版本浏览见 [F83](#f83)。**验证状态（本 PR）**：单元测试覆盖；Lite `pr-1432` 环境实测通过：内联与 Fullscreen 的 More 菜单，1440 与 1728，有无 zenumlDebug 各一次（2026-12-05）。专用 AsyncAPI raw fullscreen 没有通用 More 菜单的自动继承。AsyncAPI raw fullscreen 不挂载通用 More／诊断下载；内联 Fullscreen 交接不会自动补齐这些能力。**待 UI 验证**：此路径的菜单和诊断入口表现。**窄宏（#1600、#1614）**：内联及嵌入 More 弹层打开时在 viewer frame 与 iframe 可视区的交集内留出 4 px；保留正常宽度的布局；只有放不下未换行菜单时才限宽、仅在单词边界换行，空间矮时菜单内滚动。Storybook 已用 99 和 197 px 的 Sequence 嵌入复现并验证（`tests/ui-details/header-more-fit.spec.ts`）；部署后的逐格状态见 PR 截图矩阵。定位代码：[src/components/Viewer/menuKeyboard.ts:94](src/components/Viewer/menuKeyboard.ts#L94)，文字换行：[src/components/Viewer/OverflowMenu.vue:142](src/components/Viewer/OverflowMenu.vue#L142)。stage 仍按 main 的标题规则选；只有标题栏各控件的宽度之和超出栏宽时才逐级处理，且在同一次计算里选定（不按帧逐级试探，不读渲染后标题栏的右端位置，所以与 frame 是否比栏宽、标题栏是否被横向滚动、何时点击都无关，#1600 重做）：先升到剩余的 stage（无 Source 的 Graph 也可到 stage 3，把 Connect MCP 移入 More），再按 Edit → Refined → Fullscreen → zoom 的顺序把控件移入 More；More 本身永远留在行内。标题栏在 main 能放下的宽度与 main 完全一致（标题截断不触发移动）。More 内顺序：移入的控件（Edit、Refined、Fullscreen、Connect MCP、Zoom in／Zoom out），再是该图类型自己的项（如 Relationship highlights），再是原有项。199–760 px 宽度扫描与 main 对比见 PR 和 `tests/ui-details/header-sweep.spec.ts`；首帧起不再变化、嵌入宏里图比栏宽时 Edit 仍在行内，见 `tests/ui-details/header-settle.spec.ts`。
 
 **代码证据**：[src/utils/viewerHeaderLayout.ts:163](src/utils/viewerHeaderLayout.ts#L163)；[src/components/Viewer/GenericViewer.vue:2029](src/components/Viewer/GenericViewer.vue#L2029)；[src/components/Viewer/GenericViewer.vue:2454](src/components/Viewer/GenericViewer.vue#L2454)；[src/components/Viewer/ForgeEmbedViewer.vue:12](src/components/Viewer/ForgeEmbedViewer.vue#L12)；[src/components/Viewer/GenericViewer.vue:12](src/components/Viewer/GenericViewer.vue#L12)。[src/forge-asyncapi-viewer.ts:92](src/forge-asyncapi-viewer.ts#L92)；[src/forge-asyncapi-viewer.ts:155](src/forge-asyncapi-viewer.ts#L155)；[src/forge-asyncapi-viewer.ts:171](src/forge-asyncapi-viewer.ts#L171)；[src/forgeIndex.ts:1630](src/forgeIndex.ts#L1630)；[src/utils/viewerHeaderLayout.ts:165](src/utils/viewerHeaderLayout.ts#L165)；[src/components/Viewer/GenericViewer.vue:607](src/components/Viewer/GenericViewer.vue#L607)。
 
@@ -1142,6 +1153,8 @@
 **交互面**：`inline-viewer` A。
 
 **契约与边界**：事件不是渲染成功证明；OpenAPI 内容失败也可上报，时序需等内容加载结算。Graph／OpenAPI 的 fetch_ms 归实际读取方，正文读取与异步 PNG 附件工作分开。现有测试检查一次事件、product_type、duration_ms、fetch_ms 及 custom_content_fetch_ms，不等于检查图像可见。这里只登记已追踪的内联宿主，其他宿主不因引用同一个 helper 自动扩列。非空 Mermaid／Draw.io 内联图在首个可测布局时记录 `initial_scale_ratio`（1 = 原尺寸），不含后续缩放或全屏、嵌入、编辑预览，不改抽样。
+
+**New Customers 看板采集**：在 Mixpanel 重复浏览抽样之前，按浏览器、站点、宏实例和 Sydney 日领取一次 D1 浏览上报。同一页面的浏览在 Forge iframe 之间合批，每批最多 50 条。服务端用已验证的 FIT 归因，按服务端 UTC 接收时间写入专用 D1 表。浏览器渲染和保存无须等待采集。测试覆盖 Sydney 日切、允许事件、身份归因和幂等；线上覆盖以 [只读接口与水位](docs/analytics/macro-dashboard.md) 为准。
 
 **SDK 加载边界**：所有 Mixpanel 调用都经 `mixpanelClient.ts` 的唯一 SDK 实例（async-modules 加载器，不含回放录制器）；`trackAnalyticsEvent.ts` 与旧版 `window.ts` 两处 `mixpanel.init` 共用它。改动这层（SDK 入口、init 配置）时，iframe 启动由 `@smoke` 覆盖，事件经 SDK 发出由本 Feature 的 `fetch-phase-telemetry.spec.ts` 覆盖（PR #1265 的选择依据）。会话回放录制器改为在录制开始时才以同源 `<script>` 加载（`recorder_src`）：这条按需加载路径（如 `feedback-report` × `feedback-dialog` 强制录制）没有注册的 E2E 覆盖，只在 lite-stg 手动验证过（2026-11-21：录制器 200、无 CSP 报错、`/record` 上传 200）。
 
@@ -1235,6 +1248,34 @@
 
 **代码证据**：[src/features/diagramLink/linkReveal.ts](src/features/diagramLink/linkReveal.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/utils/byline/revealDiagram.ts](src/utils/byline/revealDiagram.ts)。
 
+<a id="f82"></a>
+### F82 · Lite 欢迎与示例图库 — `lite-welcome`
+
+**能力**：只向已核实、启用试点的 Lite 站点成员展示一次欢迎弹窗。可以手动切换三种示例或去 Apps 全局图库，放大六张示例，并切到订单 OpenAPI 文档。
+
+**交互面**：`page-banner` G（已发布页面，现有提示先判定；关闭或未命中不得留空白宿主）；`welcome-dialog` G（默认 Mermaid，手动切换、关闭与图库交接）；`diagram-gallery` ●（来自欢迎可返回原文，所有 Lite 站点均可直接浏览，与 targeted-survey 无依赖，其他产品不带此入口）。
+
+**契约与边界**：弹窗复用定向调查 GET，依据可信 FIT 标识、有效站点 KV 分组和 D1 原子 claim。无分组时只增加一次 KV 读取，不增加前端请求和桥接调用。缺站点地址不回查 D1。资格和领取均排除 Full 安装和豁免站点。领取及同编号重试在写入语句内复核两种 Full 标识。拿到欢迎分组后才用当前用户身份以 CQL creator 查询各 Lite 自定义内容类型，最多返回一条。当前用户创建且可见的非自动示例阻止弹窗；查询失败、超时或不完整不领取，下页重试。后端领取不按保存图筛站。图库直访仅在本浏览器有本站本账号已展示的实验分组时记录欢迎事件，否则不写访问标记。删除站点分配只停止新准入，既有展示记录仍可归因。查询超时下页重试，领取回包丢失时仅同一浏览器凭原尝试编号重试，跨标签页互斥。控制组保留 Insert Hint。弹窗按页签加载由 Mermaid、GraphViewer 和 Swagger UI 生成的静态图。构建校验源码和产物摘要，CI 重新渲染比图。图库用宏的渲染器读取随包发布的 Mermaid 源码、draw.io XML、ZenUML DSL 和 OpenAPI 规范。缩略图与放大视图共用渲染节点。Swagger UI 禁用试调和远程校验。示例不调用 AI，不更改 Confluence 正文或宏。见 [Lite welcome pilot](docs/features/lite-welcome-pilot.md)。
+
+**诊断**：`page-banner` 与 `welcome-dialog` 的终止关卡可记 `welcome_skipped`。仅本次访问已核实分组时才发送；未核实期间最多保留 12 个原因、保留 14 天，供同一浏览器下次核实后按原始发生时间补报。不改变准入、领取或展示。见 [试点诊断口径](docs/features/lite-welcome-pilot.md#skip-diagnostics-and-event-volume)。
+
+**验收矩阵**：`lite-welcome × page-banner` 测欢迎、控制、未分组零 creator 查询、自建或仅编辑他人图、自动示例、查询失败恢复、竞争标签页及其他提示；`lite-welcome × welcome-dialog` 测键盘和鼠标切换、关闭及图库交接；`lite-welcome × diagram-gallery` 测独立进入、放大、OpenAPI、返回及隔日回访。宿主配对回归包括 `targeted-survey × page-banner`、`csat × page-banner`、`paywall × page-banner`，Insert Hint 的编辑态回归使用现有 Storybook 和单元测试。Storybook、Forge Tunnel、CI staging 依序记录 UI 证据，FIT/KV/并发等用端点契约测试补充。
+
+**定向浏览器测试**：[Lite 欢迎与图库 E2E](tests/e2e-tests/tests/insert/lite-welcome-gallery.spec.ts) 覆盖这三个交互对，在本地宿主按 Forge 实测的 648、904、950 像素宽检查三个预览是否完整，验证定稿文案、标题初始焦点、打开即按空格或 Enter、内容超高时空格不滚动、窄窗键盘焦点循环。阻断图库组件时检查六卡骨架，普通入口不加载模板；验证真实双标签页互斥、空名单和图库直访不查问卷，SDK 最终载荷检查指针点 X、键盘激活 X、Esc 和宿主关闭分别归因，事件均无地址属性，缩放时检查可视区域内滚动提示。从文档上的欢迎弹窗手动切换到图库，逐一验证六张卡片的渲染器输出与放大前后节点身份，检查 Swagger UI 加载提示、GET、POST、路径参数和试调禁用，返回原文并在刷新后验证未重弹。测试在独立浏览器内模拟试点分组、Confluence creator 响应及一次 claim，真实平台与后端的验证状态见 PR。
+
+<a id="f83"></a>
+### F83 · 宏版本历史 — `macro-version-history`
+
+**能力**：通过查看器 More → Version history 浏览 Confluence 中已发布的宏版本，单独预览各版图形和源码，也可比较任意两版的源码。编辑者可以将选定版本恢复为新版本，也可以撤销恢复。
+
+**交互面**：`inline-viewer` ↗；`fullscreen-viewer` G。
+
+**契约与边界**：有已发布内容的受支持宏无需开发模式即可打开版本历史。内联入口打开专用 Forge 全屏模态框，由宿主右上角的关闭按钮退出。全屏入口在现有 iframe 内显示历史，左上角的返回箭头回到原查看器。右侧的侧栏图标用于收起或展开版本历史，并保留当前预览和比较选择。文本宏默认显示 Diagram，View changes 默认关闭。开启后切到 Code，与上一条可用版本比较，首版禁用。旧版菜单的 Compare 预选该版与最新版，可改选任意两版。按时间从旧到新显示源码增删，箭头在改动间跳转。Graph 仅提供 Diagram。链接定位到单版或比较结果。恢复前需确认，可填写备注。恢复与撤销均检查编辑权限、宏引用及最新版本号，遇到并发更新则停止写入。
+
+**验证状态**：已登记内联与全屏 E2E 用例。2026-12-21 在 Lite Storybook 验证了两个入口、单版预览、源码复制、相邻版差异、四个版本的全部六种组合、恢复备注与撤销、只读、首版和加载失败。同日在 Lite 开发站点通过 Forge Tunnel 验证了内联与全屏入口、六版的全部 15 种源码比较、单版及比较链接、首版、Graph 图形预览以及恢复、撤销和刷新回读。修复了 Graph 历史预览为空白和撤销沿用恢复备注的问题。2026-12-22 在同一候选的 Forge Tunnel 和 Lite 开发版 3.35.0 复验了页面入口仅保留宿主关闭按钮、全屏入口返回原查看器、侧栏收展时的焦点和源码比较状态。CI Staging 待验证。
+
+**代码证据**：[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/Viewer/VersionHistory.vue](src/components/Viewer/VersionHistory.vue)；[src/utils/versionHistory.ts](src/utils/versionHistory.ts)。
+
 ## 跨 Feature 的共同边界
 
 | 边界 | 对矩阵判断的影响 | 代码证据 |
@@ -1254,7 +1295,7 @@
 | 项目 | 本轮源码结论 | 证据 |
 | --- | --- | --- |
 | 旧 UpgradePrompt / Continue editing 阻断 | 模态框、延长表单、advocacy copy、计次等仍有实现；正常 create/edit 判定 shouldBlockActions 恒 false，不能计作当前常规阻断 UI。 | [src/composables/useCustomerSuccessService.ts:60](src/composables/useCustomerSuccessService.ts#L60)；[src/components/UpgradePrompt/UpgradePrompt.vue:30](src/components/UpgradePrompt/UpgradePrompt.vue#L30) |
-| 旧编辑侧 >=85 提示 | actionRequired 仍定义/导出，但当前文字与 React Header 没有对应提示消费，不能从阈值常量推断活跃 UI。 | [src/composables/useCustomerSuccessService.ts:46](src/composables/useCustomerSuccessService.ts#L46)；[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1) |
+| 旧编辑侧 >=85 提示 | actionRequired 仍定义/导出，但当前共享 Header 没有对应提示消费，不能从阈值常量推断活跃 UI。 | [src/composables/useCustomerSuccessService.ts:46](src/composables/useCustomerSuccessService.ts#L46)；[src/components/Header/Header.vue:1](src/components/Header/Header.vue#L1) |
 | 旧 paywall 关闭与频控描述 | 旧术语表中的“7 天 snooze / impression taper”不能直接作为当前 PaywallWarningBanner 契约；当前模板没有 Dismiss，展示判定也不靠旧 impression 历史。 | [src/components/UpgradePrompt/PaywallWarningBanner.vue:13](src/components/UpgradePrompt/PaywallWarningBanner.vue#L13)；[src/utils/paywall/warningBanner.ts:247](src/utils/paywall/warningBanner.ts#L247) |
 | Live relay rail / CL token | RELAY_SESSIONS_ENABLED=false；Connect MCP 当前展示 headless OAuth 设置。live status/rail/reconnect 代码保留，当前矩阵不把它当已接通的会话 UI。 | [src/composables/agentLink/connectInstructions.ts:81](src/composables/agentLink/connectInstructions.ts#L81)；[src/components/Viewer/GenericViewer.vue:1157](src/components/Viewer/GenericViewer.vue#L1157) |
 | Second diagram prompt | Vite 构建常量 false；组件与创作者匹配逻辑存在，不能计作默认可达的 onboarding 动作；“恰好一个宏”条件也未实现。 | [vite.config.mjs:115](vite.config.mjs#L115)；[src/components/Viewer/SecondDiagramPrompt.vue:31](src/components/Viewer/SecondDiagramPrompt.vue#L31) |

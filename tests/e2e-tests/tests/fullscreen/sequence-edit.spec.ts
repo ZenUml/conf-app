@@ -135,13 +135,12 @@ test.describe('Sequence — Edit flow', { tag: ['@test:sequence-edit', '@variant
   });
 });
 
-// Keep the review assertions on their actual editing surface; they do not
-// assert publishing, inline-viewer behavior, or the other shared DSL tabs.
+// Exercise the shared DSL review on its fullscreen editing surface.
 test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@variant:lite', '@variant:full', '@variant:diagramly', '@fullscreen', '@sequence', '@feature:editing', '@interface:fullscreen-editor', '@scenario:editing:fullscreen-editor'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
 
-  test('sequence-edit:7 — review preserves edits and confirmed discard restores saved source', async ({ page }) => {
+  test('sequence-edit:7 — review batches reverts, restores the chosen scope, and navigates long diffs', async ({ page }) => {
     await insertAndPublishMacro(page, 'sequence', { title: `seq-review-${Date.now()}` });
     await openEditModal(page, 'sequence');
     const frame = modalContentFrame(page, 'edit');
@@ -154,42 +153,223 @@ test.describe('Sequence — document review', { tag: ['@test:sequence-edit', '@v
     await expect(status).toHaveText('No changes');
     const original = await source.textContent();
 
-    await dirtyEditor(page, 'sequence');
-    await expect(source).not.toHaveText(original ?? '');
+    await source.press('ControlOrMeta+Home');
+    await page.keyboard.insertText('// review-first\n// review-middle\n// review-third\n');
+    await source.press('ControlOrMeta+End');
+    await page.keyboard.insertText('\n// review-last');
+    await expect(source).toContainText('// review-first');
+    await expect(source).toContainText('// review-last');
     const edited = await source.textContent();
-    await frame.locator('button[data-testid="document-review"]').click();
-    const review = frame.locator('.code-diff-overlay');
+    const entry = frame.getByTestId('document-review');
+    await entry.click();
+    const review = frame.getByRole('dialog', { name: 'Review changes' });
     await expect(review).toBeVisible();
+    const right = review.getByTestId('code-diff-right-pane');
+    const confirm = review.getByTestId('confirm-changes');
+    const rowWithText = (marker: string) => right.locator('.code-row').filter({ hasText: marker });
+    const revert = (marker: string) => rowWithText(marker).getByRole('button', { name: /^Revert \d+ lines?\b/ });
     await expect(feedback).toBeHidden();
-    await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
-    await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// dirty');
-    const undo = review.getByTestId('undo-change');
-    await expect(undo).toHaveCount(1);
-    await review.getByTestId('code-diff-left-pane').locator('.current-change').first().hover();
-    await expect(undo).toHaveCSS('opacity', '1');
-    await undo.click();
-    await expect(review).toBeHidden();
-    await expect(status).toHaveText('No changes');
-    await expect(source).toHaveText(original ?? '');
+    await expect(review.getByRole('tablist')).toHaveCount(0);
+    await expect(review.getByRole('button', { name: /publish/i })).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    await expect(review.getByTestId('code-diff-left-pane')).not.toContainText('// review-first');
+    await expect(right).toContainText('// review-last');
 
-    await dirtyEditor(page, 'sequence');
-    await expect(source).toHaveText(edited ?? '');
-    await frame.getByTestId('document-review').click();
-    await review.getByRole('button', { name: 'Back to editing', exact: true }).click();
-    await expect(review).toBeHidden();
-    await expect(feedback).toBeVisible();
-    await expect(source).toHaveText(edited ?? '');
+    await test.step('clear a line selection, preview a range, and discard it with Escape', async () => {
+      const first = rowWithText('// review-first');
+      const middle = rowWithText('// review-middle');
+      const third = rowWithText('// review-third');
+      const lastLineNumber = rowWithText('// review-last').locator('.line-number > :last-child');
+      const lastLineBeforeRevert = Number(await lastLineNumber.textContent());
+      await expect(revert('// review-first')).toHaveAccessibleName(/Revert 3 lines/);
+      await expect(right.locator('.row-action')).toHaveCount(2);
 
-    await frame.locator('button[data-testid="document-review"]').click();
-    await review.getByRole('button', { name: 'Discard all changes', exact: true }).click();
-    await frame.getByRole('button', { name: 'Keep changes', exact: true }).click();
-    await expect(review).toBeVisible();
-    await expect(review.getByTestId('code-diff-right-pane')).toContainText('// dirty');
+      await middle.locator('code').click();
+      await expect(revert('// review-middle')).toHaveAccessibleName(/Revert 1 line/);
+      await expect(confirm).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(review).toBeVisible();
+      await expect(revert('// review-first')).toHaveAccessibleName(/Revert 3 lines/);
 
-    await review.getByRole('button', { name: 'Discard all changes', exact: true }).click();
-    await frame.getByRole('button', { name: 'Discard changes', exact: true }).click();
-    await expect(review).toBeHidden();
-    await expect(source).toHaveText(original ?? '');
-    await expect(status).toHaveText('No changes');
+      await middle.locator('code').dragTo(third.locator('code'));
+      await expect(revert('// review-middle')).toHaveAccessibleName(/Revert 2 lines/);
+      await revert('// review-middle').click();
+      await expect(middle).toHaveCount(0);
+      await expect(third).toHaveCount(0);
+      await expect(first).toBeVisible();
+      await expect(revert('// review-first')).toHaveAccessibleName(/Revert 1 line/);
+      await expect(right.locator('.row-action')).toHaveCount(2);
+      await expect(lastLineNumber).toHaveText(String(lastLineBeforeRevert - 2));
+      await expect(confirm).toBeVisible();
+      await expect(source).toHaveText(edited ?? '');
+
+      // Escape clears a fresh selection without discarding the previous revert.
+      await first.locator('code').click();
+      await expect(first).toHaveClass(/selected-row/);
+      await page.keyboard.press('Escape');
+      await expect(first).not.toHaveClass(/selected-row/);
+      await expect(confirm).toBeVisible();
+      await expect(middle).toHaveCount(0);
+
+      await page.keyboard.press('Escape');
+      await expect(review).toBeHidden();
+      await expect(entry).toBeFocused();
+      await expect(feedback).toBeVisible();
+      await expect(source).toHaveText(edited ?? '');
+    });
+
+    await test.step('revert both blocks in the preview and confirm once', async () => {
+      await entry.click();
+      await expect(confirm).toHaveCount(0);
+      await expect(revert('// review-first')).toHaveAccessibleName(/Revert 3 lines/);
+      await revert('// review-first').click();
+      await expect(rowWithText('// review-first')).toHaveCount(0);
+      await expect(right.locator('.row-action')).toHaveCount(1);
+      await revert('// review-last').click();
+      await expect(rowWithText('// review-last')).toHaveCount(0);
+      await expect(right.locator('.row-action')).toHaveCount(0);
+      await expect(source).toHaveText(edited ?? '');
+      await confirm.click();
+      await expect(review).toBeHidden();
+      await expect(source).toHaveText(original ?? '');
+      await expect(status).toHaveText('No changes');
+    });
+
+    await test.step('update both language tab counts during preview and confirm their reverts together', async () => {
+      const switchTo = (type: string) => frame.locator('.notch').getByRole('tab', { name: type, exact: true }).click();
+      await source.press('ControlOrMeta+Home');
+      await page.keyboard.insertText('// review-sequence\n');
+      await switchTo('Mermaid');
+      await source.press('ControlOrMeta+Home');
+      await page.keyboard.insertText('%% review-mermaid\n');
+      await source.press('ControlOrMeta+End');
+      await page.keyboard.insertText('\n%% keep-mermaid');
+      await expect(source).toContainText('%% review-mermaid');
+
+      await entry.click();
+      const sequenceTab = review.getByRole('tab', { name: /^Sequence \d+$/ });
+      const mermaidTab = review.getByRole('tab', { name: /^Mermaid \d+$/ });
+      await expect(sequenceTab).toHaveAccessibleName('Sequence 1');
+      await expect(mermaidTab).toHaveAccessibleName('Mermaid 2');
+      await expect(mermaidTab).toHaveAttribute('aria-selected', 'true');
+      await revert('%% review-mermaid').click();
+      await expect(rowWithText('%% review-mermaid')).toHaveCount(0);
+      await expect(mermaidTab).toHaveAccessibleName('Mermaid 1');
+
+      await sequenceTab.click();
+      await revert('// review-sequence').click();
+      await expect(rowWithText('// review-sequence')).toHaveCount(0);
+      await expect(sequenceTab).toHaveAccessibleName('Sequence 0');
+      await mermaidTab.click();
+      await expect(rowWithText('%% review-mermaid')).toHaveCount(0);
+      await expect(rowWithText('%% keep-mermaid')).toBeVisible();
+      await expect(source).toContainText('%% review-mermaid');
+
+      await expect(mermaidTab).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(confirm).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(review).toBeVisible();
+      await expect(confirm).toHaveCount(0);
+      await expect(review.getByRole('tablist')).toHaveCount(0);
+      await expect(source).not.toContainText('%% review-mermaid');
+      await expect(source).toContainText('%% keep-mermaid');
+
+      // An existing final newline can put the block action one row above the marker.
+      await expect(rowWithText('%% keep-mermaid')).toBeVisible();
+      await right.getByRole('button', { name: /^Revert \d+ lines?\b/ }).click();
+      await confirm.click();
+      await expect(review).toBeHidden();
+      await expect(source).not.toContainText('%% keep-mermaid');
+      await switchTo('Sequence');
+      await expect(source).toHaveText(original ?? '');
+      await expect(status).toHaveText('No changes');
+    });
+
+    await test.step('restore only Mermaid by default, then explicitly restore both tabs', async () => {
+      const editorTabs = frame.locator('.notch');
+      const switchTo = (type: string) => editorTabs.getByRole('tab', { name: type, exact: true }).click();
+      const editMermaid = async () => {
+        await switchTo('Mermaid');
+        await source.press('ControlOrMeta+Home');
+        await page.keyboard.insertText('%% review-mermaid\n');
+        await expect(source).toContainText('%% review-mermaid');
+      };
+      await source.press('ControlOrMeta+Home');
+      await page.keyboard.insertText('// review-sequence\n');
+      await editMermaid();
+      await entry.click();
+      await expect(review.getByRole('tab', { name: /Mermaid/ })).toHaveAttribute('aria-selected', 'true');
+
+      // Only the short Mermaid example fits without scrolling.
+      await expect(review.getByTestId('code-diff-minimap-track')).toBeHidden();
+
+      const discard = review.getByTestId('discard-changes');
+      const currentType = frame.locator('input[type="radio"][value="current_type"]');
+      const all = frame.locator('input[type="radio"][value="all"]');
+      const discardConfirm = frame.getByTestId('discard-confirm');
+
+      await discard.click();
+      await expect(currentType).toBeChecked();
+      await all.check();
+      await page.keyboard.press('Escape');
+      await expect(review).toBeVisible();
+      await expect(discardConfirm).toBeHidden();
+
+      await discard.click();
+      await expect(currentType).toBeChecked();
+      await discardConfirm.click();
+      await expect(review).toBeHidden();
+      await expect(source).not.toContainText('%% review-mermaid');
+      await switchTo('Sequence');
+      await expect(source).toContainText('// review-sequence');
+
+      await editMermaid();
+      await entry.click();
+      await discard.click();
+      await expect(currentType).toBeChecked();
+      await all.check();
+      await discardConfirm.click();
+      await expect(review).toBeHidden();
+      await expect(source).not.toContainText('%% review-mermaid');
+      await switchTo('Sequence');
+      await expect(source).toHaveText(original ?? '');
+      await expect(status).toHaveText('No changes');
+    });
+
+    await test.step('jump between marked changes in a long diff and keep both panes aligned', async () => {
+      const padding = Array.from({ length: 120 }, (_, line) => '// review-map-' + line).join('\n');
+      await source.press('ControlOrMeta+Home');
+      await page.keyboard.insertText(padding + '\n');
+      await source.press('ControlOrMeta+End');
+      await page.keyboard.insertText('\n// review-map-end');
+      await entry.click();
+      const left = review.getByTestId('code-diff-left-pane');
+      const map = review.getByTestId('code-diff-minimap-track');
+      const marks = map.locator('button.change-marker-button');
+      const thumb = map.locator('.minimap-viewport');
+      await expect(map).toBeVisible();
+      await expect(thumb).toBeVisible();
+      await expect(marks).toHaveCount(2);
+      await expect(marks.first()).toHaveAccessibleName('Lines 1–120 · Added');
+      await expect(marks.last()).toHaveAccessibleName(/^Line \d+ · Added$/);
+
+      const scrollTop = () => right.evaluate(el => el.scrollTop);
+      const panesAligned = async () => Math.abs(await left.evaluate(el => el.scrollTop) - await scrollTop()) <= 1;
+      await marks.last().click();
+      await expect(right.locator('.code-row').filter({ hasText: '// review-map-end' })).toBeInViewport();
+      await expect.poll(scrollTop).toBeGreaterThan(0);
+      await expect.poll(panesAligned).toBe(true);
+
+      await thumb.press('Home');
+      await expect.poll(scrollTop).toBe(0);
+      await expect.poll(panesAligned).toBe(true);
+
+      await review.getByTestId('discard-changes').click();
+      await frame.getByTestId('discard-confirm').click();
+      await expect(review).toBeHidden();
+      await expect(source).toHaveText(original ?? '');
+      await expect(status).toHaveText('No changes');
+    });
   });
 });

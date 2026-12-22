@@ -95,11 +95,15 @@ test.describe.serial('Paywall page banner', { tag: ['@test:paywall-page-banner',
   // gates, and Mixpanel assertions — lives in the `pvt-paywall-banner` skill as
   // a production-verification recipe.
 
-  test('hard limit: banner renders with the count and the primary CTA opens Plan and usage', async ({ page }) => {
+  test('hard limit: banner renders with the count and the primary CTA opens Plan and usage', async ({ page }, testInfo) => {
     await showWarningBanner(page);
     const frame = await pageBannerFrame(page);
     await expect(frame.getByTestId('paywall-warning-banner')).toContainText('101 of 100');
     await expect(frame.getByTestId('paywall-banner-plan-usage')).toBeVisible();
+    await testInfo.attach('ordinary-lite-over-limit', {
+      body: await frame.getByTestId('paywall-warning-banner').screenshot(),
+      contentType: 'image/png',
+    });
 
     // navigateToAppPage() uses router.navigate(), which reloads the top-level
     // Confluence page in place (no new tab) — unlike the retired

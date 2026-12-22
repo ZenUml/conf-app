@@ -1,6 +1,6 @@
 ---
 name: onboarding-funnel
-description: Rolling new-customer onboarding funnel (nodes 1-6 per license-start cohort) for the conf-app Confluence apps. Joins Marketplace license starts with D1 and the Mixpanel raw Export API. Node 5 is same-diagram (a non-creator opens the creator's diagram). Use for "onboarding funnel", "新客户漏斗", "activation funnel", "断崖 A / 断崖 B", or to recompute the funnel for a date range or the last N days. Read-only.
+description: Rolling new-customer onboarding funnel (nodes 1-6 per license-start cohort) for the conf-app Confluence apps. Joins Marketplace license starts with D1 and the Mixpanel raw Export API. Node 5 is same-diagram (a non-creator opens the creator's diagram). Use for "onboarding funnel", "新客户漏斗", "activation funnel", "断崖 A / 断崖 B", to plan or read out a site-level onboarding experiment, or to recompute the funnel for a date range or the last N days.
 ---
 
 # Onboarding funnel
@@ -58,6 +58,10 @@ Exclusions, printed with their reason:
 - AsyncAPI Forge sites send the same `macro_*` events with `product_type=asyncapi` (seen 2026-12-07). Older Connect-runtime AsyncAPI events are Title-Case and are not counted.
 - Mixpanel and D1 can disagree about creates (a site can have diagrams in D1 and no `macro_create_succeeded`). Nodes 3-6 use Mixpanel only.
 - Nodes 5-6 cannot be a Mixpanel funnel: funnel `countType` is `unique` / `total` / `session` per `distinct_id` (one user), and node 5 needs a second user on the same diagram. Nodes 3-4 per tenant would need the license start in Mixpanel, for example a `client_domain` lookup table; that is not built. Do not edit board 11632768 (historical snapshot).
+
+## Experiment checks
+
+Use the [experiment checklist](./experiment-checklist.md) when planning or reading out an onboarding experiment. Record the target, site eligibility, assignment, windows, evidence sources and stops before any exposure. The same checklist links the offline sample-page readout and its portable regression tests.
 
 ## Welcome pilot: private operator workflow
 

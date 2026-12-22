@@ -1,6 +1,5 @@
 <!--
-  MCP promo for the editors that are not Workspace.vue: the Graph (draw.io),
-  OpenAPI (Swagger) and AsyncAPI (Studio) editors. Same rules, events and
+  MCP promo for the Graph (draw.io) and AsyncAPI (Studio) editors. Same rules, events and
   copy as Workspace's two placements (useEditorMcpPromo), but both float over
   the editor in one corner, because these editors own their whole layout and
   have no code pane to dock the tip into.

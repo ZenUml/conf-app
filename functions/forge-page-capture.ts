@@ -31,10 +31,9 @@ export function buildPageSnapshotKey(
   return `page-snapshots/${cloudId}/${contentId}/v${versionNumber}.json`;
 }
 
-async function isSiteAllowed(env: Env, cloudId: string): Promise<boolean> {
+async function isSiteAllowed(env: Env, cloudId: string, allowedDomains: string[]): Promise<boolean> {
   try {
-    const allowedDomains = env.PAGE_CAPTURE_ALLOWED_DOMAINS?.split(",").map((d) => d.trim()).filter(Boolean);
-    if (!allowedDomains?.length || !env.DB) return false;
+    if (!allowedDomains.length || !env.DB) return false;
 
     const row = await env.DB.prepare(
       "SELECT clientDomain FROM AtlassianInstance WHERE cloudId = ? LIMIT 1",
@@ -62,10 +61,11 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return response(401, "Unauthorized");
   }
 
+  const allowedDomains = (env.PAGE_CAPTURE_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
   if (request.method === "GET") {
     const cloudId = new URL(request.url).searchParams.get("cloudId");
     if (!cloudId) return response(400, "Missing required field: cloudId");
-    return json({ allowed: await isSiteAllowed(env, cloudId) }, {
+    return json({ allowed: await isSiteAllowed(env, cloudId, allowedDomains) }, {
       headers: { "Cache-Control": "no-store" },
     });
   }
@@ -74,6 +74,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!bucket) {
     console.error("forge-page-capture: EVENT_BUCKET not configured");
     return response(500, "Server configuration error");
+  }
+
+  if (!allowedDomains.length) {
+    return json({ stored: false, reason: "domain_not_allowed" });
   }
 
   let payload: PageCapturePayload;
@@ -94,7 +98,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     return response(400, "Missing required field: cloudId");
   }
 
-  if (!(await isSiteAllowed(env, cloudId))) {
+  if (!(await isSiteAllowed(env, cloudId, allowedDomains))) {
     return json({ stored: false, reason: "domain_not_allowed" });
   }
 

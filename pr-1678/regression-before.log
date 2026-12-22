@@ -1,0 +1,64 @@
+
+Running 2 tests using 1 worker
+
+(node:78224) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:78224) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 clarity-replay/privacy.spec.ts:531:7 › unseen welcome does not start replay: transparent (1.8s)
+(node:78263) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:78263) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  2 clarity-replay/privacy.spec.ts:621:5 › welcome starts replay only after a transparent host makes it visible (379ms)
+
+
+  1) clarity-replay/privacy.spec.ts:531:7 › unseen welcome does not start replay: transparent ──────
+
+    Error: Mixpanel exposure and dismissal
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "welcome_shown",
+    + ]
+
+      554 |     }
+      555 |     await page.waitForTimeout(750);
+    > 556 |     expect.soft(fixture.welcomeEvents, 'Mixpanel exposure and dismissal').toEqual(transparent
+          |                                                                           ^
+      557 |       ? [] : ['welcome_shown', 'welcome_dismissed']);
+      558 |     expect.soft(fixture.welcomeRequests, 'opt-out/geo/SDK/collector activity').toEqual([]);
+      559 |     expect(fixture.packets.get('welcome')?.length ?? 0).toBe(0);
+
+    Error Context: test-results/privacy-unseen-welcome-does-not-start-replay-transparent/error-context.md
+
+  2) clarity-replay/privacy.spec.ts:621:5 › welcome starts replay only after a transparent host makes it visible
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "welcome_shown",
+    + ]
+
+      624 |   await fixture.probe('welcome', 'while-transparent');
+      625 |   expect(fixture.welcomeRequests).toEqual([]);
+    > 626 |   expect(fixture.welcomeEvents).toEqual([]);
+          |                                 ^
+      627 |   await iframe.evaluate(el => { (el as HTMLElement).style.opacity = '1'; });
+      628 |   await expect.poll(() => fixture.welcomeEvents).toEqual(['welcome_shown']);
+      629 |   await expect.poll(() => fixture.packets.get('welcome')?.length ?? 0).toBeGreaterThan(0);
+
+    Error Context: test-results/privacy-welcome-starts-rep-79216-arent-host-makes-it-visible/error-context.md
+
+  2 failed
+    clarity-replay/privacy.spec.ts:531:7 › unseen welcome does not start replay: transparent ───────
+    clarity-replay/privacy.spec.ts:621:5 › welcome starts replay only after a transparent host makes it visible

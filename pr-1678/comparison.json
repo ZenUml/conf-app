@@ -1,0 +1,472 @@
+{
+  "chromium": {
+    "visible-main": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 1
+    },
+    "visible-candidate": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 1
+    },
+    "fade-main": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 1636,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 1
+    },
+    "fade-candidate": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": [],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "during-fade",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 654,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 1
+    },
+    "early-main": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 708,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "early-candidate": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": [],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "close",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 3,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "background-main": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 398,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 1
+    },
+    "background-candidate": {
+      "supports_visibility": true,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 407,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 1
+    }
+  },
+  "firefox": {
+    "visible-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "visible-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "fade-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 1531,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "fade-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 1525,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "early-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 694,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "early-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 675,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "background-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 417,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "background-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 414,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    }
+  },
+  "webkit": {
+    "visible-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "visible-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "fade-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 1556,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "fade-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "during-fade",
+          "visible_ms": 1525,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "early-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 723,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "early-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": [
+        "welcome_shown"
+      ],
+      "events_before_foreground": null,
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "initial",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "close",
+          "visible_ms": 687,
+          "close_method": "escape"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "background-main": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 390,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    },
+    "background-candidate": {
+      "supports_visibility": false,
+      "events_before_fade_or_early_close": null,
+      "events_before_foreground": [],
+      "events": [
+        {
+          "name": "welcome_shown",
+          "phase": "foreground",
+          "visible_ms": null,
+          "close_method": null
+        },
+        {
+          "name": "welcome_dismissed",
+          "phase": "foreground",
+          "visible_ms": 390,
+          "close_method": "close_button_pointer"
+        }
+      ],
+      "replay_post_count": 0
+    }
+  }
+}

@@ -128,6 +128,8 @@ test.describe('Versions from the inline viewer', { tag: ['@test:viewer-actions',
     await expect(history.getByTestId('version-mode-code')).toBeVisible();
     await expect(history.getByTestId('version-view-changes')).toBeVisible();
     await expect(history.getByTestId('version-view-changes')).toHaveAttribute('aria-checked', 'false');
+    await history.getByTestId('version-mode-code').click();
+    await expect(history.getByRole('region', { name: 'OpenAPI source code' })).toBeVisible();
     await history.getByRole('button', { name: 'Collapse version history' }).click();
     await expect(history.getByTestId('version-list')).toHaveCount(0);
     await history.getByRole('button', { name: 'Expand version history' }).click();

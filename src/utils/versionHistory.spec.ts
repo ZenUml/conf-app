@@ -122,6 +122,23 @@ describe('Confluence version reads', () => {
     await expect(versionHistory(id).read(2)).rejects.toThrow(Error)
   })
 
+  it.each([
+    [{ code: 'openapi: 3.0.0\ninfo:\n  title: Sample API', mermaidCode: '' }, DiagramType.OpenApi],
+    [{ code: '{"swagger":"2.0"}', diagramType: DiagramType.Unknown }, DiagramType.OpenApi],
+    [{ code: 'asyncapi: 3.0.0' }, DiagramType.AsyncApi],
+    [{ code: 'openapi: 3.0.0', diagramType: 'openapi' }, DiagramType.OpenApi],
+    [{ code: 'asyncapi: 3.0.0', diagramType: 'asyncapi' }, DiagramType.AsyncApi],
+    [{ code: 'openapi: Client.request()', diagramType: DiagramType.Sequence }, DiagramType.Sequence],
+  ] as const)('resolves the renderer for current and historical %j without changing the source', async (body, expected) => {
+    const raw = { raw: { value: JSON.stringify(body) } }
+    api.getCustomContentRawById.mockResolvedValue({ ...current, body: raw })
+    api.request.mockResolvedValue({ ...older, body: raw })
+    const client = versionHistory(id)
+    for (const version of [await client.read(), await client.read(2)]) {
+      expect(version.value).toMatchObject({ diagramType: expected, code: body.code })
+    }
+  })
+
   it('infers the type of legacy source and uses the custom-content source for display', async () => {
     api.request.mockResolvedValue({
       ...older,

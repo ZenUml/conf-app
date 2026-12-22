@@ -1,5 +1,5 @@
 import { fetchUsersByAccountId } from '@/model/permissions/fetchUsersByAccountId'
-import { withLegacyDiagramType } from '@/model/Diagram/legacyDiagramType'
+import { inferLegacyDiagramType, inferLegacySpecType } from '@/model/Diagram/legacyDiagramType'
 import { DataSource, DiagramType, type Diagram } from '@/model/Diagram/Diagram'
 import { getDiagramConfig, getDiagramData } from '@/model/Diagram/DiagramTypeConfig'
 import type { ICustomContentV2 } from '@/model/ICustomContent'
@@ -47,7 +47,18 @@ function validNumber(n: unknown): n is number {
 function parse(id: string, raw: ICustomContentV2, version?: number): ICustomContentV2 {
   if (String(raw?.id) !== id || !validNumber(raw.version?.number)
     || (version !== undefined && raw.version.number !== version)) throw new Error('Unexpected content version')
-  const value: Diagram = withLegacyDiagramType(JSON.parse(raw.body.raw.value))
+  const value: Diagram = JSON.parse(raw.body.raw.value)
+  // Legacy API specs and Sequence share the code field. History has its own
+  // API renderers, so resolve specs before the generic text-DSL fallback.
+  if (!value?.diagramType || value.diagramType === DiagramType.Unknown) {
+    const inferred = inferLegacySpecType(value) ?? inferLegacyDiagramType(value)
+    if (!inferred) throw new Error('Invalid diagram')
+    value.diagramType = inferred
+  } else if (value.diagramType.toLowerCase() === 'openapi') {
+    value.diagramType = DiagramType.OpenApi
+  } else if (value.diagramType.toLowerCase() === 'asyncapi') {
+    value.diagramType = DiagramType.AsyncApi
+  }
   const field = getDiagramConfig(value?.diagramType)?.dataField
     ?? (value?.diagramType === DiagramType.AsyncApi ? 'code' : undefined)
   if (!field || (typeof value[field as keyof Diagram] !== 'string'

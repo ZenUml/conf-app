@@ -1,0 +1,26 @@
+name: Page Capture Release Verify
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    # Configure main as the only permitted branch before the first dispatch.
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Verify capture denial after release
+        env:
+          PAGE_CAPTURE_SECRET_PROD: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}
+          PAGE_CAPTURE_PROBE_CLOUD_IDS: ${{ secrets.PAGE_CAPTURE_PROBE_CLOUD_IDS }}
+        run: node scripts/ci/page-capture-release-verify.mjs

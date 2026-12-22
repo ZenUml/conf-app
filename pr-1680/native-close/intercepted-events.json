@@ -1,0 +1,37 @@
+{
+  "shown": {
+    "events": [
+      {
+        "event": "welcome_shown"
+      }
+    ],
+    "report": "report-insert-9a015f7.zip"
+  },
+  "creator_timeout": {
+    "events": [
+      {
+        "event": "welcome_skipped",
+        "reason": "creator_timeout"
+      }
+    ],
+    "report": "report-insert-9a015f7.zip"
+  },
+  "creator_failed": {
+    "events": [
+      {
+        "event": "welcome_skipped",
+        "reason": "creator_failed"
+      }
+    ],
+    "report": "report-insert-9a015f7.zip"
+  },
+  "already_created": {
+    "events": [
+      {
+        "event": "welcome_skipped",
+        "reason": "already_created"
+      }
+    ],
+    "report": "report-insert-9a015f7.zip"
+  }
+}

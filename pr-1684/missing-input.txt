@@ -1,0 +1,6 @@
+$ node scripts/ci/page-capture-release-verify.mjs  # credentials and IDs unset
+
+GET https://conf-lite.zenuml.com/forge-page-capture --- FAIL
+GET https://conf-full.zenuml.com/forge-page-capture --- FAIL
+
+Exit status: 1

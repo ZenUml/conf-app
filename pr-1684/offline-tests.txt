@@ -1,0 +1,14 @@
+$ node --test scripts/ci/page-capture-release-verify.node-test.mjs
+
+✔ both endpoints deny all nine exact IDs before receiving only synthetic POSTs (10.739708ms)
+✔ one failed eligibility check blocks both POSTs (3.120375ms)
+✔ missing or invalid input fails before any requests or secret output (0.102167ms)
+✔ the POST requires both denial fields and HTTP 200, without logging a response body (1.178666ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.22

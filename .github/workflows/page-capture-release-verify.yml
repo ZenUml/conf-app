@@ -5,10 +5,13 @@ on: workflow_dispatch
 permissions:
   contents: read
 
+concurrency:
+  group: production-page-capture-release-verify
+  cancel-in-progress: false
+
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    # Configure main as the only permitted branch before the first dispatch.
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 5

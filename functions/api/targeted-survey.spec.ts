@@ -119,7 +119,7 @@ describe('targeted survey revision lease', () => {
       void Promise.resolve(response).then(returned);
       await vi.advanceTimersByTimeAsync(1);
       expect(returned).toHaveBeenCalledOnce();
-      expect(await (await response).json()).toEqual({ survey: null });
+      expect(await (await response).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } });
     } finally { vi.useRealTimers(); }
   });
 

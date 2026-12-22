@@ -8,6 +8,7 @@ interface Target {
   unassigned?: boolean;
   survey?: boolean;
   savedDiagram?: 'other' | 'edited' | 'own' | 'sample';
+  holdBannerClose?: boolean;
   creatorFailure?: 'error' | 'timeout' | 'incomplete';
 }
 
@@ -29,7 +30,7 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
     return true;
   });
 
-  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, savedDiagram, creatorFailure, experiment }) => {
+  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, savedDiagram, creatorFailure, holdBannerClose, experiment }) => {
     if (window === window.top || !Array.from(location.ancestorOrigins).includes(origin)
       || !location.pathname.startsWith(`/${appId}/${environmentId}/`)
       || (local ? location.origin !== origin : !location.hostname.endsWith('.atlassian-dev.net'))) return;
@@ -123,7 +124,11 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
                 && url.searchParams.get('key')?.startsWith('zenuml-unplaced-diagrams')
               ) return listing;
             }
-            if (operation === 'close' && isBanner) await root.recordLiteWelcomeFixture('close');
+            if (operation === 'close' && isBanner) {
+              await root.recordLiteWelcomeFixture('close');
+              // Keep the iframe alive so the test can observe its fire-and-forget beacon.
+              if (holdBannerClose) return;
+            }
             return call(operation, payload);
           },
         };

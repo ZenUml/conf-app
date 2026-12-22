@@ -4,7 +4,7 @@ import { deriveUnplacedIdentity, isUnplacedBannerCandidate } from '@/utils/bylin
 import { higherPriorityBannerPending } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
-import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import type { ObserveWelcomeLookup, TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
 import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
 
 /**
@@ -182,10 +182,10 @@ export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandida
 }
 
 /** Called from the host only when all synchronous banners declined their slot. */
-export async function maybeHandleTargetedSurvey() {
+export async function maybeHandleTargetedSurvey(observeWelcome?: ObserveWelcomeLookup) {
   if (import.meta.env.PRODUCT_TYPE !== 'lite' && import.meta.env.PRODUCT_TYPE !== 'full') return;
   const { loadTargetedSurvey } = await import('@/features/targetedSurvey/survey');
-  const offer = await loadTargetedSurvey();
+  const offer = await loadTargetedSurvey(observeWelcome);
   if (!offer || offer === 'welcome') return offer;
   await handleTargetedSurveyRoute(offer);
   return 'survey';

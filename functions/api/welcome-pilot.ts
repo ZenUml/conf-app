@@ -14,8 +14,13 @@ export const onRequestPost: PagesFunction<WelcomeEnv, string, ForgeRequestData> 
   if (!liteMember(fit)) return json({ claimed: false }, { headers: NO_STORE })
   try {
     const record = await readAssignment(env, fit)
+    if (!record) return json({ claimed: false, reason: 'claim_unassigned' }, { headers: NO_STORE })
     const pilot = await readPilot(env, fit, record)
-    if (pilot?.arm !== 'welcome') return json({ claimed: false }, { headers: NO_STORE })
+    if (typeof pilot === 'string' || pilot.arm !== 'welcome') {
+      return json({
+        claimed: false, reason: pilot === 'pilot_verification_failed' ? 'claim_failed' : 'claim_ineligible',
+      }, { headers: NO_STORE })
+    }
     const attemptId = (await request.json<{ attemptId?: unknown }>().catch(() => null))?.attemptId
     if (typeof attemptId !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(attemptId)) {

@@ -103,13 +103,49 @@ describe('targeted survey page-banner eligibility', () => {
     expect(get.mock.calls).toEqual([['welcome:pilot:v1:example']]);
   });
 
+  it.each([
+    ['pilot_assignment_timeout', {}],
+    ['pilot_assignment_failed', {}],
+    ['pilot_verification_timeout', { assignment: { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' } }],
+    ['pilot_verification_failed', {}],
+    ['pilot_ineligible', {}],
+  ])('preserves no offer while observing %s', async (reason, detail) => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_SKIP: { reason, ...detail } });
+    const observe = vi.fn();
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(observe).toHaveBeenCalledExactlyOnceWith({ reason, ...('assignment' in detail ? { pilot: detail.assignment } : {}) });
+    expect(boundary.remote).toHaveBeenCalledExactlyOnceWith('/api/targeted-survey', 'GET');
+  });
+
+  it('keeps distinct missing assignment, control, priority, malformed and transport results', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const control = { arm: 'control', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    boundary.remote.mockResolvedValueOnce({ survey: null }).mockResolvedValueOnce({ survey: null, WELCOME_PILOT: control })
+      .mockResolvedValueOnce({ survey }).mockResolvedValueOnce('{').mockRejectedValueOnce(new Error('offline'));
+    const observe = vi.fn();
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(await loadTargetedSurvey(observe)).toMatchObject({ survey });
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(observe.mock.calls.map(([result]) => result)).toEqual([
+      { reason: 'pilot_unassigned' }, { reason: 'pilot_control', pilot: control }, { reason: 'targeted_survey_priority' },
+      { reason: 'pilot_response_invalid' }, { reason: 'targeted_survey_failed' },
+    ]);
+  });
+
   it('bounds an unavailable backend and ignores late eligibility', async () => {
     vi.useFakeTimers();
     boundary.remote.mockReturnValue(new Promise(() => {}));
     vi.stubEnv('PRODUCT_TYPE', 'lite');
 
-    const result = loadTargetedSurvey();
-    await vi.advanceTimersByTimeAsync(2500);
+    const observe = vi.fn();
+    const result = loadTargetedSurvey(observe);
+    await vi.advanceTimersByTimeAsync(2499);
+    expect(observe).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(await result).toBeNull();
+    expect(observe).toHaveBeenCalledExactlyOnceWith({ reason: 'targeted_survey_timeout' });
   });
 });

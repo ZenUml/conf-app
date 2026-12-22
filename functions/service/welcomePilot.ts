@@ -2,7 +2,8 @@ import { exemptionCover } from './paywallEnforcement'
 import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
-import { parseWelcomePilot } from '../../src/features/liteWelcome/pilot'
+import { parseWelcomePilot, type WelcomePilot } from '../../src/features/liteWelcome/pilot'
+import type { PilotLookupSkipReason } from '../../src/features/liteWelcome/skipReasons'
 
 export interface WelcomeEnv {
   KV_FEATURE_FLAGS: KVNamespace
@@ -32,9 +33,8 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
 }
 
 export async function readPilot(
-  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: Awaited<ReturnType<typeof readAssignment>>,
-) {
-  if (!record) return null
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: NonNullable<Awaited<ReturnType<typeof readAssignment>>>,
+): Promise<WelcomePilot | Extract<PilotLookupSkipReason, 'pilot_ineligible' | 'pilot_verification_failed'>> {
   const { site, pilot } = record
 
   // The operational tool checks team size, page editors, prior saves and
@@ -46,12 +46,15 @@ export async function readPilot(
     env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
     readFullStatus(env.DB, fit.cloudId),
   ])
-  if (!auto || full !== 'not_installed' || exemptionCover(exemptions, site) !== 'no') return null
+  if (full === 'unknown') return 'pilot_verification_failed'
+  if (!auto || full !== 'not_installed') return 'pilot_ineligible'
+  const exempt = exemptionCover(exemptions, site)
+  if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_ineligible'
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
   return cloud_id === fit.cloudId && source === 'first-touch'
     && Array.isArray(products) && products.includes('lite')
-    && Date.now() - startMs >= 3 * DAY_MS ? pilot : null
+    && Date.now() - startMs >= 3 * DAY_MS ? pilot : 'pilot_ineligible'
 }
 
 export function liteMember(fit: ForgeRequestContext | undefined): fit is ForgeRequestContext & {

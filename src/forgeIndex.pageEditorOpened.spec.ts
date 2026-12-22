@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   order: [] as string[],
   maybeSendPageEditorOpened: vi.fn(),
   maybeSendFirstSeenPing: vi.fn(),
-  decidePageBanner: vi.fn(),
+  decidePageBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
+  report: vi.fn(() => false), remember: vi.fn(), forget: vi.fn(), modal: vi.fn(),
   context: {} as any,
 }));
 
@@ -36,12 +37,17 @@ vi.mock('@/utils/pageEditorOpened', () => ({ maybeSendPageEditorOpened: h.maybeS
 vi.mock('./routes/pageBanner', () => ({
   decidePageBanner: h.decidePageBanner,
   handlePageBannerRoute: vi.fn(async () => undefined),
-  maybeHandleCsatReply: vi.fn(async () => false),
-  maybeHandleTargetedSurvey: vi.fn(async () => false),
+  maybeHandleCsatReply: h.csat,
+  maybeHandleTargetedSurvey: h.survey,
 }));
 vi.mock('@/utils/prefetch/throttle', () => ({ isPrefetchDue: vi.fn(() => false) }));
-vi.mock('@/features/titleDraft/offer', () => ({ maybeOfferTitleDraft: vi.fn(async () => false) }));
-vi.mock('@forge/bridge', () => ({ view: { close: vi.fn() } }));
+vi.mock('@/features/titleDraft/offer', () => ({ maybeOfferTitleDraft: h.title }));
+vi.mock('@/features/liteWelcome/host', () => ({ maybeOpenLiteWelcome: h.open }));
+vi.mock('@/features/liteWelcome/modalEntry', () => ({ mountWelcome: h.modal }));
+vi.mock('@/features/liteWelcome/skipTelemetry', () => ({
+  welcomeSkipTelemetry: () => ({ report: h.report, remember: h.remember, forget: h.forget }),
+}));
+vi.mock('@forge/bridge', () => ({ view: { close: vi.fn(async () => {}) } }));
 vi.mock('@/mount-root', () => ({ mountRoot: vi.fn() }));
 vi.mock('@/features/feedback/mountFeedback', () => ({ installFeedbackHost: vi.fn() }));
 vi.mock('@/EventBus', () => ({ default: { $on: vi.fn(), $emit: vi.fn() } }));
@@ -49,6 +55,15 @@ vi.mock('@/EventBus', () => ({ default: { $on: vi.fn(), $emit: vi.fn() } }));
 describe('forgeIndex page-banner host: page_editor_opened', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    h.report.mockClear();
+    h.remember.mockClear();
+    h.forget.mockClear();
+    h.csat.mockReset().mockResolvedValue(false);
+    h.survey.mockReset().mockResolvedValue(null);
+    h.title.mockReset().mockResolvedValue(false);
+    h.open.mockReset().mockResolvedValue(true);
+    h.modal.mockReset().mockResolvedValue(undefined);
     h.order = [];
     h.maybeSendFirstSeenPing.mockReset();
     h.maybeSendFirstSeenPing.mockImplementation(async () => {
@@ -66,10 +81,59 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.context = { moduleKey: 'zenuml-page-banner', extension: { type: 'confluence:pageBanner' } };
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it('attempts the event after the first-seen ping and before decidePageBanner()', async () => {
     const { default: initialized } = await import('@/forgeIndex');
     await initialized;
     expect(h.maybeSendPageEditorOpened).toHaveBeenCalledTimes(1);
     expect(h.order).toEqual(['probe', 'firstSeen', 'editorOpened', 'decide']);
   });
+
+  it.each([
+    ['banner_priority', () => h.decidePageBanner.mockReturnValue('paywall')],
+    ['csat_reply_priority', () => h.csat.mockResolvedValue(true)],
+    ['targeted_survey_priority', () => h.survey.mockResolvedValue('survey')],
+    ['title_draft_priority', () => { h.survey.mockResolvedValue('welcome'); h.title.mockResolvedValue(true); }],
+    ['pilot_assignment_timeout', () => h.survey.mockImplementation(async observe => {
+      observe({ reason: 'pilot_assignment_timeout' });
+      return null;
+    })],
+    ['pilot_unassigned', () => h.survey.mockImplementation(async observe => {
+      observe({ reason: 'pilot_unassigned' });
+      return null;
+    })],
+  ])('reports %s on the original routing branch', async (reason, arrange) => {
+    arrange();
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith(reason);
+    expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it('preserves accepted welcome showing and opt-in proof', async () => {
+    const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    h.survey.mockImplementation(async observe => { observe({ pilot }); return 'welcome'; });
+    await (await import('@/forgeIndex')).default;
+    expect(h.remember).toHaveBeenCalledExactlyOnceWith(pilot);
+    const ordered = [h.csat, h.survey, h.title, h.open].map(call => call.mock.invocationCallOrder[0]);
+    expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it('reports a modal entry failure', async () => {
+    h.context.extension.modal = { macroMode: 'lite-welcome' };
+    h.modal.mockRejectedValue(new Error('mount failed'));
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('modal_render_failed');
+  });
+
+  it('keeps non-Lite products outside the telemetry and welcome path', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'full');
+    h.survey.mockResolvedValue('welcome');
+    await (await import('@/forgeIndex')).default;
+    expect(h.survey).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(h.open).not.toHaveBeenCalled();
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
 });

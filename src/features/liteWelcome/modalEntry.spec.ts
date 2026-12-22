@@ -88,9 +88,20 @@ describe('Clarity replay in the Lite welcome modal', () => {
 
   it('does not request replay when the welcome context is invalid', async () => {
     vi.mocked(getContext).mockResolvedValue(undefined)
-    await mountWelcome()
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    expect(reportSkip).toHaveBeenCalledExactlyOnceWith('modal_context_invalid')
     expect(view.close).toHaveBeenCalledOnce()
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(startClarityReplayFor).not.toHaveBeenCalled()
   })
+
+  it('reports unloading a mounted dialog only if it never reached exposure', async () => {
+    const reportSkip = vi.fn(() => false as const)
+    await mountWelcome(reportSkip)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(reportSkip).toHaveBeenCalledExactlyOnceWith('modal_closed_before_shown')
+  })
+
 })

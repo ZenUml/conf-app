@@ -1,5 +1,6 @@
 import { WELCOME_EXPERIMENT } from './pilot'
 import type { WelcomeSource } from './events'
+import type { WelcomeSkipReason } from './skipReasons'
 
 export interface WelcomeIdentity {
   cloudId: string
@@ -97,26 +98,43 @@ export async function claimGalleryVisit(
   }
 }
 
-export function welcomeAttempted(identity: WelcomeIdentity): boolean {
+export function welcomeAttemptState(identity: WelcomeIdentity): 'available' | 'already_attempted' | 'attempt_storage_failed' {
   try {
-    return localStorage.getItem(scopedKey(identity, 'attempted')) === '1'
+    return localStorage.getItem(scopedKey(identity, 'attempted')) === '1' ? 'already_attempted' : 'available'
   } catch {
-    return true
+    return 'attempt_storage_failed'
   }
+}
+
+export function welcomeAttempted(identity: WelcomeIdentity): boolean {
+  return welcomeAttemptState(identity) !== 'available'
 }
 
 // Serialize the pending attempt across same-origin tabs. Different browsers
 // have different random IDs, so only the D1 winner can recover a late reply.
-export async function claimOnce(identity: WelcomeIdentity, submit: (attemptId: string) => Promise<boolean>) {
-  if (!navigator.locks) return false
+export async function claimOnce(identity: WelcomeIdentity, submit: (attemptId: string) => Promise<'claimed' | WelcomeSkipReason>): Promise<'claimed' | WelcomeSkipReason> {
+  if (!navigator.locks) return 'claim_locks_unavailable'
   const key = scopedKey(identity, 'attempted')
-  return navigator.locks.request(key, { ifAvailable: true }, async lock => {
-    if (!lock || document.visibilityState !== 'visible' || welcomeAttempted(identity)) return false
-    const attemptId = localStorage.getItem(key) ?? crypto.randomUUID()
-    localStorage.setItem(key, attemptId)
-    if (!await submit(attemptId) || document.visibilityState !== 'visible') return false
-    // Replace the token before opening so no other tab can replay the reply.
-    localStorage.setItem(key, '1')
-    return true
-  })
+  try {
+    return await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+      if (!lock) return 'claim_lock_busy'
+      if (document.visibilityState !== 'visible') return 'claim_background_before_request'
+      const state = welcomeAttemptState(identity)
+      if (state !== 'available') return state
+      try {
+        const attemptId = localStorage.getItem(key) ?? crypto.randomUUID()
+        localStorage.setItem(key, attemptId)
+        const result = await submit(attemptId)
+        if (result !== 'claimed') return result
+        if (document.visibilityState !== 'visible') return 'claim_background_after_response'
+        // Replace the token before opening so no other tab can replay the reply.
+        localStorage.setItem(key, '1')
+        return 'claimed'
+      } catch {
+        return 'attempt_storage_failed'
+      }
+    })
+  } catch {
+    return 'claim_lock_failed'
+  }
 }

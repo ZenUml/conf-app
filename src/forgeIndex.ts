@@ -28,6 +28,8 @@ import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId,
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
 import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
+import type { WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -123,8 +125,13 @@ async function initializeCriticalPath() {
   const isOpenedModal = !!context.extension?.modal?.macroMode;
 
   if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
-    const { mountWelcome } = await import('@/features/liteWelcome/modalEntry');
-    await mountWelcome().catch(async () => {
+    const reportSkip = welcomeSkipTelemetry(context, 'welcome_dialog').report;
+    const { mountWelcome } = await import('@/features/liteWelcome/modalEntry').catch(error => {
+      reportSkip('modal_render_failed');
+      throw error;
+    });
+    await mountWelcome(reportSkip).catch(async () => {
+      reportSkip('modal_render_failed');
       const { view } = await import('@forge/bridge');
       await view.close().catch(() => {});
     });
@@ -296,44 +303,73 @@ async function initializeCriticalPath() {
     // view.close() aborts in-flight requests. Never throws.
     await maybeSendPageEditorOpened();
 
-    let choice = decidePageBanner();
-    // On the app's own page the redesigned usage block replaces the paywall
-    // strip (utils/banners/appPageYield.ts). Lookup only on that page.
-    if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
-    if (await maybeHandleCsatReply(choice)) return { macroData: null };
-    if (choice === 'none') {
-      // The targeted survey is a Lite/Full authenticated fallback. The
-      // lookup has a strict deadline and fails closed. It runs only after the
-      // existing banners decline their slot, so it never delays their display.
-      const offer = await maybeHandleTargetedSurvey();
-      if (offer === 'survey') return { macroData: null };
-      // Last, because it is the only one that may keep the iframe open with
-      // nothing visible: the flag it shows needs this iframe for its buttons.
-      const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
-      if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
-      if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
-        const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
-        if (await maybeOpenLiteWelcome()) return { macroData: null };
+    const telemetry = import.meta.env.PRODUCT_TYPE === 'lite' ? welcomeSkipTelemetry(context, 'page_banner') : undefined;
+    let reported = false;
+    const reportSkip = (reason: WelcomeSkipReason): false => {
+      if (!reported) telemetry?.report(reason);
+      reported = true;
+      return false;
+    };
+    try {
+      let choice = decidePageBanner();
+      // On the app's own page the redesigned usage block replaces the paywall
+      // strip (utils/banners/appPageYield.ts). Lookup only on that page.
+      if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
+      if (await maybeHandleCsatReply(choice)) {
+        reportSkip('csat_reply_priority');
+        return { macroData: null };
       }
-      // Idle renderer prefetch (EAG-64): the banner mounts on every page —
-      // including pages with no macros — making it the only surface that can
-      // warm the renderer-bundle cache for macro-free browsing. Gated by a
-      // cheap synchronous due-check (≤1 attempt per deploy per browser, see
-      // utils/prefetch/throttle.ts) so the ~daily-or-rarer due load is the
-      // only one that delays view.close() — bounded by the deadline plus a
-      // 2s straggler grace (10s worst case).
-      // Awaited before view.close() for the same reason as the admin probe:
-      // closing the iframe aborts in-flight work. Never throws.
-      if (isPrefetchDue()) {
-        const { runRendererPrefetchIfDue } = await import('@/utils/prefetch/rendererPrefetch');
-        await runRendererPrefetchIfDue({ host: 'banner', deadlineMs: 8_000 });
+      if (choice === 'none') {
+        // The targeted survey is a Lite/Full authenticated fallback. The
+        // lookup has a strict deadline and fails closed. It runs only after the
+        // existing banners decline their slot, so it never delays their display.
+        let lookupReason: WelcomeSkipReason = 'pilot_unassigned';
+        const offer = await maybeHandleTargetedSurvey(telemetry && (({ pilot, reason }) => {
+          if (pilot) telemetry.remember(pilot);
+          else if (reason === 'pilot_unassigned') telemetry.forget();
+          if (reason) lookupReason = reason;
+        }));
+        if (offer === 'survey') {
+          reportSkip('targeted_survey_priority');
+          return { macroData: null };
+        }
+        // Last, because it is the only one that may keep the iframe open with
+        // nothing visible: the flag it shows needs this iframe for its buttons.
+        const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
+        if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) {
+          reportSkip(offer === 'welcome' ? 'title_draft_priority' : lookupReason);
+          return { macroData: null };
+        }
+        if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
+          const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
+          if (await maybeOpenLiteWelcome(reportSkip)) return { macroData: null };
+        } else {
+          reportSkip(lookupReason);
+        }
+        // Idle renderer prefetch (EAG-64): the banner mounts on every page —
+        // including pages with no macros — making it the only surface that can
+        // warm the renderer-bundle cache for macro-free browsing. Gated by a
+        // cheap synchronous due-check (≤1 attempt per deploy per browser, see
+        // utils/prefetch/throttle.ts) so the ~daily-or-rarer due load is the
+        // only one that delays view.close() — bounded by the deadline plus a
+        // 2s straggler grace (10s worst case).
+        // Awaited before view.close() for the same reason as the admin probe:
+        // closing the iframe aborts in-flight work. Never throws.
+        if (isPrefetchDue()) {
+          const { runRendererPrefetchIfDue } = await import('@/utils/prefetch/rendererPrefetch');
+          await runRendererPrefetchIfDue({ host: 'banner', deadlineMs: 8_000 });
+        }
+        const { view } = await import('@forge/bridge');
+        view.close();
+        return { macroData: null };
       }
-      const { view } = await import('@forge/bridge');
-      view.close();
+      reportSkip('banner_priority');
+      await handlePageBannerRoute(choice);
       return { macroData: null };
+    } catch (error) {
+      reportSkip('banner_route_failed');
+      throw error;
     }
-    await handlePageBannerRoute(choice);
-    return { macroData: null };
   }
 
 

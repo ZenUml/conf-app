@@ -228,6 +228,74 @@ test('Lite welcome opens when someone else created the diagram, shows the galler
   }
 });
 
+for (const [caseName, reason, fixture] of [
+  ['already created', 'already_created', { savedDiagram: 'own' }],
+  ['creator timeout', 'creator_timeout', { creatorFailure: 'timeout' }],
+  ['creator failure', 'creator_failed', { creatorFailure: 'error' }],
+  ['normal display', undefined, { savedDiagram: 'other' }],
+] as const) {
+  test(`Lite welcome skip telemetry: ${caseName}`, { tag: [
+    '@test:page-actions', '@variant:lite', '@page-banner', '@modal', '@feature:lite-welcome',
+    '@interface:page-banner', '@scenario:lite-welcome:page-banner',
+  ] }, async ({ page, context }, testInfo) => {
+    test.skip(!local && (!testConfig.isForge || !testConfig.isLite || testConfig.isProd), 'Requires an isolated Lite test installation');
+    const origin = new URL(local ?? `https://${testConfig.domain}`).origin;
+    const host = new URL(origin).hostname;
+    expect(local ? ['127.0.0.1', 'localhost'] : ['lite-dev.atlassian.net', 'lite-stg.atlassian.net']).toContain(host);
+    const identity = local ? { appId: 'test-app', environmentId: 'test-env' } : await new PageCreator(page).forgeIdentity();
+    const path = local ? '/wiki/spaces/DEMO/pages/42' : await publishedChild(page, origin);
+    const target = { ...identity, ...fixture, origin, local: !!local, holdBannerClose: true };
+    const calls = await installWelcomeFixture(context, target);
+    if (local) await installLocalWelcomeHost(context, target, path);
+    await context.route(/(?:mixpanel\.com|mxpnl\.com|clarity\.ms)\/|stats\.zenuml\.com\/clarity\//i, route => {
+      if (new URL(route.request().url()).hostname.endsWith('mixpanel.com')) return route.fallback();
+      return route.abort();
+    });
+    const events: Array<{ event: string; properties: Record<string, unknown> }> = [];
+    context.on('request', request => {
+      const url = new URL(request.url());
+      if (!url.hostname.endsWith('mixpanel.com') || url.pathname.replace(/\/$/, '') !== '/track') return;
+      const data = new URLSearchParams(request.postData() ?? url.search).get('data');
+      if (!data) return;
+      const rows = JSON.parse(/^[\[{]/.test(data) ? data : Buffer.from(data, 'base64').toString());
+      events.push(...[rows].flat().filter(row => ['welcome_skipped', 'welcome_shown'].includes(row.event)));
+    });
+
+    await page.goto(origin + path);
+    if (reason) {
+      await expect.poll(() => events.map(row => [row.event, row.properties.reason]), { timeout: forgeFrameTimeout })
+        .toEqual([['welcome_skipped', reason]]);
+      expect(calls.claims).toBe(0);
+      const { properties } = events[0];
+      expect(properties).toMatchObject({ welcome_experiment: 'lite-welcome-v1', welcome_arm: 'welcome' });
+      for (const key of ['page_id', 'content_id', 'custom_content_id', 'macro_uuid', 'confluence_space', '$current_url',
+        '$referrer', '$initial_referrer', '$pathname', '$host', 'title', 'body']) {
+        expect(properties).not.toHaveProperty(key);
+      }
+      // Capture the actual intercepted event without any tenant identifiers.
+      await page.evaluate(({ caseName, reason }) => {
+        const output = document.createElement('pre');
+        output.id = 'welcome-skip-evidence';
+        output.style.cssText = 'position:fixed;top:20px;left:20px;z-index:2147483647;padding:24px;background:white;color:#172b4d;font:18px monospace;border:1px solid';
+        output.textContent = `Product fixture: ${caseName}\nIntercepted Mixpanel event: welcome_skipped\nreason: ${reason}`;
+        document.body.append(output);
+      }, { caseName, reason: String(properties.reason) });
+      await testInfo.attach('intercepted-telemetry', { body: await page.locator('#welcome-skip-evidence').screenshot(), contentType: 'image/png' });
+    } else {
+      const iframe = await frameWithHeading(page, `/${identity.appId}/${identity.environmentId}/`, 'Welcome to ZenUML Lite');
+      await expect.poll(() => events.map(row => row.event), { timeout: forgeFrameTimeout }).toEqual(['welcome_shown']);
+      expect(calls.claims).toBe(1);
+      await testInfo.attach('normal-welcome', { body: await (await iframe.frameElement()).screenshot(), contentType: 'image/png' });
+    }
+    expect(calls.lookups).toBe(1);
+    expect(calls.creatorSearches).toBe(1);
+    await testInfo.attach('intercepted-events', {
+      body: JSON.stringify(events.map(row => ({ event: row.event, reason: row.properties.reason }))),
+      contentType: 'application/json',
+    });
+  });
+}
+
 if (local) {
   test('Space on the welcome title keeps an overflowing preview in place', async ({ context, page }) => {
     const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true };

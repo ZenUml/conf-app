@@ -30,10 +30,11 @@ The dialog loads only the selected PNG. The gallery still renders live. To chang
 
 ## Reporting
 
-Filter the six events to Lite, production, `welcome_experiment = lite-welcome-v1`, and the real pilot cohort and dates. Use `cloud_id` and the existing account identifier together for participant counts. Only verified welcome handoffs carry the experiment and arm in the gallery. Direct visits omit both and fall outside the experiment reports. Use distinct sites for site-level outcomes. Keep the existing `macro_create_started` and `macro_create_succeeded` definitions and exclude `surface = viewer` from the create-success conversion. Count first and second distinct creators on each site with the operations data. A participant's gallery activity does not indicate diagram creation.
+Filter the welcome events to Lite, production, `welcome_experiment = lite-welcome-v1`, and the real pilot cohort and dates. Use `cloud_id` and the existing account identifier together for participant counts. Only verified welcome handoffs carry the experiment and arm in the gallery. Direct visits omit both and fall outside the experiment reports. Use distinct sites for site-level outcomes. Keep the existing `macro_create_started` and `macro_create_succeeded` definitions and exclude `surface = viewer` from the create-success conversion. Count first and second distinct creators on each site with the operations data. A participant's gallery activity does not indicate diagram creation.
 
 | Event | Meaning and properties |
 | --- | --- |
+| `welcome_skipped` | A terminal welcome gate with a fixed `reason` and the confirmed experiment and arm. See coverage and limits below. |
 | `welcome_shown` | The welcome dialog became visible. The default Mermaid tab adds no selection event. |
 | `welcome_tab_changed` | An active mouse or keyboard tab change. `welcome_tab` is `mermaid`, `drawio` or `openapi`. `welcome_selection` holds the fixed display label, such as `Preview · OpenAPI`. |
 | `welcome_gallery_clicked` | The primary gallery button was clicked. Navigation may fail, so use the next event for arrivals. |
@@ -46,3 +47,10 @@ When breaking down dismissals in Mixpanel, use `close_button_pointer` for clicks
 The two selection events share `welcome_selection` for a fixed-title breakdown. A true OpenAPI selection in the gallery refers to the Order API docs; the default sequence view adds no extra event. Page titles, URLs, diagram source and email are excluded from custom properties.
 
 Events are kept at 100% for the short pilot and use no forced session replay. As a planning bound, 150 welcome recipients with three manual tab changes each yield at most 750 dialog events at that interaction rate. A measured gallery visit can add one view and seven distinct examples. If those 150 recipients each make one measured visit and open every example, that adds up to 1,200 events. Repeat visits can increase this estimate. The site-wide Apps entry by itself generates no welcome events. Recheck actual traffic before expanding or changing this sampling policy.
+
+
+### Skip diagnostics and event volume
+
+`welcome_skipped` is best effort. The existing lookup establishes a valid pilot assignment. A separate browser key remembers that proof for at most 24 hours and never beyond assignment expiry. A conclusive lookup with no assignment clears the proof. A recently removed site can still count an earlier gate until the next conclusive lookup or expiry. A browser that has never learned the assignment cannot report earlier banner priority or a failed lookup. A currently unassigned site, another variant, a missing identity, and browsers that refuse telemetry storage send no skip event. A survey match still wins immediately. The client needs prior proof to attribute that case because the endpoint intentionally omits the welcome assignment when a survey matched.
+
+Each confirmed pilot browser sends at most one event for a particular reason per account, site and experiment, with no additional sampling. The finite reason vocabulary fixes the maximum for that browser irrespective of page-view volume. The existing eligibility, request count, deadlines, claim token and attempted marker are unchanged. Early iframe teardown or SDK failure can lose a beacon. The analytics record carries no page identifiers, titles, URLs, message text or diagram content. An exclusion is an observation on one load, not a permanent exclusion or a denominator for every newly seen account.

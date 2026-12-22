@@ -91,7 +91,7 @@ describe('Lite welcome pilot endpoint', () => {
     let finishRead!: (value: string) => void
     const lateAssignment = new Promise<string>(resolve => { finishRead = resolve })
     get.mockReturnValueOnce(lateAssignment)
-    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null })
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } })
     finishRead(JSON.stringify(welcome))
     await lateAssignment
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
@@ -99,17 +99,46 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await (await onRequestPost(ctx as never)).json()).toEqual({ claimed: true })
   })
 
+  it('keeps assignment errors separate from normal lookup misses', async () => {
+    const ctx = context()
+    vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get').mockRejectedValueOnce(new Error('offline'))
+    expect(await (await onRequestGet(ctx as never)).json()).toEqual({
+      survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_failed' },
+    })
+  })
+
+  it('keeps the 500 ms verification budget and attests the existing assignment on timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = context()
+      const get = ctx.env.KV_FEATURE_FLAGS.get
+      ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS' ? new Promise(() => {}) : get(key)
+      const result = vi.fn()
+      const pending = onRequestGet(ctx as never).then(result)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(result).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await pending
+      expect(await result.mock.calls[0][0].json()).toEqual({
+        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout' },
+      })
+      expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {
     const claim = (options?: Partial<typeof fit>) => onRequestPost(context(options) as never).then(r => r.json())
-    expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false })
-    expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false })
+    expect(await claim({ siteUrl: 'https://example-tenant.atlassian.net' })).toEqual({ claimed: false, reason: 'claim_unassigned' })
+    expect(await claim({ cloudId: 'site-b' })).toEqual({ claimed: false, reason: 'claim_ineligible' })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z' }))
-    expect(await claim()).toEqual({ claimed: false })
+    expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
     kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2099-02-30T00:00:00Z' }))
-    expect(await claim()).toEqual({ claimed: false })
+    expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
     kv.set('welcome:pilot:v1:example', JSON.stringify(welcome))
     kv.delete('insert-hint:site:example')
-    expect(await claim()).toEqual({ claimed: false })
+    expect(await claim()).toEqual({ claimed: false, reason: 'claim_ineligible' })
   })
 
   it('does not query D1 or KV for a missing FIT site URL', async () => {
@@ -129,7 +158,11 @@ describe('Lite welcome pilot endpoint', () => {
     else db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run(fit.cloudId,
       'd9e4002b-120b-426b-834b-402a4a5adce7', state === 'trial' ? new Date().toISOString() : '2020-01-01')
     const claim = await (await onRequestPost(context() as never)).json()
-    expect({ lookup: await lookup(), claim }).toEqual({ lookup: { survey: null }, claim: { claimed: false } })
+    expect({ lookup: await lookup(), claim }).toEqual({
+      lookup: { survey: null, WELCOME_SKIP: { assignment: welcome, reason: state === 'unknown'
+        ? 'pilot_verification_failed' : 'pilot_ineligible' } },
+      claim: { claimed: false, reason: state === 'unknown' ? 'claim_failed' : 'claim_ineligible' },
+    })
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
   })
 
@@ -190,6 +223,6 @@ describe('Lite welcome pilot endpoint', () => {
     const control = { ...welcome, arm: 'control' }
     kv.set('welcome:pilot:v1:example', JSON.stringify(control))
     expect(await (await onRequestGet(context() as never)).json()).toEqual({ survey: null, WELCOME_PILOT: control })
-    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false })
+    expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false, reason: 'claim_ineligible' })
   })
 })

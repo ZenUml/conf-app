@@ -1404,6 +1404,7 @@ export type AnalyticsProperties = {
   time_to_connect_ms?: number;
   render_ok?: boolean;
   dsl_len_delta?: number;
+  // welcome_skipped supplies the closed reason vocabulary in liteWelcome/skipReasons.ts.
   reason?:
     | string
     | AgentLinkDisconnectReason

@@ -7,9 +7,10 @@ import { WELCOME_EXPERIMENT } from './pilot'
 import { welcomeTabs, type WelcomeClose, type WelcomeTab } from './events'
 import { createGalleryHandoff, rememberWelcomeShown, welcomeIdentity } from './navigation'
 import { readModalExposure, saveModalExposure } from './modalExposure'
+import type { ReportWelcomeSkip } from './skipReasons'
 import { createWelcomeReplay } from './welcomeReplay'
 
-export async function mountWelcome() {
+export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) {
   const context = await getContext()
   const identity = context && welcomeIdentity(context)
   const modal = context?.extension?.modal
@@ -17,6 +18,7 @@ export async function mountWelcome() {
   if (!identity || !container || modal?.macroMode !== 'lite-welcome'
     || typeof modal.galleryPath !== 'string' || typeof modal.returnPath !== 'string'
     || typeof modal.displayKey !== 'string') {
+    reportSkip('modal_context_invalid')
     await view.close()
     return
   }
@@ -30,10 +32,15 @@ export async function mountWelcome() {
   const replay = createWelcomeReplay()
   let shownAt: number | undefined
   let interacted = false
+  const reportUnshown = () => {
+    if (shownAt === undefined) reportSkip('modal_closed_before_shown')
+  }
+  window.addEventListener('pagehide', reportUnshown, { once: true })
 
   const show = () => {
     if (shownAt !== undefined) return
     shownAt = Date.now()
+    window.removeEventListener('pagehide', reportUnshown)
     rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
     void trackBeforeCommit('welcome_shown', telemetry)

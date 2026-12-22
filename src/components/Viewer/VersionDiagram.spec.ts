@@ -89,13 +89,21 @@ describe('VersionDiagram', () => {
     wrapper.unmount()
   })
 
-  it('renders the Graph snapshot with HTML labels and external images disabled', async () => {
+  it('keeps rich Graph text while excluding live resources and leaving plain labels alone', async () => {
     const destroy = vi.fn()
     const decode = vi.fn()
     let decodedDocument: Document | undefined
     const shape = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
-    const graphInstance = { getModel: vi.fn(), setEnabled: vi.fn(), getSvg: () => shape, destroy }
-    vi.stubGlobal('Graph', function GraphMock(this: object) { Object.assign(this, graphInstance) })
+    const label = '<h1 style="margin-top: 0px;">Heading</h1><div>Order &amp; delivery<br><b>Approved</b></div>'
+    const untrusted = '<img src="https://example.invalid/icon"><script>unsafe()</script>'
+      + '<a href="https://example.invalid/"><i style="background-image:url(https://example.invalid/)" onclick="unsafe()">Read</i></a>'
+    const graphInstance = {
+      getModel: vi.fn(), setEnabled: vi.fn(), getSvg: () => shape, destroy,
+      getLabel: (cell: { value: string, html: string }) => cell.value,
+      getCurrentCellStyle: (cell: { html: string }) => ({ html: cell.html }),
+    }
+    let graph!: typeof graphInstance
+    vi.stubGlobal('Graph', function GraphMock(this: object) { graph = Object.assign(this, graphInstance) })
     vi.stubGlobal('mxCodec', function CodecMock(this: { decode: typeof decode }, doc: Document) {
       decodedDocument = doc
       this.decode = decode
@@ -119,6 +127,9 @@ describe('VersionDiagram', () => {
     expect(decodedDocument?.documentElement).toBe(model)
     expect(model.ownerDocument.querySelectorAll('mxCell')).toHaveLength(2)
     expect(model.querySelector('mxCell[style]')?.getAttribute('style')).toBe('shape=image;fillColor=red')
+    const rich = graph.getLabel({ value: label + untrusted, html: '1' })
+    expect(rich).toBe(label + '<i>Read</i>')
+    expect(graph.getLabel({ value: '<b>literal</b>', html: '0' })).toBe('<b>literal</b>')
     expect(graphInstance.setEnabled).toHaveBeenCalledWith(false)
     expect(destroy).toHaveBeenCalledOnce()
     expect(wrapper.find('img').exists()).toBe(true)

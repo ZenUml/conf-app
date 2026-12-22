@@ -4,7 +4,8 @@
     <div v-else class="canvas">
       <div class="drawing" :style="{ zoom: safeZoom * fitScale + '%' }">
         <img v-if="preview?.kind === 'image'" ref="image" @load="measure" :src="preview.url" :alt="imageLabel" @error="onImageError" />
-        <article v-else-if="preview?.kind === 'document'" class="document" v-html="preview.html"></article>
+        <article v-else-if="preview?.kind === 'document'" class="document"
+          :class="{ 'markdown-document': diagram.diagramType === DiagramType.Markdown }" v-html="preview.html"></article>
         <article v-else-if="preview?.kind === 'openapi'" class="document">
           <h2>{{ preview.title }}</h2>
           <p>{{ preview.version }}</p>
@@ -133,7 +134,8 @@ async function renderMarkdown(code: string): Promise<string> {
 
 type DrawioGraph = {
   getModel: () => unknown
-  isHtmlLabel: () => boolean
+  getLabel: (cell: unknown) => string
+  getCurrentCellStyle: (cell: unknown) => { html?: string | number }
   getImageFromBundles: () => string | null
   setEnabled: (enabled: boolean) => void
   getSvg: () => Element
@@ -143,6 +145,37 @@ type DrawioWindow = Window & {
   Graph: new (container: HTMLElement) => DrawioGraph
   Editor: { parseDiagramNode: (node: Element) => Element | null }
   mxCodec: new (doc: Document) => { decode: (node: Element, into: unknown) => void }
+}
+
+// Draw.io places labels in a live measurement node before exporting the SVG.
+// Restrict rich text in an inert template first, including placeholders resolved
+// by Graph.getLabel. Draw.io still applies its normal HTML sanitizer afterwards.
+function snapshotLabel(label: string): string {
+  const template = document.createElement('template')
+  template.innerHTML = label
+  for (const el of template.content.querySelectorAll('*')) {
+    if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml'
+      || /^(script|style|template|iframe|object|noscript)$/i.test(el.localName)) {
+      el.remove()
+      continue
+    }
+    if (!/^(h[1-6]|div|p|br|span|b|strong|i|em|u|s|sub|sup|code|pre|font|ul|ol|li|table|tbody|tr|td|th)$/.test(el.localName)) {
+      el.replaceWith(...el.childNodes)
+      continue
+    }
+    if (!el.hasAttributes()) continue
+    const style = (el as HTMLElement).style
+    const safe = document.createElement('span').style
+    if (el.localName === 'font') safe.color = el.getAttribute('color') ?? ''
+    for (const key of ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-align',
+      'text-decoration-line', 'line-height', 'margin-top', 'margin-bottom']) {
+      const value = style.getPropertyValue(key)
+      if (value && !/var\(|attr\(/i.test(value)) safe.setProperty(key, value)
+    }
+    for (const name of el.getAttributeNames()) el.removeAttribute(name)
+    if (safe.cssText) el.setAttribute('style', safe.cssText)
+  }
+  return template.innerHTML
 }
 
 async function renderGraph(code: string): Promise<string> {
@@ -184,9 +217,13 @@ async function renderGraph(code: string): Promise<string> {
   document.body.appendChild(container)
   let graph: DrawioGraph | undefined
   try {
-    const instance = new drawio.Graph(container)
+    const instance: DrawioGraph = new drawio.Graph(container)
     graph = instance
-    instance.isHtmlLabel = () => false
+    const getLabel = instance.getLabel.bind(instance)
+    instance.getLabel = (cell) => {
+      const label = getLabel(cell)
+      return label && String(instance.getCurrentCellStyle(cell).html) === '1' ? snapshotLabel(label) : label
+    }
     instance.getImageFromBundles = () => null
     instance.setEnabled(false)
     new drawio.mxCodec(modelDoc).decode(model, instance.getModel())
@@ -345,3 +382,4 @@ watch([() => props.diagram.diagramType, source], async ([type, code], _previous,
   color: var(--ds-text-subtle, #44546f);
 }
 </style>
+<style scoped src="../markdownDocument.css"></style>

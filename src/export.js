@@ -5,6 +5,7 @@ import { decideExportSample } from './lib/exportSampling.js';
 import { describePngStateFailure, readPngState, writePngState } from './lib/pngExportState.js';
 import { legacyMacroUuid } from './lib/legacyMacroUuid.js';
 import { errorMessage } from './lib/errors.js';
+import { parseRetryAfterMs } from './lib/retryAfter.js';
 
 // ---------------------------------------------------------------------------
 // Analytics — Phase 1 instrumentation (spec: docs/superpowers/specs/2026-05-12-pdf-export-paywall-strategy-design.md)
@@ -314,6 +315,46 @@ export async function trackExportEvent(eventName, properties) {
   }
 }
 
+// A Forge function is stopped after 25 s, and `timeoutSeconds` does not apply
+// to adfExport. No wait may end later than 10 s after the export started; the
+// rest is left for the reads after it and for two analytics calls (3 s each).
+const RATE_LIMIT_WAIT_WINDOW_MS = 10_000;
+const RATE_LIMIT_MAX_RETRIES = 2;
+const RATE_LIMIT_FIRST_DELAY_MS = 1000;
+
+/**
+ * Retries the Confluence reads an export cannot do without when they answer
+ * 429, and only then. Create one per export: the retries and the wait window
+ * are shared by all its reads, so an export sends at most two extra requests.
+ *
+ * Waits for Retry-After, or 1 s then 2 s when it is absent, unparseable or
+ * shorter. Up to 30% is added so that the macros of one page, which export in
+ * parallel, do not all retry at the same moment. When the wait does not fit,
+ * the 429 is returned at once and `rateLimited` becomes true.
+ */
+export function createExportReader() {
+  const waitUntil = Date.now() + RATE_LIMIT_WAIT_WINDOW_MS;
+  let retriesLeft = RATE_LIMIT_MAX_RETRIES;
+  const reader = {
+    rateLimited: false,
+    async read(request) {
+      for (let backoff = RATE_LIMIT_FIRST_DELAY_MS; ; backoff *= 2) {
+        const response = await request();
+        if (response?.status !== 429) return response;
+        const delay = Math.max(backoff, parseRetryAfterMs(response.headers?.get('retry-after')) ?? 0);
+        const timeLeft = waitUntil - Date.now();
+        if (retriesLeft === 0 || delay > timeLeft) {
+          reader.rateLimited = true;
+          return response;
+        }
+        retriesLeft -= 1;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(delay * (1 + 0.3 * Math.random()), timeLeft)));
+      }
+    },
+  };
+  return reader;
+}
+
 /**
  * Spreads fallback telemetry into an event's properties. Returns {} when the
  * fallback path wasn't taken so we don't bloat every export event.
@@ -404,11 +445,11 @@ const DRAFT_KEY_CONTENT_TYPES = [
  * the host page only (ADR-0013 5.4), newest when there are two. Null when not
  * found or unreadable. Only runs for flagged macros, which are rare.
  */
-export async function resolveDraftKeyContentId(pageId, draftKey) {
+export async function resolveDraftKeyContentId(pageId, draftKey, reader = createExportReader()) {
   let best = null;
   for (const type of DRAFT_KEY_CONTENT_TYPES) {
     try {
-      let response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`);
+      let response = await reader.read(() => api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=250`));
       for (let page = 0; response?.ok && page < 20; page++) {
       const json = await response.json();
       for (const child of json?.results ?? []) {
@@ -424,7 +465,8 @@ export async function resolveDraftKeyContentId(pageId, draftKey) {
       const next = json?._links?.next;
       const base = json?._links?.base ?? '';
       if (!next) break;
-      response = await api.asApp().requestConfluence(routeFromAbsolute(next.startsWith('http') ? next : `${base.replace(/\/wiki$/, '')}${next.startsWith('/wiki') ? next : `/wiki${next}`}`));
+      const nextRoute = routeFromAbsolute(next.startsWith('http') ? next : `${base.replace(/\/wiki$/, '')}${next.startsWith('/wiki') ? next : `/wiki${next}`}`);
+      response = await reader.read(() => api.asApp().requestConfluence(nextRoute));
       }
     } catch (error) {
       console.warn(`Export: draftKey lookup failed for ${type}`, error?.message ?? error);
@@ -481,10 +523,11 @@ export async function probeMissingAttachment(requester, pageId, attachmentName) 
 
 export const handler = async (payload) => {
   const ctx = extractExportContext(payload);
+  const reader = createExportReader();
   // ADR-0013 (review item 11): a flagged macro exports the content its
   // draftKey names on the host page.
   if (!ctx.customContentId && ctx.draftKey && ctx.pageId) {
-    const found = await resolveDraftKeyContentId(ctx.pageId, ctx.draftKey);
+    const found = await resolveDraftKeyContentId(ctx.pageId, ctx.draftKey, reader);
     if (found) {
       ctx.customContentId = found;
       ctx.attachmentName = `zenuml-${found}.png`;
@@ -520,6 +563,15 @@ export const handler = async (payload) => {
   await trackExportEvent('macro_export_requested', joinKeyProps(ctx));
 
   try {
+    if (!customContentId && reader.rateLimited) {
+      await trackExportEvent('macro_export_failed', {
+        ...joinKeyProps(ctx),
+        failure_reason: 'custom_content_api_429',
+        http_status: 429,
+      });
+      return createErrorDocument(RATE_LIMITED_MESSAGE);
+    }
+
     if (!customContentId && !ctx.legacyUuid) {
       console.warn(`Export: no customContentId, page ${pageId}`);
       await trackExportEvent('macro_export_failed', {
@@ -530,7 +582,7 @@ export const handler = async (payload) => {
       return createErrorDocument("Diagram content not available for export");
     }
 
-    let response = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/attachments?filename=${attachmentName}`);
+    let response = await reader.read(() => api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/attachments?filename=${attachmentName}`));
 
     // asApp() returns 404 for pages the app principal can't read (space restrictions, page restrictions).
     // Fall back to asUser(), which has the exporting user's permissions. Keep the original 404 if asUser
@@ -543,11 +595,14 @@ export const handler = async (payload) => {
     if (!response.ok && response.status === 404) {
       fallbackInfo = { used: true, status: null, error_name: null };
       try {
-        const userResponse = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/attachments?filename=${attachmentName}`);
+        const userResponse = await reader.read(() => api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/attachments?filename=${attachmentName}`));
         fallbackInfo.status = userResponse.status;
         if (userResponse.ok) {
           response = userResponse;
           usedAsUser = true;
+        } else if (userResponse.status === 429) {
+          // The page was never checked as the user, so do not report the app's 404.
+          response = userResponse;
         }
       } catch (e) {
         fallbackInfo.error_name = e?.name ?? 'UnknownError';
@@ -578,7 +633,9 @@ export const handler = async (payload) => {
         http_status: response.status,
         ...fallbackProps(fallbackInfo),
       });
-      return createErrorDocument(`Failed to fetch attachments: ${response.status}`);
+      return createErrorDocument(response.status === 429
+        ? RATE_LIMITED_MESSAGE
+        : `Failed to fetch attachments: ${response.status}`);
     }
 
     const attachmentsData = await response.json();
@@ -712,6 +769,10 @@ export const handler = async (payload) => {
 // any 401/403). One neutral line for every state; the state itself is in
 // telemetry (png_export_placeholder_reason). IMPACT-MAP F39.
 export const PNG_PLACEHOLDER_MESSAGE = "Diagram image isn't available in this export yet.";
+
+// Shown when Confluence still answers 429 after the retries. The diagram may
+// well exist, so the text must not say that it does not.
+export const RATE_LIMITED_MESSAGE = "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later.";
 
 
 // ---------------------------------------------------------------------------

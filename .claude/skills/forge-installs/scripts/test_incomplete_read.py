@@ -2,8 +2,8 @@
 """An install list that misses rows without repeating any must not turn an installed site into a removed one.
 
 Offline and synthetic. The real check.py and risk.py run as subprocesses. Only two things are replaced: the Forge CLI
-(FORGE_CMD prints a fixture list per attempt) and urllib's urlopen (answers every request with the API's totalCount, or
-fails; no request leaves the machine). HOME, the state file and the licence database are temporary.
+(FORGE_CMD prints a fixture list per attempt) and urllib's urlopen (answers every request with the API's totalCount and
+a page of installations, or fails; no request leaves the machine). HOME, the state file and the licence database are temporary.
 
 Expected: an incomplete read is unknown. It reports no removal, saves no snapshot, and leaves the uninstall-risk
 state as the last confirmed read left it.
@@ -45,7 +45,11 @@ FAKE_API = """import io, json, os, urllib.error, urllib.request
 def urlopen(request, *args, **kwargs):
     if os.environ["FAKE_TOTAL"] == "unreachable":
         raise urllib.error.URLError("fake outage")
-    body = {"data": {"ecosystem": {"appInstallationsByApp": {"totalCount": int(os.environ["FAKE_TOTAL"])}}}}
+    nodes = json.loads(open(os.environ["FAKE_NODES"]).read())
+    start = int(json.loads(request.data)["variables"].get("after") or 0)
+    page = {"hasNextPage": start + 100 < len(nodes), "endCursor": str(start + 100)}
+    body = {"data": {"ecosystem": {"appInstallationsByApp": {
+        "totalCount": int(os.environ["FAKE_TOTAL"]), "nodes": nodes[start:start + 100], "pageInfo": page}}}}
     return io.BytesIO(json.dumps(body).encode())
 urllib.request.urlopen = urlopen
 """
@@ -60,6 +64,14 @@ def full_list():
 
 def without(rows, *sites):
     return [r for r in rows if r["site"] not in sites]
+
+
+def cloud_id(row):
+    return f"00000000-0000-4000-8000-{int(row['id'].removeprefix('install-')):012d}"
+
+
+def api_nodes(rows):
+    return [{"id": r["id"], "installationContext": f"ari:cloud:confluence::site/{cloud_id(r)}"} for r in rows]
 
 
 FULL = full_list()
@@ -107,14 +119,16 @@ class Sandbox:
         del snapshot["total_count"]
         self.baseline.write_text(json.dumps(snapshot))
 
-    def _run(self, script, args, rows, total, first=()):
-        """first: lists printed by the attempts before the one that prints rows"""
+    def _run(self, script, args, rows, total, first=(), nodes=None):
+        """first: lists printed by the attempts before the one that prints rows; nodes: the API's own list"""
         (self.root / "lists.json").write_text(json.dumps([*first, rows]))
+        nodes = nodes or api_nodes(without(FULL, AT_RISK) if total == 249 else FULL)
+        (self.root / "nodes.json").write_text(json.dumps(nodes))
         (self.root / "calls").unlink(missing_ok=True)
         env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"), "PYTHONPATH": str(self.root / "stub"),
                "PYTHONDONTWRITEBYTECODE": "1", "FORGE_CMD": f"{sys.executable} {self.root}/forge.py",
                "FAKE_LISTS": str(self.root / "lists.json"), "FAKE_CALLS": str(self.root / "calls"),
-               "FAKE_TOTAL": str(total),
+               "FAKE_TOTAL": str(total), "FAKE_NODES": str(self.root / "nodes.json"),
                "FORGE_EMAIL": "bot@example.com", "FORGE_API_TOKEN": "fake"}
         return subprocess.run([sys.executable, str(script), *args], env=env, capture_output=True, text=True,
                               timeout=120)
@@ -123,10 +137,10 @@ class Sandbox:
         calls = self.root / "calls"
         return len(calls.read_text()) if calls.exists() else 0
 
-    def check(self, rows, total, first=()):
+    def check(self, rows, total, first=(), nodes=None):
         """(exit code, Lite result, snapshots added)"""
         before = set(self.cache.glob("*.json"))
-        done = self._run(CHECK, ["lite"], rows, total, first)
+        done = self._run(CHECK, ["lite"], rows, total, first, nodes)
         return done.returncode, json.loads(done.stdout)["results"][0], len(set(self.cache.glob("*.json")) - before)
 
     def risk(self, rows, total, today):
@@ -200,10 +214,27 @@ class ForgeInstalls(Base):
 
     def test_count_changes_during_the_read(self):
         done = mock.Mock(returncode=0, stdout=json.dumps(FULL))
-        with mock.patch.object(check, "total_count", side_effect=[250, 251]), \
+        with mock.patch.object(check, "total_count", return_value=250), \
+                mock.patch.object(check, "cloud_ids", return_value=(251, {})), \
                 mock.patch.object(check.subprocess, "run", return_value=done):
             with self.assertRaisesRegex(RuntimeError, "totalCount 250 before and 251 after"):
                 check.read_once(LITE["forge_app_id"], {})
+
+    def test_each_saved_row_has_its_cloud_id(self):
+        _, result, _ = self.box.check(*CASES["complete"])
+        saved = json.loads(Path(result["source_ref"]).read_text())["rows"]
+        self.assertEqual([r["cloudId"] for r in saved], [cloud_id(r) for r in FULL])
+
+    def test_a_row_without_a_cloud_id_makes_the_list_incomplete(self):
+        nodes = api_nodes(FULL)
+        other = {"id": "install-999", "installationContext": nodes[7]["installationContext"]}
+        for name, node in {"no context": {**nodes[7], "installationContext": None},
+                           "not a Confluence site": {**nodes[7], "installationContext": "ari:cloud:jira::site/x"},
+                           "another installation": other}.items():
+            with self.subTest(name):
+                code, result, saved = self.box.check(*CASES["complete"], nodes=[*nodes[:7], node, *nodes[8:]])
+                self.assertEqual((code, result["read_status"], saved), (1, "failed", 0))
+                self.assertIn("1 of 250 installations have no cloudId", result["reason"])
 
     def test_baseline_without_a_total_is_marked(self):
         def marks():

@@ -14,7 +14,7 @@ python3 .claude/skills/forge-installs/scripts/check.py asyncapi
 
 The shared [product registry](../customer-data/products.json) provides identities. `all` covers four configured Forge apps and reports Mini Sites as unavailable until its identity is verified. Do not silently call four products the whole customer portfolio.
 
-The helper calls read-only `forge install list --json` with the selected `APP_ID`. The list alone cannot show that a row is missing, so the helper asks the Forge GraphQL API for `totalCount` before and after it. A read is complete only when both counts equal the number of unique installation IDs. It tries up to 3 times, then reports `failed`.
+The helper calls read-only `forge install list --json` with the selected `APP_ID`. The list alone cannot show that a row is missing, and it leaves out the cloudId, so the helper asks the Forge GraphQL API for `totalCount` before it, and for `totalCount` and the cloudId of every installation after it. A read is complete only when both counts equal the number of unique installation IDs and every row has a `cloudId`. It tries up to 3 times, then reports `failed`.
 
 A `failed` read means the installation status is **unknown**: no snapshot is saved and no removal is reported. `reason` says why, and `last_snapshot` gives the time and file of the last saved one. Never present its sites as the current state.
 

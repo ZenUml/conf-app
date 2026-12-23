@@ -65,15 +65,26 @@ instances are shown. A runner that starts just after a poll shows as running on 
 5 minutes later, then on the tablet's next pull. Query failures retain the last good cache and eventually mark
 the rail stale. USD/H is a VM price quote, not total cost including disks/network.
 
+| Server | USD/H |
+|---|---|
+| Spot | current Spot price in its zone (`describe-spot-price-history`, every poll) |
+| On-Demand, running or stopped | list price for its type in its region, before discounts, from the public files behind the AWS EC2 pricing page |
+| Not Linux, not shared tenancy, or another purchase model | `—` |
+
+The On-Demand files need no credentials (the profile may not call `pricing:GetProducts`). One file of about
+60 KB holds every Linux type in a region. It is read once a day for each region that has a server and kept in
+`cache/aws-on-demand-<region>.json`, so a new type or region needs no manual step. When a read fails, it is
+tried again at the next poll and the last price stays for up to 7 days, then `—`. AWS does not document these
+files; the documented offer file (250 to 300 MB for each region) is the reference to check them against.
+
 Private inputs in `~/.local/share/remarkable-board/` (not in Git):
 
 - `aws-billing.json`: aware ISO `checked_at`, `credits: [{name, remaining, total}]` from the AWS
   console. Sum **all** credit types. Amount is an estimate; after 24 hours label CREDIT STALE and
   retain the actual observation date. Missing/undated observations show unknown. No available
   Cost Explorer access means TODAY/YESTERDAY/month/trend remain unknown, not zero.
-- `aws-prices.json`: aware ISO `checked_at`, `rates: {"region/instance-type": USD-per-hour}` from
-  official Linux On-Demand pricing. Quotes expire after 24 hours, then show unknown.
-- `gcp-prices.json`: same timestamp rule, keys `region/machine/provisioning-model` (STANDARD/SPOT).
+- `gcp-prices.json`: aware ISO `checked_at`, `rates` with keys `region/machine/provisioning-model`
+  (STANDARD/SPOT). Quotes expire after 24 hours.
   This prevents applying On-Demand rates to Spot machines. Quotes are official catalog observations,
   not Figma snapshot values. Missing/expired quotes show unknown.
 

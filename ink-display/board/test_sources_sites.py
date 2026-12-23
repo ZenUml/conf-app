@@ -28,9 +28,9 @@ def seen(host, first_seen, after=None, product="LITE"):
             "after": utc(after) if after else None}
 
 
-def forge(*pairs, tracked_since=EARLY, errors=None, current=None):
+def forge(*pairs, tracked_since=EARLY, errors=None, confirmed=None):
     return lambda: {"installs": list(pairs), "tracked_since": tracked_since, "errors": errors or {},
-                    "current": current or {}}
+                    "confirmed": confirmed or {}}
 
 
 def lic(host, key=LITE, tier="10 Users", kind="FREE", status="active", cloud=None):
@@ -298,40 +298,55 @@ class Fetch(unittest.TestCase):
         self.assertEqual(out["funnel"]["before"], [0, None, None, None, 0])
 
 
+def read(*keys, at="2026-11-06T08:00:00Z", fresh=True):
+    """One app's last complete read, as forge_installs.observe returns it."""
+    return {"at": utc(at), "sites": set(keys), "fresh": fresh}
+
+
 class DualInstallBadge(unittest.TestCase):
-    """B means this pass's complete Lite read and complete Full read both list the site; nothing else proves it."""
+    """B means the last complete Lite read and the last complete Full read both list the site; nothing else proves it.
+    Failed, duplicated and incomplete reads: test_dual_badge_kept.py."""
     FULL_EVENT = seen("example-dual.atlassian.net", "2026-11-04T00:00:00Z", "2026-11-03T00:00:00Z", "FULL")
 
-    def fetch(self, *pairs, current, errors=None, licences=()):
-        return sites.fetch(forge=forge(*pairs, current=current, errors=errors), licenses=lambda: list(licences), now=NOW)
+    def fetch(self, *pairs, confirmed, licences=()):
+        return sites.fetch(forge=forge(*pairs, confirmed=confirmed), licenses=lambda: list(licences), now=NOW)
 
     def test_a_full_install_on_a_site_that_still_has_lite_shows_both(self):
-        out = self.fetch(self.FULL_EVENT, current={"LITE": {"example-dual"}, "FULL": {"example-dual"}})
+        out = self.fetch(self.FULL_EVENT, confirmed={"LITE": read("example-dual"), "FULL": read("example-dual")})
         self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("example-dual", "BOTH")])
+        self.assertNotIn("kept", out["rows"][0])
+
+    def test_the_older_read_dates_a_kept_b(self):
+        out = self.fetch(self.FULL_EVENT, confirmed={"LITE": read("example-dual", at="2026-11-06T05:00:00Z", fresh=False),
+                                                     "FULL": read("example-dual")})
+        self.assertEqual(out["rows"][0]["confirmed_at"], "2026-11-06T16:00:00+11:00")
+        self.assertTrue(out["rows"][0]["kept"])
 
     def test_only_the_badge_changes(self):
         licences = [lic("example-dual.atlassian.net", FULL, "492 Users", "EVALUATION")]
-        one = self.fetch(self.FULL_EVENT, current={"LITE": set(), "FULL": {"example-dual"}}, licences=licences)
-        both = self.fetch(self.FULL_EVENT, current={"LITE": {"example-dual"}, "FULL": {"example-dual"}}, licences=licences)
+        one = self.fetch(self.FULL_EVENT, confirmed={"LITE": read(), "FULL": read("example-dual")}, licences=licences)
+        both = self.fetch(self.FULL_EVENT, confirmed={"LITE": read("example-dual"), "FULL": read("example-dual")},
+                          licences=licences)
         self.assertEqual(one["rows"][0]["product"], "FULL")
-        self.assertEqual({**both, "rows": [{**r, "product": "FULL"} for r in both["rows"]]}, one)
+        row = both["rows"][0]
+        self.assertEqual({**both, "rows": [{k: v for k, v in {**row, "product": "FULL"}.items() if k != "confirmed_at"}]}, one)
 
-    def test_an_uninstalled_or_unread_side_keeps_the_event_letter(self):
-        for name, current, errors in (("lite gone", {"LITE": set(), "FULL": {"example-dual"}}, None),
-                                      ("lite unread", {"FULL": {"example-dual"}}, {"lite": "ValueError: Duplicate"}),
-                                      ("full unread", {"LITE": {"example-dual"}}, {"full": "TimeoutExpired: 60"}),
-                                      ("no current read", {}, None)):
+    def test_an_uninstalled_or_never_confirmed_side_keeps_the_event_letter(self):
+        for name, confirmed in (("lite gone", {"LITE": read(), "FULL": read("example-dual")}),
+                                ("lite never read", {"FULL": read("example-dual")}),
+                                ("nothing read", {})):
             with self.subTest(name):
-                out = self.fetch(self.FULL_EVENT, current=current, errors=errors)
+                out = self.fetch(self.FULL_EVENT, confirmed=confirmed)
                 self.assertEqual([r["product"] for r in out["rows"]], ["FULL"])
 
     def test_a_licence_for_the_other_app_is_not_an_install(self):
-        out = self.fetch(self.FULL_EVENT, current={"LITE": set(), "FULL": {"example-dual"}}, licences=[lic("example-dual.atlassian.net")])
+        out = self.fetch(self.FULL_EVENT, confirmed={"LITE": read(), "FULL": read("example-dual")},
+                         licences=[lic("example-dual.atlassian.net")])
         self.assertEqual(out["rows"][0]["product"], "FULL")
 
     def test_an_event_of_another_app_keeps_its_own_letter(self):
         pair = seen("example-dual.atlassian.net", "2026-11-04T00:00:00Z", product="DIAGRAMLY")
-        out = self.fetch(pair, current={"LITE": {"example-dual"}, "FULL": {"example-dual"}, "DIAGRAMLY": {"example-dual"}})
+        out = self.fetch(pair, confirmed={k: read("example-dual") for k in ("LITE", "FULL", "DIAGRAMLY")})
         self.assertEqual(out["rows"][0]["product"], "DIAGRAMLY")
 
 

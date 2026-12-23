@@ -248,6 +248,14 @@ describe('prepareSequenceCaptureSvg', () => {
     expect(prepared).toContain('class="frame bg-skin-frame" style="background-color: transparent;"');
     expect(prepared).toContain('class="participant" style="background-color: rgb(238, 238, 238);"');
   });
+  it('reads the surface from the background shorthand, which is how Chromium serialises the clone', () => {
+    const source = document.createElement('div');
+    source.innerHTML = '<div class="zenuml"><div /></div>';
+    const frame = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div xmlns="http://www.w3.org/1999/xhtml" class="frame bg-skin-frame" style="background: ${color};"></div></foreignObject></svg>`;
+    expect(prepareSequenceCaptureSvg(frame('rgb(31, 31, 31)'), source, 'white')).not.toContain('transparent');
+    expect(prepareSequenceCaptureSvg(frame('rgb(31, 31, 31)'), source)).toContain('background-color: transparent;');
+    expect(prepareSequenceCaptureSvg(frame('rgb(255, 255, 255)'), source, 'white')).toContain('background-color: transparent;');
+  });
   it('leaves non-Sequence captures unchanged', () => {
     const source = document.createElement('div');
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="white" /></svg>';
@@ -266,17 +274,17 @@ describe('prepareSequenceCaptureSvg keeps what the page paints', () => {
     .zenuml .bg-skin-canvas, .zenuml .bg-skin-frame { background-color: ${WHITE} }`;
   let mounted: Element[] = [];
 
-  async function paintedClone(markup: string): Promise<HTMLElement> {
+  async function paintedClone(markup: string, { frame = WHITE, backgroundColor }: { frame?: string; backgroundColor?: string } = {}): Promise<HTMLElement> {
     vi.stubGlobal('SVGImageElement', class {}); // jsdom has none; html-to-image checks it
     const { toSvg } = await vi.importActual<typeof import('html-to-image')>('html-to-image');
     const style = document.createElement('style');
-    style.textContent = CSS;
+    style.textContent = `${CSS} .zenuml .frame.bg-skin-frame { background-color: ${frame} }`;
     const source = document.createElement('div');
     source.innerHTML = `<div class="zenuml">${markup}</div>`;
     document.head.appendChild(style);
     document.body.appendChild(source);
     mounted = [style, source];
-    const prepared = prepareSequenceCaptureSvg(await toSvg(source, { skipFonts: true, width: 30, height: 24 }), source);
+    const prepared = prepareSequenceCaptureSvg(await toSvg(source, { skipFonts: true, width: 30, height: 24 }), source, backgroundColor);
     mounted.forEach((element) => element.remove());
     const host = document.createElement('div');
     host.innerHTML = decodeURIComponent(prepared.slice(prepared.indexOf(',') + 1));
@@ -319,6 +327,22 @@ describe('prepareSequenceCaptureSvg keeps what the page paints', () => {
     expect(background('.fragment-ref')).toBe(WHITE);
     expect(background('.frame')).toBe('transparent');
     expect(background('.bg-skin-canvas')).toBe('transparent');
+  });
+
+  // The frame colours are the ones Core paints for each theme. Light text on a dark
+  // frame is unreadable once the frame is cleared and a light background is drawn.
+  it.each([
+    ['clean-dark', 'rgb(31, 31, 31)', 'white', 'rgb(31, 31, 31)'],
+    ['clean-dark', 'rgb(31, 31, 31)', '#123456', 'rgb(31, 31, 31)'],
+    ['neon', 'rgb(0, 0, 0)', 'white', 'rgb(0, 0, 0)'],
+    ['clean-dark', 'rgb(31, 31, 31)', undefined, 'transparent'],
+    ['neon', 'rgb(0, 0, 0)', undefined, 'transparent'],
+    ['default and clean-light', WHITE, 'white', 'transparent'],
+    ['default and clean-light', WHITE, '#fffbf0', 'transparent'],
+    ['coles, a coloured light frame', 'rgb(255, 222, 0)', 'white', 'transparent'],
+  ])('theme %s with frame %s on background %s paints the frame %s', async (_theme, frame, backgroundColor, expected) => {
+    const clone = await paintedClone('<div class="bg-skin-canvas"><div class="frame bg-skin-frame">text</div></div>', { frame, backgroundColor });
+    expect(clone.querySelector<HTMLElement>('.frame')!.style.backgroundColor).toBe(expected);
   });
 });
 

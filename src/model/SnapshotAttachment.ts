@@ -223,26 +223,22 @@ export function snapshotSkipReason(
 
 /**
  * Fetch and parse the host page's snapshot attachment for a given ccId.
- * Never throws — any failure (no attachment, HTTP error, malformed/non-v1
- * body) resolves to undefined so callers can treat "no snapshot" and
- * "snapshot fetch failed" identically.
+ * Undefined when the page has none, or its content is not a v1 snapshot.
+ * Throws when a request fails or the content does not parse, so "could not
+ * read" is not taken for "no snapshot"; each caller decides what that means.
  */
 export async function fetchSnapshot(pageId: string, ccId: string): Promise<DiagramSnapshotV1 | undefined> {
-  try {
-    const name = snapshotAttachmentName(ccId);
-    if (!name) return undefined;
-    const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: name });
-    const download = (attachments?.[0] as any)?._links?.download;
-    if (!download) return undefined;
-    const { requestConfluence } = await import('@forge/bridge');
-    const res = await requestConfluence(`/wiki${download}`);
-    if (!res.ok) return undefined;
-    const parsed = JSON.parse(await res.text());
-    if (parsed?.version !== 1 || !parsed?.dsl || !parsed?.diagramType) return undefined;
-    return parsed as DiagramSnapshotV1;
-  } catch {
-    return undefined;
-  }
+  const name = snapshotAttachmentName(ccId);
+  if (!name) return undefined;
+  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: name }, { throwOnHttpError: true });
+  const download = (attachments?.[0] as any)?._links?.download;
+  if (!download) return undefined;
+  const { requestConfluence } = await import('@forge/bridge');
+  const res = await requestConfluence(`/wiki${download}`);
+  if (!res.ok) return undefined;
+  const parsed = JSON.parse(await res.text());
+  if (parsed?.version !== 1 || !parsed?.dsl || !parsed?.diagramType) return undefined;
+  return parsed as DiagramSnapshotV1;
 }
 
 /**
@@ -306,10 +302,16 @@ export async function maybeBackfillSnapshot(opts: {
       return;
     }
     // Viewer surface falls through unconditionally — any macro qualifies.
-    const existing = await fetchSnapshot(opts.hostPageId, opts.ccId);
-    if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
     const snapshot = buildSnapshot(opts.diagram, opts.ccId, opts.ccVersion);
     if (!snapshot) return;
+    // A rate-limited lookup (429) ends the view's backfill, as the one in
+    // uploadSnapshot does; any other failure goes on to the write.
+    const existing = await fetchSnapshot(opts.hostPageId, opts.ccId).catch((e) => {
+      if (e?.status !== 429) return undefined;
+      progress.lookupHttpStatus = 429;
+      throw e;
+    });
+    if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
     await uploadSnapshot(opts.hostPageId, snapshot, progress);
     trackAnalyticsEvent('snapshot_created', {
       feature_area: 'macro',

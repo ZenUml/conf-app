@@ -85,7 +85,7 @@ describe('maybeBackfillSnapshot', () => {
 
     // fetchSnapshot's getAttachmentsV2 GET, the viewer's denied POST, then the
     // app's backend call.
-    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' });
+    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' }, { throwOnHttpError: true });
     expect(mockCallRemote).toHaveBeenCalledTimes(1);
     expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
       pageId: 'host-page',
@@ -113,7 +113,7 @@ describe('maybeBackfillSnapshot', () => {
 
     await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' })); // same page as host — no alias
 
-    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' });
+    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' }, { throwOnHttpError: true });
     expect(mockCallRemote).toHaveBeenCalledTimes(1);
     expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.objectContaining({
       pageId: 'host-page',

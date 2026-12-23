@@ -954,10 +954,11 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // Snapshot-attachment fallback (docs/superpowers/plans/2026-07-18-diagram-source-snapshot-attachments.md):
   // the CC is unreachable (deleted source page or no read access — the API
   // returns NOT_FOUND for both) and no legacy body exists. Render the host
-  // page's own snapshot so the macro doesn't go dark.
+  // page's own snapshot so the macro doesn't go dark. A snapshot that cannot be
+  // read, for any reason, leaves the load where it was.
   if (!doc && customContentId && recoveryPageId) {
     const { fetchSnapshot, snapshotToDiagram } = await import('@/model/SnapshotAttachment');
-    const snapshot = await fetchSnapshot(String(recoveryPageId), String(customContentId));
+    const snapshot = await fetchSnapshot(String(recoveryPageId), String(customContentId)).catch(() => undefined);
     if (snapshot) {
       const restored = snapshotToDiagram(snapshot);
       if (restored.diagramType !== DiagramType.Unknown) {

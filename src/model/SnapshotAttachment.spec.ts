@@ -337,7 +337,7 @@ describe('fetchSnapshot', () => {
 
     const result = await fetchSnapshot('page-1', '12345');
     expect(result).toEqual(snapshot);
-    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('page-1', { filename: 'zenuml-12345.json' });
+    expect(mockGetAttachmentsV2).toHaveBeenCalledWith('page-1', { filename: 'zenuml-12345.json' }, { throwOnHttpError: true });
   });
 
   it('returns undefined when no attachment is found', async () => {
@@ -352,10 +352,12 @@ describe('fetchSnapshot', () => {
     expect(await fetchSnapshot('page-1', '12345')).toBeUndefined();
   });
 
-  it('returns undefined for a malformed/non-v1 body instead of throwing', async () => {
+  it('returns undefined for a non-v1 body and throws for one that does not parse', async () => {
     mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
-    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve('not json') });
+    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve('{"version":2}') });
     expect(await fetchSnapshot('page-1', '12345')).toBeUndefined();
+    mockRequestConfluence.mockResolvedValue({ ok: true, text: () => Promise.resolve('not json') });
+    await expect(fetchSnapshot('page-1', '12345')).rejects.toThrow(SyntaxError);
   });
 
   it('returns undefined for an invalid ccId (no lookup attempted)', async () => {
@@ -363,9 +365,9 @@ describe('fetchSnapshot', () => {
     expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
   });
 
-  it('returns undefined when getAttachmentsV2 itself throws', async () => {
+  it('throws when the lookup fails, so a caller can tell it from no snapshot', async () => {
     mockGetAttachmentsV2.mockRejectedValue(new Error('network error'));
-    expect(await fetchSnapshot('page-1', '12345')).toBeUndefined();
+    await expect(fetchSnapshot('page-1', '12345')).rejects.toThrow('network error');
   });
 });
 

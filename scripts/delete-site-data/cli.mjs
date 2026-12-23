@@ -1,42 +1,73 @@
 #!/usr/bin/env node
-/** Deletes the data of one uninstalled site. See docs/ops/delete-site-data.md. */
-import { appendFileSync, mkdirSync } from 'node:fs';
+/** Deletes the data of uninstalled sites: one by cloudId, or each day those that are due. See docs/ops/delete-site-data.md. */
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { completedDeletions, runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
 import { readCurrentInstalls, readInstallHistory } from './installs.mjs';
 import { productionEnv } from './production.mjs';
-import { report } from './report.mjs';
+import { report, reportDaily } from './report.mjs';
 
 const SNAPSHOTS = join(homedir(), '.claude/cache/forge-installs');
 const RECORD = join(homedir(), '.local/share/zenuml/site-deletions.jsonl');
+const READ_ONLY_D1 = join(homedir(), '.config/zenuml/d1-readonly.json');
+const FORGE_ENV = join(import.meta.dirname, '../../.env.forge.local');
 
 function setting(name) {
   if (!process.env[name]) throw new Error(`Set ${name}.`);
   return process.env[name];
 }
 
+const readInstalls = () => readCurrentInstalls({ email: setting('FORGE_EMAIL'), token: setting('FORGE_API_TOKEN') });
+const record = (line) => appendFileSync(RECORD, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+const fullAccess = () => productionEnv({ accountId: setting('CLOUDFLARE_ACCOUNT_ID'), token: setting('CLOUDFLARE_API_TOKEN') });
+
+/** A daily count uses the read-only D1 token, so it cannot delete anything. */
+function readOnlyD1() {
+  const { account_id: accountId, api_token: token } = JSON.parse(readFileSync(READ_ONLY_D1, 'utf8'));
+  return productionEnv({ accountId, token, onlyD1: true });
+}
+
+async function daily({ execute, expected }) {
+  if (expected !== undefined && !/^\d+$/.test(expected)) throw new Error('--expected needs a number.');
+  const lines = existsSync(RECORD) ? readFileSync(RECORD, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const result = await runDaily({
+    env: execute ? fullAccess() : readOnlyD1(), readInstalls, history: readInstallHistory(SNAPSHOTS),
+    completed: completedDeletions(lines), record, execute, expected: expected === undefined ? undefined : Number(expected),
+  });
+  reportDaily(result);
+  if (!result.ok) process.exitCode = 1;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { execute: { type: 'boolean' }, 'customer-requested': { type: 'boolean' }, rehearse: { type: 'boolean' } },
+    options: { execute: { type: 'boolean' }, 'customer-requested': { type: 'boolean' }, rehearse: { type: 'boolean' }, daily: { type: 'boolean' }, expected: { type: 'string' } },
   });
   if (values.rehearse) {
     const { rehearse } = await import('./rehearse.mjs');
     await rehearse();
     return;
   }
-  if (positionals.length !== 1) throw new Error('Usage: cli.mjs <cloudId> [--customer-requested] [--execute] | cli.mjs --rehearse');
+  if (positionals.length !== (values.daily ? 0 : 1) || (values.daily ? values['customer-requested'] : values.expected !== undefined)) {
+    throw new Error('Usage: cli.mjs <cloudId> [--customer-requested] [--execute] | cli.mjs --daily [--execute [--expected <number>]] | cli.mjs --rehearse');
+  }
+  if (existsSync(FORGE_ENV)) process.loadEnvFile(FORGE_ENV);
   mkdirSync(dirname(RECORD), { recursive: true });
+  if (values.daily) {
+    await daily(values);
+    return;
+  }
   const result = await deleteSiteData({
     cloudId: positionals[0],
     execute: values.execute,
     customerRequested: values['customer-requested'],
-    env: productionEnv({ accountId: setting('CLOUDFLARE_ACCOUNT_ID'), token: setting('CLOUDFLARE_API_TOKEN') }),
-    readInstalls: () => readCurrentInstalls({ email: setting('FORGE_EMAIL'), token: setting('FORGE_API_TOKEN') }),
+    env: fullAccess(),
+    readInstalls,
     history: readInstallHistory(SNAPSHOTS),
-    record: (line) => appendFileSync(RECORD, `${JSON.stringify(line)}\n`, { mode: 0o600 }),
+    record,
   });
   report(result);
   if (result.remaining) console.log(`  Record: ${RECORD}`);

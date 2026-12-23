@@ -1,10 +1,16 @@
 /**
  * Where one site's data is, and how its cloudId finds it. Order matters: rows that are found through a parent come
  * before the parent, and the two tables that identify the site come last, so an interrupted run can start again.
- * `?1` is the cloudId. `key` names the primary key of a table WITHOUT ROWID.
+ * `?1` is the cloudId, `?2` the domain. `key` names the primary key of a table WITHOUT ROWID. `identity` marks the last two tables.
  */
 const table = (name, where = 'cloudId = ?1', key = 'rowid') => ({ kind: 'd1', store: 'DB', name, where, key });
 const objects = (kind, store, name, prefix) => ({ kind, store, name, prefix });
+
+/** Data that names the site only by its domain (`example`, or the full host of a custom domain). */
+const byDomain = (target) => ({ ...target, by: 'domain' });
+const ON_DOMAIN = "clientDomain IN (?2, ?2 || '.atlassian.net')";
+const host = (domain) => (domain.includes('.') ? domain : `${domain}.atlassian.net`);
+const key = (store, name, keyOf) => byDomain({ ...objects('kv', store, name, keyOf), exact: true });
 
 const PRODUCTS = ['lite', 'full', 'diagramly', 'asyncapi'];
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
@@ -19,6 +25,15 @@ export const TARGETS = [
   objects('kv', 'KV_FEATURE_FLAGS', 'inactive Lite license', (id) => `lite-licence-inactive:${id}`),
   objects('kv', 'KV_FEATURE_FLAGS', 'Full license notice', (id) => `license-notice:${FULL_APP_ID}:production:${id}`),
   objects('kv', 'OAUTH_GRANT_KV', 'Agent Link macro identity', (id) => `agent-link:macro-identity:${id}`),
+
+  { kind: 'kv-list', store: 'SPACE_LICENSE_KV', name: 'license index', key: 'license-index' },
+  byDomain(objects('kv', 'confluence_plugin_features', 'macro counts (domain)', (domain) => `metrics:${domain}:`)),
+  key('KV_FEATURE_FLAGS', 'first email', (domain) => `first-touch:site:${host(domain)}`),
+  key('KV_FEATURE_FLAGS', 'insert hint', (domain) => `insert-hint:site:${domain}`),
+  key('KV_FEATURE_FLAGS', 'welcome pilot', (domain) => `welcome:pilot:v1:${domain}`),
+  byDomain(table('ClientInstallation', ON_DOMAIN)),
+  byDomain(table('AnalyticsDailyCsat', ON_DOMAIN)),
+  byDomain(table('MacroIconRequest', ON_DOMAIN)),
 
   table('CustomContentVersion', '(contentId, appId) IN (SELECT contentId, appId FROM CustomContent WHERE cloudId = ?1)'),
   table('CustomContent'),
@@ -50,21 +65,18 @@ export const TARGETS = [
   table('McpHeadlessSession'),
   table('LiteWelcomeClaim', 'cloudId = ?1', 'experiment, cloudId, accountId'),
 
-  table('ForgeInstallation'),
-  table('AtlassianInstance'),
+  { ...table('ForgeInstallation'), identity: true },
+  { ...table('AtlassianInstance'), identity: true },
 ];
 
 /** Tables the tool leaves alone, with the reason. A new table must join this list or TARGETS. */
 export const NOT_DELETED = {
   AnalyticsEventFact: 'cloudId has no index in this very large table; a daily job deletes rows after 45 days',
-  AnalyticsDailyEventSummary: 'domain only',
-  AnalyticsDailyCsat: 'domain only',
+  AnalyticsDailyEventSummary: 'domain only, and no index on it in a table of 148,000 rows; nothing was added since 2026-05-16',
   AnalyticsWeeklyClientActivity: 'totals over all sites',
   AnalyticsSavedQuery: 'our own report settings',
-  AppInstance: 'domain only (Connect era)',
-  ClientInstallation: 'domain only (Connect era)',
-  DiagramLikes: 'domain only (Connect era)',
-  MacroIconRequest: 'domain only',
+  AppInstance: 'the only link from CustomContent rows without a cloudId to a domain (Connect era)',
+  DiagramLikes: 'a user and a content id, no site (Connect era)',
   ForgeApp: 'our own apps',
   MacroDashboardFirstIngest: 'one date per product',
   McpRenderRate: 'keyed by a hashed caller address, no site',

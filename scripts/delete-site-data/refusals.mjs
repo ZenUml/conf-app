@@ -1,8 +1,9 @@
-/** The conditions that stop a deletion. Only the last two give way to a request from the customer. */
-import { toClientDomain } from '../../src/lib/clientDomain.ts';
+/** The conditions that stop a deletion, and those that leave only the data found by domain. */
+import { readHistory } from './history.mjs';
 
-const DAY = 86_400_000;
-const WAIT_DAYS = 90;
+export const DAY = 86_400_000;
+/** The policy promises deletion within 90 days. The other 10 are for lists that came late and runs that failed. */
+export const WAIT_DAYS = 80;
 
 async function siteRecords(db, cloudId) {
   const { results } = await db.prepare(
@@ -20,14 +21,20 @@ async function isShared(db, cloudId, domain) {
   return results.length > 0;
 }
 
-/** The first time a complete list shows the site gone after it was last seen, or null when none does. */
-function goneSince(snapshots, isSite) {
-  const lastSeen = Math.max(0, ...snapshots.filter(({ rows }) => rows.some(isSite)).map(({ at }) => at));
-  const absent = snapshots.filter(({ at, complete }) => complete && at > lastSeen).map(({ at }) => at);
-  return absent.length > 0 ? Math.min(...absent) : null;
+/** The time of the last installation or saved diagram version in D1, or 0. */
+async function lastActivity(db, cloudId) {
+  const { results } = await db.prepare(
+    `SELECT max(unixepoch(createdAt)) AS at FROM ForgeInstallation WHERE cloudId = ?1
+     UNION ALL SELECT max(unixepoch(createdAt)) FROM CustomContent WHERE cloudId = ?1
+     UNION ALL SELECT max(unixepoch(createdAt)) FROM CustomContentVersion WHERE (contentId, appId) IN (SELECT contentId, appId FROM CustomContent WHERE cloudId = ?1)`,
+  ).bind(cloudId).all();
+  return Math.max(...results.map(({ at }) => (at ?? 0) * 1000));
 }
 
-export async function findRefusals({ cloudId, db, readInstalls, history, now, customerRequested }) {
+const date = (at) => new Date(at).toISOString().slice(0, 10);
+
+/** `{ refusals, domain }`, or `{ refusals, domainDataSkipped }` with the reason when no domain is this site's alone. */
+export async function checkSite({ cloudId, db, readInstalls, history, now, customerRequested }) {
   const refusals = [];
   const refuse = (code, message) => refusals.push({ code, message });
 
@@ -39,28 +46,26 @@ export async function findRefusals({ cloudId, db, readInstalls, history, now, cu
   }
 
   const records = await siteRecords(db, cloudId);
-  const installationIds = new Set(records.map(({ installationId }) => installationId).filter(Boolean));
-  const domains = new Set(records.filter(({ clientDomain }) => clientDomain).map(({ clientDomain }) => toClientDomain(clientDomain)));
-  const snapshots = Object.values(history).flat();
-  for (const { id, site } of snapshots.flatMap(({ rows }) => rows)) if (domains.has(toClientDomain(site))) installationIds.add(id);
-  for (const { id, site } of snapshots.flatMap(({ rows }) => rows)) if (installationIds.has(id)) domains.add(toClientDomain(site));
-
-  if (domains.size === 0) {
-    refuse('site-unknown', 'No record links this cloudId to a site.');
-    return refusals;
+  const { domains, sharedDomain, listed, unproved, goneSince } = readHistory(history).site(cloudId, records);
+  if (records.length === 0 && !listed) {
+    refuse('site-unknown', 'No record or install list has this cloudId.');
+    return { refusals };
   }
-  if (domains.size > 1) refuse('site-renamed', `This cloudId had ${domains.size} domains.`);
-  else if (await isShared(db, cloudId, [...domains][0])) refuse('domain-shared', 'Another cloudId has the same domain.');
 
-  if (customerRequested) return refusals;
-  const isSite = ({ id, site }) => installationIds.has(id) || domains.has(toClientDomain(site));
-  const gone = Object.entries(history).map(([product, list]) => [product, goneSince(list, isSite)]);
-  const unproved = gone.filter(([, since]) => since === null).map(([product]) => product);
-  if (unproved.length > 0) {
-    refuse('uninstall-date-unknown', `No complete install list shows since when the site is gone from: ${unproved.join(', ')}.`);
-  } else {
-    const days = Math.floor((now - Math.max(...gone.map(([, since]) => since))) / DAY);
-    if (days < WAIT_DAYS) refuse('uninstalled-too-recently', `The site is known to be gone for ${days} days; ${WAIT_DAYS} are required.`);
+  if (!customerRequested) {
+    if (unproved.length > 0) {
+      refuse('uninstall-date-unknown', `No complete install list shows since when the site is gone from: ${unproved.join(', ')}.`);
+    } else {
+      const days = Math.floor((now - goneSince) / DAY);
+      if (days < WAIT_DAYS) refuse('uninstalled-too-recently', `The site is known to be gone for ${days} days; ${WAIT_DAYS} are required.`);
+      const active = await lastActivity(db, cloudId);
+      if (active > goneSince) refuse('active-after-uninstall', `The site is gone from the lists since ${date(goneSince)}, but D1 has an installation or a saved diagram from ${date(active)}.`);
+    }
   }
-  return refusals;
+
+  const [domain] = domains;
+  if (domains.size === 0) return { refusals, domainDataSkipped: 'no domain is recorded' };
+  if (domains.size > 1) return { refusals, domainDataSkipped: `the site had ${domains.size} domains: ${[...domains].join(', ')}` };
+  if (sharedDomain || await isShared(db, cloudId, domain)) return { refusals, domainDataSkipped: `another cloudId has the domain ${domain}` };
+  return { refusals, domain };
 }

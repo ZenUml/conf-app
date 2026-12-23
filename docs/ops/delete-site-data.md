@@ -1,15 +1,34 @@
-# Delete the data of an uninstalled site
+# Delete the data of uninstalled sites
 
-`scripts/delete-site-data/cli.mjs` deletes what one Confluence site, named by its cloudId, left in our production D1, KV and R2. An operator runs it by hand for one site at a time. Nothing runs it on a schedule.
+The privacy policy promises to delete our copy of a site's data within 90 days after it uninstalls. `scripts/delete-site-data/cli.mjs` deletes what a Confluence site, named by its cloudId, left in our production D1, KV and R2. A daily run finds the sites that are due.
 
 ```bash
 node scripts/delete-site-data/cli.mjs --rehearse                      # synthetic sites in a local database
-node scripts/delete-site-data/cli.mjs <cloudId>                       # count only; changes nothing
-node scripts/delete-site-data/cli.mjs <cloudId> --execute             # delete; cannot be undone
-node scripts/delete-site-data/cli.mjs <cloudId> --customer-requested  # skips the 90 days
+node scripts/delete-site-data/cli.mjs --daily                         # count the due sites; changes nothing
+node scripts/delete-site-data/cli.mjs --daily --execute               # delete them; cannot be undone
+node scripts/delete-site-data/cli.mjs <cloudId>                       # count one site; changes nothing
+node scripts/delete-site-data/cli.mjs <cloudId> --execute             # delete one site; cannot be undone
+node scripts/delete-site-data/cli.mjs <cloudId> --customer-requested  # skips the 80 days
 ```
 
-A production run needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (D1, KV and R2; read access is enough to count), `FORGE_EMAIL` and `FORGE_API_TOKEN`.
+## The daily run
+
+It runs on the owner's computer after the daily job that saves the [install lists](../../.claude/skills/forge-installs/SKILL.md). Its output names sites, so keep it on that computer; this repository and its Actions logs are public.
+
+**Deletion is off until the owner approves adding `--execute` to the daily command.** Without it the run uses the read-only D1 token in `~/.config/zenuml/d1-readonly.json`, counts D1 only, and lists the KV and R2 places as not counted.
+
+| Situation | Result | Exit code |
+|---|---|---|
+| No site is due | Prints how many are waiting and the next date | 0 |
+| A due site was deleted completely | Prints what was deleted, and the data found by domain that was skipped | 0 |
+| A due site was not deleted: count only, refused, failed, or data left | Handled again on the next run | 1 |
+| One of the four lists of today is missing or incomplete | Nothing is counted or deleted; prints the age of the last complete list | 1 |
+| More than 10 sites are due | Nothing is deleted | 1 |
+
+- **Day 80, not 90.** The first list without the site is up to a day later than the uninstall, more when lists are missing. The other 10 days are for that and for failed runs.
+- **No separate state.** Each run works out from the saved lists since when a site is gone from all four products. A new installation starts the time again. A missing or incomplete list neither starts it again nor proves an uninstall. A site can install and uninstall again while lists are missing, so an installation or saved diagram in D1 later than the first list without the site stops the deletion.
+- **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it.
+- **What a deletion needs:** `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that can edit D1, Workers KV and R2. `FORGE_EMAIL` and `FORGE_API_TOKEN` come from the environment or `.env.forge.local`.
 
 ## When it refuses
 
@@ -18,30 +37,56 @@ A production run needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (D1, KV a
 | `still-installed` | Any of the four products is on the site now, in any environment | No |
 | `install-list-incomplete` | The current list of a product cannot be read, or its rows do not match its total | No |
 | (error) | The input is not one cloudId, for example a domain | No |
-| `site-unknown` | No installation record links the cloudId to a domain | No |
-| `domain-shared` | Another cloudId has the same domain | No |
-| `site-renamed` | The cloudId, or one of its installations, had more than one domain | No |
+| `site-unknown` | No D1 record or install list has the cloudId | No |
 | `uninstall-date-unknown` | For one of the products, no complete list shows that the site is gone | Yes |
-| `uninstalled-too-recently` | The site is known to be gone for less than 90 days | Yes |
+| `uninstalled-too-recently` | The site is known to be gone for less than 80 days | Yes |
+| `active-after-uninstall` | D1 has an installation or a saved diagram later than the first list without the site | Yes |
 
-We receive no reliable uninstall event. The date is the first complete [forge-installs](../../.claude/skills/forge-installs/SKILL.md) snapshot without the site after it was last seen, for the slowest of the four products. The real uninstall was earlier, so the wait is never too short. Snapshots saved before `total_count` was recorded do not count. Run the skill for all products regularly: a missing snapshot delays a deletion.
+Data that names the site only by domain is deleted only when the site had one domain and no other cloudId has it. Otherwise the run deletes what it finds by cloudId, keeps the rest, and prints the reason and the domains. Handle those by hand from that output: the records that link the cloudId to the domain are gone afterwards.
+
+We receive no reliable uninstall event, so the date comes from the lists. Lists saved before 2026-12-24 have no cloudId; a row in them counts for a site when its installation or domain matches.
 
 ## What it deletes
 
 [`targets.mjs`](../../scripts/delete-site-data/targets.mjs) lists each table, KV prefix and R2 prefix, and how the cloudId finds it. It also lists each table that the tool leaves alone, with the reason. A test fails when a migration adds a table to neither list.
 
-If a run stops, run the same command again. The two tables that identify the site go last, so the checks still work. KV can list a deleted key for about a minute; if only KV entries are left, wait and run again.
+If a run stops, run the same command again. The two tables that identify the site go last, after a count shows that nothing else is left, so the next run still finds the site. KV can list a deleted key for about a minute; if only KV entries are left, wait and run again.
 
-Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts and the final count. To prove a deletion, hash the cloudId that the customer gives.
+`license-index` is one shared list. The tool reads it, removes the site's entries and writes it back, like the app does. A license saved in the same second could lose its entry in the list; the license itself is not affected.
+
+Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, whether data found by domain was skipped, and the final count. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
 
 ## What it does not find
 
 | Data | Why |
 |---|---|
-| `CustomContent` rows with an empty `cloudId`, and their versions | No column names the site |
+| `CustomContent` rows with an empty `cloudId`, and their versions | No column names the site; see below |
+| `AppInstance` | It is the only link from those rows to a domain |
+| `AnalyticsDailyEventSummary` | Domain only, and no index on it; nothing was added since 2026-05-16. It needs an index on `clientDomain` first |
 | `AnalyticsEventFact` | No index on `cloudId`; rows are deleted after 45 days |
 | `analytics/raw/` and `<domain>/lifecycle/` in R2 | The key has no cloudId; objects are deleted after 7 days |
-| `metrics:<domain>:<product>`, `first-touch:site:`, `insert-hint:site:` and other KV keys by domain | Domain only |
-| Daily analytics summaries, Connect-era tables, `MacroIconRequest` | Domain only |
-| `license-index` in `SPACE_LICENSE_KV` | One shared list of all sites; the license records themselves are deleted |
+| `DiagramLikes` | A user and a content ID only |
+| `CUSTOMER_SUCCESS_SERVICE` and `PAYWALL_EXEMPTIONS` in `KV_FEATURE_FLAGS` | Lists of domains that a person maintains |
+| AI repair inputs in Diagramly.ai | Another database; see below |
 | Mixpanel, Sentry, Clarity, Stripe, email and support tickets | Other systems |
+
+### Diagrams without a cloudId
+
+60,461 `CustomContent` rows on 2026-12-24. Nothing deletes them yet.
+
+| Rows | Can the owner be found? |
+|---|---|
+| 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
+| 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
+
+A later change can fill in `cloudId` from both sources; this tool then deletes the rows without a change. A diagram gets its cloudId when it is saved again.
+
+### AI repair inputs in Diagramly.ai
+
+The Diagramly.ai database keeps the source of each AI repair in `Job.input.diagramCode`, and the result in `Job.output`. conf-app sends the cloudId as `x-team-id` and the Atlassian account ID as `x-external-id`, so the site is known when the job is created.
+
+To delete them, in the Diagramly.ai repository:
+
+1. Find the team: `Team.externalId` is the cloudId, and `Job.input.teamId` is `Team.id`.
+2. Take the users of that team from `TeamMembership`, then their jobs through the index on `Job.userId`, and keep those with this `teamId` in `input`. One person can use several sites, so do not delete by user alone.
+3. Offer it as an endpoint that takes one cloudId and deletes in batches, or give jobs from Confluence a fixed lifetime well below 90 days. The second needs no connection between the two systems and also covers jobs without a team.

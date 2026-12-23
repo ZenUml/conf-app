@@ -68,10 +68,14 @@ export function higherPriorityBannerPending(now: number = Date.now(), skipPaywal
 /** Resolve only actual paywall candidates, then give the slot to the next eligible banner. */
 export async function resolveHigherPriorityBanner(now: number = Date.now()): Promise<{
   choice: HigherPriorityBanner | null; confirmedSpaceKey?: string;
+  /** The warning is a candidate and the server gave no usable answer to THIS iframe. */
+  paywallUnknown?: true;
 }> {
   const choice = higherPriorityBannerPending(now)
   if (choice !== 'paywall' && choice !== 'paywall-admin') return { choice }
   const { spaceKey } = deriveWarningBannerIdentity()
-  if (await confirmLiteWarning(spaceKey)) return { choice, confirmedSpaceKey: spaceKey }
-  return { choice: higherPriorityBannerPending(now, true) }
+  const confirmed = await confirmLiteWarning(spaceKey)
+  if (confirmed) return { choice, confirmedSpaceKey: spaceKey }
+  const next = higherPriorityBannerPending(now, true)
+  return confirmed === undefined ? { choice: next, paywallUnknown: true } : { choice: next }
 }

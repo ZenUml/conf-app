@@ -106,8 +106,9 @@ def cmd_status(args):
         print('no jobs')
         return
     for r in rows:
-        scope = r['spaceKey'] or (r['pageIds'] and f"{len(json.loads(r['pageIds']))} pages") or '?'
-        line = (f"{r['createdAt']}  {r['status']:<8} {scope:<14} @{r.get('pageOffset', 0)} dry={r['dryRun']} "
+        listed = len(json.loads(r['pageIds'])) if r['pageIds'] else '?'
+        line = (f"{r['createdAt']}  {r['status']:<8} {r['spaceKey'] or 'pages':<14} "
+                f"{r.get('pageOffset', 0)}/{listed} pages dry={r['dryRun']} "
                 f"src={r['requestSource']}  {r['id']}")
         print(line)
         if r['statsJson']:
@@ -137,7 +138,7 @@ def main():
                    help='walk and report without creating content or editing pages')
     p.add_argument('--page-batch-limit', type=int,
                    help='pages per tick (default 25). A job larger than one batch '
-                        'requeues itself until the sweep comes up short.')
+                        'requeues itself until every listed page was processed.')
     p.set_defaults(fn=cmd_enqueue)
 
     p = sub.add_parser('status')

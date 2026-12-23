@@ -66,7 +66,7 @@ describe('handleReport', () => {
 
   it('maps every stats key to a snake_case convert_ property and keeps its value type', () => {
     const props = conversionStatsProps({
-      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, pagesSkippedUnpublishedEdits: 2, pagesSkippedNotCurrent: 4, macrosConverted: 5,
+      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, pagesSkippedUnpublishedEdits: 2, pagesSkippedNotCurrent: 4, pagesSkippedMovedAway: 6, macrosConverted: 5,
       macrosSkippedEmbed: 1, macrosSkippedAsyncApi: 0, macrosSkippedUnknownKey: 2, macrosSkippedBodyMissing: 4,
       dryRun: true,
     });
@@ -76,6 +76,7 @@ describe('handleReport', () => {
       convert_pages_failed: 1,
       convert_pages_skipped_unpublished_edits: 2,
       convert_pages_skipped_not_current: 4,
+      convert_pages_skipped_moved_away: 6,
       convert_macros_converted: 5,
       convert_macros_skipped_embed: 1,
       convert_macros_skipped_asyncapi: 0,
@@ -169,6 +170,37 @@ describe('handleReport requeue', () => {
     expect(args[7]).toBe(25);
     // A mid-flight batch is not a completion.
     expect(mixpanelImportServiceEvents).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page list of a space job, so every tick works through the same list', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: null, pageOffset: 0 })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const env = { DB: { prepare: vi.fn(() => ({ bind })) } } as never;
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'requeue', pagesProcessed: 2, pageIds: ['1', '2', '3'] }), env, {} as never,
+    );
+    expect(res.status).toBe(200);
+    expect(bind.mock.calls[1]).toContain('["1","2","3"]');
+    const bad = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'requeue', pageIds: ['1', 'x'] }), env, {} as never,
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  it('ends as failed when any page of any batch failed', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: '{"pagesTotal":25,"pagesFailed":1}', pageOffset: 25 })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', stats: { pagesTotal: 3, pagesFailed: 0 } }),
+      { DB: { prepare: vi.fn(() => ({ bind })) } } as never,
+      {} as never,
+    );
+    expect(await res.json()).toEqual({ ok: true, status: 'failed' });
+    expect(bind.mock.calls[1]).toEqual(expect.arrayContaining(['failed', 'pages_failed']));
   });
 
   it('rejects a status that is neither terminal nor requeue', async () => {

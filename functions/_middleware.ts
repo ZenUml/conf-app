@@ -35,6 +35,7 @@ export const AUTHENTICATED_PATHS = [
   '/activation-prepared',
   '/magic-writeback',
   '/api/title-draft',
+  '/api/plan-usage',
   // FIT only. Guest and anonymous viewers send no user token, so the handler
   // must never ask for one.
   '/graph-icon-proxy',

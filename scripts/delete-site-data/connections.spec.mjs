@@ -44,7 +44,7 @@ describe('reading the earlier install lists', () => {
   it('counts a snapshot as complete only when its recorded total matches, and skips other files', () => {
     const directory = mkdtempSync(join(tmpdir(), 'install-history-'));
     const save = (name, snapshot) => writeFileSync(join(directory, name), JSON.stringify({
-      read_status: 'ok', app_id: '8ad26115-211f-4216-971b-0540f606303d', queried_at: '2027-01-01T00:00:00+00:00', rows: [{ id: 'i1', site: 'a.atlassian.net' }], ...snapshot,
+      read_status: 'ok', app_id: '8ad26115-211f-4216-971b-0540f606303d', queried_at: '2027-01-01T00:00:00+00:00', rows: [{ id: 'i1', site: 'example-a.atlassian.net' }], ...snapshot,
     }));
     save('lite-1.json', { total_count: 1 });
     save('lite-2.json', {});

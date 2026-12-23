@@ -107,7 +107,7 @@ describe('deleting one site', () => {
     expect(records[0]).toMatchObject({ event: 'started', customerRequested: false });
     expect(records.at(-1)).toMatchObject({ event: 'completed', remaining: 0 });
     expect(new Set(records.map(({ site }) => site)).size).toBe(1);
-    expect(JSON.stringify(records)).not.toMatch(/00000000-0000|gone-site|synthetic/);
+    expect(JSON.stringify(records)).not.toMatch(/00000000-0000|example-gone|synthetic/);
   });
 });
 
@@ -123,7 +123,7 @@ describe('refusals change nothing', () => {
   });
 
   it('for a domain instead of a cloudId', async () => {
-    await expect(run({ cloudId: 'gone-site.atlassian.net', execute: true })).rejects.toThrow('cloudId');
+    await expect(run({ cloudId: 'example-gone.atlassian.net', execute: true })).rejects.toThrow('cloudId');
   });
 
   it('for a cloudId without a known site', async () => {
@@ -131,18 +131,18 @@ describe('refusals change nothing', () => {
   });
 
   it('when another cloudId has the same domain', async () => {
-    await local.env.DB.prepare("UPDATE AtlassianInstance SET clientDomain = 'gone-site.atlassian.net' WHERE cloudId = ?").bind(NEIGHBOUR).run();
+    await local.env.DB.prepare("UPDATE AtlassianInstance SET clientDomain = 'example-gone.atlassian.net' WHERE cloudId = ?").bind(NEIGHBOUR).run();
     expect(await refusalOf()).toEqual(['domain-shared']);
   });
 
   it('when the installation records show two domains for the cloudId', async () => {
-    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'new-name' WHERE cloudId = ?").bind(TARGET).run();
+    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?").bind(TARGET).run();
     expect(await refusalOf()).toEqual(['site-renamed']);
   });
 
   it('when an earlier install list has the same installation under another domain', async () => {
     const history = installHistory();
-    history.full[0].rows[0].site = 'old-name.atlassian.net';
+    history.full[0].rows[0].site = 'example-old.atlassian.net';
     expect(await refusalOf({ history })).toEqual(['site-renamed']);
   });
 
@@ -173,7 +173,7 @@ describe('an early request from the customer', () => {
     const incomplete = async () => { throw new Error('incomplete'); };
     expect(await refusalOf({ ...early, readInstalls: incomplete })).toEqual(['install-list-incomplete']);
     expect(await refusalOf({ ...early, cloudId: '00000000-0000-4000-8000-00000000000c' })).toEqual(['site-unknown']);
-    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'new-name' WHERE cloudId = ?").bind(TARGET).run();
+    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?").bind(TARGET).run();
     expect(await refusalOf(early)).toEqual(['site-renamed']);
   });
 });

@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 export const NOW = Date.parse('2027-06-01T00:00:00Z');
 export const TARGET = '00000000-0000-4000-8000-00000000000a';
 export const NEIGHBOUR = '00000000-0000-4000-8000-00000000000b';
-const SITES = { [TARGET]: 'gone-site', [NEIGHBOUR]: 'installed-site' };
+const SITES = { [TARGET]: 'example-gone', [NEIGHBOUR]: 'example-installed' };
 const ROW_ID = { [TARGET]: 1, [NEIGHBOUR]: 2 };
 const PRODUCTS = ['lite', 'full', 'diagramly', 'asyncapi'];
 const installationOf = (cloudId) => `installation-${SITES[cloudId]}`;

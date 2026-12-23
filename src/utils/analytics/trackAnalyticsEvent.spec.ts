@@ -1348,6 +1348,13 @@ describe("trackAnalyticsEvent", () => {
     } as const;
 
     beforeEach(() => {
+      // jsdom queues a 0 ms storage-event timer for every localStorage write
+      // that changes a value, and tracking caches the account id on first use.
+      // Cache it here, before the clock is faked, so only product timers count
+      // and test order cannot matter. The clear() makes a wrong key fail every
+      // run instead of only when a test of this group happens to run first.
+      localStorage.clear();
+      localStorage.setItem("zenumlAccountId:example.atlassian.net", "user-123");
       vi.useFakeTimers();
       macroContext();
     });
@@ -1454,10 +1461,6 @@ describe("trackAnalyticsEvent", () => {
           .mocked(mixpanel.track)
           .mock.calls.some(([name]) => name === "analytics_init_degraded"),
       ).toBe(false);
-      // jsdom queues a 0 ms storage-event timer when the account id is cached
-      // for the first time in a file; flush it so only a product timer can
-      // remain. Whether an earlier test cached the id used to decide this test.
-      await vi.advanceTimersByTimeAsync(0);
       // No dangling timer keeps the iframe or the test alive.
       expect(vi.getTimerCount()).toBe(0);
     });

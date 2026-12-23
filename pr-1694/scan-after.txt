@@ -1,0 +1,23 @@
+js files 389 failed 0
+DOMPurify licence 3.4.17 
+    /vendor/mermaid/chunks/mermaid.esm.min/chunk-OI4SXON4.mjs
+DOMPurify version 2.5.9 
+    /assets/forge-asyncapi-viewer-B-N1TRIR.js
+DOMPurify version 3.16.2 
+    /assets/forge-swagger-editor-fVixKdtL.js
+DOMPurify version 3.2.6 
+    /assets/forge-swagger-editor-fVixKdtL.js
+DOMPurify version 3.4.17 
+    /vendor/mermaid/chunks/mermaid.esm.min/chunk-OI4SXON4.mjs
+DOMPurify version 3.5.1 
+    /assets/swagger-ui-es-bundle-core-DSOSuP0i.js
+    /mcp-app/assets/openapi-Cqz_zmRN.js
+immutable 3.x has the 3.8.4 size check 
+    /assets/swagger-ui-es-bundle-core-DSOSuP0i.js
+    /mcp-app/assets/openapi-Cqz_zmRN.js
+immutable 3.x without the 3.8.4 size check (older) 
+    /assets/forge-swagger-editor-fVixKdtL.js
+string 5.32.8 
+    /assets/swagger-ui-es-bundle-core-DSOSuP0i.js
+    /mcp-app/assets/openapi-Cqz_zmRN.js
+[]

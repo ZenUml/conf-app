@@ -328,11 +328,23 @@ interface PageDoc {
   adfValue: string;
 }
 
-/** Why a page is left untouched, named after the count it goes into. */
-type PageSkip = 'pagesSkippedNotCurrent' | 'pagesSkippedMovedAway';
+/** What happened to a page, named after the count it goes into. */
+type PageOutcome =
+  | 'pagesSucceeded'
+  | 'pagesFailed'
+  | 'pagesSkippedUnpublishedEdits'
+  | 'pagesSkippedNotCurrent'
+  | 'pagesSkippedMovedAway'
+  | 'pagesNothingToConvert';
+
+/** Kept with the job so an operator can find a page and restore its earlier version. */
+interface PageVersions {
+  before: number | null;
+  after: number | null;
+}
 
 /** The published page, or why this job must leave it alone. A null space accepts a page anywhere. */
-async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc | PageSkip> {
+async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc | PageOutcome> {
   let p: any;
   try {
     p = await confluenceJson(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
@@ -459,12 +471,11 @@ async function convertPage(
   identity: RewriteIdentity,
   dryRun: boolean,
   stats: JobStats,
-): Promise<void> {
+  versions: PageVersions,
+): Promise<PageOutcome> {
   const page = await readPage(pageId, spaceId);
-  if (typeof page === 'string') {
-    stats[page] += 1;
-    return;
-  }
+  if (typeof page === 'string') return page;
+  versions.before = page.version.number;
   const adf = JSON.parse(page.adfValue);
   stats.macrosSkippedConnectFormat += countConnectLiteMacros(adf);
 
@@ -505,14 +516,8 @@ async function convertPage(
     plan.push({ source, fullType, macros });
   }
 
-  if (plan.length === 0) {
-    stats.pagesNothingToConvert += 1;
-    return;
-  }
-  if (await hasUnpublishedEdits(page)) {
-    stats.pagesSkippedUnpublishedEdits += 1;
-    return;
-  }
+  if (plan.length === 0) return 'pagesNothingToConvert';
+  if (await hasUnpublishedEdits(page)) return 'pagesSkippedUnpublishedEdits';
   if (!dryRun) {
     for (const { source, fullType, macros } of plan) {
       const fullId = (await findExistingCopy(fullType, source.body, page.id))
@@ -521,17 +526,12 @@ async function convertPage(
     }
     // Creating the copies takes time; somebody may have removed, moved or started editing the page.
     const pageNow = await readPage(pageId, spaceId);
-    if (typeof pageNow === 'string') {
-      stats[pageNow] += 1;
-      return;
-    }
-    if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
-      stats.pagesSkippedUnpublishedEdits += 1;
-      return;
-    }
+    if (typeof pageNow === 'string') return pageNow;
+    if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) return 'pagesSkippedUnpublishedEdits';
+    versions.after = page.version.number + 1;
   }
   stats.macrosConverted += plan.reduce((n, { macros }) => n + macros.length, 0);
-  stats.pagesSucceeded += 1;
+  return 'pagesSucceeded';
 }
 
 export async function runConversionTick(): Promise<void> {
@@ -606,13 +606,17 @@ export async function runConversionTick(): Promise<void> {
   const offset = job.pageOffset ?? 0;
   const batch = pageIds.slice(offset, offset + batchLimitFor(job));
   stats.pagesTotal = batch.length;
+  const pageResults: [pageId: string, outcome: PageOutcome, before: number | null, after: number | null][] = [];
   for (const pageId of batch) {
+    const versions: PageVersions = { before: null, after: null };
+    let outcome: PageOutcome = 'pagesFailed';
     try {
-      await convertPage(pageId, spaceId, identity, job.dryRun, stats);
+      outcome = await convertPage(pageId, spaceId, identity, job.dryRun, stats, versions);
     } catch (e) {
-      stats.pagesFailed += 1;
       console.error('[lite2full] page failed', { pageId, reason: (e as Error).message });
     }
+    stats[outcome] += 1;
+    pageResults.push([pageId, outcome, versions.before, versions.after]);
   }
 
   await remoteJson('/conversion/report', {
@@ -621,6 +625,7 @@ export async function runConversionTick(): Promise<void> {
     pagesProcessed: batch.length,
     // Only a list this tick made; the backend already has any other.
     pageIds: job.pageIds ? undefined : pageIds,
+    pageResults,
     stats,
   });
 }

@@ -13,6 +13,7 @@ Usage:
     python3 enqueue.py enqueue --domain <tenant> --space <SPACEKEY> \
         --request-source "jsm:ZEN-1234" [--pages 123,456] [--dry-run]
     python3 enqueue.py status [--domain <tenant>]
+    python3 enqueue.py pages --job <uuid>
     python3 enqueue.py cancel --job <uuid>
 
 Always --remote: the queue lives in prod D1 (conf-zenuml-prod).
@@ -117,6 +118,14 @@ def cmd_status(args):
             print(f'    failureStage: {r["failureStage"]}')
 
 
+def cmd_pages(args):
+    rows = d1(f'SELECT pageResults FROM ConversionJob WHERE id = {q(args.job)} LIMIT 1')
+    if not rows:
+        sys.exit('no such job')
+    for page_id, outcome, before, after in json.loads(rows[0]['pageResults'] or '[]'):
+        print(f"{page_id:<14} {outcome:<30} version {before or '?'} -> {after or 'not written'}")
+
+
 def cmd_cancel(args):
     d1(f"UPDATE ConversionJob SET status = 'cancelled' "
        f"WHERE id = {q(args.job)} AND status IN ('queued', 'claimed')")
@@ -144,6 +153,10 @@ def main():
     p = sub.add_parser('status')
     p.add_argument('--domain')
     p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser('pages', help='what the job did to each page, with the version to restore')
+    p.add_argument('--job', required=True)
+    p.set_defaults(fn=cmd_pages)
 
     p = sub.add_parser('cancel')
     p.add_argument('--job', required=True)

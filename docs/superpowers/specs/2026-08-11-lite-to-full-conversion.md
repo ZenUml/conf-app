@@ -102,6 +102,9 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 
 - Page update goes through the normal version mechanism: one version bump per page, rollback =
   restore previous version.
+- The job keeps one record per page in `ConversionJob.pageResults`: page id, outcome, version before
+  and version after; no title or content. `enqueue.py pages --job <id>` prints it. A `pagesFailed`
+  page can still have been published when the answer got lost: compare its version with the record.
 - `dryRun` jobs make the same plan as a real job, stop before the first write, and report the same
   counts.
 - A space job lists its pages on the first tick and stores that list on the job. Every later tick

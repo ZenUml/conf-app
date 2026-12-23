@@ -1,10 +1,14 @@
 # Read-only Mixpanel CLI
 
-Use Python 3.9 or later on the Mac. From the shared checkout after the PR lands:
+Run it with `/opt/homebrew/bin/python3`. In the real scheduled run on 2026-12-21, the same script
+in a clean environment failed to read the Keychain with `/usr/bin/python3` (OSStatus `-25293`)
+and succeeded with `/opt/homebrew/bin/python3`, where `query`, `count` and `audit` all exited 0.
+
+From the shared checkout after the PR lands:
 
 ```bash
 MP=/Users/pengxiao/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts/mp_query.py
-/usr/bin/python3 "$MP" auth-status
+/opt/homebrew/bin/python3 "$MP" auth-status
 ```
 
 For a PR checkout, set `MP` to the same repo-relative path in that checkout.
@@ -19,12 +23,11 @@ with interaction disabled. No API calls are made by `auth-status`. Use the Query
 and Export GET endpoints only. A successful GET does not verify the account's
 permission scope.
 
-Current state as of 2026-12-10. The [Error Radar skill](../../error-radar/SKILL.md)
-names an existing `SA_Local_Query`. Its effective role has not been verified.
-The worker's clean, no-TTY Keychain probe returned OSStatus `-25300` (item
-not found). No Mixpanel data or credentials were read during that probe.
+Current state as of 2026-12-23: Keychain retrieval and live reads work, including from
+the scheduled run on 2026-12-21. The effective role of `SA_Local_Query` and any write
+grants are still not verified; a successful read does not show them.
 
-Owner handoff via 任盈盈:
+For a new Mac, a new scheduled user or a changed account:
 
 1. In Mixpanel project `3373228`, open **Project Settings → Service Accounts**
    and locate `SA_Local_Query`. Check its project or workspace assignments and
@@ -43,11 +46,14 @@ Owner handoff via 任盈盈:
    in Terminal, env files, chat, scripts or shell history. If the item already
    exists, check its metadata and leave its ACL unchanged. Stop if the needed
    access would require a role or ACL change.
-3. As the actual scheduled macOS user, run the clean-environment probe. Only once
-   the role and Keychain retrieval are verified, run one bounded Raw read and one
-   Query read with a known populated event. The Raw probe discards row contents.
+3. As the actual scheduled macOS user, run the clean-environment probe below. When
+   Keychain retrieval succeeds, run one bounded Raw read and one Query read with a
+   known populated event. The Raw probe discards row contents.
    A scheduler that runs while the login keychain is locked still needs its own
    verification. A failed retrieval writes `DATA_MISSING [credentials]` to stderr and exits 1.
+   OSStatus `-25300` means the item was not found. For `-25293`, first check that the
+   command uses `/opt/homebrew/bin/python3`; do not change the item's ACL.
+
 Report missing data and stop. Never substitute zero or retry with another identity.
 HTTP errors include the status code. Transport failures include the exception type.
 Malformed or incomplete responses also exit nonzero. Discard any partial stream.
@@ -55,10 +61,10 @@ Only a successful `count` (exit 0) with an explicit count of 0 establishes zero
 matching rows for that request. Check the event and filters before using it as a KPI.
 
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin /usr/bin/python3 -B "$MP" auth-status </dev/null
-env -i HOME="$HOME" PATH=/usr/bin:/bin /usr/bin/python3 -B "$MP" raw \
+env -i HOME="$HOME" PATH=/usr/bin:/bin /opt/homebrew/bin/python3 -B "$MP" auth-status </dev/null
+env -i HOME="$HOME" PATH=/usr/bin:/bin /opt/homebrew/bin/python3 -B "$MP" raw \
   --event macro_viewed --start 2026-12-08 --end 2026-12-08 </dev/null >/dev/null
-env -i HOME="$HOME" PATH=/usr/bin:/bin /usr/bin/python3 -B "$MP" query \
+env -i HOME="$HOME" PATH=/usr/bin:/bin /opt/homebrew/bin/python3 -B "$MP" query \
   --event macro_viewed --start 2026-12-08 --end 2026-12-08 --format json </dev/null
 ```
 
@@ -72,20 +78,20 @@ account has access to another project. Only `query` accepts a report workspace
 
 ```bash
 # Conf App. One Query API split, as a table.
-/usr/bin/python3 "$MP" query --event macro_viewed --start 2026-12-08 --end 2026-12-08 \
+/opt/homebrew/bin/python3 "$MP" query --event macro_viewed --start 2026-12-08 --end 2026-12-08 \
   --filter 'product_type="lite"' --split view_of_day
 
 # Diagramly.ai. Two Raw-based dimensions, as JSON.
-/usr/bin/python3 "$MP" count --event diagram_generated --start 2026-12-08 --end 2026-12-08 \
+/opt/homebrew/bin/python3 "$MP" count --event diagram_generated --start 2026-12-08 --end 2026-12-08 \
   --filter 'product_type="diagramly-web"' --filter 'environment="production"' \
   --split product_type --split environment --by-day --format json
 
 # FigmaMCP. Stream the original event rows with UTC epoch milliseconds.
-/usr/bin/python3 "$MP" raw --event px_usage --start 2026-12-08 --end 2026-12-08 \
+/opt/homebrew/bin/python3 "$MP" raw --event px_usage --start 2026-12-08 --end 2026-12-08 \
   --filter 'product="figmamcp"'
 
 # Web Sequence. Raw-based four-key counts.
-/usr/bin/python3 "$MP" count --event 'WA:create_diagram' --start 2026-12-08 --end 2026-12-08 \
+/opt/homebrew/bin/python3 "$MP" count --event 'WA:create_diagram' --start 2026-12-08 --end 2026-12-08 \
   --basis four-key --by-day
 ```
 

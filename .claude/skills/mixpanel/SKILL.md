@@ -35,7 +35,7 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Situation | Path |
 |---|---|
 | **Interactive session** (you, a normal turn) | claude.ai Mixpanel MCP `mcp__claude_ai_Mixpanel__*`. Call **`Get-Business-Context` first** with `project_id=3373228` (it returns the internal-domain list, event semantics, and known traps for free), then `Run-Query` / `Get-Events`. |
-| **Headless on the Mac / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use only `SA_Local_Query` via noninteractive macOS Keychain. Read the [CLI runbook](references/read-only-cli.md) before first use. |
+| **Headless on the Mac / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use only `SA_Local_Query` via noninteractive macOS Keychain. Run them with `/opt/homebrew/bin/python3`: in the 2026-12-21 scheduled run `/usr/bin/python3` could not read the Keychain (`-25293`). Read the [CLI runbook](references/read-only-cli.md) before first use. |
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
 

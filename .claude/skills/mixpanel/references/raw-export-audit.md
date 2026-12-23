@@ -2,19 +2,21 @@
 
 ## Project 3373228 · macro_viewed · 2026-12-08
 
-**Live result blocked.** A previous Dec 8 check reportedly found 4–6 copies
-with a `client_domain` equality filter for one uninstalled Lite site. Its
-exact query and dates are unavailable. We cannot reproduce that observation
-or say that `where` introduced repeats.
+**Live result, 2026-12-23.** For the largest site in this window, the export
+with `where` and the export without it held identical full-row multisets, so
+`where` did not introduce repeats there. Repeated rows were already present
+without `where`. An earlier Dec 8 check reportedly found 4–6 copies for one
+uninstalled Lite site; its exact query and dates are unavailable, so this
+result does not explain that observation.
 
 The repeatable comparison uses 2026-12-08 Melbourne time
 (`2026-12-07T13:00:00.000Z` inclusive to `2026-12-08T13:00:00.000Z` exclusive),
-with API date buckets Dec 7–8 UTC. It runs only after the [read-only identity
-and Keychain checks](read-only-cli.md).
+with API date buckets Dec 7–8 UTC. Interpreter, identity and
+Keychain checks are in the [CLI runbook](read-only-cli.md).
 
 ```bash
 MP=/Users/pengxiao/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts/mp_query.py
-env -i HOME="$HOME" PATH=/usr/bin:/bin /usr/bin/python3 -B "$MP" audit \
+env -i HOME="$HOME" PATH=/usr/bin:/bin /opt/homebrew/bin/python3 -B "$MP" audit \
   --project-id 3373228 --event macro_viewed --start 2026-12-08 --end 2026-12-08 \
   --timezone Australia/Melbourne --export-date-zone UTC </dev/null
 ```
@@ -30,12 +32,13 @@ site's name, any distinct IDs, insert IDs or individual events. This selects
 a site with rows, not necessarily an uninstalled site or a representative
 site. The two sequential requests do not form an atomic snapshot.
 
-| Evidence | Live status on 2026-12-10 |
+| Evidence | Live status on 2026-12-23 |
 | --- | --- |
 | Role and grants for `SA_Local_Query` | Repository names the identity. Effective project role and write grants unverified. |
-| Keychain, clean env, no TTY | Returned OSStatus `-25300`. No credentials returned and no API request sent. |
-| Without `where` vs with `where`, counts and multiplicities | Not measured. Offline probe used 4 unfiltered rows, 3 matching per side, one key with multiplicity 3 and equal full-row multisets. |
-| Same-key conflicts, missing keys, insert-ID collisions, late receipts | Not measured live. Offline tests cover each case, including a repeated key with multiple receipts, another timestamp sharing its insert ID and a same-key property conflict. |
+| Keychain, clean env, no TTY | `/opt/homebrew/bin/python3` reads the item; `/usr/bin/python3` returns OSStatus `-25293`. Same split as the scheduled run on 2026-12-21. |
+| Without `where` vs with `where`, counts and multiplicities | Equal: 0 excess rows on either side. The same keys-per-multiplicity distribution on both sides, with 1, 2, 3 or 6 rows per key. |
+| Same-key conflicts, missing keys, insert-ID collisions | 0 of each for the selected site. Every repeated key had identical data. |
+| Receipts | No repeated key had more than one API receipt time. Some rows arrived 5 minutes to under 1 day after their event time. |
 
 ## Interpret the comparison
 

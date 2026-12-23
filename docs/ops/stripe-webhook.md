@@ -15,6 +15,8 @@ Test and Live webhooks are separate:
 | Test | `https://conf-stg-lite.pages.dev/api/stripe-webhook` | `conf-stg-lite` |
 | Live | `https://conf-lite.zenuml.com/api/stripe-webhook` | `conf-lite` |
 
+Each mode writes its own license store: the Test endpoint writes the staging `SPACE_LICENSE_KV` (`wrangler-stg.toml`), the Live endpoint writes the production one (`wrangler-prod.toml`). The Bundle Payment Link in the app is a Live link on every environment, so a purchase started from a staging site charges a real card and activates in production.
+
 **Required event:** `checkout.session.completed`.
 
 The Stripe Checkout session must include `cloudId` and `spaceKey` in `session.metadata` — without them the webhook returns `400 missing_metadata` and no license is activated.
@@ -38,7 +40,7 @@ curl -i -X POST "https://conf-stg-lite.pages.dev/api/stripe-webhook" \
 ## Verify license after a real event
 
 ```bash
-# Find the SPACE_LICENSE_KV namespace ID in wrangler.toml
+# Find the SPACE_LICENSE_KV namespace ID in wrangler-stg.toml (Test) or wrangler-prod.toml (Live)
 npx wrangler kv key get --namespace-id <SPACE_LICENSE_KV_ID> --remote \
   "license:<cloudId>:<spaceKey>"
 ```

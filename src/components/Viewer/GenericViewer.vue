@@ -415,10 +415,13 @@
               class="viewer-footer-row"
             >
               <DiagramAttributionFooter
+                ref="attributionFooter"
                 :attribution="diagramAttribution"
                 :macro-type="diagramType"
                 :ready="viewerLoadState === 'ready'"
+                :drawn="diagramDrawn"
                 :diagram-host="getCaptureNode"
+                @history="showContentVersions('attribution_list')"
               />
             </div>
             <!-- Inline macro only. Fullscreen opens from the inline macro, where
@@ -584,6 +587,7 @@ import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
+import { onVisibleDiagramReady } from '@/utils/fullscreenReady'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
@@ -697,6 +701,8 @@ export default {
     headerTitleSpace: null,
     headerFocusWithin: false,
     moreMenuOpen: false,
+    // The renderer has painted and the diagram is on screen.
+    diagramDrawn: false,
     showExportModal: false,
     // Export-entry auto-open bookkeeping (see mounted / openExportOnce).
     exportAutoOpened: false,
@@ -1433,6 +1439,8 @@ export default {
     },
   },
   created() {
+    // Before the renderer in the slot mounts, so its first paint is not missed.
+    this.stopDrawnWatch = onVisibleDiagramReady(() => this.getCaptureNode(), () => { this.diagramDrawn = true; });
     // One useAgentLinkSession() instance per GenericViewer mount, shared by
     // the Connect button / live badge / Fullscreen rail below (whichever
     // template branch is active in THIS mount — see the cross-iframe note
@@ -1615,6 +1623,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.stopDrawnWatch();
     this.licenseNoticeRequestId++;
     clearTimeout(this.licenseNoticeExpiryTimer);
     this.connectMcpUnmounted = true;
@@ -1989,7 +1998,7 @@ export default {
       // The rename input's own keydown.esc handler owns Escape while it is
       // open — cancelling the rename must not also close the source panel.
       if (this.isRenaming) return;
-      if (this.$refs.moreMenu?.open) return;
+      if (this.$refs.moreMenu?.open || this.$refs.attributionFooter?.open) return;
       if (this.showConnectMcpDialog) {
         this.closeConnectMcpDialog('escape');
         return;
@@ -3657,7 +3666,6 @@ export default {
   justify-content: space-between;
   width: 100%;
 }
-.viewer-footer-row :deep(.diagram-attribution) { margin-left: auto; }
 /* Fullscreen Viewer v2: the byline belongs to the diagram, not to the window.
    It used to be a full-width white bar pinned to the bottom of the viewport,
    which read as a status bar and left it stranded far below a short diagram.
@@ -3668,8 +3676,12 @@ export default {
   flex: 0 0 auto;
 }
 .viewer-frame--fullscreen .viewer-footer-row :deep(.diagram-attribution) {
-  padding: 10px 0 0;
+  padding: 0;
+  justify-content: flex-end;
 }
+/* The MCP promo card is fixed bottom-left and would cover names there. */
+.viewer-frame--fullscreen .viewer-footer-row :deep(.authors) { flex: 0 1 auto; }
+.viewer-frame--fullscreen .viewer-footer-row :deep(.list) { left: auto; right: 0; }
 
 .viewer-body--with-sidebar { display: flex; }
 .viewer-frame--fullscreen .viewer-body--with-sidebar { flex-direction: row; }

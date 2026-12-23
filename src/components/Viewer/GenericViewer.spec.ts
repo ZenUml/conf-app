@@ -2283,6 +2283,35 @@ describe('GenericViewer (chrome-less)', () => {
         wrapper.unmount()
       })
 
+      it('closes the author list before the panel', async () => {
+        asFullscreen()
+        store.commit('updateDiagramType', DiagramType.Sequence)
+        store.commit('setDiagramAttribution', { customContentId: 'content-123', createdByAccountId: 'sam', createdAt: '2026-12-10T00:00:00Z' })
+        sessionStorage.setItem('zenuml:author-names', JSON.stringify({ names: { sam: 'Sam Rivera' } }))
+        const wrapper = mountViewer()
+        await flushPromises()
+        const panel = '[data-testid="view-source-panel"]'
+        const list = '[data-testid="attribution-list"]'
+
+        await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
+        await wrapper.find('.diagram-attribution button').trigger('click')
+        expect(wrapper.find(list).exists()).toBe(true)
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await wrapper.vm.$nextTick()
+        expect(wrapper.find(list).exists()).toBe(false)
+        expect(wrapper.find(panel).exists()).toBe(true)
+
+        await wrapper.find('.diagram-attribution button').trigger('click')
+        const { trackEvent } = await import('@/utils/window')
+        await wrapper.find('[data-testid="attribution-history"]').trigger('click')
+        expect((wrapper.vm as any).versionsRequest).toBe(1)
+        expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'attribution_list' })
+
+        wrapper.unmount()
+        sessionStorage.clear()
+        store.commit('setDiagramAttribution', null)
+      })
+
       // The listener is document-level; an unmounted viewer must not keep
       // answering keystrokes.
       it('stops listening once the viewer unmounts', async () => {

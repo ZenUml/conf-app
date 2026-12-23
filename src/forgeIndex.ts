@@ -590,6 +590,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // moments later, so nothing is silently dropped — it's deferred off the
   // critical path, same as the fetch itself.
   // See utils/renderCache/contentCacheStore.ts.
+  // Set by the revalidate. It can finish while the cached mount still waits for
+  // the viewport gate, and its authors and dates are newer than the cached ones.
+  let freshAttribution: DiagramAttribution | null = null;
   const mountSequenceViewer = async (storedDoc: Diagram, attribution: DiagramAttribution | null = null) => {
     // Both SWR mounts (cache hit, revalidate) hand over the stored body as-is;
     // one older than `diagramType` would pick no renderer and show an empty card.
@@ -604,7 +607,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     const DiagramPortal = (await import('@/components/DiagramPortal.vue')).default;
     // @ts-ignore - viewerDoc may be a partial spread type; matches the happy-path mount below
     mountRoot(viewerDoc, DiagramPortal, { autoResize: true });
-    publishDiagramAttribution(attribution);
+    publishDiagramAttribution(freshAttribution ?? attribution);
     // BUG FIX (overnight verification run, 2026-08-19): this SWR mount path
     // (both the cache-hit render and the revalidate re-mount) never used to
     // call setViewerLoadState — only the direct-fetch path further below
@@ -695,7 +698,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       const freshDoc: Diagram = withPlantUmlViewerFallback(fresh);
       // The source the viewer renders for this doc (what diagramLoaded carries).
       confirmBackupSource(getDiagramData(withLegacyDiagramType(freshDoc)));
-      const freshAttribution = attributionFromCustomContent(loaded.customContent);
+      freshAttribution = attributionFromCustomContent(loaded.customContent);
       if (loaded.customContent) {
         rememberLoadedCustomContentVersion(ccId, loaded.customContent.version?.number);
         rememberLoadedCustomContentVersion(loaded.customContent.id, loaded.customContent.version?.number);
@@ -717,7 +720,9 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       putCachedContent(ccId, serialized, freshAttribution);
       if (hashContent(serialized) !== cachedHash) {
         renderPerf.markContentSource('fetch');
-        await mountSequenceViewer(freshDoc, freshAttribution);
+        await mountSequenceViewer(freshDoc);
+      } else {
+        publishDiagramAttribution(freshAttribution);
       }
     } catch (e) {
       confirmBackupSource(undefined);
@@ -757,11 +762,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         } else {
           void revalidateSequenceViewer(customContentId, recoveryPageId, cached.hash, confirmBackupSource);
         }
-        // Attribution comes from the cache entry: this path returns without ever
-        // reaching the fetch that derives it. An entry written before the cache
-        // carried attribution mounts without a footer; the background revalidate
-        // rewrites the entry with attribution, but only re-mounts when the content
-        // hash changed — so such an entry shows its footer from the NEXT visit on.
+        // Attribution comes from the cache entry, so the footer row is there from
+        // the first paint; the revalidate then publishes the current one.
         await mountSequenceViewer(viewerDoc, cached.attribution ?? null);
         return; // rendered from cache — skip the live-fetch + mount path entirely
       } catch (e) {

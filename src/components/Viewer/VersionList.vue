@@ -16,7 +16,7 @@
             <span v-if="row.number === latest" class="tag now">Current</span>
           </span>
           <span class="by">
-            <span class="avatar" aria-hidden="true" :class="'tone-' + tone(row.authorId)">{{ initials(author(row)) }}</span>
+            <AuthorCircle :account-id="row.authorId" :name="author(row)" />
             <span class="name" :title="author(row)">{{ author(row) }}</span>
           </span>
           <span v-if="row.message" class="comment">{{ row.message }}</span>
@@ -48,6 +48,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CheckIcon, EllipsisHorizontalIcon } from '@heroicons/vue/24/outline'
 import type { VersionInfo } from '@/utils/versionHistory'
 import { dateLabel } from './versionLabels'
+import AuthorCircle from './AuthorCircle.vue'
 
 const props = defineProps<{
   rows: VersionInfo[]
@@ -64,8 +65,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ choose: [number], compare: [number], restore: [number], copy: [number], more: [] }>()
 const author = (row: VersionInfo) => props.names[row.authorId] || 'Unknown author'
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
-const tone = (id = '') => [...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 3
 const chosen = (n: number) => props.picking ? props.picking.includes(n) : props.selected === n
 const popup = ref<HTMLElement>()
 const menu = ref<{ number: number, top: number, right: number }>()
@@ -127,9 +126,6 @@ h3 { margin: 24px 24px 4px; font-size: 16px; line-height: 24px; font-weight: 600
 .meta, .by { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .by { flex-wrap: nowrap; color: #292a2e; }
 .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.avatar { flex: none; color: white; background: #005b85; border-radius: 50%; width: 24px; font: bold 10px/24px sans-serif; text-align: center; }
-.tone-2 { background: #6554c0; }
-.tone-0 { background: #ad4b00; }
 .comment { color: var(--secondary); overflow-wrap: anywhere; }
 .row .meta .now { border-color: #85b8ff; background: #deebff; }
 .actions { position: absolute; top: 10px; right: 12px; width: 32px; }

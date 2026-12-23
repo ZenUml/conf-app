@@ -501,7 +501,7 @@ describe('ApWrapper2', () => {
       expect(result?.id).toBe('321');
       expect(result?.value?.code).toBe('A.method');
       expect(forgeRequest).toHaveBeenCalledWith(
-        '/wiki/api/v2/custom-content/321?body-format=raw',
+        '/wiki/api/v2/custom-content/321?body-format=raw&include-versions=true',
         'GET',
         undefined,
       );

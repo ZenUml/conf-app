@@ -143,6 +143,7 @@ export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Pro
             }
             mountRoot(cachedDoc, options.content, options.contentProps);
             publishLoadedDiagram(cachedDoc);
+            publishDiagramAttribution(cached.attribution);
             renderPerf.markContentSource('swr_cache');
             // Revalidate in the background — never awaited on the critical
             // path. `backupAfterRender` (orphan reporting is inline in loadDiagram;
@@ -186,7 +187,7 @@ export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Pro
       // publishLoadedDiagram's normalizeCompressedGraphDoc runs on every
       // publish, cache hit included above) so its hash matches a future
       // fetch's raw value for change detection.
-      putCachedContent(customContentId, JSON.stringify(loadResult.doc));
+      putCachedContent(customContentId, JSON.stringify(loadResult.doc), loadResult.attribution);
       renderPerf.markContentSource('fetch');
     }
     confirmBackup?.(doc.loadError ? undefined : loadResult.doc);
@@ -227,7 +228,8 @@ async function revalidateViewer(
     const loadResult = normalizeViewerLoadResult(
       await renderPerf.time('fetch', () => options.loadDiagram()),
     );
-    publishDiagramAttribution(loadResult.attribution);
+    // A failed fetch has no attribution: the cached render keeps its footer.
+    if (loadResult.attribution) publishDiagramAttribution(loadResult.attribution);
     // content unreadable now (undefined doc, or a structured loadError with no
     // doc) — keep the last-known-good cached render rather than publish a miss.
     if (!loadResult.doc) {
@@ -252,7 +254,7 @@ async function revalidateViewer(
       return;
     }
     const serialized = JSON.stringify(loadResult.doc);
-    putCachedContent(customContentId, serialized);
+    putCachedContent(customContentId, serialized, loadResult.attribution);
     if (hashContent(serialized) !== cachedHash) {
       renderPerf.markContentSource('fetch');
       publishLoadedDiagram(loadResult.doc);

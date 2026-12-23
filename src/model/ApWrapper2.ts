@@ -165,6 +165,13 @@ function classifyCustomContentErrors(errors: any[]): {
 }
 
 
+/**
+ * One diagram with its latest 50 versions (number, author, date): the footer
+ * under the diagram names its editors from the request that loads it.
+ */
+const diagramUrl = (id: string) =>
+  `/api/v2/custom-content/${encodeURIComponent(id)}?body-format=raw&include-versions=true`;
+
 /** Records per `/wiki/api/v2/custom-content` call (the endpoint's maximum). */
 export const SEARCH_CUSTOM_CONTENT_PAGE_SIZE = 250;
 /**
@@ -732,11 +739,11 @@ export default class ApWrapper2 {
 
   /** Raw v2 custom content (with version and pageId), or the error envelope. */
   async getCustomContentRawById(id: string): Promise<any> {
-    return this.request(`/api/v2/custom-content/${encodeURIComponent(id)}?body-format=raw`);
+    return this.request(diagramUrl(id));
   }
 
   async getCustomContentByIdV2(id: string, opts?: LoadCustomContentOpts): Promise<ICustomContentV2 | undefined> {
-    const customContent = await this.request(`/api/v2/custom-content/${id}?body-format=raw`);
+    const customContent = await this.request(diagramUrl(id));
     return this.parseCustomContentByIdV2Response(id, customContent, opts);
   }
 
@@ -780,8 +787,7 @@ export default class ApWrapper2 {
   }> {
     let rawResponse: any;
     try {
-      rawResponse = await renderPerf.time('cc_fetch', () =>
-        this.request(`/api/v2/custom-content/${id}?body-format=raw`));
+      rawResponse = await renderPerf.time('cc_fetch', () => this.request(diagramUrl(id)));
     } catch (e: any) {
       const httpStatus =
         typeof e?.status === 'number' ? e.status

@@ -1151,7 +1151,9 @@ export type AnalyticsProperties = {
   // action's own header button (or an event from before 2026-10).
   // `canvas_hint`: the "Turn off" button on the first-use highlight hint
   // (mermaid_highlight_preference_changed only).
-  action_location?: 'header_more_menu' | 'fullscreen_header' | 'canvas_hint';
+  // `attribution_list`: "View version history" in the author list under the
+  // diagram (show_content_versions only).
+  action_location?: 'header_more_menu' | 'fullscreen_header' | 'canvas_hint' | 'attribution_list';
   // viewer_more_menu_opened: the inline header's collapse stage when the More
   // menu opened, and agent_link_mcp_button_shown: the stage when the button
   // was shown. 0 all labels, 1 Edit + Refined icon-only, 2 Fullscreen

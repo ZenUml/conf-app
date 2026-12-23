@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 // Wait for deployment readiness only. The protocol/render smoke runs once, after this.
 //
-// For a while after a deploy, Cloudflare answers some requests from the previous
-// Worker version. All 30 smoke failures of this kind up to 2026-12-23 were an
-// answer from the previous version, the latest 19.5 seconds after the deploy.
+// After a deploy, Cloudflare answers some requests from the previous Worker
+// version for a while. Measured on preview on 2026-12-23: old answers up to 55
+// seconds after the first new one, once after 17.9 seconds of new answers only.
 // So readiness needs `stableMs` without a single old answer, from both:
 // - /mcp/health, the deployed commit;
 // - /mcp-app/build-info.json, the asset manifest the smoke compares.
-// Every request opens its own connection, as a new client does: requests that
-// share one keep-alive connection can all reach a place that is already updated.
+// Old answers are rare near the end, so each round sends `samples` requests to
+// both, each on its own connection because the smoke starts with a new one.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 export async function waitForRenderMcp({
-  url, sha, timeoutMs = 120_000, intervalMs = 5000, requestTimeoutMs = 5000, stableMs = 20_000, stableIntervalMs = 1000,
+  url, sha, timeoutMs = 120_000, intervalMs = 5000, requestTimeoutMs = 5000, stableMs = 30_000, samples = 3, stableIntervalMs = 1000,
   fetchImpl = fetch, now = Date.now,
   sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
 }) {
@@ -25,6 +25,7 @@ export async function waitForRenderMcp({
   assert.ok(requestTimeoutMs > 0 && requestTimeoutMs <= 5000, 'Health request timeout must be at most 5 seconds');
   assert.ok(stableMs > 0 && stableMs < timeoutMs, 'Stable period must be shorter than the readiness budget');
   assert.ok(stableIntervalMs > 0 && stableIntervalMs <= intervalMs, 'Stable polling interval must not exceed the health polling interval');
+  assert.ok(Number.isInteger(samples) && samples >= 1 && samples <= 10, 'Samples per round must be between 1 and 10');
   const manifestUrl = new URL('/mcp-app/build-info.json', url).href;
   let stableSince = null;
   let lastProblem = 'no response';
@@ -56,21 +57,28 @@ export async function waitForRenderMcp({
       return { problem: error.name === 'TimeoutError' || error.name === 'AbortError' ? `${name} request timeout` : `${name} network error` };
     }
   };
+  // One bad sample makes the round bad; that sample is the one kept as evidence.
+  const worst = (results, mismatch) => {
+    const checked = results.map(result => ({ ...result, problem: result.problem ?? mismatch(result.body) }));
+    return checked.find(result => result.redirect) ?? checked.find(result => result.problem) ?? checked[0];
+  };
   const commitOf = body => (typeof body?.commit === 'string' ? body.commit : null);
   while (now() - started < timeoutMs) {
     const roundStarted = now();
     const attempt = { attempt: evidence.attempts.length + 1, elapsedMs: roundStarted - started };
     evidence.attempts.push(attempt);
-    const [health, manifest] = await Promise.all([readJson(url, 'health'), readJson(manifestUrl, 'manifest')]);
+    const read = (target, name) => Promise.all(Array.from({ length: samples }, () => readJson(target, name)));
+    const [health, manifest] = await Promise.all([
+      read(url, 'health').then(results => worst(results, body => (body?.commit === sha && body?.dirty === false
+        ? undefined : 'health commit or clean-source marker does not match'))),
+      read(manifestUrl, 'manifest').then(results => worst(results, body => (body?.commit === sha
+        ? undefined : 'manifest commit does not match'))),
+    ]);
+    const problem = health.problem ?? manifest.problem;
     Object.assign(attempt, {
       status: health.status, commit: commitOf(health.body), dirty: typeof health.body?.dirty === 'boolean' ? health.body.dirty : null,
-      manifestStatus: manifest.status, manifestCommit: commitOf(manifest.body),
+      manifestStatus: manifest.status, manifestCommit: commitOf(manifest.body), reason: problem ?? 'ready',
     });
-    const problem = health.problem
-      ?? (attempt.commit === sha && attempt.dirty === false ? undefined : 'health commit or clean-source marker does not match')
-      ?? manifest.problem
-      ?? (attempt.manifestCommit === sha ? undefined : 'manifest commit does not match');
-    attempt.reason = problem ?? 'ready';
     const redirected = [health, manifest].find(result => result.redirect);
     if (redirected) fail(`Readiness rejected ${redirected.problem}; redirects are not accepted`);
     if (problem) {

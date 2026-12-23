@@ -15,14 +15,17 @@ const answer = result => {
   if (result instanceof Error) throw result;
   return typeof result === 'function' ? result() : result.clone();
 };
+const SAMPLES = 3;
 // `responses` and `manifests` are consumed one per round; the last one repeats.
-// Either can also be a function of the elapsed milliseconds.
+// Either can also be a function of the elapsed milliseconds and the sample number.
 function fixture(responses, { timeoutMs = 120_000, manifests = [ready] } = {}) {
   let clock = 0;
   const requests = [];
   const manifestRequests = [];
   const sleeps = [];
-  const pick = (source, index) => (typeof source === 'function' ? source(clock) : answer(source[Math.min(index, source.length - 1)]));
+  const pick = (source, index) => (typeof source === 'function'
+    ? source(clock, index % SAMPLES)
+    : answer(source[Math.min(Math.floor(index / SAMPLES), source.length - 1)]));
   return {
     requests, manifestRequests, sleeps, elapsed: () => clock,
     run: () => waitForRenderMcp({
@@ -44,7 +47,7 @@ describe('Render MCP readiness while Cloudflare still serves the previous versio
     const report = await f.run();
     expect(report.ok).toBe(true);
     expect(report.attempts.some(attempt => attempt.commit === previousSha)).toBe(true);
-    expect(report.elapsedMs).toBeGreaterThanOrEqual(24_000);
+    expect(report.elapsedMs).toBeGreaterThanOrEqual(34_000);
   });
   it('does not finish while the asset manifest is still the previous one', async () => {
     // Production run 50906688697: health was new, build-info.json was not.
@@ -53,14 +56,21 @@ describe('Render MCP readiness while Cloudflare still serves the previous versio
     expect(report.ok).toBe(true);
     expect(report.attempts[0]).toMatchObject({ commit: sha, manifestCommit: previousSha });
     expect(report.attempts[0].reason).toMatch(/manifest commit/);
-    expect(report.elapsedMs).toBeGreaterThanOrEqual(26_000);
+    expect(report.elapsedMs).toBeGreaterThanOrEqual(36_000);
   });
   it('starts the stable period again after one old answer', async () => {
-    // Run 51022562692 still got the previous commit 19.5 seconds after the deploy.
-    const f = fixture([ready], { manifests: elapsed => (elapsed === 19_000 ? old() : ready()) });
+    // Measured on preview: an old answer after 17.9 seconds of new ones only.
+    const f = fixture([ready], { manifests: elapsed => (elapsed === 18_000 ? old() : ready()) });
     const report = await f.run();
     expect(report.ok).toBe(true);
-    expect(report.elapsedMs).toBeGreaterThanOrEqual(39_000);
+    expect(report.elapsedMs).toBeGreaterThanOrEqual(48_000);
+  });
+  it('counts a round as old when only one of its connections gets the previous version', async () => {
+    const f = fixture((elapsed, sample) => (elapsed === 0 && sample === 1 ? old() : ready()));
+    const report = await f.run();
+    expect(report.attempts[0]).toMatchObject({ commit: previousSha });
+    expect(report.attempts[0].reason).toMatch(/health commit/);
+    expect(report.elapsedMs).toBeGreaterThanOrEqual(35_000);
   });
   it('opens a new connection for every request, as the smoke does', async () => {
     let connections = 0;
@@ -76,7 +86,7 @@ describe('Render MCP readiness while Cloudflare still serves the previous versio
         url, sha, now: () => clock, sleep: async milliseconds => { clock += milliseconds; },
         fetchImpl: (_, options) => fetch(`http://127.0.0.1:${server.address().port}/`, options),
       });
-      expect(connections).toBe(report.attempts.length * 2);
+      expect(connections).toBe(report.attempts.length * 2 * SAMPLES);
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
@@ -98,8 +108,7 @@ describe('Render MCP readiness still fails on a wrong deployment', () => {
     expect(f.sleeps.every(delay => delay <= 5000)).toBe(true);
   });
   it('fails when old and new answers never stop alternating', async () => {
-    let turn = 0;
-    const f = fixture([() => (turn++ % 10 === 9 ? old() : ready())]);
+    const f = fixture(elapsed => (elapsed % 20_000 < 1000 ? old() : ready()));
     await expect(f.run()).rejects.toMatchObject({ evidence: { ok: false, elapsedMs: 120_000 } });
   });
   it.each([
@@ -109,7 +118,7 @@ describe('Render MCP readiness still fails on a wrong deployment', () => {
     const answers = { ready: [ready], redirect: [new Response(null, { status: 302, headers: { location: 'https://elsewhere.example' } })] };
     const f = fixture(answers[sources.responses], { manifests: answers[sources.manifests] });
     await expect(f.run()).rejects.toThrow(/redirect.*302/i);
-    expect(f.requests).toHaveLength(1);
+    expect(f.requests).toHaveLength(SAMPLES);
     expect(f.sleeps).toEqual([]);
   });
   it('rejects insecure URLs or malformed expected commits before any request', async () => {

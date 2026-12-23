@@ -13,7 +13,8 @@ import api, { invokeRemote, route } from '@forge/api';
  * rewrite the extension nodes in place, and publish one new page version.
  *
  * - A page with unpublished edits is skipped: publishing can override them.
- * - A page that is archived, deleted or out of the app's reach is skipped.
+ * - A page that is archived, deleted or out of the app's reach is skipped, and
+ *   so is a page that left the space the job is for.
  * - Confluence is the only diagram source. An app may read another app's
  *   custom content, but creates only its own types.
  * - Every copy records its Lite source (`liteSource`), so a retry reuses the
@@ -82,8 +83,7 @@ export function mapLiteMacroKey(liteKey: string): string | null {
   // Leaving it as a Lite macro is strictly better than that.
   //
   // Full IS expected to enable AsyncAPI later. TO LIFT: delete these two lines
-  // AND add the key to LITE_DISCOVERY_MACRO_KEYS below, in the same commit —
-  // see the "To lift" checklist in docs/adr/0005-asyncapi-macro-in-lite-full-
+  // — see the "To lift" checklist in docs/adr/0005-asyncapi-macro-in-lite-full-
   // feasibility.md, which also covers the manifest/build work Full needs first.
   // Within this function nothing else changes: the key mapping and content-type
   // mapping above are already generic.
@@ -107,8 +107,8 @@ export function fullContentTypeForLiteType(liteType: string | null | undefined):
   return FULL_CONTENT_TYPE_PREFIX + liteType.slice(LITE_CONTENT_TYPE_PREFIX.length);
 }
 
-/** Depth-first walk yielding every ecosystem extension node owned by the Lite app. */
-export function collectLiteExtensions(adf: unknown): AdfExtensionNode[] {
+/** Depth-first walk yielding every macro node that satisfies `wanted`. */
+function collectExtensions(adf: unknown, wanted: (n: AdfExtensionNode) => boolean): AdfExtensionNode[] {
   const found: AdfExtensionNode[] = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) {
@@ -120,8 +120,7 @@ export function collectLiteExtensions(adf: unknown): AdfExtensionNode[] {
     if (
       typeof n.type === 'string' &&
       ['extension', 'bodiedExtension', 'inlineExtension'].includes(n.type) &&
-      n.attrs?.extensionType === 'com.atlassian.ecosystem' &&
-      parseExtensionKey(n.attrs.extensionKey)?.appId === LITE_APP_ID
+      wanted(n)
     ) {
       found.push(n);
     }
@@ -129,6 +128,20 @@ export function collectLiteExtensions(adf: unknown): AdfExtensionNode[] {
   };
   walk(adf);
   return found;
+}
+
+/** Every Forge macro node owned by the Lite app. */
+export function collectLiteExtensions(adf: unknown): AdfExtensionNode[] {
+  return collectExtensions(adf, (n) =>
+    n.attrs?.extensionType === 'com.atlassian.ecosystem' &&
+    parseExtensionKey(n.attrs.extensionKey)?.appId === LITE_APP_ID);
+}
+
+/** Lite macros still stored in the pre-Forge (Connect) shape, which this job does not convert. */
+function countConnectLiteMacros(adf: unknown): number {
+  return collectExtensions(adf, (n) =>
+    n.attrs?.extensionType === 'com.atlassian.confluence.macro.core' &&
+    /^zenuml-.+-lite$/.test(n.attrs.extensionKey ?? '')).length;
 }
 
 export interface RewriteIdentity {
@@ -187,23 +200,31 @@ export function rewriteExtensionNode(
 interface ClaimedJob {
   id: string;
   spaceKey: string | null;
+  /** The pages to work through. A space job has none until its first tick lists them. */
   pageIds: string[] | null;
   dryRun: boolean;
   requestSource: string;
-  /** How many pages of an explicit list earlier ticks already processed. */
+  /** How many pages of the list earlier ticks already processed. */
   pageOffset?: number;
   /** Per-job override of PAGE_BATCH_LIMIT (staging uses it to exercise multi-batch). */
   pageBatchLimit?: number | null;
 }
 
 interface JobStats {
+  /** Pages processed. The sum of the page outcomes below. */
   pagesTotal: number;
+  /** Converted, or convertible in a dry run. */
   pagesSucceeded: number;
   pagesFailed: number;
   /** Left untouched: publishing could override somebody's unpublished edits. */
   pagesSkippedUnpublishedEdits: number;
   /** Left untouched: archived, deleted, or no longer readable by the app. */
   pagesSkippedNotCurrent: number;
+  /** Left untouched: not in the job's space any more. */
+  pagesSkippedMovedAway: number;
+  pagesNothingToConvert: number;
+  /** Blog posts and other content the search found but this job cannot convert. */
+  contentSkippedNotPage: number;
   macrosConverted: number;
   macrosSkippedEmbed: number;
   // Counted separately from macrosSkippedUnknownKey: these are a deliberate,
@@ -213,6 +234,7 @@ interface JobStats {
   macrosSkippedAsyncApi: number;
   macrosSkippedUnknownKey: number;
   macrosSkippedBodyMissing: number;
+  macrosSkippedConnectFormat: number;
   dryRun: boolean;
 }
 
@@ -255,18 +277,16 @@ async function confluenceJson(path: ReturnType<typeof route>, init?: ConfluenceI
   return response.json();
 }
 
-/** Effective batch size for this job. */
-/**
- * Macro keys the space sweep searches for. Exported so a test can pin the
- * invariant that makes the cursorless sweep terminate: EVERY key here must be
- * convertible by mapLiteMacroKey. See resolvePageIds for what breaks otherwise.
- */
-export const LITE_DISCOVERY_MACRO_KEYS = [
+/** Every Lite macro, convertible or not, so a job also counts what stays on Lite. */
+const LITE_MACRO_KEYS = [
   'zenuml-sequence-macro-lite',
   'zenuml-openapi-macro-lite',
   'zenuml-graph-macro-lite',
-] as const;
+  'zenuml-embed-macro-lite',
+  'zenuml-asyncapi-macro-lite',
+];
 
+/** Effective batch size for this job. */
 export function batchLimitFor(job: { pageBatchLimit?: number | null }): number {
   const override = job.pageBatchLimit;
   return typeof override === 'number' && override > 0 && override <= PAGE_BATCH_LIMIT
@@ -274,51 +294,30 @@ export function batchLimitFor(job: { pageBatchLimit?: number | null }): number {
     : PAGE_BATCH_LIMIT;
 }
 
-/**
- * Resolve THIS TICK's pages: the next slice of an explicit list, or a CQL
- * sweep of the space. A space sweep needs no cursor — a converted page holds
- * no Lite macro and drops out of the query on the next tick.
- */
-async function resolvePageIds(job: ClaimedJob): Promise<string[]> {
-  const limit = batchLimitFor(job);
-  if (job.pageIds && job.pageIds.length > 0) {
-    const offset = job.pageOffset ?? 0;
-    return job.pageIds.slice(offset, offset + limit);
-  }
-  if (!job.spaceKey) return [];
-  // ONLY keys mapLiteMacroKey can actually convert belong here. The no-cursor
-  // sweep above depends on a page dropping out of this query once converted;
-  // a key that never converts would match forever, re-reading the same pages
-  // every tick and holding slots in the batch. Worse, a batch made entirely of
-  // such pages yields macrosConverted === 0, which shouldRequeue reads as
-  // "nothing left to do" — the job would report `done` with convertible pages
-  // still unmigrated. So `zenuml-asyncapi-macro-lite` is deliberately NOT
-  // listed while mapLiteMacroKey skips it.
-  //
-  // Consequence, accepted: a page whose ONLY Lite macro is AsyncAPI is never
-  // visited, so it contributes nothing to macrosSkippedAsyncApi. That stat
-  // counts AsyncAPI macros on pages that also carry a convertible macro —
-  // a floor on what stayed behind, not a total.
-  //
-  // TO LIFT: add the key here in the same change that stops mapLiteMacroKey
-  // returning null for asyncapi — never before it. Full enabling AsyncAPI is
-  // planned; docs/adr/0005-asyncapi-macro-in-lite-full-feasibility.md carries
-  // the ordered checklist.
-  const cql = `space = "${job.spaceKey}" and macro in (${LITE_DISCOVERY_MACRO_KEYS
-    .map((k) => `"${k}"`)
-    .join(', ')})`;
-  const ids: string[] = [];
-  let next: string | undefined;
+/** Everything in the space that shows a Lite macro, each id once. */
+async function findLiteContent(spaceKey: string): Promise<{ pageIds: string[]; notPages: number }> {
+  const cql = `space = "${spaceKey}" and macro in (${LITE_MACRO_KEYS.map((k) => `"${k}"`).join(', ')})`;
+  const typeById = new Map<string, string>();
+  let cursor: string | null = null;
   do {
-    const page = next
-      ? await confluenceJson(route`/wiki/rest/api/content/search?cql=${cql}&limit=${String(CQL_PAGE_LIMIT)}&cursor=${next}`)
+    const batch: any = cursor
+      ? await confluenceJson(route`/wiki/rest/api/content/search?cql=${cql}&limit=${String(CQL_PAGE_LIMIT)}&cursor=${cursor}`)
       : await confluenceJson(route`/wiki/rest/api/content/search?cql=${cql}&limit=${String(CQL_PAGE_LIMIT)}`);
-    for (const result of page.results ?? []) {
-      if (result?.id) ids.push(String(result.id));
-    }
-    next = page._links?.next ? new URL(`https://x${page._links.next}`).searchParams.get('cursor') ?? undefined : undefined;
-  } while (next && ids.length < limit);
-  return ids.slice(0, limit);
+    for (const { id, type } of batch.results) typeById.set(String(id), type);
+    cursor = nextCursor(batch);
+  } while (cursor);
+  const pageIds = [...typeById.keys()].filter((id) => typeById.get(id) === 'page');
+  return { pageIds, notPages: typeById.size - pageIds.length };
+}
+
+/** Pages can leave the space during a job of many hours, so each one is compared with this id. */
+async function findSpaceId(spaceKey: string): Promise<string> {
+  const { results } = await confluenceJson(route`/wiki/api/v2/spaces?keys=${spaceKey}`);
+  return String(results[0].id);
+}
+
+function nextCursor(batch: any): string | null {
+  return batch._links?.next ? new URL(`https://x${batch._links.next}`).searchParams.get('cursor') : null;
 }
 
 interface PageDoc {
@@ -329,16 +328,20 @@ interface PageDoc {
   adfValue: string;
 }
 
-/** The published page, or null when it is not current any more: archived, deleted, or out of reach. */
-async function readPage(pageId: string): Promise<PageDoc | null> {
+/** Why a page is left untouched, named after the count it goes into. */
+type PageSkip = 'pagesSkippedNotCurrent' | 'pagesSkippedMovedAway';
+
+/** The published page, or why this job must leave it alone. A null space accepts a page anywhere. */
+async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc | PageSkip> {
   let p: any;
   try {
     p = await confluenceJson(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
   } catch (e) {
-    if (e instanceof ConfluenceError && e.status === 404) return null;
+    if (e instanceof ConfluenceError && e.status === 404) return 'pagesSkippedNotCurrent';
     throw e;
   }
-  if (p.status !== 'current') return null;
+  if (p.status !== 'current') return 'pagesSkippedNotCurrent';
+  if (spaceId && String(p.spaceId) !== spaceId) return 'pagesSkippedMovedAway';
   return {
     id: String(p.id),
     title: p.title,
@@ -402,7 +405,7 @@ async function findExistingCopy(type: string, body: string, pageId: string): Pro
       : await confluenceJson(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=50`);
     const match = batch.results.find((c: any) => c.body?.raw?.value === body);
     if (match) return String(match.id);
-    cursor = batch._links?.next ? new URL(`https://x${batch._links.next}`).searchParams.get('cursor') : null;
+    cursor = nextCursor(batch);
   } while (cursor);
   return null;
 }
@@ -452,16 +455,18 @@ async function publishPage(page: PageDoc, adf: unknown): Promise<boolean> {
 
 async function convertPage(
   pageId: string,
+  spaceId: string | null,
   identity: RewriteIdentity,
   dryRun: boolean,
   stats: JobStats,
 ): Promise<void> {
-  const page = await readPage(pageId);
-  if (!page) {
-    stats.pagesSkippedNotCurrent += 1;
+  const page = await readPage(pageId, spaceId);
+  if (typeof page === 'string') {
+    stats[page] += 1;
     return;
   }
   const adf = JSON.parse(page.adfValue);
+  stats.macrosSkippedConnectFormat += countConnectLiteMacros(adf);
 
   // Macros grouped by Lite diagram: macros that share one diagram keep sharing it.
   const macrosByContentId = new Map<string, { node: AdfExtensionNode; fullKey: string }[]>();
@@ -500,38 +505,33 @@ async function convertPage(
     plan.push({ source, fullType, macros });
   }
 
-  if (plan.length > 0) {
-    if (await hasUnpublishedEdits(page)) {
-      stats.pagesSkippedUnpublishedEdits += 1;
+  if (plan.length === 0) {
+    stats.pagesNothingToConvert += 1;
+    return;
+  }
+  if (await hasUnpublishedEdits(page)) {
+    stats.pagesSkippedUnpublishedEdits += 1;
+    return;
+  }
+  if (!dryRun) {
+    for (const { source, fullType, macros } of plan) {
+      const fullId = (await findExistingCopy(fullType, source.body, page.id))
+        ?? (await createFullCustomContent(fullType, source, page.id));
+      for (const { node, fullKey } of macros) rewriteExtensionNode(node, identity, fullKey, fullId);
+    }
+    // Creating the copies takes time; somebody may have removed, moved or started editing the page.
+    const pageNow = await readPage(pageId, spaceId);
+    if (typeof pageNow === 'string') {
+      stats[pageNow] += 1;
       return;
     }
-    if (!dryRun) {
-      for (const { source, fullType, macros } of plan) {
-        const fullId = (await findExistingCopy(fullType, source.body, page.id))
-          ?? (await createFullCustomContent(fullType, source, page.id));
-        for (const { node, fullKey } of macros) rewriteExtensionNode(node, identity, fullKey, fullId);
-      }
-      // Creating the copies takes time; somebody may have removed the page or started editing.
-      if (!(await readPage(page.id))) {
-        stats.pagesSkippedNotCurrent += 1;
-        return;
-      }
-      if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
-        stats.pagesSkippedUnpublishedEdits += 1;
-        return;
-      }
+    if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
+      stats.pagesSkippedUnpublishedEdits += 1;
+      return;
     }
   }
   stats.macrosConverted += plan.reduce((n, { macros }) => n + macros.length, 0);
   stats.pagesSucceeded += 1;
-}
-
-/** A tick that filled its batch AND converted something may have more to do. */
-export function shouldRequeue(
-  stats: { pagesTotal: number; macrosConverted: number },
-  batchLimit: number,
-): boolean {
-  return stats.pagesTotal >= batchLimit && stats.macrosConverted > 0;
 }
 
 export async function runConversionTick(): Promise<void> {
@@ -574,43 +574,53 @@ export async function runConversionTick(): Promise<void> {
     pagesFailed: 0,
     pagesSkippedUnpublishedEdits: 0,
     pagesSkippedNotCurrent: 0,
+    pagesSkippedMovedAway: 0,
+    pagesNothingToConvert: 0,
+    contentSkippedNotPage: 0,
     macrosConverted: 0,
     macrosSkippedEmbed: 0,
     macrosSkippedAsyncApi: 0,
     macrosSkippedUnknownKey: 0,
     macrosSkippedBodyMissing: 0,
+    macrosSkippedConnectFormat: 0,
     dryRun: job.dryRun,
   };
-  let failureStage: string | null = null;
 
+  // A space job lists its pages once. The backend keeps the list, so later
+  // ticks take the next slice of it exactly like a job for named pages does.
+  let pageIds = job.pageIds;
+  let spaceId: string | null = null;
   try {
-    const pageIds = await resolvePageIds(job);
-    stats.pagesTotal = pageIds.length;
-    for (const pageId of pageIds) {
-      try {
-        await convertPage(pageId, identity, job.dryRun, stats);
-      } catch (e) {
-        stats.pagesFailed += 1;
-        console.error('[lite2full] page failed', { pageId, reason: (e as Error).message });
-      }
+    if (job.spaceKey) spaceId = await findSpaceId(job.spaceKey);
+    if (!pageIds) {
+      const found = await findLiteContent(job.spaceKey!);
+      pageIds = found.pageIds;
+      stats.contentSkippedNotPage = found.notPages;
     }
   } catch (e) {
-    failureStage = 'page_read';
     console.error('[lite2full] job failed', { jobId: job.id, reason: (e as Error).message });
+    await remoteJson('/conversion/report', { jobId: job.id, status: 'failed', failureStage: 'page_read', stats });
+    return;
   }
 
-  const everyPageFailed = stats.pagesTotal > 0 && stats.pagesFailed === stats.pagesTotal;
-  const failed = Boolean(failureStage) || everyPageFailed;
-  // A full batch means there may be more pages. Ask for another tick rather
-  // than reporting a complete migration after 25 pages — but only when this
-  // tick actually converted something, so a batch that can make no further
-  // progress terminates instead of looping.
-  const more = !failed && shouldRequeue(stats, batchLimitFor(job));
+  const offset = job.pageOffset ?? 0;
+  const batch = pageIds.slice(offset, offset + batchLimitFor(job));
+  stats.pagesTotal = batch.length;
+  for (const pageId of batch) {
+    try {
+      await convertPage(pageId, spaceId, identity, job.dryRun, stats);
+    } catch (e) {
+      stats.pagesFailed += 1;
+      console.error('[lite2full] page failed', { pageId, reason: (e as Error).message });
+    }
+  }
+
   await remoteJson('/conversion/report', {
     jobId: job.id,
-    status: failed ? 'failed' : more ? 'requeue' : 'done',
-    failureStage: failureStage ?? undefined,
-    pagesProcessed: stats.pagesTotal,
+    status: offset + batch.length < pageIds.length ? 'requeue' : 'done',
+    pagesProcessed: batch.length,
+    // Only a list this tick made; the backend already has any other.
+    pageIds: job.pageIds ? undefined : pageIds,
     stats,
   });
 }

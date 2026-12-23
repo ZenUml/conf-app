@@ -548,9 +548,10 @@ SIGNAL_CELLS = {
     "figmamcp": (DIV, _ST, R - DIV, _RIGHT_TOP_H),
     "diagramly": (DIV, _ST + _RIGHT_TOP_H, R - DIV, _SH - _RIGHT_TOP_H),
 }
-WAIT_HEAD_Y, WAIT_COUNT_Y, WAIT_SOURCE_Y = 36, 94, 126
-WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 3, 170, 62  # two-line rows: name + days, then the ask
+WAIT_HEAD_Y, WAIT_COUNT_Y = 36, 99
+WAIT_ROWS, WAIT_FIRST, WAIT_PITCH = 3, 134, 72
 ASK_SIZE = 20
+WAIT_TITLE = "需要你介入的客户"
 SOURCE_NAMES = (("jira", "tickets"), ("email", "email"), ("queue", "decisions"))
 
 
@@ -573,19 +574,19 @@ def waiting_marker_at(i: int) -> tuple[int, int]:
     return L + 5, _ST + WAIT_FIRST + i * WAIT_PITCH - 11
 
 
-def signal_chart_box(top) -> tuple[int, int, int, int]:
+def signal_chart_box(top, left=COL2, right=R, height=_RIGHT_TOP_H) -> tuple[int, int, int, int]:
     """x0, x1, y_top, y_bottom of the daily chart in a right-hand cell starting at `top`."""
-    return COL2, R - 56, top + 56, top + 134
+    return left, right - 56, top + 56, top + height - (_RIGHT_TOP_H - 134)
 
 
-def _cell_heading(c: Canvas, x, y, label, data, stale) -> bool:
+def _cell_heading(c: Canvas, x, y, label, data, stale, right=R) -> bool:
     """Bold heading; returns False when the cell has no data. SAMPLE goes in the cell's top-right corner."""
     if data is None:
         c.text(x, y, f"{label} UNAVAILABLE", 24, True)
         return False
     c.text(x, y, f"{label} STALE" if stale else label, 24, True)
     if data.get("sample"):
-        c.text(R, y, "SAMPLE", 20, True, anchor="rs")
+        c.text(right, y, "SAMPLE", 20, True, anchor="rs")
     return True
 
 
@@ -599,63 +600,67 @@ def _stamp(value) -> str:
 
 def draw_waiting(c: Canvas, data, top, stale=False, now: datetime | None = None):
     right = DIV - 24
-    if data is not None and now is not None and inbox_stale(data.get("generated_at"), now):
-        stale = True
     head = top + WAIT_HEAD_Y
-    if not _cell_heading(c, L, head, "CUSTOMERS WAITING", data, stale):
+    c.text(L, head, WAIT_TITLE, 24, True)
+    if data is None or data.get("unavailable") or data.get("schema_version") != 2:
+        c.text(L, top + WAIT_COUNT_Y, "读取失败", 22, fill=GRAY)
         return
-    if data.get("errors"):
-        c.text(L + tlen("CUSTOMERS WAITING" + (" STALE" if stale else ""), 24, True) + 10, head, "!", 24, True)
+    if stale or data.get("evidence_expired") or (now is not None and inbox_stale(data.get("generated_at"), now)):
+        c.text(L, top + WAIT_COUNT_Y, "资料已过期", 22, fill=GRAY)
+        return
     c.text(right, head, f"as of {_stamp(data.get('generated_at'))}", 20, fill=GRAY, anchor="rs")
-    count = data.get("count") or 0
-    c.text(L - 2, top + WAIT_COUNT_Y, str(count), 56, True)
-    c.text(L + tlen(str(count), 56, True) + 14, top + WAIT_COUNT_Y, oldest_text(data.get("oldest_days")), 24)
-    rows = list(data.get("rows") or [])
+    if data.get("read_errors"):
+        c.text(L, top + 67, "部分来源读取失败", 20, fill=GRAY)
+    elif data.get("errors"):
+        c.text(L, top + 67, "部分资料未核实", 20, fill=GRAY)
+    rows = data.get("rows") or []
+    if not rows:
+        return
+    count = data.get("count") or len(rows)
+    c.text(L - 2, top + WAIT_COUNT_Y, str(count), 34, True)
     if len(rows) > WAIT_ROWS:
         c.text(right, top + WAIT_COUNT_Y, f"+{len(rows) - WAIT_ROWS} more", 20, True, fill=GRAY, anchor="rs")
-    summary = source_summary(data.get("by_source"))
-    if summary:
-        c.text(L, top + WAIT_SOURCE_Y, fit(summary, 20, False, right - L), 20)
     for i, row in enumerate(rows[:WAIT_ROWS]):
         b = top + WAIT_FIRST + i * WAIT_PITCH
         if row.get("marked"):
             c.d.polygon([(L, b - 20), (L, b - 2), (L + 16, b - 11)], fill=0)
-        days = f"{row.get('days', 0)}d"
+        days = f"{row.get('days', 0)}d" if row.get("kind") == "reply" else ""
         c.text(right, b, days, 24, True, anchor="rs")
         nx = L + 28
         c.text(nx, b, fit(row.get("customer", ""), 24, True, right - tlen(days, 24, True) - 20 - nx), 24, True)
-        c.text(nx, b + 22, fit(row.get("ask", ""), ASK_SIZE, False, right - nx), ASK_SIZE)
-    if not rows:
-        c.text(L, top + WAIT_FIRST, "No customers waiting", 24, fill=GRAY)
+        c.text(nx, b + 22, fit(row.get("what", ""), ASK_SIZE, False, right - nx), ASK_SIZE)
+        c.text(nx, b + 44, fit(f"今天  {row.get('ask', '')}", ASK_SIZE, False, right - nx), ASK_SIZE)
 
 
-def _daily_heading(c: Canvas, top, label, subtitle, data, stale) -> bool:
-    if not _cell_heading(c, COL2, top + 34, label, data, stale):
+
+def _daily_heading(c: Canvas, top, label, subtitle, data, stale, left=COL2, right=R) -> bool:
+    if not _cell_heading(c, left, top + 34, label, data, stale, right):
         return False
-    x = COL2 + tlen(f"{label} STALE" if stale else label, 24, True) + 14
-    room = R - x - (tlen("SAMPLE", 20, True) + 12 if data.get("sample") else 0)
+    x = left + tlen(f"{label} STALE" if stale else label, 24, True) + 14
+    room = right - x - (tlen("SAMPLE", 20, True) + 12 if data.get("sample") else 0)
     c.text(x, top + 34, fit(subtitle, 20, False, room), 20, fill=GRAY)
     return True
 
 
-def _daily_axis(c: Canvas, top, points, note=""):
-    x0, x1, yt, yb = signal_chart_box(top)
+def _daily_axis(c: Canvas, points, bounds, note=""):
+    x0, x1, _, yb = bounds
     c.hline(x0, x1, yb + 2)
     last = points[-1]
-    c.text(x0, top + 160, points[0].get("day", ""), 20, fill=GRAY)
-    c.text(x1, top + 160, "today" if last.get("partial") else last.get("day", ""), 20, fill=GRAY, anchor="rs")
+    c.text(x0, yb + 26, points[0].get("day", ""), 20, fill=GRAY)
+    c.text(x1, yb + 26, "today" if last.get("partial") else last.get("day", ""), 20, fill=GRAY, anchor="rs")
     if note:
-        c.text((x0 + x1) / 2, top + 160, note, 18, fill=GRAY, anchor="ms")
+        c.text((x0 + x1) / 2, yb + 26, note, 18, fill=GRAY, anchor="ms")
 
 
-def draw_figmamcp(c: Canvas, data, top, stale=False):
+def draw_figmamcp(c: Canvas, data, top, stale=False, height=_RIGHT_TOP_H):
     if not _daily_heading(c, top, "FIGMAMCP", "installs with tool calls / day", data, stale):
         return
     points = list(data.get("daily") or [])[-14:]
     if not points:
         c.text(COL2, top + 100, "no data yet", 24, fill=GRAY)
         return
-    x0, x1, yt, yb = signal_chart_box(top)
+    bounds = signal_chart_box(top, height=height)
+    x0, x1, yt, yb = bounds
     values = [p.get("active") or 0 for p in points]
     peak = max([1] + values)
     for gx in range(x0, x1, 8):
@@ -666,17 +671,18 @@ def draw_figmamcp(c: Canvas, data, top, stale=False):
     for px, py in xy:
         c.d.ellipse((px - 3, py - 3, px + 3, py + 3), fill=0)
     c.text(x1 + 10, xy[-1][1] + 9, str(values[-1]), 24, True)
-    _daily_axis(c, top, points, "incl. internal" if data.get("internal_7d") else "")
+    _daily_axis(c, points, bounds, "incl. internal" if data.get("internal_7d") else "")
 
 
-def draw_diagramly(c: Canvas, data, top, stale=False):
-    if not _daily_heading(c, top, "DIAGRAMLY", "signed-in users who generated a diagram / day", data, stale):
+def draw_diagramly(c: Canvas, data, top, stale=False, left=COL2, right=R, height=_RIGHT_TOP_H):
+    if not _daily_heading(c, top, "DIAGRAMLY", "signed-in users who generated a diagram / day", data, stale, left, right):
         return
     points = list(data.get("daily") or [])[-15:]
     if not points:
-        c.text(COL2, top + 100, "no data yet", 24, fill=GRAY)
+        c.text(left, top + 100, "no data yet", 24, fill=GRAY)
         return
-    x0, x1, yt, yb = signal_chart_box(top)
+    bounds = signal_chart_box(top, left, right, height)
+    x0, x1, yt, yb = bounds
     values = [p.get("users") or 0 for p in points]
     peak = max([1] + values)
     for gx in range(x0, x1, 8):
@@ -691,20 +697,24 @@ def draw_diagramly(c: Canvas, data, top, stale=False):
         else:
             c.rect(x0 + i * cw + 4, yb - h, cw - 8, h)
     c.text(x1 + 10, yb - round(values[-1] * (yb - yt) / peak) + 9, str(values[-1]), 24, True)
-    _daily_axis(c, top, points, "incl. internal" if data.get("includes_internal") else "")
-
-
-SIGNAL_DRAWERS = {"waiting": draw_waiting, "figmamcp": draw_figmamcp, "diagramly": draw_diagramly}
+    _daily_axis(c, points, bounds, "incl. internal" if data.get("includes_internal") else "")
 
 
 def draw_signals(c: Canvas, sections: dict, top, stale=frozenset(), now: datetime | None = None):
-    for name, (x, y, w, h) in SIGNAL_CELLS.items():
-        if name == "waiting":
-            draw_waiting(c, sections.get(name), y, name in stale, now)
-        else:
-            SIGNAL_DRAWERS[name](c, sections.get(name), y, name in stale)
-    c.vline(DIV, top + 22, top + SECTIONS["signals"][2] - 22)
+    waiting = sections.get("waiting")
+    empty = (waiting is not None and waiting.get("schema_version") == 2 and not waiting.get("count") and not waiting.get("errors")
+             and not waiting.get("unavailable") and "waiting" not in stale
+             and now is not None and not inbox_stale(waiting.get("generated_at"), now))
+    figma, diagramly = sections.get("figmamcp"), sections.get("diagramly")
+    c.vline(DIV, top + 22, top + _SH - 22)
+    if empty:
+        draw_diagramly(c, diagramly, top, "diagramly" in stale, L, DIV - 24, _SH)
+        draw_figmamcp(c, figma, top, "figmamcp" in stale, _SH)
+        return
+    draw_waiting(c, waiting, top, "waiting" in stale, now)
+    draw_figmamcp(c, figma, top, "figmamcp" in stale)
     _, split, _, _ = SIGNAL_CELLS["diagramly"]
+    draw_diagramly(c, diagramly, split, "diagramly" in stale)
     c.hline(COL2 - 4, R, split)
 
 

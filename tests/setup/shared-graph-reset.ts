@@ -90,6 +90,16 @@ function clearLeakedTimers(): void {
   pending.clear();
 }
 
+// jsdom runs all animation frames from one interval. It starts the interval when the
+// number of waiting frames leaves 0 and never checks that it still exists. After
+// clearLeakedTimers() a frame left waiting would therefore block every later frame in
+// the worker. Cancel leftover frames through jsdom, which brings its count back to 0.
+// Handles count up from 1, and cancelling one that has already run does nothing.
+function cancelLeakedFrames(): void {
+  if (typeof requestAnimationFrame === 'undefined') return;
+  for (let frame = requestAnimationFrame(() => {}); frame > 0; frame--) cancelAnimationFrame(frame);
+}
+
 // ---- host object restore -------------------------------------------------
 
 type Snapshot = Map<PropertyKey, PropertyDescriptor>;
@@ -272,6 +282,7 @@ afterAll(async () => {
   vi.unstubAllEnvs();
   clearLeakedTimers();
   restoreHostObjects();
+  cancelLeakedFrames(); // after the restore: a spec may have replaced requestAnimationFrame
   try { localStorage.clear(); } catch { /* storage unavailable */ }
   try { sessionStorage.clear(); } catch { /* storage unavailable */ }
   if (typeof document !== 'undefined') {

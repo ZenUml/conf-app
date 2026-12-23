@@ -28,8 +28,9 @@ def seen(host, first_seen, after=None, product="LITE"):
             "after": utc(after) if after else None}
 
 
-def forge(*pairs, tracked_since=EARLY, errors=None):
-    return lambda: {"installs": list(pairs), "tracked_since": tracked_since, "errors": errors or {}}
+def forge(*pairs, tracked_since=EARLY, errors=None, current=None):
+    return lambda: {"installs": list(pairs), "tracked_since": tracked_since, "errors": errors or {},
+                    "current": current or {}}
 
 
 def lic(host, key=LITE, tier="10 Users", kind="FREE", status="active", cloud=None):
@@ -295,6 +296,43 @@ class Fetch(unittest.TestCase):
         self.assertTrue(out["commercial_incomplete"])
         self.assertEqual(out["funnel"]["now"], [1, None, None, None, None])
         self.assertEqual(out["funnel"]["before"], [0, None, None, None, 0])
+
+
+class DualInstallBadge(unittest.TestCase):
+    """B means this pass's complete Lite read and complete Full read both list the site; nothing else proves it."""
+    FULL_EVENT = seen("dual.atlassian.net", "2026-11-04T00:00:00Z", "2026-11-03T00:00:00Z", "FULL")
+
+    def fetch(self, *pairs, current, errors=None, licences=()):
+        return sites.fetch(forge=forge(*pairs, current=current, errors=errors), licenses=lambda: list(licences), now=NOW)
+
+    def test_a_full_install_on_a_site_that_still_has_lite_shows_both(self):
+        out = self.fetch(self.FULL_EVENT, current={"LITE": {"dual"}, "FULL": {"dual"}})
+        self.assertEqual([(r["name"], r["product"]) for r in out["rows"]], [("dual", "BOTH")])
+
+    def test_only_the_badge_changes(self):
+        licences = [lic("dual.atlassian.net", FULL, "492 Users", "EVALUATION")]
+        one = self.fetch(self.FULL_EVENT, current={"LITE": set(), "FULL": {"dual"}}, licences=licences)
+        both = self.fetch(self.FULL_EVENT, current={"LITE": {"dual"}, "FULL": {"dual"}}, licences=licences)
+        self.assertEqual(one["rows"][0]["product"], "FULL")
+        self.assertEqual({**both, "rows": [{**r, "product": "FULL"} for r in both["rows"]]}, one)
+
+    def test_an_uninstalled_or_unread_side_keeps_the_event_letter(self):
+        for name, current, errors in (("lite gone", {"LITE": set(), "FULL": {"dual"}}, None),
+                                      ("lite unread", {"FULL": {"dual"}}, {"lite": "ValueError: Duplicate"}),
+                                      ("full unread", {"LITE": {"dual"}}, {"full": "TimeoutExpired: 60"}),
+                                      ("no current read", {}, None)):
+            with self.subTest(name):
+                out = self.fetch(self.FULL_EVENT, current=current, errors=errors)
+                self.assertEqual([r["product"] for r in out["rows"]], ["FULL"])
+
+    def test_a_licence_for_the_other_app_is_not_an_install(self):
+        out = self.fetch(self.FULL_EVENT, current={"LITE": set(), "FULL": {"dual"}}, licences=[lic("dual.atlassian.net")])
+        self.assertEqual(out["rows"][0]["product"], "FULL")
+
+    def test_an_event_of_another_app_keeps_its_own_letter(self):
+        pair = seen("dual.atlassian.net", "2026-11-04T00:00:00Z", product="DIAGRAMLY")
+        out = self.fetch(pair, current={"LITE": {"dual"}, "FULL": {"dual"}, "DIAGRAMLY": {"dual"}})
+        self.assertEqual(out["rows"][0]["product"], "DIAGRAMLY")
 
 
 class MigrationOrReinstall(unittest.TestCase):

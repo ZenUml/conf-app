@@ -206,6 +206,20 @@ class Ledger(Base):
         self.assertEqual(list(out["errors"]), ["lite"])
         self.assertIn("RuntimeError", out["errors"]["lite"])
 
+    def test_current_sites_come_only_from_this_pass_and_only_from_production(self):
+        self.observe(cli(lite=[row("gone.atlassian.net"), row("dual.atlassian.net")]), T0)
+        out = self.observe(cli(lite=[row("dual.atlassian.net"), row("dev.atlassian.net", "development")],
+                               full=[row("dual.atlassian.net")]), T1)
+        self.assertEqual(out["current"], {"LITE": {"dual"}, "FULL": {"dual"}, "DIAGRAMLY": set(), "ASYNCAPI": set()})
+
+    def test_a_failed_or_duplicated_read_has_no_current_sites(self):
+        self.observe(cli(lite=[row("dual.atlassian.net")]), T0)
+        for bad in (RuntimeError("forge exited 1"), [row("dual.atlassian.net"), row("dual.atlassian.net")]):
+            with self.subTest(bad=bad):
+                out = self.observe(cli(lite=bad, full=[row("dual.atlassian.net")]), T1)
+                self.assertNotIn("LITE", out["current"])  # unknown, not empty and not the ledger's past
+                self.assertEqual(out["current"]["FULL"], {"dual"})
+
     def test_an_app_with_no_successful_read_yet_leaves_tracking_open(self):
         out = self.observe(cli(lite=[], full=[], diagramly=[], asyncapi=ValueError("bad json")), T0)
         self.assertIsNone(out["tracked_since"])

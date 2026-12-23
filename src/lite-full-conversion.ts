@@ -13,6 +13,7 @@ import api, { invokeRemote, route } from '@forge/api';
  * rewrite the extension nodes in place, and publish one new page version.
  *
  * - A page with unpublished edits is skipped: publishing can override them.
+ * - A page that is archived, deleted or out of the app's reach is skipped.
  * - Confluence is the only diagram source. An app may read another app's
  *   custom content, but creates only its own types.
  * - Every copy records its Lite source (`liteSource`), so a retry reuses the
@@ -201,6 +202,8 @@ interface JobStats {
   pagesFailed: number;
   /** Left untouched: publishing could override somebody's unpublished edits. */
   pagesSkippedUnpublishedEdits: number;
+  /** Left untouched: archived, deleted, or no longer readable by the app. */
+  pagesSkippedNotCurrent: number;
   macrosConverted: number;
   macrosSkippedEmbed: number;
   // Counted separately from macrosSkippedUnknownKey: these are a deliberate,
@@ -326,8 +329,16 @@ interface PageDoc {
   adfValue: string;
 }
 
-async function readPage(pageId: string): Promise<PageDoc> {
-  const p = await confluenceJson(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
+/** The published page, or null when it is not current any more: archived, deleted, or out of reach. */
+async function readPage(pageId: string): Promise<PageDoc | null> {
+  let p: any;
+  try {
+    p = await confluenceJson(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
+  } catch (e) {
+    if (e instanceof ConfluenceError && e.status === 404) return null;
+    throw e;
+  }
+  if (p.status !== 'current') return null;
   return {
     id: String(p.id),
     title: p.title,
@@ -446,6 +457,10 @@ async function convertPage(
   stats: JobStats,
 ): Promise<void> {
   const page = await readPage(pageId);
+  if (!page) {
+    stats.pagesSkippedNotCurrent += 1;
+    return;
+  }
   const adf = JSON.parse(page.adfValue);
 
   // Macros grouped by Lite diagram: macros that share one diagram keep sharing it.
@@ -496,7 +511,11 @@ async function convertPage(
           ?? (await createFullCustomContent(fullType, source, page.id));
         for (const { node, fullKey } of macros) rewriteExtensionNode(node, identity, fullKey, fullId);
       }
-      // Creating the copies takes time; somebody may have started editing.
+      // Creating the copies takes time; somebody may have removed the page or started editing.
+      if (!(await readPage(page.id))) {
+        stats.pagesSkippedNotCurrent += 1;
+        return;
+      }
       if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
         stats.pagesSkippedUnpublishedEdits += 1;
         return;
@@ -554,6 +573,7 @@ export async function runConversionTick(): Promise<void> {
     pagesSucceeded: 0,
     pagesFailed: 0,
     pagesSkippedUnpublishedEdits: 0,
+    pagesSkippedNotCurrent: 0,
     macrosConverted: 0,
     macrosSkippedEmbed: 0,
     macrosSkippedAsyncApi: 0,

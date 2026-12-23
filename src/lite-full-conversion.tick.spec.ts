@@ -36,7 +36,7 @@ const doc = (...content: unknown[]) => JSON.stringify({ type: 'doc', version: 1,
 const mermaid = (code: string) => JSON.stringify({ diagramType: 'mermaid', mermaidCode: code });
 
 interface Content { id: string; type: string; status: string; title: string; pageId: string; version: number; body: string }
-interface Page { title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
+interface Page { status: string; title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
 
 let pages: Record<string, Page>;
 let contents: Record<string, Content>;
@@ -50,7 +50,7 @@ let intercept: (method: string, path: string, when: 'before' | 'after') => numbe
 const reply = (status: number, body: unknown = {}) => ({ ok: status < 300, status, json: async () => body });
 
 const addPage = (id: string, adf: string) => {
-  pages[id] = { title: `Page ${id}`, version: 1, adf, draft: { title: `Page ${id}`, adf } };
+  pages[id] = { status: 'current', title: `Page ${id}`, version: 1, adf, draft: { title: `Page ${id}`, adf } };
 };
 const addLite = (id: string, code: string, over: Partial<Content> = {}) => {
   contents[id] = { id, type: LITE_TYPE, status: 'current', title: `Diagram ${id}`, pageId: '1', version: 1, body: mermaid(code), ...over };
@@ -69,16 +69,18 @@ function answer(method: string, path: string, body: any) {
     if (!stored) return reply(404);
     if (method === 'GET') {
       const isDraft = url.searchParams.get('get-draft') === 'true';
-      if (isDraft && !stored.draft) return reply(404);
+      if (isDraft && (!stored.draft || stored.status === 'archived')) return reply(404);
       const source = isDraft ? stored.draft! : stored;
       return reply(200, {
-        id: page[1], status: isDraft ? 'draft' : 'current', title: source.title, spaceId: '9',
+        id: page[1], status: isDraft ? 'draft' : stored.status, title: source.title, spaceId: '9',
         version: { number: isDraft ? 1 : stored.version }, body: { atlas_doc_format: { value: source.adf } },
       });
     }
+    // Confluence refuses to write an archived page; its API docs say this PUT restores a trashed one.
+    if (stored.status === 'archived') return reply(404);
     if (body.version.number !== stored.version + 1) return reply(409);
     const adf = body.body.value;
-    pages[page[1]] = { title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
+    pages[page[1]] = { status: 'current', title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
     return reply(200, {});
   }
   const view = (c: Content) => ({ ...c, version: { number: c.version }, body: { raw: { value: c.body } } });
@@ -183,6 +185,38 @@ describe('unpublished edits', () => {
     await runConversionTick();
     expect(pages['1'].version).toBe(2);
     expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1, pagesFailed: 0, macrosConverted: 0 });
+  });
+});
+
+describe('a page that is no longer current', () => {
+  const states: [string, () => void][] = [
+    ['archived', () => { pages['1'].status = 'archived'; }],
+    ['trashed', () => { pages['1'].status = 'trashed'; }],
+    ['deleted', () => { delete pages['1']; }],
+  ];
+
+  it.each(states)('is skipped and counted when it is %s before its turn', async (_what, leave) => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B', { pageId: '2' });
+    leave();
+    const before = JSON.stringify(pages);
+    await runConversionTick();
+    expect(JSON.stringify(pages)).toBe(before);
+    expect(fullCopies()).toHaveLength(0);
+    expect(lastStats()).toMatchObject({ pagesSkippedNotCurrent: 1, pagesFailed: 0, pagesSucceeded: 0, macrosConverted: 0 });
+    expect(reports.at(-1).status).toBe('done');
+  });
+
+  it.each(states)('is not written when it is %s while the copies are made', async (_what, leave) => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B', { pageId: '2' });
+    let before = '';
+    intercept = (method, _path, when) => {
+      if (method === 'POST' && when === 'after') { leave(); before = JSON.stringify(pages); }
+    };
+    await runConversionTick();
+    expect(JSON.stringify(pages)).toBe(before);
+    expect(lastStats()).toMatchObject({ pagesSkippedNotCurrent: 1, pagesFailed: 0, pagesSucceeded: 0, macrosConverted: 0 });
   });
 });
 

@@ -110,10 +110,26 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 - Unpublished edits: a page whose draft differs from the published page in title or body is skipped
   and counted, checked before the first write and again just before publishing. The gap between that
   last check and the publish cannot be closed; agree a no-edit window with the customer.
+- Archived or deleted pages: a page that is not `current` is skipped and counted, checked when its
+  turn comes and again just before publishing. Measured 2026-12-23 as a signed-in user: an archived
+  page reads as 200 `archived` and refuses the update with 404; a deleted page answers 404 to both.
+  A page the app may not read also answers 404 and lands in the same count.
 - The claim endpoint only hands a job to the Full app (`appId` allowlist from the verified FIT)
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for
   a later phase, after conversions are proven stable.
+
+## Tell the customer before migrating
+
+Get the customer's agreement to these before a job is queued; the report cannot show them.
+
+| After the migration | Example |
+|---|---|
+| An embedded diagram keeps showing the old picture | Page A's diagram moves to Full; page B embeds it with the Lite Embed macro. Someone edits it on page A. A shows the new picture, B keeps the old one, with no warning |
+| One diagram used on several pages becomes one copy per page | Pages A and B use the same Lite diagram. Each gets its own Full copy. An edit on A no longer reaches B |
+
+The job report counts Embed macros (`macrosSkippedEmbed`) on the pages it visits; it does not say which
+diagrams they show.
 
 ## Verification plan
 

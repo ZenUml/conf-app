@@ -942,7 +942,7 @@
 
 **交互面**：`page-banner` G；`provider-webhook` A；`dashboard` G。
 
-**契约与边界**：Page banner 本身已没有购买或 checkout 控件（Forge pageBanner 规范禁止在横幅中推销）；它只打开 Plan and usage 页面，空间 checkout 在该页面上（见 F55）。PB 的 G 只表示这条到 Plan and usage 的交接。它不是站点管理员购买 Marketplace Full，也不代表普通成员有空间购买操作。旧 UpgradePrompt 中的同类按钮另列为保留实现。 PW 表示 Stripe 签名事件对空间许可的履约：处理 checkout.session.completed，校验对应的 metadata／client reference，写入 active 许可及索引。浏览器打开 checkout 不等于已完成支付、回调已接受或许可已生效。当前 Stripe handler 的时间戳参与签名计算，但未找到时间窗口检查或事件 ID 去重；不能套用邮件 webhook 的重放保证。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
+**契约与边界**：Page banner 本身已没有购买或 checkout 控件（Forge pageBanner 规范禁止在横幅中推销）；它只打开 Plan and usage 页面，空间 checkout 在该页面上（见 F55）。PB 的 G 只表示这条到 Plan and usage 的交接。它不是站点管理员购买 Marketplace Full，也不代表普通成员有空间购买操作。旧 UpgradePrompt 中的同类按钮另列为保留实现。 PW 表示 Stripe 签名事件对空间许可的履约：处理 checkout.session.completed，校验对应的 metadata／client reference，写入 active 许可及索引。个人空间键以 `~` 开头，Stripe 引用中写成 `_`，回调会还原成 `~`，与 `/api/space-status` 读取的键一致；键中含 `.` 或 `@` 的个人空间仍需人工开通。浏览器打开 checkout 不等于已完成支付、回调已接受或许可已生效。当前 Stripe handler 的时间戳参与签名计算，但未找到时间窗口检查或事件 ID 去重；不能套用邮件 webhook 的重放保证。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
 **代码证据**：[src/components/UpgradePrompt/PaywallWarningBanner.vue:21](src/components/UpgradePrompt/PaywallWarningBanner.vue#L21)；[src/components/UpgradePrompt/PaywallWarningBanner.vue:192](src/components/UpgradePrompt/PaywallWarningBanner.vue#L192)；[src/composables/useCustomerSuccessService.ts:83](src/composables/useCustomerSuccessService.ts#L83)；[functions/api/stripe-webhook.ts:165](functions/api/stripe-webhook.ts#L165)。
 

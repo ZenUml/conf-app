@@ -31,6 +31,10 @@ licence snapshot. A separate private snapshot provides the original macro event 
 The latest observed site events include Forge installs, trial starts (EVALUATION latestEvaluationStartDate)
 and first commercial terms (COMMERCIAL maintenanceStartDate, not the latest renewal). The newest event
 per site wins. Licence-only events do not change the install cohorts.
+
+Row badge: the app of the displayed event, or BOTH for a Lite or Full event when this pass's successful Lite read and
+successful Full read both list the site. The ledger and licences never prove a current install, so when either read
+fails the badge stays the event's app. BOTH changes only the badge, not the events, counts or steps.
 """
 from __future__ import annotations
 
@@ -151,7 +155,8 @@ def latest_events(first, starts):
 def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None = None,
           tracked_since: dt.datetime | None = None, *, installs_complete: bool = True,
           commercial_complete: bool = True, activity: macro_activity.Snapshot | macro_feed.Activity | None = None,
-          licensed_products: dict[str, set[str]] | None = None) -> dict:
+          licensed_products: dict[str, set[str]] | None = None,
+          current: dict[str, set[str]] | None = None) -> dict:
     windows = {
         "now": (today - dt.timedelta(days=6), today),
         "before": (today - dt.timedelta(days=13), today - dt.timedelta(days=7)),
@@ -196,6 +201,8 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
     observed_apps = {(row["site"], row["product"]) for row in installs
                      if row.get("site") and not _internal(row["site"]) and not row.get("migrated")}
     events = latest_events(first, starts)
+    current = current or {}
+    both = current.get("LITE", set()) & current.get("FULL", set())
     rows = []
     for key, (at, product, kind, since) in events.items():
         info = lic.get(key, marketplace.SiteLicenses())
@@ -203,7 +210,7 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
         commercial = True if info.paid else False if commercial_complete else None
         behavior = steps(key, since, today)
         rows.append({
-            "product": product,
+            "product": "BOTH" if product in ("LITE", "FULL") and key in both else product,
             "name": key if kind == "install" else f"{key} {kind}",
             "place": info.place,
             "seats": marketplace.fmt_seats(info.seats),
@@ -272,7 +279,8 @@ def fetch(forge=None, licenses=None, now: dt.datetime | None = None, activity_lo
             activity = macro_feed.Activity(activity, {}, {}, {}, now)
 
     out = build(installs, lic, today, starts, seen["tracked_since"], installs_complete=not seen["errors"],
-                commercial_complete=not missing_host, activity=activity, licensed_products=licensed_products)
+                commercial_complete=not missing_host, activity=activity, licensed_products=licensed_products,
+                current=seen.get("current"))
     out["activity_feed_checked"] = True
     if products:
         out["activity_feed"] = {key: {"read_through": value.get("queried_through")}

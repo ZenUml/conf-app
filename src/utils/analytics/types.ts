@@ -2010,6 +2010,7 @@ export type AnalyticsProperties = {
   convert_pages_failed?: number;
   convert_pages_skipped_unpublished_edits?: number;
   convert_pages_skipped_not_current?: number;
+  convert_pages_skipped_moved_away?: number;
   convert_pages_nothing_to_convert?: number;
   convert_content_skipped_not_page?: number;
   convert_macros_converted?: number;

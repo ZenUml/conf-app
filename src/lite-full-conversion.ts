@@ -13,7 +13,8 @@ import api, { invokeRemote, route } from '@forge/api';
  * rewrite the extension nodes in place, and publish one new page version.
  *
  * - A page with unpublished edits is skipped: publishing can override them.
- * - A page that is archived, deleted or out of the app's reach is skipped.
+ * - A page that is archived, deleted or out of the app's reach is skipped, and
+ *   so is a page that left the space the job is for.
  * - Confluence is the only diagram source. An app may read another app's
  *   custom content, but creates only its own types.
  * - Every copy records its Lite source (`liteSource`), so a retry reuses the
@@ -219,6 +220,8 @@ interface JobStats {
   pagesSkippedUnpublishedEdits: number;
   /** Left untouched: archived, deleted, or no longer readable by the app. */
   pagesSkippedNotCurrent: number;
+  /** Left untouched: not in the job's space any more. */
+  pagesSkippedMovedAway: number;
   pagesNothingToConvert: number;
   /** Blog posts and other content the search found but this job cannot convert. */
   contentSkippedNotPage: number;
@@ -307,6 +310,12 @@ async function findLiteContent(spaceKey: string): Promise<{ pageIds: string[]; n
   return { pageIds, notPages: typeById.size - pageIds.length };
 }
 
+/** Pages can leave the space during a job of many hours, so each one is compared with this id. */
+async function findSpaceId(spaceKey: string): Promise<string> {
+  const { results } = await confluenceJson(route`/wiki/api/v2/spaces?keys=${spaceKey}`);
+  return String(results[0].id);
+}
+
 function nextCursor(batch: any): string | null {
   return batch._links?.next ? new URL(`https://x${batch._links.next}`).searchParams.get('cursor') : null;
 }
@@ -319,16 +328,20 @@ interface PageDoc {
   adfValue: string;
 }
 
-/** The published page, or null when it is not current any more: archived, deleted, or out of reach. */
-async function readPage(pageId: string): Promise<PageDoc | null> {
+/** Why a page is left untouched, named after the count it goes into. */
+type PageSkip = 'pagesSkippedNotCurrent' | 'pagesSkippedMovedAway';
+
+/** The published page, or why this job must leave it alone. A null space accepts a page anywhere. */
+async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc | PageSkip> {
   let p: any;
   try {
     p = await confluenceJson(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
   } catch (e) {
-    if (e instanceof ConfluenceError && e.status === 404) return null;
+    if (e instanceof ConfluenceError && e.status === 404) return 'pagesSkippedNotCurrent';
     throw e;
   }
-  if (p.status !== 'current') return null;
+  if (p.status !== 'current') return 'pagesSkippedNotCurrent';
+  if (spaceId && String(p.spaceId) !== spaceId) return 'pagesSkippedMovedAway';
   return {
     id: String(p.id),
     title: p.title,
@@ -442,13 +455,14 @@ async function publishPage(page: PageDoc, adf: unknown): Promise<boolean> {
 
 async function convertPage(
   pageId: string,
+  spaceId: string | null,
   identity: RewriteIdentity,
   dryRun: boolean,
   stats: JobStats,
 ): Promise<void> {
-  const page = await readPage(pageId);
-  if (!page) {
-    stats.pagesSkippedNotCurrent += 1;
+  const page = await readPage(pageId, spaceId);
+  if (typeof page === 'string') {
+    stats[page] += 1;
     return;
   }
   const adf = JSON.parse(page.adfValue);
@@ -505,9 +519,10 @@ async function convertPage(
         ?? (await createFullCustomContent(fullType, source, page.id));
       for (const { node, fullKey } of macros) rewriteExtensionNode(node, identity, fullKey, fullId);
     }
-    // Creating the copies takes time; somebody may have removed the page or started editing.
-    if (!(await readPage(page.id))) {
-      stats.pagesSkippedNotCurrent += 1;
+    // Creating the copies takes time; somebody may have removed, moved or started editing the page.
+    const pageNow = await readPage(pageId, spaceId);
+    if (typeof pageNow === 'string') {
+      stats[pageNow] += 1;
       return;
     }
     if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
@@ -559,6 +574,7 @@ export async function runConversionTick(): Promise<void> {
     pagesFailed: 0,
     pagesSkippedUnpublishedEdits: 0,
     pagesSkippedNotCurrent: 0,
+    pagesSkippedMovedAway: 0,
     pagesNothingToConvert: 0,
     contentSkippedNotPage: 0,
     macrosConverted: 0,
@@ -573,16 +589,18 @@ export async function runConversionTick(): Promise<void> {
   // A space job lists its pages once. The backend keeps the list, so later
   // ticks take the next slice of it exactly like a job for named pages does.
   let pageIds = job.pageIds;
-  if (!pageIds) {
-    try {
+  let spaceId: string | null = null;
+  try {
+    if (job.spaceKey) spaceId = await findSpaceId(job.spaceKey);
+    if (!pageIds) {
       const found = await findLiteContent(job.spaceKey!);
       pageIds = found.pageIds;
       stats.contentSkippedNotPage = found.notPages;
-    } catch (e) {
-      console.error('[lite2full] job failed', { jobId: job.id, reason: (e as Error).message });
-      await remoteJson('/conversion/report', { jobId: job.id, status: 'failed', failureStage: 'page_read', stats });
-      return;
     }
+  } catch (e) {
+    console.error('[lite2full] job failed', { jobId: job.id, reason: (e as Error).message });
+    await remoteJson('/conversion/report', { jobId: job.id, status: 'failed', failureStage: 'page_read', stats });
+    return;
   }
 
   const offset = job.pageOffset ?? 0;
@@ -590,7 +608,7 @@ export async function runConversionTick(): Promise<void> {
   stats.pagesTotal = batch.length;
   for (const pageId of batch) {
     try {
-      await convertPage(pageId, identity, job.dryRun, stats);
+      await convertPage(pageId, spaceId, identity, job.dryRun, stats);
     } catch (e) {
       stats.pagesFailed += 1;
       console.error('[lite2full] page failed', { pageId, reason: (e as Error).message });

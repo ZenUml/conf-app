@@ -120,6 +120,9 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
   turn comes and again just before publishing. Measured 2026-12-23 as a signed-in user: an archived
   page reads as 200 `archived` and refuses the update with 404; a deleted page answers 404 to both.
   A page the app may not read also answers 404 and lands in the same count.
+- Pages that leave the space: a space job lists its pages once and works for one hour per 25 pages. A
+  listed page that is in another space when its turn comes, or just before publishing, is skipped and
+  counted. Each tick looks the space id up from the job's space key.
 - The claim endpoint only hands a job to the Full app (`appId` allowlist from the verified FIT)
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for

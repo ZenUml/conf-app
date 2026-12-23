@@ -66,7 +66,7 @@ describe('handleReport', () => {
 
   it('maps every stats key to a snake_case convert_ property and keeps its value type', () => {
     const props = conversionStatsProps({
-      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, pagesSkippedUnpublishedEdits: 2, pagesSkippedNotCurrent: 4, macrosConverted: 5,
+      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, pagesSkippedUnpublishedEdits: 2, pagesSkippedNotCurrent: 4, pagesSkippedMovedAway: 6, macrosConverted: 5,
       macrosSkippedEmbed: 1, macrosSkippedAsyncApi: 0, macrosSkippedUnknownKey: 2, macrosSkippedBodyMissing: 4,
       dryRun: true,
     });
@@ -76,6 +76,7 @@ describe('handleReport', () => {
       convert_pages_failed: 1,
       convert_pages_skipped_unpublished_edits: 2,
       convert_pages_skipped_not_current: 4,
+      convert_pages_skipped_moved_away: 6,
       convert_macros_converted: 5,
       convert_macros_skipped_embed: 1,
       convert_macros_skipped_asyncapi: 0,

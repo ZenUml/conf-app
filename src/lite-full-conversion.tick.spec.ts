@@ -36,7 +36,7 @@ const doc = (...content: unknown[]) => JSON.stringify({ type: 'doc', version: 1,
 const mermaid = (code: string) => JSON.stringify({ diagramType: 'mermaid', mermaidCode: code });
 
 interface Content { id: string; type: string; status: string; title: string; pageId: string; version: number; body: string }
-interface Page { status: string; title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
+interface Page { status: string; spaceId: string; title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
 
 let pages: Record<string, Page>;
 let contents: Record<string, Content>;
@@ -52,7 +52,7 @@ let intercept: (method: string, path: string, when: 'before' | 'after') => numbe
 const reply = (status: number, body: unknown = {}) => ({ ok: status < 300, status, json: async () => body });
 
 const addPage = (id: string, adf: string) => {
-  pages[id] = { status: 'current', title: `Page ${id}`, version: 1, adf, draft: { title: `Page ${id}`, adf } };
+  pages[id] = { status: 'current', spaceId: '9', title: `Page ${id}`, version: 1, adf, draft: { title: `Page ${id}`, adf } };
 };
 const addLite = (id: string, code: string, over: Partial<Content> = {}) => {
   contents[id] = { id, type: LITE_TYPE, status: 'current', title: `Diagram ${id}`, pageId: '1', version: 1, body: mermaid(code), ...over };
@@ -74,7 +74,7 @@ function answer(method: string, path: string, body: any) {
       if (isDraft && (!stored.draft || stored.status === 'archived')) return reply(404);
       const source = isDraft ? stored.draft! : stored;
       return reply(200, {
-        id: page[1], status: isDraft ? 'draft' : stored.status, title: source.title, spaceId: '9',
+        id: page[1], status: isDraft ? 'draft' : stored.status, title: source.title, spaceId: stored.spaceId,
         version: { number: isDraft ? 1 : stored.version }, body: { atlas_doc_format: { value: source.adf } },
       });
     }
@@ -82,8 +82,11 @@ function answer(method: string, path: string, body: any) {
     if (stored.status === 'archived') return reply(404);
     if (body.version.number !== stored.version + 1) return reply(409);
     const adf = body.body.value;
-    pages[page[1]] = { status: 'current', title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
+    pages[page[1]] = { status: 'current', spaceId: stored.spaceId, title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
     return reply(200, {});
+  }
+  if (url.pathname === '/wiki/api/v2/spaces') {
+    return reply(200, { results: url.searchParams.get('keys') === 'DEMO' ? [{ id: '9', key: 'DEMO' }] : [] });
   }
   if (url.pathname === '/wiki/rest/api/content/search') {
     const keys = [...url.searchParams.get('cql')!.matchAll(/"(zenuml-[a-z-]+)"/g)].map((m) => m[1]);
@@ -386,9 +389,26 @@ describe('a job for a whole space', () => {
     });
   });
 
-  it('fails the job when the pages cannot be listed', async () => {
+  it.each([
+    ['between two ticks', 'PUT', '2'],
+    ['while its copy is made', 'POST', '3'],
+  ])('leaves a listed page alone when it moves to another space %s', async (_what, method, copies) => {
     fillSpace();
-    intercept = (_method, path) => (path.includes('/content/search') ? 500 : undefined);
+    job = spaceJob();
+    // Page 3 is in the second batch.
+    let seen = 0;
+    intercept = (m, _path, when) => {
+      if (m === method && when === 'after') { seen += 1; if (seen === Number(copies)) pages['3'].spaceId = '10'; }
+    };
+    const { status, stats } = await runJob();
+    expect(status).toBe('done');
+    expect(pages['3']).toMatchObject({ version: 1, spaceId: '10', adf: doc(liteMacro('103', '3')) });
+    expect(stats).toMatchObject({ pagesTotal: 5, pagesSkippedMovedAway: 1, pagesSucceeded: 4, pagesFailed: 0, macrosConverted: 4 });
+  });
+
+  it.each(['/content/search', '/api/v2/spaces'])('fails the job when %s does not answer', async (endpoint) => {
+    fillSpace();
+    intercept = (_method, path) => (path.includes(endpoint) ? 500 : undefined);
     job = spaceJob();
     expect((await runJob()).status).toBe('failed');
   });

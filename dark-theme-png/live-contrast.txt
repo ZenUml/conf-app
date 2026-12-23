@@ -1,0 +1,32 @@
+theme|image|size|message|title|behind text|outside frame|verdict
+theme-default|page|1516x1420|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|preview-white|953x1420|15.91|15.91|(255, 255, 255)|(0, 0, 0, 0)|ok
+theme-default|download-white|477x710|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|copy-white|477x710|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|preview-transparent|953x1420|15.91|15.91|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-default|download-transparent|477x710|15.91|15.91|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-default|backup|758x710|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|feedback|758x710|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|pdf-image|758x710|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-default|word-image|267x250|15.91|15.91|(255, 255, 255)|(255, 255, 255, 255)|ok
+theme-clean-dark|page|1516x1420|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|preview-white|953x1420|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|download-white|477x710|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|copy-white|477x710|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|preview-transparent|953x1420|1.03|15.93|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-clean-dark|download-transparent|477x710|1.03|15.93|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-clean-dark|backup|758x710|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|feedback|758x710|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|pdf-image|758x710|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-clean-dark|word-image|267x250|15.93|15.93|(31, 31, 31)|(255, 255, 255, 255)|ok
+theme-neon|page|1516x1420|16.24|16.24|(0, 0, 0)|(255, 255, 255, 255)|ok
+theme-neon|preview-white|953x1420|16.24|16.24|(0, 0, 0)|(255, 255, 255, 255)|ok
+theme-neon|download-white|477x710|16.24|16.24|(0, 0, 0)|(255, 255, 255, 255)|ok
+theme-neon|copy-white|477x710|16.24|16.24|(0, 0, 0)|(255, 255, 255, 255)|ok
+theme-neon|preview-transparent|953x1420|1.29|16.24|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-neon|download-transparent|477x710|1.29|16.24|(255, 255, 255) alpha 0|(0, 0, 0, 0)|ok
+theme-neon|backup|NOT RUN
+theme-neon|feedback|758x710|16.24|16.24|(0, 0, 0)|(255, 255, 255, 255)|ok
+theme-neon|pdf-image|NOT RUN
+theme-neon|word-image|NOT RUN
+ALL OK 0

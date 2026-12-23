@@ -44,7 +44,7 @@ ZenUML Confluence Cloud add-on (Atlassian Forge app). Frontend: `src/` (Vue 3, T
 
 - Never commit to `main` except `.md`-only or `.claude/skills/**`-only changes. Before a branch, scan open PRs and recent branches for the same work ([git-workflow](docs/policies/git-workflow.md)).
 - If `git status` shows changes you did not make, never `checkout`, `reset --hard`, `restore`, `clean` or `stash` them: they are another session's work. Use a new worktree from `main`.
-- Merge a non-destructive, low-risk PR yourself once checks are green and validation is done, then report it; destructive PRs and production releases wait for the owner ([auto-lane](docs/policies/auto-lane.md#agent-sessions), **auto-lane** skill).
+- Merge a non-destructive, low-risk PR yourself once checks are green and validation is done, then report it; destructive PRs wait for the owner. The Conf App division decides production releases, with every release gate unchanged; any other session hands the release to the division ([auto-lane](docs/policies/auto-lane.md#agent-sessions), **auto-lane** skill).
 
 ## Operations
 

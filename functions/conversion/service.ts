@@ -1,11 +1,10 @@
 /**
  * Lite->Full macro conversion queue — backend side (phase 1).
  *
- * Three FIT-authed endpoints consumed by the Full app's scheduled function
+ * Two FIT-authed endpoints consumed by the Full app's scheduled function
  * (src/lite-full-conversion.ts):
  *
  *   POST /conversion/claim   -> oldest queued ConversionJob for the FIT's cloudId
- *   POST /conversion/bodies  -> Lite diagram bodies for a set of customContentIds (D1 mirror)
  *   POST /conversion/report  -> terminal job status + counts
  *
  * Identity rules, same as the macro-count snapshot service: the tenant is the
@@ -21,7 +20,6 @@ import {
   NO_STORE_HEADERS,
   errorResponse,
   authenticateMetricsRequest,
-  LITE_APP_ID,
   productTypeForAppId,
   type SnapshotEnv,
 } from '../metrics-cache/snapshot/common';
@@ -29,7 +27,6 @@ import { json } from '../OkResponse';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import type { AnalyticsEventName } from '../service/analyticsTypes';
-import { isConfluenceId } from '../utils/ids';
 
 export type ConversionEnv = SnapshotEnv;
 
@@ -43,7 +40,6 @@ const TERMINAL_STATUSES = new Set(['done', 'failed']);
 const REQUEUE_STATUS = 'requeue';
 /** A claim older than this is considered abandoned and re-claimable. */
 export const CLAIM_STALE_MS = 60 * 60 * 1000;
-const MAX_BODY_IDS = 100;
 
 interface ConversionJobRow {
   id: string;
@@ -196,109 +192,6 @@ export async function handleClaim(
   }
 }
 
-/**
- * The mirror's `body` column is `JSON.stringify(customContent.body)` — the
- * Confluence body OBJECT (`{raw: {representation, value}}`), not the diagram
- * JSON the viewer parses. Return the inner `raw.value`, or null when the
- * column is any other shape: an unrecognised body must skip the macro, never
- * be written into new custom content.
- */
-export function unwrapMirrorBody(stored: string): string | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stored);
-  } catch {
-    return null;
-  }
-  const value = (parsed as { raw?: { value?: unknown } } | null)?.raw?.value;
-  return typeof value === 'string' ? value : null;
-}
-
-export async function handleBodies(
-  request: Request,
-  env: ConversionEnv,
-  data: ForgeRequestData,
-): Promise<Response> {
-  try {
-    const context = await requireFullAppContext(request, env, data);
-    const body = (await request.json().catch(() => null)) as {
-      contentIds?: unknown;
-      jobId?: unknown;
-    } | null;
-    const ids = Array.isArray(body?.contentIds)
-      ? body!.contentIds.filter(isConfluenceId) // best effort: invalid entries are dropped, not rejected
-      : [];
-    if (ids.length === 0) throw new HttpError(400, 'contentIds required');
-    if (ids.length > MAX_BODY_IDS) throw new HttpError(400, `contentIds > ${MAX_BODY_IDS}`);
-
-    // The mirror carries no tenant column — CustomContent is keyed by
-    // (contentId, appId) and spaceId is per-site, so a contentId alone proves
-    // nothing about who owns it. Bind the read to a job WE created for this
-    // cloudId and that this caller currently holds: without an active claim,
-    // a tenant's Full app cannot read Lite bodies at all.
-    const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
-    if (!jobId) throw new HttpError(400, 'jobId required');
-    const job = await env.DB.prepare(
-      `SELECT id FROM ConversionJob WHERE id = ?1 AND cloudId = ?2 AND status = 'claimed'`,
-    )
-      .bind(jobId, context.cloudId)
-      .first<{ id: string }>();
-    if (!job) throw new HttpError(403, 'no claimed conversion job for this tenant');
-
-    // Latest version per Lite custom content id, from the D1 mirror. appId is
-    // pinned to the Lite Forge app so this endpoint can never leak another
-    // variant's rows regardless of the ids passed in. Authorization note: ids
-    // name content the calling app can already see rendered on pages it is
-    // about to edit; the FIT + Full-only gate above bounds the caller to one
-    // tenant's app.
-    const placeholders = ids.map((_, i) => `?${i + 2}`).join(',');
-    const rows = await env.DB.prepare(
-      `SELECT v.contentId AS contentId, v.body AS body, v.title AS title,
-              c.diagramType AS diagramType, c.type AS contentType,
-              v.versionNumber AS versionNumber
-         FROM CustomContentVersion v
-         JOIN CustomContent c ON c.contentId = v.contentId AND c.appId = v.appId
-        WHERE v.appId = ?1 AND v.contentId IN (${placeholders})
-          AND v.versionNumber = (
-            SELECT MAX(v2.versionNumber) FROM CustomContentVersion v2
-             WHERE v2.contentId = v.contentId AND v2.appId = v.appId)`,
-    )
-      .bind(LITE_APP_ID, ...ids)
-      .all<{
-        contentId: string;
-        body: string;
-        title: string | null;
-        diagramType: string | null;
-        contentType: string | null;
-        versionNumber: number;
-      }>();
-
-    const found: Record<
-      string,
-      { body: string; title: string | null; diagramType: string | null; contentType: string | null }
-    > = {};
-    for (const r of rows.results ?? []) {
-      const body = unwrapMirrorBody(r.body);
-      if (body === null) continue; // falls through to `missing` — see unwrapMirrorBody
-      // contentType travels so the converted content lands under the SAME
-      // custom-content key Lite used. The app writes every diagram type under
-      // `zenuml-content-sequence` (ApWrapper2.getContentKey) — 2103 of 2104
-      // mirrored graph bodies included — so deriving the type from the macro
-      // key would produce content the app itself never creates.
-      found[r.contentId] = {
-        body,
-        title: r.title,
-        diagramType: r.diagramType,
-        contentType: r.contentType,
-      };
-    }
-    const missing = ids.filter((id) => !(id in found));
-    return json({ contents: found, missing }, { headers: NO_STORE_HEADERS });
-  } catch (e) {
-    return errorResponse(e);
-  }
-}
-
 export async function handleReport(
   request: Request,
   env: ConversionEnv,
@@ -425,6 +318,7 @@ export function conversionStatsProps(stats: Record<string, number | boolean>): R
     ...(typeof stats.pagesTotal === 'number' && { convert_pages_total: stats.pagesTotal }),
     ...(typeof stats.pagesSucceeded === 'number' && { convert_pages_succeeded: stats.pagesSucceeded }),
     ...(typeof stats.pagesFailed === 'number' && { convert_pages_failed: stats.pagesFailed }),
+    ...(typeof stats.pagesSkippedUnpublishedEdits === 'number' && { convert_pages_skipped_unpublished_edits: stats.pagesSkippedUnpublishedEdits }),
     ...(typeof stats.macrosConverted === 'number' && { convert_macros_converted: stats.macrosConverted }),
     ...(typeof stats.macrosSkippedEmbed === 'number' && { convert_macros_skipped_embed: stats.macrosSkippedEmbed }),
     ...(typeof stats.macrosSkippedAsyncApi === 'number' && { convert_macros_skipped_asyncapi: stats.macrosSkippedAsyncApi }),
@@ -441,6 +335,7 @@ function sanitizeStats(input: Record<string, unknown>): Record<string, number | 
     'pagesTotal',
     'pagesSucceeded',
     'pagesFailed',
+    'pagesSkippedUnpublishedEdits',
     'macrosConverted',
     'macrosSkippedEmbed',
     'macrosSkippedAsyncApi',

@@ -8,11 +8,15 @@ import api, { invokeRemote, route } from '@forge/api';
  * Remote, converts the job's pages, reports a terminal status, and exits.
  * Installations with an empty queue cost one claim round-trip.
  *
- * Per page: read the ADF, find Lite ecosystem extension nodes, fetch the
- * referenced Lite diagram bodies from the Remote's D1 mirror (custom-content
- * types are app-namespaced, so the Full app cannot read Lite's content from
- * Confluence), create Full-owned custom content, rewrite the extension nodes
- * in place, and publish one new page version.
+ * Per page: read the ADF, find Lite ecosystem extension nodes, read the
+ * referenced Lite diagrams from Confluence, create Full-owned custom content,
+ * rewrite the extension nodes in place, and publish one new page version.
+ *
+ * - A page with unpublished edits is skipped: publishing can override them.
+ * - Confluence is the only diagram source. An app may read another app's
+ *   custom content, but creates only its own types.
+ * - Every copy records its Lite source (`liteSource`), so a retry reuses the
+ *   copies an earlier attempt left on the page.
  *
  * v1 scope: sequence / mermaid / plantuml / openapi / graph. Embed macros and
  * unrecognised keys are counted as skips, never touched. Lite content is left
@@ -195,6 +199,8 @@ interface JobStats {
   pagesTotal: number;
   pagesSucceeded: number;
   pagesFailed: number;
+  /** Left untouched: publishing could override somebody's unpublished edits. */
+  pagesSkippedUnpublishedEdits: number;
   macrosConverted: number;
   macrosSkippedEmbed: number;
   // Counted separately from macrosSkippedUnknownKey: these are a deliberate,
@@ -229,13 +235,19 @@ interface ConfluenceInit {
   body?: string;
 }
 
+class ConfluenceError extends Error {
+  constructor(readonly status: number) {
+    super(`confluence ${status}`);
+  }
+}
+
 async function confluenceJson(path: ReturnType<typeof route>, init?: ConfluenceInit): Promise<any> {
   const response = await api.asApp().requestConfluence(path, {
     ...init,
     headers: { Accept: 'application/json', ...init?.headers },
   });
   if (!response.ok) {
-    throw new Error(`confluence ${response.status}`);
+    throw new ConfluenceError(response.status);
   }
   return response.json();
 }
@@ -309,10 +321,9 @@ async function resolvePageIds(job: ClaimedJob): Promise<string[]> {
 interface PageDoc {
   id: string;
   title: string;
-  status: string;
   version: { number: number };
-  spaceId: string;
-  adf: unknown;
+  /** The stored ADF string, kept as read. */
+  adfValue: string;
 }
 
 async function readPage(pageId: string): Promise<PageDoc> {
@@ -320,26 +331,79 @@ async function readPage(pageId: string): Promise<PageDoc> {
   return {
     id: String(p.id),
     title: p.title,
-    status: p.status,
     version: { number: p.version.number },
-    spaceId: String(p.spaceId),
-    adf: JSON.parse(p.body.atlas_doc_format.value),
+    adfValue: p.body.atlas_doc_format.value,
   };
 }
 
-async function createFullCustomContent(
-  type: string,
-  title: string | null,
-  bodyValue: string,
-  pageId: string,
-): Promise<string> {
+/**
+ * Confluence keeps a draft beside every page opened in the editor; after a
+ * publish it equals the published page. Any difference is treated as somebody's
+ * unpublished edit. An unreadable draft throws, which fails the page unchanged.
+ */
+async function hasUnpublishedEdits(page: PageDoc): Promise<boolean> {
+  const draft = await confluenceJson(
+    route`/wiki/api/v2/pages/${page.id}?body-format=atlas_doc_format&get-draft=true`,
+  );
+  return draft.title !== page.title || draft.body.atlas_doc_format.value !== page.adfValue;
+}
+
+interface LiteSource {
+  type: string;
+  title: string;
+  /** Diagram JSON for the Full copy, including where it came from. */
+  body: string;
+}
+
+/** The Lite diagram as Confluence has it now, or null when there is nothing to copy. */
+async function readLiteSource(contentId: string): Promise<LiteSource | null> {
+  let content: any;
+  try {
+    content = await confluenceJson(route`/wiki/api/v2/custom-content/${contentId}?body-format=raw`);
+  } catch (e) {
+    if (e instanceof ConfluenceError && e.status === 404) return null;
+    throw e;
+  }
+  const diagram = parseDiagram(content.body?.raw?.value);
+  if (content.status !== 'current' || !diagram) return null;
+  return {
+    type: content.type,
+    title: content.title,
+    body: JSON.stringify({ ...diagram, liteSource: { contentId, version: content.version.number } }),
+  };
+}
+
+function parseDiagram(raw: string): object | null {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The page's Full diagram with exactly this body, left there by an earlier attempt. */
+async function findExistingCopy(type: string, body: string, pageId: string): Promise<string | null> {
+  let cursor: string | null = null;
+  do {
+    const batch: any = cursor
+      ? await confluenceJson(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=50&cursor=${cursor}`)
+      : await confluenceJson(route`/wiki/api/v2/pages/${pageId}/custom-content?type=${type}&body-format=raw&limit=50`);
+    const match = batch.results.find((c: any) => c.body?.raw?.value === body);
+    if (match) return String(match.id);
+    cursor = batch._links?.next ? new URL(`https://x${batch._links.next}`).searchParams.get('cursor') : null;
+  } while (cursor);
+  return null;
+}
+
+async function createFullCustomContent(type: string, source: LiteSource, pageId: string): Promise<string> {
   const created = await confluenceJson(route`/wiki/api/v2/custom-content`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type,
-      title: title || `Untitled ${new Date().toISOString()}`,
-      body: { value: bodyValue, representation: 'raw' },
+      title: source.title || `Untitled ${new Date().toISOString()}`,
+      body: { value: source.body, representation: 'raw' },
       pageId,
     }),
   });
@@ -347,21 +411,28 @@ async function createFullCustomContent(
   return String(created.id);
 }
 
-async function publishPage(page: PageDoc, adf: unknown): Promise<void> {
-  await confluenceJson(route`/wiki/api/v2/pages/${page.id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id: page.id,
-      status: 'current',
-      title: page.title,
-      body: { representation: 'atlas_doc_format', value: JSON.stringify(adf) },
-      version: {
-        number: page.version.number + 1,
-        message: 'ZenUML: convert Lite macros to Full',
-      },
-    }),
-  });
+/** False when the page got a newer version since it was read. */
+async function publishPage(page: PageDoc, adf: unknown): Promise<boolean> {
+  try {
+    await confluenceJson(route`/wiki/api/v2/pages/${page.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: page.id,
+        status: 'current',
+        title: page.title,
+        body: { representation: 'atlas_doc_format', value: JSON.stringify(adf) },
+        version: {
+          number: page.version.number + 1,
+          message: 'ZenUML: convert Lite macros to Full',
+        },
+      }),
+    });
+    return true;
+  } catch (e) {
+    if (e instanceof ConfluenceError && e.status === 409) return false;
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -371,19 +442,15 @@ async function publishPage(page: PageDoc, adf: unknown): Promise<void> {
 async function convertPage(
   pageId: string,
   identity: RewriteIdentity,
-  jobId: string,
   dryRun: boolean,
   stats: JobStats,
 ): Promise<void> {
   const page = await readPage(pageId);
-  const nodes = collectLiteExtensions(page.adf);
-  if (nodes.length === 0) {
-    stats.pagesSucceeded += 1; // idempotent: nothing Lite left on this page
-    return;
-  }
+  const adf = JSON.parse(page.adfValue);
 
-  const plans: { node: AdfExtensionNode; fullKey: string; liteContentId: string }[] = [];
-  for (const node of nodes) {
+  // Macros grouped by Lite diagram: macros that share one diagram keep sharing it.
+  const macrosByContentId = new Map<string, { node: AdfExtensionNode; fullKey: string }[]>();
+  for (const node of collectLiteExtensions(adf)) {
     const parsed = parseExtensionKey(node.attrs.extensionKey)!;
     const fullKey = mapLiteMacroKey(parsed.macroKey);
     const liteContentId = node.attrs.parameters?.guestParams?.customContentId;
@@ -397,50 +464,46 @@ async function convertPage(
       stats.macrosSkippedBodyMissing += 1;
       continue;
     }
-    plans.push({ node, fullKey, liteContentId });
+    const macros = macrosByContentId.get(liteContentId) ?? [];
+    macrosByContentId.set(liteContentId, [...macros, { node, fullKey }]);
   }
 
-  if (plans.length === 0) {
-    stats.pagesSucceeded += 1;
-    return;
-  }
-
-  const bodies = await remoteJson('/conversion/bodies', {
-    // jobId is the backend's tenant scope for this read — see handleBodies.
-    jobId,
-    contentIds: plans.map((p) => p.liteContentId),
-  });
-
-  let rewrote = 0;
-  for (const plan of plans) {
-    const content = bodies.contents?.[plan.liteContentId];
-    if (!content) {
-      stats.macrosSkippedBodyMissing += 1;
+  // The plan is complete before the first write, and a dry run stops at it, so
+  // both report the same counts.
+  const plan: { source: LiteSource; fullType: string; macros: { node: AdfExtensionNode; fullKey: string }[] }[] = [];
+  for (const [liteContentId, macros] of macrosByContentId) {
+    const source = await readLiteSource(liteContentId);
+    if (!source) {
+      stats.macrosSkippedBodyMissing += macros.length;
       continue;
     }
-    if (dryRun) {
-      rewrote += 1;
-      continue;
-    }
-    const fullType = fullContentTypeForLiteType(content.contentType);
+    const fullType = fullContentTypeForLiteType(source.type);
     if (!fullType) {
-      stats.macrosSkippedUnknownKey += 1;
+      stats.macrosSkippedUnknownKey += macros.length;
       continue;
     }
-    const newId = await createFullCustomContent(
-      fullType,
-      content.title ?? null,
-      content.body,
-      page.id,
-    );
-    rewriteExtensionNode(plan.node, identity, plan.fullKey, newId);
-    rewrote += 1;
+    plan.push({ source, fullType, macros });
   }
 
-  if (!dryRun && rewrote > 0) {
-    await publishPage(page, page.adf);
+  if (plan.length > 0) {
+    if (await hasUnpublishedEdits(page)) {
+      stats.pagesSkippedUnpublishedEdits += 1;
+      return;
+    }
+    if (!dryRun) {
+      for (const { source, fullType, macros } of plan) {
+        const fullId = (await findExistingCopy(fullType, source.body, page.id))
+          ?? (await createFullCustomContent(fullType, source, page.id));
+        for (const { node, fullKey } of macros) rewriteExtensionNode(node, identity, fullKey, fullId);
+      }
+      // Creating the copies takes time; somebody may have started editing.
+      if ((await hasUnpublishedEdits(page)) || !(await publishPage(page, adf))) {
+        stats.pagesSkippedUnpublishedEdits += 1;
+        return;
+      }
+    }
   }
-  stats.macrosConverted += rewrote;
+  stats.macrosConverted += plan.reduce((n, { macros }) => n + macros.length, 0);
   stats.pagesSucceeded += 1;
 }
 
@@ -490,6 +553,7 @@ export async function runConversionTick(): Promise<void> {
     pagesTotal: 0,
     pagesSucceeded: 0,
     pagesFailed: 0,
+    pagesSkippedUnpublishedEdits: 0,
     macrosConverted: 0,
     macrosSkippedEmbed: 0,
     macrosSkippedAsyncApi: 0,
@@ -504,7 +568,7 @@ export async function runConversionTick(): Promise<void> {
     stats.pagesTotal = pageIds.length;
     for (const pageId of pageIds) {
       try {
-        await convertPage(pageId, identity, job.id, job.dryRun, stats);
+        await convertPage(pageId, identity, job.dryRun, stats);
       } catch (e) {
         stats.pagesFailed += 1;
         console.error('[lite2full] page failed', { pageId, reason: (e as Error).message });

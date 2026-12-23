@@ -475,6 +475,8 @@
 
 **契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认显示行号和摘要，点击可展开完整错误。最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：新版 Mermaid 摘要和最小化已在 Storybook 观察，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
 
+**残缺 ZenUML 源码（Core 4.15.3）**：编辑器在输入停顿时解析尚未写完的源码。Core 4.13.1 的解析器遇到 `<< A{newnew` 这类文字会耗尽内存，使标签页崩溃；4.15.3 返回语法错误，编辑可以继续。[parser.malformed.spec.ts](src/utils/sequence/parser.malformed.spec.ts#L1) 在有内存上限的子进程里固定 5 种触发写法。**验证状态**：Storybook 里的真实编辑器逐字键入这 5 种写法，4.13.1 全部崩溃，4.15.3 显示错误标记，改正后图恢复。
+
 **代码证据**：[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/SyntaxErrorBox.vue:40](src/components/SyntaxErrorBox.vue#L40)；[functions/agent-link/parseDsl.ts:13](functions/agent-link/parseDsl.ts#L13)；[functions/agent-link/parseDsl.ts:69](functions/agent-link/parseDsl.ts#L69)。
 
 <a id="f15"></a>
@@ -566,6 +568,8 @@
 **交互面**：`inline-viewer` ●；`page-editor-preview` ●；`editor` ●；`fullscreen-editor` ●；`fullscreen-viewer` ●；`graph-editor` ●；`openapi-editor` ●；`asyncapi-editor` ●；`api-document-viewer` ●；`embedded-viewer` ●；`embed-picker` ●；`asyncapi-embed-picker` ●；`mcp-app-view` ●；`byline-activation` ●。
 
 **契约与边界**：DiagramPortal 分发 ZenUML/Mermaid/PlantUML/Markdown，Graph、OpenAPI、AsyncAPI 和 Embed 有独立宿主。不同宿主的工具栏、交互和支持格式不相同；MCP Apps 不支持 AsyncAPI/Markdown/Embed。PlantUML 可走浏览器或公共服务，并有回退。AsyncAPI 宏的查看器（`@asyncapi/react-component` ESM，经 `openapi-sampler` 的 `module` 入口引入 `fast-xml-parser`）随 AsyncAPI、Lite、Full 三个变体打包（ADR-0005，`vite.config.mjs` 的 AsyncAPI runtime 变体判断）。**覆盖缺口**：`rendering` × `inline-viewer` 的已登记 E2E 中，渲染 AsyncAPI 宏的只有 `asyncapi/macro-create-edit.spec.ts`，它只跑 `@variant:asyncapi`；PR 流水线只部署 Lite，所以 PR 选中这一对时不会渲染 AsyncAPI 宏。改动只影响 AsyncAPI 查看器依赖时，PR 的 E2E 不能证明 AsyncAPI 渲染，需另做现场验证；Lite 的 AsyncAPI 渲染用例尚未建立。单元测试 `src/components/Viewer/apiDescriptionMarkdown.spec.ts` 用两个查看器真实依赖渲染同一段描述，固定净化后保留和删除的内容；它不是浏览器证据。**版本约束**：lockfile 把 swagger-ui 依赖的 `immutable` 留在 3.8.2。从 3.8.3 起它的 `toJS()` 丢弃名为 `constructor` 的键，OpenAPI 查看器会不显示同名字段和同名 schema，也没有提示；4.x 和 5.x 的对应版本行为相同。同一个 spec 文件用 OpenAPI 2.0、3.0、3.1 各查一次，升级后会失败。 **Mermaid 12.4.1（本 PR）**：Mermaid 从 11.17.2 升到 12.4.1。站点配置 `MERMAID_CONFIG` 固定 `layout: 'dagre'` 和各图种的 classic look（12 的默认是 elk 和 neo）；MCP 视图原先自己 `initialize` 只传 `securityLevel`，在 12 下会落到 elk/neo，现在用同一个 `MERMAID_CONFIG` 加 `securityLevel: 'strict'`，因此 MCP 视图的 Mermaid 主题也从 Mermaid 默认变成与宏一致的 `neutral`。本地补丁 `patches/mermaid@12.4.1.patch` 有两处修复，同时改生产查看器用的 `mermaid.esm.min` 和 `import 'mermaid'` 用的 `mermaid.core`：一是非 Latin1 标签的 `data-points` 编码（`btoa` 崩溃，上游 #8251）；二是 12.1 起曲线连线的标签离线（上游 PR #9076，发布后移除，见 `patches/README.md`）。**验证状态（本 PR）**：单元测试覆盖两处补丁（两种构建各跑一遍）；Storybook `Viewer/MermaidEdgeLabelOnCurve` 在未打补丁的 12.4.1 上复现（标签离线 9 单位）、打补丁后通过；103 张抽样客户图结构比对相对 11.17.2 为 0 坏、0 布局变化；各交互面的现场结果见 PR 的回归矩阵。
+
+**ZenUML Core 4.15.3**：从 4.13.1 升级，影响全部绘制 ZenUML 的界面以及 Mermaid 的 `zenuml` 图。画法有变的写法：单独一行的 `return` 不再吞掉下一行；`return A->B: msg` 和 `return A: msg` 画成一条返回；`X.read(in)` 画成一条消息；`ref` 或嵌套自调用之后，创建的方框与箭头对齐。版本历史预览和 Mermaid `zenuml` 用 `renderToSvg`，页面和编辑器用 HTML 渲染，两条路径要分别核对。**验证状态**：Storybook 里 38 份合成图在页面、全屏、编辑器、版本历史和 PNG 导出上与 4.13.1 对照，节点和连接只在上述写法上不同；深色主题的颜色不变。
 
 **代码证据**：[src/components/DiagramPortal.vue:1](src/components/DiagramPortal.vue#L1)；[src/components/Workspace.vue:45](src/components/Workspace.vue#L45)；[src/forgeIndex.ts:1075](src/forgeIndex.ts#L1075)；[src/model/Diagram/DiagramTypeConfig.ts:121](src/model/Diagram/DiagramTypeConfig.ts#L121)；[src/utils/plantuml/renderer.ts:3](src/utils/plantuml/renderer.ts#L3)；[src/mcp-app-view.ts:252](src/mcp-app-view.ts#L252)；[src/mcp-app-view.ts:368](src/mcp-app-view.ts#L368)；[src/utils/mermaid/mermaidConfig.ts:24](src/utils/mermaid/mermaidConfig.ts#L24)；[patches/README.md:1](patches/README.md#L1)。
 
@@ -1279,6 +1283,8 @@
 **契约与边界**：有已发布内容的受支持宏无需开发模式即可打开版本历史。内联入口打开专用 Forge 全屏模态框，由宿主右上角的关闭按钮退出。全屏入口在现有 iframe 内显示历史，左上角的返回箭头回到原查看器。右侧的侧栏图标用于收起或展开版本历史，并保留当前预览和比较选择。文本宏默认显示 Diagram，View changes 默认关闭。开启后切到 Code，与上一条可用版本比较，首版禁用。旧版菜单的 Compare 预选该版与最新版，可改选任意两版。按时间从旧到新显示源码增删，箭头在改动间跳转。Graph 仅提供 Diagram。链接定位到单版或比较结果。恢复前需确认，可填写备注。恢复与撤销均检查编辑权限、宏引用及最新版本号，遇到并发更新则停止写入。
 
 **验证状态**：已登记内联与全屏 E2E 用例。2026-12-21 在 Lite Storybook 验证了两个入口、单版预览、源码复制、相邻版差异、四个版本的全部六种组合、恢复备注与撤销、只读、首版和加载失败。同日在 Lite 开发站点通过 Forge Tunnel 验证了内联与全屏入口、六版的全部 15 种源码比较、单版及比较链接、首版、Graph 图形预览以及恢复、撤销和刷新回读。修复了 Graph 历史预览为空白和撤销沿用恢复备注的问题。2026-12-22 在同一候选的 Forge Tunnel 和 Lite 开发版 3.35.0 复验了页面入口仅保留宿主关闭按钮、全屏入口返回原查看器、侧栏收展时的焦点和源码比较状态。CI Staging 待验证。
+
+**ZenUML 历史预览（Core 4.15.3）**：预览由 `renderToSvg` 绘制，`ref` 框显示标题（4.13.1 显示源码 `ref("…",A,B)`），空的 `else`／`finally` 不再叠在片段标题上，注释里的列表按行显示，均与页面一致；部分图的预览尺寸会变。[VersionDiagram.zenumlCore.spec.ts](src/components/Viewer/VersionDiagram.zenumlCore.spec.ts#L1) 用真实 Core 固定 `ref` 标题。
 
 **代码证据**：[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/Viewer/VersionHistory.vue](src/components/Viewer/VersionHistory.vue)；[src/utils/versionHistory.ts](src/utils/versionHistory.ts)。
 

@@ -27,7 +27,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@zenuml/core": "~4.13.1",
+    "@zenuml/core": "~4.15.3",
     "js-yaml": "^4.1.0",
     "linkedom": "^0.18.13",
     "mermaid": "^11.17.2"

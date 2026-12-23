@@ -12,7 +12,7 @@ vi.mock('./utils/confluenceUtils', () => ({
     pageId: 'page-1',
     title: 'Test',
     body: { raw: { value: '{}' } },
-    version: { number: 2, message: '', minorEdit: false, authorId: 'user-1' },
+    version: { number: 2, message: '', minorEdit: false, authorId: 'user-1', createdAt: '2026-05-24T00:00:00.000Z' },
     authorId: 'user-1',
     createdAt: '2026-05-23T00:00:00.000Z',
     status: 'current',
@@ -322,7 +322,7 @@ describe('save no longer writes ArchitectureTokenOccurrence', () => {
       pageId: 'page-1',
       title: 'Test',
       body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'sequenceDiagram\n  participant A\n  A->>A: x' }) } },
-      version: { number: 7, message: '', minorEdit: false, authorId: 'user-1' },
+      version: { number: 7, message: '', minorEdit: false, authorId: 'user-1', createdAt: '2026-09-03T00:00:00.000Z' },
       authorId: 'user-1',
       createdAt: '2026-09-02T00:00:00.000Z',
       status: 'current',
@@ -357,9 +357,10 @@ describe('forge-custom-content viewer without a user credential', () => {
   });
 });
 
-// Confluence returns two authors: `authorId` made the diagram, `version.authorId`
-// saved this version. Each mirrored version belongs to the person who saved it.
-describe('who saved each mirrored version', () => {
+// Confluence returns two authors and two dates: `authorId` and `createdAt` are
+// about the diagram, `version.authorId` and `version.createdAt` about this save.
+// Each mirrored version records its own save.
+describe('who saved each mirrored version, and when', () => {
   function makeSqliteD1() {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(readFileSync('functions/migrations/0004_add-custom-content.sql', 'utf8'));
@@ -399,5 +400,20 @@ describe('who saved each mirrored version', () => {
     const scope = { cloudId: 'cloud-1', forgeAppId: 'app-1', customContentId: 'cc-1' };
     expect(await isHistoricalContributor(DB, { ...scope, accountId: 'bob' })).toBe(true);
     expect(await isHistoricalContributor(DB, { ...scope, accountId: 'carol' })).toBe(false);
+  });
+
+  it('records when the version was saved, and keeps the diagram creation date on the diagram', async () => {
+    const { sqlite, DB } = makeSqliteD1();
+    await save(DB, 1, 'alice');
+    await save(DB, 2, 'bob');
+    await save(DB, 3, 'alice');
+
+    const rows = sqlite.prepare('SELECT versionNumber, createdAt FROM CustomContentVersion ORDER BY versionNumber').all();
+    expect(rows.map((r) => [r.versionNumber, r.createdAt])).toEqual([
+      [1, '2026-12-01T00:00:00.000Z'],
+      [2, '2026-12-02T00:00:00.000Z'],
+      [3, '2026-12-03T00:00:00.000Z'],
+    ]);
+    expect(sqlite.prepare('SELECT createdAt FROM CustomContent').get()?.createdAt).toBe('2026-12-01T00:00:00.000Z');
   });
 });

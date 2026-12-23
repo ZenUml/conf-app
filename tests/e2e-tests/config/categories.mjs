@@ -201,7 +201,7 @@ export const CATEGORIES = [
   },
   {
     "id": "document-export",
-    "description": "Confluence PDF / Word / email export of a diagram (adfExport). Verifies a diagram with no PNG exports a placeholder, not an error; a diagram whose PNG is attached exports the image.",
+    "description": "Confluence PDF / Word / email export of a diagram (adfExport). Verifies a diagram with no PNG exports a placeholder, not an error; a diagram whose PNG backup exists exports the image.",
     "variants": [
       "lite"
     ],
@@ -209,7 +209,7 @@ export const CATEGORIES = [
     "positive_examples": [
       "render/document-export.spec.ts",
       "a diagram with no PNG exports a placeholder, not an error",
-      "a diagram whose PNG is attached exports the image"
+      "a diagram whose PNG backup exists exports the image"
     ],
     "negative_examples": [
       "Changes confined to the in-app Export PNG dialog, which downloads a PNG and does not go through adfExport."

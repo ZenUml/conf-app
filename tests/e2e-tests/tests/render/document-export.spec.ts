@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/mixpanel-test.js';
 import { testConfig } from '../../config/test-config.js';
 import { PageCreator } from '../../utils/page-creator.js';
+import { MacroPage } from '../../pages/MacroPage.js';
 
 /**
  * Confluence PDF / Word / email export of a diagram (src/export.js, adfExport).
@@ -11,17 +12,11 @@ import { PageCreator } from '../../utils/page-creator.js';
  * use, so this exercises the export path without driving Confluence's
  * asynchronous PDF job.
  *
- * Each case builds a fresh page through the REST API and never opens it in a
- * browser, so the viewer never writes a PNG backup. That is how a page ends up
- * with no PNG, which is the state the export handler has to survive.
+ * Each case builds a fresh page through the REST API. Until someone views it,
+ * the viewer has written no PNG backup, which is the state the export handler
+ * has to survive; the second case views it first so the backup exists.
  */
 
-// The smallest valid PNG (1x1, transparent). The export handler reads only its
-// header for the media dimensions.
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64',
-);
 const PLACEHOLDER = "Diagram image isn't available in this export yet.";
 
 test.describe('Document export', { tag: [
@@ -67,21 +62,24 @@ test.describe('Document export', { tag: [
     }
   });
 
-  test('a diagram whose PNG is attached exports the image', async ({ page }) => {
+  test('a diagram whose PNG backup exists exports the image', async ({ page }) => {
     const creator = new PageCreator(page);
     const pageId = await creator.createTestPage({ mermaid: true });
     try {
       const contentId = await diagramContentId(page, pageId);
-      // Attach the PNG before the first export, so no cached export of the
-      // page can hide it.
-      // A cookie-authenticated multipart POST answers 403 without the XSRF
-      // opt-out AND a same-site Origin (first CI run, 2026-12-23: 403 with the
-      // token header alone), the same rule page-creator.ts notes for GraphQL.
-      const upload = await page.request.post(`${origin()}/wiki/rest/api/content/${pageId}/child/attachment`, {
-        headers: { 'X-Atlassian-Token': 'no-check', Origin: origin(), Referer: `${origin()}/wiki/` },
-        multipart: { file: { name: `zenuml-${contentId}.png`, mimeType: 'image/png', buffer: ONE_PIXEL_PNG }, minorEdit: 'true' },
-      });
-      expect(upload.ok(), `attachment upload answered ${upload.status()}: ${(await upload.text()).slice(0, 300)}`).toBe(true);
+      // Let the viewer write the PNG backup, the way a real page gets one.
+      // (Uploading it from the test is refused: Confluence answers a
+      // cookie-authenticated multipart POST with "XSRF check failed" even with
+      // X-Atlassian-Token and a same-site Origin; CI, 2026-12-23.) The page is
+      // not exported before the PNG exists, so no cached export can hide it.
+      await page.goto(testConfig.pageUrl(pageId));
+      await expect(page.locator('#title-text')).toBeVisible();
+      await new MacroPage(page).dismissSpotlightModal();
+      await expect.poll(async () => {
+        const response = await page.request.get(
+          `${origin()}/wiki/api/v2/pages/${pageId}/attachments?filename=${encodeURIComponent(`zenuml-${contentId}.png`)}`);
+        return response.ok() ? ((await response.json())?.results?.length ?? 0) : 0;
+      }, { message: 'the viewer should write the PNG backup', timeout: 90_000, intervals: [2_000, 5_000] }).toBeGreaterThan(0);
 
       const html = await exportView(page, pageId);
       expect(html).not.toContain(PLACEHOLDER);

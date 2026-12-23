@@ -1,0 +1,657 @@
+test
+Building v2026.12.231832-full (73cd06fc7) on MrCoder/export-429-retry
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v3.2.7 <repo>
+      Running tests with seed "1798050943642"
+
+stdout | tests/unit/export-handler.spec.ts > macro_export_* $insert_id (Mixpanel dedup key) > gives two macros on the SAME page in the same millisecond distinct Mixpanel-valid keys
+Export: found zenuml-cc-macro-a.png on page 900
+
+stderr | tests/unit/export-handler.spec.ts > macro_export_* $insert_id (Mixpanel dedup key) > gives two macros on the SAME page in the same millisecond distinct Mixpanel-valid keys
+Export: failed to read PNG dimensions for zenuml-cc-macro-a.png on page 900: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:1428:5
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > macro_export_* $insert_id (Mixpanel dedup key) > gives two macros on the SAME page in the same millisecond distinct Mixpanel-valid keys
+Export: found zenuml-cc-macro-b.png on page 900
+
+stderr | tests/unit/export-handler.spec.ts > macro_export_* $insert_id (Mixpanel dedup key) > gives two macros on the SAME page in the same millisecond distinct Mixpanel-valid keys
+Export: failed to read PNG dimensions for zenuml-cc-macro-b.png on page 900: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:1429:5
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stderr | tests/unit/export-handler.spec.ts > macro_export_* $insert_id (Mixpanel dedup key) > sends nothing to Mixpanel when the sampler drops the event
+Export: no customContentId, page null
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > tags telemetry with fallback_error_name when asUser() throws
+Export: asUser() fallback threw for zenuml-cc-fb-throw.png on page 777: Authentication Required
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > tags telemetry with fallback_error_name when asUser() throws
+Export: attachments API 404 for zenuml-cc-fb-throw.png on page 777 not found
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > tags telemetry with fallback_error_name when asUser() throws
+Export: custom-content lookup 404 for cc-fb-throw
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > declares the media node's own intrinsic width/height from the PNG header
+Export: found zenuml-cc-sized.png on page 779
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > uses subdomain prefix as client_domain in analytics events
+Export function error: Error: forced failure
+    at <repo>/tests/unit/export-handler.spec.ts:705:36
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runTest (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > resolves a flagged macro by draftKey on the host page and exports its PNG
+Export: attachment zenuml-7001.png on page 891 carries no fileId
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > #435: records macro_type "none" (not omitted) when the type genuinely cannot be determined — no customContentId
+Export: no customContentId, page 891
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > classifies NEEDS_AUTHENTICATION_ERR as needs_authentication
+Export function error: NEEDS_AUTHENTICATION_ERR: Authentication Required
+    at <repo>/tests/unit/export-handler.spec.ts:179:35
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runTest (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8) {
+  status: 401
+}
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > does not call asUser() and omits fallback telemetry when asApp() returns a non-404 error
+Export: attachments API 403 for zenuml-cc-403.png on page 666 forbidden
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > does not call asUser() and omits fallback telemetry when asApp() returns a non-404 error
+Export: custom-content lookup 403 for cc-403
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > probes a missing PNG for a trashed copy and the page attachment count, read-only
+Export: zenuml-456.png not found on page 123
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > returns a native file media node carrying fileId and the page collection
+Export: found zenuml-cc-media.png on page 777
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > returns a native file media node carrying fileId and the page collection
+Export: failed to read PNG dimensions for zenuml-cc-media.png on page 777: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:281:21
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > falls back to asUser() when asApp() returns 404 and succeeds, with fallback telemetry
+Export: found zenuml-cc-fallback.png on page 444
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > falls back to asUser() when asApp() returns 404 and succeeds, with fallback telemetry
+Export: failed to read PNG dimensions for zenuml-cc-fallback.png on page 444: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:535:20
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > reads NO custom content on the success path, so macro_type is "none" there
+Export: found zenuml-cc-mermaid.png on page 888
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > reads NO custom content on the success path, so macro_type is "none" there
+Export: failed to read PNG dimensions for zenuml-cc-mermaid.png on page 888: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:766:5
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > includes custom_content_id on macro_export_failed when catch runs (PDF extensionPayload path)
+Export function error: Error: forced attachments failure
+    at <repo>/tests/unit/export-handler.spec.ts:152:36
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runTest (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > preserves asApp 404 failure_reason when asUser() fallback also fails, and tags telemetry
+Export: attachments API 404 for zenuml-cc-fallback-fail.png on page 555 {"errors":[{"status":404,"code":"NOT_FOUND"}]}
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > preserves asApp 404 failure_reason when asUser() fallback also fails, and tags telemetry
+Export: custom-content lookup 404 for cc-fallback-fail
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > keeps attachments_api_404 when asUser() throws a non-auth error (#654)
+Export: asUser() fallback threw for zenuml-cc-fb-typeerror.png on page 777: network down
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > keeps attachments_api_404 when asUser() throws a non-auth error (#654)
+Export: attachments API 404 for zenuml-cc-fb-typeerror.png on page 777 not found
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > keeps attachments_api_404 when asUser() throws a non-auth error (#654)
+Export: custom-content lookup 404 for cc-fb-typeerror
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > falls back to the 760px mediaSingle-only hint, without media-level width/height, when the header bytes are not a valid PNG
+Export: found zenuml-cc-bad.png on page 781
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > falls back to the 760px mediaSingle-only hint, without media-level width/height, when the header bytes are not a valid PNG
+Export: failed to read PNG dimensions for zenuml-cc-bad.png on page 781: Error: png_header_too_short:3
+    at readPngDimensions (<repo>/src/lib/pngDimensions.js:25:11)
+    at fetchPngDimensions (<repo>/src/export.js:384:29)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:463:21
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > #435: carries the resolved macro_type on macro_export_failed (attachment_not_found), so type-sized failure queries work
+Export: zenuml-cc-graph.png not found on page 890
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > includes custom_content_id on macro_export_failed when catch runs (Word config path)
+Export function error: Error: forced attachments failure
+    at <repo>/tests/unit/export-handler.spec.ts:123:36
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runTest (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runSuite (file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears
+Export: zenuml-456.png not found on page 123
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears
+Export: zenuml-456.png not found on page 123
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears
+Export: found zenuml-456.png on page 123
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears
+Export: failed to read PNG dimensions for zenuml-456.png on page 123: Error: png_signature_mismatch
+    at readPngDimensions (<repo>/src/lib/pngDimensions.js:28:11)
+    at fetchPngDimensions (<repo>/src/export.js:384:29)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:904:23
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > #435: records macro_type "none" when the custom-content lookup itself fails (page restricted, content deleted, etc.)
+Export: found zenuml-cc-unknown-type.png on page 892
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > #435: records macro_type "none" when the custom-content lookup itself fails (page restricted, content deleted, etc.)
+Export: failed to read PNG dimensions for zenuml-cc-unknown-type.png on page 892: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:1011:5
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > reports missing_file_id when the attachment carries no fileId
+Export: attachment zenuml-cc-nofile.png on page 778 carries no fileId
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > tracks macro_export_succeeded with custom_content_id when PDF export completes (extensionPayload path)
+Export: found zenuml-cc-pdf-ok.png on page 222
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > tracks macro_export_succeeded with custom_content_id when PDF export completes (extensionPayload path)
+Export: failed to read PNG dimensions for zenuml-cc-pdf-ok.png on page 222: TypeError: response.arrayBuffer is not a function
+    at fetchPngDimensions (<repo>/src/export.js:383:47)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:236:20
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > requests only a byte range for the PNG header, not the whole attachment
+Export: found zenuml-cc-range.png on page 780
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > records the config keys when neither an id nor a legacy uuid is present
+Export #554: exportType=other payload shape {"exportType":"other","context":{"cloudId":"c","siteUrl":"https://acme.atlassian.net","contentId":"777","config":{"uuid":"undefined","updatedAt":"x"}}}
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > records the config keys when neither an id nor a legacy uuid is present
+Export: no customContentId, page 777
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > finds the legacy uuid when context.config is empty and the PDF payload carries it on extensionPayload.config
+Export: found zenuml-0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f.png on page 4242
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > finds the legacy uuid when context.config is empty and the PDF payload carries it on extensionPayload.config
+Export: failed to read PNG dimensions for zenuml-0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f.png on page 4242: Error: png_header_fetch_failed_404
+    at fetchPngDimensions (<repo>/src/export.js:381:13)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:1144:24
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > exports the zenuml-<uuid>.png backup instead of the "not available" text
+Export: found zenuml-0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f.png on page 4242
+
+stderr | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > exports the zenuml-<uuid>.png backup instead of the "not available" text
+Export: failed to read PNG dimensions for zenuml-0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f.png on page 4242: Error: png_header_fetch_failed_404
+    at fetchPngDimensions (<repo>/src/export.js:381:13)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.handler (<repo>/src/export.js:677:24)
+    at <repo>/tests/unit/export-handler.spec.ts:1094:24
+    at file://<repo>/node_modules/.pnpm/@vitest+runner@3.2.7/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > shows the placeholder, not the "not available" text, before the backup exists
+Export #554: exportType=other payload shape {"exportType":"other","context":{"accountId":"acc-legacy","cloudId":"cloud-legacy","contentId":"4242","moduleKey":"zenuml-graph-macro-lite","spaceKey":"SP","type":"macro","siteUrl":"https://acme.atlassian.net","config":{"macroId":"11111111-2222-4333-8444-555555555555","_parentId":"4242","uuid":"0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f","updatedAt":"2021-06-17T20:16:17Z"}},"config":{"macroId":"11111111-2222-4333-8444-555555555555","_parentId":"4242","uuid":"0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f","updatedAt":"2021-06-17T20:16:17Z"}}
+
+stdout | tests/unit/export-handler.spec.ts > Forge export resolver (src/export.js) > Connect-era uuid-only macro > shows the placeholder, not the "not available" text, before the backup exists
+Export: zenuml-0b7c1f3e-5a2d-4c8e-9f10-2a3b4c5d6e7f.png not found on page 4242
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as zero decides when the retry is sent
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as zero decides when the retry is sent
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > does not wait for a Retry-After longer than the time left
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > does not wait for a Retry-After longer than the time left
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > PDF: one 429 then 200 exports the image
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > PDF: one 429 then 200 exports the image
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 404 is not retried and keeps its text
+Export: attachments API 404 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 404 is not retried and keeps its text
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a lasting 429 stops after two retries, shows no status code and records one attachments_api_429
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a lasting 429 stops after two retries, shows no status code and records one attachments_api_429
+Export: custom-content lookup 404 for cc-1
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 200 sends one attachment list request and does not wait
+Export: found zenuml-cc-1.png on page 891
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > reports a lasting 429 on the read as the user as a rate limit, not as a missing page
+Export: attachments API 404 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > reports a lasting 429 on the read as the user as a rate limit, not as a missing page
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 500 is not retried and keeps its text
+Export: attachments API 500 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 500 is not retried and keeps its text
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an HTTP date decides when the retry is sent
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an HTTP date decides when the retry is sent
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > counts the time already spent against the wait limit
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > counts the time already spent against the wait limit
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 401 is not retried and keeps its text
+Export: attachments API 401 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 401 is not retried and keeps its text
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Word: one 429 then 200 exports the image
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Word: one 429 then 200 exports the image
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 403 is not retried and keeps its text
+Export: attachments API 403 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a 403 is not retried and keeps its text
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > retries the read as the user when that one is rate-limited
+Export: attachments API 404 for zenuml-cc-1.png on page 891 
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > retries the read as the user when that one is rate-limited
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > spreads the retries of exports that were rate-limited together
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > spreads the retries of exports that were rate-limited together
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as seconds decides when the retry is sent
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as seconds decides when the retry is sent
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an unparseable value decides when the retry is sent
+Export: attachments API 429 for zenuml-cc-1.png on page 891 Too Many Requests
+
+stdout | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an unparseable value decides when the retry is sent
+Export: custom-content lookup 404 for cc-1
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > looking up the content a draftKey names > a lasting 429 sends two extra requests in total and is reported as a rate limit
+Export: no customContentId, page 891
+
+stderr | tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > looking up the content a draftKey names > one 429 then 200 exports the image
+Export: no customContentId, page 891
+
+ ❯ tests/unit/export-handler.spec.ts (50 tests | 14 failed) 48ms
+   ✓ Forge export resolver (src/export.js) > suppresses Forge export telemetry in the disabled staging environment while production still imports 0ms
+   ✓ Forge export resolver (src/export.js) > sends the final October export rate in the Mixpanel import payload 0ms
+   ✓ Forge export resolver (src/export.js) > includes custom_content_id on macro_export_failed when catch runs (Word config path) 0ms
+   ✓ Forge export resolver (src/export.js) > includes custom_content_id on macro_export_failed when catch runs (PDF extensionPayload path) 0ms
+   ✓ Forge export resolver (src/export.js) > classifies NEEDS_AUTHENTICATION_ERR as needs_authentication 0ms
+   ✓ Forge export resolver (src/export.js) > tracks macro_export_succeeded with custom_content_id when PDF export completes (extensionPayload path) 0ms
+   ✓ Forge export resolver (src/export.js) > returns a native file media node carrying fileId and the page collection 1ms
+   ✓ Forge export resolver (src/export.js) > declares the media node's own intrinsic width/height from the PNG header 1ms
+   ✓ Forge export resolver (src/export.js) > requests only a byte range for the PNG header, not the whole attachment 0ms
+   ✓ Forge export resolver (src/export.js) > falls back to the 760px mediaSingle-only hint, without media-level width/height, when the header bytes are not a valid PNG 1ms
+   ✓ Forge export resolver (src/export.js) > reports missing_file_id when the attachment carries no fileId 0ms
+   ✓ Forge export resolver (src/export.js) > falls back to asUser() when asApp() returns 404 and succeeds, with fallback telemetry 0ms
+   ✓ Forge export resolver (src/export.js) > preserves asApp 404 failure_reason when asUser() fallback also fails, and tags telemetry 0ms
+   ✓ Forge export resolver (src/export.js) > tags telemetry with fallback_error_name when asUser() throws 1ms
+   ✓ Forge export resolver (src/export.js) > keeps attachments_api_404 when asUser() throws a non-auth error (#654) 0ms
+   ✓ Forge export resolver (src/export.js) > uses subdomain prefix as client_domain in analytics events 1ms
+   ✓ Forge export resolver (src/export.js) > reads NO custom content on the success path, so macro_type is "none" there 0ms
+   ✓ Forge export resolver (src/export.js) > #435: carries the resolved macro_type on macro_export_failed (attachment_not_found), so type-sized failure queries work 1ms
+   ✓ Forge export resolver (src/export.js) > probes a missing PNG for a trashed copy and the page attachment count, read-only 3ms
+   ✓ Forge export resolver (src/export.js) > records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears 2ms
+   ✓ Forge export resolver (src/export.js) > resolves a flagged macro by draftKey on the host page and exports its PNG 0ms
+   ✓ Forge export resolver (src/export.js) > follows pagination when resolving a draftKey for export 0ms
+   ✓ Forge export resolver (src/export.js) > #435: records macro_type "none" (not omitted) when the type genuinely cannot be determined — no customContentId 0ms
+   ✓ Forge export resolver (src/export.js) > #435: records macro_type "none" when the custom-content lookup itself fails (page restricted, content deleted, etc.) 1ms
+   ✓ Forge export resolver (src/export.js) > does not call asUser() and omits fallback telemetry when asApp() returns a non-404 error 0ms
+   ✓ Forge export resolver (src/export.js) > Connect-era uuid-only macro > exports the zenuml-<uuid>.png backup instead of the "not available" text 0ms
+   ✓ Forge export resolver (src/export.js) > Connect-era uuid-only macro > shows the placeholder, not the "not available" text, before the backup exists 1ms
+   ✓ Forge export resolver (src/export.js) > Connect-era uuid-only macro > finds the legacy uuid when context.config is empty and the PDF payload carries it on extensionPayload.config 0ms
+   ✓ Forge export resolver (src/export.js) > Connect-era uuid-only macro > records the config keys when neither an id nor a legacy uuid is present 0ms
+   × Confluence rate limit (429) during an export > PDF: one 429 then 200 exports the image 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > Word: one 429 then 200 exports the image 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   ✓ Confluence rate limit (429) during an export > a 200 sends one attachment list request and does not wait 0ms
+   × Confluence rate limit (429) during an export > Retry-After as seconds decides when the retry is sent 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > Retry-After as an HTTP date decides when the retry is sent 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > Retry-After as an unparseable value decides when the retry is sent 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > Retry-After as zero decides when the retry is sent 3ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > spreads the retries of exports that were rate-limited together 1ms
+     → expected [ +0 ] to deeply equal [ +0, 4600 ]
+   × Confluence rate limit (429) during an export > does not wait for a Retry-After longer than the time left 3ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+   × Confluence rate limit (429) during an export > counts the time already spent against the wait limit 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+   × Confluence rate limit (429) during an export > a lasting 429 stops after two retries, shows no status code and records one attachments_api_429 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+   ✓ Confluence rate limit (429) during an export > a 401 is not retried and keeps its text 0ms
+   ✓ Confluence rate limit (429) during an export > a 403 is not retried and keeps its text 0ms
+   ✓ Confluence rate limit (429) during an export > a 404 is not retried and keeps its text 0ms
+   ✓ Confluence rate limit (429) during an export > a 500 is not retried and keeps its text 0ms
+   × Confluence rate limit (429) during an export > retries the read as the user when that one is rate-limited 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > reports a lasting 429 on the read as the user as a rate limit, not as a missing page 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+   × Confluence rate limit (429) during an export > looking up the content a draftKey names > one 429 then 200 exports the image 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+   × Confluence rate limit (429) during an export > looking up the content a draftKey names > a lasting 429 sends two extra requests in total and is reported as a rate limit 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+   ✓ macro_export_* $insert_id (Mixpanel dedup key) > sends nothing to Mixpanel when the sampler drops the event 0ms
+   ✓ macro_export_* $insert_id (Mixpanel dedup key) > gives two macros on the SAME page in the same millisecond distinct Mixpanel-valid keys 7ms
+stderr | tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > returns an error doc and tracks missing_custom_content_id when there is no customContentId
+AsyncAPI export: no customContentId
+
+stdout | tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > returns an error doc when the custom-content lookup 404s
+AsyncAPI export: custom-content lookup 404
+
+stdout | tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > a lasting 429 does not say the spec may have been deleted
+AsyncAPI export: custom-content lookup 429
+
+stdout | tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > one 429 then 200 exports the spec
+AsyncAPI export: custom-content lookup 429
+
+ ❯ tests/unit/asyncapi-export-handler.spec.ts (6 tests | 2 failed) 10ms
+   ✓ AsyncAPI export resolver (src/asyncapi-export.js) > embeds the spec as a YAML code block when the AsyncAPI content is found 0ms
+   ✓ AsyncAPI export resolver (src/asyncapi-export.js) > returns an error doc (not the spec) when the content has no code 0ms
+   ✓ AsyncAPI export resolver (src/asyncapi-export.js) > returns an error doc when the custom-content lookup 404s 0ms
+   ✓ AsyncAPI export resolver (src/asyncapi-export.js) > returns an error doc and tracks missing_custom_content_id when there is no customContentId 1ms
+   × AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > one 429 then 200 exports the spec 0ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'asyncapi: 3.0.0'
+   × AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > a lasting 429 does not say the spec may have been deleted 1ms
+     → expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy'
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 16 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > one 429 then 200 exports the spec
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'asyncapi: 3.0.0'
+
+Expected: "asyncapi: 3.0.0"
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"AsyncAPI specification not available for export. It may have been deleted, or stored under a different custom-content type."}]}]}"
+
+ ❯ tests/unit/asyncapi-export-handler.spec.ts:151:19
+    149|         .mockResolvedValueOnce(customContentResponse({ code: 'asyncapi…
+    150|       const { doc, failed } = await run();
+    151|       expect(doc).toContain('asyncapi: 3.0.0');
+       |                   ^
+    152|       expect(failed).toEqual([]);
+    153|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/16]⎯
+
+ FAIL  tests/unit/asyncapi-export-handler.spec.ts > AsyncAPI export resolver (src/asyncapi-export.js) > Confluence rate limit (429, synthetic) > a lasting 429 does not say the spec may have been deleted
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy'
+
+Expected: "Confluence was busy"
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"AsyncAPI specification not available for export. It may have been deleted, or stored under a different custom-content type."}]}]}"
+
+ ❯ tests/unit/asyncapi-export-handler.spec.ts:158:19
+    156|       asAppRequest.mockImplementation(async () => limited());
+    157|       const { doc, failed } = await run();
+    158|       expect(doc).toContain('Confluence was busy');
+       |                   ^
+    159|       expect(doc).not.toMatch(/429|deleted/);
+    160|       expect(asAppRequest).toHaveBeenCalledTimes(3);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > PDF: one 429 then 200 exports the image
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Word: one 429 then 200 exports the image
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+
+Expected: ""id":"file-1""
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 429"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1239:17
+    1237|     attachmentList(asAppRequest, limited, found);
+    1238|     const { doc, rows, failed } = await run(payload());
+    1239|     expect(doc).toContain('"id":"file-1"');
+       |                 ^
+    1240|     expect(listedAt).toEqual([0, 1000]);
+    1241|     expect(failed).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as seconds decides when the retry is sent
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an HTTP date decides when the retry is sent
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as an unparseable value decides when the retry is sent
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > Retry-After as zero decides when the retry is sent
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+
+Expected: ""id":"file-1""
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 429"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1262:17
+    1260|     attachmentList(asAppRequest, () => limited(header), found);
+    1261|     const { doc } = await run(pdf());
+    1262|     expect(doc).toContain('"id":"file-1"');
+       |                 ^
+    1263|     expect(listedAt).toEqual([0, at]);
+    1264|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > spreads the retries of exports that were rate-limited together
+AssertionError: expected [ +0 ] to deeply equal [ +0, 4600 ]
+
+- Expected
++ Received
+
+  [
+    0,
+-   4600,
+  ]
+
+ ❯ tests/unit/export-handler.spec.ts:1272:22
+    1270|     await run(pdf());
+    1271|     delete process.env.MIXPANEL_DISABLED;
+    1272|     expect(listedAt).toEqual([0, 4600]);
+       |                      ^
+    1273|   });
+    1274| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > does not wait for a Retry-After longer than the time left
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+
+Expected: "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later."
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 429"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1278:17
+    1276|     attachmentList(asAppRequest, () => limited('11'), found);
+    1277|     const { doc, failed } = await run(pdf());
+    1278|     expect(doc).toContain(BUSY);
+       |                 ^
+    1279|     expect(listedAt).toEqual([0]);
+    1280|     expect(Date.now()).toBe(T0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > counts the time already spent against the wait limit
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+
+Expected: "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later."
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 429"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1287:17
+    1285|     attachmentList(asAppRequest, () => limited('6'), () => limited('6'…
+    1286|     const { doc } = await run(pdf());
+    1287|     expect(doc).toContain(BUSY);
+       |                 ^
+    1288|     expect(listedAt).toEqual([0, 6000]);
+    1289|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > a lasting 429 stops after two retries, shows no status code and records one attachments_api_429
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+
+Expected: "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later."
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 429"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1294:17
+    1292|     attachmentList(asAppRequest, limited);
+    1293|     const { doc, failed } = await run(pdf());
+    1294|     expect(doc).toContain(BUSY);
+       |                 ^
+    1295|     expect(doc).not.toMatch(/429|Failed to fetch/);
+    1296|     expect(listedAt).toEqual([0, 1000, 3000]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > retries the read as the user when that one is rate-limited
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+
+Expected: ""id":"file-1""
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 404"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1314:17
+    1312|     attachmentList(asUserRequest, limited, found);
+    1313|     const { doc, failed } = await run(pdf());
+    1314|     expect(doc).toContain('"id":"file-1"');
+       |                 ^
+    1315|     expect(failed).toEqual([]);
+    1316|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > reports a lasting 429 on the read as the user as a rate limit, not as a missing page
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+
+Expected: "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later."
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Failed to fetch attachments: 404"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1322:17
+    1320|     attachmentList(asUserRequest, limited);
+    1321|     const { doc, failed } = await run(pdf());
+    1322|     expect(doc).toContain(BUSY);
+       |                 ^
+    1323|     expect(failed).toHaveLength(1);
+    1324|     expect(failed[0].properties).toMatchObject({ failure_reason: 'atta…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > looking up the content a draftKey names > one 429 then 200 exports the image
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain '"id":"file-1"'
+
+Expected: ""id":"file-1""
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Diagram content not available for export"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1342:19
+    1340|       });
+    1341|       const { doc, failed } = await run(pdf({ draftKey: KEY }));
+    1342|       expect(doc).toContain('"id":"file-1"');
+       |                   ^
+    1343|       expect(failed).toEqual([]);
+    1344|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/16]⎯
+
+ FAIL  tests/unit/export-handler.spec.ts > Confluence rate limit (429) during an export > looking up the content a draftKey names > a lasting 429 sends two extra requests in total and is reported as a rate limit
+AssertionError: expected '{"type":"doc","version":1,"content":[…' to contain 'Confluence was busy, so this diagram …'
+
+Expected: "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later."
+Received: "{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Diagram content not available for export"}]}]}"
+
+ ❯ tests/unit/export-handler.spec.ts:1349:19
+    1347|       asAppRequest.mockImplementation(async () => limited());
+    1348|       const { doc, failed } = await run(pdf({ draftKey: KEY }));
+    1349|       expect(doc).toContain(BUSY);
+       |                   ^
+    1350|       expect(asAppRequest).toHaveBeenCalledTimes(5 + 2); // five conte…
+    1351|       expect(failed).toHaveLength(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/16]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  16 failed | 40 passed (56)
+   Start at  05:35:43
+   Duration  673ms (transform 104ms, setup 109ms, collect 56ms, tests 58ms, environment 314ms, prepare 44ms)
+

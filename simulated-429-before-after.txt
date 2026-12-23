@@ -1,0 +1,23 @@
+200 | before | list requests at ms [0] | all requests 2 | IMAGE | succeeded
+200 | after | list requests at ms [0] | all requests 2 | IMAGE | succeeded
+401 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 401" | failed:needs_authentication
+401 | after | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 401" | failed:needs_authentication
+403 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 403" | failed:needs_authentication
+403 | after | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 403" | failed:needs_authentication
+404 | before | list requests at ms [0] | all requests 3 | TEXT "Failed to fetch attachments: 404" | failed:attachments_api_404
+404 | after | list requests at ms [0] | all requests 3 | TEXT "Failed to fetch attachments: 404" | failed:attachments_api_404
+429 then 200 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 then 200 | after | list requests at ms [0,1000] | all requests 3 | IMAGE | succeeded
+429 Retry-After: 4, then 200 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 Retry-After: 4, then 200 | after | list requests at ms [0,4000] | all requests 3 | IMAGE | succeeded
+429 Retry-After: HTTP date +6 s, then 200 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 Retry-After: HTTP date +6 s, then 200 | after | list requests at ms [0,6000] | all requests 3 | IMAGE | succeeded
+429 Retry-After: soon, then 200 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 Retry-After: soon, then 200 | after | list requests at ms [0,1000] | all requests 3 | IMAGE | succeeded
+429 Retry-After: 120 | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 Retry-After: 120 | after | list requests at ms [0] | all requests 2 | TEXT "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later." | failed:attachments_api_429
+429 every time | before | list requests at ms [0] | all requests 2 | TEXT "Failed to fetch attachments: 429" | failed:attachments_api_429
+429 every time | after | list requests at ms [0,1000,3000] | all requests 4 | TEXT "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later." | failed:attachments_api_429
+no attachment | before | list requests at ms [0] | all requests 7 | TEXT "Diagram image isn't available in this export yet." | failed:attachment_not_found
+no attachment | after | list requests at ms [0] | all requests 7 | TEXT "Diagram image isn't available in this export yet." | failed:attachment_not_found
+      Tests  1 passed (1)

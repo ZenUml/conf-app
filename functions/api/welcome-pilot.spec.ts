@@ -108,13 +108,38 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await get()).toEqual({ survey: null })
   })
 
-  it('skips a late assignment without claiming and tries again on the next page', async () => {
+  // Production KV read latency, 2026-12-22 14:58 to 2026-12-23 00:30 UTC. The survey key is
+  // absent and stays hot at about 3 ms. The site assignment is hot (P75 6 ms) or cold (P50 84 ms, P99 340 ms).
+  it.each([6, 84, 340])('offers the welcome when the assignment read takes %i ms and the survey read 3 ms', async assignmentMs => {
+    vi.useFakeTimers()
+    try {
+      const after = <T>(ms: number, value: T) => new Promise<T>(resolve => setTimeout(() => resolve(value), ms))
+      const ctx = context()
+      const get = ctx.env.KV_FEATURE_FLAGS.get
+      ctx.env.KV_FEATURE_FLAGS.get = key => key.startsWith('welcome:pilot:') ? after(assignmentMs, kv.get(key)) : get(key)
+      Object.assign(ctx.env, { SPACE_LICENSE_KV: { get: () => after(3, null) } })
+      const pending = onRequestGet(ctx as never)
+      await vi.advanceTimersByTimeAsync(assignmentMs)
+      expect(await (await pending).json()).toEqual({ survey: null, WELCOME_PILOT: welcome })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips an assignment later than 500 ms without claiming and tries again on the next page', async () => {
     const ctx = context()
     const get = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
     let finishRead!: (value: string) => void
     const lateAssignment = new Promise<string>(resolve => { finishRead = resolve })
     get.mockReturnValueOnce(lateAssignment)
-    expect(await (await onRequestGet(ctx as never)).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } })
+    vi.useFakeTimers()
+    try {
+      const pending = onRequestGet(ctx as never)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(await (await pending).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } })
+    } finally {
+      vi.useRealTimers()
+    }
     finishRead(JSON.stringify(welcome))
     await lateAssignment
     expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)

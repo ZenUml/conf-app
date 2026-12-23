@@ -107,7 +107,7 @@ describe('targeted survey revision lease', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('returns the empty survey without waiting for a stalled assignment', async () => {
+  it('bounds the wait for a stalled assignment at 500 ms', async () => {
     vi.useFakeTimers();
     try {
       const response = onRequestGet({
@@ -117,6 +117,8 @@ describe('targeted survey revision lease', () => {
       } as never);
       const returned = vi.fn();
       void Promise.resolve(response).then(returned);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(returned).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(returned).toHaveBeenCalledOnce();
       expect(await (await response).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } });

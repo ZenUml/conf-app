@@ -121,7 +121,7 @@
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/compiler-sfc": "^3.5.46",
     "@zenuml/codemirror-extensions": "^0.3.2",
-    "@zenuml/core": "~4.13.1",
+    "@zenuml/core": "~4.15.3",
     "autoprefixer": "^10.7.0",
     "clarity-js": "0.8.77",
     "clipboard": "^2.0.11",

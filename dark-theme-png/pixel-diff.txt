@@ -1,0 +1,32 @@
+DIFFERS theme-clean-dark--backup.png 241070
+DIFFERS theme-clean-dark--copy-white.png 241070
+DIFFERS theme-clean-dark--download-cool.png 241070
+DIFFERS theme-clean-dark--download-custom.png 241070
+same    theme-clean-dark--download-transparent.png 
+DIFFERS theme-clean-dark--download-warm.png 241070
+DIFFERS theme-clean-dark--download-white.png 241070
+DIFFERS theme-clean-dark--feedback.png 241070
+same    theme-clean-light--backup.png 
+same    theme-clean-light--copy-white.png 
+same    theme-clean-light--download-cool.png 
+same    theme-clean-light--download-custom.png 
+same    theme-clean-light--download-transparent.png 
+same    theme-clean-light--download-warm.png 
+same    theme-clean-light--download-white.png 
+same    theme-clean-light--feedback.png 
+same    theme-default--backup.png 
+same    theme-default--copy-white.png 
+same    theme-default--download-cool.png 
+same    theme-default--download-custom.png 
+same    theme-default--download-transparent.png 
+same    theme-default--download-warm.png 
+same    theme-default--download-white.png 
+same    theme-default--feedback.png 
+DIFFERS theme-neon--backup.png 242755
+DIFFERS theme-neon--copy-white.png 242755
+DIFFERS theme-neon--download-cool.png 242755
+DIFFERS theme-neon--download-custom.png 242755
+same    theme-neon--download-transparent.png 
+DIFFERS theme-neon--download-warm.png 242755
+DIFFERS theme-neon--download-white.png 242755
+DIFFERS theme-neon--feedback.png 242755

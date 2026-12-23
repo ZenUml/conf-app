@@ -23,11 +23,11 @@ const FULL_TYPE = 'ac:com.zenuml.confluence-addon:zenuml-content-sequence';
 const ENV_ID = '11111111-2222-3333-4444-555555555555';
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 
-const liteMacro = (customContentId: string, localId: string) => ({
+const liteMacro = (customContentId: string, localId: string, key = 'zenuml-sequence-macro-lite') => ({
   type: 'extension',
   attrs: {
     extensionType: 'com.atlassian.ecosystem',
-    extensionKey: `${LITE_APP_ID}/${ENV_ID}/static/zenuml-sequence-macro-lite`,
+    extensionKey: `${LITE_APP_ID}/${ENV_ID}/static/${key}`,
     parameters: { guestParams: { customContentId } },
     localId,
   },
@@ -44,6 +44,8 @@ let mirror: Record<string, { body: string; title: string; contentType: string }>
 let job: Record<string, unknown>;
 let reports: any[];
 let nextId: number;
+/** Content that is not a page but shows a Lite macro, e.g. a blog post. */
+let blogPostIds: string[];
 /** Lets a test fail or observe one request. Return a status to answer with it. */
 let intercept: (method: string, path: string, when: 'before' | 'after') => number | void;
 
@@ -81,6 +83,19 @@ function answer(method: string, path: string, body: any) {
     pages[page[1]] = { title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
     return reply(200, {});
   }
+  if (url.pathname === '/wiki/rest/api/content/search') {
+    const keys = [...url.searchParams.get('cql')!.matchAll(/"(zenuml-[a-z-]+)"/g)].map((m) => m[1]);
+    const hits = [
+      ...Object.keys(pages).filter((id) => keys.some((k) => pages[id].adf.includes(k))).map((id) => ({ id, type: 'page' })),
+      ...blogPostIds.map((id) => ({ id, type: 'blogpost' })),
+    ];
+    // Consecutive responses overlap by one hit, as a live search index can.
+    const at = Number(url.searchParams.get('cursor') ?? 0);
+    return reply(200, {
+      results: hits.slice(Math.max(0, at - 1), at + 2),
+      _links: at + 2 < hits.length ? { next: `${url.pathname}?cursor=${at + 2}` } : {},
+    });
+  }
   const view = (c: Content) => ({ ...c, version: { number: c.version }, body: { raw: { value: c.body } } });
   const children = /^\/wiki\/api\/v2\/pages\/(\d+)\/custom-content$/.exec(url.pathname);
   if (children) {
@@ -103,7 +118,7 @@ function answer(method: string, path: string, body: any) {
 }
 
 beforeEach(() => {
-  pages = {}; contents = {}; mirror = {}; reports = []; nextId = 9000;
+  pages = {}; contents = {}; mirror = {}; reports = []; nextId = 9000; blogPostIds = [];
   intercept = () => {};
   job = { id: 'job-1', spaceKey: null, pageIds: ['1'], dryRun: false, requestSource: 'test' };
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -272,5 +287,75 @@ describe('dry run', () => {
     await runConversionTick();
     expect(planned).toEqual({ ...lastStats(), dryRun: true });
     expect(planned).toMatchObject({ macrosConverted: 1, macrosSkippedUnknownKey: 1, macrosSkippedBodyMissing: 1, pagesSkippedUnpublishedEdits: 1 });
+  });
+});
+
+describe('a job for a whole space', () => {
+  /** Runs ticks the way the backend hands the job out until it is finished. */
+  async function runJob(): Promise<{ status: string; stats: Record<string, number>; ticks: number }> {
+    const stats: Record<string, number> = {};
+    for (let ticks = 1; ticks <= 20; ticks += 1) {
+      await runConversionTick();
+      const report = reports.at(-1);
+      for (const [k, v] of Object.entries(report.stats)) if (typeof v === 'number') stats[k] = (stats[k] ?? 0) + v;
+      if (report.status !== 'requeue') return { status: report.status, stats, ticks };
+      job = {
+        ...job,
+        pageIds: job.pageIds ?? report.pageIds ?? null,
+        pageOffset: ((job.pageOffset as number) ?? 0) + report.pagesProcessed,
+      };
+    }
+    throw new Error('the job never finished');
+  }
+  const spaceJob = (over = {}) => ({ id: 'job-1', spaceKey: 'DEMO', pageIds: null, dryRun: false, requestSource: 'test', pageBatchLimit: 2, ...over });
+  const fillSpace = () => {
+    for (const id of ['1', '2', '3', '4', '5']) {
+      addPage(id, doc(liteMacro(`10${id}`, id)));
+      addLite(`10${id}`, `A-->B${id}`, { pageId: id });
+    }
+  };
+
+  it('counts each page once in a dry run, and the real run matches', async () => {
+    fillSpace();
+    job = spaceJob({ dryRun: true });
+    const planned = await runJob();
+    expect(planned.stats).toMatchObject({ pagesTotal: 5, pagesSucceeded: 5, macrosConverted: 5 });
+    expect(fullCopies()).toHaveLength(0);
+    job = spaceJob();
+    expect(await runJob()).toEqual(planned);
+    expect(fullCopies()).toHaveLength(5);
+  });
+
+  it('reaches the pages behind a full batch it could not convert', async () => {
+    fillSpace();
+    for (const id of ['1', '2']) pages[id].draft = { title: 'Edited', adf: pages[id].adf };
+    job = spaceJob();
+    const { status, stats } = await runJob();
+    expect(status).toBe('done');
+    expect(stats).toMatchObject({ pagesTotal: 5, pagesSkippedUnpublishedEdits: 2, pagesSucceeded: 3, macrosConverted: 3 });
+  });
+
+  it('counts what stays on Lite, including pages with nothing to convert', async () => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B');
+    addPage('2', doc(liteMacro('101', 'b', 'zenuml-embed-macro-lite')));
+    addPage('3', doc(liteMacro('101', 'c', 'zenuml-asyncapi-macro-lite')));
+    // A macro inserted before the move to Forge keeps this older shape.
+    addPage('4', doc({ type: 'extension', attrs: { extensionType: 'com.atlassian.confluence.macro.core', extensionKey: 'zenuml-sequence-macro-lite' } }));
+    blogPostIds = ['77'];
+    job = spaceJob();
+    const { status, stats } = await runJob();
+    expect(status).toBe('done');
+    expect(stats).toMatchObject({
+      pagesTotal: 4, pagesSucceeded: 1, pagesNothingToConvert: 3, pagesFailed: 0, contentSkippedNotPage: 1,
+      macrosConverted: 1, macrosSkippedEmbed: 1, macrosSkippedAsyncApi: 1, macrosSkippedConnectFormat: 1,
+    });
+  });
+
+  it('fails the job when the pages cannot be listed', async () => {
+    fillSpace();
+    intercept = (_method, path) => (path.includes('/content/search') ? 500 : undefined);
+    job = spaceJob();
+    expect((await runJob()).status).toBe('failed');
   });
 });

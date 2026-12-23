@@ -20,6 +20,13 @@ the board keeps a private ledger of every (site, app) pair it has seen in produc
   rename that was recorded as a new site back into a known one; the file is copied to "<ledger>.pre-ids" first.
   The schema version stays 1 so an older board can still read the file.
 
+A read is COMPLETE only when its unique installation ids equal the API's totalCount taken before and after the list.
+Forge pages can shift during a read: one row comes twice and another is skipped (seen 2026-12-23: 889 rows, 888 ids,
+one installation missing), or a row is skipped with no duplicate. Identical rows are merged, then the count decides.
+A failed or incomplete read is tried again (READ_ATTEMPTS, none started after RETRY_WINDOW). If it still fails, it
+changes nothing. "confirmed" in the ledger keeps the sites of each app's last complete read and its time: that is the
+answer to "installed now", with its age. Only a later complete read replaces it, so only that can show a removal.
+
 App ids come from the customer-data registry (.claude/skills/customer-data/products.json) and records are
 validated by the forge-installs skill's parser. The four reads run at the same time (the board reads them hourly on its
 one refresh loop), and the ledger is updated after all of them, in registry order.
@@ -34,12 +41,16 @@ The pinned node's folder leads the child's PATH because the CLI starts worker pr
 """
 from __future__ import annotations
 
+import base64
 import concurrent.futures
 import datetime as dt
+import http.client
 import importlib.util
 import json
 import os
 import subprocess
+import time
+import urllib.request
 from pathlib import Path
 
 from . import marketplace
@@ -52,7 +63,14 @@ CREDENTIALS = ("FORGE_EMAIL", "FORGE_API_TOKEN")
 LEDGER_PATH = Path.home() / ".local/share/remarkable-board/forge-installs.json"
 SNAPSHOT_DIR = Path.home() / ".claude/cache/forge-installs"  # the forge-installs skill's saved successful reads
 BOARD_PRODUCT = {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"}
-TIMEOUT = 60  # per app; the four reads run at once, so a pass holds the board's one refresh loop at most this long
+TIMEOUT = 60  # per list; the four apps are read at once
+READ_ATTEMPTS = 3  # per app and pass, for a failed or incomplete read
+RETRY_WINDOW = 60  # seconds: no new attempt starts later, so a pass holds the board's one refresh loop at most this
+# long plus one list and its two counts
+COUNT_TIMEOUT = 10
+GRAPHQL = "https://api.atlassian.com/graphql"  # the endpoint the Forge CLI reads
+COUNT_QUERY = """query installCount($filter: AppInstallationsByAppFilter!) {
+  ecosystem { appInstallationsByApp(filter: $filter, first: 1) { totalCount } } }"""
 # measured 2026-12-07, three runs: 31 to 43 s one after another, 20 to 26 s at once (Lite, the largest, sets the pace)
 
 
@@ -66,20 +84,28 @@ def command() -> tuple[list[str], str]:
             "--json"], marketplace.CONF_APP
 
 
+# what a read that may be tried again raises
+READ_ERRORS = (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, http.client.HTTPException)
+
+
+class SetupError(RuntimeError):
+    """The CLI or its credentials are missing: another attempt cannot help."""
+
+
 def credentials(path: str) -> dict[str, str]:
     """FORGE_EMAIL and FORGE_API_TOKEN from a dotenv file; nothing else from it reaches the CLI."""
     found = {}
     try:
         lines = Path(path).read_text().splitlines()
     except OSError as failure:
-        raise RuntimeError(f"Forge credentials unreadable: {path} ({type(failure).__name__})") from None
+        raise SetupError(f"Forge credentials unreadable: {path} ({type(failure).__name__})") from None
     for line in lines:
         key, sep, value = line.strip().removeprefix("export ").partition("=")
         if sep and key.strip() in CREDENTIALS:
             found[key.strip()] = value.strip().strip("'\"")
     missing = [key for key in CREDENTIALS if not found.get(key)]
     if missing:
-        raise RuntimeError(f"Forge credentials missing in {path}: {', '.join(missing)}")
+        raise SetupError(f"Forge credentials missing in {path}: {', '.join(missing)}")
     return found
 
 
@@ -87,8 +113,8 @@ def run_forge(product: dict) -> str:
     cmd, cwd = command()
     missing = [part for part in cmd[:2] if not Path(part).exists()]
     if missing:
-        raise RuntimeError(f"board Forge CLI not installed: {missing[0]} is missing; run {INSTALL_HINT} "
-                           f"(installs the pinned CLI into {TOOL_DIR})")
+        raise SetupError(f"board Forge CLI not installed: {missing[0]} is missing; run {INSTALL_HINT} "
+                         f"(installs the pinned CLI into {TOOL_DIR})")
     creds = credentials(marketplace.ENV_FILE)
     node_dir = str(Path(cmd[0]).resolve().parent)
     env = dict(os.environ, APP_ID=product["forge_app_id"], **creds)
@@ -102,6 +128,25 @@ def run_forge(product: dict) -> str:
     return result.stdout
 
 
+def total_installs(product: dict) -> int:
+    """The API's own count of the app's installations in all environments (read-only, the CLI's credentials)."""
+    creds = credentials(marketplace.ENV_FILE)
+    auth = base64.b64encode(f"{creds['FORGE_EMAIL']}:{creds['FORGE_API_TOKEN']}".encode()).decode()
+    body = json.dumps({"query": COUNT_QUERY, "variables": {"filter": {"apps": {
+        "ids": [f"ari:cloud:ecosystem::app/{product['forge_app_id']}"]}}}}).encode()
+    request = urllib.request.Request(GRAPHQL, body, {"Authorization": f"Basic {auth}", "User-Agent": "forge-install-count",
+                                                     "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=COUNT_TIMEOUT) as response:
+        answer = json.load(response)
+    try:
+        total = answer["data"]["ecosystem"]["appInstallationsByApp"]["totalCount"]
+    except (KeyError, TypeError):
+        total = None
+    if type(total) is not int:
+        raise ValueError("Forge gave no installation count")
+    return total
+
+
 def _parser():
     spec = importlib.util.spec_from_file_location("forge_installs_check", CHECK)
     mod = importlib.util.module_from_spec(spec)
@@ -109,11 +154,43 @@ def _parser():
     return mod.parse_installations
 
 
+def _production(rows: list[dict]) -> dict[str, str]:
+    return {r["id"]: marketplace.site_key(r["site"]) for r in rows if r["environment"] == "production"}
+
+
 def production_installs(raw: str) -> dict[str, str]:
     """{installation id: site key (host without .atlassian.net)} of the production installs; a malformed read
     raises ValueError."""
-    rows = _parser()(raw)
-    return {r["id"]: marketplace.site_key(r["site"]) for r in rows if r["environment"] == "production"}
+    return _production(_parser()(raw))
+
+
+def _attempt(product: dict, run, count) -> dict[str, str]:
+    """One read, as production_installs, or RuntimeError when it is not provably complete."""
+    before = count(product)
+    rows = json.loads(run(product))
+    listed = len(rows) if isinstance(rows, list) else 0
+    if isinstance(rows, list):  # merge identical rows only; the parser rejects one id with different fields
+        rows = list({json.dumps(r, sort_keys=True): r for r in rows}.values())
+    rows = _parser()(json.dumps(rows))
+    after = count(product)
+    if not len(rows) == before == after:
+        raise RuntimeError(f"incomplete list: {len(rows)} installations in {listed} rows, "
+                           f"Forge counts {before} before and {after} after")
+    return _production(rows)
+
+
+def complete_read(product: dict, run, count, clock=time.monotonic) -> dict[str, str]:
+    """The first complete read within the attempt and time limits, else the last attempt's error."""
+    start, attempt = clock(), 1
+    while True:
+        try:
+            return _attempt(product, run, count)
+        except SetupError:
+            raise
+        except READ_ERRORS:
+            if attempt >= READ_ATTEMPTS or clock() - start > RETRY_WINDOW:
+                raise
+            attempt += 1
 
 
 def production_sites(raw: str) -> set[str]:
@@ -222,39 +299,40 @@ def _time(value: str | None) -> dt.datetime | None:
     return dt.datetime.fromisoformat(value) if value else None
 
 
-def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, snapshots: Path | None = None) -> dict:
+def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, snapshots: Path | None = None,
+            count=None) -> dict:
     """Read every app, update the ledger, and return
     {"installs": [{"site", "product", "first_seen", "after"}] (new pairs only),
      "tracked_since": the latest baseline time over the apps, None while any app has no successful read,
-     "current": {board product: site keys installed in production in THIS read}; an app whose read failed is absent
-     (unknown, not empty), and the ledger never fills it because the ledger keeps uninstalled pairs,
+     "confirmed": {board product: {"at", "sites", "fresh"}}: the production sites of the app's last complete read and
+     its time; fresh is False when this pass could not read the app. An app never read completely is absent,
      "errors": {app key: message}, "seeded_from": {app key: [first, last snapshot date]}}.
     With no ledger yet, the skill's saved snapshots seed it first (see seed). Raises RuntimeError when every
     live read fails."""
-    run = run or run_forge
+    run, count = run or run_forge, count or total_installs
     now = now or dt.datetime.now(dt.timezone.utc)
     snapshots = SNAPSHOT_DIR if snapshots is None else snapshots
     ledger = _load(path)
-    errors, current, chosen = {}, {}, products()
+    errors, chosen = {}, products()
     if not ledger["apps"]:
         seed(ledger, chosen, snapshots, now)
     original = path.read_text() if path.exists() else None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen) or 1) as pool:  # only the CLI runs in parallel
-        reads = [(product["key"], pool.submit(run, product)) for product in chosen]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(chosen) or 1) as pool:  # only the reads run in parallel
+        reads = [(product["key"], pool.submit(complete_read, product, run, count)) for product in chosen]
     migrated = False
     by_key = {product["key"]: product for product in chosen}
     for key, read in reads:  # parse and record on this thread, in registry order
         try:
-            seen = production_installs(read.result())
-        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as failure:
+            seen = read.result()
+        except READ_ERRORS as failure:
             errors[key] = f"{type(failure).__name__}: {failure}"[:200]
             continue
-        current[BOARD_PRODUCT[key]] = set(seen.values())
         app = ledger["apps"].get(key)
         if app is not None and "ids" not in app:  # a ledger from before ids were kept
             backfill_ids(app, [r for r in snapshot_reads(by_key[key], snapshots) if r[0] < now])
             migrated = True
         _record(ledger, key, seen, now)
+        ledger["apps"][key]["confirmed"] = {"at": now.isoformat(), "sites": sorted(set(seen.values()))}
     if len(errors) == len(chosen):
         causes = {}
         for key, message in errors.items():  # one line per distinct cause, naming its apps
@@ -272,7 +350,13 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
             if entry:
                 installs.append({"site": site, "product": BOARD_PRODUCT[product["key"]],
                                  "first_seen": _time(entry["first_seen"]), "after": _time(entry["after"])})
+    confirmed = {}
+    for product in chosen:
+        last = (ledger["apps"].get(product["key"]) or {}).get("confirmed")
+        if last:
+            confirmed[BOARD_PRODUCT[product["key"]]] = {"at": _time(last["at"]), "sites": set(last["sites"]),
+                                                        "fresh": product["key"] not in errors}
     baselines = [_time((ledger["apps"].get(p["key"]) or {}).get("baseline_at")) for p in chosen]
     return {"installs": installs, "tracked_since": None if None in baselines else max(baselines), "errors": errors,
-            "current": current,
+            "confirmed": confirmed,
             "seeded_from": ledger.get("seeded_from", {})}

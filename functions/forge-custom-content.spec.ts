@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the Confluence + DB utility imports so onRequest can be exercised
@@ -10,7 +12,7 @@ vi.mock('./utils/confluenceUtils', () => ({
     pageId: 'page-1',
     title: 'Test',
     body: { raw: { value: '{}' } },
-    version: { number: 2, message: '', minorEdit: false },
+    version: { number: 2, message: '', minorEdit: false, authorId: 'user-1' },
     authorId: 'user-1',
     createdAt: '2026-05-23T00:00:00.000Z',
     status: 'current',
@@ -24,7 +26,10 @@ vi.mock('./utils/sentry', () => ({
 }));
 
 import { onRequest } from './forge-custom-content';
+import { isHistoricalContributor } from './diagram-impact/repository';
 import { getCustomContentFromConfluenceForForge } from './utils/confluenceUtils';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
 type PreparedCall = { sql: string; binds: unknown[] };
 
@@ -317,7 +322,7 @@ describe('save no longer writes ArchitectureTokenOccurrence', () => {
       pageId: 'page-1',
       title: 'Test',
       body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'sequenceDiagram\n  participant A\n  A->>A: x' }) } },
-      version: { number: 7, message: '', minorEdit: false },
+      version: { number: 7, message: '', minorEdit: false, authorId: 'user-1' },
       authorId: 'user-1',
       createdAt: '2026-09-02T00:00:00.000Z',
       status: 'current',
@@ -349,5 +354,50 @@ describe('forge-custom-content viewer without a user credential', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'no_user_credential' });
     expect(getCustomContentFromConfluenceForForge).not.toHaveBeenCalled();
+  });
+});
+
+// Confluence returns two authors: `authorId` made the diagram, `version.authorId`
+// saved this version. Each mirrored version belongs to the person who saved it.
+describe('who saved each mirrored version', () => {
+  function makeSqliteD1() {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(readFileSync('functions/migrations/0004_add-custom-content.sql', 'utf8'));
+    sqlite.exec('ALTER TABLE CustomContent ADD COLUMN cloudId TEXT');
+    const prepare = (sql: string) => ({
+      bind: (...values: any[]) => ({
+        first: async () => sqlite.prepare(sql).get(...values) ?? null,
+        all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+        run: async () => sqlite.prepare(sql).run(...values),
+      }),
+    });
+    return { sqlite, DB: { prepare } as unknown as D1Database };
+  }
+
+  async function save(DB: D1Database, number: number, savedBy: string) {
+    vi.mocked(getCustomContentFromConfluenceForForge).mockResolvedValueOnce({
+      id: 'cc-1', type: 'zenuml-content-sequence', spaceId: 'space-1', pageId: 'page-1', title: 'Test',
+      body: { raw: { value: '{}' } },
+      authorId: 'alice', createdAt: '2026-12-01T00:00:00.000Z', status: 'current',
+      version: { number, message: '', minorEdit: false, authorId: savedBy, createdAt: `2026-12-0${number}T00:00:00.000Z` },
+    });
+    const res = await onRequest({ request: makeRequest({ contentId: 'cc-1' }), env: { DB }, data: FORGE_DATA } as any);
+    expect(res.status).toBe(200);
+  }
+
+  it('records the person who saved the version, not the person who made the diagram', async () => {
+    const { sqlite, DB } = makeSqliteD1();
+    await save(DB, 1, 'alice');
+    await save(DB, 2, 'bob');
+    await save(DB, 3, 'alice');
+
+    const rows = sqlite.prepare('SELECT versionNumber, authorId FROM CustomContentVersion ORDER BY versionNumber').all();
+    expect(rows.map((r) => [r.versionNumber, r.authorId])).toEqual([[1, 'alice'], [2, 'bob'], [3, 'alice']]);
+
+    // Bob is neither the creator nor the latest saver, so only the mirror can
+    // tell the view count that he is a contributor.
+    const scope = { cloudId: 'cloud-1', forgeAppId: 'app-1', customContentId: 'cc-1' };
+    expect(await isHistoricalContributor(DB, { ...scope, accountId: 'bob' })).toBe(true);
+    expect(await isHistoricalContributor(DB, { ...scope, accountId: 'carol' })).toBe(false);
   });
 });

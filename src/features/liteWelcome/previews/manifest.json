@@ -3,7 +3,7 @@
     "@playwright/test": "1.59.1",
     "sharp": "0.34.5",
     "mermaid": "12.4.1",
-    "swagger-ui": "5.32.1"
+    "swagger-ui": "5.32.8"
   },
   "inputs": "6f226f5a359789088cdb8aab0253427fde10f64e933b5b0e772d81cdb112b115",
   "images": {

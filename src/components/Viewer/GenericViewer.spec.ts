@@ -160,6 +160,27 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
   }
 })
 
+// The Lite notice tests swap the service per test through `customerSuccess.fake`;
+// every other test gets the real one. Registered once for the whole file:
+// vi.doUnmock + vi.doMock per test are applied in parallel by the next import,
+// so on a slow runner the unmock could land last and hand the viewer the real
+// service.
+const customerSuccess = vi.hoisted(() => ({ fake: null as null | (() => unknown) }))
+vi.mock('@/composables/useCustomerSuccessService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/composables/useCustomerSuccessService')>()
+  return {
+    ...actual,
+    useCustomerSuccessService: () => customerSuccess.fake?.() ?? actual.useCustomerSuccessService(),
+  }
+})
+
+// A viewer from an earlier test can still be importing the service. Let it
+// finish first, or its late lookup would be recorded on this test's fake.
+async function useFakeCustomerSuccess(service: Record<string, unknown>) {
+  await vi.dynamicImportSettled()
+  customerSuccess.fake = () => service
+}
+
 // A wrapper left mounted keeps watching the shared store and fires analytics
 // and callRemote into whichever test runs next.
 enableAutoUnmount(afterEach)
@@ -4087,17 +4108,11 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
   const siteEnforcement = ref<any>(null)
   let initialize: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     siteEnforcement.value = null
     initialize = vi.fn(() => Promise.resolve())
-    // Bind this test's spy now. A viewer from an earlier test can finish its
-    // dynamic import late; reading `initialize` at call time would record that
-    // late lookup on the next test's spy.
-    const ownInitialize = initialize
-    vi.doMock('@/composables/useCustomerSuccessService', () => ({
-      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement }),
-    }))
+    await useFakeCustomerSuccess({ initialize, siteEnforcement })
     store.commit('updateDiagramType', DiagramType.Sequence)
     store.state.diagram.source = DataSource.CustomContent
     store.state.viewerLoadState = 'ready'
@@ -4106,7 +4121,7 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite')
   })
   afterEach(() => {
-    vi.doUnmock('@/composables/useCustomerSuccessService')
+    customerSuccess.fake = null
     vi.unstubAllEnvs()
   })
 
@@ -4189,16 +4204,13 @@ describe('GenericViewer license notice (Lite, licence inactive)', () => {
   const liteLicenceInactive = ref<any>(null)
   let initialize: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     localStorage.removeItem('zenuml.liteLicenceInactiveDismissedAt:example.atlassian.net')
     siteEnforcement.value = null
     liteLicenceInactive.value = { predictedUninstall: '2099-12-13' }
     initialize = vi.fn(() => Promise.resolve())
-    const ownInitialize = initialize
-    vi.doMock('@/composables/useCustomerSuccessService', () => ({
-      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement, liteLicenceInactive }),
-    }))
+    await useFakeCustomerSuccess({ initialize, siteEnforcement, liteLicenceInactive })
     store.commit('updateDiagramType', DiagramType.Sequence)
     store.state.diagram.source = DataSource.CustomContent
     store.state.viewerLoadState = 'ready'
@@ -4207,7 +4219,7 @@ describe('GenericViewer license notice (Lite, licence inactive)', () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite')
   })
   afterEach(() => {
-    vi.doUnmock('@/composables/useCustomerSuccessService')
+    customerSuccess.fake = null
     vi.unstubAllEnvs()
   })
 

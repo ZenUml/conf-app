@@ -1,11 +1,10 @@
 /**
  * Lite->Full macro conversion queue — backend side (phase 1).
  *
- * Three FIT-authed endpoints consumed by the Full app's scheduled function
+ * Two FIT-authed endpoints consumed by the Full app's scheduled function
  * (src/lite-full-conversion.ts):
  *
  *   POST /conversion/claim   -> oldest queued ConversionJob for the FIT's cloudId
- *   POST /conversion/bodies  -> Lite diagram bodies for a set of customContentIds (D1 mirror)
  *   POST /conversion/report  -> terminal job status + counts
  *
  * Identity rules, same as the macro-count snapshot service: the tenant is the
@@ -21,15 +20,14 @@ import {
   NO_STORE_HEADERS,
   errorResponse,
   authenticateMetricsRequest,
-  LITE_APP_ID,
   productTypeForAppId,
   type SnapshotEnv,
 } from '../metrics-cache/snapshot/common';
 import { json } from '../OkResponse';
+import { isConfluenceId } from '../utils/ids';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import type { AnalyticsEventName } from '../service/analyticsTypes';
-import { isConfluenceId } from '../utils/ids';
 
 export type ConversionEnv = SnapshotEnv;
 
@@ -43,7 +41,6 @@ const TERMINAL_STATUSES = new Set(['done', 'failed']);
 const REQUEUE_STATUS = 'requeue';
 /** A claim older than this is considered abandoned and re-claimable. */
 export const CLAIM_STALE_MS = 60 * 60 * 1000;
-const MAX_BODY_IDS = 100;
 
 interface ConversionJobRow {
   id: string;
@@ -196,109 +193,6 @@ export async function handleClaim(
   }
 }
 
-/**
- * The mirror's `body` column is `JSON.stringify(customContent.body)` — the
- * Confluence body OBJECT (`{raw: {representation, value}}`), not the diagram
- * JSON the viewer parses. Return the inner `raw.value`, or null when the
- * column is any other shape: an unrecognised body must skip the macro, never
- * be written into new custom content.
- */
-export function unwrapMirrorBody(stored: string): string | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stored);
-  } catch {
-    return null;
-  }
-  const value = (parsed as { raw?: { value?: unknown } } | null)?.raw?.value;
-  return typeof value === 'string' ? value : null;
-}
-
-export async function handleBodies(
-  request: Request,
-  env: ConversionEnv,
-  data: ForgeRequestData,
-): Promise<Response> {
-  try {
-    const context = await requireFullAppContext(request, env, data);
-    const body = (await request.json().catch(() => null)) as {
-      contentIds?: unknown;
-      jobId?: unknown;
-    } | null;
-    const ids = Array.isArray(body?.contentIds)
-      ? body!.contentIds.filter(isConfluenceId) // best effort: invalid entries are dropped, not rejected
-      : [];
-    if (ids.length === 0) throw new HttpError(400, 'contentIds required');
-    if (ids.length > MAX_BODY_IDS) throw new HttpError(400, `contentIds > ${MAX_BODY_IDS}`);
-
-    // The mirror carries no tenant column — CustomContent is keyed by
-    // (contentId, appId) and spaceId is per-site, so a contentId alone proves
-    // nothing about who owns it. Bind the read to a job WE created for this
-    // cloudId and that this caller currently holds: without an active claim,
-    // a tenant's Full app cannot read Lite bodies at all.
-    const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
-    if (!jobId) throw new HttpError(400, 'jobId required');
-    const job = await env.DB.prepare(
-      `SELECT id FROM ConversionJob WHERE id = ?1 AND cloudId = ?2 AND status = 'claimed'`,
-    )
-      .bind(jobId, context.cloudId)
-      .first<{ id: string }>();
-    if (!job) throw new HttpError(403, 'no claimed conversion job for this tenant');
-
-    // Latest version per Lite custom content id, from the D1 mirror. appId is
-    // pinned to the Lite Forge app so this endpoint can never leak another
-    // variant's rows regardless of the ids passed in. Authorization note: ids
-    // name content the calling app can already see rendered on pages it is
-    // about to edit; the FIT + Full-only gate above bounds the caller to one
-    // tenant's app.
-    const placeholders = ids.map((_, i) => `?${i + 2}`).join(',');
-    const rows = await env.DB.prepare(
-      `SELECT v.contentId AS contentId, v.body AS body, v.title AS title,
-              c.diagramType AS diagramType, c.type AS contentType,
-              v.versionNumber AS versionNumber
-         FROM CustomContentVersion v
-         JOIN CustomContent c ON c.contentId = v.contentId AND c.appId = v.appId
-        WHERE v.appId = ?1 AND v.contentId IN (${placeholders})
-          AND v.versionNumber = (
-            SELECT MAX(v2.versionNumber) FROM CustomContentVersion v2
-             WHERE v2.contentId = v.contentId AND v2.appId = v.appId)`,
-    )
-      .bind(LITE_APP_ID, ...ids)
-      .all<{
-        contentId: string;
-        body: string;
-        title: string | null;
-        diagramType: string | null;
-        contentType: string | null;
-        versionNumber: number;
-      }>();
-
-    const found: Record<
-      string,
-      { body: string; title: string | null; diagramType: string | null; contentType: string | null }
-    > = {};
-    for (const r of rows.results ?? []) {
-      const body = unwrapMirrorBody(r.body);
-      if (body === null) continue; // falls through to `missing` — see unwrapMirrorBody
-      // contentType travels so the converted content lands under the SAME
-      // custom-content key Lite used. The app writes every diagram type under
-      // `zenuml-content-sequence` (ApWrapper2.getContentKey) — 2103 of 2104
-      // mirrored graph bodies included — so deriving the type from the macro
-      // key would produce content the app itself never creates.
-      found[r.contentId] = {
-        body,
-        title: r.title,
-        diagramType: r.diagramType,
-        contentType: r.contentType,
-      };
-    }
-    const missing = ids.filter((id) => !(id in found));
-    return json({ contents: found, missing }, { headers: NO_STORE_HEADERS });
-  } catch (e) {
-    return errorResponse(e);
-  }
-}
-
 export async function handleReport(
   request: Request,
   env: ConversionEnv,
@@ -312,11 +206,17 @@ export async function handleReport(
       status?: unknown;
       failureStage?: unknown;
       stats?: unknown;
+      pageIds?: unknown;
     } | null;
     const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
     const status = typeof body?.status === 'string' ? body.status : '';
     if (!jobId || !(TERMINAL_STATUSES.has(status) || status === REQUEUE_STATUS)) {
       throw new HttpError(400, 'jobId and terminal status required');
+    }
+    // The list a space job made on its first tick; see ClaimedJob.pageIds in the executor.
+    const pageIds = body?.pageIds;
+    if (pageIds !== undefined && !(Array.isArray(pageIds) && pageIds.every(isConfluenceId))) {
+      throw new HttpError(400, 'pageIds must be Confluence ids');
     }
     const pagesProcessed =
       typeof (body as { pagesProcessed?: unknown })?.pagesProcessed === 'number'
@@ -326,9 +226,6 @@ export async function handleReport(
       body?.stats && typeof body.stats === 'object' && !Array.isArray(body.stats)
         ? sanitizeStats(body.stats as Record<string, unknown>)
         : {};
-    const failureStage =
-      typeof body?.failureStage === 'string' ? body.failureStage.slice(0, 40) : null;
-
     // Counts accumulate across batches: a job's final statsJson must describe
     // the whole migration, not just its last tick.
     const prior = await env.DB.prepare(
@@ -341,6 +238,12 @@ export async function handleReport(
     const merged = mergeStats(prior.statsJson, stats);
 
     const requeue = status === REQUEUE_STATUS;
+    // A job that left failed pages behind, in any batch, is not done.
+    const pagesFailed = status === 'done' && Number(merged.pagesFailed) > 0;
+    const finalStatus = pagesFailed ? 'failed' : status;
+    const failureStage = pagesFailed
+      ? 'pages_failed'
+      : typeof body?.failureStage === 'string' ? body.failureStage.slice(0, 40) : null;
     const updated = await env.DB.prepare(
       `UPDATE ConversionJob
           SET status = ?2,
@@ -348,18 +251,20 @@ export async function handleReport(
               statsJson = ?4,
               failureStage = ?5,
               claimedAt = ?7,
-              pageOffset = ?8
+              pageOffset = ?8,
+              pageIds = COALESCE(pageIds, ?9)
         WHERE id = ?1 AND cloudId = ?6 AND status = 'claimed'`,
     )
       .bind(
         jobId,
-        requeue ? 'queued' : status,
+        requeue ? 'queued' : finalStatus,
         requeue ? null : new Date().toISOString(),
         JSON.stringify(merged),
         failureStage,
         context.cloudId,
         requeue ? null : new Date().toISOString(),
         (prior.pageOffset ?? 0) + pagesProcessed,
+        pageIds ? JSON.stringify(pageIds) : null,
       )
       .run();
     if (!updated.meta || updated.meta.changes === 0) {
@@ -369,13 +274,13 @@ export async function handleReport(
     // A requeue is mid-flight; only a terminal report is a completion.
     if (!requeue) {
       emitConversionEvent(env, 'macro_convert_job_completed', jobId, context.cloudId, {
-        convert_status: status,
+        convert_status: finalStatus,
         convert_failure_stage: failureStage,
         ...conversionStatsProps(merged),
       }, waitUntil);
     }
 
-    return json({ ok: true, status: requeue ? 'queued' : status }, { headers: NO_STORE_HEADERS });
+    return json({ ok: true, status: requeue ? 'queued' : finalStatus }, { headers: NO_STORE_HEADERS });
   } catch (e) {
     return errorResponse(e);
   }
@@ -425,11 +330,17 @@ export function conversionStatsProps(stats: Record<string, number | boolean>): R
     ...(typeof stats.pagesTotal === 'number' && { convert_pages_total: stats.pagesTotal }),
     ...(typeof stats.pagesSucceeded === 'number' && { convert_pages_succeeded: stats.pagesSucceeded }),
     ...(typeof stats.pagesFailed === 'number' && { convert_pages_failed: stats.pagesFailed }),
+    ...(typeof stats.pagesSkippedUnpublishedEdits === 'number' && { convert_pages_skipped_unpublished_edits: stats.pagesSkippedUnpublishedEdits }),
+    ...(typeof stats.pagesSkippedNotCurrent === 'number' && { convert_pages_skipped_not_current: stats.pagesSkippedNotCurrent }),
+    ...(typeof stats.pagesSkippedMovedAway === 'number' && { convert_pages_skipped_moved_away: stats.pagesSkippedMovedAway }),
+    ...(typeof stats.pagesNothingToConvert === 'number' && { convert_pages_nothing_to_convert: stats.pagesNothingToConvert }),
+    ...(typeof stats.contentSkippedNotPage === 'number' && { convert_content_skipped_not_page: stats.contentSkippedNotPage }),
     ...(typeof stats.macrosConverted === 'number' && { convert_macros_converted: stats.macrosConverted }),
     ...(typeof stats.macrosSkippedEmbed === 'number' && { convert_macros_skipped_embed: stats.macrosSkippedEmbed }),
     ...(typeof stats.macrosSkippedAsyncApi === 'number' && { convert_macros_skipped_asyncapi: stats.macrosSkippedAsyncApi }),
     ...(typeof stats.macrosSkippedUnknownKey === 'number' && { convert_macros_skipped_unknown_key: stats.macrosSkippedUnknownKey }),
     ...(typeof stats.macrosSkippedBodyMissing === 'number' && { convert_macros_skipped_body_missing: stats.macrosSkippedBodyMissing }),
+    ...(typeof stats.macrosSkippedConnectFormat === 'number' && { convert_macros_skipped_connect_format: stats.macrosSkippedConnectFormat }),
     ...(typeof stats.dryRun === 'boolean' && { convert_dry_run: stats.dryRun }),
   };
 }
@@ -441,11 +352,17 @@ function sanitizeStats(input: Record<string, unknown>): Record<string, number | 
     'pagesTotal',
     'pagesSucceeded',
     'pagesFailed',
+    'pagesSkippedUnpublishedEdits',
+    'pagesSkippedNotCurrent',
+    'pagesSkippedMovedAway',
+    'pagesNothingToConvert',
+    'contentSkippedNotPage',
     'macrosConverted',
     'macrosSkippedEmbed',
     'macrosSkippedAsyncApi',
     'macrosSkippedUnknownKey',
     'macrosSkippedBodyMissing',
+    'macrosSkippedConnectFormat',
     'dryRun',
   ] as const;
   for (const key of allowed) {

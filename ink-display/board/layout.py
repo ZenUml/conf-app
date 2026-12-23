@@ -319,6 +319,7 @@ def draw_fullscreen(c: Canvas, data, top, stale=False):
 
 
 FUNNEL_FIRST, FUNNEL_PITCH = 92, 52  # five funnel steps: bar rows 52 px apart (was 64)
+CONFIRMED_FRESH = timedelta(minutes=65)  # the hourly refresh plus the time of one pass
 SITE_ROWS = 5  # latest sites on the right (was 7)
 
 
@@ -349,7 +350,20 @@ def activity_bound(count, installed):
     return value, size
 
 
-def draw_sites(c: Canvas, data, top):
+def confirmed_label(row: dict, now: datetime) -> str:
+    """"B as of 13:00" (or "B as of 1 Dec") for a B that the last hourly refresh did not confirm, else ""."""
+    try:
+        at = datetime.fromisoformat(row["confirmed_at"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    now = now.astimezone(at.tzinfo)
+    if not row.get("kept") and now - at <= CONFIRMED_FRESH:
+        return ""
+    return f"B as of {at:%H:%M}" if at.date() == now.date() else f"B as of {at.day} {at:%b}"
+
+
+def draw_sites(c: Canvas, data, top, now: datetime | None = None):
+    drawn_at = now or datetime.now()
     data = data or {}
     lb = top + 46
     current, previous = data.get("window_labels", ("THIS WEEK", "WEEK BEFORE"))
@@ -407,7 +421,10 @@ def draw_sites(c: Canvas, data, top):
         c.text(nx, b, fit(row.get("name", ""), 24, True, bx0 - 24 - nx), 24, True)
         seats = f"{row['seats']} seats" if row.get("seats") else "seats —"
         detail = " · ".join(v for v in (row.get("place"), seats) if v)
-        c.text(nx, b + 24, fit(detail, 20, False, bx0 - 24 - nx), 20)
+        age = confirmed_label(row, drawn_at)
+        if age:  # shorten the place, never the age
+            age = " · " + age
+        c.text(nx, b + 24, fit(detail, 20, False, bx0 - 24 - nx - tlen(age, 20)) + age, 20)
         reached = list(row.get("steps") or [])
         for j in range(5):
             x = bx0 + j * (box + gap)
@@ -842,7 +859,7 @@ def draw_bottom(c: Canvas, sections: dict, top, stale=frozenset()):
 
 
 
-DRAWERS = {"sites": draw_sites, "revenue": draw_revenue, "aws": draw_cloud}
+DRAWERS = {"revenue": draw_revenue, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
@@ -857,6 +874,8 @@ def render_page(sections: dict, battery: int | None, now: datetime, stale: set[s
             draw_signals(c, sections, top, stale, now)
         elif name == "gcp":
             draw_bottom(c, sections, top, stale)
+        elif name == "sites":
+            draw_sites(c, sections.get(name), top, now)
         else:
             DRAWERS[name](c, sections.get(name), top)
     for _, top, height in SECTIONS.values():

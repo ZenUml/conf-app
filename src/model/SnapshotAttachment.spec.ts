@@ -346,10 +346,10 @@ describe('fetchSnapshot', () => {
     expect(mockRequestConfluence).not.toHaveBeenCalled();
   });
 
-  it('returns undefined on a non-ok download response', async () => {
+  it('throws with the status on a non-ok download response', async () => {
     mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
-    mockRequestConfluence.mockResolvedValue({ ok: false });
-    expect(await fetchSnapshot('page-1', '12345')).toBeUndefined();
+    mockRequestConfluence.mockResolvedValue({ ok: false, status: 429 });
+    await expect(fetchSnapshot('page-1', '12345')).rejects.toMatchObject({ status: 429 });
   });
 
   it('returns undefined for a non-v1 body and throws for one that does not parse', async () => {

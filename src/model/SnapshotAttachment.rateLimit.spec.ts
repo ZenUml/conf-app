@@ -44,7 +44,9 @@ const failure = (status: number, body: Body) => (body === 'json'
   : answer(status, `<html><title>${status}</title></html>`, 'text/html'));
 
 /** View the diagram once; `lookups` holds the failure of the 1st, 2nd... lookup. */
-async function view(backup: Backup, lookups: Array<ReturnType<typeof answer> | Error | undefined>, diagram = mermaid) {
+async function view(
+  backup: Backup, lookups: Array<ReturnType<typeof answer> | Error | undefined>, diagram = mermaid, download?: ReturnType<typeof answer>,
+) {
   const page = { version: backup === 'none' ? 0 : 1, lookups: 0, writes: 0 };
   const stored = { version: 1, ccId: '12345', ccVersion: backup === 'same' ? CURRENT_VERSION : 1, diagramType: DiagramType.Mermaid, dsl: 'x' };
   mockRequestConfluence.mockImplementation(async (url: string, init: { method?: string } = {}) => {
@@ -56,7 +58,7 @@ async function view(backup: Backup, lookups: Array<ReturnType<typeof answer> | E
         results: page.version ? [{ id: 'att-1', title: NAME, version: { number: page.version }, downloadLink: '/download/1' }] : [],
       }));
     }
-    if (url === '/wiki/download/1') return answer(200, JSON.stringify(stored));
+    if (url === '/wiki/download/1') return download ?? answer(200, JSON.stringify(stored));
     if (init.method === 'POST') {
       page.writes++;
       // A create that meets the existing name is refused, as Confluence does.
@@ -105,6 +107,18 @@ describe('viewer backfill when Confluence rate-limits a snapshot lookup', () => 
       expect(first).toEqual(second);
       expect(first).toMatchObject({ attachment_name: NAME, http_status: 429, lookup_http_status: 429, snapshot_skip_reason: 'rate_limited' });
     });
+  });
+
+  // The first read is two requests: the lookup, then the download of the file.
+  it.each(bodies)('429 with a %s body on the download: stops there', async (body) => {
+    expect(await view('same', [], mermaid, failure(429, body)))
+      .toEqual({ version: 1, lookups: 1, writes: 0, events: ['attachment_upload_rate_limited'] });
+    expect(mockTrack.mock.calls[0][1]).toMatchObject({ http_status: 429, lookup_http_status: 429, snapshot_skip_reason: 'rate_limited' });
+  });
+
+  it.each([403, 404, 500])('%s on the download: still writes', async (status) => {
+    expect(await view('older', [], mermaid, failure(status, 'json')))
+      .toEqual({ version: 2, lookups: 2, writes: 1, events: ['snapshot_created'] });
   });
 
   it('sends nothing for a diagram type that has no snapshot', async () => {

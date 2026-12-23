@@ -235,7 +235,7 @@ export async function fetchSnapshot(pageId: string, ccId: string): Promise<Diagr
   if (!download) return undefined;
   const { requestConfluence } = await import('@forge/bridge');
   const res = await requestConfluence(`/wiki${download}`);
-  if (!res.ok) return undefined;
+  if (!res.ok) throw Object.assign(new Error(`Snapshot download returned HTTP ${res.status}`), { status: res.status });
   const parsed = JSON.parse(await res.text());
   if (parsed?.version !== 1 || !parsed?.dsl || !parsed?.diagramType) return undefined;
   return parsed as DiagramSnapshotV1;
@@ -304,8 +304,8 @@ export async function maybeBackfillSnapshot(opts: {
     // Viewer surface falls through unconditionally — any macro qualifies.
     const snapshot = buildSnapshot(opts.diagram, opts.ccId, opts.ccVersion);
     if (!snapshot) return;
-    // A rate-limited lookup (429) ends the view's backfill, as the one in
-    // uploadSnapshot does; any other failure goes on to the write.
+    // A 429 on the lookup or the download ends the view's backfill, as the
+    // lookup in uploadSnapshot does; any other failure goes on to the write.
     const existing = await fetchSnapshot(opts.hostPageId, opts.ccId).catch((e) => {
       if (e?.status !== 429) return undefined;
       progress.lookupHttpStatus = 429;

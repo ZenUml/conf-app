@@ -83,13 +83,13 @@ const answer = (status: number, body: string, type = 'application/json') => ({
 });
 
 /** Open the page; the snapshot lookup gives `lookup`. Returns what the viewer mounted. */
-async function openPage(lookup: () => unknown) {
+async function openPage(lookup: () => unknown, download?: unknown) {
   vi.clearAllMocks();
   vi.resetModules();
   h.requestConfluence.mockImplementation(async (url: string) => {
     if (url.includes('/attachments?filename=')) return lookup();
     if (url === '/wiki/download/1') {
-      return answer(200, JSON.stringify({
+      return download ?? answer(200, JSON.stringify({
         version: 1, ccId: '12345', ccVersion: 1, diagramType: 'sequence', dsl: 'Alice.hello', snapshotAt: '2026-12-01T00:00:00.000Z',
       }));
     }
@@ -132,5 +132,11 @@ describe('viewer: the saved diagram cannot be read', { timeout: 30_000 }, () => 
   ])('still mounts, as with no snapshot, when the lookup gives %s', async (_name, lookup) => {
     const none = await openPage(() => answer(200, '{"results":[]}'));
     expect(await openPage(lookup)).toEqual(none);
+  });
+
+  it.each([429, 500])('still mounts, as with no snapshot, when the download gives %s', async (status) => {
+    const none = await openPage(() => answer(200, '{"results":[]}'));
+    const found = () => answer(200, '{"results":[{"id":"att-1","downloadLink":"/download/1"}]}');
+    expect(await openPage(found, answer(status, '{}'))).toEqual(none);
   });
 });

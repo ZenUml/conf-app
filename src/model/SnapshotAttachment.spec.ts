@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
 import { RemoteCallError } from '@/utils/remoteCallError';
+import { sampleRateFor } from '@/utils/analytics/eventSampling';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 
 const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockForgeRequest, mockTrack } = vi.hoisted(() => {
@@ -561,6 +562,40 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
       snapshot_skip_reason: 'rate_limited', snapshot_writer: 'user',
     }));
     expect(mockTrack.mock.calls.some((c) => c[0] === 'snapshot_create_failed')).toBe(false);
+  });
+
+  // `snapshot_backfill_skipped` is on the event budget's stop list, so a lookup
+  // 429 goes out on an event that is sent. The other skips stay stopped.
+  it('records a rate-limited lookup on attachment_upload_rate_limited', async () => {
+    mockGetAttachmentsV2.mockRejectedValue(Object.assign(new Error('rate limited'), { status: 429 }));
+    await maybeBackfillSnapshot({ hostPageId: 'page-429', ccId: '12345', diagram, isDisplayMode: true });
+    expect(mockRequestConfluence).not.toHaveBeenCalled();
+    expect(mockTrack.mock.calls.map((c) => c[0])).toEqual(['attachment_upload_rate_limited']);
+    expect(mockTrack.mock.calls[0][1]).toMatchObject({
+      attachment_name: 'zenuml-12345.json', http_status: 429, lookup_http_status: 429, snapshot_trigger: 'viewer_backfill',
+    });
+    expect(sampleRateFor('attachment_upload_rate_limited')).toBe(1);
+    expect(sampleRateFor('snapshot_create_failed')).toBe(1);
+  });
+
+  it.each([410, 429, 503, undefined])('records the status of a failed same-name lookup on snapshot_create_failed (%s)', async (status) => {
+    vi.useFakeTimers();
+    try {
+      mockGetAttachmentsV2.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+        .mockRejectedValue(Object.assign(new Error('lookup failed'), { status }));
+      mockRequestConfluence.mockResolvedValue({
+        ok: false, status: 400,
+        text: async () => '{"statusCode":400,"message":"BadRequestException: Cannot add a new attachment with same file name"}',
+      });
+      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true });
+      await vi.runAllTimersAsync();
+      await run;
+      const failed = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed');
+      expect(failed![1]).toMatchObject({ snapshot_recovery_outcome: 'lookup_failed' });
+      expect(failed![1].lookup_http_status).toBe(status);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stamps macro_type on snapshot_created (#398)', async () => {

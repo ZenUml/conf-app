@@ -26,6 +26,8 @@ The build invokes the existing MCP Vite configuration with a separate output dir
 
 The independent `Render MCP Worker` workflow builds and tests changes, then deploys trusted branch/PR candidates to `zenuml-render-mcp-preview.zenuml.workers.dev`. Fork PRs receive checks without deployment credentials. The preview has no production routes and no Mixpanel tracking token. A shared preview can be replaced by another branch, so always check its health commit before testing.
 
+A failed `deploy` job can be rerun alone: it downloads the assets that the earlier `check` attempt tested.
+
 ## Production
 
 Use the independent workflow's manual production dispatch from `main`, with its exact source SHA. The workflow applies only the dedicated rate-counter migration, uploads this Worker and its tested assets with `wrangler versions upload`, then activates that exact returned version with `wrangler versions deploy <version-id>@100% --yes`. It never publishes production routes. Preview keeps its existing `wrangler deploy` path.

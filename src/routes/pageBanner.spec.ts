@@ -470,15 +470,71 @@ describe('server-confirmed page banner', () => {
     expect(callRemote).toHaveBeenCalledTimes(2)
   })
 
-  it('leaves the slot available when the lookup fails or exceeds its deadline', async () => {
-    vi.mocked(callRemote).mockRejectedValueOnce(new Error('offline'))
-    expect((await resolvePageBanner()).choice).toBe('csat')
+  const UNPAID = { isPaid: false, decisionKnown: true, paywallExempt: false }
+  /** Decide the slot when the answer takes `ms`; `mountSpy` tells what was drawn meanwhile. */
+  async function decideAfter(ms: number, answer: () => unknown) {
     vi.useFakeTimers()
     try {
-      vi.mocked(callRemote).mockReturnValueOnce(new Promise(() => {}))
-      const choice = resolvePageBanner()
-      await vi.advanceTimersByTimeAsync(1500)
-      expect((await choice).choice).toBe('csat')
+      vi.mocked(callRemote).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        setTimeout(() => { try { resolve(answer()) } catch (e) { reject(e) } }, ms)
+      }))
+      let settled = false
+      const banner = resolvePageBanner().finally(() => { settled = true })
+      if (ms > 0) {
+        await vi.advanceTimersByTimeAsync(ms - 1)
+        expect(settled).toBe(false)
+      }
+      await vi.advanceTimersByTimeAsync(1)
+      return await banner
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it.each([0, 1200, 2000, 5000])('shows the warning when the correct answer takes %i ms', async (ms) => {
+    expect(await decideAfter(ms, () => UNPAID)).toEqual({ choice: 'paywall', confirmedSpaceKey: 'ENG' })
+  })
+
+  describe.each([0, 1200, 2000, 5000])('never warns after %i ms', (ms) => {
+    it.each([
+      ['a paid space', { ...UNPAID, isPaid: true, source: 'space_license' }],
+      ['a paid user', { ...UNPAID, isPaid: true, source: 'user_license' }],
+      ['a site on a Full or Diagramly trial', { ...UNPAID, isPaid: true, source: 'paid_rail' }],
+      ['an exempt site', { ...UNPAID, paywallExempt: true }],
+      ['a site whose exemption is unknown', { ...UNPAID, paywallExempt: undefined }],
+      ['an incomplete decision', { ...UNPAID, decisionKnown: false }],
+      ['an error body', { ...UNPAID, error: 'internal_error' }],
+      ['an empty answer', null],
+    ])('%s', async (_name, answer) => {
+      expect(await decideAfter(ms, () => answer)).toMatchObject({ choice: 'csat', confirmedSpaceKey: undefined })
+    })
+
+    it('a failed request', async () => {
+      const failed = () => { throw new Error('offline') }
+      expect(await decideAfter(ms, failed)).toMatchObject({ choice: 'csat', confirmedSpaceKey: undefined })
+    })
+  })
+
+  it('gives the slot away once when no answer comes, and a later answer does not take it back', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
+    mountSpy.mockReset()
+    vi.useFakeTimers()
+    try {
+      let answer!: (value: unknown) => void
+      vi.mocked(callRemote).mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      const pending = resolvePageBanner()
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(mountSpy).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      const { choice, confirmedSpaceKey } = await pending
+      expect(choice).toBe('csat')
+      await handlePageBannerRoute('csat', Date.now(), confirmedSpaceKey)
+      expect(mountSpy).toHaveBeenCalledOnce()
+
+      // The user may be writing feedback now: the warning waits for the next load.
+      answer(UNPAID)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mountSpy).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
     }

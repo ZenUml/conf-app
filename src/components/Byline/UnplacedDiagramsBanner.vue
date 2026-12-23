@@ -307,7 +307,12 @@ onMounted(async () => {
     // is genuinely undecidable from here: CsatBanner's own mount can still fail
     // (storage, bridge) and close. This notice is the one that keeps, and it
     // re-arms on the next load.
-    const { choice: higher } = await resolveHigherPriorityBanner()
+    //
+    // Each iframe sends its own paywall check. When this one gets no answer,
+    // the host may still have got "show the warning", so yield here too:
+    // otherwise the two notices could stack.
+    const { choice, paywallUnknown } = await resolveHigherPriorityBanner()
+    const higher = choice ?? (paywallUnknown ? 'paywall-unknown' : null)
     if (higher) {
       trackAnalyticsEvent('unplaced_banner_evaluated', {
         ...baseProps(),

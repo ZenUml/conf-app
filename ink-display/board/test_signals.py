@@ -12,11 +12,11 @@ import layout
 NOW = datetime(2026, 12, 4, 10, 0)
 TOP, HEIGHT = 210, 353
 
-WAITING = {"count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
+WAITING = {"schema_version": 2, "count": 3, "oldest_days": 12, "generated_at": "2026-12-04T09:00:00+11:00", "errors": 0,
            "by_source": {"jira": 1, "email": 1, "queue": 1},
-           "rows": [{"customer": "acme-widgets", "ask": "approve a first note", "days": 12, "marked": True},
-                    {"customer": "globex", "ask": "reply to the reseller", "days": 5, "marked": True},
-                    {"customer": "initech", "ask": "file an issue", "days": 1, "marked": False}]}
+           "rows": [{"customer": "acme-widgets", "ask": "approve a first note", "days": 12, "kind": "reply", "what": "A draft is ready", "marked": True},
+                    {"customer": "globex", "ask": "reply to the reseller", "days": 5, "kind": "reply", "what": "The reseller asked for a date", "marked": True},
+                    {"customer": "initech", "ask": "file an issue", "days": 1, "kind": "reply", "what": "A customer reported a defect", "marked": False}]}
 FIGMA = {"active_7d": 21, "goal": 30, "goal_date": "12-20", "checked_at": "2026-12-04T09:58+11:00",
          "daily": [{"day": f"11-{d:02d}", "active": d % 7 + 3} for d in range(21, 31)]
          + [{"day": f"12-{d:02d}", "active": d + 8} for d in range(1, 5)]}
@@ -104,15 +104,14 @@ class FontFallbackTest(unittest.TestCase):
 
 
 class CellContentTest(unittest.TestCase):
-    def test_waiting_cell_shows_count_oldest_and_two_line_rows_oldest_first(self):
+    def test_waiting_cell_shows_count_and_reply_age_oldest_first(self):
         seen = texts()
         values = [v for _, _, v in seen]
-        self.assertIn("CUSTOMERS WAITING", values)
+        self.assertIn("需要你介入的客户", values)
         self.assertIn("3", values)
-        self.assertIn("oldest 12d", values)
         names = sorted((y, v) for x, y, v in seen if v in ("acme-widgets", "globex", "initech"))
         self.assertEqual([v for _, v in names], ["acme-widgets", "globex", "initech"])
-        asks = {v: y for x, y, v in seen if v in ("approve a first note", "reply to the reseller", "file an issue")}
+        asks = {v.removeprefix("今天  "): y for _, y, v in seen if v.startswith("今天  ")}
         self.assertEqual(len(asks), 3)
         name_y = dict((v, y) for y, v in names)
         self.assertGreater(asks["approve a first note"], name_y["acme-widgets"])  # ask is on the second line
@@ -123,7 +122,7 @@ class CellContentTest(unittest.TestCase):
 
     def test_long_asks_are_cut_to_the_cell_not_to_a_shared_line(self):
         long = dict(WAITING, rows=[dict(WAITING["rows"][0], ask="approve " + "a very long ask " * 10)])
-        asks = [(x, v) for x, y, v in texts({"waiting": long}) if v.startswith("approve")]
+        asks = [(x, v) for x, y, v in texts({"waiting": long}) if v.startswith("今天  approve")]
         self.assertEqual(len(asks), 1)
         x, v = asks[0]
         self.assertTrue(v.endswith("…"))
@@ -145,9 +144,9 @@ class CellContentTest(unittest.TestCase):
                                             for i in range(8)])
         seen = texts({"waiting": many})
         names = sorted(y for x, y, v in seen if v.startswith("site-"))
-        asks = sorted(y for x, y, v in seen if v.startswith("ask-"))
+        asks = sorted(y for x, y, v in seen if v.startswith("今天  ask-"))
         self.assertGreaterEqual(min(b - a for a, b in zip(names, names[1:])), 60)
-        self.assertGreaterEqual(min(n - a for a, n in zip(asks, names[1:])), 34)  # gap from an ask to the next name
+        self.assertGreaterEqual(min(n - a for a, n in zip(asks, names[1:])), 28)  # gap from an ask to the next name
         self.assertLessEqual(asks[-1], TOP + HEIGHT - 28)  # clear of the section rule
 
     def test_marked_rows_get_a_solid_triangle(self):
@@ -160,21 +159,16 @@ class CellContentTest(unittest.TestCase):
     def test_inbox_stale_and_errors_in_the_header(self):
         old = dict(WAITING, generated_at="2026-12-02T09:00:00+11:00")  # NOW is Fri 4 Dec 10:00
         values = [v for _, _, v in texts({"waiting": old})]
-        self.assertIn("CUSTOMERS WAITING STALE", values)
+        self.assertIn("资料已过期", values)
         fresh = [v for _, _, v in texts()]
-        self.assertNotIn("!", fresh)
+        self.assertNotIn("部分资料未核实", fresh)
         errs = [v for _, _, v in texts({"waiting": dict(WAITING, errors=2)})]
-        self.assertIn("!", errs)
+        self.assertIn("部分资料未核实", errs)
 
-    def test_waiting_source_line_sits_under_the_big_number(self):
-        seen = texts()
-        line = [(x, y) for x, y, v in seen if v == "tickets 1 · email 1 · decisions 1"]
-        count = [y for x, y, v in seen if v == "3" and x < layout.DIV]
-        self.assertEqual(len(line), 1)
-        self.assertEqual(line[0][0], layout.L)
-        self.assertGreater(line[0][1], count[0])
-        first_row = min(y for x, y, v in seen if v in ("acme-widgets", "globex", "initech"))
-        self.assertLess(line[0][1], first_row - 24)
+    def test_waiting_note_and_action_follow_the_company(self):
+        line = {v: y for _, y, v in texts()}
+        self.assertLess(line["acme-widgets"], line["A draft is ready"])
+        self.assertLess(line["A draft is ready"], line["今天  approve a first note"])
 
     def test_figmamcp_is_a_daily_line_with_the_latest_value_only(self):
         seen = texts()

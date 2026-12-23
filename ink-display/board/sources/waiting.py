@@ -1,13 +1,8 @@
-"""CUSTOMERS WAITING cell: customer items waiting on the owner. Local file, read-only.
+"""Read the private Conf App owner-action feed. No source text or references enter the rendered rows.
 
-The Conf App bot writes ~/.local/share/remarkable-board/inbox/customers-waiting.json:
-{"generated_at": ISO, "items": [{"customer", "ask", "waiting_since": ISO, "source": email|jira|queue, "ref"?}],
- "errors": [...]?}. This module only reads it. Days = now - waiting_since, whole days.
-
-Marker: a row is marked when it has waited more than 48 hours. When every row qualifies, the marker would
-separate nothing, so only rows older than 7 days are marked.
-Stale: generated_at more than 26 weekday hours old (Mon-Fri, Melbourne time; weekend hours do not count).
-Customer names stay in the inbox file and the rendered PNG only.
+The producer emits schema 2 with generated_at, items (customer, what, ask, kind, waiting_since,
+source), and errors. Reply ages use whole elapsed days. Freshness is measured in Melbourne
+weekday hours so a Friday feed can remain current over the weekend.
 """
 from __future__ import annotations
 
@@ -56,20 +51,35 @@ def build(doc: dict, now: dt.datetime) -> dict:
     for item in doc.get("items") or []:
         waited = now - _aware(item["waiting_since"])
         rows.append({"customer": item.get("customer", ""), "ask": item.get("ask", ""),
+                     "what": item.get("what", ""), "kind": item.get("kind", "reply"),
                      "source": item.get("source", ""), "days": max(0, waited.days), "_wait": waited})
     rows.sort(key=lambda r: r["_wait"], reverse=True)
     limit = MARK_ALL_AFTER if rows and all(r["_wait"] > MARK_AFTER for r in rows) else MARK_AFTER
     for row in rows:
-        row["marked"] = row.pop("_wait") > limit
+        row["marked"] = row.pop("_wait") > limit and row["kind"] == "reply"
     by_source: dict[str, int] = {}
     for row in rows:
         key = row["source"] or "unknown"
         by_source[key] = by_source.get(key, 0) + 1
-    return {"count": len(rows), "oldest_days": rows[0]["days"] if rows else None, "rows": rows,
-            "by_source": by_source,
-            "generated_at": doc.get("generated_at"), "errors": len(doc.get("errors") or []),
+    errors = doc.get("errors") or []
+    return {"schema_version": doc.get("schema_version"), "count": len(rows), "oldest_days": rows[0]["days"] if rows else None, "rows": rows,
+            "by_source": by_source, "read_errors": any(error.endswith(":read") for error in errors),
+            "evidence_expired": "evidence:expired" in errors,
+            "generated_at": doc.get("generated_at"), "errors": len(errors),
             "checked_at": now.isoformat(timespec="minutes")}
 
 
 def fetch(path: Path | str = INBOX, now: dt.datetime | None = None) -> dict:
-    return build(json.loads(Path(path).read_text()), now or dt.datetime.now(MEL))
+    now = now or dt.datetime.now(MEL)
+    try:
+        doc = json.loads(Path(path).read_text())
+        if doc["schema_version"] != 2 or not isinstance(doc["items"], list):
+            raise ValueError("unsupported owner-action feed")
+        for item in doc["items"]:
+            if item["kind"] not in {"reply", "decision", "followup"} or any(
+                not isinstance(item[name], str) or not item[name].strip() for name in ("customer", "what", "ask")
+            ):
+                raise ValueError("malformed owner action")
+        return build(doc, now)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return {"unavailable": True, "checked_at": now.isoformat(timespec="minutes")}

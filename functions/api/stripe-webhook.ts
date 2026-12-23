@@ -159,9 +159,11 @@ async function renewLicense(kv: KVNamespace, invoice: StripeInvoice): Promise<Re
  * The Payment Link stamps `client_reference_id=<domain>__<spaceKey>` (see
  * useCustomerSuccessService.enterpriseBundleUrl). A Confluence subdomain can
  * only contain [a-z0-9-] (DNS), so the FIRST `__` unambiguously splits domain
- * from spaceKey even though a sanitised spaceKey may itself contain `_`
- * (personal-space `~` is replaced with `_` before stamping — those keys will
- * not match the real KV key and still need manual activation).
+ * from spaceKey even though a sanitised spaceKey may itself contain `_`.
+ * Stripe does not accept `~`, so a personal space `~abc` is stamped `_abc`.
+ * Confluence space keys never start with `_`, so a leading `_` is that `~`.
+ * A personal key with other replaced characters (`.`, `@`) cannot be restored
+ * here and still needs manual activation.
  */
 export function parseClientReference(
   ref: string | null | undefined
@@ -170,7 +172,7 @@ export function parseClientReference(
   const idx = ref.indexOf('__')
   if (idx <= 0) return null
   const domain = ref.slice(0, idx)
-  const spaceKey = ref.slice(idx + 2)
+  const spaceKey = ref.slice(idx + 2).replace(/^_/, '~')
   if (!spaceKey) return null
   if (!/^[a-z0-9-]+$/.test(domain)) return null
   return { domain, spaceKey }

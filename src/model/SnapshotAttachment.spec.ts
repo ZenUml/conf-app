@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
 import { RemoteCallError } from '@/utils/remoteCallError';
+import { ForgeRequestError } from '@/utils/forgeRequestError';
 
 const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockForgeRequest, mockTrack } = vi.hoisted(() => {
   return {
@@ -245,6 +246,40 @@ describe('uploadSnapshot', () => {
 
     expect(mockRequestConfluence.mock.calls[1][0]).toBe('/wiki/rest/api/content/page-1/child/attachment/att-5/data');
     expect(mockCallRemote).not.toHaveBeenCalled();
+  });
+
+  // #1612: getAttachmentsV2 answers a JSON error body as "no attachments"
+  // unless it is asked to throw, so a rate-limited lookup looked like a missing
+  // snapshot and the create met the existing name.
+  const lookupAnswers = (status: number) => mockGetAttachmentsV2.mockImplementation(
+    async (_pageId: string, _query: unknown, options?: { throwOnHttpError?: boolean }) => {
+      if (!options?.throwOnHttpError) return [];
+      throw new ForgeRequestError({
+        status, method: 'GET', url: '/wiki/api/v2/pages/1/attachments', contentType: 'application/json', body: '{}', nonJson: false,
+      });
+    });
+
+  it('writes nothing when the existence lookup is rate-limited', async () => {
+    lookupAnswers(429);
+    mockRequestConfluence.mockResolvedValue(ok({ results: [{ id: 'att-new-1' }] }));
+
+    const e = await uploadSnapshot('page-1', snapshot).catch((err) => err);
+
+    expect(snapshotSkipReason(e)).toBe('rate_limited');
+    expect(mockRequestConfluence).not.toHaveBeenCalled();
+    expect(mockCallRemote).not.toHaveBeenCalled();
+  });
+
+  it('still writes, as the app when the viewer is denied, after a 403 lookup', async () => {
+    lookupAnswers(403);
+    mockRequestConfluence.mockResolvedValue(denied);
+    mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-1', versionNumber: 1 });
+
+    const progress = {};
+    await uploadSnapshot('page-1', snapshot, progress);
+
+    expect(mockRequestConfluence).toHaveBeenCalledTimes(1);
+    expect(snapshotWriter(progress)).toBe('app');
   });
 
   it('writes nothing more when a same-name 400 finds this version already written', async () => {
@@ -517,6 +552,15 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     await maybeBackfillSnapshot({ hostPageId: 'page-macro-2', ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_backfill_skipped');
     expect(call![1]).toMatchObject({ macro_type: 'mermaid' });
+  });
+
+  it('records a rate-limited write (429) as a skip, not a failure (#1612)', async () => {
+    mockRequestConfluence.mockResolvedValue({ ok: false, status: 429, text: async () => 'Too Many Requests' });
+    await maybeBackfillSnapshot({ hostPageId: 'page-429', ccId: '12345', diagram, isDisplayMode: true });
+    expect(mockTrack).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
+      snapshot_skip_reason: 'rate_limited', snapshot_writer: 'user',
+    }));
+    expect(mockTrack.mock.calls.some((c) => c[0] === 'snapshot_create_failed')).toBe(false);
   });
 
   it('stamps macro_type on snapshot_created (#398)', async () => {

@@ -79,6 +79,10 @@ jobs:
     needs: select
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      # "Re-run failed jobs" keeps this job's earlier attempt, so deploy must read the
+      # name from here: its own github.run_attempt is already newer.
+      assets-artifact: render-mcp-assets-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -154,7 +158,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v6
         with:
-          name: render-mcp-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.check.outputs.assets-artifact }}
           path: workers/render-mcp/dist/assets
       - name: Verify pre-provisioned signing secret
         shell: bash

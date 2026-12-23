@@ -1,4 +1,4 @@
-import { Page, APIRequestContext, expect } from '@playwright/test';
+import { Page, APIRequestContext, APIResponse, expect } from '@playwright/test';
 import { ConfluenceEditorPage } from '../../pages/EditorPage.js';
 import { MacroPage } from '../../pages/MacroPage.js';
 import { testConfig, TIMEOUTS } from '../../config/test-config.js';
@@ -95,59 +95,62 @@ export async function publishAndVerifyMacros(
  * Creates intermediate folders as needed. Only called on prod profiles.
  */
 export async function moveToPvt(request: APIRequestContext, pageId: string): Promise<void> {
-  const { domain, spaceKey, parentPageId } = testConfig;
-  const baseUrl = `https://${domain}/wiki`;
+  const { domain, parentPageId } = testConfig;
+  const api = `https://${domain}/wiki/api/v2`;
+  const headers = { Accept: 'application/json' };
 
-  async function getJson(path: string) {
-    const r = await request.get(`${baseUrl}${path}`, { headers: { Accept: 'application/json' } });
-    return r.json();
+  async function read(response: APIResponse, what: string) {
+    if (!response.ok()) throw new Error(`${what} answered ${response.status()}`);
+    return response.json();
   }
 
+  const { spaceId } = await read(await request.get(`${api}/pages/${parentPageId}`, { headers }), 'Parent page read');
+
+  // Confluence page titles are unique in a space, so this returns 0 or 1 page.
   async function findChildByTitle(pid: string, title: string): Promise<string | null> {
-    const data = await getJson(`/rest/api/content/${pid}/child/page?title=${encodeURIComponent(title)}&limit=25`);
-    return data.results?.find((p: { title: string }) => p.title === title)?.id ?? null;
+    const data = await read(
+      await request.get(`${api}/pages?space-id=${spaceId}&title=${encodeURIComponent(title)}&status=current`, { headers }),
+      `Folder "${title}" lookup`,
+    );
+    return data.results.find((p: { parentId?: string }) => p.parentId === pid)?.id ?? null;
   }
 
-  async function createFolder(spaceId: string, pid: string, title: string): Promise<string> {
-    const r = await request.post(`${baseUrl}/api/v2/pages`, {
-      headers: { 'Content-Type': 'application/json' },
+  async function createFolder(pid: string, title: string): Promise<string> {
+    const data = await read(await request.post(`${api}/pages`, {
+      headers,
       data: { spaceId, status: 'current', title, parentId: pid, body: { representation: 'storage', value: '' } },
-    });
-    const data = await r.json();
+    }), `Folder "${title}" create`);
     return data.id;
   }
 
   async function movePage(pid: string, newParentId: string): Promise<void> {
-    const pageData = await getJson(`/rest/api/content/${pid}?expand=version,body.storage,space`);
-    await request.put(`${baseUrl}/rest/api/content/${pid}`, {
-      headers: { 'Content-Type': 'application/json' },
+    const current = await read(await request.get(`${api}/pages/${pid}?body-format=storage`, { headers }), 'Page read');
+    await read(await request.put(`${api}/pages/${pid}`, {
+      headers,
       data: {
-        type: 'page',
-        title: pageData.title,
-        ancestors: [{ id: parseInt(newParentId) }],
-        version: { number: pageData.version.number + 1 },
-        body: { storage: { value: pageData.body.storage.value, representation: 'storage' } },
+        id: pid,
+        status: 'current',
+        title: current.title,
+        spaceId,
+        parentId: newParentId,
+        version: { number: current.version.number + 1 },
+        body: { representation: 'storage', value: current.body.storage.value },
       },
-    });
+    }), 'Page move');
   }
-
-  // Get space ID from parent page
-  const parentData = await getJson(`/rest/api/content/${parentPageId}?expand=space`);
-  const spaceId = parentData.space?.id;
-  if (!spaceId) throw new Error(`Could not get space ID for space ${spaceKey}`);
 
   const now = new Date();
   const year = now.getFullYear().toString();
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   let pvtId = await findChildByTitle(parentPageId, 'PVT');
-  if (!pvtId) pvtId = await createFolder(spaceId, parentPageId, 'PVT');
+  if (!pvtId) pvtId = await createFolder(parentPageId, 'PVT');
 
   let yearId = await findChildByTitle(pvtId, year);
-  if (!yearId) yearId = await createFolder(spaceId, pvtId, year);
+  if (!yearId) yearId = await createFolder(pvtId, year);
 
   let monthId = await findChildByTitle(yearId, month);
-  if (!monthId) monthId = await createFolder(spaceId, yearId, month);
+  if (!monthId) monthId = await createFolder(yearId, month);
 
   await movePage(pageId, monthId);
   console.log(`  ✓ Page ${pageId} moved to PVT/${year}/${month}`);

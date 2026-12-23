@@ -1762,6 +1762,13 @@ export type AnalyticsProperties = {
   // the re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
   skipped_duplicate?: boolean;
+  // HTTP status of an attachment lookup made while writing the PNG backup or the
+  // JSON source snapshot: 200 or the error status after a create met an existing
+  // name (server or browser), and the error status when the snapshot's first
+  // lookup failed. Absent when no such lookup ran or it got no response. On
+  // attachment_upload_async_succeeded / _failed, attachment_upload_succeeded /
+  // _failed / _rate_limited and snapshot_create_failed.
+  lookup_http_status?: number;
   // Low-cardinality Confluence exception class parsed out of the error
   // envelope — PermissionException / NotFoundException / BadRequestException.
   // The raw `error_message` is capped at 200 chars and the envelope prefix
@@ -1983,6 +1990,13 @@ export type AnalyticsProperties = {
   used_asuser_fallback?: true;
   fallback_http_status?: number;
   fallback_error_name?: string;
+  /** Missing-PNG probe: the same file found trashed/archived, 'none', or the probe's HTTP failure. */
+  attachment_other_status?: string;
+  /** Missing-PNG probe: current attachments on the page (first 250), and how many are the app's. */
+  page_attachment_count?: number;
+  page_zenuml_attachment_count?: number;
+  page_attachment_count_capped?: boolean;
+  page_attachment_probe_http_status?: number;
 
   // Agent Link MCP (functions/agent-link/).
   /** The MCP client declared the UI extension capability. */

@@ -1,8 +1,8 @@
 // Renders one description through the real OpenAPI and AsyncAPI renderers and
 // pins what their DOMPurify copies keep and remove. A dependency bump that
 // drops author content, or lets removed markup through, fails here.
-import { describe, expect, it, vi } from 'vitest';
-import React from 'react';
+import { describe, expect, it } from 'vitest';
+import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // The fence has no highlighted language on purpose: swagger-ui's highlighter
@@ -48,14 +48,21 @@ Text with **bold**, *italic*, ~~struck~~ and \`inline code\`.
 <custom-tag>custom text</custom-tag>
 `;
 
-/** Until `find` returns something; both renderers draw asynchronously. */
+/**
+ * Until `find` returns something; both renderers draw asynchronously.
+ *
+ * All rendering here runs inside act(), which flushes React's work itself. Outside
+ * act() React hands it to its scheduler, which keeps the setImmediate it saw when it
+ * was loaded. Workers are shared, so a spec that ran earlier may have loaded it
+ * under fake timers, and then nothing is ever drawn.
+ */
 async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
   const deadline = Date.now() + 15_000;
   for (;;) {
     const found = find();
     if (found) return found;
     if (Date.now() > deadline) throw new Error('renderer drew nothing');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   }
 }
 
@@ -70,17 +77,20 @@ async function openApi(spec: object, options: object = {}): Promise<HTMLElement>
   // with a DOMPurify baked in, which the lockfile does not control.
   const { default: SwaggerUI } = await import('../../../node_modules/swagger-ui/dist/swagger-ui-es-bundle-core.js' as string);
   const host = mount();
-  SwaggerUI({
-    domNode: host, spec, presets: [SwaggerUI.presets.apis], validatorUrl: null,
-    docExpansion: 'full', defaultModelsExpandDepth: 5, defaultModelExpandDepth: 5, ...options,
+  await act(async () => {
+    SwaggerUI({
+      domNode: host, spec, presets: [SwaggerUI.presets.apis], validatorUrl: null,
+      docExpansion: 'full', defaultModelsExpandDepth: 5, defaultModelExpandDepth: 5, ...options,
+    });
   });
   return host;
 }
 
-// The first test in each block also loads its renderer.
-vi.setConfig({ testTimeout: 30_000 });
+// The first test in each block also loads its renderer. Not vi.setConfig(): it only
+// takes effect in the first spec file a shared worker runs.
+const SLOW_LOAD = { timeout: 30_000 };
 
-describe('OpenAPI viewer', () => {
+describe('OpenAPI viewer', SLOW_LOAD, () => {
   // OpenAPI 3 and Swagger 2 descriptions go through different Markdown components.
   it('keeps the author content of an OpenAPI 3 description', async () => {
     const host = await openApi({ openapi: '3.0.3', info: { title: 'T', version: '1', description: DESCRIPTION }, paths: {} });
@@ -213,13 +223,15 @@ describe('OpenAPI viewer', () => {
   });
 });
 
-describe('AsyncAPI viewer', () => {
+describe('AsyncAPI viewer', SLOW_LOAD, () => {
   it('keeps the author content of a description', async () => {
     const { default: AsyncApiViewer } = await import('./AsyncApiViewer/AsyncApiViewer');
     const host = mount();
-    createRoot(host).render(React.createElement(AsyncApiViewer, { spec: JSON.stringify({
-      asyncapi: '2.6.0', info: { title: 'T', version: '1', description: DESCRIPTION }, channels: {},
-    }) }));
+    await act(async () => {
+      createRoot(host).render(React.createElement(AsyncApiViewer, { spec: JSON.stringify({
+        asyncapi: '2.6.0', info: { title: 'T', version: '1', description: DESCRIPTION }, channels: {},
+      }) }));
+    });
     const markdown = await waitFor(() => host.querySelector('.prose'));
     expect(markdown.innerHTML).toMatchInlineSnapshot(`
       "<h1 id="heading">Heading</h1>

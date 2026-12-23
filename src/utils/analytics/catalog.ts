@@ -1759,6 +1759,10 @@ export type AnalyticsEventName =
   // per-site cooldown. Properties: page_id, custom_content_id,
   // attachment_name, http_status, failed_request, retry_after_source,
   // retry_after_s, cooldown_ms.
+  // Also the JSON source snapshot, only when its lookup got the 429
+  // (attachment_name ends in .json; lookup_http_status 429). Those rows carry
+  // the snapshot_* properties instead of failed_request and the cooldown ones:
+  // the snapshot does not start a cooldown.
   | "attachment_upload_rate_limited"
   // A view-time backfill skipped without sending any request because this
   // site's rate-limit cooldown is still running. Properties: page_id,

@@ -1,8 +1,9 @@
 """Read-only EC2 inventory and Spot quotes, with separately dated billing observations.
 
 The amp-runner profile owns this board's AWS account and may read Cost Explorer
-(ce:GetCostAndUsage only). Absent billing observations are unknown, never zero. Console credits and
-official On-Demand quotes live outside Git, with their original observation timestamps.
+(ce:GetCostAndUsage only). Absent billing observations are unknown, never zero. Console credits
+live outside Git, with their original observation timestamp. On-Demand prices come from the public files
+behind the AWS EC2 pricing page: the profile may not call the Pricing API.
 Only CI runners (a conf-ci-pool or diagramly-ci-pool tag key) are listed; running ones show uptime from LaunchTime.
 Up to MAX_SERVERS runners are returned, running first; the footer counts shown of total.
 """
@@ -10,10 +11,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import gzip
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import urllib.parse
+import urllib.request
 from zoneinfo import ZoneInfo
 
 from .gcp import duration, money, money_total
@@ -22,6 +26,11 @@ HOME = Path.home() / ".local/share/remarkable-board"
 PROFILE = "amp-runner"
 MELBOURNE = ZoneInfo("Australia/Melbourne")
 COST_SECONDS = 3600
+PRICE_HOST = "https://b0.p.awsstatic.com"
+LOCATIONS = "/locations/1.0/aws/current/locations.json"
+ON_DEMAND = "/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/{}/Linux/index.json"
+PRICE_SECONDS = 86400
+PRICE_KEEP_SECONDS = 7 * 86400  # when reads fail, an older price is unknown
 POOL_TAGS = {"conf-ci-pool", "diagramly-ci-pool"}  # CI runners; other instances stay off the board
 MAX_SERVERS = 10  # rows the board draws (layout.MAX_SERVER_ROWS); running runners sort first
 
@@ -42,6 +51,37 @@ def snapshot(path):
         return data
     except (OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def get_json(path):
+    with urllib.request.urlopen(PRICE_HOST + path, timeout=10) as response:
+        body = response.read()  # gzip even when the request does not ask for it
+    return json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
+
+
+def on_demand_rates(get, home, region, now):
+    """{instance type: USD per hour} for shared Linux On-Demand servers in one region, read once a day.
+
+    One file (about 60 KB) lists every type in the region, so a new type needs no new read."""
+    path = home / f"cache/aws-on-demand-{region}.json"
+    cached = snapshot(path)
+    age = (now - datetime.fromisoformat(cached["checked_at"])).total_seconds() if cached else -1
+    if 0 <= age < PRICE_SECONDS:
+        return cached["rates"]
+    try:
+        name = next(n for n, v in get(LOCATIONS).items() if v["code"] == region and v["type"] == "AWS Region")
+        prices = get(ON_DEMAND.format(urllib.parse.quote(name)))
+        if prices["manifest"]["currencyCode"] != "USD":
+            raise ValueError("price file is not in USD")
+        rates = {p["Instance Type"]: float(p["price"]) for p in prices["regions"][name].values()
+                 if p["Operating System"] == "Linux" and p["Pre Installed S/W"] == "NA" and float(p["price"]) > 0}
+        if not rates:
+            raise ValueError("price file is empty")
+    except Exception:  # an undocumented file: no failure of it may hide the inventory
+        return cached["rates"] if 0 <= age < PRICE_KEEP_SECONDS else {}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"checked_at": now.isoformat(), "rates": rates}))
+    return rates
 
 
 def cost_rows(runner, start, end, granularity):
@@ -124,12 +164,9 @@ def cached_costs(runner, home, now):
     return live or cached or None
 
 
-def fetch(runner=run, home=HOME, now=None):
+def fetch(runner=run, home=HOME, now=None, get=get_json):
     now = now or datetime.now().astimezone()
     regions = runner("ec2", "describe-regions", "--region", "us-east-1")["Regions"]
-    quotes = snapshot(home / "aws-prices.json")
-    if quotes and not 0 <= (now - datetime.fromisoformat(quotes["checked_at"])).total_seconds() <= 86400:
-        quotes = {}
 
     def inventory(region):
         region = region["RegionName"]
@@ -141,12 +178,15 @@ def fetch(runner=run, home=HOME, now=None):
             return []
         volumes = runner("ec2", "describe-volumes", "--region", region)["Volumes"]
         sizes = {v["VolumeId"]: v["Size"] for v in volumes}
-        rows = []
+        rows, on_demand = [], None
         for item in instances:
             state = item["State"]["Name"]
-            spot = item.get("InstanceLifecycle") == "spot"
+            lifecycle = item.get("InstanceLifecycle")  # absent for On-Demand
+            spot = lifecycle == "spot"
             rate = None
-            if spot:
+            if item.get("PlatformDetails") != "Linux/UNIX" or item["Placement"].get("Tenancy") != "default":
+                pass  # both price sources below are for shared Linux servers
+            elif spot:
                 try:
                     history = runner("ec2", "describe-spot-price-history", "--region", region,
                                      "--instance-types", item["InstanceType"], "--product-descriptions", "Linux/UNIX",
@@ -157,8 +197,10 @@ def fetch(runner=run, home=HOME, now=None):
                         rate = float(points[0]["SpotPrice"])
                 except subprocess.SubprocessError:
                     pass  # inventory is still useful without a quote
-            else:
-                rate = quotes.get("rates", {}).get(f"{region}/{item['InstanceType']}")
+            elif lifecycle is None:
+                if on_demand is None:
+                    on_demand = on_demand_rates(get, home, region, now)
+                rate = on_demand.get(item["InstanceType"])
             disks = [m["Ebs"]["VolumeId"] for m in item.get("BlockDeviceMappings", []) if "Ebs" in m]
             disk = f"{sum(sizes[v] for v in disks)} GB" if disks and all(v in sizes for v in disks) else "—"
             name = next((t["Value"] for t in item.get("Tags", []) if t["Key"] == "Name"), item["InstanceId"])

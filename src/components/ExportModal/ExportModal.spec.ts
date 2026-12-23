@@ -179,7 +179,7 @@ describe('ExportModal — preview background', () => {
   async function openPreview(markup: string) {
     const node = document.createElement('div');
     node.innerHTML = markup;
-    document.body.append(node);
+    document.body.appendChild(node);
     const wrapper = mount(ExportModal, {
       props: { visible: true, diagramTitle: 'Demo', captureNodeGetter: () => node },
       attachTo: document.body,

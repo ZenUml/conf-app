@@ -1,0 +1,85 @@
+test
+Building v2026.12.230024-full (b37bca0d3) on MrCoder/core-4-15-3-upgrade
+[vite] VITE_MIXPANEL_TOKEN is empty — analytics events will be dropped. Set the env var or populate .env.mixpanel.
+
+ RUN  v3.2.7 <repo>
+      Running tests with seed "1798006386854"
+
+ ❯ src/utils/sequence/parser.malformed.spec.ts (5 tests | 5 failed) 3566ms
+   × ZenUML parser on half-typed source > returns a syntax error for "<< A{newnew" instead of running out of memory 718ms
+     → expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+   × ZenUML parser on half-typed source > returns a syntax error for "<<.m{).n" instead of running out of memory 695ms
+     → expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+   × ZenUML parser on half-typed source > returns a syntax error for "B<< x{ x@Actor" instead of running out of memory 721ms
+     → expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+   × ZenUML parser on half-typed source > returns a syntax error for "= <<x{ B\n A ] -->" instead of running out of memory 692ms
+     → expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+   × ZenUML parser on half-typed source > returns a syntax error for "}->-->g<<B{>>Aif" instead of running out of memory 736ms
+     → expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+stderr | src/components/Viewer/VersionDiagram.zenumlCore.spec.ts > VersionDiagram with the real ZenUML renderer > shows the title of a ref frame, not its source
+Error: Could not parse CSS stylesheet
+
+stderr | src/components/Viewer/VersionDiagram.zenumlCore.spec.ts > VersionDiagram with the real ZenUML renderer > shows the title of a ref frame, not its source
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+
+ ❯ src/components/Viewer/VersionDiagram.zenumlCore.spec.ts (1 test | 1 failed) 159ms
+   × VersionDiagram with the real ZenUML renderer > shows the title of a ref frame, not its source 150ms
+     → expected [ 'A', 'B', 'hi', '1', '2', …(2) ] to include 'Login flow'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/Viewer/VersionDiagram.zenumlCore.spec.ts > VersionDiagram with the real ZenUML renderer > shows the title of a ref frame, not its source
+AssertionError: expected [ 'A', 'B', 'hi', '1', '2', …(2) ] to include 'Login flow'
+ ❯ src/components/Viewer/VersionDiagram.zenumlCore.spec.ts:17:19
+     15|     const texts = [...new DOMParser().parseFromString(svg, 'image/svg+…
+     16|       .map((text) => text.textContent?.trim())
+     17|     expect(texts).toContain('Login flow')
+       |                   ^
+     18|     expect(texts.join('\n')).not.toMatch(/ref\s*\(/)
+     19|     wrapper.unmount()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  src/utils/sequence/parser.malformed.spec.ts > ZenUML parser on half-typed source > returns a syntax error for "<< A{newnew" instead of running out of memory
+ FAIL  src/utils/sequence/parser.malformed.spec.ts > ZenUML parser on half-typed source > returns a syntax error for "<<.m{).n" instead of running out of memory
+ FAIL  src/utils/sequence/parser.malformed.spec.ts > ZenUML parser on half-typed source > returns a syntax error for "B<< x{ x@Actor" instead of running out of memory
+ FAIL  src/utils/sequence/parser.malformed.spec.ts > ZenUML parser on half-typed source > returns a syntax error for "= <<x{ B\n A ] -->" instead of running out of memory
+ FAIL  src/utils/sequence/parser.malformed.spec.ts > ZenUML parser on half-typed source > returns a syntax error for "}->-->g<<B{>>Aif" instead of running out of memory
+AssertionError: expected { status: null, …(2) } to deeply equal { status: +0, signal: null, …(1) }
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[32m-   "signal": null,[39m
+[32m-   "status": 0,[39m
+[32m-   "stdout": "false",[39m
+[31m+   "signal": "SIGABRT",[39m
+[31m+   "status": null,[39m
+[31m+   "stdout": "",[39m
+[2m  }[22m
+
+ ❯ src/utils/sequence/parser.malformed.spec.ts:27:32
+     25| describe('ZenUML parser on half-typed source', () => {
+     26|   it.each(HALF_TYPED)('returns a syntax error for %j instead of runnin…
+     27|     expect(parseInChild(code)).toEqual({ status: 0, signal: null, stdo…
+       |                                ^
+     28|   }, 30_000);
+     29| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  6 failed (6)
+   Start at  17:13:06
+   Duration  4.69s (transform 305ms, setup 209ms, collect 198ms, tests 3.73s, environment 332ms, prepare 69ms)
+

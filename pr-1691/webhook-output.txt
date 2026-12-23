@@ -1,0 +1,14 @@
+client_reference_id : whimet6___712020888717c7f03842dab149754163a710ba
+real space key      : ~712020888717c7f03842dab149754163a710ba
+
+BEFORE (c38990abc main)
+  webhook response  : 200 {"received":true,"cloudId":"local-cloud-id","spaceKey":"_712020888717c7f03842dab149754163a710ba"}
+  key written       : license:local-cloud-id:_712020888717c7f03842dab149754163a710ba
+  key Lite reads    : license:local-cloud-id:~712020888717c7f03842dab149754163a710ba
+  licence found     : NO, limit stays
+
+AFTER (f6d3a1188 PR #1691)
+  webhook response  : 200 {"received":true,"cloudId":"local-cloud-id","spaceKey":"~712020888717c7f03842dab149754163a710ba"}
+  key written       : license:local-cloud-id:~712020888717c7f03842dab149754163a710ba
+  key Lite reads    : license:local-cloud-id:~712020888717c7f03842dab149754163a710ba
+  licence found     : YES, limit lifted

@@ -65,14 +65,14 @@ function mount(): HTMLElement {
   return host;
 }
 
-async function openApi(spec: object): Promise<HTMLElement> {
+async function openApi(spec: object, options: object = {}): Promise<HTMLElement> {
   // The file the app's build resolves. Node's own condition picks a bundle
   // with a DOMPurify baked in, which the lockfile does not control.
   const { default: SwaggerUI } = await import('../../../node_modules/swagger-ui/dist/swagger-ui-es-bundle-core.js' as string);
   const host = mount();
   SwaggerUI({
     domNode: host, spec, presets: [SwaggerUI.presets.apis], validatorUrl: null,
-    docExpansion: 'full', defaultModelsExpandDepth: 5, defaultModelExpandDepth: 5,
+    docExpansion: 'full', defaultModelsExpandDepth: 5, defaultModelExpandDepth: 5, ...options,
   });
   return host;
 }
@@ -194,6 +194,22 @@ describe('OpenAPI viewer', () => {
       }No links  Schemas Car  ",
       }
     `);
+  });
+
+  // immutable 3.8.3 and later leave these keys out of toJS(), so the reader would not
+  // see the field and would get no hint. This keeps the lockfile on 3.8.2.
+  it.each(['2.0', '3.0.3', '3.1.0'])('shows a field and a schema named constructor (%s)', async (version) => {
+    const schema = { type: 'object', properties: { constructor: { type: 'string', description: 'Team that built the car' } } };
+    const schemas = { constructor: { type: 'object', title: 'ConstructorSchema', properties: { name: { type: 'string' } } } };
+    const info = { title: 'T', version: '1' };
+    const host = await openApi(version === '2.0'
+      ? { swagger: version, info, definitions: schemas, paths: { '/cars': { get: {
+        produces: ['application/json'], responses: { 200: { description: 'OK', schema } } } } } }
+      : { openapi: version, info, components: { schemas }, paths: { '/cars': { get: {
+        responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } } } } },
+    { defaultModelRendering: 'model' });
+    await waitFor(() => (host.textContent?.includes('Team that built the car') ? host : null));
+    await waitFor(() => (host.textContent?.includes('ConstructorSchema') ? host : null));
   });
 });
 

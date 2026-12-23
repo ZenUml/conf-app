@@ -18,18 +18,22 @@ interface StripeCheckoutSession {
 }
 
 // Fields as the account's API version (2018-11-08) sends them. Versions from
-// 2025-03-31 move `subscription` and the line `type` under `parent`.
+// 2025-03-31 move `subscription` and the line `type` under `parent`, and remove `plan`.
 interface StripeInvoice {
   id: string
   billing_reason: string | null
   subscription: string | null
   customer_email?: string | null
-  lines: { data: Array<{ type: string; period: { end: number } }> }
+  lines: { data: Array<{ type: string; plan: { product: string } | null; period: { end: number } }> }
 }
 
 type StripeEvent =
   | { type: 'checkout.session.completed'; data: { object: StripeCheckoutSession } }
   | { type: 'invoice.paid'; data: { object: StripeInvoice } }
+
+// The products sold as ZenUML Enterprise Bundle. The Stripe account also renews
+// subscriptions to other products, and sends those invoices here too.
+const BUNDLE_PRODUCTS = ['prod_TDjzue6phNbdFn', 'prod_TWKQKxY0dAwFWG']
 
 const DAY_MS = 24 * 60 * 60 * 1000
 // Stripe charges a renewal about an hour after the new year starts, or up to
@@ -217,7 +221,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
 
   // The first invoice (`subscription_create`) is left to checkout.session.completed,
   // which knows the site and the space.
-  if (event.type === 'invoice.paid' && event.data.object.billing_reason === 'subscription_cycle') {
+  if (
+    event.type === 'invoice.paid' &&
+    event.data.object.billing_reason === 'subscription_cycle' &&
+    event.data.object.lines.data.some((line) => line.plan && BUNDLE_PRODUCTS.includes(line.plan.product))
+  ) {
     try {
       return await renewLicense(env.SPACE_LICENSE_KV, event.data.object)
     } catch (error) {

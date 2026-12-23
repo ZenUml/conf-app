@@ -8,6 +8,7 @@ vi.mock('../utils/sentry', () => ({ captureError: vi.fn() }))
 const SECRET = 'whsec_test_secret'
 const SUB = 'sub_bundle1'
 const KEY = 'license:cloud-1:ENG'
+const BUNDLE_PRODUCT = 'prod_TDjzue6phNbdFn'
 const DAY = 24 * 60 * 60 * 1000
 const seconds = (iso: string) => Date.parse(iso) / 1000
 
@@ -44,7 +45,7 @@ async function deliver(kv: ReturnType<typeof makeKV>, type: string, object: unkn
 
 // Invoice as API version 2018-11-08 sends it. `period_end` on the invoice looks
 // back one period; the paid year is on the subscription line.
-function renewalInvoice(paidFrom: string, paidTo: string, overrides: Record<string, unknown> = {}) {
+function renewalInvoice(paidFrom: string, paidTo: string, overrides: Record<string, unknown> = {}, product = BUNDLE_PRODUCT) {
   return {
     id: 'in_1',
     object: 'invoice',
@@ -55,8 +56,8 @@ function renewalInvoice(paidFrom: string, paidTo: string, overrides: Record<stri
     period_end: seconds(paidFrom),
     lines: {
       data: [
-        { type: 'invoiceitem', period: { start: seconds(paidFrom), end: seconds(paidFrom) } },
-        { type: 'subscription', period: { start: seconds(paidFrom), end: seconds(paidTo) } },
+        { type: 'invoiceitem', plan: null, period: { start: seconds(paidFrom), end: seconds(paidFrom) } },
+        { type: 'subscription', plan: { product }, period: { start: seconds(paidFrom), end: seconds(paidTo) } },
       ],
     },
     ...overrides,
@@ -168,6 +169,23 @@ describe('stripe-webhook: yearly Bundle renewal', () => {
     const res = await deliver(kv, type, renewalInvoice('2027-12-23T00:00:00Z', '2028-12-23T00:00:00Z', overrides))
     expect(await res.json()).toEqual({ received: true, action: 'ignored' })
     expect(kv.put).not.toHaveBeenCalled()
+  })
+
+  it('renews a licence bought as the second Bundle product', async () => {
+    const kv = makeKV({ [KEY]: licence() })
+    await deliver(kv, 'invoice.paid', renewalInvoice('2027-12-23T00:00:00Z', '2028-12-23T00:00:00Z', {}, 'prod_TWKQKxY0dAwFWG'))
+    expect(kv.read(KEY).expiresAt).toBe('2028-12-26T00:00:00.000Z')
+  })
+
+  it('ignores a renewal of another product without reading the licences or reporting it', async () => {
+    const { captureError } = await import('../utils/sentry')
+    const kv = makeKV({ [KEY]: licence() })
+    const res = await deliver(kv, 'invoice.paid',
+      renewalInvoice('2027-12-23T00:00:00Z', '2028-12-23T00:00:00Z', { subscription: 'sub_other' }, 'prod_other'))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ received: true, action: 'ignored' })
+    expect(kv.list).not.toHaveBeenCalled()
+    expect(captureError).not.toHaveBeenCalled()
   })
 
   it('accepts a renewal of a subscription that has no licence, writes nothing and reports it', async () => {

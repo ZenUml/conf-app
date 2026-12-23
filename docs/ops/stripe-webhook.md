@@ -17,7 +17,7 @@ Test and Live webhooks are separate:
 
 **Required events:** `checkout.session.completed` and `invoice.paid`. Without `invoice.paid`, a customer is charged for the second year and the license still expires.
 
-**API version:** the endpoint must stay on a version before `2025-03-31.basil` (the account uses `2018-11-08`). Later versions move `invoice.subscription` and the line `type` under `parent`, and the handler does not read them there.
+**API version:** the endpoint must stay on a version before `2025-03-31.basil` (the account uses `2018-11-08`). Later versions move `invoice.subscription` and the line `type` under `parent` and remove the line's `plan`, and the handler reads the old places.
 
 The Stripe Checkout session must include `cloudId` and `spaceKey` in `session.metadata` — without them the webhook returns `400 missing_metadata` and no license is activated.
 
@@ -34,7 +34,10 @@ The license keeps the Stripe subscription id (`sub_…`) in `paymentReference`. 
 | Renewal charge fails | No change; the license ends 3 days after the paid year. If a retry succeeds later, `invoice.paid` reopens it |
 | Subscription cancelled | No change: the paid year runs out |
 | Refund | No change. To close the space, cancel the subscription and call `DELETE /api/space-license` |
-| Renewal of a subscription with no license | `200 no_matching_license`, nothing written, reported to Sentry |
+| Renewal of a Bundle subscription with no license | `200 no_matching_license`, nothing written, reported to Sentry |
+| Renewal of another product in the same Stripe account | `200 ignored`: licenses are not read, nothing is reported |
+
+A renewal counts as a Bundle when an invoice line's `plan.product` is in `BUNDLE_PRODUCTS` (`functions/api/stripe-webhook.ts`). **When you sell the Bundle under a new Stripe product, add its id there**, or its renewals are ignored and the license expires. The list holds live-mode products only. Test mode has no Bundle product yet, so a test-mode renewal is ignored.
 
 The 3 days cover the time between the start of a new year and its charge (about an hour, or up to 72 hours when an endpoint fails) and the extra day of a leap year.
 

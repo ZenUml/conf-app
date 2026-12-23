@@ -267,11 +267,10 @@ describe('dry run', () => {
     const before = JSON.stringify([pages, contents]);
     await runConversionTick();
     expect(JSON.stringify([pages, contents])).toBe(before);
-    const { dryRun: _dry, ...planned } = lastStats();
+    const planned = lastStats();
     job = { ...job, dryRun: false };
     await runConversionTick();
-    const { dryRun: _real, ...actual } = lastStats();
-    expect(planned).toEqual(actual);
+    expect(planned).toEqual({ ...lastStats(), dryRun: true });
     expect(planned).toMatchObject({ macrosConverted: 1, macrosSkippedUnknownKey: 1, macrosSkippedBodyMissing: 1, pagesSkippedUnpublishedEdits: 1 });
   });
 });

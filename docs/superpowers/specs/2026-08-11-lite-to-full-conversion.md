@@ -33,9 +33,9 @@ tools/lite2full/enqueue.py            vendor admin, local. wrangler d1 insert ->
         │
         ▼
 ConversionJob (D1, migration 0016)    queued → claimed → done | failed
-        ▲ claim/report                          ▲ bodies
-        │                                       │
-functions/conversion/{claim,bodies,report}.ts   FIT-authed (middleware), Full-app-only allowlist
+        ▲ claim/report
+        │
+functions/conversion/{claim,report}.ts          FIT-authed (middleware), Full-app-only allowlist
         ▲ invokeRemote (FIT carries install identity)
         │
 src/lite-full-conversion.ts           Full app scheduledTrigger (hourly)
@@ -48,9 +48,12 @@ Token model: same as `macro-count-snapshot.ts` — the scheduled function holds 
 Confluence and `invokeRemote` for our backend; the backend never mints tokens and identifies the
 tenant from the FIT, never from the request body.
 
-Bodies come from the D1 `CustomContent`/`CustomContentVersion` mirror (37,807 Lite rows, live),
-not from cross-app Confluence reads — custom-content types are app-namespaced and cross-app
-readability is unverified; the mirror sidesteps the question.
+Diagram bodies are read from Confluence by the Full app, at their current version (changed
+2026-12-23; before, they came from the D1 mirror). An app can read another app's custom content on
+the same site: measured `asApp` for the list endpoint
+([probe, 2026-12-08](2026-12-07-sample-page-new-install-design.md)), and by id as the signed-in user
+from inside a Full iframe on 2026-12-23. By id with `asApp` is not measured yet. The mirror is best
+effort, so it could be missing or behind.
 
 ## ADF rewrite (verified against a live capture)
 
@@ -102,7 +105,11 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 - `dryRun` jobs walk everything and report the per-page plan without creating content or
   updating pages.
 - Idempotence: a page whose ZenUML extension nodes are already Full-keyed contributes zero
-  rewrites; re-running a job is safe.
+  rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
+  copy on the page whose body is identical, so a failed attempt is not duplicated.
+- Unpublished edits: a page whose draft differs from the published page in title or body is skipped
+  and counted, checked before the first write and again just before publishing. The gap between that
+  last check and the publish cannot be closed; agree a no-edit window with the customer.
 - The claim endpoint only hands a job to the Full app (`appId` allowlist from the verified FIT)
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for

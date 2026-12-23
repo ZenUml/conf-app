@@ -207,6 +207,7 @@ export async function handleReport(
       failureStage?: unknown;
       stats?: unknown;
       pageIds?: unknown;
+      pageResults?: unknown;
     } | null;
     const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
     const status = typeof body?.status === 'string' ? body.status : '';
@@ -217,6 +218,10 @@ export async function handleReport(
     const pageIds = body?.pageIds;
     if (pageIds !== undefined && !(Array.isArray(pageIds) && pageIds.every(isConfluenceId))) {
       throw new HttpError(400, 'pageIds must be Confluence ids');
+    }
+    const pageResults = body?.pageResults ?? [];
+    if (!(Array.isArray(pageResults) && pageResults.every(isPageResult))) {
+      throw new HttpError(400, 'pageResults must hold ids, outcomes and versions only');
     }
     const pagesProcessed =
       typeof (body as { pagesProcessed?: unknown })?.pagesProcessed === 'number'
@@ -229,11 +234,11 @@ export async function handleReport(
     // Counts accumulate across batches: a job's final statsJson must describe
     // the whole migration, not just its last tick.
     const prior = await env.DB.prepare(
-      `SELECT statsJson, pageOffset FROM ConversionJob
+      `SELECT statsJson, pageOffset, pageResults FROM ConversionJob
         WHERE id = ?1 AND cloudId = ?2 AND status = 'claimed'`,
     )
       .bind(jobId, context.cloudId)
-      .first<{ statsJson: string | null; pageOffset: number }>();
+      .first<{ statsJson: string | null; pageOffset: number; pageResults: string | null }>();
     if (!prior) throw new HttpError(409, 'Job is not claimed for this installation');
     const merged = mergeStats(prior.statsJson, stats);
 
@@ -252,7 +257,8 @@ export async function handleReport(
               failureStage = ?5,
               claimedAt = ?7,
               pageOffset = ?8,
-              pageIds = COALESCE(pageIds, ?9)
+              pageIds = COALESCE(pageIds, ?9),
+              pageResults = ?10
         WHERE id = ?1 AND cloudId = ?6 AND status = 'claimed'`,
     )
       .bind(
@@ -265,6 +271,7 @@ export async function handleReport(
         requeue ? null : new Date().toISOString(),
         (prior.pageOffset ?? 0) + pagesProcessed,
         pageIds ? JSON.stringify(pageIds) : null,
+        JSON.stringify([...JSON.parse(prior.pageResults ?? '[]'), ...pageResults]),
       )
       .run();
     if (!updated.meta || updated.meta.changes === 0) {
@@ -343,6 +350,15 @@ export function conversionStatsProps(stats: Record<string, number | boolean>): R
     ...(typeof stats.macrosSkippedConnectFormat === 'number' && { convert_macros_skipped_connect_format: stats.macrosSkippedConnectFormat }),
     ...(typeof stats.dryRun === 'boolean' && { convert_dry_run: stats.dryRun }),
   };
+}
+
+/** [pageId, outcome, versionBefore, versionAfter]. Anything else could carry customer content. */
+function isPageResult(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length !== 4) return false;
+  const [pageId, outcome, ...versions] = value;
+  return isConfluenceId(pageId)
+    && typeof outcome === 'string' && /^pages[A-Za-z]{1,40}$/.test(outcome)
+    && versions.every((v) => v === null || Number.isInteger(v));
 }
 
 /** Counts only — the report path must never persist content, titles, or raw errors. */

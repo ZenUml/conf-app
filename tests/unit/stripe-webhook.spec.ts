@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { onRequest, parseClientReference } from '../../functions/api/stripe-webhook'
+import { licenseKey } from '../../functions/api/space-license'
+import { enterpriseBundleCheckout } from '../../src/utils/paywall/enterpriseBundleCheckout'
 
 // Inline the activation logic to test it independently of the PagesFunction wrapper
 async function activateLicense(
@@ -203,6 +205,29 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     expect(body.spaceKey).toBe('ENG')
     expect(global.fetch).toHaveBeenCalledWith('https://example-tenant.atlassian.net/_edge/tenant_info')
     expect(JSON.parse(kv.store['license:cloud-resolved:ENG'])).toMatchObject({ status: 'active' })
+  })
+
+  it('activates a personal space under the key /api/space-status reads', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ cloudId: 'cloud-resolved' }), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const kv = makeKV()
+    const { clientReferenceId } = enterpriseBundleCheckout('example-tenant', '~712020abc', { surface: 'plan_usage' })
+    const request = await makeRequest({
+      id: 'cs_test_personal',
+      customer_email: 'buyer@example.com',
+      metadata: {},
+      client_reference_id: clientReferenceId,
+    })
+
+    const response = await onRequest({
+      request,
+      env: { STRIPE_WEBHOOK_SECRET: SECRET, SPACE_LICENSE_KV: kv as unknown as KVNamespace },
+    } as any)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(kv.store)).toContain(licenseKey('cloud-resolved', '~712020abc'))
   })
 
   it('returns 500 (not 400) when tenant_info resolution fails, so Stripe retries the event', async () => {

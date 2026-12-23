@@ -85,8 +85,8 @@ A later change can fill in `cloudId` from both sources; this tool then deletes t
 
 The Diagramly.ai database keeps the source of each AI repair in `Job.input.diagramCode`, and the result in `Job.output`. conf-app sends the cloudId as `x-team-id` and the Atlassian account ID as `x-external-id`, so the site is known when the job is created.
 
-To delete them, in the Diagramly.ai repository:
+This tool does not delete them yet. The agreed next step, once the endpoint is live:
 
-1. Find the team: `Team.externalId` is the cloudId, and `Job.input.teamId` is `Team.id`.
-2. Take the users of that team from `TeamMembership`, then their jobs through the index on `Job.userId`, and keep those with this `teamId` in `input`. One person can use several sites, so do not delete by user alone.
-3. Offer it as an endpoint that takes one cloudId and deletes in batches, or give jobs from Confluence a fixed lifetime well below 90 days. The second needs no connection between the two systems and also covers jobs without a team.
+- Diagramly.ai provides a server endpoint that takes one cloudId and deletes that site's AI repair jobs. The daily run then calls it for each due site.
+- It covers jobs from 2026-08-07 on; older jobs do not record the site. Diagramly.ai deletes those with its own 90-day cleanup.
+- It does not delete diagrams that a customer saved in Diagramly.ai.

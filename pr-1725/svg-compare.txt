@@ -1,0 +1,26 @@
+webkit identical 26
+   blank/viewer/2-trailing-break before errored
+   blank/core/2-trailing-break before errored
+   blank/viewer/3-message-empty-line before errored
+   blank/core/3-message-empty-line before errored
+   blank/viewer/4-note-empty-line before errored
+   blank/core/4-note-empty-line before errored
+   blank/viewer/5-participant before errored
+   blank/core/5-participant before errored
+   blank/viewer/6-spaces-only-line before errored
+   blank/core/6-spaces-only-line before errored
+   blank/viewer/7-everything before errored
+   blank/core/7-everything before errored
+   plain/viewer/class NOISE (differs between two unpatched runs)
+   plain/core/class NOISE (differs between two unpatched runs)
+  nbsp entity in plain/viewer/entities (before too: True )
+  nbsp entity in plain/core/entities (before too: True )
+chromium identical 34
+   blank/viewer/6-spaces-only-line before errored
+   blank/core/6-spaces-only-line before errored
+   blank/viewer/7-everything before errored
+   blank/core/7-everything before errored
+   plain/viewer/class NOISE (differs between two unpatched runs)
+   plain/core/class NOISE (differs between two unpatched runs)
+  nbsp entity in plain/viewer/entities (before too: True )
+  nbsp entity in plain/core/entities (before too: True )

@@ -1,0 +1,114 @@
+== webkit ==
+  ✘   1 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (6.2s)
+  ✘   2 [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: empty line keeps its height and stays inside the box (5.4s)
+  ✘   3 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: spaces only line keeps its height (5.4s)
+  ✘   4 [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: spaces only line keeps its height and stays inside the box (5.5s)
+  ✘   5 [webkit] › mermaid-engines/blank-lines.spec.ts:96:9 › viewer build › message: trailing line break keeps its height (5.5s)
+  ✘   6 [webkit] › mermaid-engines/blank-lines.spec.ts:102:9 › viewer build › participant: trailing line break renders (5.2s)
+  ✘   7 [webkit] › mermaid-engines/blank-lines.spec.ts:108:9 › viewer build › loop title: empty line keeps its height (5.2s)
+  ✘   8 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: empty line keeps its height (517ms)
+  ✘   9 [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: empty line keeps its height and stays inside the box (508ms)
+  ✘  10 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: spaces only line keeps its height (516ms)
+  ✘  11 [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: spaces only line keeps its height and stays inside the box (522ms)
+  ✘  12 [webkit] › mermaid-engines/blank-lines.spec.ts:96:9 › core build › message: trailing line break keeps its height (522ms)
+  ✘  13 [webkit] › mermaid-engines/blank-lines.spec.ts:102:9 › core build › participant: trailing line break renders (414ms)
+  ✘  14 [webkit] › mermaid-engines/blank-lines.spec.ts:108:9 › core build › loop title: empty line keeps its height (393ms)
+  ✓  15 [webkit] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › plain text: the core build still reports it (370ms)
+  ✓  16 [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › plain text: the viewer waits, then renders once there is layout (1.8s)
+  ✓  17 [webkit] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › an empty line: the core build still reports it (231ms)
+  ✘  18 [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › an empty line: the viewer waits, then renders once there is layout (6.7s)
+  ✓  19 [webkit] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › a line of spaces: the core build still reports it (380ms)
+  ✘  20 [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › a line of spaces: the viewer waits, then renders once there is layout (6.8s)
+  ✓  21 [webkit] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › only empty lines: the core build still reports it (380ms)
+  ✘  22 [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › only empty lines: the viewer waits, then renders once there is layout (6.8s)
+  ✘  23 [webkit] › mermaid-engines/blank-lines.spec.ts:151:7 › no layout › a hidden iframe renders an empty line once shown (7.0s)
+  1) [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  2) [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: empty line keeps its height and stays inside the box 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  3) [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: spaces only line keeps its height 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  4) [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: spaces only line keeps its height and stays inside the box 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  5) [webkit] › mermaid-engines/blank-lines.spec.ts:96:9 › viewer build › message: trailing line break keeps its height 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  6) [webkit] › mermaid-engines/blank-lines.spec.ts:102:9 › viewer build › participant: trailing line break renders 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  7) [webkit] › mermaid-engines/blank-lines.spec.ts:108:9 › viewer build › loop title: empty line keeps its height 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  8) [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: empty line keeps its height 
+    Error: page.evaluate: Error: svg element not in render tree
+  9) [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: empty line keeps its height and stays inside the box 
+    Error: page.evaluate: Error: svg element not in render tree
+  10) [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: spaces only line keeps its height 
+    Error: page.evaluate: Error: svg element not in render tree
+  11) [webkit] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: spaces only line keeps its height and stays inside the box 
+    Error: page.evaluate: Error: svg element not in render tree
+  12) [webkit] › mermaid-engines/blank-lines.spec.ts:96:9 › core build › message: trailing line break keeps its height 
+    Error: page.evaluate: Error: svg element not in render tree
+  13) [webkit] › mermaid-engines/blank-lines.spec.ts:102:9 › core build › participant: trailing line break renders 
+    Error: page.evaluate: Error: svg element not in render tree
+  14) [webkit] › mermaid-engines/blank-lines.spec.ts:108:9 › core build › loop title: empty line keeps its height 
+    Error: page.evaluate: Error: svg element not in render tree
+  15) [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › an empty line: the viewer waits, then renders once there is layout 
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+  16) [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › a line of spaces: the viewer waits, then renders once there is layout 
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+  17) [webkit] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › only empty lines: the viewer waits, then renders once there is layout 
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+  18) [webkit] › mermaid-engines/blank-lines.spec.ts:151:7 › no layout › a hidden iframe renders an empty line once shown 
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+  18 failed
+  5 passed (1.3m)
+
+== chromium ==
+  ✓   1 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (1.6s)
+  ✓   2 [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: empty line keeps its height and stays inside the box (407ms)
+  ✘   3 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: spaces only line keeps its height (5.2s)
+  ✘   4 [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: spaces only line keeps its height and stays inside the box (5.3s)
+  ✓   5 [chromium] › mermaid-engines/blank-lines.spec.ts:96:9 › viewer build › message: trailing line break keeps its height (437ms)
+  ✓   6 [chromium] › mermaid-engines/blank-lines.spec.ts:102:9 › viewer build › participant: trailing line break renders (223ms)
+  ✓   7 [chromium] › mermaid-engines/blank-lines.spec.ts:108:9 › viewer build › loop title: empty line keeps its height (220ms)
+  ✓   8 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: empty line keeps its height (599ms)
+  ✓   9 [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: empty line keeps its height and stays inside the box (261ms)
+  ✘  10 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: spaces only line keeps its height (263ms)
+  ✘  11 [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: spaces only line keeps its height and stays inside the box (287ms)
+  ✓  12 [chromium] › mermaid-engines/blank-lines.spec.ts:96:9 › core build › message: trailing line break keeps its height (300ms)
+  ✓  13 [chromium] › mermaid-engines/blank-lines.spec.ts:102:9 › core build › participant: trailing line break renders (163ms)
+  ✓  14 [chromium] › mermaid-engines/blank-lines.spec.ts:108:9 › core build › loop title: empty line keeps its height (162ms)
+  ✓  15 [chromium] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › plain text: the core build still reports it (144ms)
+  ✓  16 [chromium] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › plain text: the viewer waits, then renders once there is layout (1.6s)
+  ✓  17 [chromium] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › an empty line: the core build still reports it (189ms)
+  ✓  18 [chromium] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › an empty line: the viewer waits, then renders once there is layout (1.7s)
+  ✓  19 [chromium] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › a line of spaces: the core build still reports it (155ms)
+  ✘  20 [chromium] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › a line of spaces: the viewer waits, then renders once there is layout (6.6s)
+  ✓  21 [chromium] › mermaid-engines/blank-lines.spec.ts:130:9 › no layout › only empty lines: the core build still reports it (162ms)
+  ✓  22 [chromium] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › only empty lines: the viewer waits, then renders once there is layout (1.7s)
+  ✓  23 [chromium] › mermaid-engines/blank-lines.spec.ts:151:7 › no layout › a hidden iframe renders an empty line once shown (1.8s)
+  1) [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: spaces only line keeps its height 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  2) [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › viewer build › note: spaces only line keeps its height and stays inside the box 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Received: "svg element not in render tree"
+  3) [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › core build › message: spaces only line keeps its height 
+    Error: page.evaluate: Error: svg element not in render tree
+  4) [chromium] › mermaid-engines/blank-lines.spec.ts:84:11 › core build › note: spaces only line keeps its height and stays inside the box 
+    Error: page.evaluate: Error: svg element not in render tree
+  5) [chromium] › mermaid-engines/blank-lines.spec.ts:138:9 › no layout › a line of spaces: the viewer waits, then renders once there is layout 
+    Error: expect(locator).toBeVisible() failed
+    Error: element(s) not found
+  5 failed
+  18 passed (31.8s)
+

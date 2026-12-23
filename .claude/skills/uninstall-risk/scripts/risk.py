@@ -63,14 +63,14 @@ def load_snapshot_file(path):
     if isinstance(data, dict):
         if data.get("read_status") != "ok" or data.get("product") not in (None, "lite"):
             raise SourceError(f"{path}: not a successful Lite snapshot")
-        rows, queried_at = data.get("rows"), data.get("queried_at")
     else:
-        rows, queried_at = data, None
+        data = {"rows": data}
     try:
-        rows = check.parse_installations(json.dumps(rows))
+        rows = check.parse_installations(json.dumps(data.get("rows")))
     except ValueError as exc:
         raise SourceError(f"{path}: {exc}") from exc
-    return {"rows": rows, "queried_at": queried_at, "path": str(path), "fresh": False}
+    return {"rows": rows, "queried_at": data.get("queried_at"), "path": str(path), "fresh": False,
+            "count_checked": check.count_checked(data)}
 
 
 def fresh_snapshot():
@@ -82,10 +82,10 @@ def fresh_snapshot():
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError) as exc:
         raise SourceError(f"forge-installs check.py lite did not run: {exc}") from exc
     if res.returncode or result.get("read_status") not in ("ok", "empty"):
-        cache = sorted((Path.home() / ".claude/cache/forge-installs").glob("lite-*.json"))
-        hint = f" Newest cached snapshot: {cache[-1]} (pass it with --snapshot only " \
-               "if a stale install list is acceptable)." if cache else ""
-        raise SourceError(f"Forge install read failed: {result.get('reason', res.stderr[-300:])}.{hint}")
+        last = result.get("last_snapshot")
+        hint = f" Last snapshot: {last['queried_at']}{'' if last['count_checked'] else ', not count-checked'}, " \
+               f"{last['source_ref']} (pass it with --snapshot only if a stale install list is acceptable)." if last else ""
+        raise SourceError(f"Forge install read failed. {result.get('reason', res.stderr[-300:])}.{hint}")
     snap = load_snapshot_file(result["source_ref"])
     snap["fresh"] = True
     return snap
@@ -200,7 +200,8 @@ def build_report(snapshot, licences, synced_at, today, prev_state, usage_for=Non
     report = {
         "today": today.isoformat(),
         "sources": {"forge_snapshot": snapshot["path"], "forge_queried_at": snapshot["queried_at"],
-                    "forge_fresh": snapshot["fresh"], "marketplace_synced_at": synced_at,
+                    "forge_fresh": snapshot["fresh"], "forge_count_checked": snapshot["count_checked"],
+                    "marketplace_synced_at": synced_at,
                     "usage": "skipped" if not usage_for else f"Mixpanel Raw Export {USAGE_SINCE}..{today}"},
         "counts": {"installed_production": len(installed), "active": len(active),
                    "at_risk": len(at_risk), "licence_unknown": len(unknown),
@@ -229,7 +230,8 @@ def render_text(r):
     out = []
     s = r["sources"]
     out.append(f"# Lite uninstall risk ({r['today']})")
-    out.append(f"Forge snapshot {s['forge_queried_at']}{'' if s['forge_fresh'] else ' (given file, not refreshed)'}; "
+    out.append(f"Forge snapshot {s['forge_queried_at']}{'' if s['forge_fresh'] else ' (given file, not refreshed)'}"
+               f"{'' if s['forge_count_checked'] else ' (not count-checked: it may miss installed sites)'}; "
                f"Marketplace sync {s['marketplace_synced_at']}; usage: {s['usage']}.")
     out.append(f"Rule: {r['rule']}.")
     c = r["counts"]

@@ -1,0 +1,8 @@
+Requests recorded by the browser after clicking “Unlock this space” → “Continue to Stripe”
+
+GET https://conf-stg-lite.zenuml.com/bundle-checkout/go?ref=whimet6___712020888717c7f03842dab149754163a710ba&surface=plan_usage&click=18a48a1f-5366-46b7-bf17-053829232f89&trigger=button&stopped=1
+    our handoff route, redirects to the next request
+
+GET https://buy.stripe.com/cNifZifkN7hzavK12H7IY05?client_reference_id=whimet6___712020888717c7f03842dab149754163a710ba
+    BLOCKED before leaving the browser: net::ERR_CONNECTION_REFUSED
+

@@ -135,12 +135,26 @@ describe('forgeIndex — what draws the diagram downloads beside its content', {
     await vi.waitFor(() => expect(h.load).toHaveBeenCalled(), { timeout: 10_000 });
 
     await vi.waitFor(() => expect(h.portalRequested).toHaveBeenCalled());
-    expect(h.loadMermaid).toHaveBeenCalled();
+    await vi.waitFor(() => expect(h.loadMermaid).toHaveBeenCalled());
     expect(h.mountRoot).not.toHaveBeenCalled();
 
     finishContent({ customContent: customContent(MERMAID), directFetchStatus: 'ok' });
     await initialized;
     expect(h.mountRoot).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not guess Mermaid once the content has arrived before the viewer shell', async () => {
+    let finishShell!: () => void;
+    const shell = new Promise<void>(resolve => { finishShell = resolve; });
+    vi.doMock('@/components/DiagramPortal.vue', async () => { h.portalRequested(); await shell; return { default: {} }; });
+    h.load.mockResolvedValue({ customContent: customContent(PLANTUML), directFetchStatus: 'ok' });
+    const { initialized } = await boot();
+    await vi.waitFor(() => expect(h.load).toHaveBeenCalled(), { timeout: 10_000 });
+    await settle();
+    finishShell();
+    await initialized;
+    expect(h.mountRoot).toHaveBeenCalledTimes(1);
+    expect(h.loadMermaid).not.toHaveBeenCalled();
   });
 
   it('downloads nothing for an offscreen macro until its turn', async () => {
@@ -154,7 +168,7 @@ describe('forgeIndex — what draws the diagram downloads beside its content', {
 
     releaseGate();
     await initialized;
-    expect(h.loadMermaid).toHaveBeenCalled();
+    expect(h.portalRequested).toHaveBeenCalled();
   });
 
   it.each([
@@ -172,8 +186,11 @@ describe('forgeIndex — what draws the diagram downloads beside its content', {
 
   it('still mounts the diagram when the early Mermaid download fails', async () => {
     h.loadMermaid.mockRejectedValue(new Error('Failed to fetch dynamically imported module'));
-    h.load.mockResolvedValue({ customContent: customContent(MERMAID), directFetchStatus: 'ok' });
+    let finishContent!: (value: unknown) => void;
+    h.load.mockReturnValue(new Promise(resolve => { finishContent = resolve; }));
     const { initialized } = await boot();
+    await vi.waitFor(() => expect(h.loadMermaid).toHaveBeenCalled(), { timeout: 10_000 });
+    finishContent({ customContent: customContent(MERMAID), directFetchStatus: 'ok' });
     await initialized;
     expect(h.mountRoot).toHaveBeenCalledWith(expect.objectContaining(MERMAID), expect.anything(), expect.anything());
   });

@@ -786,16 +786,20 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     if (getGateMode() === 'load') {
       await awaitGateBlocking(viewerGatePromise);
     }
-    // Download what draws the diagram beside its content. The macro config does
-    // not name the diagram type, so assume Mermaid (about nine in ten views). An
-    // offscreen macro still waits for its turn above. A failed download is
+    // Download what draws the diagram beside its content. The viewer comes first:
+    // every type needs it. The macro config does not name the type, so while the
+    // content is still on its way, go on to Mermaid (about nine in ten views).
+    // Offscreen macros still wait for their turn above. A failed download is
     // retried and reported by the import that needs it.
+    let contentPending = true;
     if (viewerGatePromise) {
-      import('@/components/DiagramPortal.vue').catch(() => {});
-      loadMermaid().catch(() => {});
+      import('@/components/DiagramPortal.vue')
+        .then(() => (contentPending ? loadMermaid() : undefined))
+        .catch(() => {});
     }
     const loaded = await renderPerf.time('fetch', () =>
       globals.apWrapper.loadCustomContentWithOrphanRecovery(recoveryPageId, customContentId, { copyCheckMode }));
+    contentPending = false;
     console.debug('Loaded custom content', loaded.customContent, 'recoveredFromOrphan?', loaded.recoveredFromOrphanId);
     // A body older than `diagramType` would otherwise mount no renderer (an
     // empty card) and save back typeless. The cache below keeps the RAW value:

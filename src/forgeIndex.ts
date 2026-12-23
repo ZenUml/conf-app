@@ -1657,6 +1657,59 @@ EventBus.$on('save', async () => {
     else if (!submitted.draftKey && macroDraftKey) submitted.draftKey = macroDraftKey;
   }
 
+  // #212: create the diagram-backup attachment deterministically at SAVE time,
+  // rather than relying on a later display-mode view firing. Production data
+  // showed ~33% of created macros never trigger a qualifying view, so their
+  // backup PNG is never generated and PDF/Word export later fails with
+  // attachment_not_found. At save the user has write permission (no 403) and the
+  // content is known, so we can write it directly.
+  //
+  // Scope: the zenuml-sequence-macro family (sequence/mermaid/plantuml/markdown) only —
+  // it's the one editor with a capturable preview (.screen-capture-content).
+  // graph/openapi editors have no diagram to snapshot here (tracked separately).
+  //
+  // Fail-safe + time-boxed: a backup is best-effort and must NEVER break or hang
+  // the publish. It ends before view.submit (which tears down the iframe). If it
+  // exceeds the cap or throws, we proceed to submit anyway — the view-time path
+  // remains as a backfill.
+  const savedDiagramType = submitted.diagramType;
+  let imageBackup: Promise<void> | undefined;
+  const backUpImage = (savedId: string) => (imageBackup ??= (async () => {
+    if (!(savedDiagramType === 'sequence' || savedDiagramType === 'mermaid' || savedDiagramType === 'plantuml' || savedDiagramType === 'markdown')) return;
+    // Publish timing (attachment_ack_ms / attachment_timed_out): the clock starts
+    // before the dynamic-import await so a slow chunk load counts. The capture
+    // slice inside it is timed in Attachment.ts (attachment_capture_ms).
+    const attachmentStartedAt = performance.now();
+    let attachmentTimedOut = false;
+    try {
+      const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
+      // With fromSave the slow Confluence write now runs server-side (the
+      // backend acks after validation and finishes in waitUntil — see
+      // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
+      // attachment.ts). So this await only bounds the client-side PNG capture
+      // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
+      // hang-guard for a wedged capture; 6s is generous headroom.
+      await withTimeout(
+        createAttachmentIfContentChanged(getDiagramData(submitted), savedDiagramType, {
+          customContentId: savedId,
+          fromSave: true,
+        }),
+        6000,
+        () => {
+          attachmentTimedOut = true;
+          return new Error('save-attachment timeout');
+        },
+      );
+    } catch (e) {
+      console.warn('save-time attachment creation skipped (non-fatal):', (e as Error)?.message ?? e);
+    } finally {
+      // withTimeout clears the cap timer when the backup settles first, so the
+      // flag can only be true when the cap actually fired.
+      recordPublishStep('attachment_ack_ms', attachmentStartedAt);
+      recordPublishFlag('attachment_timed_out', attachmentTimedOut);
+    }
+  })());
+
   let id: string;
   try {
     // A transient failure (the transient-access 404, 429, 5xx, network, a
@@ -1666,7 +1719,7 @@ EventBus.$on('save', async () => {
     id = await saveWithTransientRetry(
       // A retried create first looks up by draftKey: an earlier attempt may
       // have landed although its answer was lost (ADR-0013 5.5).
-      guardCreateRetries(() => saveToPlatform(submitted), {
+      guardCreateRetries(() => saveToPlatform(submitted, globals.apWrapper, undefined, backUpImage), {
         // Release 3 looks up before every create; a flagged macro always does
         // (an older-looking path must never create it blind).
         isCreate: () => !submitted.id && (localFirstOn || macroIsFlagged),
@@ -1809,56 +1862,9 @@ EventBus.$on('save', async () => {
     endEditJourney('saved');
   }
 
-  // #212: create the diagram-backup attachment deterministically at SAVE time,
-  // rather than relying on a later display-mode view firing. Production data
-  // showed ~33% of created macros never trigger a qualifying view, so their
-  // backup PNG is never generated and PDF/Word export later fails with
-  // attachment_not_found. At save the user has write permission (no 403) and the
-  // content is known, so we can write it directly.
-  //
-  // Scope: the zenuml-sequence-macro family (sequence/mermaid/plantuml/markdown) only —
-  // it's the one editor with a capturable preview (.screen-capture-content).
-  // graph/openapi editors have no diagram to snapshot here (tracked separately).
-  //
-  // Fail-safe + time-boxed: a backup is best-effort and must NEVER break or hang
-  // the publish. Runs before view.submit (which tears down the iframe). If it
-  // exceeds the cap or throws, we proceed to submit anyway — the view-time path
-  // remains as a backfill.
-  const savedDiagramType = submitted.diagramType;
-  if (id && (savedDiagramType === 'sequence' || savedDiagramType === 'mermaid' || savedDiagramType === 'plantuml' || savedDiagramType === 'markdown')) {
-    // Publish timing (attachment_ack_ms / attachment_timed_out): the clock starts
-    // before the dynamic-import await so a slow chunk load counts. The capture
-    // slice inside it is timed in Attachment.ts (attachment_capture_ms).
-    const attachmentStartedAt = performance.now();
-    let attachmentTimedOut = false;
-    try {
-      const createAttachmentIfContentChanged = await createAttachmentIfContentChangedPromise;
-      // With fromSave the slow Confluence write now runs server-side (the
-      // backend acks after validation and finishes in waitUntil — see
-      // Attachment.uploadAttachmentViaApp async mode + functions/forge-upload-
-      // attachment.ts). So this await only bounds the client-side PNG capture
-      // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
-      // hang-guard for a wedged capture; 6s is generous headroom.
-      await withTimeout(
-        createAttachmentIfContentChanged(getDiagramData(submitted), savedDiagramType, {
-          customContentId: String(id),
-          fromSave: true,
-        }),
-        6000,
-        () => {
-          attachmentTimedOut = true;
-          return new Error('save-attachment timeout');
-        },
-      );
-    } catch (e) {
-      console.warn('save-time attachment creation skipped (non-fatal):', (e as Error)?.message ?? e);
-    } finally {
-      // withTimeout clears the cap timer when the backup settles first, so the
-      // flag can only be true when the cap actually fired.
-      recordPublishStep('attachment_ack_ms', attachmentStartedAt);
-      recordPublishFlag('attachment_timed_out', attachmentTimedOut);
-    }
-  }
+  // Usually already done: saveToPlatform ran it beside the other backup copies.
+  // A retry that found its lost create by draftKey skipped saveToPlatform.
+  await backUpImage(id);
 
   // Writeback signal derivation: see deriveWritebackSignals in @/model/writebackGate.
 

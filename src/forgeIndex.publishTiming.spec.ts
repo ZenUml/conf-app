@@ -180,6 +180,23 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
     expect(h.trackAnalyticsEvent.mock.calls.filter(([n]) => n === 'macro_publish_completed')).toHaveLength(1);
   });
 
+  it('runs the image backup alongside the other backup copies, once, and waits for the slower side', async () => {
+    h.createAttachment.mockImplementation(backupTaking(2200));
+    // The real saveToPlatform hands over the saved id once Confluence holds the
+    // diagram, and returns when every backup copy is done.
+    h.saveToPlatform.mockImplementation(async (_diagram, _apWrapper, _review, backUpImage) => {
+      await Promise.all([backUpImage('42'), new Promise((resolve) => setTimeout(resolve, 2500))]);
+      return '42';
+    });
+    const save = await loadSaveHandler();
+
+    await publishOver(save, 2500);
+
+    expect(publishEvent()).toMatchObject({ publish_duration_ms: 2500, attachment_ack_ms: 2200, attachment_timed_out: false });
+    expect(h.createAttachment).toHaveBeenCalledTimes(1);
+    expect(h.createAttachment).toHaveBeenCalledWith(expect.anything(), 'mermaid', { customContentId: '42', fromSave: true });
+  });
+
   it('omits the attachment properties when no backup is attempted (non-sequence-family type)', async () => {
     const { default: store } = await import('@/model/store2');
     store.state.diagram.diagramType = 'graph' as any;

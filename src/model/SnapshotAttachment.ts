@@ -106,9 +106,14 @@ export async function uploadSnapshot(
 
   // Existing snapshot -> a new version of it; none, or the lookup failed -> a
   // create. A create that meets an existing name is recovered in writeAttachment.
-  const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name })
+  // A rate-limited lookup (429) stops here: a create would only add requests and
+  // its same-name recovery reads the endpoint that just refused us (#1612).
+  const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name }, { throwOnHttpError: true })
     .then((found) => found?.[0] as { id: string; version?: { number?: number } } | undefined)
-    .catch(() => undefined);
+    .catch((e) => {
+      if (e?.status === 429) throw e;
+      return undefined;
+    });
 
   // The attachment comment, for change detection and the same-name re-read:
   // deterministic from ccVersion (never Date.now()/random) so re-uploads of
@@ -132,7 +137,7 @@ export function snapshotWriter(progress: AttachmentWriteProgress): 'user' | 'app
 /**
  * Classify a caught snapshot-upload error into an EXPECTED, by-design skip vs a
  * genuine failure. The snapshot write is best-effort and must degrade silently
- * (see the module header), so the two normal outcomes below should not pollute
+ * (see the module header), so the three normal outcomes below should not pollute
  * the `snapshot_create_failed` error signal:
  *
  * - `no_write_permission` (401/403): the upload was denied — typically
@@ -143,6 +148,8 @@ export function snapshotWriter(progress: AttachmentWriteProgress): 'user' | 'app
  *   200-wrapped 404): the host page is an unpublished draft, so there
  *   is nothing to attach to yet; the save-path/backfill self-heals after
  *   publish (same benign 404 the PNG backup recovers from).
+ * - `rate_limited` (429): Confluence refused the lookup or the write for now;
+ *   a later view backfills.
  *
  * Returns `undefined` for anything else (5xx, transport error, unexpected) —
  * those remain genuine `snapshot_create_failed` failures. Reads the `.status`
@@ -185,11 +192,12 @@ export function snapshotFailureDetail(e: unknown): {
 
 export function snapshotSkipReason(
   e: unknown,
-): 'no_write_permission' | 'page_not_published' | undefined {
+): 'no_write_permission' | 'page_not_published' | 'rate_limited' | undefined {
   const err = e as { status?: number; cause?: { status?: number } } | undefined;
   const status = err?.status ?? err?.cause?.status;
   if (status === 401 || status === 403) return 'no_write_permission';
   if (status === 404 || e instanceof DraftPageError) return 'page_not_published';
+  if (status === 429) return 'rate_limited';
   return undefined;
 }
 

@@ -1,0 +1,76 @@
+[
+ {
+  "step": "1-no-waiver",
+  "at": "2026-12-23T19:07:52.186Z",
+  "dialogShown": false,
+  "lite_frame_path": "/8ad26115-211f-4216-971b-0540f606303d/89cd3bf7-c5bb-48c9-8461-937b2c2f66b0/2f48889c-e008-4437-92ef-211e307f8b9d/main/_ct",
+  "script": "index-6OrtsyOt.js",
+  "calls": [
+   {
+    "what": "GET /api/targeted-survey",
+    "realBody": {
+     "WELCOME_SKIP": {
+      "reason": "pilot_first_touch_missing",
+      "assignment": {
+       "arm": "welcome",
+       "experiment": "lite-welcome-v1",
+       "expires_at": "2026-12-23T21:05:55.000Z"
+      }
+     },
+     "survey": null
+    }
+   }
+  ]
+ },
+ {
+  "step": "2-waiver",
+  "at": "2026-12-23T19:09:14.816Z",
+  "dialogShown": true,
+  "lite_frame_path": "/8ad26115-211f-4216-971b-0540f606303d/89cd3bf7-c5bb-48c9-8461-937b2c2f66b0/2f48889c-e008-4437-92ef-211e307f8b9d/main/_ct",
+  "script": "index-6OrtsyOt.js",
+  "calls": [
+   {
+    "what": "GET /api/targeted-survey",
+    "realBody": {
+     "WELCOME_PILOT": {
+      "arm": "welcome",
+      "experiment": "lite-welcome-v1",
+      "expires_at": "2026-12-23T21:07:55.000Z"
+     },
+     "survey": null
+    }
+   },
+   {
+    "what": "creator search",
+    "realTotal": 9516,
+    "replaced": true
+   },
+   {
+    "what": "POST /api/welcome-pilot",
+    "realBody": {
+     "claimed": true
+    }
+   }
+  ]
+ },
+ {
+  "step": "3-waiver-again",
+  "at": "2026-12-23T19:10:13.075Z",
+  "dialogShown": false,
+  "lite_frame_path": "/8ad26115-211f-4216-971b-0540f606303d/89cd3bf7-c5bb-48c9-8461-937b2c2f66b0/2f48889c-e008-4437-92ef-211e307f8b9d/main/_ct",
+  "script": "index-6OrtsyOt.js",
+  "calls": [
+   {
+    "what": "GET /api/targeted-survey",
+    "realBody": {
+     "WELCOME_PILOT": {
+      "arm": "welcome",
+      "experiment": "lite-welcome-v1",
+      "expires_at": "2026-12-23T21:07:55.000Z"
+     },
+     "survey": null
+    }
+   }
+  ]
+ }
+]

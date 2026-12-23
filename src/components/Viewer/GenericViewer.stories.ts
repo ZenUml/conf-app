@@ -2057,7 +2057,8 @@ Customer->Gateway.placeOrder(request) {
 function sequenceFullscreenDecorator(code: string, extras: { byline?: boolean; watermark?: boolean } = {}) {
   return () => {
     configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
-    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899' })
+    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899', createdByAccountId: 'sam', createdAt: '2026-12-10T09:08:00' })
+    stubResponses.users.sam = { displayName: 'Sam Rivera' }
     if (extras.watermark) {
       ;(useCustomerSuccessService as any).__resetForTests()
       stubResponses.remote.push({

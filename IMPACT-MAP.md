@@ -811,13 +811,23 @@
 <a id="f44"></a>
 ### F44 · 作者与可选浏览信息 — `attribution`
 
-**能力**：展示创建/更新者与可选浏览数。
+**能力**：图下方一行显示创建者、最后编辑者的姓名和日期，以及可选浏览数。点击姓名打开作者列表，可由此进入版本历史（F83）。
 
 **交互面**：`inline-viewer` G；`fullscreen-viewer` G；`page-editor-preview` G；`embedded-viewer` G。
 
-**契约与边界**：归属信息和计数需实际解析成功；计数是可选后端增强，不应成为图表正文加载或渲染的前置条件。PEP 与适用文字 EV 复用 GenericViewer 页脚；EV 的 viewerBootstrap 也发布 attribution。需数据成功解析且显示条件满足，**待 UI 验证**具体宿主中的呈现。
+**契约与边界**：
+- 创建者、最后编辑者的账号与日期来自读取宏内容的同一个请求，不另发请求，也不加参数：读图请求不得带 `include-versions`，否则 Confluence 拒绝版本数据时图会打不开。嵌入显示源内容的作者。
+- 打开作者列表时才用版本历史的 `/versions` 读最近 50 版的作者，每次查看最多成功读一次。读取中和失败（含 429）时列表仍显示创建者和最后编辑者，失败时写明名单可能不完整；不自动重试，再次打开才再读。打开前这一行不写人数。
+- 行高 36 px 从首次渲染起预留，行内文字不参与 fit-content 边框的宽度，姓名到达时页面不移动。浏览器缓存命中的渲染从缓存条目取账号和日期，重新校验后换成最新值。
+- 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。不发出完成信号的内容（如 AsyncAPI）在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
+- 查询失败（429、无权限、匿名）不重试，同一标签页一分钟内不再查，只显示日期。5 秒没有答复也先显示日期。Confluence 没有返回某人的资料时，该处只写日期，列表写 Unknown author。
+- 行宽不足 480 px 只写最近一位，不足 260 px 只留圆标（姓名仍供读屏）。只用首字母圆标，没有照片。
+- 内联左对齐；全屏右对齐，因为 MCP 推广卡固定在左下角。
+- 浏览数是可选后端增强。归属信息与计数都不是正文加载或渲染的前置条件，加载失败时整行不显示，PNG 导出不包含这一行。
 
-**代码证据**：[src/components/Viewer/GenericViewer.vue:485](src/components/Viewer/GenericViewer.vue#L485)；[src/components/Viewer/DiagramAttributionFooter.vue:1](src/components/Viewer/DiagramAttributionFooter.vue#L1)；[src/components/Viewer/DiagramAttributionFooter.vue:47](src/components/Viewer/DiagramAttributionFooter.vue#L47)。[src/utils/viewerBootstrap.ts:176](src/utils/viewerBootstrap.ts#L176)；[src/utils/viewerBootstrap.ts:222](src/utils/viewerBootstrap.ts#L222)。
+**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态，以及列表读取中和名单不完整。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
+
+**代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
 
 <a id="f46"></a>
 **F46 · Create 插入引导 — `creation-guidance`（已退役）**：2026-12-10 随 Create 引导（`create-guide-enabled` 开关，从未对客户开启）移除而删除，交互面 `create-guide`（CG）一并删除；编号保留不复用，其他编号不变。
@@ -1282,7 +1292,7 @@
 <a id="f83"></a>
 ### F83 · 宏版本历史 — `macro-version-history`
 
-**能力**：通过查看器 More → Version history 浏览 Confluence 中已发布的宏版本，单独预览各版图形和源码，也可比较任意两版的源码。编辑者可以将选定版本恢复为新版本，也可以撤销恢复。
+**能力**：通过查看器 More → Version history 或图下方作者列表的 View version history（F44）浏览 Confluence 中已发布的宏版本，单独预览各版图形和源码，也可比较任意两版的源码。编辑者可以将选定版本恢复为新版本，也可以撤销恢复。
 
 **交互面**：`inline-viewer` ↗；`fullscreen-viewer` G。
 

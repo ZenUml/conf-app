@@ -507,6 +507,19 @@ describe('ApWrapper2', () => {
       );
     });
 
+    // Who edited the diagram is extra information. Confluence refusing it must
+    // not be able to stop the diagram, so the read does not ask for it.
+    it('reads the diagram without its versions, so a refusal of those cannot block it', async () => {
+      vi.mocked(forgeRequest).mockImplementation(async (url: string) => url.includes('include-versions')
+        ? { errors: [{ status: 400, code: 'INVALID_REQUEST_PARAMETER', title: 'include-versions' }] }
+        : { id: '321', body: { raw: { value: JSON.stringify({ code: 'A.method', diagramType: 'sequence' }) } } });
+
+      expect((await wrapper.getCustomContentByIdV2('321'))?.value?.code).toBe('A.method');
+      expect((await (wrapper as any).fetchCustomContentByIdV2WithStatus('321')).status).toBe('ok');
+      expect(await wrapper.getCustomContentRawById('321')).toHaveProperty('body');
+      for (const [url] of vi.mocked(forgeRequest).mock.calls) expect(url).not.toContain('include-versions');
+    });
+
     it('returns undefined when the v2 API responds 404 with an errors array', async () => {
       // Exact body shape captured from lite-dev on 2026-05-22.
       vi.mocked(forgeRequest).mockResolvedValueOnce({

@@ -475,7 +475,7 @@
 
 **契约与边界**：ZenUML/Mermaid/PlantUML 有防抖验证；Markdown 跳过整篇语法错误判定。OpenAPI 仅展示当前修订的规范检查结果。错误栏默认显示行号和摘要，点击可展开完整错误。最小化后不占底部空间，浏览器记住选择直到用户主动展开。Copy error 复制错误详情，Copy for AI 额外包含提示词及完整源码。**验证状态**：新版 Mermaid 摘要和最小化已在 Storybook 观察，复制内容和失败提示有组件测试。详见 [src/components/SyntaxErrorBox.vue:12](src/components/SyntaxErrorBox.vue#L12)、[src/features/autoRepair/preferences.ts:17](src/features/autoRepair/preferences.ts#L17)、[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)。外部 MCP 的检查深度因格式不同，Graph/AsyncAPI 等 pass-through 不是完整语义验证。
 
-**残缺 ZenUML 源码（Core 4.15.3）**：编辑器在输入停顿时解析尚未写完的源码。Core 4.13.1 的解析器遇到 `<< A{newnew` 这类文字会耗尽内存，使标签页崩溃；4.15.3 返回语法错误，编辑可以继续。[parser.malformed.spec.ts](src/utils/sequence/parser.malformed.spec.ts#L1) 在有内存上限的子进程里固定 5 种触发写法。**验证状态**：Storybook 里的真实编辑器逐字键入这 5 种写法，4.13.1 全部崩溃，4.15.3 显示错误标记，改正后图恢复。
+**残缺 ZenUML 源码（Core 4.15.3）**：编辑器在输入停顿时解析尚未写完的源码。Core 4.13.1 的解析器遇到 `<< A{newnew` 这类文字会耗尽内存，使标签页崩溃；4.15.3 返回语法错误，编辑可以继续。[parser.malformed.spec.ts](src/utils/sequence/parser.malformed.spec.ts#L1) 在有内存上限的子进程里固定 5 种触发写法。编辑器会自动补右括号：其中 2 种在键入途中就会触发，另外 3 种要删掉自动补上的 `}` 才触发。**验证状态**：在 Storybook 的真实编辑器里逐字键入这 5 种写法，4.13.1 全部崩溃，4.15.3 显示错误标记，改正后图恢复。
 
 **代码证据**：[src/components/Editor/Editor.vue:50](src/components/Editor/Editor.vue#L50)；[src/forge-swagger-editor.ts:81](src/forge-swagger-editor.ts#L81)；[src/components/SyntaxErrorBox.vue:40](src/components/SyntaxErrorBox.vue#L40)；[functions/agent-link/parseDsl.ts:13](functions/agent-link/parseDsl.ts#L13)；[functions/agent-link/parseDsl.ts:69](functions/agent-link/parseDsl.ts#L69)。
 

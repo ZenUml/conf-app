@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PlanUsage from './PlanUsage.vue'
 import { getSpaceStatuses } from '@/apis/spaceStatuses'
 import { openUrl, openUrlForOutcome } from '@/model/globals/forgeGlobal'
+const callRemote = vi.hoisted(() => vi.fn())
+vi.mock('@/utils/requestUtil', () => ({ callRemote }))
 vi.mock('@/apis/spaceStatuses', () => ({ getSpaceStatuses: vi.fn() }))
 import { getFullscreenRecovery, requestFullscreenRecovery, activateFullscreenRecovery } from '@/apis/fullscreenRecovery'
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent'
@@ -48,7 +50,7 @@ function usageBody(over: Record<string, unknown> = {}) {
 }
 
 async function mountPage(body: unknown) {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })))
+  callRemote.mockResolvedValue(body)
   const w = mount(PlanUsage, { global: { stubs: { DiagramLocations: DiagramLocationsStub } } })
   await flushPromises()
   return w

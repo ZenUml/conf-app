@@ -1105,3 +1105,56 @@ test('a Sequence PNG has no scrollbar when the diagram overflows its box', async
   expect(changed.sampled).toBeGreaterThan(1000);
   expect(changed.pixels, 'pixels a scrollbar changed').toBe(0);
 });
+
+// A dark theme paints light text and lines. On an opaque background the PNG must keep
+// the theme's own dark frame, and the preview must show the image that is downloaded.
+for (const [theme, frame] of [['theme-clean-dark', 31], ['theme-neon', 0]] as const) {
+  test(`${theme}: preview and download agree on White and on Transparent`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem(`${location.hostname}-zenuml-conf-theme`, value), theme);
+    for (const background of ['white', 'transparent']) {
+      await waitForViewerReady(page);
+      await openExportModal(page);
+      await page.getByLabel('Image background', { exact: true }).selectOption(background);
+      await expect(page.getByText('Preparing preview…')).toHaveCount(0);
+      const preview = await page.locator('img[alt="Diagram preview"]').getAttribute('src');
+      const [download] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
+      const file = `data:image/png;base64,${readFileSync((await download.path())!).toString('base64')}`;
+      // Magenta shows through wherever the transparent image is transparent.
+      const result = await page.evaluate(async ({ urls, fill }) => {
+        const [shown, saved] = await Promise.all(urls.map(async (url) => {
+          const image = await createImageBitmap(await (await fetch(url)).blob());
+          const context = new OffscreenCanvas(240, 240).getContext('2d')!;
+          context.fillStyle = fill;
+          context.fillRect(0, 0, 240, 240);
+          context.drawImage(image, 0, 0, 240, 240);
+          return context.getImageData(0, 0, 240, 240).data;
+        }));
+        let difference = 0;
+        for (let i = 0; i < saved.length; i += 1) difference += Math.abs(saved[i] - shown[i]);
+        const corner = (232 * 240 + 228) * 4;
+        return { difference: difference / saved.length, frame: [...saved.slice(corner, corner + 4)] };
+      }, { urls: [preview!, file], fill: background === 'white' ? '#ffffff' : '#ff00ff' });
+      expect.soft(result.difference, `${background}: preview against download`).toBeLessThan(3);
+      expect.soft(result.frame, `${background}: diagram frame`).toEqual(background === 'white' ? [frame, frame, frame, 255] : [255, 0, 255, 255]);
+    }
+  });
+}
+
+for (const sandbox of ['seq-fullscreen', 'mermaid-fullscreen']) {
+  test(`${sandbox}: changing the background of a light diagram does not capture again`, async ({ page }) => {
+    await waitForViewerReady(page, sandbox);
+    await openExportModal(page);
+    await page.evaluate(() => {
+      const target = window as unknown as { previewCaptures: number };
+      target.previewCaptures = 0;
+      new MutationObserver(() => {
+        if (document.querySelector('.workspace-stage')?.textContent?.includes('Preparing preview')) target.previewCaptures += 1;
+      }).observe(document.querySelector('.workspace-stage')!, { childList: true, subtree: true });
+    });
+    for (const background of ['transparent', 'warm', 'cool', 'white']) {
+      await page.getByLabel('Image background', { exact: true }).selectOption(background);
+      await page.waitForTimeout(150);
+    }
+    expect(await page.evaluate(() => (window as unknown as { previewCaptures: number }).previewCaptures)).toBe(0);
+  });
+}

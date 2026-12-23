@@ -828,6 +828,42 @@ describe('Forge export resolver (src/export.js)', () => {
     expect(failed?.properties?.macro_type).toBe('graph');
   });
 
+  it('probes a missing PNG for a trashed copy and the page attachment count, read-only', async () => {
+    asAppRequest.mockImplementation(async (url: unknown, opts?: { method?: string }) => {
+      const value = String(url);
+      if (value.includes('status=trashed')) {
+        return new Response(JSON.stringify({ results: [{ title: 'zenuml-456.png', status: 'trashed' }] }));
+      }
+      if (value.includes('/attachments?limit=250')) {
+        return new Response(JSON.stringify({ results: [{ title: 'spec.pdf' }, { title: 'zenuml-999.json' }] }));
+      }
+      if (value.includes('/attachments?filename=')) {
+        return new Response(JSON.stringify({ results: [], _links: { base: 'https://example.atlassian.net' } }));
+      }
+      if (value.includes('/properties')) {
+        return new Response(JSON.stringify({ results: [] }));
+      }
+      return new Response(JSON.stringify({ body: { raw: { value: JSON.stringify({ diagramType: 'mermaid' }) } } }));
+    });
+    await handler({
+      exportType: 'email', context: { siteUrl: 'https://example.atlassian.net', extension: { content: { id: '123' } } },
+      extensionPayload: { config: { customContentId: '456' } },
+    });
+    const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event: string; properties?: Record<string, unknown> }>;
+    const failed = rows.find(r => r.event === 'macro_export_failed');
+    expect(failed?.properties).toMatchObject({
+      failure_reason: 'attachment_not_found',
+      attachment_other_status: 'trashed',
+      page_attachment_count: 2,
+      page_zenuml_attachment_count: 1,
+      page_attachment_count_capped: false,
+    });
+    // Read-only: the probe never deletes, moves or uploads an attachment.
+    const attachmentWrites = asAppRequest.mock.calls.filter(([u, o]) =>
+      String(u).includes('/attachments') && (o as { method?: string } | undefined)?.method && (o as { method?: string }).method !== 'GET');
+    expect(attachmentWrites).toHaveLength(0);
+  });
+
   it('records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears', async () => {
     let property: any = null;
     let attachmentExists = false;

@@ -1,9 +1,15 @@
 import { mount, flushPromises } from '@vue/test-utils';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { nextTick } from 'vue';
 import ExportModal from './ExportModal.vue';
 import { copyErrorMessage } from './exportErrorMessages';
 import { writeExportSession } from './exportSession';
+import { captureBlob } from '@/model/captureBlob';
+
+vi.mock('@/model/captureBlob', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/model/captureBlob')>()),
+  captureBlob: vi.fn(),
+}));
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -158,6 +164,82 @@ describe('ExportModal — focus trap', () => {
     first.focus();
     await wrapper.find('.export-modal').trigger('keydown', { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
+    wrapper.unmount();
+  });
+});
+
+// The preview must show what the download will contain. Only a dark Sequence diagram
+// changes with the background; every other diagram is captured once, transparent, and
+// ExportWorkspace paints the background behind it.
+describe('ExportModal — preview background', () => {
+  const zenuml = (frame: string) => `<div class="zenuml"><div class="bg-skin-canvas"><div class="frame bg-skin-frame" style="background-color: ${frame}">text</div></div></div>`;
+  const DARK = zenuml('rgb(31, 31, 31)');
+  const backgroundsCaptured = () => vi.mocked(captureBlob).mock.calls.map(([, options]) => options?.backgroundColor);
+
+  async function openPreview(markup: string) {
+    const node = document.createElement('div');
+    node.innerHTML = markup;
+    document.body.appendChild(node);
+    const wrapper = mount(ExportModal, {
+      props: { visible: true, diagramTitle: 'Demo', captureNodeGetter: () => node },
+      attachTo: document.body,
+    });
+    await vi.waitFor(() => expect(captureBlob).toHaveBeenCalled());
+    await vi.waitFor(() => expect(wrapper.vm.state.isCapturing.value).toBe(false));
+    return wrapper;
+  }
+
+  async function select(wrapper: Awaited<ReturnType<typeof openPreview>>, value: string) {
+    await wrapper.find('select[aria-label="Image background"]').setValue(value);
+  }
+
+  beforeEach(() => {
+    vi.mocked(captureBlob).mockReset();
+    vi.mocked(captureBlob).mockImplementation(async (_node, options) => new Blob([options?.backgroundColor ?? 'transparent']));
+  });
+
+  it('captures a dark diagram with the selected background, and again when it changes', async () => {
+    const wrapper = await openPreview(DARK);
+    for (const [index, value] of ['transparent', 'warm'].entries()) {
+      await select(wrapper, value);
+      await vi.waitFor(() => expect(captureBlob).toHaveBeenCalledTimes(index + 2));
+    }
+    expect(backgroundsCaptured()).toEqual(['#ffffff', undefined, '#fffbf0']);
+    wrapper.unmount();
+  });
+
+  it.each([
+    ['a light Sequence diagram', zenuml('rgb(255, 255, 255)')],
+    ['a Mermaid diagram', '<div class="mermaid-diagram"><svg></svg></div>'],
+  ])('captures %s once, whatever the background', async (_name, markup) => {
+    const wrapper = await openPreview(markup);
+    for (const value of ['transparent', 'warm', 'cool', 'white']) {
+      await select(wrapper, value);
+      await flushPromises();
+      expect(wrapper.vm.state.isCapturing.value).toBe(false);
+    }
+    expect(backgroundsCaptured()).toEqual([undefined]);
+    wrapper.unmount();
+  });
+
+  it('shows the background selected last when an older capture finishes after it', async () => {
+    const wrapper = await openPreview(DARK);
+    const finish: Record<string, () => void> = {};
+    vi.mocked(captureBlob).mockImplementation((_node, options) => new Promise((resolve) => {
+      const color = options!.backgroundColor!;
+      finish[color] = () => resolve(new Blob([color]));
+    }));
+    await select(wrapper, 'warm');
+    await vi.waitFor(() => expect(finish['#fffbf0']).toBeDefined());
+    await select(wrapper, 'cool');
+    await vi.waitFor(() => expect(finish['#f0f4ff']).toBeDefined());
+    const shown = () => atob(wrapper.vm.state.previewDataUrl.value!.split(',')[1]);
+    finish['#f0f4ff']();
+    await vi.waitFor(() => expect(shown()).toBe('#f0f4ff'));
+    finish['#fffbf0']();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(shown()).toBe('#f0f4ff');
+    expect(wrapper.vm.state.isCapturing.value).toBe(false);
     wrapper.unmount();
   });
 });

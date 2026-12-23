@@ -32,11 +32,10 @@ The staging endpoint is:
 https://conf-stg-lite.zenuml.com/api/support/extension-actions
 ```
 
-**Important:** the staging and production Pages projects currently bind the same
-production `SPACE_LICENSE_KV` namespace. A valid staging request would therefore
-grant a production license while writing its idempotency row to staging D1. Use
-staging only for requests guaranteed to fail before the write, unless a real
-production grant has been explicitly selected for the test.
+Staging and PR preview bind their own `SPACE_LICENSE_KV` namespace
+(`SPACE_LICENSE_KV_preview`, shared with local dev), so a valid staging request
+grants only a staging license. `tests/unit/spaceLicenseKvConfig.spec.ts` keeps
+the production namespace out of `wrangler-stg.toml`.
 
 ## Shared JSM rule settings
 

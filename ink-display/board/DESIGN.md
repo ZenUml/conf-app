@@ -193,7 +193,9 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
 - New-customers rows keep the five existing squares. A filled square is a confirmed stage, an outline is
   a known negative and an outline with a dash is unknown. A trial or first commercial term can appear
   before a matching app installation is observed in the Forge ledger. The product badge refers to the
-  app for the displayed event, with site-level region and seats from Marketplace.
+  app for the displayed event, with site-level region and seats from Marketplace. A Lite or Full event shows
+  B when the same refresh read both apps' production installs successfully and both list the site. If either
+  read fails, the badge stays the event's letter; the ledger and licences do not prove a current install.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
 - Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,

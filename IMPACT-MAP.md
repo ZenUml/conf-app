@@ -573,6 +573,8 @@
 
 **Mermaid 时序图的空行（WebKit）**：标签里的空行（`<br/><br/>`、末尾 `<br/>`）在 WebKit 量出 0 x 0，只有空格的行在所有引擎都量出 0 x 0，Mermaid 12.4.1 因此报 `svg element not in render tree`，整张图不显示。`patches/mermaid@12.4.1.patch` 在这种情况下改用全角空格量行高，两份构建（查看器和编辑器预览的 `mermaid.esm.min`、MCP 视图的 `mermaid.core`）都改；画出的文字不变，[F78](#f78) 的逐行比对不受影响。真正没有布局时仍报同一个错，`Mermaid.vue` 的等待重试不变。升级到 Mermaid 13 后删除（见 `patches/README.md`）。**验证**：`pnpm test:mermaid-engines` 在 WebKit 和 Chromium 里渲染真实组件和两份构建，由 `E2E: Viewer preview` 作业运行；它是仓库里唯一的 WebKit 测试，不经过 Confluence，不能证明 Safari 里的 Forge iframe。
 
+**首次看图的下载顺序**：页面里的 ZenUML/Mermaid/PlantUML/Markdown 宏轮到绘制时，查看器外壳和图的内容同时下载，不再等内容取完。宏参数里没有图种，所以外壳下完而内容还没到时，接着按最常见的 Mermaid 下载其核心；内容先到就按真实图种加载。内容已缓存时图种已知，只有 Mermaid 才下载 Mermaid。屏幕外的宏仍等视口门槛放行后才下载。编辑器、全屏、Graph、OpenAPI、AsyncAPI、Embed 不走这条路径。提前下载失败不影响显示，绘制时会再次加载并由原路径上报。**验证状态**：单元测试 `src/forgeIndex.parallelDownload.spec.ts`；另用真实 Lite 构建在本地浏览器测过首次看图、一页多图和下载失败，未在 Confluence 里验证。
+
 **代码证据**：[src/components/DiagramPortal.vue:1](src/components/DiagramPortal.vue#L1)；[src/components/Workspace.vue:45](src/components/Workspace.vue#L45)；[src/forgeIndex.ts:1075](src/forgeIndex.ts#L1075)；[src/model/Diagram/DiagramTypeConfig.ts:121](src/model/Diagram/DiagramTypeConfig.ts#L121)；[src/utils/plantuml/renderer.ts:3](src/utils/plantuml/renderer.ts#L3)；[src/mcp-app-view.ts:252](src/mcp-app-view.ts#L252)；[src/mcp-app-view.ts:368](src/mcp-app-view.ts#L368)；[src/utils/mermaid/mermaidConfig.ts:24](src/utils/mermaid/mermaidConfig.ts#L24)；[patches/README.md:1](patches/README.md#L1)。
 
 <a id="f23"></a>

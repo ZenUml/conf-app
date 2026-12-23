@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
+import { decidePageBanner, resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
 import globals from '@/model/globals'
 import { callRemote } from '@/utils/requestUtil'
 import { shouldShowPaywallBanner, deriveWarningBannerIdentity } from '@/utils/paywall/warningBanner'
@@ -326,14 +326,34 @@ describe('page-banner targeted survey fallback', () => {
 
   it.each(['lite', 'full'])('mounts the fallback in %s after existing banners decline', async (product) => {
     expect(decidePageBanner()).toBe('none')
-    expect(await maybeHandleTargetedSurvey(product)).toBe(true)
+    vi.stubEnv('PRODUCT_TYPE', product)
+    const report = vi.fn(() => false as const)
+    expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
+    vi.unstubAllEnvs()
+    expect(report).toHaveBeenCalledExactlyOnceWith('targeted_survey_priority')
+    expect(report.mock.invocationCallOrder[0]).toBeGreaterThan(mountSpy.mock.invocationCallOrder[0])
     expect(loadSurvey).toHaveBeenCalledOnce()
     expect(mountSpy).toHaveBeenCalledOnce()
     expect(createdWith).toMatchObject({ terminalKey: 'synthetic-key' })
   })
 
+  it('reports a rejected survey mount before closing the existing slot', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    try {
+      const report = vi.fn(() => false as const)
+      mountSpy.mockImplementationOnce(() => { throw new Error('mount failed') })
+      expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
+      expect(report).toHaveBeenCalledExactlyOnceWith('banner_route_failed')
+      expect(report.mock.invocationCallOrder[0]).toBeLessThan(viewClose.mock.invocationCallOrder[0])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('never loads it in Diagramly', async () => {
-    expect(await maybeHandleTargetedSurvey('diagramly')).toBe(false)
+    vi.stubEnv('PRODUCT_TYPE', 'diagramly')
+    expect(await maybeHandleTargetedSurvey()).toBeUndefined()
+    vi.unstubAllEnvs()
     expect(loadSurvey).not.toHaveBeenCalled()
   })
 })
@@ -357,7 +377,7 @@ describe('handlePageBannerRoute — paywall audiences', () => {
 
   it('mounts the author banner without space-admin props', async () => {
     await expect(handlePageBannerRoute('paywall')).resolves.toBe('paywall')
-    expect(createdWith).toBeUndefined()
+    expect(createdWith).toEqual({ confirmedSpaceKey: undefined })
   })
 
   it('tells the unplaced banner which store admitted it', async () => {
@@ -428,5 +448,39 @@ describe('"What\'s new" — lowest-priority page-banner slot', () => {
     await expect(handlePageBannerRoute('whats-new')).resolves.toBe('none')
     expect(mountSpy).not.toHaveBeenCalled()
     expect(viewClose).toHaveBeenCalledOnce()
+  })
+})
+
+
+describe('server-confirmed page banner', () => {
+  beforeEach(() => {
+    identity.mockReturnValue(IDENTITY)
+    paywall.mockReturnValue(true)
+    csat.mockReturnValue(true)
+    csatSuppressed.mockReturnValue(false)
+    vi.mocked(callRemote).mockReset()
+  })
+
+  it('rechecks on each page load and preserves the next eligible banner', async () => {
+    vi.mocked(callRemote)
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: false })
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: true })
+    expect(await resolvePageBanner()).toEqual({ choice: 'paywall', confirmedSpaceKey: 'ENG' })
+    expect(await resolvePageBanner()).toEqual({ choice: 'csat', confirmedSpaceKey: undefined })
+    expect(callRemote).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the slot available when the lookup fails or exceeds its deadline', async () => {
+    vi.mocked(callRemote).mockRejectedValueOnce(new Error('offline'))
+    expect((await resolvePageBanner()).choice).toBe('csat')
+    vi.useFakeTimers()
+    try {
+      vi.mocked(callRemote).mockReturnValueOnce(new Promise(() => {}))
+      const choice = resolvePageBanner()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect((await choice).choice).toBe('csat')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

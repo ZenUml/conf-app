@@ -2,6 +2,7 @@ import { withPlantUmlViewerFallback } from '@/utils/analytics/contentState';
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import globals from '@/model/globals';
+import { historyPage } from '@/features/diagramLink/versionLink';
 import { revealFromDiagramLink } from '@/features/diagramLink/linkReveal';
 import { TITLE_DRAFT_MACRO_MODE } from '@/features/titleDraft/constants';
 import { PLACEMENT_PICKER_MACRO_MODE } from '@/utils/byline/placementPicker';
@@ -23,11 +24,14 @@ import macroMetrics from "@/services/MacroMetrics";
 import store from './model/store2'
 
 import Example from "./utils/sequence/Example";
-import { handleGetStartedRoute } from './routes/getStarted';
 import { startEditJourney, endEditJourney, getOrCreateSession, getEditJourneyId, getEditJourneyStartTime, continueEditJourney } from '@/utils/journeyTracking';
 import uuidv4 from '@/utils/uuid';
 import { handleAiAideRoute } from './routes/aiAide';
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './routes/pageBanner';
+import { parseWelcomePilot, type WelcomePilot } from '@/features/liteWelcome/pilot';
+import { claimModalDiagnostic } from '@/features/liteWelcome/modalExposure';
+import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
+import { bannerSkipReasons, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -111,8 +115,6 @@ async function initializeCriticalPath() {
   // DrawIO + entry bundle eval, everything between __macroLoadStart and here).
   renderPerf.markAppEntry();
 
-  await initForgeContext();
-
   // Modals opened from a globalPage / spacePage keep the parent's
   // extension.type but populate extension.modal with the openModal
   // context. For asyncapi modals opened from the dashboard, we want
@@ -123,6 +125,38 @@ async function initializeCriticalPath() {
   // extension.modal (when there isn't a real modal) doesn't have it.
   const context = await initForgeContext();
   const isOpenedModal = !!context.extension?.modal?.macroMode;
+
+  if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
+    const telemetry = welcomeSkipTelemetry(context, 'welcome_dialog');
+    const pilot = parseWelcomePilot(context.extension.modal.welcomeSkipPilot);
+    if (pilot) telemetry.remember(pilot);
+    // The modal alone knows whether it was shown. Own one terminal outcome
+    // here, including a close error after an invalid context.
+    const { displayKey } = context.extension.modal;
+    let reported = false;
+    const reportSkip = (reason: WelcomeSkipReason): false => {
+      if (reported) return false;
+      reported = true;
+      if (typeof displayKey === 'string' && !claimModalDiagnostic(displayKey)) return false;
+      return telemetry.report(reason);
+    };
+    const { mountWelcome } = await import('@/features/liteWelcome/modalEntry').catch(error => {
+      reportSkip('modal_render_failed');
+      throw error;
+    });
+    await mountWelcome(reportSkip).catch(async () => {
+      reportSkip('modal_render_failed');
+      const { view } = await import('@forge/bridge');
+      await view.close().catch(() => {});
+    });
+    return { macroData: null, feedbackHandled: true };
+  }
+
+  if (context.extension?.modal?.macroMode === 'versions') {
+    const { mountVersionHistory } = await import('@/components/Viewer/mountVersionHistory');
+    mountVersionHistory(context.extension.modal);
+    return { macroData: null, feedbackHandled: true };
+  }
 
   if (context.extension?.modal?.macroMode === 'feedback') {
     const { mountFeedbackModal } = await import('@/features/feedback/mountFeedback');
@@ -150,6 +184,7 @@ async function initializeCriticalPath() {
     if (context.moduleKey === 'diagramly-admin-create-demo-page') {
       await handleCreateDemoPageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };
@@ -159,10 +194,15 @@ async function initializeCriticalPath() {
   // route this to the existing getStarted UI, except the new Plan-and-usage
   // entry (moduleKey-discriminated, same pattern as the byline entries below).
   if (!isOpenedModal && context.extension?.type === 'confluence:globalPage') {
-    if (context.moduleKey === 'zenuml-plan-usage-page') {
+    if (import.meta.env.PRODUCT_TYPE === 'lite' && context.moduleKey === 'zenuml-diagram-gallery-page') {
+      const { mountGallery } = await import('@/features/liteWelcome/galleryRoute');
+      await mountGallery(context);
+      return { macroData: null, feedbackHandled: true };
+    } else if (context.moduleKey === 'zenuml-plan-usage-page') {
       const { handlePlanUsageRoute } = await import('./routes/planUsage');
       await handlePlanUsageRoute();
     } else {
+      const { handleGetStartedRoute } = await import('./routes/getStarted');
       await handleGetStartedRoute();
     }
     return { macroData: null };
@@ -219,8 +259,8 @@ async function initializeCriticalPath() {
   }
 
   // Page banner host. A single confluence:pageBanner module mounts on EVERY
-  // Confluence page load and decides — synchronously, from localStorage only —
-  // which banner (if any) to show: paywall warning outranks the CSAT survey.
+  // Confluence page load and selects a banner. Local markers identify paywall
+  // candidates, then the server confirms them before they outrank CSAT.
   // The paywall branch is eligible only when the space is unpaid, over the
   // Lite hard limit, effective paywall policy is on, and the user recently
   // authored a macro or administers the space. When existing banners decline,
@@ -237,7 +277,7 @@ async function initializeCriticalPath() {
   // record against the live page and closes itself if it does not hold.
   if ((context as any).moduleKey === 'zenuml-unplaced-banner') {
     // Awaited for the same reason the shared host awaits it, and this module
-    // needs it MORE: its component asks higherPriorityBannerPending(), which
+    // needs it MORE: its component asks resolveHigherPriorityBanner(), which
     // reads the space-admin verdict this probe writes. Without it, on the one
     // load per 30 days where the probe first resolves, an admin on an
     // over-limit unpaid Lite space gets no verdict here, does not yield, and
@@ -277,38 +317,61 @@ async function initializeCriticalPath() {
     // view.close() aborts in-flight requests. Never throws.
     await maybeSendPageEditorOpened();
 
-    let choice = decidePageBanner();
-    // On the app's own page the redesigned usage block replaces the paywall
-    // strip (utils/banners/appPageYield.ts). Lookup only on that page.
-    if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
-    if (await maybeHandleCsatReply(choice)) return { macroData: null };
-    if (choice === 'none') {
-      // The targeted survey is a Lite/Full authenticated fallback. The
-      // lookup has a strict deadline and fails closed. It runs only after the
-      // existing banners decline their slot, so it never delays their display.
-      if (await maybeHandleTargetedSurvey(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
-      // Last, because it is the only one that may keep the iframe open with
-      // nothing visible: the flag it shows needs this iframe for its buttons.
-      const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
-      if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) return { macroData: null };
-      // Idle renderer prefetch (EAG-64): the banner mounts on every page —
-      // including pages with no macros — making it the only surface that can
-      // warm the renderer-bundle cache for macro-free browsing. Gated by a
-      // cheap synchronous due-check (≤1 attempt per deploy per browser, see
-      // utils/prefetch/throttle.ts) so the ~daily-or-rarer due load is the
-      // only one that delays view.close() — bounded by the deadline plus a
-      // 2s straggler grace (10s worst case).
-      // Awaited before view.close() for the same reason as the admin probe:
-      // closing the iframe aborts in-flight work. Never throws.
-      if (isPrefetchDue()) {
-        const { runRendererPrefetchIfDue } = await import('@/utils/prefetch/rendererPrefetch');
-        await runRendererPrefetchIfDue({ host: 'banner', deadlineMs: 8_000 });
+    const telemetry = import.meta.env.PRODUCT_TYPE === 'lite' ? welcomeSkipTelemetry(context, 'page_banner') : undefined;
+    const reportSkip = telemetry?.report ?? (() => false as const);
+    try {
+      const now = Date.now();
+      const banner = await resolvePageBanner(now);
+      let choice = banner.choice;
+      // On the app's own page the redesigned usage block replaces the paywall strip.
+      if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
+      if (await maybeHandleCsatReply(choice)) {
+        reportSkip('csat_reply_priority');
+        return { macroData: null };
       }
-      const { view } = await import('@forge/bridge');
-      view.close();
-      return { macroData: null };
+      if (choice !== 'none') {
+        const mounted = await handlePageBannerRoute(choice, now, banner.confirmedSpaceKey);
+        reportSkip(mounted === 'none' ? 'banner_route_empty' : bannerSkipReasons[mounted]);
+        return { macroData: null };
+      }
+
+      // Only the existing survey lookup can verify this visit's pilot assignment.
+      let lookupReason: WelcomeSkipReason | undefined;
+      let pilot: WelcomePilot | undefined;
+      const offer = await maybeHandleTargetedSurvey(telemetry && (result => {
+        pilot = result.pilot;
+        if (pilot) telemetry.remember(pilot);
+        else if (result.reason === 'pilot_unassigned') telemetry.forget();
+        lookupReason = result.reason;
+      }), telemetry?.report);
+      if (offer === 'survey') return { macroData: null };
+      const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
+      if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) {
+        if (offer === 'welcome') reportSkip('title_draft_priority');
+        else if (lookupReason) reportSkip(lookupReason);
+        return { macroData: null };
+      }
+      if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
+        const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
+        if (await maybeOpenLiteWelcome(reportSkip, pilot)) {
+          telemetry?.flush();
+          return { macroData: null };
+        }
+      } else if (lookupReason) {
+        reportSkip(lookupReason);
+      }
+    } catch (error) {
+      reportSkip('banner_route_failed');
+      throw error;
     }
-    await handlePageBannerRoute(choice);
+
+    // The existing renderer prefetch and Forge close do not wait for analytics.
+    if (isPrefetchDue()) {
+      const { runRendererPrefetchIfDue } = await import('@/utils/prefetch/rendererPrefetch');
+      await runRendererPrefetchIfDue({ host: 'banner', deadlineMs: 8_000 });
+    }
+    const { view } = await import('@forge/bridge');
+    view.close();
     return { macroData: null };
   }
 
@@ -1503,8 +1566,7 @@ function clearOwnLocalCopies(contentId: string | undefined, draftKey: string | u
  * content write (model/sync/editorFailedPublish.ts). Only a local copy that
  * cannot be kept stops the commit (P3) and interrupts the user.
  */
-async function commitSequencePublishAfterFailedWrite(error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
-  const diagram: any = store.state.diagram;
+async function commitSequencePublishAfterFailedWrite(diagram: Diagram, error: unknown, saveFailedSent: Promise<void>, failure?: 'no_create_permission'): Promise<void> {
   const macroType = (diagram?.diagramType as MacroTypeValue) || 'sequence';
   const contentId = diagram?.id ? String(diagram.id) : undefined;
   const result = await commitEditorPublishAfterFailedWrite({
@@ -1578,16 +1640,18 @@ EventBus.$on('save', async () => {
   // (404/restricted custom content) mounts NULL_DIAGRAM with id=''; saves
   // there always return a new id, but writing it back would repoint the
   // macro at a blank new record.
-  const sourceId = store.state.diagram.id ? String(store.state.diagram.id) : '';
+  // Freeze the title and source buffers before the first await. Retries and
+  // the backup must use the same text even if a late edit reaches the store.
+  const submitted: Diagram = { ...store.state.diagram };
+  const sourceId = submitted.id ? String(submitted.id) : '';
   // Review B2: release 3 behind local-first-sync-enabled.
   const localFirstOn = await isLocalFirstSyncEnabled();
   // Flag OFF = release 2: a new macro writes no draftKey (body or config).
   // A macro that already carries one (flagged, or found by it) keeps it.
   const writesDraftKey = localFirstOn || macroHasConfigDraftKey;
-  if (!store.state.diagram.id) {
-    const diagram = store.state.diagram as any;
-    if (!writesDraftKey) delete diagram.draftKey;
-    else if (!diagram.draftKey && macroDraftKey) diagram.draftKey = macroDraftKey;
+  if (!submitted.id) {
+    if (!writesDraftKey) delete submitted.draftKey;
+    else if (!submitted.draftKey && macroDraftKey) submitted.draftKey = macroDraftKey;
   }
 
   let id: string;
@@ -1599,16 +1663,16 @@ EventBus.$on('save', async () => {
     id = await saveWithTransientRetry(
       // A retried create first looks up by draftKey: an earlier attempt may
       // have landed although its answer was lost (ADR-0013 5.5).
-      guardCreateRetries(() => saveToPlatform(store.state.diagram), {
+      guardCreateRetries(() => saveToPlatform(submitted), {
         // Release 3 looks up before every create; a flagged macro always does
         // (an older-looking path must never create it blind).
-        isCreate: () => !store.state.diagram.id && (localFirstOn || macroIsFlagged),
-        body: () => store.state.diagram as any,
-        draftKey: () => (store.state.diagram as any).draftKey || macroDraftKey,
+        isCreate: () => !submitted.id && (localFirstOn || macroIsFlagged),
+        body: () => submitted,
+        draftKey: () => submitted.draftKey || macroDraftKey,
         pageId: () => recoveryPageId,
         findByDraftKey: findByDraftKeyOnHostPage(forgeGlobal.forgeContext),
       }),
-      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
       globals.apWrapper,
       { onRetry: (notice) => EventBus.$emit('save-retrying', notice), retryServerAndNetwork: localFirstOn },
     );
@@ -1658,7 +1722,7 @@ EventBus.$on('save', async () => {
         ...httpStatusProp(error),
         error_code: (error as any)?.code,
         error_shape: (error as any)?.errorShape,
-        macro_type: store.state.diagram.diagramType as MacroTypeValue,
+        macro_type: submitted.diagramType as MacroTypeValue,
       });
       // The automatic retries gave up on the transient-access shape: Header.vue
       // writes the draft and shows the sticky notice (Try again / Copy code)
@@ -1673,7 +1737,7 @@ EventBus.$on('save', async () => {
       // generic copy; the dialog stays open either way.
       const message = await diagnoseSaveFailure(
         error,
-        { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+        { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
         globals.apWrapper,
       );
       toast({ message, duration: message === GENERIC_SAVE_FAILED_MESSAGE ? 5000 : 12000 });
@@ -1698,13 +1762,13 @@ EventBus.$on('save', async () => {
       ...httpStatusProp(error),
       error_code: (error as any)?.code,
       error_shape: (error as any)?.errorShape,
-      macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      macro_type: submitted.diagramType as MacroTypeValue,
     });
     // A create-time 404 is probed once (save_failed_diagnosed); the result is
     // kept on the error, so E1 below is proven, never guessed.
     await diagnoseSaveFailure(
       error,
-      { surface: 'editor', macro_type: store.state.diagram.diagramType as MacroTypeValue },
+      { surface: 'editor', macro_type: submitted.diagramType as MacroTypeValue },
       globals.apWrapper,
     );
     // The byline editor has no macro to commit (owner 2026-12-05): it stays
@@ -1727,7 +1791,7 @@ EventBus.$on('save', async () => {
     // macro is committed and the editor closes; the author's browser syncs it
     // later. E1 commits too, with state Failed (review item 9). Nothing runs
     // after the commit.
-    await commitSequencePublishAfterFailedWrite(error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
+    await commitSequencePublishAfterFailedWrite(submitted, error, saveFailedSent, failureClass === 'commit-failed-permission' ? 'no_create_permission' : undefined);
     return;
   }
 
@@ -1757,7 +1821,7 @@ EventBus.$on('save', async () => {
   // the publish. Runs before view.submit (which tears down the iframe). If it
   // exceeds the cap or throws, we proceed to submit anyway — the view-time path
   // remains as a backfill.
-  const savedDiagramType = store.state.diagram.diagramType;
+  const savedDiagramType = submitted.diagramType;
   if (id && (savedDiagramType === 'sequence' || savedDiagramType === 'mermaid' || savedDiagramType === 'plantuml' || savedDiagramType === 'markdown')) {
     // Publish timing (attachment_ack_ms / attachment_timed_out): the clock starts
     // before the dynamic-import await so a slow chunk load counts. The capture
@@ -1773,7 +1837,7 @@ EventBus.$on('save', async () => {
       // + a fast backend ack (~1.5–3.5s), not the full upload. The cap is a
       // hang-guard for a wedged capture; 6s is generous headroom.
       await withTimeout(
-        createAttachmentIfContentChanged(getDiagramData(store.state.diagram), savedDiagramType, {
+        createAttachmentIfContentChanged(getDiagramData(submitted), savedDiagramType, {
           customContentId: String(id),
           fromSave: true,
         }),
@@ -1817,8 +1881,8 @@ EventBus.$on('save', async () => {
         sourceId,
         newId: id,
         originalCustomContentId,
-        docSource: store.state.diagram?.source,
-        recoveredFromOrphan: !!(store.state.diagram as any)?.recoveredFromOrphan,
+        docSource: submitted?.source,
+        recoveredFromOrphan: !!submitted?.recoveredFromOrphan,
         inserting,
         configuring,
         boundByDraftKey,
@@ -1848,7 +1912,7 @@ EventBus.$on('save', async () => {
     // Redirect starts now (view.submit / view.close below). Stop the
     // publish-latency clock here so it captures the full user-perceived wait.
     trackPublishCompleted({
-      macro_type: store.state.diagram.diagramType as MacroTypeValue,
+      macro_type: submitted.diagramType as MacroTypeValue,
       operation_mode: firstSave ? 'create' : 'edit',
       content_id: String(id),
       custom_content_id: String(id),
@@ -1862,7 +1926,7 @@ EventBus.$on('save', async () => {
     // browser kept for the macro is synced.
     // Cleared now; its Synced event is awaited (bounded) before the commit
     // below, which can destroy the iframe (#112).
-    const copiesCleared = clearOwnLocalCopies(id, (store.state.diagram as any)?.draftKey || macroDraftKey);
+    const copiesCleared = clearOwnLocalCopies(id, submitted?.draftKey || macroDraftKey);
     EventBus.$emit('publish-committing', id);
     try {
       await copiesCleared;
@@ -1872,19 +1936,19 @@ EventBus.$on('save', async () => {
         // close without persisting the bad id rather than orphaning the macro.
         trackEvent('save_failed', 'writeback_skipped_invalid_id', 'error', {
           new_custom_content_id: String(id),
-          macro_type: store.state.diagram.diagramType as MacroTypeValue,
+          macro_type: submitted.diagramType as MacroTypeValue,
         });
         await (await getView()).close();
       } else if (needsWriteback) {
         // ADR-0013 5.2: the draftKey stays in the config of every create;
         // binding a macro found by draftKey also clears its flag here.
-        const configDraftKey = writesDraftKey ? ((store.state.diagram as any)?.draftKey || macroDraftKey) : undefined;
+        const configDraftKey = writesDraftKey ? (submitted?.draftKey || macroDraftKey) : undefined;
         // Sent before view.submit, which can destroy the iframe (#112).
         if (boundByDraftKey) {
           await trackBeforeCommit('diagram_draft_key_bound', {
             feature_area: 'macro',
             surface: 'editor',
-            macro_type: store.state.diagram.diagramType as MacroTypeValue,
+            macro_type: submitted.diagramType as MacroTypeValue,
             custom_content_id: String(id),
           });
         }
@@ -1922,7 +1986,7 @@ EventBus.$on('save', async () => {
         error,
         newCustomContentId: id,
         writebackRequired: Boolean(needsWriteback),
-        macroType: store.state.diagram.diagramType as MacroTypeValue,
+        macroType: submitted.diagramType as MacroTypeValue,
       }));
     }
   })();
@@ -1961,6 +2025,7 @@ EventBus.$on('fullscreen', async (options?: { openExport?: boolean }) => {
         size: 'fullscreen',
         context: {
           macroMode: 'fullscreen',
+          historyPage: historyPage(context),
           // ADR-0013 5.4: a flagged macro forwards its draftKey and the
           // content found by it, so the modal renders the same thing.
           ...(flaggedForFullscreen.draftKey ? { draftKey: flaggedForFullscreen.draftKey } : {}),

@@ -45,12 +45,12 @@ describe('space-status liteLicenceInactive', () => {
     vi.mocked(validateContextToken).mockResolvedValue(fit(LITE_APP_ID) as any);
   });
 
-  it('adds the record for a Lite site with a cloudId key, keeping status and cache headers', async () => {
+  it('adds the record for a Lite site by cloud ID and disallows caching the response', async () => {
     const ctx = context('spaceKey=ENG', { 'lite-licence-inactive:cloud-a': RECORD });
     const { response, body } = await read(ctx);
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ isPaid: false, decisionKnown: true, liteLicenceInactive: { predictedUninstall: '2026-12-13' } });
-    expect(response.headers.get('Cache-Control')).toBe('private, max-age=300');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(ctx.env.KV_FEATURE_FLAGS.get).toHaveBeenCalledWith('lite-licence-inactive:cloud-a');
   });
 
@@ -86,6 +86,11 @@ describe('space-status liteLicenceInactive', () => {
     const { response, body } = await read(context('', { 'lite-licence-inactive:cloud-a': RECORD }));
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(body).toEqual({ isPaid: false, decisionKnown: false, liteLicenceInactive: { predictedUninstall: '2026-12-13' } });
+  });
+
+  it.each(['', 'spaceKey=ENG', 'spaceKey=ENG&spaceKey=OPS'])('honors a wildcard exemption even with an inactive record (%s)', async query => {
+    const { body } = await read(context(query, { 'lite-licence-inactive:cloud-a': RECORD, PAYWALL_EXEMPTIONS: '{"*":true}' }));
+    expect(body).not.toHaveProperty('liteLicenceInactive');
   });
 
   it('adds the record at the top level of a batch response', async () => {

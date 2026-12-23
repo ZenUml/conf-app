@@ -862,7 +862,7 @@ export const CATEGORIES = [
   },
   {
     "id": "viewer-actions",
-    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence Versions logs version metadata; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
+    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
     "variants": [
       "lite",
       "full",
@@ -876,7 +876,7 @@ export const CATEGORIES = [
       "viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal",
       "viewer-actions:1 \u2014 Sequence Export opens an export UI",
       "viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard",
-      "viewer-actions:3 \u2014 Sequence Versions logs version metadata",
+      "viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off",
       "viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal",
       "viewer-actions:5 \u2014 Graph Export opens the shared Export PNG modal"
     ],

@@ -1,4 +1,5 @@
 import { toClientDomain } from '../../src/lib/clientDomain';
+import { readFullMarketplaceCoverage } from './fullMarketplaceCoverage';
 import { licenseKey } from '../api/space-license';
 import {
   getAtlassianInstanceClientDomain,
@@ -84,6 +85,11 @@ export async function recoveryEligibility(
     // override may bypass only that site's operational exemption.
     if (flags['*'] === true) return 'disabled';
     if (flags[domain] === true && policy.exemptionOverrideReviewed !== true) return 'disabled';
+    if (identity.environmentType) {
+      const full = await readFullMarketplaceCoverage(env.KV_FEATURE_FLAGS, identity.cloudId, identity.environmentType, now.getTime());
+      if (full === true) return 'disabled';
+      if (full === undefined) return 'unavailable';
+    }
     return 'eligible';
   } catch {
     // Missing or failed evidence cannot consume the once-only grant.

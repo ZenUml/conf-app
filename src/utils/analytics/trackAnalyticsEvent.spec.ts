@@ -240,6 +240,21 @@ describe("trackAnalyticsEvent", () => {
     vi.mocked(Date.now).mockRestore();
   });
 
+  it('removes SDK URL fields from welcome events even on a page banner without affecting other events', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    vi.mocked(forgeGlobal).forgeContext = { moduleKey: 'zenuml-page-banner', extension: {} } as any;
+    await _awaitableTrackAnalyticsEvent('welcome_dismissed', { feature_area: 'lite_welcome', surface: 'welcome_dialog', welcome_close_method: 'host_close' });
+    const hook = vi.mocked(mixpanel.init).mock.calls[0][1]?.hooks?.before_send_events;
+    vi.unstubAllEnvs();
+    expect(hook).toBeTypeOf('function');
+    const addresses = { $current_url: 'secret', $referrer: 'secret', $referring_domain: 'secret',
+      $initial_referrer: 'secret', $initial_referring_domain: 'secret', $pathname: 'secret', $host: 'secret' };
+    for (const event of ['welcome_dismissed', 'welcome_shown', 'welcome_tab_changed', 'welcome_gallery_clicked', 'welcome_gallery_viewed', 'welcome_example_opened']) {
+      expect(hook!({ event, properties: { ...addresses, product_type: 'lite' } })?.properties).toEqual({ product_type: 'lite' });
+    }
+    expect(hook!({ event: 'other', properties: { ...addresses } })?.properties).toEqual(addresses);
+  });
+
   it('records the mounted title-draft iframe at 100% without a Forge flag wait', async () => {
     vi.mocked(forgeGlobal).forgeContext = {
       localId: 'modal-abc', moduleKey: 'zenuml-page-banner',
@@ -2228,7 +2243,7 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
   ])("registers %j as %j", async (result, expected) => {
     vi.mocked(startClarityReplay).mockResolvedValue(result as any);
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
-    await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected));
+    await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected, { persistent: false }));
   });
 
   it("reports the run a host asked for, not the earlier skipped_surface answer", async () => {
@@ -2239,9 +2254,9 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
       .mockResolvedValue({ outcome: "started", sessionId: "s2" } as any);
     await _awaitableTrackAnalyticsEvent("insert_hint_shown", { feature_area: "insert_hint", surface: "page_banner" } as any);
     await vi.waitFor(() =>
-      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }),
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }, { persistent: false }),
     );
-    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" });
+    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" }, { persistent: false });
   });
 
   it("registers the player link of a started recording", async () => {
@@ -2253,7 +2268,7 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
         clarity_replay_outcome: "started",
         clarity_session_id: "s9",
         clarity_replay_url: url,
-      }),
+      }, { persistent: false }),
     );
   });
 
@@ -2264,13 +2279,14 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
     await vi.waitFor(() => expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_session_id"));
     expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_url");
+    expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_outcome");
   });
 
   it("startClarityReplayFor asks for the surface and registers its outcome", async () => {
     vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s3" } as any);
     startClarityReplayFor("insert_hint");
     await vi.waitFor(() =>
-      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }),
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }, { persistent: false }),
     );
     expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
   });

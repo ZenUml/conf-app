@@ -13,6 +13,7 @@
 <script lang="ts">
 import { defineComponent, markRaw, PropType } from 'vue'
 import React from 'react'
+import store from '@/model/store2'
 import { createRoot, type Root } from 'react-dom/client'
 import GenericViewer from '@/components/Viewer/GenericViewer.vue'
 import AsyncApiReactView from '@/components/Viewer/AsyncApiViewer/AsyncApiViewer'
@@ -50,8 +51,16 @@ export default defineComponent({
     this.reactRenderer?.unmount()
     this.reactRenderer = null
   },
+  computed: {
+    // A version restore replaces the store document without remounting this
+    // viewer. Never pick up a different macro's document from the store.
+    activeDoc(): Diagram | null {
+      const published = store.state.diagram
+      return this.doc?.id && published?.id === this.doc.id ? published : this.doc
+    },
+  },
   watch: {
-    doc: {
+    activeDoc: {
       handler() {
         this.render()
       },
@@ -63,7 +72,7 @@ export default defineComponent({
       const root = this.$refs.reactRoot as HTMLElement | undefined
       if (!root) return
       this.reactRenderer ??= markRaw(createRoot(root))
-      const spec = (this.doc as any)?.code as string | undefined
+      const spec = this.activeDoc?.code
       this.reactRenderer.render(
         React.createElement(AsyncApiReactView, { spec, loadError: this.loadError }),
       )
@@ -77,7 +86,7 @@ export default defineComponent({
       // measures time-to-content, not time-to-full-paint. Same approximation
       // as OpenApiViewer's trackRenderTime call.
       trackRenderTime(
-        'asyncapi', this.$store.getters.isDisplayMode, 'live_render', 'none',
+        'asyncapi', store.getters.isDisplayMode, 'live_render', 'none',
         // A string loadError means the body never arrived — no verdict then.
         this.loadError ? undefined : viewContentState(this.doc, DiagramType.AsyncApi),
       )

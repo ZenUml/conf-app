@@ -127,7 +127,7 @@ export async function callRemote(
   const url = `${forgeGlobal.default.zenumlRemoteBaseUrl}${endpoint}`;
 
   const response = await forgeCallRemote(url, method, data);
-  if (response.status !== 200 && response.status !== 201) {
+  if (response.status !== 200 && response.status !== 201 && response.status !== 204) {
     throw new RemoteCallError(response.status, response.body);
   }
 

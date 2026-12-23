@@ -35,7 +35,7 @@ export interface RecoveryEnv {
   FULLSCREEN_RECOVERY_NOTIFY_TO?: string;
   MIXPANEL_TOKEN?: string;
 }
-export interface RecoveryIdentity { cloudId: string; accountId: string; forgeAppId: string }
+export interface RecoveryIdentity { cloudId: string; accountId: string; forgeAppId: string; environmentType?: string }
 export interface FullscreenRecoveryRequestRow {
   id: string; cloudId: string; accountId: string; feature: RecoveryFeature;
   scenariosJson: string; noteCiphertext: string; emailCiphertext: string;

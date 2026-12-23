@@ -1,3 +1,4 @@
+import { currentMermaidBackup } from '../src/lib/mermaidBackup';
 import { toClientDomain } from "../src/lib/clientDomain";
 import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
@@ -317,6 +318,15 @@ async function doUpload(
   }
 
   // ---- upload the attachment data as the app -----------------------------
+  // The editor has already closed by the time a queued upload runs. Only
+  // the source still saved in Confluence can replace this macro's PNG.
+  const mermaidId = p.contentType === 'image/png' && p.hash.endsWith('|mermaid|itxt:v1')
+    && /^zenuml-(\d+)\.png$/.exec(p.attachmentName)?.[1];
+  if (mermaidId && !await currentMermaidBackup(mermaidId, p.hash.split('|')[0], path =>
+    fetch(apiBaseUrl + path, { method: 'GET', headers: { Authorization: `Bearer ${userToken}` } }))) {
+    return { ok: false, status: 409, stage: 'upload', body: 'Mermaid source superseded' };
+  }
+
   const blob = new Blob([p.bytes], { type: p.contentType });
   const form = new FormData();
   form.append('minorEdit', 'true');

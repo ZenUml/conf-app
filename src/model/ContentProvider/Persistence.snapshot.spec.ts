@@ -2,7 +2,7 @@ import { saveToPlatform } from '@/model/ContentProvider/Persistence';
 import { NULL_DIAGRAM, DiagramType } from '@/model/Diagram/Diagram';
 import { vi, beforeEach, afterEach } from 'vitest';
 import ApWrapper2 from '../ApWrapper2';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { syncCustomContent } from '@/services/CustomContent';
 import { markPublishClicked, trackPublishCompleted, _resetPublishTimingForTesting } from '@/utils/analytics/publishTiming';
@@ -63,6 +63,7 @@ const mockApWrapper: ApWrapper2 = {
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(),
 }));
 
 vi.mock('@/services/CustomContent', () => ({
@@ -83,6 +84,7 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
     mockUploadSnapshot.mockReset();
     mockSnapshotFailureDetail.mockClear();
     vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
     (forgeGlobal as any).forgeContext = undefined;
   });
 
@@ -323,7 +325,7 @@ describe('Persistence — per-step publish timing', () => {
 
   const publishEvent = () => {
     trackPublishCompleted({ macro_type: 'sequence' });
-    const call = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'macro_publish_completed');
+    const call = vi.mocked(trackBeforeCommit).mock.calls.find(([name]) => name === 'macro_publish_completed');
     return call?.[1] as Record<string, unknown> | undefined;
   };
 
@@ -336,6 +338,7 @@ describe('Persistence — per-step publish timing', () => {
     mockUploadSnapshot.mockReset();
     vi.mocked(syncCustomContent).mockReset();
     vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
     (forgeGlobal as any).forgeContext = undefined;
   });
 
@@ -407,7 +410,7 @@ describe('Persistence — per-step publish timing', () => {
 
     await saveToPlatform(sequenceDiagram, mockApWrapper);
 
-    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('macro_publish_completed', expect.anything());
+    expect(trackBeforeCommit).not.toHaveBeenCalled();
     // ...and the next real publish does not inherit the autosave's timings.
     markPublishClicked();
     expect(publishEvent()).not.toHaveProperty('snapshot_ms');

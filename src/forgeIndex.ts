@@ -1920,7 +1920,7 @@ EventBus.$on('save', async () => {
     }
     // Redirect starts now (view.submit / view.close below). Stop the
     // publish-latency clock here so it captures the full user-perceived wait.
-    trackPublishCompleted({
+    const publishEventSent = trackPublishCompleted({
       macro_type: submitted.diagramType as MacroTypeValue,
       operation_mode: firstSave ? 'create' : 'edit',
       content_id: String(id),
@@ -1938,7 +1938,7 @@ EventBus.$on('save', async () => {
     const copiesCleared = clearOwnLocalCopies(id, submitted?.draftKey || macroDraftKey);
     EventBus.$emit('publish-committing', id);
     try {
-      await copiesCleared;
+      await Promise.all([copiesCleared, publishEventSent]);
       if (needsWriteback && !isValidCustomContentId(id)) {
         // conf-app#320 defense-in-depth: never write a garbage customContentId
         // into the macro config. saveToPlatform should have thrown already;

@@ -338,7 +338,7 @@
 
 文字图表和 OpenAPI 在点击 Publish 时记录[标题和源码](src/components/Header/Header.vue#L249)，[保存期间锁定输入](src/components/Workspace.vue#L3)，失败时解除锁定。[图表保存与重试](src/forgeIndex.ts#L1606)和 [OpenAPI 保存](src/forge-swagger-editor.ts#L109)使用点击时的内容。随后到达的修改保留为草稿，见 F11、F12。
 
-正文写入成功后，[源码快照、D1 镜像和 PNG 备份同时进行](src/model/ContentProvider/Persistence.ts#L290)，全部结束后才关闭编辑器。三份互不依赖，只用已保存的内容 id 和版本；任何一份失败都不影响另外两份和已保存的正文。PNG 备份仍有 6 秒上限，只用于 Sequence、Mermaid、PlantUML、Markdown；Graph、OpenAPI、AsyncAPI 保存时没有 PNG 步骤。按草稿标识找回已写入正文的重试不经过这段，由 [forgeIndex](src/forgeIndex.ts#L1867) 单独写 PNG。
+正文写入成功后，[源码快照、D1 镜像和 PNG 备份同时进行](src/model/ContentProvider/Persistence.ts#L290)，全部结束后才关闭编辑器；关闭前用 sendBeacon 发出 `macro_publish_completed`，最多等 300 毫秒，失败或超时照常关闭。三份互不依赖，只用已保存的内容 id 和版本；任何一份失败都不影响另外两份和已保存的正文。PNG 备份仍有 6 秒上限，只用于 Sequence、Mermaid、PlantUML、Markdown；Graph、OpenAPI、AsyncAPI 保存时没有 PNG 步骤。按草稿标识找回已写入正文的重试不经过这段，由 [forgeIndex](src/forgeIndex.ts#L1867) 单独写 PNG。
 
 **契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
 

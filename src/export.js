@@ -433,6 +433,48 @@ export async function resolveDraftKeyContentId(pageId, draftKey) {
   return best?.id ?? null;
 }
 
+/**
+ * Read-only diagnostic for an unexplained missing PNG (Dec 2026: on one
+ * site, PNGs that exported on 12-18 were absent from 12-19 on).
+ * Answers two questions the plain `?filename=` lookup cannot: is the file
+ * still on the page but trashed or archived, and does the page still hold
+ * ANY attachments (a bulk removal empties both ours and everyone else's).
+ * Uses the identity that just read the attachment list. Two GETs, only on
+ * the not-found path; never throws, never writes.
+ */
+export async function probeMissingAttachment(requester, pageId, attachmentName) {
+  const out = {};
+  try {
+    const other = await requester.requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}/attachments?filename=${attachmentName}&status=trashed&status=archived&limit=5`);
+    if (other.ok) {
+      const first = (await other.json())?.results?.[0];
+      out.attachment_other_status = first?.status ?? 'none';
+    } else {
+      out.attachment_other_status = `http_${other.status}`;
+    }
+  } catch (error) {
+    out.attachment_other_status = 'probe_threw';
+    console.warn(`Export: trashed-attachment probe failed for ${attachmentName} on page ${pageId}: ${error?.message}`);
+  }
+  try {
+    const all = await requester.requestConfluence(route`/wiki/api/v2/pages/${pageId}/attachments?limit=250`);
+    if (all.ok) {
+      const json = await all.json();
+      const results = Array.isArray(json?.results) ? json.results : [];
+      out.page_attachment_count = results.length;
+      out.page_zenuml_attachment_count = results.filter((a) => String(a?.title ?? '').startsWith('zenuml-')).length;
+      out.page_attachment_count_capped = Boolean(json?._links?.next);
+    } else {
+      out.page_attachment_probe_http_status = all.status;
+    }
+  } catch (error) {
+    out.page_attachment_probe_http_status = -1;
+    console.warn(`Export: page attachment probe failed on page ${pageId}: ${error?.message}`);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Export handler
 // ---------------------------------------------------------------------------
@@ -569,11 +611,13 @@ export const handler = async (payload) => {
       const stored = await readPngState(propertyRequest, pageId, pngStateId, propertyFailure);
       await reportPropertyFailures();
       const known = stored.kind === 'ok' && stored.value.state !== 'ready';
+      const probe = await probeMissingAttachment(requester, pageId, attachmentName);
       if (known) {
         await trackExportEvent('macro_export_placeholder_shown', {
           ...joinKeyProps(ctx),
           png_export_placeholder_reason: stored.value.state,
           ...fallbackProps(fallbackInfo),
+          ...probe,
         });
         return createErrorDocument(PNG_PLACEHOLDER_MESSAGE);
       }
@@ -586,6 +630,7 @@ export const handler = async (payload) => {
         ...joinKeyProps(ctx),
         failure_reason: 'attachment_not_found',
         ...fallbackProps(fallbackInfo),
+        ...probe,
       });
       if (stored.kind !== 'error') {
         const now = Date.now();

@@ -135,4 +135,19 @@ describe('forgeIndex — staleness hint wiring on the inline page editor', { tim
       ccAuthorId: 'acc-author',
     }));
   });
+
+  it.each([['unchanged', BODY], ['changed', { ...BODY, mermaidCode: 'graph TD; A-->B' }]])(
+    'shows the current authors and dates after a cache hit with %s content', async (_, value) => {
+      const { putCachedContent } = await import('@/utils/renderCache/contentCacheStore');
+      putCachedContent('cc-1', JSON.stringify(BODY), { customContentId: 'cc-1', createdByAccountId: 'acc-author' });
+      h.load.mockResolvedValue({
+        customContent: { ...CC, value, authorId: 'acc-author', version: { ...CC.version, number: 2, authorId: 'acc-2' } },
+        directFetchStatus: 'ok',
+      });
+      await boot();
+      const { default: store } = await import('@/model/store2');
+      await vi.waitFor(() => expect(store.state.diagramAttribution).toMatchObject({
+        createdByAccountId: 'acc-author', lastUpdatedByAccountId: 'acc-2', updatedAt: CC.version.createdAt,
+      }));
+    });
 });

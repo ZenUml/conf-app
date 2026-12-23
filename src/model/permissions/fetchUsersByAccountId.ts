@@ -2,9 +2,10 @@ interface ConfluenceUserSummary {
   accountId: string;
   displayName?: string;
   publicName?: string;
+  accountStatus?: string;
 }
 
-/** Confluence bulk profile lookup, shared by version history and space admins. */
+/** Confluence bulk profile lookup, shared by version history, diagram authors and space admins. */
 export async function fetchUsersByAccountId(
   api: { request(url: string, method: string, data: {accountIds: string[]}): Promise<{results?: ConfluenceUserSummary[]}> },
   accountIds: string[],

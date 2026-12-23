@@ -1,0 +1,8 @@
+$ enqueue.py pages --job <id>
+# synthetic pages 1 to 6; the D1 read is replaced by the list the test job reported
+1              pagesSucceeded                 version 7 -> 8
+2              pagesSkippedUnpublishedEdits   version 1 -> not written
+3              pagesSkippedNotCurrent         version ? -> not written
+4              pagesFailed                    version 1 -> not written
+5              pagesSucceeded                 version 1 -> 2
+6              pagesNothingToConvert          version 1 -> not written

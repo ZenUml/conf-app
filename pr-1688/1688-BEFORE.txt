@@ -1,0 +1,34 @@
+$ vitest --run src/lite-full-conversion.tick.spec.ts functions/conversion/service.spec.ts
+# tests at 61d2ecbf6, implementation at c38990abc
+× src/lite-full-conversion.tick.spec.ts > diagram source > keeps the Lite macro when this site has no such diagram, even if the mirror does
+× src/lite-full-conversion.tick.spec.ts > diagram source > keeps the Lite macro when the source is trashed
+× src/lite-full-conversion.tick.spec.ts > diagram source > copies the version Confluence has now, not an older mirrored one
+× src/lite-full-conversion.tick.spec.ts > diagram source > keeps the Lite macro when the source is not a diagram object
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is not written when it is archived while the copies are made
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is skipped and counted when it is deleted before its turn
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is not written when it is trashed while the copies are made
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is skipped and counted when it is trashed before its turn
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is skipped and counted when it is archived before its turn
+× src/lite-full-conversion.tick.spec.ts > a page that is no longer current > is not written when it is deleted while the copies are made
+× src/lite-full-conversion.tick.spec.ts > retry after a failure > makes no second copy when the create response was lost
+× src/lite-full-conversion.tick.spec.ts > retry after a failure > does not reuse a copy of an older Lite version
+× src/lite-full-conversion.tick.spec.ts > retry after a failure > makes no second copy when the page update failed
+× src/lite-full-conversion.tick.spec.ts > retry after a failure > keeps two macros that share one Lite diagram on one Full diagram
+× src/lite-full-conversion.tick.spec.ts > unpublished edits > leaves a page alone when its draft cannot be read
+× src/lite-full-conversion.tick.spec.ts > unpublished edits > does not publish when someone starts editing while the copies are made
+× src/lite-full-conversion.tick.spec.ts > unpublished edits > leaves a page alone when its draft has a different title
+× src/lite-full-conversion.tick.spec.ts > unpublished edits > leaves a page alone when its draft has a different body
+× src/lite-full-conversion.tick.spec.ts > unpublished edits > counts a page published by someone else at the last moment as skipped, not failed
+✓ src/lite-full-conversion.tick.spec.ts > a clean page > gets one Full copy and no Lite macro
+× src/lite-full-conversion.tick.spec.ts > dry run > reports the counts of the real run and writes nothing
+✓ functions/conversion/service.spec.ts > mergeStats > keeps counts an earlier batch reported and this one omitted
+✓ functions/conversion/service.spec.ts > mergeStats > sums counts across batches so the final stats describe the whole job
+✓ functions/conversion/service.spec.ts > mergeStats > treats an absent or unreadable prior as zero
+× functions/conversion/service.spec.ts > handleReport > maps every stats key to a snake_case convert_ property and keeps its value type
+✓ functions/conversion/service.spec.ts > handleReport > hands the delivery to waitUntil so the response cannot cancel it
+✓ functions/conversion/service.spec.ts > handleReport > emits one deduplicated completion event carrying the job counts
+✓ functions/conversion/service.spec.ts > handleReport > stays silent when no Mixpanel token is configured
+✓ functions/conversion/service.spec.ts > handleReport requeue > puts a requeued job back in the queue and emits no completion
+✓ functions/conversion/service.spec.ts > handleReport requeue > rejects a status that is neither terminal nor requeue
+Test Files  2 failed (2)
+Tests  21 failed | 9 passed (30)

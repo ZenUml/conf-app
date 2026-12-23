@@ -24,6 +24,7 @@ import { isValidCustomContentId } from '@/utils/customContentId';
 import global from '@/model/globals';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
+import type { AnalyticsProperties } from '@/utils/analytics/types';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import {
   DraftPageError,
@@ -111,6 +112,7 @@ export async function uploadSnapshot(
   const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name }, { throwOnHttpError: true })
     .then((found) => found?.[0] as { id: string; version?: { number?: number } } | undefined)
     .catch((e) => {
+      progress.lookupHttpStatus = e?.status;
       if (e?.status === 429) throw e;
       return undefined;
     });
@@ -188,6 +190,23 @@ export function snapshotFailureDetail(e: unknown): {
     failure_reason: detail.substring(0, 200),
     confluence_error_class: parseConfluenceErrorClass(detail) || NO_CONFLUENCE_ERROR_CLASS,
   };
+}
+
+/**
+ * Record a skipped snapshot write. `snapshot_backfill_skipped` is on the event
+ * budget's stop list and never reaches Mixpanel, so a write stopped by a
+ * rate-limited lookup goes out as `attachment_upload_rate_limited`, the event
+ * the PNG backup already sends for a 429 on the same request. Its
+ * `attachment_name` ends in `.json` here and in `.png` there.
+ */
+export function trackSnapshotSkip(progress: AttachmentWriteProgress, props: AnalyticsProperties): void {
+  if (props.snapshot_skip_reason === 'rate_limited' && progress.lookupHttpStatus === 429) {
+    trackAnalyticsEvent('attachment_upload_rate_limited', {
+      ...props, http_status: 429, lookup_http_status: 429,
+    });
+    return;
+  }
+  trackAnalyticsEvent('snapshot_backfill_skipped', props);
 }
 
 export function snapshotSkipReason(
@@ -316,12 +335,13 @@ export async function maybeBackfillSnapshot(opts: {
       // Expected best-effort skip (read-only viewer / unpublished draft), not a
       // failure — record it as such so snapshot_create_failed stays a real
       // error signal while we keep visibility into the write-coverage gap.
-      trackAnalyticsEvent('snapshot_backfill_skipped', {
+      trackSnapshotSkip(progress, {
         feature_area: 'macro',
         surface,
         snapshot_trigger: snapshotTrigger,
         macro_type: macroType,
         custom_content_id: opts.ccId,
+        attachment_name: snapshotAttachmentName(opts.ccId),
         snapshot_skip_reason: skipReason,
         failure_reason,
         confluence_error_class,
@@ -337,6 +357,7 @@ export async function maybeBackfillSnapshot(opts: {
       custom_content_id: opts.ccId,
       attachment_name: snapshotAttachmentName(opts.ccId),
       snapshot_recovery_outcome: progress.sameNameRecoveryOutcome,
+      lookup_http_status: progress.lookupHttpStatus,
       failure_reason,
       confluence_error_class,
       snapshot_writer: snapshotWriter(progress),

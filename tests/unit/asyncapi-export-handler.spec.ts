@@ -130,4 +130,36 @@ describe('AsyncAPI export resolver (src/asyncapi-export.js)', () => {
     // where the same failure resolves to 'none' (type genuinely unknown there).
     expect(failed?.properties?.macro_type).toBe('asyncapi');
   });
+
+  describe('Confluence rate limit (429, synthetic)', () => {
+    const limited = () => ({ ok: false, status: 429, headers: new Headers({ 'Retry-After': '2' }), text: async () => '' });
+    const run = async () => {
+      const pending = handler(basePayload('cc-busy'));
+      await vi.runAllTimersAsync();
+      const doc = JSON.stringify(await pending);
+      const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
+      return { doc, failed: rows.filter((r) => r.event === 'macro_export_failed') };
+    };
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('one 429 then 200 exports the spec', async () => {
+      asAppRequest.mockResolvedValueOnce(limited())
+        .mockResolvedValueOnce(customContentResponse({ code: 'asyncapi: 3.0.0' }));
+      const { doc, failed } = await run();
+      expect(doc).toContain('asyncapi: 3.0.0');
+      expect(failed).toEqual([]);
+    });
+
+    it('a lasting 429 does not say the spec may have been deleted', async () => {
+      asAppRequest.mockImplementation(async () => limited());
+      const { doc, failed } = await run();
+      expect(doc).toContain('Confluence was busy');
+      expect(doc).not.toMatch(/429|deleted/);
+      expect(asAppRequest).toHaveBeenCalledTimes(3);
+      expect(failed).toHaveLength(1);
+      expect(failed[0].properties).toMatchObject({ failure_reason: 'custom_content_api_429', http_status: 429 });
+    });
+  });
 });

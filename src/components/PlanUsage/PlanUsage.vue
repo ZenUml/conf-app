@@ -315,7 +315,7 @@ async function loadUsage() {
   loading.value = true
   loadError.value = false
   try {
-    const usage = await getPlanUsage(domain.value)
+    const usage = await getPlanUsage()
     totalMacros.value = usage.totalMacros
     macrosLimit.value = usage.macrosLimit
     overLimitSpaces.value = usage.overLimitSpaces

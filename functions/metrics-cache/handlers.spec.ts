@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest';
+import { onRequestGet as planUsage } from '../api/plan-usage';
 import { onRequest as query } from './query';
 import { onRequest as update } from './update';
 import { latestPointerKey } from './snapshot/common';
@@ -118,6 +119,27 @@ describe('metrics cache authenticated compatibility handlers', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ignored: 'snapshot-managed' });
     expect(testEnv._metrics.put).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https://tenant.atlassian.net', 'metrics:tenant:lite'],
+    ['https://wiki.example.com', 'metrics:wiki.example.com:lite'],
+  ])('stores counts under the key the usage page reads for %s', async (siteUrl, key) => {
+    const testEnv = env();
+    const site: ForgeRequestData = { forgeContext: { ...data.forgeContext, siteUrl } };
+    const request = new Request('https://example.test/metrics-cache/update?addonKey=com.zenuml.confluence-addon-lite', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer verified', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        space: 'ENG',
+        metrics: { total: 7, sequence: 7, graph: 0, openapi: 0, mermaid: 0, plantuml: 0, unknown: 0 },
+      }),
+    });
+    expect((await update({ request, env: testEnv, data: site })).status).toBe(200);
+    expect([...testEnv._values.keys()]).toEqual([key]);
+
+    const response = await planUsage({ env: testEnv, data: site } as never);
+    await expect(response.json()).resolves.toMatchObject({ hasData: true, spaces: [{ spaceKey: 'ENG', macroCount: 7 }] });
   });
 
   describe('while production D1 is stalled by another reader', () => {

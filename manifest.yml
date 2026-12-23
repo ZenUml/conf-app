@@ -485,6 +485,8 @@ modules:
       title: Get Started
       resource: main
       useAsGetStarted: true
+      resolver:
+        endpoint: remote-connect
     - key: diagramly-admin-create-demo-page
       title: "Diagramly Admin — Create demo page"
       resource: main

@@ -91,16 +91,9 @@ function installStubs(overrides: Array<{ match: string; status?: number; body: a
   ]
 }
 
-function stubFetch(body: unknown, status = 200) {
-  const original = window.fetch
-  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url.includes('/api/plan-usage')) {
-      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-    }
-    return original(input, init)
-  }) as typeof window.fetch
-  return () => { window.fetch = original }
+/** The first matching entry answers, so a story's own usage body goes to the front. */
+function stubUsage(body: unknown) {
+  stubResponses.remote.unshift({ match: '/api/plan-usage', body })
 }
 
 const meta: Meta<typeof PlanUsage> = {
@@ -129,8 +122,8 @@ const meta: Meta<typeof PlanUsage> = {
     installStubs()
     forgeGlobal.forgeContext = undefined
     try { window.localStorage.setItem('mockClientDomain', 'example-tenant') } catch { /* ignore */ }
-    const restore = stubFetch(usage)
-    return () => { restore(); resetStubResponses() }
+    stubUsage(usage)
+    return resetStubResponses
   },
 }
 
@@ -306,8 +299,7 @@ export const LoadFailed: Story = {
 export const NoReportedSpaces: Story = {
   name: 'No counts reported yet',
   beforeEach: () => {
-    const restore = stubFetch({ ...usage, totalMacros: 0, spaceCount: 0, overLimitSpaces: [], spaces: [], lastUpdated: null, isStale: null })
-    return () => restore()
+    stubUsage({ ...usage, totalMacros: 0, spaceCount: 0, overLimitSpaces: [], spaces: [], lastUpdated: null, isStale: null })
   },
   play: async () => {
     const canvas = within(document.body)
@@ -325,12 +317,11 @@ export const SpacePurchases: Story = {
       '~abc123': { isPaid: false, decisionKnown: true, paywallExempt: false }, PAID: { isPaid: true, decisionKnown: true },
       USER: { isPaid: true, decisionKnown: false }, UNKNOWN: { isPaid: false, decisionKnown: false },
     } } }]
-    const restore = stubFetch({ ...usage, totalMacros: 1506, overLimitSpaces: [
+    stubUsage({ ...usage, totalMacros: 1506, overLimitSpaces: [
       { spaceKey: 'ENG', macroCount: 143 }, { spaceKey: 'OPS', macroCount: 100 },
       { spaceKey: '~abc123', macroCount: 120 }, { spaceKey: 'PAID', macroCount: 400 },
       { spaceKey: 'USER', macroCount: 400 }, { spaceKey: 'UNKNOWN', macroCount: 143 },
     ] })
-    return restore
   },
   play: async () => {
     const canvas = within(document.body)
@@ -343,7 +334,7 @@ export const SpacePurchases: Story = {
 export const PaidStatusUnavailable: Story = {
   name: 'Space purchases — paid status unavailable',
   beforeEach: () => {
-    stubResponses.remote = [{ match: '/api/space-status', status: 503, body: { error: 'unavailable' } }]
+    stubResponses.remote.unshift({ match: '/api/space-status', status: 503, body: { error: 'unavailable' } })
   },
   play: async () => {
     const canvas = within(document.body)
@@ -358,7 +349,7 @@ export const PaidStatusPending: Story = {
   beforeEach: () => {
     let settle: (value: unknown) => void = () => {}
     const pending = new Promise(resolve => { settle = resolve })
-    stubResponses.remote = [{ match: '/api/space-status', body: pending }]
+    stubResponses.remote.unshift({ match: '/api/space-status', body: pending })
     return () => settle({ isPaid: false, decisionKnown: false })
   },
   play: async () => {
@@ -371,7 +362,7 @@ export const PaidStatusPending: Story = {
 
 export const NoSpacesOverLimit: Story = {
   name: 'Space purchases — no spaces over the limit',
-  beforeEach: () => stubFetch({ ...usage, overLimitSpaces: [], totalMacros: 80 }),
+  beforeEach: () => stubUsage({ ...usage, overLimitSpaces: [], totalMacros: 80 }),
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByText('No spaces are currently over the Lite limit.')).toBeVisible()

@@ -64,7 +64,10 @@ function bodies(rows: Row[]) {
 function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
-  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } }]
+  stubResponses.remote = [
+    { match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } },
+    { match: '/api/plan-usage', body: opts.usage },
+  ]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
     { match: '/user/memberof', body: { results: [{ name: opts.admin ? 'site-admins' : 'confluence-users' }] } },
@@ -76,15 +79,7 @@ function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: bool
     { match: '/rest/api/search', body: searchBody(site) },
     ...bodies([...MINE, ...SITE]),
   ]
-  const original = window.fetch
-  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url.includes('/api/plan-usage')) {
-      return new Response(JSON.stringify(opts.usage), { status: 200, headers: { 'content-type': 'application/json' } })
-    }
-    return original(input, init)
-  }) as typeof window.fetch
-  return () => { window.fetch = original; resetStubResponses() }
+  return resetStubResponses
 }
 
 const meta: Meta<typeof AppPage> = {

@@ -1067,3 +1067,41 @@ test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ 
   expect.soft(pixels.frameOnWhite).toEqual({ darkest: 255, alpha: 255 });
   expect.soft(pixels.frameOnTransparent.alpha, 'frame on a transparent background').toBe(0);
 });
+
+// Export PNG on a Confluence page opens its own host, where the diagram element has
+// `overflow: auto` and its content can be 1px taller than its box. The page shows no
+// scrollbar for that, but the PNG had a grey bar down its right side.
+test('a Sequence PNG has no scrollbar when the diagram overflows its box', async ({ page }) => {
+  await waitForViewerReady(page);
+  const changed = await page.evaluate(async () => {
+    const modulePath = '/src/model/captureBlob.ts';
+    const { captureBlob } = await import(/* @vite-ignore */ modulePath);
+    const root = document.querySelector<HTMLElement>('.screen-capture-content')!;
+    const diagram = root.querySelector<HTMLElement>('.zenuml.sequence-diagram')!;
+    /** The strip at the right edge of the diagram, where a scrollbar is drawn. */
+    const strip = async () => {
+      const image = await createImageBitmap(await captureBlob(root, { skipFonts: true, pixelRatio: 1, backgroundColor: 'white' }));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const origin = root.getBoundingClientRect();
+      const box = diagram.getBoundingClientRect();
+      return context.getImageData(Math.round(box.right - origin.left) - 16, Math.round(box.top - origin.top), 16, Math.round(box.height) - 4).data;
+    };
+    const height = diagram.getBoundingClientRect().height;
+    diagram.style.height = `${height}px`;
+    diagram.style.overflow = 'hidden';
+    const without = await strip();
+    diagram.style.overflow = 'auto';
+    const filler = document.createElement('div');
+    filler.style.cssText = `position: absolute; left: 0; top: 0; width: 1px; height: ${diagram.clientHeight + 1}px;`;
+    diagram.appendChild(filler);
+    const overflows = diagram.scrollHeight > diagram.clientHeight;
+    const withOverflow = await strip();
+    let pixels = 0;
+    for (let i = 0; i < without.length; i += 4) if (Math.abs(without[i] - withOverflow[i]) > 40) pixels += 1;
+    return { overflows, sampled: without.length / 4, pixels };
+  });
+  expect(changed.overflows).toBe(true);
+  expect(changed.sampled).toBeGreaterThan(1000);
+  expect(changed.pixels, 'pixels a scrollbar changed').toBe(0);
+});

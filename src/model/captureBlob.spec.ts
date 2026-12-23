@@ -306,6 +306,12 @@ describe('prepareSequenceCaptureSvg keeps what the page paints', () => {
     expect(getComputedStyle(clone.querySelector('rect')!).getPropertyValue('stroke')).toBe(RED);
   });
 
+  it('hides the scrollbars of the diagram, which a PNG would show as a grey bar', async () => {
+    const clone = await paintedClone('<div class="sequence-diagram" style="overflow: auto; scrollbar-width: auto;"></div>');
+    const rules = [...clone.querySelectorAll('style')].map((element) => element.textContent).join('\n');
+    expect(rules).toContain('.zenuml, .zenuml * { scrollbar-width: none !important; }');
+  });
+
   it('keeps the REF box and its label opaque while the canvas and frame turn transparent', async () => {
     const clone = await paintedClone('<div class="bg-skin-canvas"><div class="frame bg-skin-frame"><div class="fragment-ref bg-skin-frame"><div class="polygon-content bg-skin-frame">Ref</div></div></div></div>');
     const background = (selector: string) => clone.querySelector<HTMLElement>(selector)!.style.backgroundColor;

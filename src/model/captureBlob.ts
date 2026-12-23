@@ -49,7 +49,7 @@ export interface CaptureBlobOptions {
 }
 
 /**
- * The CSS that paints the children of @zenuml/core's inline <svg>s.
+ * The CSS that paints the children of @zenuml/core's inline <svg>s, and hides scrollbars.
  *
  * html-to-image inlines computed styles on HTML elements and on each <svg> root,
  * but since 1.11.12 not on what is inside the <svg>. Core paints two of those with
@@ -59,7 +59,13 @@ export interface CaptureBlobOptions {
  * inlined on the <svg> root.
  */
 function sequenceSvgPaintCss(source: HTMLElement): string {
-  const rules = ['.zenuml .fill-none { fill: none; }', '.zenuml .stroke-current { stroke: currentColor; }'];
+  const rules = [
+    '.zenuml .fill-none { fill: none; }',
+    '.zenuml .stroke-current { stroke: currentColor; }',
+    // The clone's fixed pixel sizes can leave a scrolling box 1px short, and an SVG
+    // drawn as an image paints the scrollbar that the page keeps hidden.
+    '.zenuml, .zenuml * { scrollbar-width: none !important; }',
+  ];
   const groupOutline = source.querySelector('.zenuml .stroke-skin-group');
   if (groupOutline) {
     // A theme variable on the page; the clone has no theme, so use its value.

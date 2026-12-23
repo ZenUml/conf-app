@@ -52,6 +52,7 @@ import { withTimeout } from '@/lib/withTimeout';
 import { type MacroTypeValue } from '@/utils/analytics/catalog';
 import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { NULL_DIAGRAM, DataSource } from '@/model/Diagram/Diagram';
+import { loadMermaid } from '@/utils/mermaid/loadMermaid';
 import { applyViewerLoadOutcome, mapCustomContentLoadError, publishDiagramAttribution, setSequenceViewerLoadState } from '@/utils/viewerLoadOutcome';
 import { attributionFromCustomContent, type DiagramAttribution } from '@/model/DiagramAttribution';
 import type { DiagramLoadError } from '@/model/store2/types';
@@ -603,6 +604,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     // this mount site as render_deferred_ms. Resolved instantly when the
     // flag is off; already-resolved for the revalidate re-mount.
     await awaitGateBlocking(viewerGatePromise);
+    // The cached body names its type: fetch Mermaid beside the viewer shell.
+    if (viewerDoc.diagramType === DiagramType.Mermaid) loadMermaid().catch(() => {});
     const { mountRoot } = await import('@/mount-root');
     const DiagramPortal = (await import('@/components/DiagramPortal.vue')).default;
     // @ts-ignore - viewerDoc may be a partial spread type; matches the happy-path mount below
@@ -782,6 +785,14 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     // fetch_ms stays a clean network measure starting at release.
     if (getGateMode() === 'load') {
       await awaitGateBlocking(viewerGatePromise);
+    }
+    // Download what draws the diagram beside its content. The macro config does
+    // not name the diagram type, so assume Mermaid (about nine in ten views). An
+    // offscreen macro still waits for its turn above. A failed download is
+    // retried and reported by the import that needs it.
+    if (viewerGatePromise) {
+      import('@/components/DiagramPortal.vue').catch(() => {});
+      loadMermaid().catch(() => {});
     }
     const loaded = await renderPerf.time('fetch', () =>
       globals.apWrapper.loadCustomContentWithOrphanRecovery(recoveryPageId, customContentId, { copyCheckMode }));

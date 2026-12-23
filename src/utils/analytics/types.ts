@@ -661,8 +661,9 @@ export type AnalyticsProperties = {
   // denied (401/403) — typically a read-only viewer with no attachment-write
   // permission. `page_not_published`: the host page is an unpublished draft
   // (404) so there is nothing to attach to yet; the save-path/backfill
-  // self-heals once the page is published.
-  snapshot_skip_reason?: 'no_write_permission' | 'page_not_published';
+  // self-heals once the page is published. `rate_limited`: Confluence answered
+  // 429 to the lookup or the write; a later view backfills.
+  snapshot_skip_reason?: 'no_write_permission' | 'page_not_published' | 'rate_limited';
   // Who wrote the snapshot (snapshot_created), or whose write failed last
   // (snapshot_backfill_skipped, snapshot_create_failed): `user` = the viewer
   // or editor as themselves, `app` = the app after the user's write was denied.

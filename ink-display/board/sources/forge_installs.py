@@ -226,6 +226,8 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
     """Read every app, update the ledger, and return
     {"installs": [{"site", "product", "first_seen", "after"}] (new pairs only),
      "tracked_since": the latest baseline time over the apps, None while any app has no successful read,
+     "current": {board product: site keys installed in production in THIS read}; an app whose read failed is absent
+     (unknown, not empty), and the ledger never fills it because the ledger keeps uninstalled pairs,
      "errors": {app key: message}, "seeded_from": {app key: [first, last snapshot date]}}.
     With no ledger yet, the skill's saved snapshots seed it first (see seed). Raises RuntimeError when every
     live read fails."""
@@ -233,7 +235,7 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
     now = now or dt.datetime.now(dt.timezone.utc)
     snapshots = SNAPSHOT_DIR if snapshots is None else snapshots
     ledger = _load(path)
-    errors, chosen = {}, products()
+    errors, current, chosen = {}, {}, products()
     if not ledger["apps"]:
         seed(ledger, chosen, snapshots, now)
     original = path.read_text() if path.exists() else None
@@ -247,6 +249,7 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as failure:
             errors[key] = f"{type(failure).__name__}: {failure}"[:200]
             continue
+        current[BOARD_PRODUCT[key]] = set(seen.values())
         app = ledger["apps"].get(key)
         if app is not None and "ids" not in app:  # a ledger from before ids were kept
             backfill_ids(app, [r for r in snapshot_reads(by_key[key], snapshots) if r[0] < now])
@@ -271,4 +274,5 @@ def observe(run=None, now: dt.datetime | None = None, path: Path = LEDGER_PATH, 
                                  "first_seen": _time(entry["first_seen"]), "after": _time(entry["after"])})
     baselines = [_time((ledger["apps"].get(p["key"]) or {}).get("baseline_at")) for p in chosen]
     return {"installs": installs, "tracked_since": None if None in baselines else max(baselines), "errors": errors,
+            "current": current,
             "seeded_from": ledger.get("seeded_from", {})}

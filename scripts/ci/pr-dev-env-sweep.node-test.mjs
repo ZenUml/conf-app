@@ -154,3 +154,107 @@ test('an install that survives uninstall stops cleanup before the delete', async
   };
   await assert.rejects(cleanup({ pr: 7, forge, fetchPull: async () => closed('2026-11-29T00:00:00Z'), log: () => {} }), /still installed/);
 });
+
+// The installation list can miss rows without an error: Forge reads it page by
+// page, and a page can shift during the read. `reads` gives, per
+// `forge install list` call, the rows the CLI returns (default: all of them);
+// `totals` gives, per count, the API's totalCount (default: the true number).
+const install = (id, environment, site) => ({ id, environment, site });
+const others = Array.from({ length: 150 }, (_, i) => install(`other-${i}`, 'production', `s${i}.example.net`));
+const mine = [install('a', 'pr-7', 'a.example.net'), install('b', 'pr-7', 'b.example.net')];
+
+async function sweep({ installs = [...others, ...mine], reads = [], totals = [], pull = closed('2026-11-29T00:00:00Z'), dryRun = false }) {
+  const calls = [];
+  const lines = [];
+  let environments = ['development', 'pr-7', 'pr'];
+  const next = (queue, fallback) => {
+    const value = queue.length > 1 ? queue.shift() : queue[0];
+    return value === undefined ? fallback : value;
+  };
+  const forge = async args => {
+    calls.push(args.join(' '));
+    if (args[0] === 'install') return JSON.stringify(next(reads, rows => rows)(installs));
+    if (args[0] === 'uninstall') installs = installs.filter(i => !(i.environment === 'pr-7' && i.site === args[2]));
+    if (args[1] === 'delete') environments = environments.filter(e => e !== 'pr-7');
+    return args[1] === 'list' ? table(environments) : '';
+  };
+  const countInstalls = async () => {
+    const total = next(totals, installs.length);
+    if (total === null) throw new Error('no totalCount: the API answer has none');
+    return total;
+  };
+  const outcome = await cleanup({ pr: 7, forge, fetchPull: async () => pull, countInstalls, dryRun, log: l => lines.push(l) })
+    .then(result => ({ result }), error => ({ error }));
+  return { ...outcome, lines, changes: calls.filter(c => !c.includes('list')) };
+}
+
+const all = rows => rows;
+const without = id => rows => rows.filter(r => r.id !== id);
+const uninstalls = ['uninstall --site a.example.net --product confluence -e pr-7', 'uninstall --site b.example.net --product confluence -e pr-7'];
+const remove = 'environments delete -e pr-7 --non-interactive';
+
+const incomplete = {
+  'a missing row': { reads: [without('b')] },
+  'every row of the environment missing': { reads: [rows => rows.filter(r => r.environment !== 'pr-7')] },
+  'a missing page': { reads: [rows => rows.slice(0, 100)] },
+  'a repeated row that hides a missing one': { reads: [rows => [...rows.filter(r => r.id !== 'b'), rows[0]]] },
+  'one installation ID with two different sites': { reads: [rows => [...rows, { ...rows[0], site: 'x.example.net' }]] },
+  'a row without an ID': { reads: [rows => rows.map(r => (r.id === 'b' ? { ...r, id: undefined } : r))] },
+  'a total that changes during the read': { totals: [152, 153, 152, 153, 152, 153] },
+  'no total': { totals: [null] },
+};
+for (const [name, input] of Object.entries(incomplete)) {
+  test(`cleanup changes nothing after an incomplete first read: ${name}`, async () => {
+    const { error, changes } = await sweep(input);
+    assert.deepEqual(changes, []);
+    assert.match(error?.message ?? 'no error', /pr-7: incomplete read, environment kept/);
+  });
+}
+
+test('the incomplete-read error names the rows, the installation IDs and both totals', async () => {
+  const { error } = await sweep({ reads: [rows => [...rows.filter(r => r.id !== 'b'), rows[0]]] });
+  assert.match(error?.message ?? 'no error', /152 rows with 151 installation IDs, totalCount 152 before and 152 after/);
+});
+
+test('an incomplete re-check after the uninstalls keeps the environment', async () => {
+  // `a` stays installed, but every re-check misses its row.
+  const { error, changes } = await sweep({
+    installs: [...others, ...mine, install('c', 'pr-7', 'c.example.net')],
+    reads: [all, rows => rows.filter(r => r.environment !== 'pr-7')],
+    totals: [153, 153, 151],
+  });
+  assert.ok(!changes.includes(remove), 'environments delete was called');
+  assert.match(error?.message ?? 'no error', /pr-7: incomplete read, environment kept/);
+});
+
+test('an incomplete read that is complete on a retry cleans up as usual', async () => {
+  const { result, changes } = await sweep({ reads: [without('b'), all] });
+  assert.equal(result.removed, true);
+  assert.deepEqual(changes, [...uninstalls, remove]);
+});
+
+test('an identical repeated row does not make a complete read incomplete', async () => {
+  const { result, changes } = await sweep({ reads: [rows => [...rows, rows[0]]] });
+  assert.equal(result.removed, true);
+  assert.deepEqual(changes, [...uninstalls, remove]);
+});
+
+test('a complete read with no installs deletes the environment', async () => {
+  const { result, changes } = await sweep({ installs: others });
+  assert.equal(result.removed, true);
+  assert.deepEqual(changes, [remove]);
+});
+
+test('an open PR and an unknown PR stop before the list is read', async () => {
+  const open = await sweep({ pull: { state: 'open' }, reads: [without('b')] });
+  assert.deepEqual([open.result, open.changes], [{ removed: false }, []]);
+  const unknown = await sweep({ pull: null, reads: [without('b')] });
+  assert.match(unknown.error.message, /no pull request/);
+  assert.deepEqual(unknown.changes, []);
+});
+
+test('DRY_RUN fails on an incomplete read and changes nothing', async () => {
+  const { error, changes } = await sweep({ reads: [without('b')], dryRun: true });
+  assert.match(error?.message ?? 'no error', /incomplete read, environment kept/);
+  assert.deepEqual(changes, []);
+});

@@ -15,6 +15,11 @@
 // "no installs", and an `environments list` table without its header stops the
 // run instead of reading as "no environments".
 //
+// `forge install list` can also succeed and miss rows: Forge pages can shift
+// during the read. So every read must match the API's own totalCount
+// (readInstalls). If it still does not after READ_ATTEMPTS, the run fails and
+// uninstalls and deletes nothing more; the next daily sweep tries again.
+//
 // Only names matching ^pr-[0-9]+$ are ever touched. The shared PR slot is
 // named `pr` (no number) and never matches.
 //
@@ -22,10 +27,14 @@
 // (Forge CLI); DRY_RUN=true logs what would be removed and changes nothing;
 // GRACE_MINUTES (default 60) leaves recently closed PRs to the close-time job.
 import { execFile } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import yaml from 'js-yaml';
 
 const PR_ENV = /^pr-([0-9]+)$/;
+const READ_ATTEMPTS = 3;
+const COUNT_QUERY = `query installCount($filter: AppInstallationsByAppFilter!) {
+  ecosystem { appInstallationsByApp(filter: $filter, first: 1) { totalCount } } }`;
 
 export function parseEnvironmentNames(table) {
   // `forge environments list` has no --json (CLI 13.5). Its table columns are
@@ -55,10 +64,42 @@ export function parseInstalls(json) {
   try {
     installs = JSON.parse(json);
   } catch {
-    throw new Error(`\`forge install list --json\` did not return JSON:\n${json}`);
+    // The output can hold customer sites and Actions logs are public: do not print it.
+    throw new Error(`\`forge install list --json\` did not return JSON (${json.length} characters)`);
   }
   if (!Array.isArray(installs)) throw new TypeError('`forge install list --json` did not return an array');
   return installs;
+}
+
+export class IncompleteRead extends Error {}
+
+// Every installation of the app, in all environments. A read is complete only
+// when totalCount, taken before and after the list, equals the number of unique
+// installation IDs both times. Same rule as
+// .claude/skills/forge-installs/scripts/check.py.
+export async function readInstalls({ environment, forge, countInstalls, log }) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const before = await countInstalls();
+      const rows = parseInstalls(await forge(['install', 'list', '--json']));
+      const after = await countInstalls();
+      if (!rows.every(row => row?.id && row.environment && row.site)) {
+        throw new Error('a listed row has no id, environment or site');
+      }
+      const installs = [...new Map(rows.map(row => [JSON.stringify(row), row])).values()];
+      const ids = new Set(installs.map(row => row.id)).size;
+      if (ids !== installs.length) throw new Error('one installation ID is listed with different values');
+      if (ids !== before || ids !== after) {
+        throw new Error(`${rows.length} rows with ${ids} installation IDs, totalCount ${before} before and ${after} after`);
+      }
+      return installs;
+    } catch (error) {
+      log(`${environment}: install list read ${attempt} of ${READ_ATTEMPTS} is not complete: ${error.message}`);
+      if (attempt === READ_ATTEMPTS) {
+        throw new IncompleteRead(`${environment}: incomplete read, environment kept: ${error.message}`, { cause: error });
+      }
+    }
+  }
 }
 
 export function sitesOf(installs, environment) {
@@ -90,7 +131,7 @@ export async function plan({ forge, fetchPull, now, graceMinutes, log = console.
   return rows;
 }
 
-export async function cleanup({ pr, forge, fetchPull, dryRun = false, log = console.log }) {
+export async function cleanup({ pr, forge, fetchPull, countInstalls, dryRun = false, log = console.log }) {
   const environment = `pr-${pr}`;
   if (!PR_ENV.test(environment)) throw new Error(`Refusing to clean up ${environment}`);
 
@@ -102,7 +143,8 @@ export async function cleanup({ pr, forge, fetchPull, dryRun = false, log = cons
     return { removed: false };
   }
 
-  const sites = sitesOf(parseInstalls(await forge(['install', 'list', '--json'])), environment);
+  const installed = async () => sitesOf(await readInstalls({ environment, forge, countInstalls, log }), environment);
+  const sites = await installed();
   const exists = prNumbersOf(parseEnvironmentNames(await forge(['environments', 'list', '--non-interactive']))).includes(pr);
   log(`${environment}: installed on ${sites.length ? sites.join(', ') : 'no site'}; environment ${exists ? 'exists' : 'does not exist'}`);
   if (dryRun) {
@@ -114,7 +156,7 @@ export async function cleanup({ pr, forge, fetchPull, dryRun = false, log = cons
     await forge(['uninstall', '--site', site, '--product', 'confluence', '-e', environment]);
     log(`Uninstalled ${environment} from ${site}`);
   }
-  const left = sitesOf(parseInstalls(await forge(['install', 'list', '--json'])), environment);
+  const left = await installed();
   if (left.length) throw new Error(`${environment} is still installed on ${left.join(', ')}`);
 
   if (exists) {
@@ -136,6 +178,31 @@ function runForge(args) {
     // `forge uninstall` waits on stdin for a confirmation it never needs here.
     child.stdin.end();
   });
+}
+
+// The same app, endpoint and credentials as the Forge CLI: APP_ID from the
+// environment, else the default in manifest.yml.
+async function countInstallsFromForge() {
+  const { FORGE_EMAIL, FORGE_API_TOKEN, FORGE_GRAPHQL_GATEWAY } = process.env;
+  if (!FORGE_EMAIL || !FORGE_API_TOKEN) throw new Error('no totalCount: FORGE_EMAIL or FORGE_API_TOKEN is not set');
+  const manifest = yaml.load(readFileSync(new URL('../../manifest.yml', import.meta.url), 'utf8'));
+  const appId = process.env.APP_ID ?? manifest.environment.variables.find(v => v.key === 'APP_ID').default;
+  const response = await fetch(FORGE_GRAPHQL_GATEWAY || 'https://api.atlassian.com/graphql', {
+    method: 'POST',
+    headers: {
+      authorization: `Basic ${Buffer.from(`${FORGE_EMAIL}:${FORGE_API_TOKEN}`).toString('base64')}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      query: COUNT_QUERY,
+      variables: { filter: { apps: { ids: [`ari:cloud:ecosystem::app/${appId}`] } } },
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`no totalCount: Atlassian GraphQL returned ${response.status}`);
+  const total = (await response.json())?.data?.ecosystem?.appInstallationsByApp?.totalCount;
+  if (!Number.isInteger(total)) throw new TypeError('no totalCount: the API answer has none');
+  return total;
 }
 
 async function fetchPullFromGitHub(pr) {
@@ -167,7 +234,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
     }
   } else if (mode === 'cleanup' && /^[0-9]+$/.test(arg ?? '')) {
-    await cleanup({ ...deps, pr: Number(arg), dryRun: process.env.DRY_RUN === 'true' });
+    try {
+      await cleanup({ ...deps, countInstalls: countInstallsFromForge, pr: Number(arg), dryRun: process.env.DRY_RUN === 'true' });
+    } catch (error) {
+      if (error instanceof IncompleteRead && process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## PR dev environment kept\n${error.message}\n`);
+      }
+      throw error;
+    }
   } else {
     console.error('usage: pr-dev-env-sweep.mjs plan | cleanup <PR number>');
     process.exit(2);

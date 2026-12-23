@@ -11,7 +11,9 @@
 #   cleanup: per PR, in the same concurrency group as pr-dev-environment.yml,
 #            so it never runs alongside a deploy or close-time cleanup of that
 #            PR. It re-reads the PR first and keeps the environment if the PR
-#            was reopened.
+#            was reopened. It fails, and keeps the environment, when the
+#            install list does not match the API's own total; the next daily
+#            run tries again.
 #
 # Logic and tests: scripts/ci/pr-dev-env-sweep.mjs. The shared PR slot
 # environment is named `pr` and never matches.

@@ -11,7 +11,7 @@ standalone drawing helpers remain available, not on the screen.
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
-| SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| SIGNALS | 210 | 353 | 需要你介入的客户 on the left when actionable or degraded; otherwise FIGMAMCP and DIAGRAMLY both use full-height cells |
 | NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
@@ -21,14 +21,13 @@ SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP ser
 summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
 `layout.SIGNAL_CELLS` (`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
 
-- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
-  written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
-  optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; under it the counts by source
-  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to three two-line rows 62 px apart, oldest first
-  (bold customer + right-aligned days, then the ask), `+N more` on the count line. A solid triangle marks rows waiting
-  over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
-  more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
-  CJK text is drawn with the macOS font Hiragino Sans GB, since Inter has no CJK glyphs.
+- 需要你介入的客户 (`sources/waiting.py`, 5 min): the Conf App bot builds schema 2 in
+  `~/.local/share/remarkable-board/inbox/customers-waiting.json`. The three-line rows give company, what
+  happened and what the owner should do today. Reply ages are counted from when the outstanding reply
+  became actionable. Owner commercial choices and due agreed follow-ups have no minimum wait.
+  A fresh, complete and empty feed gives the space to the daily charts. The panel stays visible when a
+  source is unreadable, facts are unverified or the snapshot is over 26 Melbourne weekday hours old.
+  CJK text uses Hiragino Sans GB on macOS.
 - FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel raw Export API, `px_usage`,
   `product = figmamcp`, `calls_ok + calls_err > 0`, distinct `distinct_id` = the site-worker installId), last 14
   Melbourne days including today, latest value labelled. Includes internal installs.

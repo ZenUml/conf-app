@@ -74,11 +74,14 @@ test.describe('Document export', { tag: [
       const contentId = await diagramContentId(page, pageId);
       // Attach the PNG before the first export, so no cached export of the
       // page can hide it.
+      // A cookie-authenticated multipart POST answers 403 without the XSRF
+      // opt-out AND a same-site Origin (first CI run, 2026-12-23: 403 with the
+      // token header alone), the same rule page-creator.ts notes for GraphQL.
       const upload = await page.request.post(`${origin()}/wiki/rest/api/content/${pageId}/child/attachment`, {
-        headers: { 'X-Atlassian-Token': 'no-check' },
+        headers: { 'X-Atlassian-Token': 'no-check', Origin: origin(), Referer: `${origin()}/wiki/` },
         multipart: { file: { name: `zenuml-${contentId}.png`, mimeType: 'image/png', buffer: ONE_PIXEL_PNG }, minorEdit: 'true' },
       });
-      expect(upload.ok(), `attachment upload answered ${upload.status()}`).toBe(true);
+      expect(upload.ok(), `attachment upload answered ${upload.status()}: ${(await upload.text()).slice(0, 300)}`).toBe(true);
 
       const html = await exportView(page, pageId);
       expect(html).not.toContain(PLACEHOLDER);

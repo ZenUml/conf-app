@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Read-only Forge snapshots; failed reads never become removals."""
-import argparse, base64, collections, datetime as dt, http.client, json, os, shlex, subprocess, sys, time, urllib.request
+import argparse, base64, collections, datetime as dt, http.client, json, os, re, shlex, subprocess, sys, time, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 REGISTRY = Path(__file__).resolve().parents[2] / 'customer-data/products.json'
 CREDENTIALS = ('FORGE_EMAIL', 'FORGE_API_TOKEN')
 GRAPHQL = 'https://api.atlassian.com/graphql'  # the endpoint the Forge CLI reads
-COUNT_QUERY = """query installCount($filter: AppInstallationsByAppFilter!) {
-  ecosystem { appInstallationsByApp(filter: $filter, first: 1) { totalCount } } }"""
+QUERY = """query installCount($filter: AppInstallationsByAppFilter!, $first: Int!, $after: String) {
+  ecosystem { appInstallationsByApp(filter: $filter, first: $first, after: $after) {
+    totalCount nodes { id installationContext } pageInfo { hasNextPage endCursor } } } }"""
+CONFLUENCE_SITE = re.compile(r'ari:cloud:confluence::site/([0-9a-f-]{36})')
 READ_ATTEMPTS = 3
 RETRY_WINDOW = 120  # seconds; no attempt starts later, so a run ends before risk.py's 600 s limit
 READ_ERRORS = (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, http.client.HTTPException)
@@ -48,27 +50,46 @@ def credentials():
     return found
 
 
-def total_count(app_id, creds):
-    """The API's own count of the app's installations in all environments."""
+def api_page(app_id, creds, first, after=None):
+    """One page of the app's installations in all environments, with the API's own total."""
     auth = base64.b64encode(f"{creds['FORGE_EMAIL']}:{creds['FORGE_API_TOKEN']}".encode()).decode()
-    body = {'query': COUNT_QUERY, 'variables': {'filter': {'apps': {'ids': [f'ari:cloud:ecosystem::app/{app_id}']}}}}
+    body = {'query': QUERY, 'variables': {'filter': {'apps': {'ids': [f'ari:cloud:ecosystem::app/{app_id}']}},
+                                          'first': first, 'after': after}}
     request = urllib.request.Request(GRAPHQL, json.dumps(body).encode(), {
         'Authorization': f'Basic {auth}', 'Content-Type': 'application/json', 'User-Agent': 'forge-install-count'})
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
-            total = json.load(response)['data']['ecosystem']['appInstallationsByApp']['totalCount']
+            page = json.load(response)['data']['ecosystem']['appInstallationsByApp']
+        if type(page['totalCount']) is int:
+            return page
     except (KeyError, TypeError):
-        total = None
+        pass
     except READ_ERRORS as exc:
         raise RuntimeError(f'no totalCount: {exc}') from exc
-    if type(total) is not int:
-        raise RuntimeError('no totalCount: the API answer has none')
-    return total
+    raise RuntimeError('no totalCount: the API answer has none')
+
+
+def total_count(app_id, creds):
+    return api_page(app_id, creds, 1)['totalCount']
+
+
+def cloud_ids(app_id, creds):
+    """(total, {installation ID: cloudId}). The Forge CLI's list leaves out the cloudId."""
+    found, after = {}, None
+    while True:
+        page = api_page(app_id, creds, 100, after)
+        for node in page['nodes']:
+            match = CONFLUENCE_SITE.fullmatch(node['installationContext'] or '')
+            if match:
+                found[node['id']] = match[1]
+        if not page['pageInfo']['hasNextPage']:
+            return page['totalCount'], found
+        after = page['pageInfo']['endCursor']
 
 
 def read_once(app_id, creds):
     """Installations, only when the count before and after the list equals the unique IDs. Forge pages can shift
-    during a read, so a row can be skipped, with or without another row coming twice."""
+    during a read, so a row can be skipped, with or without another row coming twice. Every row must have a cloudId."""
     before = total_count(app_id, creds)
     command = shlex.split(os.environ.get('FORGE_CMD', 'npx --no-install forge'))
     result = subprocess.run(command + ['install', 'list', '--json'], cwd=ROOT, capture_output=True, text=True,
@@ -79,10 +100,13 @@ def read_once(app_id, creds):
     if isinstance(listed, list):  # merge identical rows; parse_installations rejects one ID with different fields
         listed = list({json.dumps(r, sort_keys=True): r for r in listed}.values())
     rows = parse_installations(json.dumps(listed))
-    after = total_count(app_id, creds)
+    after, sites_by_id = cloud_ids(app_id, creds)
     if not len(rows) == before == after:
         raise RuntimeError(f'{len(rows)} installations listed, totalCount {before} before and {after} after')
-    return rows
+    unnamed = sum(row['id'] not in sites_by_id for row in rows)
+    if unnamed:
+        raise RuntimeError(f'{unnamed} of {len(rows)} installations have no cloudId')
+    return [{**row, 'cloudId': sites_by_id[row['id']]} for row in rows]
 
 
 def read_complete(app_id):

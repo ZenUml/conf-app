@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+          # Installs nothing; by default setup-node v5 looks for pnpm (from package.json) and fails.
+          package-manager-cache: false
       - name: Verify capture denial after release
         env:
           PAGE_CAPTURE_SECRET_PROD: ${{ secrets.PAGE_CAPTURE_SECRET_PROD }}

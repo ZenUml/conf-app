@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import yaml from 'js-yaml';
 import { verifyCapture } from './page-capture-release-verify.mjs';
 
 const secret = 'synthetic-auth%token';
@@ -93,4 +95,11 @@ test('the POST requires both denial fields and HTTP 200, without logging a respo
     assert.equal(await run(), false);
     assert.ok(logs.slice(-2).every(line => /^POST https:\/\/conf-(lite|full)\.zenuml\.com\/forge-page-capture (200|201) FAIL$/.test(line)));
   }
+});
+
+test('the workflow sets up Node without the package manager cache, because pnpm is not installed', async () => {
+  const workflow = yaml.load(await readFile(new URL('../../.github/workflows/page-capture-release-verify.yml', import.meta.url), 'utf8'));
+  const setupNode = workflow.jobs.verify.steps.find(step => step.uses?.startsWith('actions/setup-node@'));
+  assert.equal(setupNode.with['package-manager-cache'], false);
+  assert.equal(setupNode.with.cache, undefined);
 });

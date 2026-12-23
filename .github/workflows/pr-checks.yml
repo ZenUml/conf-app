@@ -308,10 +308,15 @@ jobs:
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
+          # Its own key: the other workflows cache Chromium alone.
+          key: ${{ runner.os }}-pw-chromium-webkit-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
+        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit
+      # The cache holds the browsers, not the system libraries WebKit needs.
+      - name: Install WebKit system libraries
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: cd tests/e2e-tests && pnpm exec playwright install-deps webkit
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
       - name: Verify Clarity recording metadata in isolated Chromium
@@ -323,6 +328,10 @@ jobs:
       # it, and this job ends long before the staging E2E that runs beside it.
       - name: Run the Mermaid highlight runtime tests in Chromium
         run: pnpm test:mermaid-highlights
+      # The only step that uses WebKit. Mermaid sizes text with the browser's own
+      # measurements, so a diagram can render in Chromium and fail in Safari.
+      - name: Render Mermaid labels in WebKit and Chromium
+        run: pnpm test:mermaid-engines
       - name: Compare welcome previews with the product renderers
         run: pnpm test:welcome-previews
       - name: Run preview specs against a local Vite dev server

@@ -1990,6 +1990,13 @@ export type AnalyticsProperties = {
   used_asuser_fallback?: true;
   fallback_http_status?: number;
   fallback_error_name?: string;
+  /** Missing-PNG probe: the same file found trashed/archived, 'none', or the probe's HTTP failure. */
+  attachment_other_status?: string;
+  /** Missing-PNG probe: current attachments on the page (first 250), and how many are the app's. */
+  page_attachment_count?: number;
+  page_zenuml_attachment_count?: number;
+  page_attachment_count_capped?: boolean;
+  page_attachment_probe_http_status?: number;
 
   // Agent Link MCP (functions/agent-link/).
   /** The MCP client declared the UI extension capability. */

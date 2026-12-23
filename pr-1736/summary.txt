@@ -1,0 +1,16 @@
+bad 0
+cached mermaid fast3g n 16 16 median 7226 -> 6858 (-368) p95 7453 -> 6994 max 7453 -> 6994
+cached mermaid m10 n 28 28 median 1766 -> 1638 (-127) p95 1846 -> 1677 max 1864 -> 1986
+cached mermaid none n 16 16 median 502 -> 482 (-20) p95 1012 -> 665 max 1012 -> 665
+fetch graph fast3g n 24 24 median 10250 -> 10248 (-2) p95 10359 -> 10351 max 10444 -> 10380
+fetch graph m10 n 24 24 median 2984 -> 2974 (-11) p95 3390 -> 3149 max 3632 -> 3318
+fetch graph none n 24 24 median 1470 -> 1481 (+10) p95 1635 -> 1711 max 1864 -> 1721
+fetch mermaid fast3g n 16 16 median 7907 -> 7184 (-723) p95 8071 -> 7233 max 8071 -> 7233
+fetch mermaid m10 n 16 16 median 2434 -> 1904 (-530) p95 2491 -> 1976 max 2491 -> 1976
+fetch mermaid none n 16 16 median 1221 -> 1155 (-66) p95 1436 -> 1258 max 1436 -> 1258
+fetch plantuml fast3g n 12 12 median 11306 -> 10577 (-730) p95 11445 -> 10753 max 11445 -> 10753
+fetch plantuml m10 n 24 24 median 3384 -> 3145 (-239) p95 3501 -> 3369 max 3521 -> 3742
+fetch plantuml none n 24 24 median 1849 -> 1827 (-22) p95 2070 -> 2129 max 2190 -> 2865
+fetch sequence fast3g n 12 12 median 9741 -> 9012 (-729) p95 10004 -> 9210 max 10004 -> 9210
+fetch sequence m10 n 12 12 median 2673 -> 2409 (-264) p95 3044 -> 2533 max 3044 -> 2533
+fetch sequence none n 24 24 median 1206 -> 1184 (-22) p95 1381 -> 1435 max 1438 -> 1529

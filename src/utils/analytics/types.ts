@@ -1764,6 +1764,13 @@ export type AnalyticsProperties = {
   // the re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
   skipped_duplicate?: boolean;
+  // HTTP status of an attachment lookup made while writing the PNG backup or the
+  // JSON source snapshot: 200 or the error status after a create met an existing
+  // name (server or browser), and the error status when the snapshot's first
+  // lookup failed. Absent when no such lookup ran or it got no response. On
+  // attachment_upload_async_succeeded / _failed, attachment_upload_succeeded /
+  // _failed / _rate_limited and snapshot_create_failed.
+  lookup_http_status?: number;
   // Low-cardinality Confluence exception class parsed out of the error
   // envelope — PermissionException / NotFoundException / BadRequestException.
   // The raw `error_message` is capped at 200 chars and the envelope prefix

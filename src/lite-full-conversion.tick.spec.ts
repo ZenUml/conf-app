@@ -372,6 +372,31 @@ describe('a job for a whole space', () => {
     expect(stats).toMatchObject({ pagesTotal: 5, pagesSkippedUnpublishedEdits: 2, pagesSucceeded: 3, macrosConverted: 3 });
   });
 
+  it('reports what happened to each page, with its version before and after', async () => {
+    fillSpace();
+    addPage('6', doc({ type: 'paragraph' }, liteMacro('999', 'gone')));
+    pages['1'].version = 7;
+    pages['2'].draft = { title: 'Edited', adf: pages['2'].adf };
+    pages['3'].status = 'archived';
+    intercept = (method, path, when) => (method === 'PUT' && path.includes('/pages/4') && when === 'after' ? 500 : undefined);
+    job = spaceJob();
+    await runJob();
+    expect(reports.map((r) => r.pageResults)).toEqual([
+      [['1', 'pagesSucceeded', 7, 8], ['2', 'pagesSkippedUnpublishedEdits', 1, null]],
+      // Page 4 was published but the answer got lost: the version before is still on record.
+      [['3', 'pagesSkippedNotCurrent', null, null], ['4', 'pagesFailed', 1, null]],
+      [['5', 'pagesSucceeded', 1, 2], ['6', 'pagesNothingToConvert', 1, null]],
+    ]);
+  });
+
+  it('reports a dry run page without a version after', async () => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B');
+    job = spaceJob({ dryRun: true });
+    await runJob();
+    expect(reports.at(-1).pageResults).toEqual([['1', 'pagesSucceeded', 1, null]]);
+  });
+
   it('counts what stays on Lite, including pages with nothing to convert', async () => {
     addPage('1', doc(liteMacro('101', 'a')));
     addLite('101', 'A-->B');

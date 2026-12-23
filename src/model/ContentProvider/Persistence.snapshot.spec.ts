@@ -16,12 +16,14 @@ const { mockBuildSnapshot, mockUploadSnapshot, mockSnapshotAttachmentName, mockS
   mockUploadSnapshot: vi.fn(),
   mockSnapshotAttachmentName: vi.fn((ccId: string) => `zenuml-${ccId}.json`),
   // Faithful stand-in for the real classifier (the module is fully mocked here):
-  // 401/403 -> no_write_permission, 404 -> page_not_published, else undefined.
+  // 401/403 -> no_write_permission, 404 -> page_not_published,
+  // 429 -> rate_limited, else undefined.
   mockSnapshotSkipReason: vi.fn((e: any) => {
     const m = /HTTP (\d{3})/.exec(String(e?.message ?? e));
     const s = m ? Number(m[1]) : e?.status;
     if (s === 401 || s === 403) return 'no_write_permission';
     if (s === 404) return 'page_not_published';
+    if (s === 429) return 'rate_limited';
     return undefined;
   }),
   // Faithful stand-in for the real extract-then-truncate helper (#398) — the
@@ -40,7 +42,8 @@ const { mockBuildSnapshot, mockUploadSnapshot, mockSnapshotAttachmentName, mockS
   }),
 }));
 
-vi.mock('@/model/SnapshotAttachment', () => ({
+vi.mock('@/model/SnapshotAttachment', async (importOriginal) => ({
+  trackSnapshotSkip: (await importOriginal<typeof import('@/model/SnapshotAttachment')>()).trackSnapshotSkip,
   buildSnapshot: mockBuildSnapshot,
   uploadSnapshot: mockUploadSnapshot,
   snapshotAttachmentName: mockSnapshotAttachmentName,
@@ -167,6 +170,21 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
       snapshot_skip_reason: 'page_not_published',
     }));
     expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
+  });
+
+  it('a rate-limited lookup on save goes out on an event that is sent', async () => {
+    mockBuildSnapshot.mockReturnValue({ version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' });
+    mockUploadSnapshot.mockImplementation(async (_pageId, _snapshot, progress) => {
+      progress.lookupHttpStatus = 429;
+      throw Object.assign(new Error('rate limited'), { status: 429 });
+    });
+
+    await saveToPlatform({ ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' }, mockApWrapper);
+
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('attachment_upload_rate_limited', expect.objectContaining({
+      snapshot_trigger: 'save', attachment_name: 'zenuml-mocked_custom_content_id.json', lookup_http_status: 429,
+    }));
+    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('snapshot_backfill_skipped', expect.anything());
   });
 
   // #1130: the upload runs as the APP (functions/forge-upload-attachment.ts,

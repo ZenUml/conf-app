@@ -12,7 +12,7 @@ import { getCreationFlowProps } from '@/utils/analytics/creationFlow';
 import { reportSaveRefusedLegacyLoadBlocked } from '@/utils/legacyContentPropertyTelemetry';
 import { markRecentMacroActivity } from '@/utils/paywall/warningBanner';
 import { isValidCustomContentId } from '@/utils/customContentId';
-import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter } from '@/model/SnapshotAttachment';
+import { buildSnapshot, uploadSnapshot, snapshotAttachmentName, snapshotSkipReason, snapshotFailureDetail, snapshotWriter, trackSnapshotSkip } from '@/model/SnapshotAttachment';
 import type { AttachmentWriteProgress } from '@/model/Attachment';
 import { getEditorMutationSummary } from '@/utils/analytics/editorMutationTelemetry';
 import type { PublishReview } from '@/utils/analytics/types';
@@ -230,12 +230,13 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           ? undefined
           : statusReason;
       if (skipReason) {
-        trackAnalyticsEvent('snapshot_backfill_skipped', {
+        trackSnapshotSkip(snapshotProgress, {
           feature_area: 'macro',
           surface: 'editor',
           macro_type: macroType,
           snapshot_trigger: 'save',
           custom_content_id: savedId,
+          attachment_name: snapshotAttachmentName(savedId),
           snapshot_skip_reason: skipReason,
           failure_reason,
           confluence_error_class,
@@ -250,6 +251,7 @@ export async function saveToPlatform(diagram: Diagram, apWrapper: ApWrapper2 = g
           custom_content_id: savedId,
           attachment_name: snapshotAttachmentName(savedId),
           snapshot_recovery_outcome: snapshotProgress.sameNameRecoveryOutcome,
+          lookup_http_status: snapshotProgress.lookupHttpStatus,
           failure_reason,
           confluence_error_class,
           snapshot_writer: snapshotWriter(snapshotProgress),

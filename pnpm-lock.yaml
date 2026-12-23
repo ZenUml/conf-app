@@ -21,7 +21,7 @@ overrides:
   react-redux: ^8.1.3
   react-dd-menu: ^2.0.2
   react-file-download: ^0.3.5
-  '@mermaid-js/mermaid-zenuml>@zenuml/core': ~4.13.1
+  '@mermaid-js/mermaid-zenuml>@zenuml/core': ~4.15.3
   local-crm>react: 19.2.8
   local-crm>react-dom: 19.2.8
   react-dom@19.2.8>react: 19.2.8
@@ -32,7 +32,7 @@ patchedDependencies:
     hash: 852365da37fe0f6c172e2c0744d6996cfb18358bf952aa86fa618427a4324f89
     path: patches/clarity-js@0.8.77.patch
   mermaid@12.4.1:
-    hash: 8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4
+    hash: 03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7
     path: patches/mermaid@12.4.1.patch
 
 importers:
@@ -119,7 +119,7 @@ importers:
         version: 1.4.6
       '@mermaid-js/mermaid-zenuml':
         specifier: 1.0.0
-        version: 1.0.0(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)(mermaid@12.4.1(patch_hash=8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4))
+        version: 1.0.0(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)(mermaid@12.4.1(patch_hash=03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7))
       '@plantuml/core':
         specifier: 1.2026.9
         version: 1.2026.9
@@ -134,10 +134,10 @@ importers:
         version: 3.5.46
       '@zenuml/codemirror-extensions':
         specifier: ^0.3.2
-        version: 0.3.2(@codemirror/autocomplete@6.20.0)(@codemirror/commands@6.10.1)(@codemirror/language@6.12.1)(@codemirror/lint@6.9.2)(@codemirror/search@6.5.11)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)(@zenuml/core@4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31))(codemirror@6.0.2)
+        version: 0.3.2(@codemirror/autocomplete@6.20.0)(@codemirror/commands@6.10.1)(@codemirror/language@6.12.1)(@codemirror/lint@6.9.2)(@codemirror/search@6.5.11)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)(@zenuml/core@4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31))(codemirror@6.0.2)
       '@zenuml/core':
-        specifier: ~4.13.1
-        version: 4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
+        specifier: ~4.15.3
+        version: 4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
       autoprefixer:
         specifier: ^10.7.0
         version: 10.7.0(postcss@8.5.33)
@@ -182,7 +182,7 @@ importers:
         version: 2.3.0
       mermaid:
         specifier: ^12.4.1
-        version: 12.4.1(patch_hash=8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4)
+        version: 12.4.1(patch_hash=03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7)
       mixpanel-browser:
         specifier: ^2.83.0
         version: 2.83.0
@@ -4518,8 +4518,8 @@ packages:
       '@zenuml/core': ^3.43.3
       codemirror: ^6.0.1
 
-  '@zenuml/core@4.13.1':
-    resolution: {integrity: sha512-eHJ2Mb5CYtQ3fhQFKKXnhWTWhMBQcSPx0TvrEuWLZXfNMgSwdGzPIbLB3OO0oz3mH8WTkEH7+p0ToiF8o1UIBg==}
+  '@zenuml/core@4.15.3':
+    resolution: {integrity: sha512-17Fb5sTZYxTJiwjDYpl1w8+bCDWTP5rYTyEI9/Xf4ZnAYagJJcUnr1C6rfLp9RpJ7i1uEX5GDeF9JuGLHft6Dw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -13217,10 +13217,10 @@ snapshots:
       '@types/react': 18.3.31
       react: 18.3.1
 
-  '@mermaid-js/mermaid-zenuml@1.0.0(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)(mermaid@12.4.1(patch_hash=8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4))':
+  '@mermaid-js/mermaid-zenuml@1.0.0(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)(mermaid@12.4.1(patch_hash=03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7))':
     dependencies:
-      '@zenuml/core': 4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
-      mermaid: 12.4.1(patch_hash=8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4)
+      '@zenuml/core': 4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
+      mermaid: 12.4.1(patch_hash=03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7)
     transitivePeerDependencies:
       - '@babel/core'
       - '@babel/template'
@@ -16030,7 +16030,7 @@ snapshots:
 
   '@yarnpkg/lockfile@1.1.0': {}
 
-  '@zenuml/codemirror-extensions@0.3.2(@codemirror/autocomplete@6.20.0)(@codemirror/commands@6.10.1)(@codemirror/language@6.12.1)(@codemirror/lint@6.9.2)(@codemirror/search@6.5.11)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)(@zenuml/core@4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31))(codemirror@6.0.2)':
+  '@zenuml/codemirror-extensions@0.3.2(@codemirror/autocomplete@6.20.0)(@codemirror/commands@6.10.1)(@codemirror/language@6.12.1)(@codemirror/lint@6.9.2)(@codemirror/search@6.5.11)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)(@zenuml/core@4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31))(codemirror@6.0.2)':
     dependencies:
       '@codemirror/autocomplete': 6.20.0
       '@codemirror/commands': 6.10.1
@@ -16042,11 +16042,11 @@ snapshots:
       '@lezer/common': 1.5.3
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.10
-      '@zenuml/core': 4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
+      '@zenuml/core': 4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)
       codemirror: 6.0.2
       thememirror: 2.0.1(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)
 
-  '@zenuml/core@4.13.1(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)':
+  '@zenuml/core@4.15.3(@babel/core@7.29.0)(@babel/template@7.28.6)(@types/react@18.3.31)':
     dependencies:
       '@floating-ui/react': 0.27.20(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       antlr4: 4.11.0
@@ -19631,7 +19631,7 @@ snapshots:
 
   merge2@1.4.1: {}
 
-  mermaid@12.4.1(patch_hash=8146796ed63e4be89d1f54fc6629fb2ef2b38cc53c0eb7605b82ed8343d6cea4):
+  mermaid@12.4.1(patch_hash=03ebc27c7da5dd0834d15af74652fdda32f82bf22721c17428d13fd2ad2259c7):
     dependencies:
       '@braintree/sanitize-url': 7.1.2
       '@iconify/utils': 3.1.0

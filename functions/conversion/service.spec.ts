@@ -189,6 +189,33 @@ describe('handleReport requeue', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('appends each batch of page results to the ones it has', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: null, pageOffset: 1, pageResults: '[["1","pagesSucceeded",7,8]]' })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const env = { DB: { prepare: vi.fn(() => ({ bind })) } } as never;
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', pageResults: [['2', 'pagesFailed', 3, null]] }), env, {} as never,
+    );
+    expect(res.status).toBe(200);
+    expect(bind.mock.calls[1]).toContain('[["1","pagesSucceeded",7,8],["2","pagesFailed",3,null]]');
+  });
+
+  it.each([
+    ['a title in place of the outcome', [['2', 'Quarterly plan', 3, null]]],
+    ['an extra field', [['2', 'pagesFailed', 3, null, 'Quarterly plan']]],
+    ['text as a version', [['2', 'pagesFailed', 'Quarterly plan', null]]],
+    ['an id that is not a number', [['x', 'pagesFailed', 3, null]]],
+  ])('refuses page results with %s', async (_what, pageResults) => {
+    const prepare = vi.fn();
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', pageResults }), { DB: { prepare } } as never, {} as never,
+    );
+    expect(res.status).toBe(400);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it('ends as failed when any page of any batch failed', async () => {
     const bind = vi.fn((..._args: unknown[]) => ({
       first: vi.fn(async () => ({ statsJson: '{"pagesTotal":25,"pagesFailed":1}', pageOffset: 25 })),

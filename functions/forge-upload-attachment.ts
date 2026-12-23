@@ -371,7 +371,7 @@ async function doUpload(
     // The caller's existence check can miss a name Confluence already holds,
     // including a competing upload. Look it up as the app and retry at most one
     // data POST. The caller's page read check above still applies to every
-    // write. v2 only: the v1 attachment list answers 410 for every request.
+    // write. v2 only: the v1 attachment list answers 410 to the app.
     let existing: any;
     try {
       const lookup = await fetch(`${apiBaseUrl}/api/v2/pages/${p.pageId}/attachments?filename=${encodeURIComponent(p.attachmentName)}`, {

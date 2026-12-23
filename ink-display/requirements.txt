@@ -1,1 +1,2 @@
 Pillow==13.0.0
+# temporary: CI scope demo, never merged

@@ -102,8 +102,14 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 
 - Page update goes through the normal version mechanism: one version bump per page, rollback =
   restore previous version.
-- `dryRun` jobs walk everything and report the per-page plan without creating content or
-  updating pages.
+- `dryRun` jobs make the same plan as a real job, stop before the first write, and report the same
+  counts.
+- A space job lists its pages on the first tick and stores that list on the job. Every later tick
+  takes the next slice, so each page is processed and counted once. Pages created after that are not
+  included; run the job again for them. The list holds only what search returns to the
+  app; content it cannot see is not counted.
+- A job with a failed page in any batch ends as `failed` (`pages_failed`). Running it again converts
+  only what is left.
 - Idempotence: a page whose ZenUML extension nodes are already Full-keyed contributes zero
   rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
   copy on the page whose body is identical, so a failed attempt is not duplicated.

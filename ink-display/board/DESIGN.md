@@ -194,8 +194,11 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
   a known negative and an outline with a dash is unknown. A trial or first commercial term can appear
   before a matching app installation is observed in the Forge ledger. The product badge refers to the
   app for the displayed event, with site-level region and seats from Marketplace. A Lite or Full event shows
-  B when the same refresh read both apps' production installs successfully and both list the site. If either
-  read fails, the badge stays the event's letter; the ledger and licences do not prove a current install.
+  B when the last complete read of each app lists the site. A read is complete when its unique installations equal
+  Forge's own count before and after the list; a failed or incomplete read is tried up to three times and then
+  keeps the last complete answer. A complete read without the site ends B. When the last refresh did not confirm
+  B, the detail line ends with its age, `B as of 13:00`, or `B as of 1 Dec` on a later day. Licences and
+  first-seen pairs do not prove a current install.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
 - Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,

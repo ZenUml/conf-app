@@ -49,6 +49,8 @@ def cli(**by_app):
             raise out
         return json.dumps(out)
     run.calls = calls
+    run.count = lambda product: 0 if isinstance(by_app.get(product["key"]), BaseException) else len(
+        {r["id"] for r in by_app.get(product["key"], [])})
     return run
 
 
@@ -59,7 +61,7 @@ class Base(unittest.TestCase):
         self.path = Path(tmp.name) / "forge-installs.json"
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path)
+        return fi.observe(run=run, now=now, path=self.path, count=run.count)
 
 
 class Products(unittest.TestCase):
@@ -206,19 +208,44 @@ class Ledger(Base):
         self.assertEqual(list(out["errors"]), ["lite"])
         self.assertIn("RuntimeError", out["errors"]["lite"])
 
-    def test_current_sites_come_only_from_this_pass_and_only_from_production(self):
+    def test_confirmed_sites_are_the_last_complete_production_read(self):
         self.observe(cli(lite=[row("gone.atlassian.net"), row("example-dual.atlassian.net")]), T0)
         out = self.observe(cli(lite=[row("example-dual.atlassian.net"), row("example-dev.atlassian.net", "development")],
-                               full=[row("example-dual.atlassian.net")]), T1)
-        self.assertEqual(out["current"], {"LITE": {"example-dual"}, "FULL": {"example-dual"}, "DIAGRAMLY": set(), "ASYNCAPI": set()})
+                               full=RuntimeError("forge exited 1")), T1)
+        self.assertEqual(out["confirmed"]["LITE"], {"at": T1, "sites": {"example-dual"}, "fresh": True})
+        self.assertEqual(out["confirmed"]["FULL"], {"at": T0, "sites": set(), "fresh": False})
 
-    def test_a_failed_or_duplicated_read_has_no_current_sites(self):
+    def test_an_app_never_read_completely_has_no_confirmed_sites(self):
+        # also a ledger written before "confirmed" existed: its pairs may be uninstalled, so they do not count
         self.observe(cli(lite=[row("example-dual.atlassian.net")]), T0)
-        for bad in (RuntimeError("forge exited 1"), [row("example-dual.atlassian.net"), row("example-dual.atlassian.net")]):
-            with self.subTest(bad=bad):
-                out = self.observe(cli(lite=bad, full=[row("example-dual.atlassian.net")]), T1)
-                self.assertNotIn("LITE", out["current"])  # unknown, not empty and not the ledger's past
-                self.assertEqual(out["current"]["FULL"], {"example-dual"})
+        ledger = json.loads(self.path.read_text())
+        del ledger["apps"]["lite"]["confirmed"]
+        self.path.write_text(json.dumps(ledger))
+        out = self.observe(cli(lite=RuntimeError("forge exited 1")), T1)
+        self.assertNotIn("LITE", out["confirmed"])
+
+    def test_one_id_with_different_fields_is_rejected(self):
+        out = self.observe(cli(lite=[row("example-a.atlassian.net", n="1"), row("example-b.atlassian.net", n="1")]), T0)
+        self.assertIn("Duplicate", out["errors"]["lite"])
+
+    def test_a_missing_cli_is_not_retried(self):
+        fake = cli(lite=fi.SetupError("board Forge CLI not installed"))
+        self.observe(fake, T0)
+        self.assertEqual(fake.calls.count("lite"), 1)
+
+    def test_the_count_reads_one_app_and_an_answer_without_a_count_fails(self):
+        import io
+        from unittest import mock
+        good = {"data": {"ecosystem": {"appInstallationsByApp": {"totalCount": 7}}}}
+        with mock.patch.object(fi, "credentials", return_value={"FORGE_EMAIL": "bot@example.com", "FORGE_API_TOKEN": "t"}), \
+                mock.patch.object(fi.urllib.request, "urlopen") as urlopen:
+            urlopen.return_value.__enter__.side_effect = lambda: io.BytesIO(json.dumps(good).encode())
+            self.assertEqual(fi.total_installs({"forge_app_id": "fake-app"}), 7)
+            self.assertIn("app/fake-app", json.dumps(json.loads(urlopen.call_args.args[0].data)["variables"]))
+            for bad in ({"errors": [{"message": "x"}]}, {"data": {"ecosystem": None}}):
+                urlopen.return_value.__enter__.side_effect = lambda: io.BytesIO(json.dumps(bad).encode())
+                with self.assertRaises(ValueError):
+                    fi.total_installs({"forge_app_id": "fake-app"})
 
     def test_an_app_with_no_successful_read_yet_leaves_tracking_open(self):
         out = self.observe(cli(lite=[], full=[], diagramly=[], asyncapi=ValueError("bad json")), T0)
@@ -235,6 +262,7 @@ class Ledger(Base):
         def run(product):
             barrier.wait()
             return fake(product)
+        run.count = fake.count
         out = self.observe(run, T0)
         self.assertEqual(out["errors"], {})
         self.assertEqual(sorted(fake.calls), ["asyncapi", "diagramly", "full", "lite"])
@@ -295,7 +323,7 @@ class Seed(Base):
         self.cache = self.path.parent / "cache"
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache, count=run.count)
 
     def test_snapshots_seed_the_ledger_then_the_live_read_adds(self):
         for key in fi.BOARD_PRODUCT:
@@ -388,7 +416,7 @@ class IdBackfill(Base):
         self.path.write_text(json.dumps(self.v1))
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache, count=run.count)
 
     def live(self):
         return cli(lite=[row("example-renamed.atlassian.net", n="inst-1"), row("example-kept.atlassian.net", n="inst-2"),
@@ -427,7 +455,7 @@ class SeededFirstPass(Base):
                 snapshot(cache, key, at, [f"{n}.atlassian.net" for n in names] if key == "lite" else [])
         live = cli(lite=[row(f"{n}.atlassian.net") for n in "afbcde"])
         now = dt.datetime(2026, 11, 6, 20, 0, tzinfo=sydney)  # this week 31 Oct..6 Nov, before 24..30 Oct
-        out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache),
+        out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache, count=live.count),
                           licenses=lambda: [], now=now)
         self.assertEqual(out["funnel"],
                          {"now": [3, None, None, None, 0], "before": [1, None, None, None, 0]})

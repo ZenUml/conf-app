@@ -2,8 +2,8 @@
 // Wait for deployment readiness only. The protocol/render smoke runs once, after this.
 //
 // After a deploy, Cloudflare answers some requests from the previous Worker
-// version for a while. Measured on preview on 2026-12-23: old answers up to 55
-// seconds after the first new one, once after 17.9 seconds of new answers only.
+// version for a while. Measured on preview on 2026-12-23: old answers up to 64
+// seconds into this wait, once after 17.9 seconds of new answers only.
 // So readiness needs `stableMs` without a single old answer, from both:
 // - /mcp/health, the deployed commit;
 // - /mcp-app/build-info.json, the asset manifest the smoke compares.
@@ -14,13 +14,13 @@ import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 export async function waitForRenderMcp({
-  url, sha, timeoutMs = 120_000, intervalMs = 5000, requestTimeoutMs = 5000, stableMs = 30_000, samples = 3, stableIntervalMs = 1000,
+  url, sha, timeoutMs = 240_000, intervalMs = 5000, requestTimeoutMs = 5000, stableMs = 30_000, samples = 3, stableIntervalMs = 1000,
   fetchImpl = fetch, now = Date.now,
   sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
 }) {
   assert.equal(new URL(url).protocol, 'https:', 'Health readiness requires HTTPS');
   assert.match(sha ?? '', /^[a-f0-9]{40}$/, 'Expected commit must be a full 40-character SHA');
-  assert.ok(timeoutMs > 0 && timeoutMs <= 120_000, 'Readiness budget must be at most 120 seconds');
+  assert.ok(timeoutMs > 0 && timeoutMs <= 240_000, 'Readiness budget must be at most 240 seconds');
   assert.ok(intervalMs > 0 && intervalMs <= 5000, 'Health polling interval must be at most 5 seconds');
   assert.ok(requestTimeoutMs > 0 && requestTimeoutMs <= 5000, 'Health request timeout must be at most 5 seconds');
   assert.ok(stableMs > 0 && stableMs < timeoutMs, 'Stable period must be shorter than the readiness budget');

@@ -18,7 +18,7 @@ const answer = result => {
 const SAMPLES = 3;
 // `responses` and `manifests` are consumed one per round; the last one repeats.
 // Either can also be a function of the elapsed milliseconds and the sample number.
-function fixture(responses, { timeoutMs = 120_000, manifests = [ready] } = {}) {
+function fixture(responses, { timeoutMs, manifests = [ready] } = {}) {
   let clock = 0;
   const requests = [];
   const manifestRequests = [];
@@ -65,6 +65,11 @@ describe('Render MCP readiness while Cloudflare still serves the previous versio
     expect(report.ok).toBe(true);
     expect(report.elapsedMs).toBeGreaterThanOrEqual(48_000);
   });
+  it('still finishes when old answers go on for more than a minute', async () => {
+    // Run 51331502673, attempt 1: the last old answer came 64 seconds into the wait.
+    const f = fixture(elapsed => (elapsed <= 95_000 ? old() : ready()));
+    expect((await f.run()).ok).toBe(true);
+  });
   it('counts a round as old when only one of its connections gets the previous version', async () => {
     const f = fixture((elapsed, sample) => (elapsed === 0 && sample === 1 ? old() : ready()));
     const report = await f.run();
@@ -101,15 +106,15 @@ describe('Render MCP readiness still fails on a wrong deployment', () => {
     ['the manifest is missing', [ready], [new Response('', { status: 404 })], /manifest HTTP 404/],
     ['health answers with the SPA shell', [() => new Response('<html>SPA</html>')], [ready], /invalid health JSON/],
     ['health is missing', [new Response('', { status: 404 })], [ready], /health HTTP 404/],
-  ])('%s: fails at the 120 second limit', async (_, responses, manifests, reason) => {
+  ])('%s: fails at the 240 second limit', async (_, responses, manifests, reason) => {
     const f = fixture(responses, { manifests });
-    await expect(f.run()).rejects.toMatchObject({ message: expect.stringMatching(reason), evidence: { ok: false, elapsedMs: 120_000 } });
-    expect(f.elapsed()).toBe(120_000);
+    await expect(f.run()).rejects.toMatchObject({ message: expect.stringMatching(reason), evidence: { ok: false, elapsedMs: 240_000 } });
+    expect(f.elapsed()).toBe(240_000);
     expect(f.sleeps.every(delay => delay <= 5000)).toBe(true);
   });
   it('fails when old and new answers never stop alternating', async () => {
     const f = fixture(elapsed => (elapsed % 20_000 < 1000 ? old() : ready()));
-    await expect(f.run()).rejects.toMatchObject({ evidence: { ok: false, elapsedMs: 120_000 } });
+    await expect(f.run()).rejects.toMatchObject({ evidence: { ok: false, elapsedMs: 240_000 } });
   });
   it.each([
     ['health', { responses: 'redirect', manifests: 'ready' }],

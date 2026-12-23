@@ -49,6 +49,26 @@ export interface CaptureBlobOptions {
 }
 
 /**
+ * The CSS that paints the children of @zenuml/core's inline <svg>s.
+ *
+ * html-to-image inlines computed styles on HTML elements and on each <svg> root,
+ * but since 1.11.12 not on what is inside the <svg>. Core paints two of those with
+ * classes only: the self-call loop, which became a filled black block, and the
+ * dashed outline of a participant group, which disappeared. The clone keeps the
+ * classes, so it only needs their rules. `currentColor` resolves from the colour
+ * inlined on the <svg> root.
+ */
+function sequenceSvgPaintCss(source: HTMLElement): string {
+  const rules = ['.zenuml .fill-none { fill: none; }', '.zenuml .stroke-current { stroke: currentColor; }'];
+  const groupOutline = source.querySelector('.zenuml .stroke-skin-group');
+  if (groupOutline) {
+    // A theme variable on the page; the clone has no theme, so use its value.
+    rules.push(`.zenuml .stroke-skin-group { stroke: ${window.getComputedStyle(groupOutline).getPropertyValue('stroke')}; }`);
+  }
+  return rules.join('\n');
+}
+
+/**
  * Remove only the opaque canvas/frame surfaces emitted by @zenuml/core.
  *
  * The source DOM is deliberately not touched: html-to-image has already
@@ -69,7 +89,9 @@ export function prepareSequenceCaptureSvg(svg: string, source: HTMLElement): str
   const documentView = source.ownerDocument?.defaultView;
   const parser = documentView ? new documentView.DOMParser() : new DOMParser();
   const parsed = parser.parseFromString(sourceMarkup, 'image/svg+xml');
-  const surfaces = parsed.querySelectorAll('.bg-skin-canvas, .bg-skin-frame');
+  // Only the canvas and the outer frame. Core also puts `bg-skin-frame` on the REF
+  // box, its label and the guards, where the fill hides the lines underneath.
+  const surfaces = parsed.querySelectorAll('.bg-skin-canvas, .frame.bg-skin-frame');
   surfaces.forEach((surface) => {
     const style = surface.getAttribute('style') ?? '';
     const next = /(?:^|;)\s*background-color\s*:/i.test(style)
@@ -77,6 +99,9 @@ export function prepareSequenceCaptureSvg(svg: string, source: HTMLElement): str
       : `${style}${style && !style.trim().endsWith(';') ? ';' : ''}background-color: transparent;`;
     surface.setAttribute('style', next);
   });
+  const paint = parsed.createElementNS('http://www.w3.org/2000/svg', 'style');
+  paint.textContent = sequenceSvgPaintCss(source);
+  parsed.documentElement.appendChild(paint);
   const serialised = new XMLSerializer().serializeToString(parsed);
   return isDataUrl ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialised)}` : serialised;
 }

@@ -817,7 +817,14 @@ async function tryGetAttachment(identifierOverride?: string): Promise<Attachment
   const pageId = await global.apWrapper._getCurrentPageId();
   const identifier = identifierOverride ?? await getIdentifier();
   const attachmentName = attachmentNameByIdentifier(identifier!);
-  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName }) as AttachmentWithLinks[];
+  // A rate-limited lookup (429) must throw: read as "no attachment" it sends a
+  // create that meets the existing name and adds to the limit. A JSON error of
+  // any other status still goes on to the create.
+  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName }, { throwOnHttpError: true })
+    .catch((e) => {
+      if (e instanceof ForgeRequestError && !e.nonJson && e.status !== 429) return [];
+      throw e;
+    }) as AttachmentWithLinks[];
   const descending = attachments.sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0));
   return descending.length > 0 && descending[0];
 }

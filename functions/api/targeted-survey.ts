@@ -13,6 +13,8 @@ const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
 const ACTIVE_KEY = 'targeted-survey:active';
 const LEASE_MS = 15_000;
+// Per step. Production cold KV reads take up to 340 ms at P99.
+const PILOT_STEP_MS = 500;
 const OPTION_IDS = ['performance', 'editing', 'display', 'export', 'missing_feature', 'other'] as const;
 const OPTION_SET = new Set<string>(OPTION_IDS);
 
@@ -95,15 +97,15 @@ export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async 
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
     const fit = data.forgeContext;
-    // Overlap the KV reads. A match never waits. An empty response gives
-    // already queued KV completions until the next timer turn, then skips
-    // this page. Only a positive assignment gets a verification budget.
+    // Overlap the KV reads. A matching survey never waits for the assignment.
+    // The survey key is hot at every edge and a site's assignment is often
+    // cold, so without a survey the assignment gets its own bounded wait.
     const assignment = liteMember(fit) && hasForgeUserToken(request)
       ? readAssignment(env, fit).catch(() => 'pilot_assignment_failed' as const) : null;
     const survey = await eligible(env, fit, true);
-    const record = !survey && assignment ? await withDeadline(assignment, 0, 'pilot_assignment_timeout' as const) : null;
+    const record = !survey && assignment ? await withDeadline(assignment, PILOT_STEP_MS, 'pilot_assignment_timeout' as const) : null;
     const pilot = record && typeof record === 'object'
-      ? await withDeadline(readPilot(env, fit, record), 500, 'pilot_verification_timeout' as const)
+      ? await withDeadline(readPilot(env, fit, record), PILOT_STEP_MS, 'pilot_verification_timeout' as const)
         .catch(() => 'pilot_verification_failed' as const)
       : record;
     const diagnostics = typeof pilot === 'string' ? {

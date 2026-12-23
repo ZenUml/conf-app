@@ -2084,6 +2084,29 @@ export const SequenceFullscreenSmallAtRest: Story = {
   render: () => renderZenUmlFullscreenViewer(),
 }
 
+const SAMPLE_SEQUENCE_CAPTURE = `title Order capture
+Client
+group Billing {
+  OrderService
+  InvoiceService
+}
+Client->OrderService.placeOrder() {
+  validate()
+  ref("Payment details", InvoiceService)
+  InvoiceService.create()
+}`
+
+/**
+ * The three elements a PNG once drew wrong: a self-call, a group outline and a
+ * REF box. Use Export PNG here and compare the preview with the diagram.
+ */
+export const SequenceFullscreenExportFidelity: Story = {
+  name: 'Fullscreen — ZenUML self-call, group and REF for Export PNG',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_CAPTURE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
 /** Fullscreen ZenUML at rest, a tall eight-participant diagram fitted by height. */
 export const SequenceFullscreenWideTallAtRest: Story = {
   name: 'Fullscreen — ZenUML tall diagram at rest',

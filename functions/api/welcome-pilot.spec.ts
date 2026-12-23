@@ -206,6 +206,66 @@ describe('Lite welcome pilot endpoint', () => {
     expect(await (await onRequestPost(context() as never)).json()).toEqual({ claimed: false, reason: 'pilot_waiting_period' })
   })
 
+  describe('when the owner waived the first-touch record for one installation', () => {
+    const key = 'insert-hint:site:example'
+    const lookup = async (options?: Partial<typeof fit>) => (await onRequestGet(context(options) as never)).json()
+    const claim = async (options?: Partial<typeof fit>) => (await onRequestPost(context(options) as never)).json()
+    const refused = (reason: string) => ({
+      lookup: { survey: null, WELCOME_SKIP: { assignment: welcome, reason } }, claim: { claimed: false, reason },
+    })
+    beforeEach(() => {
+      kv.delete(key)
+      kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, first_touch_waived_for: 'site-a' }))
+    })
+
+    it('admits each user once without a first-touch record and keeps the waiver on the server', async () => {
+      expect(await lookup()).toEqual({ survey: null, WELCOME_PILOT: welcome })
+      expect(await claim()).toEqual({ claimed: true })
+      expect(await claim()).toEqual({ claimed: false })
+    })
+
+    it('refuses another installation at the same address', async () => {
+      expect({ lookup: await lookup({ cloudId: 'site-b' }), claim: await claim({ cloudId: 'site-b' }) })
+        .toEqual(refused('pilot_first_touch_missing'))
+    })
+
+    it.each([true, 'true', '', null, ['site-a']])('does not accept %j as a waiver', async waiver => {
+      kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, first_touch_waived_for: waiver }))
+      expect({ lookup: await lookup(), claim: await claim() }).toEqual(refused('pilot_first_touch_missing'))
+    })
+
+    // The waiver covers an absent record only. A stored record always decides.
+    const record = { products: ['lite'], cloud_id: 'site-a', start: '2026-01-01', source: 'first-touch' }
+    it.each([
+      ['another cloud ID', { ...record, cloud_id: 'site-b' }, 'pilot_first_touch_ineligible'],
+      ['another source', { ...record, source: 'manual' }, 'pilot_first_touch_ineligible'],
+      ['no Lite', { ...record, products: ['diagramly'] }, 'pilot_first_touch_ineligible'],
+      ['no start date', { ...record, start: undefined }, 'pilot_first_touch_ineligible'],
+      ['a start date inside the waiting period', { ...record, start: new Date().toISOString().slice(0, 10) }, 'pilot_waiting_period'],
+    ])('still refuses a stored record with %s', async (_, stored, reason) => {
+      kv.set(key, JSON.stringify(stored))
+      expect({ lookup: await lookup(), claim: await claim() }).toEqual(refused(reason))
+    })
+
+    it('still refuses an unreadable stored record', async () => {
+      kv.set(key, '{')
+      expect(await lookup()).not.toHaveProperty('WELCOME_PILOT')
+      expect(await claim()).toMatchObject({ claimed: false })
+    })
+
+    it('still refuses an exempt site, a Full installation and an expired assignment', async () => {
+      kv.set('PAYWALL_EXEMPTIONS', '{"example":true}')
+      expect({ lookup: await lookup(), claim: await claim() }).toEqual(refused('pilot_exempt'))
+      kv.set('PAYWALL_EXEMPTIONS', '{}')
+      db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run('site-a', 'd9e4002b-120b-426b-834b-402a4a5adce7', '2020-01-01')
+      expect({ lookup: await lookup(), claim: await claim() }).toEqual(refused('pilot_full_installed'))
+      db.exec('DELETE FROM ForgeInstallation')
+      kv.set('welcome:pilot:v1:example', JSON.stringify({ ...welcome, expires_at: '2000-01-01T00:00:00Z', first_touch_waived_for: 'site-a' }))
+      expect(await lookup()).toEqual({ survey: null })
+      expect(await claim()).toEqual({ claimed: false, reason: 'claim_unassigned' })
+    })
+  })
+
   it('does not query D1 or KV for a missing FIT site URL', async () => {
     const ctx = context({ siteUrl: undefined })
     const dbRead = vi.spyOn(ctx.env.DB, 'prepare')

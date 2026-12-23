@@ -29,15 +29,18 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
   if (!raw) return null
-  const pilot = parseWelcomePilot(JSON.parse(raw), -Infinity)
+  const value = JSON.parse(raw)
+  const pilot = parseWelcomePilot(value, -Infinity)
   if (!pilot) return 'pilot_assignment_failed' as const
-  return Date.parse(pilot.expires_at) > Date.now() ? { site, pilot } : null
+  return Date.parse(pilot.expires_at) > Date.now()
+    ? { site, pilot, firstTouchWaivedFor: value.first_touch_waived_for as unknown } : null
 }
 
 export async function readPilot(
-  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: { site: string; pilot: WelcomePilot },
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string },
+  record: { site: string; pilot: WelcomePilot; firstTouchWaivedFor: unknown },
 ): Promise<WelcomePilot | PilotVerificationResult> {
-  const { site, pilot } = record
+  const { site, pilot, firstTouchWaivedFor } = record
 
   // The operational tool checks team size, page editors, prior saves and
   // cohort assignment. Recheck the first-touch record on every admission.
@@ -49,10 +52,14 @@ export async function readPilot(
     readFullStatus(env.DB, fit.cloudId),
   ])
   if (full === 'unknown') return 'pilot_verification_failed'
-  if (!auto) return 'pilot_first_touch_missing'
+  // The owner can waive an absent record for a site installed before these
+  // records began. The waiver names the cloud ID, which replaces the site check
+  // below. A stored record always decides, waiver or not.
+  if (!auto && firstTouchWaivedFor !== fit.cloudId) return 'pilot_first_touch_missing'
   if (full === 'installed') return 'pilot_full_installed'
   const exempt = exemptionCover(exemptions, site)
   if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_exempt'
+  if (!auto) return pilot
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
   if (cloud_id !== fit.cloudId || source !== 'first-touch' || !Array.isArray(products)

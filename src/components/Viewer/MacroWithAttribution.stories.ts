@@ -40,12 +40,15 @@ const created: DiagramAttribution = {
 }
 const edited: DiagramAttribution = {
   ...created, lastUpdatedByAccountId: MAYA, updatedAt: '2026-12-12T10:24:00',
-  editors: [
-    { accountId: MAYA, edits: 3, lastEditedAt: '2026-12-12T10:24:00' },
-    { accountId: ALEX, edits: 1, lastEditedAt: '2026-12-11T16:32:00' },
-  ],
 }
-const twoPeople = { ...edited, editors: edited.editors!.slice(0, 1) }
+/** What Confluence answers when the list is opened: three people, five versions. */
+const VERSIONS = [
+  { number: 5, authorId: MAYA, createdAt: '2026-12-12T10:24:00' },
+  { number: 4, authorId: MAYA, createdAt: '2026-12-12T10:20:00' },
+  { number: 3, authorId: ALEX, createdAt: '2026-12-11T16:32:00' },
+  { number: 2, authorId: MAYA, createdAt: '2026-12-11T09:00:00' },
+  { number: 1, authorId: SAM, createdAt: '2026-12-10T09:08:00' },
+]
 
 const SAMPLE_MERMAID =
   'sequenceDiagram\n  participant Client\n  participant Server\n  Client->>Server: POST /token\n  Server-->>Client: 200 OK'
@@ -57,6 +60,8 @@ interface Options {
   users?: Record<string, { displayName: string }>
   /** HTTP status of the name lookup. */
   namesStatus?: number
+  /** The answer to the list's request for versions. Three people by default. */
+  versions?: { status?: number; body: unknown; delayMs?: number }
   /** False leaves the diagram unpainted, so names are not asked for. */
   drawn?: boolean
   /** Diagram size; the frame follows it, as inline macros do. */
@@ -87,7 +92,8 @@ function configureStory(options: Options) {
   resetStubResponses()
   sessionStorage.removeItem('zenuml:author-names')
   stubResponses.users = options.users ?? USERS
-  if (options.namesStatus) stubResponses.confluence = [{ match: '/users-bulk', status: options.namesStatus, body: {} }]
+  stubResponses.confluence = [{ match: '/versions?', body: { results: VERSIONS }, ...options.versions }]
+  if (options.namesStatus) stubResponses.confluence.push({ match: '/users-bulk', status: options.namesStatus, body: {} })
   stubResponses.remote = [{ match: '/api/diagram-impact', body: { audienceCount: 7, viewerRelation: 'viewer' } }]
 
   store.commit('updateDiagramType', DiagramType.Mermaid)
@@ -150,41 +156,56 @@ const meta: Meta<typeof GenericViewer> = {
 export default meta
 
 /** 1. The creator comes first, then the latest editor and date. */
-export const Default = state({ attribution: twoPeople })
+export const Default = state({ attribution: edited })
 
 /** 2. The row is there before the names, so nothing moves when they arrive. */
-export const Loading = state({ attribution: twoPeople, drawn: false })
+export const Loading = state({ attribution: edited, drawn: false })
 
 /** 3. The usual case: one name, one date. */
 export const CreatorOnly = state({ attribution: created })
 
-/** 4. At most three circles, then a count. */
-export const SeveralEditors = state({
-  attribution: { ...edited, editors: [...edited.editors!, { accountId: 'p4', edits: 1 }, { accountId: 'p5', edits: 1 }] },
-})
-
-/** 5. Opens upward over the diagram; a short frame grows. */
-export const ListOpen = state({ attribution: edited }, async ({ canvasElement }) => {
+const openList: Story['play'] = async ({ canvasElement }) => {
   const button = () => canvasElement.querySelector<HTMLButtonElement>('.diagram-attribution button')
   for (let i = 0; i < 100 && !button(); i++) await new Promise(resolve => setTimeout(resolve, 50))
   button()?.click()
-})
+}
+
+/** 4. Everyone is known once the list is open: at most three circles, then a count. */
+export const SeveralEditors = state({
+  attribution: edited,
+  users: { ...USERS, p4: { displayName: 'Priya Nair' }, p5: { displayName: 'Tom Berg' } },
+  versions: { body: { results: [
+    ...VERSIONS.slice(0, 4).map(version => ({ ...version, number: version.number + 2 })),
+    { number: 3, authorId: 'p4', createdAt: '2026-12-10T12:00:00' },
+    { number: 2, authorId: 'p5', createdAt: '2026-12-10T11:00:00' },
+    VERSIONS[4],
+  ] } },
+}, openList)
+
+/** 5. Opens upward over the diagram; a short frame grows. */
+export const ListOpen = state({ attribution: edited }, openList)
+
+/** 5a. The creator and latest editor are there while the others load. */
+export const ListLoading = state({ attribution: edited, versions: { body: {}, delayMs: 3_600_000 } }, openList)
+
+/** 5b. The versions were refused (429 here): the list says that it is not complete. */
+export const ListIncomplete = state({ attribution: edited, versions: { status: 429, body: {} } }, openList)
 
 /** 6. Below 480 px only the latest person is named; below 260 px only the circles stay. */
-export const Narrow = state({ attribution: twoPeople, widths: [360, 220] })
+export const Narrow = state({ attribution: edited, widths: [360, 220] })
 
 /** 7. The lookup was refused (429 here), or the visitor is anonymous. The dates came with the diagram. */
-export const NamesNotAvailable = state({ attribution: twoPeople, namesStatus: 429, widths: [760, 360, 220] })
+export const NamesNotAvailable = state({ attribution: edited, namesStatus: 429, widths: [760, 360, 220] })
 
 /** 8. The name Confluence returns, with its suffix. */
 export const DeactivatedOrDeleted = state({
-  attribution: twoPeople, users: { [SAM]: { displayName: 'Former user' }, [MAYA]: { displayName: 'Maya Chen (Deactivated)' } },
+  attribution: edited, users: { [SAM]: { displayName: 'Former user' }, [MAYA]: { displayName: 'Maya Chen (Deactivated)' } },
 })
 
 /** Not in the design: Confluence answered without a profile for the creator. */
-export const MissingProfile = state({ attribution: twoPeople, users: { [MAYA]: USERS[MAYA] } })
+export const MissingProfile = state({ attribution: edited, users: { [MAYA]: USERS[MAYA] } })
 
 /** Only the creator edited later. */
 export const EditedByCreator = state({
-  attribution: { ...created, updatedAt: '2026-12-12T10:24:00', editors: [{ accountId: SAM, edits: 2, lastEditedAt: '2026-12-12T10:24:00' }] },
+  attribution: { ...created, updatedAt: '2026-12-12T10:24:00' },
 })

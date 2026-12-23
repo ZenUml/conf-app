@@ -9,6 +9,9 @@ import { loadAuthorNames, rememberedAuthorNames } from '@/services/authorNames'
 
 const impact = { audienceCount: 0 }
 
+const { listVersions } = vi.hoisted(() => ({ listVersions: vi.fn() }))
+vi.mock('@/utils/versionHistory', () => ({ versionHistory: () => ({ list: listVersions }) }))
+
 vi.mock('@/services/authorNames', () => ({
   rememberedAuthorNames: vi.fn(() => ({})),
   loadAuthorNames: vi.fn(async () => NAMES),
@@ -86,9 +89,8 @@ async function dwellOnDiagram() {
 const DAY_1 = '2026-12-10T12:08:00'
 const DAY_2 = '2026-12-12T12:24:00'
 const one: DiagramAttribution = { customContentId: 'content-1', createdByAccountId: 'sam', lastUpdatedByAccountId: 'sam', createdAt: DAY_1 }
-const two: DiagramAttribution = {
-  ...one, lastUpdatedByAccountId: 'maya', updatedAt: DAY_2, editors: [{ accountId: 'maya', edits: 3, lastEditedAt: DAY_2 }],
-}
+const two: DiagramAttribution = { ...one, lastUpdatedByAccountId: 'maya', updatedAt: DAY_2 }
+const save = (number: number, authorId: string, createdAt = DAY_1) => ({ number, authorId, createdAt })
 
 async function render(attribution: DiagramAttribution = one, props: object = {}) {
   const wrapper = mount(DiagramAttributionFooter, {
@@ -126,14 +128,12 @@ describe('DiagramAttributionFooter line', () => {
     ['one author', one, 'Created by Sam Rivera, Dec 10, 2026', 'Created by Sam Rivera, Dec 10', ['SR']],
     ['a later editor', two, 'Created by Sam Rivera · Last updated by Maya Chen (Deactivated), Dec 12, 2026',
       'Updated by Maya Chen (Deactivated), Dec 12', ['SR', 'MC']],
-    ['only the creator edited later', { ...one, updatedAt: DAY_2, editors: [{ accountId: 'sam', edits: 1, lastEditedAt: DAY_2 }] },
+    ['only the creator edited later', { ...one, updatedAt: DAY_2 },
       'Created by Sam Rivera · Last updated Dec 12, 2026', 'Updated by Sam Rivera, Dec 12', ['SR']],
     ['a deleted creator', { ...two, createdByAccountId: 'former' },
       'Created by Former user · Last updated by Maya Chen (Deactivated), Dec 12, 2026', 'Updated by Maya Chen (Deactivated), Dec 12', ['?', 'MC']],
     ['no profile for the creator', { ...two, createdByAccountId: 'gone' },
       'Created Dec 10, 2026 · Last updated by Maya Chen (Deactivated), Dec 12, 2026', 'Updated by Maya Chen (Deactivated), Dec 12', ['?', 'MC']],
-    ['five people', { ...two, editors: ['maya', 'alex', 'p4', 'p5'].map(accountId => ({ accountId, edits: 1 })) },
-      'Created by Sam Rivera · Last updated by Maya Chen (Deactivated), Dec 12, 2026', 'Updated by Maya Chen (Deactivated), Dec 12', ['SR', 'MC', 'AM', '+2']],
     ['an entry cached before dates were kept', { customContentId: 'content-1', createdByAccountId: 'sam', lastUpdatedByAccountId: 'alex' },
       'Created by Sam Rivera · Last updated by Alex Morgan', 'Updated by Alex Morgan', ['SR', 'AM']],
     ['nothing known', { customContentId: 'content-1' }, '', '', []],
@@ -209,32 +209,98 @@ describe('DiagramAttributionFooter list', () => {
   beforeEach(() => {
     vi.mocked(loadAuthorNames).mockReset().mockResolvedValue(NAMES)
     vi.mocked(rememberedAuthorNames).mockReset().mockReturnValue({})
+    listVersions.mockReset().mockResolvedValue({ versions: [save(1, 'sam'), save(2, 'maya', DAY_2)] })
   })
   afterEach(() => { document.body.innerHTML = '' })
+  const note = (wrapper: Awaited<ReturnType<typeof render>>['wrapper']) => {
+    const found = wrapper.find('[data-testid=attribution-note]')
+    return found.exists() ? found.text() : ''
+  }
+  const creatorAndLatest = [
+    'SR Sam Rivera Created Dec 10, 2026, 12:08 PM',
+    'MC Maya Chen (Deactivated) Last edited Dec 12, 2026, 12:24 PM',
+  ]
   const list = '[data-testid=attribution-list]'
   const rows = (wrapper: Awaited<ReturnType<typeof render>>['wrapper']) =>
     wrapper.findAll(`${list} li`).map(row => row.text().replace(/\s+/g, ' '))
 
-  it('lists the creator, then editors by their latest edit', async () => {
-    const { wrapper } = await render({ ...two, editors: [
-      { accountId: 'maya', edits: 3, lastEditedAt: DAY_2 },
-      { accountId: 'sam', edits: 2, lastEditedAt: DAY_2 },
-      { accountId: 'gone', edits: 1, lastEditedAt: DAY_1 },
+  it('reads who else edited only when the list is opened, and then shows everyone', async () => {
+    listVersions.mockResolvedValue({ versions: [
+      save(8, 'maya', DAY_2), save(7, 'sam', DAY_2), save(6, 'maya'), save(5, 'maya'), save(4, 'sam'), save(3, 'gone'), save(2, 'alex'), save(1, 'sam'),
     ] })
+    const { wrapper, circles, full } = await render(two)
+    expect(listVersions).not.toHaveBeenCalled()
+    const before = full()
+    // Nothing in the closed line says how many people edited.
+    expect(before).toBe('Created by Sam Rivera · Last updated by Maya Chen (Deactivated), Dec 12, 2026')
+    expect(wrapper.find('button').attributes('title')).toBe('See everyone who edited this diagram')
+
     await wrapper.find('button').trigger('click')
+    await flushPromises()
     expect(wrapper.find('button').attributes('aria-expanded')).toBe('true')
-    expect(rows(wrapper)).toEqual([
+    await vi.waitFor(() => expect(rows(wrapper)).toEqual([
       'SR Sam Rivera Created Dec 10, 2026, 12:08 PMEdited 2 times · last Dec 12, 2026, 12:24 PM',
       'MC Maya Chen (Deactivated) Edited 3 times · last Dec 12, 2026, 12:24 PM',
       '? Unknown author Edited once · Dec 10, 2026, 12:08 PM',
-    ])
-    expect(wrapper.find(list).text()).not.toContain('Latest 50 versions')
+      'AM Alex Morgan Edited once · Dec 10, 2026, 12:08 PM',
+    ]))
+    expect(note(wrapper)).toBe('')
+    expect(circles()).toEqual(['SR', 'MC', '?', '+1'])
+    expect(full()).toBe(before)
+
+    await wrapper.find('button').trigger('click')
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(listVersions).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the creator and latest editor while the others load', async () => {
+    listVersions.mockReturnValue(new Promise(() => {}))
+    const { wrapper } = await render(two)
+    await wrapper.find('button').trigger('click')
+    expect(rows(wrapper)).toEqual(creatorAndLatest)
+    expect(note(wrapper)).toBe('Loading everyone who edited…')
+  })
+
+  it.each([
+    ['a refusal', new TypeError('Cannot load version history')],
+    ['a rate limit', Object.assign(new Error('Too many requests'), { status: 429 })],
+  ])('says the list is not complete after %s, and asks again only when it is opened again', async (_, error) => {
+    listVersions.mockRejectedValueOnce(error)
+    const { wrapper } = await render(two)
+    const button = wrapper.find('button')
+    await button.trigger('click')
+    await vi.waitFor(() => expect(note(wrapper)).toBe('Could not load everyone who edited. There may be others.'))
+    expect(rows(wrapper)).toEqual(creatorAndLatest)
+    expect(listVersions).toHaveBeenCalledTimes(1)
+    await button.trigger('click')
+    await button.trigger('click')
+    await vi.waitFor(() => expect(note(wrapper)).toBe(''))
+    expect(listVersions).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not ask for editors of a diagram saved once', async () => {
+    const { wrapper } = await render(one)
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(rows(wrapper)).toEqual(creatorAndLatest.slice(0, 1))
+    expect(wrapper.find('button').attributes('title')).toBeUndefined()
+    expect(listVersions).not.toHaveBeenCalled()
   })
 
   it('says when older edits are not in the list', async () => {
-    const { wrapper } = await render({ ...two, olderEditsOmitted: true })
+    listVersions.mockResolvedValue({ versions: [save(80, 'maya', DAY_2)], cursor: 'next' })
+    const { wrapper } = await render(two)
     await wrapper.find('button').trigger('click')
-    expect(wrapper.find(list).text()).toContain('Latest 50 versions')
+    await vi.waitFor(() => expect(note(wrapper)).toBe('Latest 50 versions. Other people may have edited earlier.'))
+  })
+
+  it('drops the loaded editors when the diagram is refreshed after another save', async () => {
+    const { wrapper } = await render(two)
+    await wrapper.find('button').trigger('click')
+    await vi.waitFor(() => expect(rows(wrapper)[1]).toContain('Edited once'))
+    await wrapper.setProps({ attribution: { ...two, lastUpdatedByAccountId: 'alex', updatedAt: '2026-12-13T12:00:00' } })
+    expect(rows(wrapper)[1]).toContain('Alex Morgan Last edited Dec 13, 2026')
   })
 
   it('closes on Escape, returning focus, and on a click outside', async () => {

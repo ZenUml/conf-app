@@ -3,7 +3,8 @@
     :style="open && reserve ? { marginTop: reserve + 'px' } : undefined">
     <div ref="containerRef" class="authors">
       <template v-if="settled">
-        <button v-if="hasNames" ref="triggerRef" type="button" class="line" aria-haspopup="true" :aria-expanded="open" @click="toggleList">
+        <button v-if="hasNames" ref="triggerRef" type="button" class="line" aria-haspopup="true" :aria-expanded="open"
+          :title="edited ? 'See everyone who edited this diagram' : undefined" @click="toggleList">
           <span class="people" data-testid="attribution-people">
             <AuthorCircle v-for="id in circles" :key="id" :account-id="id" :name="names[id]" />
             <span v-if="people.length > circles.length" class="more" aria-hidden="true">+{{ people.length - circles.length }}</span>
@@ -27,7 +28,7 @@
             </div>
           </li>
         </ul>
-        <p v-if="attribution.olderEditsOmitted">Latest 50 versions</p>
+        <p v-if="note" role="status" data-testid="attribution-note">{{ note }}</p>
         <button type="button" data-testid="attribution-history" @click="openHistory">View version history</button>
       </section>
     </div>
@@ -36,8 +37,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DiagramAttribution } from '@/model/DiagramAttribution';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { editorsFromVersions, type DiagramAttribution, type DiagramEditor } from '@/model/DiagramAttribution';
 import { loadAuthorNames, rememberedAuthorNames } from '@/services/authorNames';
 import { RemoteCallError } from '@/utils/remoteCallError'
 import { getDiagramImpact, registerDiagramImpactView, type DiagramImpactSummary } from '@/services/DiagramImpact';
@@ -79,10 +80,18 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let registered = false;
 let intersecting = false;
 
+// Everyone who edited, read when the reader opens the list. The diagram itself
+// comes with its creator and latest editor only.
+const editors = ref<DiagramEditor[]>([]);
+const note = ref('');
+const edited = computed(() => {
+  const { createdByAccountId, lastUpdatedByAccountId, updatedAt } = props.attribution ?? {};
+  return Boolean(updatedAt || (lastUpdatedByAccountId && lastUpdatedByAccountId !== createdByAccountId));
+});
 // Creator, latest editor, then everyone else by their latest edit.
 const people = computed(() => {
-  const { createdByAccountId, lastUpdatedByAccountId, editors = [] } = props.attribution ?? {};
-  return [...new Set([createdByAccountId, lastUpdatedByAccountId, ...editors.map(editor => editor.accountId)])]
+  const { createdByAccountId, lastUpdatedByAccountId } = props.attribution ?? {};
+  return [...new Set([createdByAccountId, lastUpdatedByAccountId, ...editors.value.map(editor => editor.accountId)])]
     .filter((id): id is string => !!id);
 });
 const circles = computed(() => people.value.slice(0, 3));
@@ -113,15 +122,17 @@ const line = computed(() => {
 });
 
 const list = computed(() => {
-  const { createdByAccountId, createdAt, editors = [] } = props.attribution ?? {};
+  const { createdByAccountId, createdAt, lastUpdatedByAccountId, updatedAt } = props.attribution ?? {};
   return people.value.map(id => {
-    const edited = editors.find(editor => editor.accountId === id);
-    const last = dateLabel(edited?.lastEditedAt);
+    const editor = editors.value.find(({ accountId }) => accountId === id);
+    const last = dateLabel(editor?.lastEditedAt);
     return {
       id,
       notes: [
-        id === createdByAccountId && `Created ${dateLabel(createdAt)}`,
-        edited && (edited.edits === 1 ? `Edited once · ${last}` : `Edited ${edited.edits} times · last ${last}`),
+        id === createdByAccountId && createdAt && `Created ${dateLabel(createdAt)}`,
+        editor
+          ? (editor.edits === 1 ? `Edited once · ${last}` : `Edited ${editor.edits} times · last ${last}`)
+          : id === lastUpdatedByAccountId && updatedAt && `Last edited ${dateLabel(updatedAt)}`,
       ].filter((note): note is string => !!note),
     };
   });
@@ -132,13 +143,34 @@ const { open, containerRef, triggerRef, menuRef, toggle, dismiss } = useMenuPopo
 defineExpose({ open });
 // The list opens upward. A frame too short for it grows by the missing height.
 const reserve = ref(0);
-async function toggleList() {
-  reserve.value = 0;
-  toggle();
-  await nextTick();
+watch([open, list, note], () => {
   const canvas = root.value?.closest('.viewer-canvas');
   if (!menuRef.value || !canvas) return;
-  reserve.value = Math.max(0, Math.ceil(canvas.getBoundingClientRect().top - menuRef.value.getBoundingClientRect().top) + 8);
+  const missing = Math.ceil(canvas.getBoundingClientRect().top - menuRef.value.getBoundingClientRect().top) + 8;
+  reserve.value = Math.max(0, reserve.value + missing);
+}, { flush: 'post' });
+function toggleList() {
+  reserve.value = 0;
+  toggle();
+  if (open.value) void loadEditors();
+}
+// The diagram was refreshed in place after another save.
+watch(() => props.attribution?.updatedAt, () => { editors.value = []; note.value = ''; });
+const LOADING = 'Loading everyone who edited…';
+async function loadEditors() {
+  if (!props.attribution || !edited.value || editors.value.length || note.value === LOADING) return;
+  note.value = LOADING;
+  try {
+    const { versionHistory } = await import('@/utils/versionHistory');
+    const { versions, cursor } = await versionHistory(props.attribution.customContentId).list();
+    const found = editorsFromVersions(versions);
+    Object.assign(names.value, await loadAuthorNames([...new Set([...people.value, ...found.map(editor => editor.accountId)])]));
+    editors.value = found;
+    note.value = cursor ? 'Latest 50 versions. Other people may have edited earlier.' : '';
+  } catch {
+    // Not retried: opening the list again asks again.
+    note.value = 'Could not load everyone who edited. There may be others.';
+  }
 }
 function openHistory() {
   dismiss();

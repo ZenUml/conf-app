@@ -13,10 +13,6 @@ export interface DiagramAttribution {
   createdAt?: string;
   /** Absent while the diagram has only the version that created it. */
   updatedAt?: string;
-  /** Latest editor first. Absent when the response carried no version list. */
-  editors?: DiagramEditor[];
-  /** Confluence returns at most the latest 50 versions with a diagram. */
-  olderEditsOmitted?: boolean;
 }
 
 type AttributionVersion = { number?: number; authorId?: string; createdAt?: string };
@@ -26,14 +22,14 @@ type AttributionCustomContent = {
   authorId?: string;
   createdAt?: string;
   version?: AttributionVersion;
-  versions?: { results?: AttributionVersion[]; meta?: { hasMore?: boolean } };
 };
 
 function nonBlank(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-function editorsFrom(versions: AttributionVersion[]): DiagramEditor[] {
+/** Everyone who saved after the first version, latest editor first. */
+export function editorsFromVersions(versions: AttributionVersion[]): DiagramEditor[] {
   const editors = new Map<string, DiagramEditor>();
   for (const version of [...versions].sort((a, b) => (b.number ?? 0) - (a.number ?? 0))) {
     const accountId = nonBlank(version.authorId);
@@ -58,14 +54,11 @@ export function attributionFromCustomContent(
   const lastUpdatedByAccountId = nonBlank(content?.version?.authorId);
   const createdAt = nonBlank(content?.createdAt);
   const updatedAt = (content?.version?.number ?? 0) > 1 ? nonBlank(content?.version?.createdAt) : undefined;
-  const editors = editorsFrom(content?.versions?.results ?? []);
   return {
     customContentId,
     ...(createdByAccountId && { createdByAccountId }),
     ...(lastUpdatedByAccountId && { lastUpdatedByAccountId }),
     ...(createdAt && { createdAt }),
     ...(updatedAt && { updatedAt }),
-    ...(editors.length > 0 && { editors }),
-    ...(content?.versions?.meta?.hasMore && { olderEditsOmitted: true }),
   };
 }

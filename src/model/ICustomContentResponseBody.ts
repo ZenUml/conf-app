@@ -52,5 +52,5 @@ export interface ICustomContentResponseBodyV2 {
   authorId: string;
   createdAt: string;
   version: {number: number, createdAt: string, authorId: string};
-  versions?: {results: Array<{number: number, createdAt: string, authorId: string}>, meta?: {hasMore?: boolean}};
+  versions?: {results: Array<{number: number, createdAt: string, authorId: string}>};
 }

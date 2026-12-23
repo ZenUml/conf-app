@@ -68,8 +68,8 @@ function mockRoutes(overrides: {
       return overrides.pageStatus ?? { status: 'current' }
     }
     // getCustomContentByIdV2 / fetchCustomContentByIdV2WithStatus:
-    // GET /wiki/api/v2/custom-content/{id}?body-format=raw, with versions when a save loads the diagram
-    if (url.startsWith(`/wiki/api/v2/custom-content/${CONTENT_ID}?body-format=raw`) && method === 'GET') {
+    // GET /wiki/api/v2/custom-content/{id}?body-format=raw
+    if (url === `/wiki/api/v2/custom-content/${CONTENT_ID}?body-format=raw` && method === 'GET') {
       return overrides.customContent ?? {
         id: CONTENT_ID,
         pageId: PAGE_ID,

@@ -1,6 +1,6 @@
 # Stripe webhook (`/api/stripe-webhook`)
 
-Auto-activates a space license in `SPACE_LICENSE_KV` when Stripe fires `checkout.session.completed`. Handler: `functions/api/stripe-webhook.ts`.
+Activates a space license in `SPACE_LICENSE_KV` when Stripe sends `checkout.session.completed`, and extends it when Stripe sends `invoice.paid` for a yearly renewal. Handler: `functions/api/stripe-webhook.ts`.
 
 **Mandatory bindings:** `STRIPE_WEBHOOK_SECRET` and `SPACE_LICENSE_KV`. Without either, the function returns `500 server_configuration`.
 
@@ -15,9 +15,28 @@ Test and Live webhooks are separate:
 | Test | `https://conf-stg-lite.pages.dev/api/stripe-webhook` | `conf-stg-lite` |
 | Live | `https://conf-lite.zenuml.com/api/stripe-webhook` | `conf-lite` |
 
-**Required event:** `checkout.session.completed`.
+**Required events:** `checkout.session.completed` and `invoice.paid`. Without `invoice.paid`, a customer is charged for the second year and the license still expires.
+
+**API version:** the endpoint must stay on a version before `2025-03-31.basil` (the account uses `2018-11-08`). Later versions move `invoice.subscription` and the line `type` under `parent`, and the handler does not read them there.
 
 The Stripe Checkout session must include `cloudId` and `spaceKey` in `session.metadata` — without them the webhook returns `400 missing_metadata` and no license is activated.
+
+## How long a license lasts
+
+The license keeps the Stripe subscription id (`sub_…`) in `paymentReference`. A renewal invoice names no site or space, so the handler finds the license by that id. When you write a paid license by hand, set `paymentReference` to the subscription id, or renewals will not find it.
+
+| Stripe event | License |
+|---|---|
+| First payment (`checkout.session.completed`) | Active for 365 days plus 3 days |
+| Renewal paid (`invoice.paid`, `billing_reason` `subscription_cycle`) | Extended to the end of the paid year (`period.end` of the subscription line) plus 3 days |
+| First invoice, or a plan change (`invoice.paid`, other `billing_reason`) | No change |
+| Same event again, or an older renewal arriving late | No change: an active license never gets shorter |
+| Renewal charge fails | No change; the license ends 3 days after the paid year. If a retry succeeds later, `invoice.paid` reopens it |
+| Subscription cancelled | No change: the paid year runs out |
+| Refund | No change. To close the space, cancel the subscription and call `DELETE /api/space-license` |
+| Renewal of a subscription with no license | `200 no_matching_license`, nothing written, reported to Sentry |
+
+The 3 days cover the time between the start of a new year and its charge (about an hour, or up to 72 hours when an endpoint fails) and the extra day of a leap year.
 
 ## Smoke test (no Stripe needed)
 

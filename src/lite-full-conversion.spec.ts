@@ -2,13 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   parseExtensionKey,
   mapLiteMacroKey,
-  LITE_DISCOVERY_MACRO_KEYS,
   fullContentTypeForLiteType,
   collectLiteExtensions,
   rewriteExtensionNode,
   normalizeEnvironmentId,
   batchLimitFor,
-  shouldRequeue,
   LITE_APP_ID,
   type AdfExtensionNode,
 } from './lite-full-conversion';
@@ -73,17 +71,6 @@ describe('mapLiteMacroKey', () => {
   // leaves these on Lite. Delete this expectation when Full ships the macro.
   it('refuses asyncapi while Full has no AsyncAPI macro module', () => {
     expect(mapLiteMacroKey('zenuml-asyncapi-macro-lite')).toBeNull();
-  });
-
-  // The space sweep has no cursor: it relies on a page dropping out of the CQL
-  // once its macros are converted. A discovery key that mapLiteMacroKey refuses
-  // never drops out — it is re-read every tick, holds slots in the 25-page
-  // batch, and a batch made entirely of such pages yields macrosConverted === 0,
-  // which shouldRequeue reads as "done" while convertible pages remain.
-  it('every discovery key is one mapLiteMacroKey can actually convert', () => {
-    for (const key of LITE_DISCOVERY_MACRO_KEYS) {
-      expect(mapLiteMacroKey(key)).not.toBeNull();
-    }
   });
 
   it('refuses embed (phase-2) and non-lite keys', () => {
@@ -195,12 +182,7 @@ describe('rewriteExtensionNode', () => {
   });
 });
 
-/**
- * A job larger than one batch used to report `done` after its first 25 pages
- * and never be claimed again — the rest of the tenant's macros stayed Lite
- * with nothing in the record saying so.
- */
-describe('multi-batch jobs', () => {
+describe('batchLimitFor', () => {
   it('uses the per-job limit when set, the default otherwise', () => {
     expect(batchLimitFor({})).toBe(25);
     expect(batchLimitFor({ pageBatchLimit: null })).toBe(25);
@@ -208,19 +190,5 @@ describe('multi-batch jobs', () => {
     // Out-of-range overrides fall back rather than widen the batch.
     expect(batchLimitFor({ pageBatchLimit: 0 })).toBe(25);
     expect(batchLimitFor({ pageBatchLimit: 99 })).toBe(25);
-  });
-
-  it('asks for another tick when the batch filled and work was done', () => {
-    expect(shouldRequeue({ pagesTotal: 25, macrosConverted: 40 }, 25)).toBe(true);
-    expect(shouldRequeue({ pagesTotal: 1, macrosConverted: 2 }, 1)).toBe(true);
-  });
-
-  it('stops when the batch was short — nothing left to sweep', () => {
-    expect(shouldRequeue({ pagesTotal: 24, macrosConverted: 40 }, 25)).toBe(false);
-    expect(shouldRequeue({ pagesTotal: 0, macrosConverted: 0 }, 25)).toBe(false);
-  });
-
-  it('stops a full batch that converted nothing, so it cannot loop', () => {
-    expect(shouldRequeue({ pagesTotal: 25, macrosConverted: 0 }, 25)).toBe(false);
   });
 });

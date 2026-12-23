@@ -102,8 +102,14 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 
 - Page update goes through the normal version mechanism: one version bump per page, rollback =
   restore previous version.
-- `dryRun` jobs walk everything and report the per-page plan without creating content or
-  updating pages.
+- `dryRun` jobs make the same plan as a real job, stop before the first write, and report the same
+  counts.
+- A space job lists its pages on the first tick and stores that list on the job. Every later tick
+  takes the next slice, so each page is processed and counted once. Pages created after that are not
+  included; run the job again for them. The list holds only what search returns to the
+  app; content it cannot see is not counted.
+- A job with a failed page in any batch ends as `failed` (`pages_failed`). Running it again converts
+  only what is left.
 - Idempotence: a page whose ZenUML extension nodes are already Full-keyed contributes zero
   rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
   copy on the page whose body is identical, so a failed attempt is not duplicated.
@@ -114,6 +120,9 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
   turn comes and again just before publishing. Measured 2026-12-23 as a signed-in user: an archived
   page reads as 200 `archived` and refuses the update with 404; a deleted page answers 404 to both.
   A page the app may not read also answers 404 and lands in the same count.
+- Pages that leave the space: a space job lists its pages once and works for one hour per 25 pages. A
+  listed page that is in another space when its turn comes, or just before publishing, is skipped and
+  counted. Each tick looks the space id up from the job's space key.
 - The claim endpoint only hands a job to the Full app (`appId` allowlist from the verified FIT)
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for

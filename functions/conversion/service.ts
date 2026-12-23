@@ -24,6 +24,7 @@ import {
   type SnapshotEnv,
 } from '../metrics-cache/snapshot/common';
 import { json } from '../OkResponse';
+import { isConfluenceId } from '../utils/ids';
 import type { ForgeRequestData } from '../utils/authenticate';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 import type { AnalyticsEventName } from '../service/analyticsTypes';
@@ -205,11 +206,17 @@ export async function handleReport(
       status?: unknown;
       failureStage?: unknown;
       stats?: unknown;
+      pageIds?: unknown;
     } | null;
     const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
     const status = typeof body?.status === 'string' ? body.status : '';
     if (!jobId || !(TERMINAL_STATUSES.has(status) || status === REQUEUE_STATUS)) {
       throw new HttpError(400, 'jobId and terminal status required');
+    }
+    // The list a space job made on its first tick; see ClaimedJob.pageIds in the executor.
+    const pageIds = body?.pageIds;
+    if (pageIds !== undefined && !(Array.isArray(pageIds) && pageIds.every(isConfluenceId))) {
+      throw new HttpError(400, 'pageIds must be Confluence ids');
     }
     const pagesProcessed =
       typeof (body as { pagesProcessed?: unknown })?.pagesProcessed === 'number'
@@ -219,9 +226,6 @@ export async function handleReport(
       body?.stats && typeof body.stats === 'object' && !Array.isArray(body.stats)
         ? sanitizeStats(body.stats as Record<string, unknown>)
         : {};
-    const failureStage =
-      typeof body?.failureStage === 'string' ? body.failureStage.slice(0, 40) : null;
-
     // Counts accumulate across batches: a job's final statsJson must describe
     // the whole migration, not just its last tick.
     const prior = await env.DB.prepare(
@@ -234,6 +238,12 @@ export async function handleReport(
     const merged = mergeStats(prior.statsJson, stats);
 
     const requeue = status === REQUEUE_STATUS;
+    // A job that left failed pages behind, in any batch, is not done.
+    const pagesFailed = status === 'done' && Number(merged.pagesFailed) > 0;
+    const finalStatus = pagesFailed ? 'failed' : status;
+    const failureStage = pagesFailed
+      ? 'pages_failed'
+      : typeof body?.failureStage === 'string' ? body.failureStage.slice(0, 40) : null;
     const updated = await env.DB.prepare(
       `UPDATE ConversionJob
           SET status = ?2,
@@ -241,18 +251,20 @@ export async function handleReport(
               statsJson = ?4,
               failureStage = ?5,
               claimedAt = ?7,
-              pageOffset = ?8
+              pageOffset = ?8,
+              pageIds = COALESCE(pageIds, ?9)
         WHERE id = ?1 AND cloudId = ?6 AND status = 'claimed'`,
     )
       .bind(
         jobId,
-        requeue ? 'queued' : status,
+        requeue ? 'queued' : finalStatus,
         requeue ? null : new Date().toISOString(),
         JSON.stringify(merged),
         failureStage,
         context.cloudId,
         requeue ? null : new Date().toISOString(),
         (prior.pageOffset ?? 0) + pagesProcessed,
+        pageIds ? JSON.stringify(pageIds) : null,
       )
       .run();
     if (!updated.meta || updated.meta.changes === 0) {
@@ -262,13 +274,13 @@ export async function handleReport(
     // A requeue is mid-flight; only a terminal report is a completion.
     if (!requeue) {
       emitConversionEvent(env, 'macro_convert_job_completed', jobId, context.cloudId, {
-        convert_status: status,
+        convert_status: finalStatus,
         convert_failure_stage: failureStage,
         ...conversionStatsProps(merged),
       }, waitUntil);
     }
 
-    return json({ ok: true, status: requeue ? 'queued' : status }, { headers: NO_STORE_HEADERS });
+    return json({ ok: true, status: requeue ? 'queued' : finalStatus }, { headers: NO_STORE_HEADERS });
   } catch (e) {
     return errorResponse(e);
   }
@@ -320,11 +332,15 @@ export function conversionStatsProps(stats: Record<string, number | boolean>): R
     ...(typeof stats.pagesFailed === 'number' && { convert_pages_failed: stats.pagesFailed }),
     ...(typeof stats.pagesSkippedUnpublishedEdits === 'number' && { convert_pages_skipped_unpublished_edits: stats.pagesSkippedUnpublishedEdits }),
     ...(typeof stats.pagesSkippedNotCurrent === 'number' && { convert_pages_skipped_not_current: stats.pagesSkippedNotCurrent }),
+    ...(typeof stats.pagesSkippedMovedAway === 'number' && { convert_pages_skipped_moved_away: stats.pagesSkippedMovedAway }),
+    ...(typeof stats.pagesNothingToConvert === 'number' && { convert_pages_nothing_to_convert: stats.pagesNothingToConvert }),
+    ...(typeof stats.contentSkippedNotPage === 'number' && { convert_content_skipped_not_page: stats.contentSkippedNotPage }),
     ...(typeof stats.macrosConverted === 'number' && { convert_macros_converted: stats.macrosConverted }),
     ...(typeof stats.macrosSkippedEmbed === 'number' && { convert_macros_skipped_embed: stats.macrosSkippedEmbed }),
     ...(typeof stats.macrosSkippedAsyncApi === 'number' && { convert_macros_skipped_asyncapi: stats.macrosSkippedAsyncApi }),
     ...(typeof stats.macrosSkippedUnknownKey === 'number' && { convert_macros_skipped_unknown_key: stats.macrosSkippedUnknownKey }),
     ...(typeof stats.macrosSkippedBodyMissing === 'number' && { convert_macros_skipped_body_missing: stats.macrosSkippedBodyMissing }),
+    ...(typeof stats.macrosSkippedConnectFormat === 'number' && { convert_macros_skipped_connect_format: stats.macrosSkippedConnectFormat }),
     ...(typeof stats.dryRun === 'boolean' && { convert_dry_run: stats.dryRun }),
   };
 }
@@ -338,11 +354,15 @@ function sanitizeStats(input: Record<string, unknown>): Record<string, number | 
     'pagesFailed',
     'pagesSkippedUnpublishedEdits',
     'pagesSkippedNotCurrent',
+    'pagesSkippedMovedAway',
+    'pagesNothingToConvert',
+    'contentSkippedNotPage',
     'macrosConverted',
     'macrosSkippedEmbed',
     'macrosSkippedAsyncApi',
     'macrosSkippedUnknownKey',
     'macrosSkippedBodyMissing',
+    'macrosSkippedConnectFormat',
     'dryRun',
   ] as const;
   for (const key of allowed) {

@@ -27,6 +27,7 @@ const page = (items, link) => 'HTTP/2.0 200 OK\r\nLink: ' + link + '\r\n\r\n' + 
 function routes(a = first, b = [live], link = next + ", " + last) {
   return {
     "--paginate": JSON.stringify([...a, ...b]),
+    "per_page=1&page=1": page([draft], (next + ", " + last.replace("page=2", "page=101")).replaceAll("per_page=100", "per_page=1")),
     "&page=1": page(a, link),
     "&page=2": page(b, prev),
   };
@@ -45,6 +46,7 @@ for (const [reason, data] of [
   ["missing pagination on a full first page", routes(first, [live], "")],
   ["missing next link", routes(first, [live], last)],
   ["duplicate release", routes(first, [old])],
+  ["short history despite valid links", { ...routes(), "per_page=1&page=1": page([draft], last.replace("page=2", "page=102")) }],
   ["empty last page", routes(first, [])],
   ["no publication time", routes(first, [{ ...live, published_at: null }])],
 ]) {
@@ -83,5 +85,5 @@ case "$*" in`));
     const r = run(previous);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout.trim(), "v2-full");
-    assert.deepEqual(readFileSync(file + ".calls", "utf8").match(/&page=\d+/g), ["&page=1", "&page=2", "&page=2"]);
+    assert.deepEqual(readFileSync(file + ".calls", "utf8").match(/&page=\d+/g), ["&page=1", "&page=2", "&page=2", "&page=1"]);
   }));

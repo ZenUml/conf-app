@@ -1,0 +1,7 @@
+✓ returns filter status 23 when the deploy succeeds 27ms
+× prefers deploy status 7 when the filter also fails with 23 31ms
+✓ shortens deployment addresses on stdout and stderr and keeps other lines 21ms
+× matches complete hosts with ports and paths but leaves unrelated hosts intact 25ms
+✓ keeps the exit code of a failed deploy 20ms
+AssertionError: expected 23 to be 7 // Object.is equality
+Tests  2 failed | 16 passed (18)

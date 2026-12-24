@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { case: [mirror does not answer, kill 16, kill 20, kill 24, kill 28] }
+      matrix: { case: [mirror does not answer, normal, kill 4, kill 8, kill 10, kill 12] }
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -24,7 +24,7 @@ jobs:
       # A shorter first limit, so the kill lands in dpkg, after the download.
       - if: startsWith(matrix.case, 'kill')
         run: |
-          T='${{ matrix.case }}'; sed -i "s/^install 120/install ${T#kill }/" scripts/ci/install-webkit-libraries.sh
+          T='${{ matrix.case }}'; sed -i "s/^download 90/download ${T#kill }/" scripts/ci/install-webkit-libraries.sh
       - name: Install WebKit system libraries
         run: scripts/ci/install-webkit-libraries.sh
       - run: pnpm test:mermaid-engines

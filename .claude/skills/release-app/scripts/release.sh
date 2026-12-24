@@ -5,6 +5,10 @@
 #     Read-only. Prints the draft, gate, and a delta file. Exit 0 only when
 #     the gate is OK and the source build succeeded.
 #
+#   release.sh <variant> --tag <tag> [--publish --notes-file <file>]
+#     Use exactly this draft instead of the one select-draft.sh would pick. Every
+#     check stays the same. Publish prints the prepare report first.
+#
 #   release.sh <variant> --publish --notes-file <file>
 #     Publish that draft, then block until its deploy and smoke finish.
 #     Lite waits until Diagramly's smoke for the same commit succeeded.
@@ -35,7 +39,7 @@ repo="${RELEASE_REPO:-ZenUml/conf-app}"
 source "$here/gh-rest.sh"
 
 usage() {
-  printf 'usage: release.sh <diagramly|lite|full|asyncapi> [--publish --notes-file FILE | --spot-check pass|na --note TEXT]\n' >&2
+  printf 'usage: release.sh <diagramly|lite|full|asyncapi> [[--tag TAG] [--publish --notes-file FILE] | --spot-check pass|na --note TEXT]\n' >&2
   exit 1
 }
 
@@ -66,6 +70,7 @@ wait_for_release() {
 }
 
 variant=""
+wanted=""
 publish=0
 notes_file=""
 spot_check=""
@@ -73,6 +78,11 @@ spot_note=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --publish) publish=1; shift ;;
+    --tag)
+      [[ $# -ge 2 && -n "$2" ]] || usage
+      wanted="$2"
+      shift 2
+      ;;
     --spot-check)
       [[ $# -ge 2 ]] || usage
       spot_check="$2"
@@ -107,7 +117,7 @@ case "$variant" in
 esac
 
 if [[ -n "$spot_check" ]]; then
-  [[ "$publish" -eq 0 ]] || usage
+  [[ "$publish" -eq 0 && -z "$wanted" ]] || usage
   line="$(bash "$here/spot-check.sh" format "$spot_check" "$spot_note")" || exit 1
   latest="$(rest_latest_published_tag "$variant")"
   [[ -n "$latest" ]] || { printf 'BLOCK: no published %s release\n' "$variant"; exit 1; }
@@ -132,7 +142,7 @@ if [[ "$publish" -eq 1 && ! -f "${notes_file:-}" ]]; then
   exit 1
 fi
 
-select_out="$(bash "$here/select-draft.sh" "$variant")" || {
+select_out="$(bash "$here/select-draft.sh" "$variant" ${wanted:+"$wanted"})" || {
   printf '%s\n' "$select_out"
   exit 1
 }
@@ -217,6 +227,11 @@ if [[ "$gate_status" -ne 0 || "$source_jobs_ok" -ne 1 ]]; then
   printf 'BLOCK\n'
   report_prepare
   exit 1
+fi
+
+if [[ -n "$wanted" ]]; then
+  printf 'PUBLISHING\n'
+  report_prepare
 fi
 
 # Lite and Full do not publish until the prerequisite variant's smoke is green.

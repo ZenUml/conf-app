@@ -29,6 +29,9 @@ case "$*" in
   *"-X PATCH"*) echo "$*" >>"$WORK/patched"; cat >/dev/null ;;
   *"actions/workflows/"*) echo '{"workflow_runs":[]}' ;;
   *"actions/variables/"*) echo 'HTTP 404' >&2; exit 1 ;;
+  # The per-page history reader of PR #1744: response headers, then a count from the last page number.
+  *"--include"*"per_page=1&"*) printf 'HTTP/2.0 200 OK\nLink: <https://x/?page=4>; rel="last"\n\n'; jq '.[:1]' "$WORK/releases" ;;
+  *"--include"*) printf 'HTTP/2.0 200 OK\n\n'; cat "$WORK/releases" ;;
   *"/releases?"*) cat "$WORK/releases" ;;
   *"/commits/"*) sed 's|.*/commits/\([0-9a-f]*\).*|\1|' <<<"$*" ;;
   *"run list"*"--commit bbbb"*) echo '[{"databaseId":1,"status":"completed","conclusion":"success","url":"source-run"}]' ;;

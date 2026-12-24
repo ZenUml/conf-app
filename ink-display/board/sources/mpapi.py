@@ -15,6 +15,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -67,11 +68,11 @@ def _spend() -> None:
 
 def request(url: str, params: dict, post: bool = False) -> bytes:
     header, extra = _auth()
-    _spend()
     query = urllib.parse.urlencode({**params, **extra})
     req = (urllib.request.Request(url, data=query.encode(), method="POST") if post
            else urllib.request.Request(f"{url}?{query}"))
     req.add_header("Authorization", header)
+    _spend()
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return resp.read()
@@ -84,6 +85,11 @@ def request(url: str, params: dict, post: bool = False) -> bytes:
         except (OSError, ValueError, AttributeError):
             reason = ""
         raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": ")) from None
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, socket.gaierror):
+            # DNS failed before a request could reach Mixpanel. The refresh loop is serial.
+            _calls.pop()
+        raise
 
 
 def export_dates(first_local: dt.date, last_local: dt.date, now: dt.datetime) -> tuple[str, str]:

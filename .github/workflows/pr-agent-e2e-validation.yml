@@ -112,8 +112,8 @@ jobs:
       artifact-suffix: lite-stg
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   render:
     needs: parent
@@ -135,8 +135,8 @@ jobs:
       artifact-suffix: lite-stg-render
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   oauth-token-integration:
     name: OAuth token HTTP integration (authorized)

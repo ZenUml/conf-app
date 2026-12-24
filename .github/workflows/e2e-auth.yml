@@ -19,7 +19,7 @@ name: E2E Auth Bootstrap
 #
 # Credentials are SECRETS, not inputs: a reusable workflow's `inputs` are
 # echoed verbatim in the run logs, `secrets` are registered for masking. Callers
-# pass repo vars through a job-level `secrets:` block, never `with:`.
+# pass them through a job-level `secrets:` block, never `with:`.
 
 on:
   workflow_call:
@@ -50,7 +50,7 @@ jobs:
     name: auth bootstrap
     runs-on: ubuntu-24.04
     # EVERY caller logs in as the same robot account and reads the same
-    # `vars.ATLASSIAN_OTP`, so any two bootstraps that overlap can be handed the
+    # `ATLASSIAN_OTP` secret, so any two bootstraps that overlap can be handed the
     # same TOTP code and the loser fails. Observed 2026-09-01: two zenuml-lite@stg
     # bootstraps started in the same second, DrawIO's finished at 09:37:09Z, and
     # the other logged `OTP attempt 1 failed, retrying...` and was reaped, which

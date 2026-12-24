@@ -64,8 +64,8 @@ jobs:
       artifact-name: auth-regression-${{ inputs.variant }}
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   version:
     name: verify version
@@ -112,8 +112,8 @@ jobs:
           FORGE_EMAIL: ${{ vars.FORGE_EMAIL }}
           FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
           ZENUML_STAGE_USERNAME: ${{ vars.ZENUML_STAGE_USERNAME }}
-          ZENUML_STAGE_PASSWORD: ${{ vars.ZENUML_STAGE_PASSWORD }}
-          ATLASSIAN_OTP: ${{ vars.ATLASSIAN_OTP }}
+          ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+          ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
           CI: true
         run: cd tests/e2e-tests && pnpm exec playwright test --config version-check/playwright.config.ts
       - uses: actions/upload-artifact@v6
@@ -144,8 +144,8 @@ jobs:
       artifact-suffix: regression-${{ inputs.variant }}
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   render:
     name: E2E full render regression
@@ -163,5 +163,5 @@ jobs:
       artifact-suffix: regression-${{ inputs.variant }}-render
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}

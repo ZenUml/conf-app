@@ -7,6 +7,9 @@ on:
     inputs:
       source-sha: {type: string, required: true}
       grep: {type: string, default: ''}
+    secrets:
+      ZENUML_STAGE_PASSWORD: {required: true}
+      ATLASSIAN_OTP: {required: true}
 permissions:
   contents: read
   actions: read
@@ -43,8 +46,8 @@ jobs:
       artifact-suffix: full-stg-regression
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   render:
     needs: parent
@@ -62,5 +65,5 @@ jobs:
       artifact-suffix: full-stg-render
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}

@@ -21,8 +21,8 @@ jobs:
     # Creds via `secrets:` (GitHub masks them as ***), not `with:` (echoed in logs).
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   prod-full:
     # `needs` keeps the three variants serial — one robot account, three production
@@ -44,8 +44,8 @@ jobs:
       timeout-minutes: 12
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
 
   prod-diagramly:
     needs: prod-full
@@ -59,5 +59,5 @@ jobs:
       timeout-minutes: 12
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}

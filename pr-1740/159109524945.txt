@@ -1,0 +1,12 @@
+2026-12-24T01:50:30.5332601Z 10.255.255.1 azure.archive.ubuntu.com
+2026-12-24T01:50:48.1398898Z Get:3 https://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-24T01:50:50.5758642Z ##[warning]apt did not finish; retrying without the primary Ubuntu mirror
+2026-12-24T01:50:52.2065676Z Get:3 https://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-24T01:51:01.1439796Z Fetched 12.9 MB in 6s (2079 kB/s)
+2026-12-24T01:51:03.4280329Z 3 upgraded, 181 newly installed, 0 to remove and 250 not upgraded.
+2026-12-24T01:51:03.4281194Z Need to get 115 MB of archives.
+2026-12-24T01:51:46.4344435Z Fetched 115 MB in 43s (2667 kB/s)
+2026-12-24T01:51:47.7423808Z 3 upgraded, 181 newly installed, 0 to remove and 250 not upgraded.
+2026-12-24T01:52:01.9654588Z Installer exit 0 after 91 seconds
+2026-12-24T01:52:01.9720535Z ##[group]Run pnpm test:mermaid-engines
+2026-12-24T01:53:04.1028022Z   46 passed (1.0m)

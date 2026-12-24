@@ -1,0 +1,5 @@
+2026-12-24T01:40:01.7722118Z 10.255.255.1 azure.archive.ubuntu.com
+2026-12-24T01:40:01.7815663Z 10.255.255.1 archive.ubuntu.com
+2026-12-24T01:41:31.8433200Z ##[warning]apt did not finish; retrying without azure.archive.ubuntu.com
+2026-12-24T01:45:31.8686368Z Installer exit 124 after 330 seconds
+2026-12-24T01:45:31.8693077Z ##[error]Process completed with exit code 1.

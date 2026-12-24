@@ -1,0 +1,3 @@
+E2E: Viewer preview	Install WebKit system libraries	2026-12-24T00:03:29.6848917Z Ign:10 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+E2E: Viewer preview	Install WebKit system libraries	2026-12-24T00:03:29.8465371Z Get:5 https://archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+E2E: Viewer preview	Install WebKit system libraries	2026-12-24T00:14:50.3311466Z ##[error]The operation was canceled.

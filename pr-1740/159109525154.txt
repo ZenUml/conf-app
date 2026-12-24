@@ -1,0 +1,9 @@
+2026-12-24T01:50:19.3098909Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-24T01:50:23.0206695Z Fetched 14.9 MB in 1s (14.3 MB/s)
+2026-12-24T01:50:24.6240640Z 3 upgraded, 181 newly installed, 0 to remove and 250 not upgraded.
+2026-12-24T01:50:24.6241039Z Need to get 115 MB of archives.
+2026-12-24T01:50:26.5042517Z Fetched 115 MB in 2s (60.7 MB/s)
+2026-12-24T01:50:27.4789297Z 3 upgraded, 181 newly installed, 0 to remove and 250 not upgraded.
+2026-12-24T01:50:40.3822568Z Installer exit 0 after 21 seconds
+2026-12-24T01:50:40.3850142Z ##[group]Run pnpm test:mermaid-engines
+2026-12-24T01:51:28.0452145Z   46 passed (46.8s)

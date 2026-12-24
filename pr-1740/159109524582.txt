@@ -1,0 +1,4 @@
+2026-12-24T01:50:22.8830009Z 10.255.255.1 us-west-2.ec2.archive.ubuntu.com
+2026-12-24T01:50:22.8884170Z 10.255.255.1 archive.ubuntu.com
+2026-12-24T01:50:42.9313090Z ##[warning]apt did not finish; retrying without the primary Ubuntu mirror
+2026-12-24T01:52:12.9546929Z Installer exit 124 after 110 seconds

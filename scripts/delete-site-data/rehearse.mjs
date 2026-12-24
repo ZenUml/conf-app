@@ -1,8 +1,9 @@
 /** Runs the whole procedure on synthetic sites in a local D1, KV and R2. It has no access to staging or production. */
 import { deepStrictEqual } from 'node:assert/strict';
+import { completedDeletions, runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
-import { currentInstalls, everything, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
-import { report } from './report.mjs';
+import { currentInstalls, dailyHistory, everything, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
+import { report, reportDaily } from './report.mjs';
 
 export async function rehearse() {
   const { env, dispose } = await openLocal();
@@ -31,7 +32,41 @@ export async function rehearse() {
     deepStrictEqual(await everything(env), others);
     console.log(`\n5. All ${Object.values(others).flat().length} rows and objects of other owners are unchanged`);
     console.log(`\n6. Last line of the record\n  ${JSON.stringify(records.at(-1))}`);
+
+    await rehearseDaily(env);
   } finally {
     await dispose();
   }
+}
+
+async function rehearseDaily(env) {
+  await seed(env);
+  const others = await everything(env, TARGET);
+  const records = [];
+  const goneFor = (days) => dailyHistory((_product, daysAgo) => daysAgo > days);
+  const day = async (title, options) => {
+    console.log(`\n${title}`);
+    try {
+      reportDaily(await runDaily({
+        env, readInstalls: async () => currentInstalls(), history: goneFor(80), now: NOW, completed: completedDeletions(records), record: (line) => records.push(line), ...options,
+      }));
+    } catch (error) {
+      console.log(`${error.message} Nothing was counted or deleted.`);
+    }
+  };
+  const elevenMore = (daysAgo) => (daysAgo > 90 ? Array.from({ length: 11 }, (_, i) => ({ id: `bulk-${i}`, site: `example-bulk-${i}.atlassian.net`, cloudId: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}` })) : []);
+  const lateList = goneFor(80);
+  lateList.lite = lateList.lite.filter(({ daysAgo }) => daysAgo >= 3);
+  let batches = 0;
+  const stop = (line) => { records.push(line); if (line.event === 'deleted' && ++batches === 20) throw new Error('stopped after 20 batches'); };
+
+  await day('7. Daily run, day 79', { history: goneFor(79) });
+  await day('8. Daily run, day 80, with D1 alone: count only', { env: { DB: env.DB } });
+  await day('9. Daily run with --execute, but the Lite list is 3 days old', { execute: true, history: lateList });
+  await day('10. Daily run with --execute, 11 other sites are due', { execute: true, history: dailyHistory((_product, daysAgo) => daysAgo > 5, elevenMore) });
+  await day('11. Daily run with --execute, stopped after 20 batches', { execute: true, record: stop });
+  await day('12. Daily run with --execute again', { execute: true });
+  await day('13. Daily run with --execute on the next day', { execute: true });
+  deepStrictEqual(await everything(env), others);
+  console.log(`\n14. All ${Object.values(others).flat().length} rows and objects of other owners are unchanged`);
 }

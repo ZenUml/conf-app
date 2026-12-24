@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { identityCacheKey } from '../../functions/agent-link/macroIdentity';
 import { licenseKey } from '../../functions/api/space-license';
 import { buildPageSnapshotKey } from '../../functions/forge-page-capture';
-import { latestPointerKey } from '../../functions/metrics-cache/snapshot/common';
+import { latestPointerKey, metricsKvKey } from '../../functions/metrics-cache/snapshot/common';
+import { insertHintAutoKey } from '../../functions/service/insertHintAuto';
 import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInactive';
 import { deleteSiteData } from './delete.mjs';
 import { currentInstalls, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
@@ -50,11 +51,14 @@ describe('what the tool covers', () => {
     for (const [name, key] of Object.entries(written)) {
       expect(key.startsWith(TARGETS.find((target) => target.name === name).prefix(TARGET)), name).toBe(true);
     }
+    const byDomain = (name) => TARGETS.find((target) => target.name === name).prefix('example-gone');
+    expect(metricsKvKey({ clientDomain: 'example-gone', productType: 'lite' }).startsWith(byDomain('macro counts (domain)'))).toBe(true);
+    expect(insertHintAutoKey('example-gone')).toBe(byDomain('insert hint'));
   });
 
   it('finds rows of the large tables through an index', async () => {
-    for (const { name, where } of TARGETS.filter((t) => /^(?:CustomContent|CustomContentVersion|DiagramAudience|title_draft|ArchitectureTokenOccurrence|DailyBehaviorCounter)$/.test(t.name))) {
-      const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(TARGET).all();
+    for (const { name, where } of TARGETS.filter((t) => /^(?:CustomContent|CustomContentVersion|DiagramAudience|title_draft|ArchitectureTokenOccurrence|DailyBehaviorCounter|MacroIconRequest)$/.test(t.name))) {
+      const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(...[TARGET, 'example-gone'].slice(0, where.includes('?2') ? 2 : 1)).all();
       expect(results.map(({ detail }) => detail).join('\n'), name).not.toMatch(/\bSCAN\b/);
     }
   });
@@ -126,24 +130,8 @@ describe('refusals change nothing', () => {
     await expect(run({ cloudId: 'example-gone.atlassian.net', execute: true })).rejects.toThrow('cloudId');
   });
 
-  it('for a cloudId without a known site', async () => {
+  it('for a cloudId that no record or install list has', async () => {
     expect(await refusalOf({ cloudId: '00000000-0000-4000-8000-00000000000c' })).toEqual(['site-unknown']);
-  });
-
-  it('when another cloudId has the same domain', async () => {
-    await local.env.DB.prepare("UPDATE AtlassianInstance SET clientDomain = 'example-gone.atlassian.net' WHERE cloudId = ?").bind(NEIGHBOUR).run();
-    expect(await refusalOf()).toEqual(['domain-shared']);
-  });
-
-  it('when the installation records show two domains for the cloudId', async () => {
-    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?").bind(TARGET).run();
-    expect(await refusalOf()).toEqual(['site-renamed']);
-  });
-
-  it('when an earlier install list has the same installation under another domain', async () => {
-    const history = installHistory();
-    history.full[0].rows[0].site = 'example-old.atlassian.net';
-    expect(await refusalOf({ history })).toEqual(['site-renamed']);
   });
 
   it('when no complete list shows that the site is gone from one of the products', async () => {
@@ -152,16 +140,75 @@ describe('refusals change nothing', () => {
     expect(await refusalOf({ history })).toEqual(['uninstall-date-unknown']);
   });
 
-  it('before 90 days', async () => {
-    expect(await refusalOf({ history: installHistory(89) })).toEqual(['uninstalled-too-recently']);
-    expect((await run({ history: installHistory(90) })).refusals).toEqual([]);
+  it('before 80 days', async () => {
+    expect(await refusalOf({ history: installHistory(79) })).toEqual(['uninstalled-too-recently']);
+    expect((await run({ history: installHistory(80) })).refusals).toEqual([]);
+  });
+});
+
+describe('data that names the site only by domain', () => {
+  const update = (sql, cloudId) => local.env.DB.prepare(sql).bind(cloudId).run();
+  const cases = {
+    'another cloudId has the domain': () => update("UPDATE AtlassianInstance SET clientDomain = 'example-gone.atlassian.net' WHERE cloudId = ?", NEIGHBOUR),
+    'an install list has the domain under another cloudId': (history) => { history.lite[1].rows.push({ id: 'other', site: 'example-gone.atlassian.net', cloudId: NEIGHBOUR }); },
+    'the records of the cloudId have two domains': () => update("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?", TARGET),
+    'an earlier install list has the installation under another domain': (history) => { history.full[0].rows[0].site = 'example-old.atlassian.net'; },
+    'no record has the domain': async (history) => {
+      await update('UPDATE AtlassianInstance SET clientDomain = NULL WHERE cloudId = ?', TARGET);
+      await update('UPDATE ForgeInstallation SET clientDomain = NULL WHERE cloudId = ?', TARGET);
+      for (const list of Object.values(history)) list[0].rows.shift();
+    },
+  };
+
+  it.each(Object.keys(cases))('stays when %s; the data found by cloudId goes', async (name) => {
+    const history = installHistory();
+    await cases[name](history);
+    const domainTargets = TARGETS.filter(({ by }) => by === 'domain');
+    expect(domainTargets.length).toBeGreaterThan(5);
+    const before = await everything(local.env);
+    const { refusals, domainDataSkipped, deleted, remaining } = await run({ execute: true, history });
+    expect(refusals).toEqual([]);
+    expect(domainDataSkipped).toBeTruthy();
+    expect(Object.keys(deleted)).toHaveLength(TARGETS.length - domainTargets.length);
+    expect(total(remaining)).toBe(0);
+    const after = await everything(local.env);
+    for (const { kind, name: table } of domainTargets) if (kind === 'd1') expect(after[table]).toEqual(before[table]);
+    expect(after.KV_FEATURE_FLAGS).toContain('first-touch:site:example-gone.atlassian.net');
+    expect(after.confluence_plugin_features).toEqual(before.confluence_plugin_features);
+  });
+});
+
+describe('signs that the site came back while no list was saved', () => {
+  const later = new Date(NOW - 50 * 86_400_000).toISOString();
+  it.each([
+    ['an installation', 'UPDATE ForgeInstallation SET createdAt = ? WHERE cloudId = ?'],
+    ['a new diagram', 'UPDATE CustomContent SET createdAt = ? WHERE cloudId = ?'],
+    ['a new diagram version', 'UPDATE CustomContentVersion SET createdAt = ? WHERE versionNumber = 2 AND contentId IN (SELECT contentId FROM CustomContent WHERE cloudId = ?)'],
+  ])('refuses when D1 has %s later than the first list without the site', async (_name, sql) => {
+    await local.env.DB.prepare(sql).bind(later, TARGET).run();
+    expect(await refusalOf()).toEqual(['active-after-uninstall']);
+  });
+});
+
+describe('install lists without cloudIds', () => {
+  const withoutIds = (history) => { for (const { rows } of Object.values(history).flat()) for (const row of rows) delete row.cloudId; return history; };
+
+  it('count when the site is matched by domain', async () => {
+    expect((await run({ history: withoutIds(installHistory()) })).refusals).toEqual([]);
+  });
+
+  it('prove nothing for a site without a domain while they have rows that no cloudId claims', async () => {
+    await local.env.DB.batch(['AtlassianInstance', 'ForgeInstallation'].map((table) => local.env.DB.prepare(`UPDATE ${table} SET clientDomain = NULL WHERE cloudId = ?`).bind(TARGET)));
+    const history = withoutIds(installHistory());
+    for (const list of Object.values(history)) list[0].rows.shift();
+    expect(await refusalOf({ history })).toEqual(['uninstall-date-unknown']);
   });
 });
 
 describe('an early request from the customer', () => {
   const early = { customerRequested: true, history: installHistory(1) };
 
-  it('replaces the 90 days and the uninstall date, and the record says so', async () => {
+  it('replaces the 80 days and the uninstall date, and the record says so', async () => {
     const { refusals, remaining, records } = await run({ ...early, execute: true });
     expect(refusals).toEqual([]);
     expect(total(remaining)).toBe(0);
@@ -173,7 +220,5 @@ describe('an early request from the customer', () => {
     const incomplete = async () => { throw new Error('incomplete'); };
     expect(await refusalOf({ ...early, readInstalls: incomplete })).toEqual(['install-list-incomplete']);
     expect(await refusalOf({ ...early, cloudId: '00000000-0000-4000-8000-00000000000c' })).toEqual(['site-unknown']);
-    await local.env.DB.prepare("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?").bind(TARGET).run();
-    expect(await refusalOf(early)).toEqual(['site-renamed']);
   });
 });

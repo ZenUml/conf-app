@@ -85,6 +85,25 @@ describe('the production connection', () => {
     expect(r2.calls[0].path).toBe('/r2/buckets/atlassian-events/objects?prefix=a%2F&cursor=c');
   });
 
+  it('reads and writes a KV value as it is stored, and reads a missing one as null', async () => {
+    const calls = [];
+    const fetch = async (url, { method, body }) => {
+      calls.push({ method, body, path: url.split('/namespaces/')[1].replace(/^[0-9a-f]+/, '') });
+      return url.endsWith('/none') ? Response.json({ success: false }, { status: 404 }) : new Response('[1]');
+    };
+    const { SPACE_LICENSE_KV: kv } = productionEnv({ accountId: 'acc', token: 'fake', fetch });
+    expect([await kv.get('license-index'), await kv.get('none')]).toEqual(['[1]', null]);
+    await kv.put('license-index', '[]');
+    expect(calls.at(-1)).toEqual({ method: 'PUT', body: '[]', path: '/values/license-index' });
+    const failing = productionEnv({ accountId: 'acc', token: 'fake', fetch: async () => new Response('', { status: 500 }) }).SPACE_LICENSE_KV;
+    await expect(failing.get('license-index')).rejects.toThrow('500');
+    await expect(failing.put('license-index', '[]')).rejects.toThrow('500');
+  });
+
+  it('has no KV or R2 when it is limited to D1', () => {
+    expect(Object.keys(productionEnv({ accountId: 'acc', token: 'fake', onlyD1: true }))).toEqual(['DB']);
+  });
+
   it('stops on a Cloudflare error', async () => {
     const { env } = connect(() => ({ success: false, errors: [{ message: 'no permission' }] }));
     await expect(env.DB.prepare('SELECT 1').bind().all()).rejects.toThrow('no permission');

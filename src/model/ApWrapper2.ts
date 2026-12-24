@@ -340,9 +340,7 @@ export default class ApWrapper2 {
     }
   }
 
-  // All document types will be using the same content key.
-  // Old documents that uses the old content key will not be migrated.
-  // We may migrate them in the future.
+  // Existing documents keep their original content key.
   // AsyncAPI variant is a special case: it ships its own custom-content
   // module (`async-api-doc`) because it was merged in from the standalone
   // AsyncAPI-Conf-V2 app. The key + connect prefix match what that app

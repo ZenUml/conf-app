@@ -198,6 +198,13 @@ describe('Attachment', () => {
       expect(mockCallRemote).not.toHaveBeenCalled();
     });
 
+    it('writes the image on first publication for the current version author', async () => {
+      (forgeGlobal as any).forgeContext.accountId = 'publisher';
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'publisher' } }));
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(requests()).toContain('/wiki/rest/api/content/page-123/child/attachment');
+    });
+
     it('writes the image from the preview inside the page editor', async () => {
       edit();
       await createAttachmentIfContentChanged('test content', 'sequence');

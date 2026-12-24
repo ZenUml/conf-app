@@ -1,5 +1,5 @@
 import { currentMermaidBackup } from '../src/lib/mermaidBackup';
-import { confirmPageBackup, readBackupSource } from '../src/lib/pageBackupRule';
+import { confirmPageBackup, isCurrentPublisher, readBackupSource } from '../src/lib/pageBackupRule';
 import { toClientDomain } from "../src/lib/clientDomain";
 import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
@@ -291,6 +291,8 @@ async function doUpload(
     attachmentId?: string;
     attachmentName: string;
     contentId?: string;
+    editing: boolean;
+    accountId?: string;
     hash: string;
     versionNumber?: number;
     bytes: Uint8Array;
@@ -324,8 +326,11 @@ async function doUpload(
   // Never fatal: an unreadable body leaves the status unknown, which the
   // reporter treats as a failure rather than silently assuming benign.
   let pageStatus: string | undefined;
+  let publisher = false;
   try {
-    pageStatus = (JSON.parse(await readResp.text()) as { status?: string })?.status;
+    const page = JSON.parse(await readResp.text());
+    pageStatus = page?.status;
+    publisher = isCurrentPublisher(page, p.accountId);
   } catch {
     pageStatus = undefined;
   }
@@ -340,6 +345,7 @@ async function doUpload(
     home: source.home,
     // The page editor is not visible from here; permission to edit the page is.
     editing: async () => {
+      if (!p.editing && !publisher) return false;
       const response = await readAsUser(`/api/v2/pages/${p.pageId}/operations`).catch(() => undefined);
       const permitted = response?.ok ? (await response.json().catch(() => undefined) as any)?.operations : undefined;
       return Array.isArray(permitted) && permitted.some((o: any) => o?.operation === 'update' && o?.targetType === 'page');
@@ -596,6 +602,7 @@ export const onRequest = async ({
     const params = {
       pageId: String(pageId), attachmentId, attachmentName: String(attachmentName),
       ...(contentId ? { contentId: String(contentId) } : {}),
+      editing: body.editing === true, accountId: data.forgeContext?.accountId,
       hash: String(hash), versionNumber, bytes, contentType,
     };
 

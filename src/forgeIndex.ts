@@ -837,7 +837,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     // Diagram source snapshot attachments (docs/superpowers/plans/
     // 2026-07-18-diagram-source-snapshot-attachments.md, Task 4): keep a copy
     // of the source on the page hosting THIS macro. A diagram that lives on
-    // another page gets one only while this page is being edited
+    // another page gets one while this page is being edited or when
+    // the author of its current version opens the published page
     // (src/lib/pageBackupRule.ts). Fire-and-forget: never on the critical
     // rendering path, and maybeBackfillSnapshot itself never throws.
     if (doc && loaded.customContent) {

@@ -3,7 +3,7 @@
  * loaded diagram lives, and whether this page is open in the page editor.
  */
 import forgeGlobal from '@/model/globals/forgeGlobal';
-import { confirmPageBackup, pageBackupScope, type BackupHome } from '@/lib/pageBackupRule';
+import { confirmPageBackup, isCurrentPublisher, pageBackupScope, type BackupHome } from '@/lib/pageBackupRule';
 
 interface LoadedHome { home: BackupHome | undefined; contentId: string }
 
@@ -35,8 +35,25 @@ export function recoveredContentId(macroContentId: string): string | undefined {
  * in docs/superpowers/plans/2026-07-18-job-b-spike-findings.md, Q1). Confluence
  * opens that editor only for somebody who can edit the page.
  */
-function isEditingHostPage(): boolean {
+export function isEditingHostPage(): boolean {
   return forgeGlobal.forgeContext?.extension?.isEditing === true;
+}
+
+const publishers = new Map<string, Promise<boolean>>();
+
+export function editingOrPublishing(hostPageId: string): boolean | Promise<boolean> {
+  if (isEditingHostPage()) return true;
+  const accountId = forgeGlobal.forgeContext?.accountId;
+  if (!accountId) return false;
+  const key = `${hostPageId}:${accountId}`;
+  const known = publishers.get(key);
+  if (known) return known;
+  const answer = import('@forge/bridge').then(async ({ requestConfluence }) => {
+    const response = await requestConfluence(`/wiki/api/v2/pages/${encodeURIComponent(hostPageId)}`);
+    return response.ok && isCurrentPublisher(await response.json(), accountId);
+  }).catch(() => false);
+  publishers.set(key, answer);
+  return answer;
 }
 
 export function pageBackupScopeHere(hostPageId: string, home: BackupHome | undefined) {
@@ -49,7 +66,7 @@ export function mayWritePageBackup(hostPageId: string, contentId: string, home: 
   const known = confirmed.get(key);
   if (known) return known;
   const answer = import('@forge/bridge').then(({ requestConfluence }) => confirmPageBackup({
-    hostPageId, contentId, home, editing: isEditingHostPage,
+    hostPageId, contentId, home, editing: () => editingOrPublishing(hostPageId),
     read: (path) => requestConfluence(`/wiki${path}`),
   })).then((refusal) => {
     if (refusal) console.debug(`[page backup] not written: ${refusal}`);
@@ -60,6 +77,7 @@ export function mayWritePageBackup(hostPageId: string, contentId: string, home: 
 }
 
 export function _resetForTesting(): void {
+  publishers.clear();
   homes.clear();
   confirmed.clear();
 }

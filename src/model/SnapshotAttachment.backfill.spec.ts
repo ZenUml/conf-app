@@ -294,12 +294,38 @@ describe('maybeBackfillSnapshot', () => {
     });
     const inlinePreview = () => maybeBackfillSnapshot(baseOpts({ isDisplayMode: true }));
 
-    it('is not written, looked up or checked when somebody reads the page', async () => {
+    it('checks the publisher once and skips attachment lookups for other readers', async () => {
       forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'other' } }));
       await inlinePreview();
       await maybeBackfillSnapshot(baseOpts());
       expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
-      expect(mockRequestConfluence).not.toHaveBeenCalled();
+      expect(mockRequestConfluence.mock.calls.map(([url]) => url)).toEqual(['/wiki/api/v2/pages/host-page']);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('backfills on first publication for the current version author', async () => {
+      forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(1);
+      expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.not.objectContaining({ editing: true }));
+    });
+
+    it('skips when the publisher lookup fails', async () => {
+      forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockRejectedValueOnce(new Error('network'));
+      await inlinePreview();
+      expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
+      expect(userPosts()).toHaveLength(0);
+    });
+
+    it('checks the source for the publisher too', async () => {
+      forgeCtx.extension.isEditing = false;
+      sourceState = { state: 'VIEW_RESTRICTED' };
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(0);
       expect(mockCallRemote).not.toHaveBeenCalled();
     });
 

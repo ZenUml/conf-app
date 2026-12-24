@@ -8,7 +8,7 @@
 // diagram lives on this page, since a macro created on a brand-new page never
 // gets a save-time snapshot (the page isn't published yet — same benign 404
 // the PNG backup already recovers from) and by view time the page IS
-// published; and an edit of this page for a diagram that lives on another one
+// published. For diagrams on other pages, editors and publishers can backfill
 // (src/lib/pageBackupRule.ts). The viewer
 // read-side fallback (Task 5/6, READ workstream) consumes `fetchSnapshot` +
 // `snapshotToDiagram` from this same module.
@@ -38,7 +38,7 @@ import {
 import { isSnapshotWriteDenied, markSnapshotWriteDenied } from '@/utils/snapshot/denialMemo';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import type { BackupHome } from '@/lib/pageBackupRule';
-import { mayWritePageBackup, pageBackupScopeHere } from '@/utils/pageBackup';
+import { editingOrPublishing, mayWritePageBackup, pageBackupScopeHere } from '@/utils/pageBackup';
 
 const SNAPSHOT_TYPES: ReadonlyArray<DiagramType> = [
   DiagramType.Sequence, DiagramType.Mermaid, DiagramType.PlantUml, DiagramType.Markdown,
@@ -267,7 +267,7 @@ export async function fetchSnapshot(pageId: string, ccId: string): Promise<Diagr
  *   permission can still trigger this safely.
  *
  * On both, a diagram that lives on another page follows
- * src/lib/pageBackupRule.ts: written only while this page is being edited, and
+ * src/lib/pageBackupRule.ts: written by editors or the current publisher, and
  * only when its own page is open to view.
  *
  * Either branch skips entirely when a snapshot already exists at least as
@@ -294,7 +294,6 @@ export async function maybeBackfillSnapshot(opts: {
   const progress: AttachmentWriteProgress = {};
   const scope = pageBackupScopeHere(opts.hostPageId, opts.home);
   try {
-    if (scope === 'not_editing') return;
     if (!opts.isDisplayMode) {
       // Editor surface: a diagram of another page only (see doc comment above).
       if (!opts.home || scope === 'here') return;
@@ -311,6 +310,7 @@ export async function maybeBackfillSnapshot(opts: {
     }
     const snapshot = buildSnapshot(opts.diagram, opts.ccId, opts.ccVersion);
     if (!snapshot) return;
+    if (scope === 'not_editing' && !(await editingOrPublishing(opts.hostPageId))) return;
     // A 429 on the lookup or the download ends the view's backfill, as the
     // lookup in uploadSnapshot does; any other failure goes on to the write.
     const existing = await fetchSnapshot(opts.hostPageId, opts.ccId).catch((e) => {
@@ -319,7 +319,7 @@ export async function maybeBackfillSnapshot(opts: {
       throw e;
     });
     if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
-    if (scope === 'confirm' && !(await mayWritePageBackup(opts.hostPageId, opts.ccId, opts.home))) return;
+    if (scope !== 'here' && !(await mayWritePageBackup(opts.hostPageId, opts.ccId, opts.home))) return;
     await uploadSnapshot(opts.hostPageId, snapshot, progress);
     trackAnalyticsEvent('snapshot_created', {
       feature_area: 'macro',

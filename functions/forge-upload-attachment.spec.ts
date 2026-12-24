@@ -7,6 +7,7 @@ import { onRequest } from './forge-upload-attachment';
 const PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
 
 const FORGE_CONTEXT = {
+  accountId: 'publisher',
   cloudId: 'cloud-1',
   apiBaseUrl: 'https://api.atlassian.com/ex/confluence/cloud-1',
   forgeAppId: 'app-1',
@@ -106,12 +107,29 @@ describe('forge-upload-attachment', () => {
     const writes = () => fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method));
     beforeEach(() => { homeLookup = () => Response.json({ pageId: '200' }); });
 
-    it('writes a diagram of another page for somebody who can edit this page', async () => {
+    it('writes a diagram of another page while editing this page', async () => {
       answers();
-      expect(await run(json)).toMatchObject({ ok: true });
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
       const checks = fetchMock.mock.calls.filter(([url]) => /operations|restriction-state|ancestors/.test(url));
       expect(checks).toHaveLength(4);
       expect(checks.every(([, init]) => init.headers.Authorization === 'Bearer user-token')).toBe(true);
+    });
+
+    it('checks the current version author against the invocation identity for a reader', async () => {
+      answers({ '/api/v2/pages/12345': { version: { authorId: 'other' } } });
+      expect(await run({ ...json, accountId: 'other' })).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+      answers({ '/api/v2/pages/12345': { version: { authorId: 'publisher' } } });
+      expect(await run(json)).toMatchObject({ ok: true });
+    });
+
+    it('requires edit permission and an open source for the publisher', async () => {
+      const published = { '/api/v2/pages/12345': { version: { authorId: 'publisher' } } };
+      answers({ ...published, '/api/v2/pages/12345/operations': { operations: [] } });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      answers({ ...published, '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
     });
 
     it.each([
@@ -121,7 +139,7 @@ describe('forge-upload-attachment', () => {
       ['a page above it limits who can view it', { '/api/v2/pages/1/restriction-state': { state: 'VIEW_RESTRICTED' } }],
       ['the limits cannot be read', { '/api/v2/pages/200/restriction-state': undefined }],
     ])('writes nothing when %s', async (_name, over) => {
-      answers(over);
+      answers({ '/api/v2/pages/12345': { version: { authorId: 'publisher' } }, ...over });
       expect(await run(json)).toMatchObject({ ok: false, status: 403 });
       // An image refusal is a 409: an older app version stops the page's other image backups on a 403.
       expect(await run(basePayload)).toMatchObject({ ok: false, status: 409 });

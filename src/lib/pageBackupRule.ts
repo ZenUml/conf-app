@@ -4,18 +4,22 @@
  * | The diagram lives on | Who, doing what | Its page and the pages above | Backup |
  * |---|---|---|---|
  * | this page | anyone | not asked | written, as before |
- * | another page | reading this page | not asked | not written |
- * | another page | editing this page | all open to view | written |
- * | another page | editing this page | one limits who can view | not written |
- * | another page | editing this page | cannot be determined | not written |
+ * | another page | other readers | not asked | not written |
+ * | another page | editor or current publisher | all open to view | written |
+ * | another page | editor or current publisher | one limits who can view | not written |
+ * | another page | editor or current publisher | cannot be determined | not written |
  *
  * The one rule for both kinds of backup, in the browser and in the backend
  * (functions/forge-upload-attachment.ts). It has no imports, so both can run
  * it; each passes its own `read` and its own answer to "editing". Existing
- * backups are left alone. Different space permissions are not detected.
+ * backups are left alone.
  */
 
 export interface BackupHome { id: string; kind: 'page' | 'blogpost' }
+
+export function isCurrentPublisher(page: { version?: { authorId?: string } } | undefined, accountId?: string): boolean {
+  return !!accountId && page?.version?.authorId === accountId;
+}
 
 export type PageBackupRefusal = 'home_unknown' | 'not_editing' | 'source_restricted' | 'source_unknown';
 

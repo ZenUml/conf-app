@@ -35,7 +35,7 @@ createAttachmentIfContentChanged(content, diagramType)  // src/model/Attachment.
 
 **Guards:**
 
-- **Diagram on another page** — a page keeps an image or source backup of a diagram that lives on another page only when the page is being edited and the diagram's own page is open to view. Reading the page writes nothing. An export with no backup shows "Diagram image isn't available in this export yet." The rule: `src/lib/pageBackupRule.ts` (browser and `functions/forge-upload-attachment.ts`).
+- **Diagram on another page** — a page keeps an image or source backup of a diagram that lives on another page when an editor previews the page or its current publisher opens it, provided the diagram's page and its ancestors are open to view. An export with no backup shows "Diagram image isn't available in this export yet." The rule: `src/lib/pageBackupRule.ts` (browser and `functions/forge-upload-attachment.ts`).
 - **Concurrent uploads** — `window.createAttachmentInProgress` flag prevents duplicate uploads when multiple `diagramLoaded` events fire simultaneously (e.g. after a page edit). Emits `attachment_upload_skipped` (`event_label: concurrent`).
 - **Draft pages** — skips upload if `forgeContext.extension.content.status === 'draft'`. The v1 attachment API rejects draft pages. Emits `attachment_upload_skipped` (`event_label: draft_page`).
 - **Unchanged content** — skips upload if hash matches. Emits `attachment_upload_skipped` (`event_label: unchanged`).

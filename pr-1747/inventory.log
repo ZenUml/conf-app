@@ -1,0 +1,42 @@
+zenuml-lite@prod identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files
+zenuml-full@prod identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files
+diagramly@prod identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files
+zenuml-lite@stg identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files
+zenuml-full@stg identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files
+diagramly@stg identical across five shards and all-suite collection
+Total: 9 tests in 7 files
+Total: 9 tests in 4 files
+Total: 8 tests in 2 files
+Total: 8 tests in 5 files
+Total: 8 tests in 7 files
+Total: 64 tests in 36 files

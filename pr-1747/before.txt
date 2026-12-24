@@ -1,0 +1,26 @@
+APP=zenuml-lite@prod
+    Error: Survey fixture requires an isolated test site
+  1 failed
+APP=zenuml-full@prod
+    Error: Survey fixture requires an isolated test site
+  1 failed
+APP=diagramly@prod
+    Error: Survey fixture requires an isolated test site
+  1 failed
+APP=diagramly@stg
+    Error: Survey fixture requires an isolated test site
+  1 failed
+
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-lite@stg 13ms
+ × tests/unit/targetedSurveyScope.spec.ts > skips zenuml-full@prod before fixture setup 3ms
+ × tests/unit/targetedSurveyScope.spec.ts > skips diagramly@prod before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-full@stg 1ms
+ × tests/unit/targetedSurveyScope.spec.ts > skips diagramly@stg before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > rejects unlisted hosts with local override https://untrusted.invalid 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > rejects unlisted hosts with local override undefined 2ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-lite@dev 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs locally on http://localhost:8080 1ms
+ × tests/unit/targetedSurveyScope.spec.ts > skips zenuml-lite@prod before fixture setup 1ms
+ × tests/unit/targetedSurveyScope.spec.ts > skips asyncapi@stg before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs locally on http://127.0.0.1:8080 1ms
+      Tests  5 failed | 7 passed (12)

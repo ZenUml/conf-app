@@ -1,0 +1,22 @@
+APP=zenuml-lite@prod
+  1 skipped
+APP=zenuml-full@prod
+  1 skipped
+APP=diagramly@prod
+  1 skipped
+APP=diagramly@stg
+  1 skipped
+
+ ✓ tests/unit/targetedSurveyScope.spec.ts > skips diagramly@prod before fixture setup 16ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-lite@stg 2ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-lite@dev 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs locally on http://localhost:8080 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > skips zenuml-lite@prod before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > skips zenuml-full@prod before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > rejects unlisted hosts with local override https://untrusted.invalid 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs locally on http://127.0.0.1:8080 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > skips diagramly@stg before fixture setup 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > runs the isolated survey on zenuml-full@stg 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > rejects unlisted hosts with local override undefined 1ms
+ ✓ tests/unit/targetedSurveyScope.spec.ts > skips asyncapi@stg before fixture setup 0ms
+      Tests  12 passed (12)
